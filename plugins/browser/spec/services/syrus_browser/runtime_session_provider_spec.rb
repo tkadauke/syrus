@@ -89,6 +89,27 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
     end
   end
 
+  describe "#session_live?" do
+    it "returns true only while the registered provider process is reachable" do
+      server = TCPServer.new("127.0.0.1", 0)
+      Mcp::Tools::AgentPreviewRegistry.register(
+        key: runtime_session.workspace_ref, pid: Process.pid, port: server.addr.fetch(1)
+      )
+
+      expect(provider.session_live?(runtime_session.id)).to be true
+
+      server.close
+      expect(provider.session_live?(runtime_session.id)).to be false
+    ensure
+      server&.close unless server&.closed?
+    end
+
+    it "raises the provider diagnostic when no preview is registered" do
+      expect { provider.session_live?(runtime_session.id) }
+        .to raise_error(described_class::SessionNotFoundError, /no running dev server/)
+    end
+  end
+
   describe "#build_or_reload" do
     it "kills the existing preview process and starts a fresh one" do
       Mcp::Tools::AgentPreviewRegistry.register(key: runtime_session.workspace_ref, pid: 424_244, port: 3001)

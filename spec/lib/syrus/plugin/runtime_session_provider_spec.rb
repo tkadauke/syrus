@@ -34,6 +34,10 @@ RSpec.describe Syrus::Plugin::RuntimeSessionProvider do
       expect { instance.start_session("workspace-ref", {}) }.to raise_error(NotImplementedError)
     end
 
+    it "requires session_live?" do
+      expect { instance.session_live?(1) }.to raise_error(NotImplementedError)
+    end
+
     it "requires build_or_reload" do
       expect { instance.build_or_reload("session-1", {}) }.to raise_error(NotImplementedError)
     end
@@ -74,6 +78,7 @@ RSpec.describe Syrus::Plugin::RuntimeSessionProvider do
         def self.capabilities(_repository, _config) = { stream: "none" }
 
         def start_session(workspace_ref, _config) = { workspace_ref: workspace_ref }
+        def session_live?(_session_id) = true
         def build_or_reload(_session_id, _options) = true
         def launch(_session_id, _options) = true
         def snapshot(_session_id, _options) = nil

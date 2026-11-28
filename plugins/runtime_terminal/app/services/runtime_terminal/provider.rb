@@ -102,6 +102,17 @@ module RuntimeTerminal
       raise
     end
 
+    def session_live?(session_id)
+      runtime_session = runtime_session_for(session_id)
+      terminal_session = relay_ready_terminal_session_for(runtime_session)
+      return false unless terminal_session.running?
+
+      with_fresh_relay_client(runtime_session, terminal_session, &:capture_screen)
+      true
+    rescue ActiveRecord::RecordNotFound, RelayClient::ConnectionError
+      false
+    end
+
     def environment_for_terminal(runtime_session)
       VisualReviewEnvironment.new(runtime_session).call
     end
