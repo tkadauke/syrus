@@ -16,6 +16,7 @@ import { Link, Navigate, useLocation, useNavigate, useNavigationType, useParams 
 import { fetchReviewWorkspace, fetchReviewWorkspaceSummary, type ReviewWorkspaceJob } from "../api/reviewWorkspace"
 import { buildDecisionBrief, type BriefRow, type ChangeScope } from "../lib/decisionBrief"
 import { useGestureHelp } from "../lib/gestureHelp"
+import { beginReviewDragHaptics, cancelReviewDragHaptics, commitReviewDragHaptics, moveReviewDragHaptics } from "../lib/nativeHaptics"
 import { createReviewSessionId, useReviewSessionDeferrals } from "../lib/reviewSession"
 
 const WORKSPACE_SCROLL_CLASS =
@@ -293,8 +294,10 @@ function MobileGestureSurface({
     armed: boolean
     scrollOnly: boolean
     scroller: HTMLElement | null
+    hapticGestureId: string
   }>()
   const longPress = useRef<number>()
+  const hapticSequence = useRef(0)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
   const clearLongPress = () => {
@@ -303,6 +306,7 @@ function MobileGestureSurface({
   }
   const reset = () => {
     clearLongPress()
+    if (start.current) cancelReviewDragHaptics(start.current.hapticGestureId)
     start.current = undefined
     setDragging(false)
     setOffset({ x: 0, y: 0 })
@@ -315,6 +319,7 @@ function MobileGestureSurface({
     const scrollOnly = Boolean(target.closest("button, a, input, textarea, [role='button']"))
     if (scrollOnly && event.pointerType !== "touch") return
     const edge = event.clientX < 28 || event.clientX > window.innerWidth - 28
+    const hapticGestureId = `review_${event.pointerId}_${++hapticSequence.current}`
     start.current = {
       x: event.clientX,
       y: event.clientY,
@@ -325,8 +330,10 @@ function MobileGestureSurface({
       mode: "pending",
       armed: false,
       scrollOnly,
-      scroller: event.currentTarget.closest<HTMLElement>("[data-review-workspace-scroll-container]")
+      scroller: event.currentTarget.closest<HTMLElement>("[data-review-workspace-scroll-container]"),
+      hapticGestureId
     }
+    beginReviewDragHaptics(hapticGestureId)
     setDragging(true)
     target.setPointerCapture?.(event.pointerId)
     if (!scrollOnly) {
@@ -373,6 +380,7 @@ function MobileGestureSurface({
     if (origin.mode !== "gesture" || !origin.direction) return
     event.preventDefault()
     const horizontal = origin.direction === "left" || origin.direction === "right"
+    if (horizontal) moveReviewDragHaptics(origin.hapticGestureId, x)
     const signedDistance = horizontal ? (origin.direction === "right" ? x : -x) : origin.direction === "down" ? y : -y
     if (signedDistance >= SWIPE_THRESHOLD) origin.armed = true
     const distance = Math.max(0, signedDistance)
@@ -385,7 +393,12 @@ function MobileGestureSurface({
   function pointerUp(event: ReactPointerEvent<HTMLDivElement>) {
     const origin = start.current
     if (!origin || origin.pointerId !== event.pointerId) return
-    reset()
+    const committedHorizontally = origin.mode === "gesture" && origin.armed && (origin.direction === "left" || origin.direction === "right")
+    if (committedHorizontally) commitReviewDragHaptics(origin.hapticGestureId)
+    start.current = undefined
+    clearLongPress()
+    setDragging(false)
+    setOffset({ x: 0, y: 0 })
     if (origin.mode !== "gesture" || !origin.armed) return
     if (origin.direction === "right") onApprove()
     else if (origin.direction === "left") onDefer()
