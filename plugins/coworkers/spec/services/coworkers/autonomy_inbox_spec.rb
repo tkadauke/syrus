@@ -32,4 +32,24 @@ RSpec.describe Coworkers::AutonomyInbox do
     expect(payload[:actions].size).to eq(1)
     expect(payload[:digest]).to be_empty
   end
+
+  it "counts the complete daily digest when the displayed history is truncated" do
+    101.times do
+      Permissions::CoworkerAudit.record!("coworker_job_autonomy_action", owner:, coworker:, autonomous_action: "retry_job")
+    end
+
+    payload = described_class.new(coworker:, user: owner).call
+
+    expect(payload[:actions].size).to eq(100)
+    expect(payload[:digest]).to eq("retry_job" => 101)
+  end
+
+  it "makes the kill switch available for shadow-mode autonomy rules" do
+    coworker.permission_rules.update!(capability: Coworkers::JobAutonomy::CAPABILITIES.fetch("approve_job"),
+      approval_policy: "auto", scope: repository.id, constraints: { "mode" => "shadow" }, actor: owner)
+
+    payload = described_class.new(coworker:, user: owner).call
+
+    expect(payload[:autonomy_enabled]).to be(true)
+  end
 end
