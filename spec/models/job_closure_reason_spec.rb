@@ -7,6 +7,7 @@ RSpec.describe Job::ClosureReason do
     expect(described_class.fetch("infeasible")).to have_attributes(category: "declined", requires_note: true,
                                                                     agent_without_confirmation: false)
     expect(described_class.successful_values).to include("not_needed", "already_implemented")
+    expect(described_class.external_pr_tracker_values).to contain_exactly("external_pr_superseded")
     expect(described_class.values).not_to include("pr_approved", "no_changes", "replaced")
   end
 

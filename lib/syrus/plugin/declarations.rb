@@ -55,7 +55,10 @@ module Syrus
       ].freeze
       STEP_REQUIRED = %i[kind handler label style agentic].freeze
       JOB_KEYS = %i[kind infrastructure issueless investigable classifiable].freeze
-      CLOSURE_REASON_KEYS = %i[reason category success requires_reference requires_note agent_without_confirmation].freeze
+      CLOSURE_REASON_KEYS = %i[
+        reason category success requires_reference requires_note agent_without_confirmation
+        tracks_external_pr_terminal_state
+      ].freeze
       PROBLEM_KEYS = %i[code scope retryable default_remediation failure_codes issue_kinds label].freeze
       PROBLEM_REQUIRED = %i[code scope retryable default_remediation].freeze
       PROBE_KEYS = %i[dimension token diagnostic_key].freeze

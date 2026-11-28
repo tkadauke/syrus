@@ -9,6 +9,7 @@ module PendingActions
       references = Array(payload["references"])
       note = payload["note"].to_s.strip.presence
       validate_requirements!(definition, references, note)
+      canonical_job = canonical_job_for(definition, references, job)
 
       progress!("Closing #{job.slug} as #{definition.reason}...")
       actor = action.subject
@@ -21,6 +22,7 @@ module PendingActions
                                               "via" => "tool" }.compact) do
         ApplicationRecord.transaction do
           job.cancel_active_execution!
+          job.update!(canonical_job:) if canonical_job
           job.close_with_reason!(definition.reason, references:, note:)
         end
       end
@@ -40,6 +42,20 @@ module PendingActions
     def presentation_detail = payload["note"].presence
 
     private
+
+    def canonical_job_for(definition, references, job)
+      return unless definition.reason == "duplicate"
+
+      reference = references.find { |candidate| candidate.to_h.stringify_keys["type"] == "job" }
+      raise ArgumentError, "duplicate requires a canonical Job reference" unless reference
+
+      id = reference.to_h.stringify_keys.fetch("id")
+      canonical = user.admin? ? Job.find(id) : Job.visible_to(user).find(id)
+      if canonical == job || canonical.repository_id != job.repository_id
+        raise ArgumentError, "duplicate canonical Job must be another accessible Job in the same repository"
+      end
+      canonical
+    end
 
     def closure_actor_type(actor)
       Job::ClosureActor.type_for(actor, requested_by: action.requested_by)

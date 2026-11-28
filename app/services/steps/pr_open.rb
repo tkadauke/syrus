@@ -714,9 +714,9 @@ module Steps
         "detected_at" => Time.current.iso8601
       }.compact
       workflow.set_artifact!("no_pr_reason", reason)
-      log("pr_open: closing #{job.slug} as no_changes; #{workspace.branch_name} has no changes against #{base_branch} (#{base_ref})")
+      log("pr_open: closing #{job.slug} as not_needed; #{workspace.branch_name} has no changes against #{base_branch} (#{base_ref})")
       StateTransition.with_source("system") do
-        workflow.request_job_closure!(job, "no_changes") if job.may_close?
+        workflow.request_job_closure!(job, "not_needed") if job.may_close?
       end
       true
     end
@@ -803,7 +803,7 @@ module Steps
     rescue StandardError => e
       # Opportunistic recovery: if it cannot run, the step proceeds exactly as
       # it did before and close_empty_new_publication_branch! still refuses to
-      # publish or to file the Job as "no_changes". A failed rescue attempt
+      # publish or to file the Job as "not_needed". A failed rescue attempt
       # must not become a worse failure than the one it was trying to repair.
       log("pr_open: could not restore the validated implementation checkpoint: #{e.class}: #{e.message}", kind: "system")
     end
