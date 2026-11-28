@@ -120,6 +120,7 @@ import { keyboardVisualViewport } from "../lib/visualViewport"
 import { ApiVersionBanner } from "../components/ApiVersionBanner"
 
 export const PUBLILIUS_SYRUS_WIKIPEDIA_URL = "https://en.wikipedia.org/wiki/Publilius_Syrus"
+export const OPEN_CHAT_DRAWER_EVENT = "syrus:open-chat-drawer"
 const SYSTEM_ALERT_REFRESH_INTERVAL_MS = 30_000
 const SYSTEM_ALERT_DISMISSALS_KEY = "syrus.system_alert_dismissals"
 const MAINTENANCE_SIDEBAR_STATE_KEY = "syrus.maintenance_sidebar.state"
@@ -333,6 +334,12 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
   const isJobReviewPage = /^\/jobs\/[^/]+$/.test(normalizedPath) && new URLSearchParams(location.search).get("tab") === "review"
   const isMobileLayeredChromePage = isMobileChatPage || (isJobReviewPage && !isDesktopSidebarViewport)
   const [drawerOpen, setDrawerOpen] = useState(false)
+
+  useEffect(() => {
+    const openChatDrawer = () => setDrawerOpen(true)
+    window.addEventListener(OPEN_CHAT_DRAWER_EVENT, openChatDrawer)
+    return () => window.removeEventListener(OPEN_CHAT_DRAWER_EVENT, openChatDrawer)
+  }, [])
   const [mobileChatHeaderOffset, setMobileChatHeaderOffset] = useState(0)
   const [mobileChatAppHeaderHeight, setMobileChatAppHeaderHeight] = useState(MOBILE_CHAT_APP_HEADER_FALLBACK_HEIGHT)
   const [mobileChatContentHeaderHeight, setMobileChatContentHeaderHeight] = useState(0)
