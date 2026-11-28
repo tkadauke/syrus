@@ -12,6 +12,7 @@ final class AppModel: ObservableObject {
     /// Deep link from a tapped notification, consumed once the web view is ready.
     @Published var pendingPath: String?
     @Published var showsDiagnostics = false
+    @Published var showsServerSettings = false
 
     init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil) {
         let web = web ?? WebViewModel()
@@ -38,16 +39,27 @@ final class AppModel: ObservableObject {
         Task { await push.service.syncIfNeeded(server: server, via: web) }
     }
 
-    /// Leaves the current server: stop pushes to this device, wipe its session.
-    func switchServer() async {
-        if let server = servers.selected {
+    func openServerSettings() {
+        showsDiagnostics = false
+        showsServerSettings = true
+    }
+
+    /// Moves the shell to another server without carrying session or push state
+    /// across origins. RootView reconnects after the selection changes.
+    func changeServer(to server: ServerURL) async {
+        guard server != servers.selected else {
+            showsServerSettings = false
+            return
+        }
+
+        if let previous = servers.selected {
             await push.service.unregister(via: web)
             push.resetServerState()
-            showsDiagnostics = false
             web.tearDown()
-            await web.resetWebsiteData(for: server)
+            await web.resetWebsiteData(for: previous)
         }
-        servers.clearSelection()
+        servers.select(server)
+        showsServerSettings = false
     }
 }
 

@@ -28,13 +28,19 @@ struct RootView: View {
             WebContainerView(
                 server: server,
                 model: model.web,
-                onSwitchServer: { Task { await model.switchServer() } },
+                onOpenSettings: model.openServerSettings,
                 onEnableNotifications: { Task { await model.push.enableNotifications() } },
                 onShowDiagnostics: { model.showsDiagnostics = true },
                 notificationsStatus: model.push.statusLabel
             )
             .task(id: server) { model.connect() }
             .sheet(isPresented: $model.showsDiagnostics) { DiagnosticsView(model: model) }
+            .sheet(isPresented: $model.showsServerSettings) {
+                ServerSettingsView(
+                    store: model.servers,
+                    onSelect: { server in Task { await model.changeServer(to: server) } }
+                )
+            }
         } else {
             ConnectionView(store: model.servers)
         }

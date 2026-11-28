@@ -36,6 +36,7 @@ final class WebFailureTests: XCTestCase {
 
     func testRetryTitleAndOnlineRetryPolicy() {
         XCTAssertEqual(WebFailure(kind: .authExpired(401)).retryTitle, "Sign in again")
+        XCTAssertEqual(WebFailure(kind: .unreachable).retryTitle, "Retry")
         XCTAssertTrue(WebFailure(kind: .offline).retriesWhenOnline)
         XCTAssertFalse(WebFailure(kind: .serverError(500)).retriesWhenOnline)
         XCTAssertEqual(WebFailure(kind: .contentCrashed).source, .app)
@@ -44,6 +45,16 @@ final class WebFailureTests: XCTestCase {
     func testCancellationIsNotAFailure() {
         XCTAssertTrue(WebFailure.isCancellation(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)))
         XCTAssertFalse(WebFailure.isCancellation(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)))
+    }
+
+    func testUnknownNavigationFailureDoesNotExposeSystemErrorDetails() {
+        let secretBearingDetail = "request failed for https://user:password@example.com/private"
+        let failure = WebFailure.classify(NSError(domain: "Example", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: secretBearingDetail,
+        ]))
+
+        XCTAssertFalse(failure.message.contains("password"))
+        XCTAssertFalse(failure.message.contains("/private"))
     }
 
     func testEveryFailureHasSpokenSummary() {
@@ -134,5 +145,50 @@ final class WebViewModelStateTests: XCTestCase {
         model.mainFrameResponded(statusCode: 503)
         model.tearDown()
         XCTAssertEqual(model.state, .idle)
+    }
+}
+
+@MainActor
+final class AppModelServerSettingsTests: XCTestCase {
+    func testOpenSettingsNavigatesDirectlyFromDiagnostics() {
+        let suite = "syrus.settings-navigation.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = AppModel(
+            servers: ServerStore(defaults: defaults),
+            web: WebViewModel(monitorsNetwork: false),
+            push: PushCoordinator(defaults: defaults)
+        )
+        model.showsDiagnostics = true
+
+        model.openServerSettings()
+
+        XCTAssertTrue(model.showsServerSettings)
+        XCTAssertFalse(model.showsDiagnostics)
+    }
+
+    func testChangingServerResetsShellAndPersistsNewSelection() async throws {
+        let suite = "syrus.server-switch.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ServerStore(defaults: defaults)
+        let original = try ServerURL.parse("old.example.com")
+        let replacement = try ServerURL.parse("new.example.com")
+        store.select(original)
+        let web = WebViewModel(monitorsNetwork: false)
+        web.load(server: original)
+        let model = AppModel(
+            servers: store,
+            web: web,
+            push: PushCoordinator(defaults: defaults)
+        )
+        model.showsServerSettings = true
+
+        await model.changeServer(to: replacement)
+
+        XCTAssertEqual(store.selected, replacement)
+        XCTAssertEqual(ServerStore(defaults: defaults).selected, replacement)
+        XCTAssertEqual(web.state, .idle)
+        XCTAssertFalse(model.showsServerSettings)
     }
 }
