@@ -225,6 +225,8 @@ class LandingFailureHandler
       "landing_queue: deferred landing after a transient failure; the Job keeps its approval and the queue will try again (#{reason.truncate(180)})"
     elsif failure_code.merge_train_rebuild_required?
       "landing_queue: deferred landing because the merge-train validation is stale or incomplete; Syrus will rebuild the train"
+    elsif failure_code.capability_hold?
+      "landing_queue: deferred landing because no live worker can run a landing step; the Job keeps its approval and waits for a capable worker (#{reason.truncate(180)})"
     else
       "landing_queue: deferred landing because the rebase cap was reached; run a manual rebase or wait for the PR head/base to change before retrying"
     end

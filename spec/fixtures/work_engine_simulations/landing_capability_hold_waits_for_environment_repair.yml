@@ -1,0 +1,57 @@
+# A landing whose first step no live worker can run because the only worker
+# fails an environment check the repository needs -- in production a macOS
+# merge queue whose Mac worker had a recorded install gap -- fails the landing
+# and records a capability hold (LandingCapabilityHold) so the queue does not
+# relaunch it until a capable worker is live.
+#
+# The hold's release check asked whether a worker was live for the recorded
+# queue and requirements without the Workflow or Step, so it never saw the
+# repository's environment checks or the worker's recorded gaps. The worker
+# that had just blocked the step therefore read as capable, the hold released
+# at once, and the queue relaunched a landing every few minutes. Each relaunch
+# was another failed landing workflow, until workflow runaway protection
+# force-failed the approved Job. The hold now re-resolves the blocked Step,
+# so the Job waits in `approved` until the worker is repaired, then lands.
+name: landing capability hold waits for environment repair
+max_ticks: 60
+repository:
+  owner: simulation
+  name: landing-capability-hold-waits-for-environment-repair
+  auto_merge_enabled: true
+  worker_environment_requirements:
+    - mysql_client
+runtime:
+  workers:
+    - simulation-worker
+  worker_environment:
+    simulation-worker:
+      failed:
+        - mysql_client
+jobs:
+  target:
+    title: Approved Job whose landing needs a repaired worker
+    state: approved
+    priority: medium
+    branch_name: syrus/direct-target
+    pr_number: 7301
+    pr_checks_state: passing
+    approved_at: "2026-01-01 00:00:00"
+    approved_via: operator
+events:
+  - name: repair the worker well after the landing first blocked
+    once: true
+    when: { tick: { at_least: 30 } }
+    do:
+      repair_worker_environment: simulation-worker
+outcomes:
+  default: success
+expect:
+  jobs:
+    target:
+      - closed
+  events:
+    - "repaired worker environment on simulation-worker"
+  # One blocked landing, then one after the repair -- never a relaunch while
+  # the worker is still broken.
+  absent_events:
+    - "dispatched WF-3"

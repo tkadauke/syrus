@@ -101,8 +101,14 @@ class RunQueueResolver
 
   # Is a live worker serving `queue` able to satisfy `requirements`? Used to
   # release a LandingCapabilityHold recorded from an earlier blocked Decision.
-  def self.live_capable_worker?(queue:, requirements:)
-    new.send(:live_capable_worker_for?, queue, WorkerCapabilities.normalize(requirements))
+  # Given the blocked `workflow` and `step` this is the resolver's own blocking
+  # answer, environment checks and recorded worker gaps included; without them
+  # it can only compare capabilities.
+  def self.live_capable_worker?(queue:, requirements:, workflow: nil, step: nil)
+    normalized = WorkerCapabilities.normalize(requirements)
+    return new.send(:live_capable_worker_for?, queue, normalized) unless workflow && step
+
+    new(workflow: workflow, step: step).send(:blocked_reason_for, queue, normalized).nil?
   end
 
   def initialize(run: nil, workflow: nil, step: nil, ignore_workflow_affinity: false)

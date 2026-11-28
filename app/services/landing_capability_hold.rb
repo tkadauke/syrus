@@ -8,9 +8,15 @@
 class LandingCapabilityHold
   ARTIFACT = "landing_capability_hold".freeze
 
-  Hold = Data.define(:workflow, :queue, :requirements) do
+  Hold = Data.define(:workflow, :step, :queue, :requirements) do
+    # Asked of the Step that could not be placed whenever it is known, so the
+    # release sees what blocked it: the repository's environment checks and the
+    # gaps a failed install recorded on a worker. Asked without it, a worker
+    # whose environment check had just blocked the step read as capable, the
+    # hold released at once, and the queue relaunched a failing landing every
+    # few minutes until workflow runaway protection force-failed the Job.
     def released?
-      RunQueueResolver.live_capable_worker?(queue: queue, requirements: requirements)
+      RunQueueResolver.live_capable_worker?(queue: queue, requirements: requirements, workflow: workflow, step: step)
     end
 
     def reason
@@ -19,12 +25,13 @@ class LandingCapabilityHold
     end
   end
 
-  def self.record!(workflow, decision)
+  def self.record!(workflow, decision, step: nil)
     workflow.set_artifact!(ARTIFACT, {
       "queue" => decision.queue_name,
       "requirements" => decision.requirements.to_h,
+      "step_id" => step&.id,
       "recorded_at" => Time.current.iso8601
-    })
+    }.compact)
   end
 
   # The hold still in force for these Jobs: their latest landing attempt failed
@@ -43,7 +50,8 @@ class LandingCapabilityHold
     raw = latest.artifact(ARTIFACT)
     return nil if raw.blank?
 
-    hold = Hold.new(workflow: latest, queue: raw["queue"].to_s, requirements: raw["requirements"].to_h)
+    step = latest.steps.find_by(id: raw["step_id"]) if raw["step_id"].present?
+    hold = Hold.new(workflow: latest, step: step, queue: raw["queue"].to_s, requirements: raw["requirements"].to_h)
     hold.released? ? nil : hold
   end
 end

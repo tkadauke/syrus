@@ -1008,7 +1008,7 @@ class StepDispatcher
     # the landing is still mid-way. Fail it and hold it until a capable worker
     # is live (LandingCapabilityHold); it keeps its approval.
     if workflow.landing_workflow?
-      LandingCapabilityHold.record!(workflow, decision)
+      LandingCapabilityHold.record!(workflow, decision, step: step)
       fail_unstartable_landing_workflow!(
         workflow,
         "#{LandingFailureCode::NO_CAPABLE_WORKER}: no live worker can run #{step.kind} " \

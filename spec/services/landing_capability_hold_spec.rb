@@ -64,6 +64,38 @@ RSpec.describe LandingCapabilityHold do
     expect(described_class.active_for([ job.id ])).to be_nil
   end
 
+  # Regression: the release check ignored the blocked Step, so it never saw the
+  # repository's environment checks. A macOS worker failing one of them read
+  # as capable, the hold released at once, and the landing queue relaunched a
+  # landing every few minutes until runaway protection force-failed the
+  # approved Job.
+  it "stays held while the only capable worker fails an environment check the step needs" do
+    job.repository.update!(worker_environment_requirements: [ "mysql_client" ])
+    failing_report = {
+      "version" => WorkerEnvironmentSmoke::REPORT_VERSION,
+      "status" => WorkerEnvironmentSmoke::DEGRADED,
+      "observed_at" => Time.current.utc.iso8601(6),
+      "failed" => [ "mysql_client" ],
+      "checks" => { "mysql_client" => { "status" => WorkerEnvironmentSmoke::FAILED, "reason" => "missing", "essential" => false } }
+    }
+    process = live_worker!("merges-macos-arm64", capabilities: { "os" => "macos", "arch" => "arm64" })
+    process.update!(metadata: process.metadata.merge("capability_diagnostics" => { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => failing_report }))
+
+    expect(StepDispatcher.capability_worker_deferred?(step, workflow, backoff: 1.minute)).to be(true)
+    expect(workflow.reload.artifact(described_class::ARTIFACT)).to include("step_id" => step.id)
+
+    expect(described_class.active_for([ job.id ])).to be_present
+
+    passing_report = failing_report.merge(
+      "status" => WorkerEnvironmentSmoke::PASSED,
+      "failed" => [],
+      "checks" => { "mysql_client" => { "status" => WorkerEnvironmentSmoke::PASSED, "essential" => false } }
+    )
+    process.update!(metadata: process.metadata.merge("capability_diagnostics" => { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => passing_report }))
+
+    expect(described_class.active_for([ job.id ])).to be_nil
+  end
+
   it "is superseded by a later landing attempt" do
     StepDispatcher.capability_worker_deferred?(step, workflow, backoff: 1.minute)
     Workflow.create!(job: job, trigger_kind: "auto_merge", state: "queued")

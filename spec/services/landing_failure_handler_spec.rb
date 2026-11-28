@@ -210,6 +210,25 @@ RSpec.describe LandingFailureHandler do
     expect(run.job_logs.pluck(:chunk)).to include(include("landing_queue: deferred landing because the rebase cap was reached"))
   end
 
+  # Regression: a landing that could not place a step was logged as "the
+  # rebase cap was reached", sending an operator after the wrong cause.
+  it "names the capability hold, not the rebase cap, when no live worker can run a landing step" do
+    job = landing_job
+    run = auto_merge_run(job)
+
+    described_class.call(
+      job: job,
+      run: run,
+      reason: "no_capable_worker: no live worker can run mergeability_preflight (requires {\"os\":[\"macos\"]})"
+    )
+
+    expect(job.reload).to be_approved
+    expect(job.landing_failure_code).to eq(LandingFailureCode::NO_CAPABLE_WORKER)
+    chunks = run.job_logs.pluck(:chunk)
+    expect(chunks).to include(include("landing_queue: deferred landing because no live worker can run a landing step"))
+    expect(chunks).not_to include(include("rebase cap"))
+  end
+
   it "preserves approval for stale merge-train builds so the train can rebuild" do
     job = landing_job
     run = auto_merge_run(job)
