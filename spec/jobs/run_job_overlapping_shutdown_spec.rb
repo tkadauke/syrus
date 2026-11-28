@@ -81,6 +81,29 @@ RSpec.describe RunJob, "overlapping jobs when the worker stops" do
     expect(enqueued_jobs.select { |entry| entry[:job] == RunJob }.map { |entry| entry[:args].first }).to include(successor.id)
   end
 
+  # The loop read the drain flag twice: once to decide whether to keep the
+  # successor held, once to decide whether to run it. A stop between the two
+  # kept it held (so it was not handed back) and then broke out without
+  # running it: queued with no queue job until the reconciler noticed (F162).
+  it "hands the successor back when the worker stops between deciding and running" do
+    current = running_run(90)
+    successor = queued_run(91)
+    clear_enqueued_jobs
+    ran = []
+    allow_any_instance_of(described_class).to receive(:perform_step) { |run_job| ran << run_job.instance_variable_get(:@run).id }
+    allow_any_instance_of(described_class).to receive(:next_inline_run) do |run_job|
+      run_job.instance_variable_get(:@run).id == current.id ? successor : nil
+    end
+    allow_any_instance_of(described_class).to receive(:shutdown_requested?).and_return(false, true)
+    Thread.current[::Run::INLINE_HELD_RUN_IDS] = [ successor.id ]
+
+    described_class.perform_now(current.id)
+
+    ran_successor = ran.include?(successor.id)
+    handed_back = enqueued_jobs.select { |entry| entry[:job] == RunJob }.map { |entry| entry[:args].first }.include?(successor.id)
+    expect(ran_successor || handed_back).to be(true)
+  end
+
   it "does not install a TERM trap of its own" do
     run = running_run(90)
     allow_any_instance_of(described_class).to receive(:perform_step)

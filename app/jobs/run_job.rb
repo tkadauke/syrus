@@ -159,9 +159,12 @@ class RunJob < ApplicationJob
       # An inline successor this process cannot run goes back to the queue
       # through the ordinary hand-back, for a worker that provides its kind.
       next_run = nil if next_run && !step_kind_provided_here?(next_run.step)
-      release_inline_held_runs!(except: shutdown_requested? ? nil : next_run)
+      # Read once: a stop between deciding to keep the successor held and
+      # deciding to run it left it neither handed back nor run (F162).
+      draining = shutdown_requested?
+      release_inline_held_runs!(except: draining ? nil : next_run)
       break unless next_run
-      if shutdown_requested?
+      if draining
         Rails.logger.info("[RunJob] SIGTERM — yielding at step boundary for Run ##{@run.id}, successor Run ##{next_run.id} handed back to the queue")
         break
       end
@@ -1287,12 +1290,20 @@ class RunJob < ApplicationJob
   # original error goes up unchanged and the Run stays queued; the reconciler
   # re-enqueues a queued Run whose queue job failed or vanished.
   CONNECTION_LOSS_REDELIVERY_DELAY = 15.seconds
+  # "MySQL server has gone away" is also MySQL's answer to a write larger
+  # than max_allowed_packet, which fails the same way every time. Redelivery
+  # is bounded per Run within a window, counted outside the primary database
+  # (which may be the thing that is down); past the bound the Run takes the
+  # ordinary failure path instead of going round forever (F163).
+  CONNECTION_LOSS_REDELIVERY_LIMIT = 40
+  CONNECTION_LOSS_REDELIVERY_WINDOW = 1.hour
 
   def redeliver_unclaimed_run_after_connection_loss?(error)
     return false unless DatabaseConnectionLoss.unreachable?(error)
 
     begin
       return false unless ::Run.where(id: @run.id).pick(:state) == "queued"
+      return false if connection_loss_redeliveries_exhausted?
 
       Rails.logger.warn(
         "[RunJob] lost the database connection before Run ##{@run.id} was claimed " \
@@ -1306,6 +1317,26 @@ class RunJob < ApplicationJob
     end
     log_connection_loss_redelivery(error)
     true
+  end
+
+  def connection_loss_redeliveries_exhausted?
+    key = "run_job:connection_loss_redeliveries:#{@run.id}"
+    count = Rails.cache.increment(key, 1, expires_in: CONNECTION_LOSS_REDELIVERY_WINDOW)
+    if count.nil?
+      Rails.cache.write(key, 1, expires_in: CONNECTION_LOSS_REDELIVERY_WINDOW, raw: true)
+      count = Rails.cache.read(key, raw: true).to_i
+    end
+    return false if count.to_i <= CONNECTION_LOSS_REDELIVERY_LIMIT
+
+    JobLog.append!(run: @run, kind: "system",
+                   chunk: "worker lost its database connection before #{@step&.kind} started; redelivered " \
+                          "#{CONNECTION_LOSS_REDELIVERY_LIMIT} times within #{CONNECTION_LOSS_REDELIVERY_WINDOW.inspect}, " \
+                          "so the error is treated as the step's own")
+    true
+  rescue StandardError => e
+    # No counter (the cache is down too): keep redelivering, as before.
+    Rails.logger.warn("[RunJob] could not count connection-loss redeliveries for Run ##{@run&.id}: #{e.class}: #{e.message}")
+    false
   end
 
   def log_connection_loss_redelivery(error)
@@ -1460,9 +1491,10 @@ class RunJob < ApplicationJob
   def continue_inline_after_controlled_failure
     loop do
       next_run = next_inline_run
-      release_inline_held_runs!(except: shutdown_requested? ? nil : next_run)
+      draining = shutdown_requested?
+      release_inline_held_runs!(except: draining ? nil : next_run)
       break unless next_run
-      if shutdown_requested?
+      if draining
         Rails.logger.info("[RunJob] SIGTERM — yielding at step boundary for Run ##{@run.id}, successor Run ##{next_run.id} handed back to the queue")
         break
       end

@@ -41,6 +41,23 @@ RSpec.describe RunJob, "when the worker loses its database connection" do
       end
     end
 
+    # "MySQL server has gone away" is also what MySQL answers, every time, to
+    # a write larger than max_allowed_packet. Redelivery had no bound, so a Run
+    # whose pre-claim write was too large went round every fifteen seconds
+    # forever, never failing and never reported (F163).
+    it "stops redelivering after a bounded number of attempts and fails the Run instead" do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      cap = described_class::CONNECTION_LOSS_REDELIVERY_LIMIT
+
+      cap.times do
+        expect { described_class.perform_now(run.id) }.to have_enqueued_job(described_class).with(run.id)
+      end
+      clear_enqueued_jobs
+
+      expect { described_class.perform_now(run.id) rescue nil }.not_to have_enqueued_job(described_class).with(run.id)
+      expect(JobLog.where(run: run).pluck(:chunk).join("\n")).to include("redelivered #{cap} times")
+    end
+
     it "delivers the still-queued Run again instead of failing it" do
       expect {
         described_class.perform_now(run.id)

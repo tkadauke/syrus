@@ -5165,6 +5165,42 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F163. A deterministic "server has gone away" redelivered a Run forever — fixed
+
+**Invariant.** Every Run either makes progress or fails; nothing retries
+without a bound.
+
+**Counterexample.** Main's `919d0f5ba5` redelivers a still-queued Run when the
+worker loses its database before the claim, every 15 seconds, with no bound.
+MySQL also answers "MySQL server has gone away", every time, to a write larger
+than `max_allowed_packet`: a Run whose pre-claim write (say, an already
+oversized Workflow artifacts JSON in the host-admission deferral record) is
+too large went round forever, never failing and never reported.
+
+**Fix.** Redeliveries are counted per Run in `Rails.cache` (Solid Cache, so a
+primary database outage does not stop the count), at most 40 within an hour;
+past that the Run takes the ordinary failure path with a log line saying so. A
+cache that is down too keeps the old behaviour. Spec first: "stops
+redelivering after a bounded number of attempts and fails the Run instead"
+failed before the change.
+
+## F162. A worker that began draining mid-loop dropped its inline successor — fixed
+
+**Invariant.** A Run is never lost: an inline successor is either run by this
+worker or handed back to the queue.
+
+**Counterexample.** Main's `c22d827848` made the drain a process-wide flag,
+but RunJob's loop still read it twice per iteration: once to decide whether to
+keep the successor held (not handed back), once to decide whether to run it.
+A worker stop between the two kept the successor held and then broke out
+without running it, so it sat queued with no queue job until the reconciler's
+queued-without-claim repair noticed. The same shape was in
+`continue_inline_after_controlled_failure`.
+
+**Fix.** Both loops read the flag once per iteration. Spec first: "hands the
+successor back when the worker stops between deciding and running" failed
+before the change.
+
 ## M88. A Step parked on a question still holds back what follows it — holds
 
 Workflow questions added `awaiting_answer` for Runs and Steps. The distributed
@@ -9064,7 +9100,23 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   report Workflow after the handler; none follows a lineage lock. The rest is
   macOS worker tooling and spec updates. Holds.
 
-Checked through main `d20445501d`. Each loop iteration continues from there:
+- Main through `eccf8a892e`. Holds: a review Step that captured no evidence
+  for a run-scoped reason is rerun in place under the retry budget (nothing
+  moves HEAD meanwhile, so it still reviews the commit the barrier expects);
+  a redelivered Run is fenced by the claim's compare-and-set; worker liveness
+  only changes the probe; an orphaned initial intent no longer relaunches a
+  finished Job, and retry and handoff intents are untouched; the cross-Epic
+  stack rebase hold has no wait cycle; a failing preview seed returns as a
+  bounded review iteration; the schema cache is dumped from the live database
+  after `db:prepare`. Fixed: F162, F163. Lead L24 (deploy, not changed here):
+  the Helm chart starts both workers with `command: [bin/jobs]`, which
+  replaces the image ENTRYPOINT, so `docker-entrypoint`'s
+  `db:abort_if_pending_migrations` gate never runs for workers, although the
+  chart's docs say it does; `helm_chart_spec` holds the chart equal to the
+  production manifests, which most likely do the same. Fix in both:
+  `args: [bin/jobs]` instead of `command`.
+
+Checked through main `eccf8a892e`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
