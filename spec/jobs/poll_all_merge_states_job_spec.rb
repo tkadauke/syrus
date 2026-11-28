@@ -14,9 +14,9 @@ RSpec.describe PollAllMergeStatesJob do
     }.not_to have_enqueued_job(PollMergeStateJob).with(no_pr.id)
   end
 
-  it "fans out to PollMergeStateJob for external PRs (preempted-Job ingest path)" do
+  it "fans out to PollMergeStateJob for superseded external PR trackers" do
     external = Factories.job
-    external.update!(state: "closed", closure_reason: "preempted",
+    external.update!(state: "closed", closure_reason: "external_pr_superseded",
                      external_pr_number: 99, finished_at: Time.current)
 
     expect {

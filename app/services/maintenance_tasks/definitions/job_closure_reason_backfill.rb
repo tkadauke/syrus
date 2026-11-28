@@ -52,7 +52,14 @@ module MaintenanceTasks
         ).compact
         Job.transaction do
           job.update_columns(closure_reason: reason, updated_at: Time.current)
-          transition&.update!(metadata: transition.metadata.to_h.merge(metadata))
+          if transition
+            transition.update!(metadata: transition.metadata.to_h.merge(metadata))
+          else
+            StateTransition.create!(
+              subject: job, from_state: "closed", to_state: "closed", source: "system",
+              event_name: "closure_reason_backfill", metadata:
+            )
+          end
         end
         true
       end

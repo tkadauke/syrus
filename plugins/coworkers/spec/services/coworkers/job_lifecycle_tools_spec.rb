@@ -75,7 +75,7 @@ RSpec.describe "coworker Job lifecycle tools" do
     transition = StateTransition.for_subject(duplicate).recent.first
     expect(transition).to have_attributes(from_state: "implemented", to_state: "closed", source: "operator")
     expect(transition.metadata).to include(
-      "actor_type" => "Coworkers::Coworker", "actor_id" => coworker.id, "chat_session_id" => chat.id,
+      "actor_type" => "coworker", "actor_id" => coworker.id, "chat_session_id" => chat.id,
       "human_reason" => "QA confirmed the newer Job covers this work.", "canonical_job_id" => canonical.id
     )
   end
@@ -83,7 +83,7 @@ RSpec.describe "coworker Job lifecycle tools" do
   it "closes its own bookkeeping Job without confirmation when lifecycle autonomy allows it" do
     allow_job_lifecycle!
     job = Factories.job_record(
-      user: owner, repository:, state: "implemented", kind: "coworker_task",
+      user: owner, repository:, state: "implemented", kind: "coworker_task", issue_number: nil,
       origin: "coworkers", origin_id: coworker.id.to_s
     )
 
@@ -105,8 +105,14 @@ RSpec.describe "coworker Job lifecycle tools" do
 
     response = Mcp::Tools::CloseJobTool.call(job_id: job.id, reason: "not_needed", server_context:)
 
-    expect(chat.pending_actions.find(payload(response).fetch("pending_action_id"))).to have_attributes(action: "close_job")
+    action = chat.pending_actions.find(payload(response).fetch("pending_action_id"))
+    expect(action).to have_attributes(action: "close_job")
     expect(job.reload).to be_implemented
+
+    action.confirm!(user: owner)
+    expect(StateTransition.for_subject(job).recent.first.metadata).to include(
+      "actor_type" => "coworker", "actor_id" => coworker.id
+    )
   end
 
   it "rejects inaccessible Jobs without creating a pending action" do

@@ -54,7 +54,7 @@ module Mcp::Tools
         normalized_references = normalize_references!(job, references)
         context = McpToolContext.from_server_context(server_context)
         if autonomous_coworker_close?(context:, job:, definition:, arguments: {
-          job_id:, reason:, references:, note:
+          job_id:, reason:, references: references.presence, note: note.to_s.presence
         }.compact)
           StateTransition.with_source("operator", user: context.user, reason: definition.reason,
                                       metadata: { "actor_type" => "coworker", "actor_id" => context.agent_actor.id,

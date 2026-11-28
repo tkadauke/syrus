@@ -417,6 +417,11 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(uncertain.reload).to be_closed
       expect(uncertain.closure_reason).to eq("cancelled")
+      transition = StateTransition.for_subject(uncertain).where(to_state: "closed").recent.first
+      expect(transition).to have_attributes(source: "operator", user_id: user.id)
+      expect(transition.metadata).to include(
+        "actor_type" => "human", "actor_id" => user.id, "via" => "UI", "closure_reason" => "cancelled"
+      )
     end
 
     it "closes an investigation-proposed job as cancelled when rejected" do
