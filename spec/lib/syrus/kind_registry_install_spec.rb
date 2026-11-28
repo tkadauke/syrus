@@ -13,12 +13,14 @@ RSpec.describe Syrus::KindRegistry, "install and teardown" do
     expect(Job::Kind.values).to include("agent_insight")
     expect(Workflow::TriggerKind.values).to include("agent_insight")
     expect(Step::Kind.values).to include("agent_insight_run")
+    expect(Job::ClosureReason.values).to include("agent_insight")
 
     set_enabled(false)
 
     expect(Job::Kind.values).not_to include("agent_insight")
     expect(Workflow::TriggerKind.values).not_to include("agent_insight")
     expect(Step::Kind.values).not_to include("agent_insight_run")
+    expect(Job::ClosureReason.values).not_to include("agent_insight")
   end
 
   it "does not accumulate duplicates across repeated syncs" do
