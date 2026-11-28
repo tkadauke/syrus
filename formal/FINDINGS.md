@@ -9047,7 +9047,12 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   landing-lane lock ownership (display only), and the MySQL inspector reads
   statement summaries instead of the slow log. No engine invariant.
 
-Checked through main `f365f19802`. Each loop iteration continues from there:
+- Main through `d20445501d`: RunJob re-reads the Step before walking its
+  continuation (a failure branch may have rewritten its successor) and the
+  report Workflow after the handler; none follows a lineage lock. The rest is
+  macOS worker tooling and spec updates. Holds.
+
+Checked through main `d20445501d`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
