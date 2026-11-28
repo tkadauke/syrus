@@ -128,6 +128,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `cancel_local_mode` | chat | essential | write | no | `chat:local` | - | - | `local_mode` | gated (destructive) |
 | `cancel_stale_work` | chat | essential | write | yes | - | - | - | - | gated (operational, destructive) |
 | `clear_provider_circuit` | chat | essential | write | yes | - | - | - | - | gated (operational) |
+| `close_job` | chat | essential | write | no | - | - | - | - | deniable (material control) |
 | `complete_implement_step` | chat | essential | write | no | `chat:coding`, `chat:local` | - | - | - | gated (operational) |
 | `create_coding_job` | chat | essential | write | no | `chat:local` | - | - | `local_mode` | deniable (material control) |
 | `delete_proposal` | chat | essential | write | no | - | - | - | - | essential |
@@ -312,6 +313,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `base_refresh_retry_job` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | gated (operational) |
 | `cancel_stale_work` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational, destructive) |
 | `clear_provider_circuit` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational) |
+| `close_job` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | deniable (material control) |
 | `delete_proposal` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.proposals` | - | essential |
 | `detach_job` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational, external_write) |
 | `detach_repository` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `code.read` | - | essential |
