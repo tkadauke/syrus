@@ -423,7 +423,7 @@ invoking the agent, so provenance is captured even for a no-diff run.
 
 **No-change outcome:** identical to `implement` — a successful run with no
 diff raises `Steps::Base::NoChangesProduced`, which `propagate_fail_to_job!`
-turns into a `closure_reason: "no_changes"` Job closure instead of `:failed`.
+turns into a `closure_reason: "not_needed"` Job closure instead of `:failed`.
 This is the intended outcome for read-only skills (an `investigate` skill) and
 purely operational skills that only report.
 

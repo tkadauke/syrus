@@ -21,7 +21,7 @@ module Workflows
   # ordinary Workflows::JobLifecyclePropagation success/failure propagation
   # applies: success carries the Job from :running to :implemented, and a
   # failed investigate/submit_report step leaves the Job for the normal
-  # Retry path. The operator (or a chat close_job_successfully tool call)
+  # Retry path. The operator (or a chat close_job tool call)
   # then closes the Job with closure_reason: "investigation_reported" once
   # they've reviewed the report.
   class Investigation < Base

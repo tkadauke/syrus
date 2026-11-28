@@ -102,7 +102,7 @@ RSpec.describe Steps::PromotionPublish do
       expect(link.metadata).to eq("pr_state" => "merged")
       apply_pending_job_closures!
       expect(job.reload).to be_closed
-      expect(job.closure_reason).to eq("promotion_landed")
+      expect(job.closure_reason).to eq("pr_merged")
     end
 
     it "raises StepFailed when the target branch moved since the promotion started" do
@@ -145,7 +145,7 @@ RSpec.describe Steps::PromotionPublish do
       expect(link.metadata).to eq("pr_state" => "merged")
       apply_pending_job_closures!
       expect(job.reload).to be_closed
-      expect(job.closure_reason).to eq("promotion_landed")
+      expect(job.closure_reason).to eq("pr_merged")
     end
 
     it "opens the PR but leaves it for manual merge when operator approval is required" do

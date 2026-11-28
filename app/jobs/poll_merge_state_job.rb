@@ -194,12 +194,21 @@ class PollMergeStateJob < ApplicationJob
     return false unless @job.closed? && externally_superseded?(@job)
     return false if @job.external_pr_number.blank?
 
-    if pr.merged
-      @job.update!(closure_reason: "external_pr_merged")
-    elsif pr.state == "closed"
-      @job.update!(closure_reason: "external_pr_closed")
-    else
-      return false
+    reason = pr.merged ? "external_pr_merged" : ("external_pr_closed" if pr.state == "closed")
+    return false unless reason
+
+    Job.transaction do
+      @job.lock!
+      return false unless @job.closed? && externally_superseded?(@job)
+
+      @job.update!(closure_reason: reason)
+      StateTransition.create!(
+        subject: @job, from_state: "closed", to_state: "closed", source: "system",
+        event_name: "external_pr_terminal", metadata: {
+          "actor_type" => "system", "via" => "GitHub event", "closure_reason" => reason,
+          "closure_references" => [ { "type" => "pr", "id" => @job.external_pr_number } ]
+        }
+      )
     end
 
     Rails.logger.info("[PollMergeStateJob] finalized superseded #{@job.slug}: external PR ##{@job.external_pr_number} -> #{@job.closure_reason}")
@@ -208,7 +217,7 @@ class PollMergeStateJob < ApplicationJob
 
   def externally_superseded?(job)
     job.closure_reason == "preempted" ||
-      (job.external_pr_number.present? && job.closure_reason.to_s.end_with?("_superseded"))
+      Job::ClosureReason.external_pr_tracker_values.include?(job.closure_reason)
   end
 
   # The only closed Jobs `PollAllMergeStatesJob` fans out to are

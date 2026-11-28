@@ -24,6 +24,16 @@ RSpec.describe PollAllMergeStatesJob do
     }.to have_enqueued_job(PollMergeStateJob).with(external.id)
   end
 
+  it "does not treat unrelated superseded reasons as external PR trackers" do
+    unrelated = Factories.job
+    unrelated.update!(state: "closed", closure_reason: "briefing_superseded",
+                      external_pr_number: 99, finished_at: Time.current)
+
+    expect {
+      described_class.perform_now
+    }.not_to have_enqueued_job(PollMergeStateJob).with(unrelated.id)
+  end
+
   it "does not fan out for closed Syrus-authored PRs" do
     closed = Factories.job(pr_number: 7, branch_name: "syrus/issue-1-1")
     closed.close!

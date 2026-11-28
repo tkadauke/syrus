@@ -31,33 +31,35 @@ RSpec.describe "coworker Job lifecycle tools" do
     end.map(&:tool_name)
 
     expect(coworker_tools).to match_array(eligible_chat_tools)
-    expect(coworker_tools).to include("cancel_job", "approve_job", "retry_job")
+    expect(coworker_tools).to include("close_job", "approve_job", "retry_job")
   end
 
-  it "uses the shared lifecycle descriptor and mandatory cancellation pending action" do
+  it "uses the shared lifecycle descriptor and typed close pending action" do
     allow_job_lifecycle!
     duplicate = Factories.job_record(user: owner, repository:, state: "implemented")
     canonical = Factories.job_record(user: owner, repository:, state: "implemented", issue_number: 43)
 
-    response = Mcp::Tools::CancelJobTool.call(
-      job_id: duplicate.id,
-      reason: "QA confirmed the newer Job covers this work.",
-      canonical_job_id: canonical.id,
-      server_context:
+    response = Mcp::Tools::CloseJobTool.call(
+      job_id: duplicate.id, reason: "duplicate",
+      references: [ { type: "job", id: canonical.id } ],
+      note: "QA confirmed the newer Job covers this work.", server_context:
     )
 
     result = payload(response)
     action = chat.pending_actions.find(result.fetch("pending_action_id"))
-    entry = McpToolRegistry.entries(surface: :coworker).find { |candidate| candidate.tool == Mcp::Tools::CancelJobTool }
+    entry = McpToolRegistry.entries(surface: :coworker).find { |candidate| candidate.tool == Mcp::Tools::CloseJobTool }
     expect(entry.descriptor).to have_attributes(
       capability: Permissions::JobLifecycle::JOBS,
-      operation: "syrus.jobs/cancel@v1",
+      operation: "syrus.jobs/close@v1",
       defaults: include(AgentRole::COWORKER_CHAT => :ask)
     )
     expect(action).to have_attributes(
-      action: "cancel_job", subject: coworker, reason: "QA confirmed the newer Job covers this work."
+      action: "close_job", subject: coworker, reason: "QA confirmed the newer Job covers this work."
     )
-    expect(action.payload).to include("job_id" => duplicate.id, "canonical_job_id" => canonical.id)
+    expect(action.payload).to include(
+      "job_id" => duplicate.id, "closure_reason" => "duplicate",
+      "references" => [ { "type" => "job", "id" => canonical.id } ]
+    )
     expect(duplicate.reload).to be_implemented
 
     action.confirm!(user: owner)
@@ -67,7 +69,8 @@ RSpec.describe "coworker Job lifecycle tools" do
     expect(transition).to have_attributes(from_state: "implemented", to_state: "closed", source: "operator")
     expect(transition.metadata).to include(
       "actor_type" => "coworker", "actor_id" => coworker.id, "chat_session_id" => chat.id,
-      "human_reason" => "QA confirmed the newer Job covers this work.", "canonical_job_id" => canonical.id
+      "closure_note" => "QA confirmed the newer Job covers this work.",
+      "closure_references" => [ { "type" => "job", "id" => canonical.id } ]
     )
   end
 
@@ -110,7 +113,7 @@ RSpec.describe "coworker Job lifecycle tools" do
     allow_job_lifecycle!
     inaccessible = Factories.job_record(repository: Factories.repository(user: Factories.user), state: "implemented")
 
-    response = Mcp::Tools::CancelJobTool.call(job_id: inaccessible.id, reason: "Obsolete.", server_context:)
+    response = Mcp::Tools::CloseJobTool.call(job_id: inaccessible.id, reason: "obsolete", server_context:)
 
     expect(response).to be_error
     expect(chat.pending_actions).to be_empty
@@ -120,7 +123,7 @@ RSpec.describe "coworker Job lifecycle tools" do
   it "enforces a canonical deny rule before creating the lifecycle pending action" do
     job = Factories.job_record(user: owner, repository:, state: "implemented")
     descriptor = McpToolRegistry.entries(surface: :coworker)
-      .find { |entry| entry.tool == Mcp::Tools::CancelJobTool }.descriptor
+      .find { |entry| entry.tool == Mcp::Tools::CloseJobTool }.descriptor
     PermissionRule.create!(
       owner_user: owner, created_by_user: owner, updated_by_user: owner,
       subject_selector_type: "agent", subject_selector_id: coworker.id.to_s, subject_role_keys: [],
@@ -129,7 +132,7 @@ RSpec.describe "coworker Job lifecycle tools" do
       policy: "deny", policy_layer: "agent", source: "operator", provenance: {}
     )
 
-    response = Mcp::Tools::CancelJobTool.call(job_id: job.id, reason: "Obsolete.", server_context:)
+    response = Mcp::Tools::CloseJobTool.call(job_id: job.id, reason: "obsolete", server_context:)
 
     expect(response).to be_error
     expect(chat.pending_actions).to be_empty
