@@ -62,7 +62,7 @@ RSpec.describe RunJob, "handing back Runs it will not drive inline" do
     successor = nil
     allow_any_instance_of(described_class).to receive(:perform_step) do |run_job|
       successor = off_chain_run(91)
-      run_job.instance_variable_set(:@shutdown_requested, true)
+      Syrus::QueueDrain.local_draining!
     end
     allow_any_instance_of(described_class).to receive(:next_inline_run) { successor }
 

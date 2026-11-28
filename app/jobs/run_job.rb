@@ -149,23 +149,19 @@ class RunJob < ApplicationJob
     return if hand_back_unknown_step_kind?
     return fail_unknown_step_kind! unless step_kind_provided_here?(@step)
 
-    @shutdown_requested = false
-    prior_trap = Signal.trap("TERM") do
-      @shutdown_requested = true
-      prior_trap.call if prior_trap.respond_to?(:call)
-    end
-
+    # The first step always runs: this job was claimed, and returning now
+    # would leave its Run queued with no queue job. Successors are what a
+    # draining worker hands back (#shutdown_requested?).
     loop do
-      break if @shutdown_requested
       break if defer_for_macos_worker_drain?
       perform_step
       next_run = next_inline_run
       # An inline successor this process cannot run goes back to the queue
       # through the ordinary hand-back, for a worker that provides its kind.
       next_run = nil if next_run && !step_kind_provided_here?(next_run.step)
-      release_inline_held_runs!(except: @shutdown_requested ? nil : next_run)
+      release_inline_held_runs!(except: shutdown_requested? ? nil : next_run)
       break unless next_run
-      if @shutdown_requested
+      if shutdown_requested?
         Rails.logger.info("[RunJob] SIGTERM — yielding at step boundary for Run ##{@run.id}, successor Run ##{next_run.id} handed back to the queue")
         break
       end
@@ -203,7 +199,6 @@ class RunJob < ApplicationJob
       raise
     end
   ensure
-    Signal.trap("TERM", prior_trap) if prior_trap
     release_inline_held_runs!(on_exit: true)
     Thread.current[::Run::INLINE_HELD_RUN_IDS] = prior_held_run_ids
     Thread.current[:syrus_current_run] = nil
@@ -1237,6 +1232,17 @@ class RunJob < ApplicationJob
     end
   end
 
+  # This worker process has begun a graceful shutdown: stop chaining inline
+  # successors and hand them back to the queue, where an up-to-date worker
+  # takes them. Process-wide (Syrus::QueueDrain.local_draining?, set by
+  # SolidQueue's worker-stop hook), never a per-job TERM trap: a worker runs
+  # several RunJob threads, and a trap restored by whichever job finished
+  # first removed every other job's, so those jobs kept chaining successors on
+  # the old code for the whole drain.
+  def shutdown_requested?
+    Syrus::QueueDrain.local_draining?
+  end
+
   # A Run that never started has nothing to lose: the claim transaction rolled
   # back with the connection, so the Run is still queued exactly as it was.
   # Failing it charged the step for the worker's infrastructure. A macOS
@@ -1259,7 +1265,7 @@ class RunJob < ApplicationJob
 
       Rails.logger.warn(
         "[RunJob] lost the database connection before Run ##{@run.id} was claimed " \
-          "(#{error.class}: #{error.message})#{" during shutdown" if @shutdown_requested} - " \
+          "(#{error.class}: #{error.message})#{" during shutdown" if shutdown_requested?} - " \
           "delivering it again in #{CONNECTION_LOSS_REDELIVERY_DELAY.inspect}"
       )
       defer_run(@run.id, CONNECTION_LOSS_REDELIVERY_DELAY)
@@ -1296,7 +1302,7 @@ class RunJob < ApplicationJob
     @run.agent_outcome = AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
     log(
       "worker lost its database connection while #{@step&.kind} ran" \
-        "#{" during shutdown" if @shutdown_requested}; recording the Run as interrupted by a lost worker",
+        "#{" during shutdown" if shutdown_requested?}; recording the Run as interrupted by a lost worker",
       kind: "system"
     )
   rescue StandardError => e
@@ -1444,11 +1450,10 @@ class RunJob < ApplicationJob
 
   def continue_inline_after_controlled_failure
     loop do
-      break if @shutdown_requested
       next_run = next_inline_run
-      release_inline_held_runs!(except: @shutdown_requested ? nil : next_run)
+      release_inline_held_runs!(except: shutdown_requested? ? nil : next_run)
       break unless next_run
-      if @shutdown_requested
+      if shutdown_requested?
         Rails.logger.info("[RunJob] SIGTERM — yielding at step boundary for Run ##{@run.id}, successor Run ##{next_run.id} handed back to the queue")
         break
       end

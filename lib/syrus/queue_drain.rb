@@ -10,8 +10,26 @@ module Syrus
   # worker routing treat a stamped process as no longer consuming.
   module QueueDrain
     METADATA_KEY = "draining_since".freeze
+    # This process's own drain, for code running inside it (RunJob stops
+    # chaining inline successors). One flag per process: every job thread in
+    # a draining worker sees it, which a per-job signal trap could not
+    # guarantee.
+    LOCAL_DRAINING = Concurrent::AtomicBoolean.new(false)
 
     module_function
+
+    def local_draining!
+      LOCAL_DRAINING.make_true
+    end
+
+    def local_draining?
+      LOCAL_DRAINING.true?
+    end
+
+    # Test seam; a real worker never stops draining.
+    def reset_local_draining!
+      LOCAL_DRAINING.make_false
+    end
 
     # The worker's own process record is private to SolidQueue; its id is the
     # public handle.

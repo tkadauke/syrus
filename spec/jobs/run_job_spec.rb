@@ -2241,7 +2241,7 @@ RSpec.describe RunJob, :ci_only do
         result = original.call(*args)
         run_job = original.receiver
         if result && run_job.instance_variable_get(:@step)&.kind == "implement"
-          run_job.instance_variable_set(:@shutdown_requested, true)
+          Syrus::QueueDrain.local_draining!
         end
         result
       end
@@ -2273,12 +2273,12 @@ RSpec.describe RunJob, :ci_only do
 
       # Simulate SIGTERM arriving after implement's Run is picked up as next_run
       # but before its perform_step is called: set the flag while @step is still
-      # "implement" (the step that just succeeded), so the top-of-loop guard fires.
+      # "prepare" (the step that just succeeded), so the step-boundary guard fires.
       allow_any_instance_of(RunJob).to receive(:next_inline_run).and_wrap_original do |original, *args|
         result = original.call(*args)
         run_job = original.receiver
         if result && run_job.instance_variable_get(:@step)&.kind == "prepare"
-          run_job.instance_variable_set(:@shutdown_requested, true)
+          Syrus::QueueDrain.local_draining!
         end
         result
       end
@@ -2290,7 +2290,7 @@ RSpec.describe RunJob, :ci_only do
       prepare_step = wf.steps.find_by(kind: "prepare")
       expect(prepare_step.reload.state).to eq("succeeded")
 
-      # implement's Run is queued — the top-of-loop `break if @shutdown_requested`
+      # implement's Run is queued — the step-boundary drain check (shutdown_requested?)
       # fired before perform_step was called for implement.
       implement_step = wf.steps.find_by(kind: "implement")
       expect(implement_step.runs.first.state).to eq("queued")
