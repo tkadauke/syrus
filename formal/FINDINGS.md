@@ -5165,6 +5165,18 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## M88. A Step parked on a question still holds back what follows it — holds
+
+Workflow questions added `awaiting_answer` for Runs and Steps. The distributed
+ready set scans only queued and running Steps, so a serial Step parked on a
+question is skipped by the scan rather than stopping it, unlike a running
+serial Step. Nothing after it can start anyway: `Step#dependencies_settled?`
+treats the parked Step as unsettled (it is not terminal), and every later Step
+depends on it at least transitively (a Step's default dependency is its
+predecessor; fan-out graders depend on their fan-out Step). The serial barrier
+(`ReadySet.lean`) therefore holds while an agent waits for an answer; the
+assumption is that no Step after a parked one declares edges that bypass it.
+
 ## M87. A landing bundle never lands a member ahead of its prerequisite — proved, no bug
 
 `LandingBundleAssembler::Scopes::PriorityTier` keeps only candidates whose
