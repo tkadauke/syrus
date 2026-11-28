@@ -91,7 +91,8 @@ RSpec.describe "consequence classification of every MCP tool" do
     it "keeps deniable reads and Job edits deniable for their stated reasons" do
       {
         "read_run_transcript" => :confidential_cross_boundary, "get_job_diff" => :confidential_cross_boundary,
-        "approve_job" => :material_control, "update_job" => :material_control,
+        "approve_job" => :material_control, "close_job" => :material_control,
+        "update_job" => :material_control,
         "grant_permission" => :privilege_change, "patch_workflow" => :autonomy_expansion
       }.each do |tool, reason|
         entry = registered(tool, source: "core").find { |candidate| candidate.surface != :coworker }
