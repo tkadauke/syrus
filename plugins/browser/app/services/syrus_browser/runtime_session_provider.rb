@@ -1,3 +1,5 @@
+require "socket"
+
 module SyrusBrowser
   # DOC-17's first concrete RuntimeSessionProvider: a headless-Chromium
   # session driving the repo's own dev server, via the same
@@ -57,6 +59,16 @@ module SyrusBrowser
       result = Syrus::Host::PreviewProcessLauncher.new(workspace_ref, run: run).launch!(key: workspace_ref, port: port)
 
       { workspace_ref: workspace_ref, pid: result.pid, port: result.port, url: result.url }
+    end
+
+    def session_live?(session_id)
+      runtime_session = find_runtime_session(session_id)
+      preview = running_preview_for!(runtime_session)
+      Process.kill(0, Integer(preview.fetch(:pid)))
+      Socket.tcp("127.0.0.1", Integer(preview.fetch(:port)), connect_timeout: 1, &:close)
+      true
+    rescue Errno::ECONNREFUSED, Errno::ESRCH, Errno::ETIMEDOUT, SocketError
+      false
     end
 
     def build_or_reload(session_id, options)
