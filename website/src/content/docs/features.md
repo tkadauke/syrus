@@ -2523,6 +2523,18 @@ repository scope. Lifecycle capabilities apply only to Jobs filed by that same
 coworker, never to ordinary chats, and every autonomous action records the
 coworker, matching permission rule, Job, repository, and action. Normal Job
 eligibility, review evidence, landing queue, and retry safeguards still apply.
+Maximum open Jobs, daily self-approvals, and feedback rounds bound each
+coworker/repository grant. Sensitive changes are excluded from self-approval
+by default, and bug fixes need a regression spec that fails at the base revision
+and passes at the implementation HEAD.
+
+Each action begins in shadow mode so owners can compare the predicted action
+with their own decision before enabling it. Once enabled, the coworker's
+**Autonomy inbox** shows each independent action with its rule, evidence, and
+guardrail outcomes, plus a digest covering the last 24 hours. A one-click hold
+manually pauses a self-approved Job before landing. A per-coworker kill switch
+revokes all five autonomy capabilities together while leaving unrelated
+permissions intact.
 
 When provider routing selects a named coworker for repository review, Syrus
 freezes a protected context containing only that identity, applicable

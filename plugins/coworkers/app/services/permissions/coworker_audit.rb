@@ -15,6 +15,7 @@ module Permissions
       coworker_permission_revoked
       coworker_syrus_chat_spawned
       coworker_job_autonomy_action
+      coworker_job_autonomy_disabled
     ].freeze
 
     def self.record!(event, owner:, coworker:, **details)

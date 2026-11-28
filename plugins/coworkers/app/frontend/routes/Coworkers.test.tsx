@@ -1223,6 +1223,40 @@ it("lists and manages schedules on the coworker page", async () => {
   await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/coworkers/7/schedules/31/fire_now", expect.objectContaining({ method: "POST" })))
 })
 
+it("shows autonomous evidence and holds a self-approved Job with one click", async () => {
+  const autonomy = {
+    actions: [
+      {
+        id: 91,
+        action: "approve_job",
+        occurred_at: "2026-11-28T09:00:00Z",
+        rule_id: 17,
+        evidence: { implementation_head: "abc123" },
+        guardrail_outcomes: { required_reviews: { passed: true } },
+        job: { id: 42, slug: "JOB-42", title: "Repair the release", path: "/jobs/42", state: "approved", held: false },
+        hold_available: true
+      }
+    ],
+    digest: { approve_job: 1 },
+    autonomy_enabled: true
+  }
+  const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return jsonResponse({ message: "Paused" })
+    if (String(input).endsWith("/autonomy")) return jsonResponse(autonomy)
+    return jsonResponse(detailPayload)
+  })
+  vi.stubGlobal("fetch", fetchSpy)
+  renderRoute("/coworkers/7")
+  await screen.findByRole("heading", { name: "Maya" })
+  fireEvent.click(screen.getByRole("button", { name: "Autonomy inbox" }))
+
+  expect(await screen.findByText("Approve on JOB-42 under rule 17")).toBeInTheDocument()
+  expect(screen.getByText(/abc123/)).toBeInTheDocument()
+  expect(screen.getByText("Required reviews")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Hold Job" }))
+  await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/jobs/42/pause", expect.objectContaining({ method: "POST" })))
+})
+
 it("renders Syrus without a workspace or main chat and links its fixed surfaces", async () => {
   const fetchSpy = vi.fn()
   vi.stubGlobal("fetch", fetchSpy)

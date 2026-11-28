@@ -79,7 +79,8 @@ class Coworkers::Coworker < Syrus::Host::Record
     Permissions::CoworkerAudit.record!(
       "coworker_job_autonomy_action", owner: owner_user, coworker: self,
       permission_rule_id: authorization.fetch("rule_id"), job_id: job.id,
-      repository_id: job.repository_id, autonomous_action: authorization.fetch("tool_name")
+      repository_id: job.repository_id, autonomous_action: authorization.fetch("tool_name"),
+      evidence: authorization.fetch("evidence", {}), guardrail_outcomes: authorization.fetch("guardrail_outcomes", {})
     )
   end
   def record_job_autonomy_shadow!(authorization:, pending_action:)
