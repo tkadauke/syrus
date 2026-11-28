@@ -823,7 +823,16 @@ class Job < ApplicationRecord
 
     # Retry pathway: the operator clicked Retry on a failed Job.
     # Goes back to :queued so a new workflow can be instantiated.
-    event :retry_after_failure do
+    #
+    # A failed Job keeps its approval metadata so a landing-start blocker can
+    # restore it to :approved (restore_approved_after_landing_start_blocker).
+    # A retry starts a new attempt instead, so that approval no longer
+    # describes the work: leaving it behind let a Job come back to
+    # :implemented still carrying an operator approval. The merge-state poll
+    # read it as approval, re-approved the Job as `github_review` with no
+    # review behind it, and the landing it then launched failed "PR is not
+    # approved".
+    event :retry_after_failure, after: :clear_approval_metadata do
       transitions from: :failed, to: :queued
       transitions from: :running, to: :queued
     end
@@ -1304,6 +1313,14 @@ class Job < ApplicationRecord
 
   def approval_withdrawn?
     approval_withdrawn_at.present?
+  end
+
+  # Whether the Job carries a recorded approval: who or what approved it, and
+  # when. A Job in :approved or :landing must always have one
+  # (Invariants::ApprovalBacking), and LandingApprovalGate refuses to start a
+  # landing without it.
+  def approval_recorded?
+    approved_at.present? && approved_via.present?
   end
 
   def record_github_review_approval!(review_url:, approved_at: Time.current, reviewer_user: nil)

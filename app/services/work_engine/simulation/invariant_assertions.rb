@@ -41,6 +41,7 @@ module WorkEngine
     class InvariantAssertions
       DEFAULT_SUSTAIN_TICKS = {
         "landing_progress" => 10,
+        "approval_backing" => 1,
         "slot_holders" => 3,
         "retry_storms" => 1,
         "failed_blockers" => 5,

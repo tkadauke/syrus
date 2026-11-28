@@ -60,6 +60,20 @@ RSpec.describe PollMergeStateJob, :ci_only do
     expect(job.approved_at).to be_present
   end
 
+  # Regression: a Job approved by an operator, force-failed by runaway
+  # protection, and brought back to :implemented by a retry still carried the
+  # operator's approval columns. This poll read them as approval and
+  # re-approved the Job as `github_review` with no review behind it, replacing
+  # the operator's record, so the landing it launched failed "PR is not
+  # approved".
+  it "does not treat leftover approval metadata on an implemented Job as approval" do
+    allow_any_instance_of(GithubClient).to receive(:pr_reviews).and_return([])
+    job.update_columns(approved_at: 2.hours.ago, approved_via: "operator", approved_by_user_id: user.id)
+
+    expect { described_class.perform_now(job.id) }.not_to change { job.reload.state }.from("implemented")
+    expect(job.approved_via).to eq("operator")
+  end
+
   # Regression: GitHub's ETag does not change when it finishes computing
   # mergeability, so the response cache kept serving an "unknown" PR as 304
   # Not Modified. The landing queue waited on GitHub indefinitely instead of

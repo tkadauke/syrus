@@ -99,6 +99,13 @@ module Factories
       updates = { state: desired_state }
       updates[:finished_at] = attrs[:finished_at] if attrs.key?(:finished_at)
       updates[:closure_reason] = attrs[:closure_reason] if attrs.key?(:closure_reason)
+      # An approved or landing Job was approved by someone: record it the way
+      # Job#approve! does, unless the spec says otherwise (a key given
+      # explicitly, even nil, is kept as written).
+      if %w[approved landing].include?(desired_state.to_s)
+        updates[:approved_at] = Time.current unless attrs.key?(:approved_at)
+        updates[:approved_via] = "operator" unless attrs.key?(:approved_via)
+      end
       job.update_columns(updates)
       job.reload
     end

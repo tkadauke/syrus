@@ -180,6 +180,9 @@ la:
       landing_progress:
         title: "Opus probatum et appulsurum progreditur"
         violation: "%{job} iam %{hours} horas %{state} est sine Run activo, sine WorkUnit activa, sine impedimento appulsus nominato."
+      approval_backing:
+        title: "Opus probatum et appulsurum probationem inscriptam habet"
+        violation: "%{job} %{state} est sed probationem inscriptam non habet (deest %{missing}); appellere non potest donec iterum probetur."
       slot_holders:
         title: "Loci concurrentes tantum ab opere currere potente tenentur"
         violation: "%{unit} locum %{slot} in %{repository} tenet, sed currere non potest (%{reason})."

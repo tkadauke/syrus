@@ -28,6 +28,7 @@ module Invariants
   def self.registry
     [
       Invariants::LandingProgress,
+      Invariants::ApprovalBacking,
       Invariants::SlotHolders,
       Invariants::RetryStorms,
       Invariants::FailedBlockers,

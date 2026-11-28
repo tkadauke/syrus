@@ -1597,6 +1597,26 @@ describe "running / failed lifecycle (new in this commit)" do
           .to change { job.reload.state }.from("failed").to("queued")
       end
 
+      # Regression: a failed Job keeps its approval so a landing-start blocker
+      # can restore it, but a retry is a new attempt. The leftover approval
+      # rode the retry back to :implemented, where the merge-state poll read
+      # it as approval and re-approved the Job without any review behind it.
+      it "withdraws a leftover approval when a failed Job is retried" do
+        approver = Factories.user
+        job = Factories.job_record(state: "failed")
+        job.update_columns(approved_at: 1.hour.ago, approved_via: "operator", approved_by_user_id: approver.id,
+                           approval_evidence: { "github_review_id" => 12 })
+
+        job.retry_after_failure!
+        job.save!
+
+        expect(job.reload).to have_attributes(
+          state: "queued", approved_at: nil, approved_via: nil, approved_by_user_id: nil, approval_evidence: {}
+        )
+        expect(job.approval_withdrawn_at).to be_present
+        expect(job).not_to be_approval_recorded
+      end
+
       it "transitions :running → :queued via retry_after_failure! for stale retry recovery" do
         job = Factories.job_record(state: "running")
         expect { job.retry_after_failure!; job.save! }

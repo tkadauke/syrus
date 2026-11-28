@@ -65,7 +65,11 @@ Changing policy does not silently clear an existing pause. Use **Resume landing*
 
 Landing failures are either deferrals or rejections. Deferrals keep approval and retry after transient infrastructure, stale-base, preparation, or start-blocker conditions. Genuine validation failures return work to implemented and clear approval. The recorded explanation and stable failure code make the decision auditable.
 
-Before dispatch, Syrus rechecks current approval policy and approver access. A no-longer-valid approval blocks without being overrideable for solo Jobs, Epic trains, and bundles.
+A failed Job keeps its approval so a landing that could not start can be restored to `approved`. Retrying a failed Job starts a new attempt and withdraws that approval: the Job returns to `implemented` and needs approving again before it lands. Syrus never re-approves a Job from an approval it no longer holds.
+
+A landing that cannot place a step on any live worker, including a worker that fails an environment check the step needs, keeps its approval and waits in `approved` (`waiting_for_capable_worker`) until a capable worker is live. It is not relaunched in the meantime.
+
+Before dispatch, Syrus rechecks current approval policy and approver access. A Job without a recorded approval never starts a landing. A no-longer-valid approval blocks without being overrideable for solo Jobs, Epic trains, and bundles.
 
 An operator can override an overridable landing blocker once for a Job. The override applies to the exact blocker it was granted for (its kind and details, such as which checks were failing or which Job's CI repair was running). A different blocker of the same kind later needs its own override.
 

@@ -19,7 +19,16 @@ class AutoMergeGate
     def blocked? = outcome == :blocked
   end
 
+  # Only an approved or landing Job holds an approval. Approval metadata on a
+  # Job in any other state is history: a failed Job keeps it so a landing-start
+  # blocker can restore the approval, and until a retry cleared it, a retried
+  # Job carried it back to :implemented. PollMergeStateJob read that leftover
+  # as approval, re-approved the Job as `github_review` (replacing the
+  # operator's record with one no review stood behind), and the landing it
+  # launched failed "PR is not approved".
   def self.syrus_side_approval?(job)
+    return false unless job.approved? || job.landing?
+
     SYRUS_SIDE_APPROVAL_VIAS.include?(job.approved_via.to_s) && job.approved_at.present?
   end
 
@@ -93,14 +102,12 @@ class AutoMergeGate
   # GitHub. The github_review via is intentionally excluded; the
   # GitHub side already passes via formal_approval?.
   #
-  # We deliberately do NOT use Job#approved? here. That's the AASM
-  # state predicate; by the time AutoMerge runs the gate, the Job
-  # has already transitioned :approved → :landing, so #approved?
-  # returns false even though the operator did approve. The
-  # persistent metadata columns (approved_via + approved_at) are
-  # the source of truth — fail_landing / defer_landing clear them,
-  # so "syrus-side via + at present" really does mean "still
-  # approved" regardless of current state.
+  # The persistent metadata columns (approved_via + approved_at) are the
+  # source of truth for who approved, but only while the Job is :approved or
+  # :landing (by the time AutoMerge runs the gate the Job is :landing, so
+  # Job#approved? alone would be wrong). fail_landing and unapprove clear the
+  # columns; a failed Job keeps them for restoration, which is why the state
+  # is checked too.
   def syrus_side_approval?
     self.class.syrus_side_approval?(@job)
   end

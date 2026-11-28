@@ -710,8 +710,6 @@ class LandingQueueProcessor
   end
 
   def landing_approval_satisfied?(job)
-    return true if job.approved_via_auto_rule?
-
     LandingApprovalGate.satisfied?(job, policy: delivery_policy_for(job))
   end
 

@@ -210,6 +210,9 @@ en:
       landing_progress:
         title: "Approved and landing work progresses"
         violation: "%{job} has been %{state} for %{hours}h with no active Run, no active WorkUnit, and no named landing blocker."
+      approval_backing:
+        title: "Approved and landing work carries a recorded approval"
+        violation: "%{job} is %{state} but has no recorded approval (missing %{missing}); it cannot land until it is approved again."
       slot_holders:
         title: "Concurrency slots are held only by runnable work"
         violation: "%{unit} holds the %{slot} slot in %{repository} but cannot run (%{reason})."

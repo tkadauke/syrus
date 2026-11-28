@@ -1,0 +1,64 @@
+name: a retried Job is not re-approved from its leftover approval
+# An operator approves a Job, and before its landing starts, runaway
+# protection force-fails it while it is approved (in production, after a
+# string of landings that could not place a step). A
+# failed Job keeps its approval columns, so a landing-start blocker can
+# restore it. Its PR is ready and its workflow succeeded, so the reconciler
+# brings it back to implemented (retry_after_failure, then mark_implemented),
+# the same transitions a successful repair workflow propagates.
+#
+# The retry used to leave the operator's approval behind on the implemented
+# Job. The real merge-state poll read it as approval (AutoMergeGate looked at
+# the columns alone), re-approved the Job as `github_review` with no review
+# behind it, and the landing it launched failed "PR is not approved" -- after
+# taking the landing slot. A retry now withdraws the stale approval, the gate
+# only counts approval on an approved or landing Job, and the Job waits in
+# implemented for an operator.
+repository:
+  owner: simulation
+  name: retried-job-does-not-reapprove
+  auto_merge_enabled: true
+git:
+  commits:
+    base: {}
+  branches:
+    main: base
+jobs:
+  feature:
+    title: Feature force-failed while approved
+    workflow:
+      template: true
+      kind: initial
+outcomes:
+  default: success
+max_ticks: 60
+events:
+  - name: operator approves once implemented
+    once: true
+    when:
+      job:
+        id: feature
+        state: implemented
+    do:
+      approve: feature
+  - name: runaway protection force-fails the approved Job
+    once: true
+    when:
+      job:
+        id: feature
+        state: approved
+    do:
+      fail: feature
+success_states:
+  feature:
+    - implemented
+expect:
+  jobs:
+    feature:
+      - implemented
+  events_ordered:
+    - event operator approves once implemented
+    - event runaway protection force-fails the approved Job
+    - "from failed to implemented"
+  absent_events:
+    - "landing_queue dispatched"

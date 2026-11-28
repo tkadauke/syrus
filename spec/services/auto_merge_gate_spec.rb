@@ -161,6 +161,21 @@ RSpec.describe AutoMergeGate do
     expect(result).to be_approved
   end
 
+  # Regression: the approval columns are history on a Job that is neither
+  # approved nor landing. A failed Job keeps them for restoration, and a
+  # retried one carried them back to :implemented, where PollMergeStateJob
+  # read them as approval and re-approved the Job without any review.
+  it "does not count approval metadata left on a Job that is not approved or landing" do
+    %w[implemented failed queued].each do |state|
+      job.update_columns(state: state, approved_at: Time.current, approved_via: "operator")
+
+      expect(described_class.syrus_side_approval?(job.reload)).to be(false), "expected no approval from :#{state}"
+      result = described_class.new(job: job, client: client).evaluate
+      expect(result).not_to be_approved
+      expect(result.reason).to include("not approved")
+    end
+  end
+
   it "ignores github_review approvals as a Syrus-side gate bypass" do
     # github_review approvals are already counted via pr_reviews — they
     # shouldn't be double-counted through the local-DB path. With no

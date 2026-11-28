@@ -245,6 +245,13 @@ module WorkEngine
           updates[key] = attrs[key] if attrs.key?(key)
         end
         updates["approved_at"] = Time.zone.parse(updates["approved_at"]) if updates["approved_at"].present?
+        # A seeded approved or landing Job was approved by someone: record it
+        # the way Job#approve! does, unless the scenario says otherwise (a key
+        # given explicitly, even blank, is kept as written).
+        if %w[approved landing].include?(updates["state"])
+          updates["approved_via"] = "operator" unless attrs.key?("approved_via")
+          updates["approved_at"] = Time.current unless attrs.key?("approved_at")
+        end
         updates["created_at"] = Time.zone.parse(updates["created_at"]) if updates["created_at"].present?
         updates["updated_at"] = Time.zone.parse(updates["updated_at"]) if updates["updated_at"].present?
         updates["mergeability_checked_at"] = Time.zone.parse(updates["mergeability_checked_at"]) if updates["mergeability_checked_at"].present?

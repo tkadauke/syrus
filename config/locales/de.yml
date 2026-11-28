@@ -180,6 +180,9 @@ de:
       landing_progress:
         title: "Freigegebene und landende Arbeit kommt voran"
         violation: "%{job} ist seit %{hours} h %{state}, ohne aktiven Lauf, ohne aktive WorkUnit und ohne benannten Landeblocker."
+      approval_backing:
+        title: "Freigegebene und landende Arbeit hat eine erfasste Freigabe"
+        violation: "%{job} ist %{state}, hat aber keine erfasste Freigabe (es fehlt %{missing}); es kann erst nach erneuter Freigabe landen."
       slot_holders:
         title: "Nebenläufigkeits-Slots werden nur von lauffähiger Arbeit belegt"
         violation: "%{unit} belegt den Slot %{slot} in %{repository}, kann aber nicht laufen (%{reason})."

@@ -343,7 +343,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     )
     target_user = Factories.user(email_address: "target@example.com")
     workflow = Factories.job(user: admin, repository: repository).initial_run.step.workflow
-    workflow.job.update_columns(state: "approved", pr_number: 99, auto_merge_enabled: true, approved_at: 1.minute.ago)
+    workflow.job.update_columns(state: "approved", pr_number: 99, auto_merge_enabled: true, approved_at: 1.minute.ago, approved_via: "operator")
     workflow.job.update_columns(branch_name: "syrus/direct-#{workflow.job.id}")
     provider_classification = workflow.runs.first.create_run_failure_classification!(
       classification: "provider_usage_limit",
