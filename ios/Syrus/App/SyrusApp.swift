@@ -13,6 +13,7 @@ struct SyrusApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
                     Task { await model.push.refreshAuthorization() }
+                    model.web.resume()
                     model.syncPush()
                 }
         }
@@ -29,9 +30,11 @@ struct RootView: View {
                 model: model.web,
                 onSwitchServer: { Task { await model.switchServer() } },
                 onEnableNotifications: { Task { await model.push.enableNotifications() } },
+                onShowDiagnostics: { model.showsDiagnostics = true },
                 notificationsStatus: model.push.statusLabel
             )
             .task(id: server) { model.connect() }
+            .sheet(isPresented: $model.showsDiagnostics) { DiagnosticsView(model: model) }
         } else {
             ConnectionView(store: model.servers)
         }
