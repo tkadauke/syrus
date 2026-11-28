@@ -8,6 +8,11 @@ RSpec.describe PlannedExecutionOverrides::Operation do
   let(:step) { workflow.steps.create!(kind: "prepare", position: 1, state: "queued") }
   let(:run) { step.runs.create!(job: job, user: user, trigger_kind: "initial", state: "queued") }
 
+  before do
+    missing_workspace = Pathname.new(Dir.tmpdir).join("planned-execution-override-spec-#{SecureRandom.hex}")
+    allow(WorkflowWorkspace).to receive(:path_for).and_return(missing_workspace)
+  end
+
   def operation(profile: "linux", reason: "Correct classifier placement", expected_revision: nil)
     described_class.new(job: job, profile: profile, actor: user, reason: reason, provenance: "spec", expected_revision: expected_revision)
   end
