@@ -125,16 +125,20 @@ module RuntimeImages
       nil
     end
 
-    # Warms the cache. Never raises, never evicts, and stands down when disk
-    # pressure is already high so speculation cannot starve real work.
+    # Warms the cache. Never raises and stands down when disk pressure is
+    # already high. Prefetched entries are unleased, so enforcing the
+    # administrator ceiling may immediately evict an oversized image or the
+    # least-recently-used speculative entry.
     def prefetch(images)
       Array(images).map do |image|
         next PrefetchResult.new(image: image, outcome: "skipped_disabled", error: nil) unless @prefetch_active
         next PrefetchResult.new(image: image, outcome: "skipped_pressure", error: nil) if pressure[:level] != "ok"
         next PrefetchResult.new(image: image, outcome: "skipped_not_pullable", error: nil) unless image.reload.pullable?
         begin
-          ensure_local(image, prefetch: true)
-          PrefetchResult.new(image: image, outcome: "ready", error: nil)
+          entry, = ensure_local(image, prefetch: true)
+          evict(target_bytes: @max_bytes)
+          outcome = RuntimeImageCacheEntry.exists?(entry.id) ? "ready" : "evicted_size_limit"
+          PrefetchResult.new(image: image, outcome: outcome, error: nil)
         rescue Error => e
           PrefetchResult.new(image: image, outcome: "failed", error: e)
         end

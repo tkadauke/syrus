@@ -69,13 +69,11 @@ module Coworkers
     attr_reader :environment, :now
 
     def launch_failure_threshold
-      configured = Syrus::Host::Settings.coworker_environment_policy.dig("base", "automatic_rollback_threshold")
-      explicit = AppSetting.current.coworker_environment_policy.to_h.dig("base", "automatic_rollback_threshold")
-      explicit.nil? ? (AppSetting.current.coworker_environment_launch_failure_threshold || configured) : configured
+      Syrus::Host::Settings.coworker_environment_automatic_rollback_threshold
     end
 
     def rollback_retention_count
-      AppSetting.current.coworker_environment_rollback_retention_count || 2
+      Syrus::Host::Settings.coworker_environment_rollback_retention_count
     end
 
     def rollback_target(failed_activation)

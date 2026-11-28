@@ -430,6 +430,22 @@ RSpec.describe RuntimeImages::WorkerCache do
       expect(entry.reload.prefetched).to be(false)
     end
 
+    it "evicts speculative entries to stay within the administrator cache ceiling" do
+      bounded = described_class.new(engine: engine, service: service, hostname: "w1", max_bytes: 100, prefetch_active: true)
+      first = publish("prefetch-bounded-a")
+      second = publish("prefetch-bounded-b")
+
+      expect(bounded.prefetch([ first, second ]).map(&:outcome)).to eq(%w[ready ready])
+      expect(RuntimeImageCacheEntry.for_host("w1").pluck(:runtime_image_id)).to contain_exactly(second.id)
+    end
+
+    it "reports an image that is too large to remain prefetched" do
+      bounded = described_class.new(engine: engine, service: service, hostname: "w1", max_bytes: 50, prefetch_active: true)
+
+      expect(bounded.prefetch([ publish("prefetch-oversized") ]).map(&:outcome)).to eq(%w[evicted_size_limit])
+      expect(RuntimeImageCacheEntry.for_host("w1")).to be_empty
+    end
+
     it "skips under pressure, skips revoked images, and swallows failures" do
       a = publish("a")
       b = publish("b")
