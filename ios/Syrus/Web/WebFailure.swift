@@ -108,7 +108,7 @@ struct WebFailure: Equatable {
 
     var retryTitle: String {
         if case .authExpired = kind { return String(localized: "Sign in again") }
-        return String(localized: "Try again")
+        return String(localized: "Retry")
     }
 
     /// Whether going back online should automatically retry.
@@ -126,7 +126,7 @@ struct WebFailure: Equatable {
 
     static func classify(_ error: NSError) -> WebFailure {
         guard error.domain == NSURLErrorDomain else {
-            return WebFailure(kind: .other(error.localizedDescription))
+            return WebFailure(kind: .other(String(localized: "The page could not be loaded. Try again, or check the selected server in Settings.")))
         }
         switch error.code {
         case NSURLErrorNotConnectedToInternet, NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff:
@@ -144,7 +144,7 @@ struct WebFailure: Equatable {
         case NSURLErrorSecureConnectionFailed:
             return WebFailure(kind: .secureConnectionFailed)
         default:
-            return WebFailure(kind: .other(error.localizedDescription))
+            return WebFailure(kind: .other(String(localized: "The page could not be loaded. Try again, or check the selected server in Settings.")))
         }
     }
 

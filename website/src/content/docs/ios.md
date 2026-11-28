@@ -46,6 +46,12 @@ production. The app bundles a privacy manifest declaring no tracking. For
 configuring the server side of push delivery (APNs key and team), see
 `ios/README.md` in the repository.
 
+The native **Server settings** screen shows the exact origin currently in use
+and lets you select or enter another Syrus server. Switching origins removes
+the old server's local web session and push registration, reconnects the web
+view, and repeats registration after you sign in. Credentials and all other
+Syrus settings remain in the web application.
+
 ## Versioning and release automation
 
 The marketing version is set in `ios/project.yml`; the build number defaults
@@ -65,13 +71,13 @@ session, or the app itself, and offers a matching recovery action:
 
 | Source | Examples | Recovery |
 | --- | --- | --- |
-| Network problem | offline, timeout, DNS or host unreachable | Retries automatically when connectivity returns or the app returns to the foreground; **Try again** |
-| Server problem | HTTP 5xx, untrusted certificate, TLS failure, dropped connection | **Try again** (not offered for certificate errors) and **Change server** |
-| Session expired | HTTP 401 or 403 on the main page | **Sign in again** restarts at the server root |
-| App problem | the web content process was killed repeatedly | **Try again** |
+| Network problem | offline, timeout, DNS or host unreachable | Retries automatically when connectivity returns or the app returns to the foreground; **Retry** |
+| Server problem | untrusted certificate, TLS failure, dropped connection | **Retry** (not offered for certificate errors) and **Open Settings** |
+| App problem | the web content process was killed repeatedly | **Retry** |
 
-While offline with a page already loaded, a banner is shown instead of
-replacing the page. Attachments and other non-renderable responses are
+Reachable HTTP error and sign-in pages remain in the web application. While
+offline with a page already loaded, a banner is shown instead of replacing the
+page. Attachments and other non-renderable responses are
 downloaded and opened in the share sheet. Pull-to-refresh keeps its spinner
 until the reload finishes, and the web view resizes when the keyboard appears.
 Errors are announced to VoiceOver, and the error screen scales with Dynamic
