@@ -71,6 +71,67 @@ RSpec.describe AutoRebase, :ci_only do
     expect(push_args).not_to include("--force")
   end
 
+  it "refreshes a queued stack through lease-protected pushes and landing redispatch" do
+    root = Factories.job_record(
+      user: user, repository: repository, issue_number: 51, pr_number: 51,
+      branch_name: "syrus/stack-root", state: "approved"
+    )
+    child = Factories.job_record(
+      user: user, repository: repository, issue_number: 52, pr_number: 52,
+      branch_name: "syrus/stack-child", parent_job: root, state: "approved"
+    )
+    push_branch_with_file(root.branch_name, "root.rb", "ROOT\n", "root commit")
+    push_child_branch_with_file(root.branch_name, child.branch_name, "child.rb", "CHILD\n", "child commit")
+
+    queued_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: root)
+    queued_step = queued_workflow.steps.find_by!(kind: "stack_auto_rebase")
+    queued_run = Run.create!(job: root, step: queued_step, trigger_kind: "stack_rebase")
+
+    grandchild = Factories.job_record(
+      user: user, repository: repository, issue_number: 53, pr_number: 53,
+      branch_name: "syrus/stack-grandchild", parent_job: child, state: "approved"
+    )
+    push_child_branch_with_file(
+      child.branch_name, grandchild.branch_name, "grandchild.rb", "GRANDCHILD\n", "grandchild commit"
+    )
+    push_main_advance("destination.rb", "DESTINATION\n", "destination advances")
+
+    runners = {}
+    allow(described_class).to receive(:new).and_wrap_original do |constructor, stack_job, **options|
+      runner = RecordingGitRunner.new
+      runners[stack_job.id] = runner
+      constructor.call(stack_job, git: runner, **options)
+    end
+
+    Steps::StackAutoRebase.new(queued_run).call
+
+    entries = queued_workflow.reload.artifact(StackRebasePlan::STACK_ARTIFACT)
+    results = queued_workflow.artifact(StackRebasePlan::RESULTS_ARTIFACT)
+    expect(entries.map { |entry| entry["job_id"] }).to eq([ root.id, child.id, grandchild.id ])
+    expect(results.map { |entry| entry["job_id"] }).to eq([ root.id, child.id, grandchild.id ])
+    expect(results.map { |entry| entry.dig("result", "succeeded") }).to all(be(true))
+    results.each do |entry|
+      result = entry.fetch("result")
+      branch = entry.fetch("branch_name")
+      push_args = runners.fetch(entry.fetch("job_id")).commands.find { |args| args.first == "push" }
+      expect(push_args).to include("--force-with-lease=refs/heads/#{branch}:#{result.fetch('pre_sha')}")
+      expect(remote_sha(branch)).to eq(result.fetch("post_sha"))
+    end
+    expect(queued_workflow.artifact("stack_rebase_plan_reconciliation")).to include(
+      "status" => "refreshed",
+      "live_job_ids" => [ root.id, child.id, grandchild.id ]
+    )
+
+    allow(LandingQueueProcessor).to receive(:try_land!)
+    queued_workflow.update!(state: "running")
+    queued_workflow.succeed!
+    queued_workflow.save!
+
+    expect(LandingQueueProcessor).to have_received(:try_land!).with(root)
+    expect(LandingQueueProcessor).to have_received(:try_land!).with(child)
+    expect(LandingQueueProcessor).to have_received(:try_land!).with(grandchild)
+  end
+
   it "fails safely when the remote branch moves before the lease-protected push" do
     feature = "syrus/issue-42-#{job.id}"
     push_branch_with_file(feature, "feature.rb", "FEATURE\n", "feature commit")

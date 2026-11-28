@@ -115,6 +115,28 @@ RSpec.describe Steps::StackAutoRebase do
     expect(WorkUnits::Launcher).to have_received(:start!).with(replacement)
   end
 
+  it "supersedes before mutation when the recorded stack topology changed" do
+    queued_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: job)
+    queued_step = queued_workflow.steps.find_by!(kind: "stack_auto_rebase")
+    queued_run = Run.create!(job: job, step: queued_step, trigger_kind: "stack_rebase", state: "running")
+    child.update!(parent_job: nil)
+    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
+    expect(AutoRebase).not_to receive(:new)
+
+    expect {
+      described_class.new(queued_run).call
+    }.to raise_error(Steps::Base::RunEndedExternally, /stale plan was superseded/)
+
+    expect(queued_workflow.reload).to be_cancelled
+    expect(queued_workflow.artifact("stack_rebase_plan_reconciliation")).to include(
+      "status" => "rejected",
+      "reason" => "topology_changed",
+      "recorded_job_ids" => [ job.id, child.id ],
+      "live_job_ids" => [ job.id ]
+    )
+    expect(WorkUnits::Launcher).to have_received(:start!)
+  end
+
   it "stops without recreating while an Epic has a newly added unmaterialized member" do
     epic = Factories.epic(user: user, repository: repository)
     job.update!(epic: epic, state: "implemented")

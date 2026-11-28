@@ -84,11 +84,11 @@ class StackRebasePlanReconciler
     return "stack_member_missing" unless ordered_jobs.length == live.length
 
     lock_keys = unit.definition.lock_keys_for(job: workflow.job, member_jobs: ordered_jobs, artifacts: workflow.artifacts)
+    lock_owners = WorkUnits::Ownership.active_units_for_lock_keys(lock_keys)
     lock_keys.each do |lock_key|
-      next if unit.work_unit_locks.active.exists?(lock_key: lock_key)
-
-      owner = WorkUnits::Ownership.active_unit_for_lock_key(lock_key)
-      return "lock_owned_by_work_unit_#{owner.id}" if owner && owner.id != unit.id
+      owner = lock_owners[lock_key]
+      next if owner&.id == unit.id
+      return "lock_owned_by_work_unit_#{owner.id}" if owner
 
       unit.work_unit_locks.create!(lock_key: lock_key)
     rescue ActiveRecord::RecordNotUnique
