@@ -4,11 +4,22 @@ module Deploy
   # The git side of a deploy: what revision is being shipped, whether the tree
   # is fit to ship, and the release tags that record what landed.
   class Repo
-    attr_reader :shell, :reporter
+    # The tag length GitHub-built images use. `git rev-parse --short` picks a
+    # length from the object count, which differs between this machine (every
+    # branch, stash and worktree) and a CI checkout, so the two would name the
+    # same commit differently. A fixed minimum length makes both sides compute
+    # the same tag for a commit; --short=N only grows past N to stay unambiguous.
+    GITHUB_TAG_LENGTH = 10
 
-    def initialize(shell:, reporter:)
+    attr_reader :shell, :reporter, :revision
+
+    # +revision+ names the commit --from-github deploys, and switches the tag
+    # to the fixed GitHub length. Nil keeps the local-build behaviour: the tag
+    # is HEAD's default short SHA.
+    def initialize(shell:, reporter:, revision: nil)
       @shell = shell
       @reporter = reporter
+      @revision = revision
     end
 
     # Porcelain status, not `diff-index`. `diff-index` trusts cached stat
@@ -26,7 +37,30 @@ module Deploy
     end
 
     def sha
-      @sha ||= git("rev-parse", "--short", "HEAD").out.strip
+      @sha ||= if revision
+        git("rev-parse", "--short=#{GITHUB_TAG_LENGTH}", commit).out.strip
+      else
+        git("rev-parse", "--short", "HEAD").out.strip
+      end
+    end
+
+    # The full commit SHA being deployed. GitHub names runs and commits by it.
+    def commit
+      @commit ||= begin
+        result = git("rev-parse", "--verify", "--quiet", "#{revision || "HEAD"}^{commit}")
+        unless result.success?
+          raise Failure.new("#{revision} is not a commit in this checkout",
+            detail: "git fetch origin, or name the commit by its SHA")
+        end
+        result.out.strip
+      end
+    end
+
+    # Whether the commit being deployed is the one checked out here. Anything
+    # that runs this checkout's code -- the eager-load probe -- only says
+    # something about the deploy when it is.
+    def deploying_head?
+      commit == git("rev-parse", "HEAD").out.strip
     end
 
     def branch

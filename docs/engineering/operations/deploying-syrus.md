@@ -93,6 +93,97 @@ Two things keep a routine code deploy from rebuilding and re-shipping it:
   as the images are pushed, so production's nodes pull while staging rolls
   out; each cluster's rollout then only waits for its own pull.
 
+## Building the images on GitHub (`--from-github`)
+
+A plain `bin/deploy` builds every image on the operator's machine: linux/amd64
+under Rosetta emulation on a Mac, then many gigabytes pushed to GHCR over a
+home uplink. `bin/deploy --from-github [SHA]` leaves that to GitHub and does
+only the cluster half here.
+
+`.github/workflows/deploy-images.yml` runs on every push to `main` (and on
+`workflow_dispatch` with a full `sha` input for any other commit already on
+`main`). It is a thin caller of the release spine `_build-app.yml` — the same
+build definition releases and test builds use — asking for its backend job
+only: `image_set: deploy`, `backend_arches: ["amd64"]`, `build_apps: false`
+(no CLI, no desktop app, no Mac worker tarball, no signing). On one native
+amd64 runner, `bin/build-deploy-images` builds exactly the image set
+`bin/deploy` builds, named by the same code in `lib/deploy`:
+
+- `ghcr.io/tkadauke/syrus:<sha>` (Dockerfile target `app`)
+- `ghcr.io/tkadauke/syrus-worker-dev:<sha>` (target `worker-dev`, `FROM` the
+  toolchain image)
+- `ghcr.io/tkadauke/syrus-worker-deps:<dockerfile digest>` (target
+  `worker-deps`, reused while its Dockerfile text is unchanged)
+- one `ghcr.io/tkadauke/syrus-plugin-<name>:<sha>` per container-backed plugin
+
+`<sha>` is the commit's first 10 hex digits (`git rev-parse --short=10`), on
+both sides: a bare `--short` grows with the object count and would name the
+same commit differently on a Mac checkout and a CI clone. The build reads the
+release registry cache (`syrus-backend:buildcache-amd64`) and writes its own
+`<registry>:buildcache-deploy-amd64` refs, so it never evicts a release's
+cache. Every image is pushed by digest and tagged only after the whole set
+built and the worker image passed its native-build smoke check, so a tag
+existing means the set is complete. It never moves `:latest`. The digest each
+tag resolves to is recorded in the `deploy-images` run artifact
+(`deploy-images.json`), the `deploy_manifest` workflow output, and the run
+summary. The release path builds with `--provenance=false` and attests
+nothing, so there is no provenance attestation to check here either.
+
+`bin/deploy --from-github` then:
+
+1. checks the tree is clean and the commit is on GitHub (an unpushed commit
+   has no build);
+2. finds the newest Deploy images run named after that commit and waits for
+   it, printing its link and state (`GITHUB_IMAGES_TIMEOUT`, default 60m;
+   `GITHUB_IMAGES_POLL_INTERVAL`, default 20s). A failed or cancelled run stops
+   the deploy at once with the run's link; no run at all times out with the
+   `gh workflow run` command that starts one;
+3. downloads the run's manifest and requires it to name this commit, this tag,
+   linux/amd64 and exactly the image set this checkout deploys;
+4. asks the registry what every `<registry>:<sha>` resolves to and requires
+   the digest GitHub recorded — the pins that follow name those tags;
+5. retags `:latest` to those digests in the registry (a manifest write; no
+   layer is uploaded), as a local build's push does;
+6. runs every cluster step unchanged: the Mac worker release, pre-pull,
+   migrations, Flux and live pins, rollout waits, verifications, release
+   tags, and the Mac worker wait. `SYRUS_APP_HOST` is still required for the
+   Mac workers.
+
+Nothing is built or pushed from the deploy machine, and nothing is written
+inside the checkout (the manifest is downloaded to a temporary directory), so
+it is safe from the dedicated deploy worktree. The eager-load probe still
+runs when the deployed commit is the checkout's HEAD and is skipped when an
+explicit SHA names another commit. `--dry-run` with `--from-github` asks
+GitHub and the registry once, does not wait, and records the `:latest` retags
+in the command stream. `--from-github` cannot be combined with `--skip-build`
+or `--build-only`.
+
+**Building locally stays the default.** `--from-github` is opt-in until the
+workflow has carried real deploys and the package permissions below are in
+place; a deploy that cannot wait for GitHub (an outage, a broken runner) must
+still work with no flag. Once it has proven itself the default can flip, with
+the local build kept as the fallback.
+
+**Expected timings** (estimates; the first runs will tell): with the toolchain
+image unchanged and a warm cache, the GitHub build is roughly 10–20 minutes;
+a toolchain change or a cold cache is closer to the release spine's ~35-minute
+amd64 leg. Because it starts on push, it has usually finished by the time a
+deploy is started, so `--from-github` waits a few seconds; the cluster half
+takes as long as it always has.
+
+**One-time GitHub setup.** The workflow needs no repository secrets: it
+pushes with `GITHUB_TOKEN` under `packages: write`. That token can only push to
+a package that grants this repository write access, and the deploy packages
+were first created from a Mac with a personal token. For each of
+`syrus`, `syrus-worker-dev` and `syrus-worker-deps` (and any
+`syrus-plugin-*` package not already written by the test-build workflow),
+open the package's settings on GitHub, **Manage Actions access**, add
+`tkadauke/syrus`, and give it the **Write** role. On the deploy machine, `gh`
+must be installed and logged in (`gh auth status`) with access to the
+repository's runs and artifacts, and the GHCR token `bin/deploy` already reads
+(`~/.config/syrus/ghcr-token`) is still used to read digests and move
+`:latest`.
+
 ## macOS workers
 
 Every deploy that includes production also updates the native macOS workers:

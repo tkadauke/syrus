@@ -33,4 +33,48 @@ RSpec.describe Deploy::Repo do
       expect(out.lines.map(&:strip)).to eq([ "1.2.3", "1.2.3-0-g#{`git -C #{dir} rev-parse --short HEAD`.strip}" ])
     end
   end
+
+  # --from-github and the GitHub build must name a commit by the same tag. A
+  # bare --short scales with the object count, which differs between an
+  # operator's checkout and a CI clone, so both use the fixed length.
+  describe "a named revision (--from-github)" do
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @dir = dir
+        git = ->(*args) { system("git", "-C", dir, *args, out: File::NULL, err: File::NULL) || raise("git #{args.join(' ')} failed") }
+        git.call("init", "-q")
+        2.times do |i|
+          git.call("-c", "user.email=spec@example.com", "-c", "user.name=Spec", "commit", "-q", "--allow-empty", "-m", "commit #{i}")
+        end
+        example.run
+      end
+    end
+
+    def repo(revision)
+      reporter = Deploy::Reporter.new(out: StringIO.new, err: StringIO.new)
+      described_class.new(shell: Deploy::Shell.new(reporter: reporter, chdir: @dir), reporter: reporter, revision: revision)
+    end
+
+    def rev(ref) = `git -C #{@dir} rev-parse #{ref}`.strip
+
+    it "tags HEAD with the fixed-length SHA and knows it is deploying HEAD" do
+      head = repo("HEAD")
+
+      expect(head.sha).to eq(rev("HEAD")[0, described_class::GITHUB_TAG_LENGTH])
+      expect(head.commit).to eq(rev("HEAD"))
+      expect(head.deploying_head?).to be(true)
+    end
+
+    it "resolves another commit by any name and knows it is not HEAD" do
+      previous = repo(rev("HEAD~1")[0, 7])
+
+      expect(previous.commit).to eq(rev("HEAD~1"))
+      expect(previous.sha).to eq(rev("HEAD~1")[0, 10])
+      expect(previous.deploying_head?).to be(false)
+    end
+
+    it "fails readably for a commit this checkout does not have" do
+      expect { repo("f" * 40).commit }.to raise_error(Deploy::Failure, /is not a commit in this checkout/)
+    end
+  end
 end

@@ -1,0 +1,181 @@
+# frozen_string_literal: true
+
+require "json"
+require "tmpdir"
+
+module Deploy
+  # Builds bin/deploy's image set on a GitHub runner (bin/build-deploy-images,
+  # called from the shared build spine's build-backend job when
+  # .github/workflows/deploy-images.yml asks for the deploy image set).
+  #
+  # It is the same set, under the same names and tags, as a local
+  # `bin/deploy` build, because the names come from the same place: Config's
+  # registries, Images#plugin_images (the shared syrus_plugin_images helper),
+  # and the DockerfileStages digest that keys the worker toolchain image.
+  # What differs is only how the bytes are produced -- natively, with a
+  # registry build cache, pushed from inside GitHub's network.
+  #
+  # Every image is pushed by digest first and tagged `<registry>:<sha>` only
+  # once all of them built and the worker image passed its native-build smoke
+  # check, so a tag existing means the whole set is good. `:latest` is not
+  # touched: it keeps meaning "what was last deployed", and --from-github moves
+  # it when it deploys (Deploy::GithubImages).
+  class CiImages
+    attr_reader :config, :repo, :shell, :reporter, :arch, :release_cache_prefix
+
+    # +release_cache_prefix+ is the release spine's registry cache (the
+    # backend legs write `<prefix>-<arch>`). It is read, never written: the
+    # deploy build writes its own cache refs, so a deploy can never evict the
+    # warm cache the next release depends on.
+    def initialize(config:, repo:, shell:, reporter:, arch: "amd64", release_cache_prefix: nil)
+      @config = config
+      @repo = repo
+      @shell = shell
+      @reporter = reporter
+      @arch = arch
+      @release_cache_prefix = release_cache_prefix.to_s.empty? ? nil : release_cache_prefix
+    end
+
+    def platform = "linux/#{arch}"
+    def sha = repo.sha
+
+    def images
+      @images ||= Images.new(config:, repo:, shell:, reporter:)
+    end
+
+    # Builds, pushes and tags every image; returns the manifest
+    # Deploy::GithubImages reads back.
+    def call
+      deps = ensure_worker_deps!
+      digests = {}
+      digests[config.registry] = build_target!("app", config.registry)
+      digests[config.worker_dev_registry] = build_target!(
+        "worker-dev", config.worker_dev_registry, extra: [ "--build-arg", "WORKER_DEPS_IMAGE=#{deps}" ]
+      )
+      images.plugin_images.each { |dir, registry| digests[registry] = build_plugin!(dir, registry) }
+      smoke!(config.worker_dev_registry, digests[config.worker_dev_registry])
+
+      digests.each { |registry, digest| tag!(registry, digest) }
+      manifest
+    end
+
+    def manifest
+      {
+        "schema" => GithubImages::MANIFEST_SCHEMA,
+        "commit" => repo.commit,
+        "tag" => sha,
+        "platform" => platform,
+        "images" => images.all_registries.to_h do |registry|
+          digest = RegistryDigest.of(shell, "#{registry}:#{sha}")
+          raise Failure.new("#{registry}:#{sha} is not in the registry after tagging") if digest.nil?
+
+          [ registry, { "digest" => digest } ]
+        end
+      }
+    end
+
+    private
+
+    # The toolchain image is keyed by the Dockerfile text it is built from, so
+    # it is reused across commits exactly as a local deploy reuses it -- and
+    # nodes keep the toolchain layers they already pulled.
+    def ensure_worker_deps!
+      key = DockerfileStages.from_file("Dockerfile").digest("worker-deps")
+      registry = config.worker_deps_registry
+      image = "#{registry}:#{key}"
+
+      if !config.worker_deps_refresh? && RegistryDigest.of(shell, image)
+        reporter.step("#{image}: toolchain unchanged; reusing the registry image")
+        return image
+      end
+
+      reporter.step("#{image} build (#{platform}, target=worker-deps)")
+      result = shell.docker_lib(
+        "syrus_docker_buildx_image", "worker-deps", sha,
+        "--platform", platform, "--provenance=false", "--sbom=false",
+        *cache_args(registry, release: true), "--tag", image, "--push", "."
+      )
+      raise Failure.new("#{image} build failed") unless result.success?
+      raise Failure.new("#{image} is not in the registry -- the push did not land") unless RegistryDigest.of(shell, image)
+
+      image
+    end
+
+    # Same build arguments as Images#build!, so a GitHub-built image reports
+    # the same version metadata a locally built one does.
+    def build_target!(target, registry, extra: [])
+      reporter.step("#{registry}:#{sha} build (#{platform}, target=#{target})")
+      with_metadata(registry) do |metadata|
+        shell.docker_lib(
+          "syrus_docker_buildx_image", target, sha,
+          "--version=#{repo.release_version}", "--version-description=#{repo.version_description}",
+          "--platform", platform, "--provenance=false", "--sbom=false",
+          *cache_args(registry, release: true), *extra,
+          "--output", "type=image,name=#{registry},push-by-digest=true,name-canonical=true,push=true",
+          "--metadata-file", metadata, "."
+        )
+      end
+    end
+
+    def build_plugin!(dir, registry)
+      reporter.step("#{registry}:#{sha} build (#{platform})")
+      with_metadata(registry) do |metadata|
+        shell.stream_write([
+          "docker", "buildx", "build", "--platform", platform, "--provenance=false", "--sbom=false",
+          *cache_args(registry, release: false),
+          "--output", "type=image,name=#{registry},push-by-digest=true,name-canonical=true,push=true",
+          "--metadata-file", metadata, dir
+        ])
+      end
+    end
+
+    # Runs one build that writes BuildKit's metadata file and returns the
+    # digest it pushed.
+    def with_metadata(registry)
+      Dir.mktmpdir("syrus-ci-image") do |dir|
+        metadata = File.join(dir, "metadata.json")
+        result = yield metadata
+        raise Failure.new("#{registry}:#{sha} build failed") unless result.success?
+
+        digest = File.file?(metadata) ? JSON.parse(File.read(metadata))["containerimage.digest"] : nil
+        raise Failure.new("#{registry}:#{sha} build reported no pushed digest") if digest.to_s.empty?
+
+        digest
+      end
+    end
+
+    # The same check a local build runs before it pushes: the toolchain layer
+    # survived and the image can still compile a native extension.
+    #
+    # Last among the builds, after BuildKit's local cache is dropped: the
+    # cache is already exported to the registry, and the runner's disk has to
+    # hold the pulled worker image (~12GB) on its own.
+    def smoke!(registry, digest)
+      ref = "#{registry}@#{digest}"
+      shell.stream_write([ "docker", "buildx", "prune", "--all", "--force" ])
+      pull = shell.stream_write([ "docker", "pull", "--platform", platform, ref ])
+      raise Failure.new("#{ref} could not be pulled for the smoke check") unless pull.success?
+
+      result = shell.docker_lib("syrus_worker_native_build_smoke", ref)
+      raise Failure.new("#{registry}:#{sha} cannot compile a native extension") unless result.success?
+    end
+
+    def tag!(registry, digest)
+      reporter.step("#{registry}:#{sha} → #{digest}")
+      result = shell.stream_write([
+        "docker", "buildx", "imagetools", "create", "--tag", "#{registry}:#{sha}", "#{registry}@#{digest}"
+      ])
+      raise Failure.new("#{registry}:#{sha} could not be tagged") unless result.success?
+    end
+
+    # One mode=max cache per image and arch, written only by this build.
+    # cache-to failures are ignored: a cache that cannot be written must not
+    # fail a build that otherwise succeeded.
+    def cache_args(registry, release:)
+      own = "#{registry}:buildcache-deploy-#{arch}"
+      args = [ "--cache-from", "type=registry,ref=#{own}" ]
+      args += [ "--cache-from", "type=registry,ref=#{release_cache_prefix}-#{arch}" ] if release && release_cache_prefix
+      args + [ "--cache-to", "type=registry,ref=#{own},mode=max,ignore-error=true" ]
+    end
+  end
+end

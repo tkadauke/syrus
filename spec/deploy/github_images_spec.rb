@@ -1,0 +1,278 @@
+# frozen_string_literal: true
+
+require_relative "deploy_helper"
+require "stringio"
+
+RSpec.describe Deploy::GithubImages do
+  let(:commit) { "0123456789abcdef0123456789abcdef01234567" }
+  let(:sha) { "0123456789" }
+  let(:registries) do
+    %w[ghcr.io/tkadauke/syrus ghcr.io/tkadauke/syrus-worker-dev ghcr.io/tkadauke/syrus-plugin-git-mirror]
+  end
+  let(:digests) { registries.each_with_index.to_h { |registry, i| [ registry, "sha256:#{i.to_s * 64}" ] } }
+  let(:run_url) { "https://github.com/tkadauke/syrus/actions/runs/42" }
+
+  let(:out) { StringIO.new }
+  let(:err) { StringIO.new }
+  let(:reporter) { Deploy::Reporter.new(out: out, err: err) }
+  let(:clock) { Deploy::Clock::Fake.new }
+  let(:config) { Deploy::Config.new(env: env, from_github: true) }
+  let(:env) { {} }
+  let(:repo) { instance_double(Deploy::Repo, sha: sha, commit: commit) }
+  let(:images) { instance_double(Deploy::Images, all_registries: registries, login!: nil) }
+  let(:shell) { DeploySpec::FakeGithubShell.new(commit: commit) }
+
+  # GitHub and the registry, as gh and docker buildx imagetools answer for
+  # them. Every command is recorded, which is how the examples prove nothing
+  # was built or uploaded.
+  class DeploySpec::FakeGithubShell
+    attr_reader :calls
+    attr_accessor :runs, :manifest, :tags, :pushed_commit, :dry_run
+
+    def initialize(commit:)
+      @calls = []
+      @runs = []
+      @tags = {}
+      @pushed_commit = commit
+      @dry_run = false
+    end
+
+    def dry_run? = dry_run
+
+    def read(argv, **)
+      @calls << argv
+      case argv
+      in [ "gh", "api", %r{\Arepos/.+/commits/}, *]
+        pushed_commit ? ok("#{pushed_commit}\n") : failed("HTTP 422: No commit found for SHA")
+      in [ "gh", "run", "list", *]
+        # Consumed one answer per poll, so an example can say "in progress,
+        # in progress, done"; the last answer sticks.
+        answer = runs.length > 1 ? runs.shift : runs.first
+        ok(JSON.generate(Array(answer)))
+      in [ "gh", "run", "download", *, "--dir", dir ]
+        return failed("no artifact matches") if manifest.nil?
+
+        File.write(File.join(dir, Deploy::GithubImages::MANIFEST_FILE), JSON.generate(manifest))
+        ok("")
+      in [ "docker", "buildx", "imagetools", "inspect", ref, *]
+        digest = tags[ref]
+        digest ? ok(JSON.generate("mediaType" => "application/vnd.oci.image.index.v1+json", "digest" => digest)) : failed("not found")
+      end
+    end
+
+    def write(argv, **) = record(argv)
+    def stream_write(argv, **) = record(argv)
+    def docker_lib(*args, **) = record([ "docker_lib", *args ])
+
+    def commands = calls.map { |argv| argv.join(" ") }
+
+    private
+
+    def record(argv)
+      @calls << argv
+      ok("")
+    end
+
+    def ok(stdout) = Deploy::Shell::Result.new(argv: [], stdout: stdout, stderr: "", status: 0)
+    def failed(stderr) = Deploy::Shell::Result.new(argv: [], stdout: "", stderr: stderr, status: 1)
+  end
+
+  def run_record(status:, conclusion: nil, id: 42, created_at: "2026-11-28T10:00:00Z")
+    {
+      "databaseId" => id, "displayTitle" => "Deploy images #{commit}", "status" => status,
+      "conclusion" => conclusion, "url" => "https://github.com/tkadauke/syrus/actions/runs/#{id}",
+      "createdAt" => created_at
+    }
+  end
+
+  def built_manifest(images: digests)
+    {
+      "schema" => 1, "commit" => commit, "tag" => sha, "platform" => "linux/amd64",
+      "images" => images.transform_values { |digest| { "digest" => digest } }
+    }
+  end
+
+  def tag_everything!
+    digests.each { |registry, digest| shell.tags["#{registry}:#{sha}"] = digest }
+  end
+
+  subject(:github_images) do
+    described_class.new(config: config, repo: repo, shell: shell, reporter: reporter,
+      waiter: Deploy::Waiter.new(clock: clock, reporter: reporter), images: images)
+  end
+
+  def no_image_built_or_pushed!
+    built = shell.commands.grep(/\Adocker (buildx )?build\b|\Adocker push\b|syrus_docker_build_image|syrus_docker_buildx_image/)
+    expect(built).to be_empty
+  end
+
+  describe "waiting for the GitHub build" do
+    it "polls while the run is in progress, then takes the images once the run succeeded and they are tagged" do
+      shell.runs = [
+        [],
+        [ run_record(status: "queued") ],
+        [ run_record(status: "in_progress") ],
+        [ run_record(status: "completed", conclusion: "success") ]
+      ]
+      shell.manifest = built_manifest
+      tag_everything!
+
+      github_images.ensure_available!
+
+      expect(shell.commands.grep(/\Agh run list/).size).to eq(4)
+      expect(clock.slept).to eq([ 20, 20, 20 ])
+      expect(out.string).to include("GitHub build: #{run_url}")
+      expect(out.string).to include("3 image digests for #{sha} match GitHub's build")
+    end
+
+    it "times out with the run's state, after the configured budget" do
+      shell.runs = [ [ run_record(status: "in_progress") ] ]
+
+      expect { github_images.ensure_available! }
+        .to raise_error(Deploy::Failure, /GitHub image build for #{sha}: not finished after 1h.*#{Regexp.escape(run_url)} is in progress/)
+      expect(clock.now).to be >= 3600
+      no_image_built_or_pushed!
+    end
+
+    it "honours GITHUB_IMAGES_TIMEOUT and says how to start a run when there is none" do
+      env["GITHUB_IMAGES_TIMEOUT"] = "2m"
+      shell.runs = [ [] ]
+
+      expect { github_images.ensure_available! }
+        .to raise_error(Deploy::Failure, /not finished after 2m.*gh workflow run deploy-images\.yml --repo tkadauke\/syrus -f sha=#{commit}/)
+    end
+
+    it "uses the newest run for the commit, so a re-dispatch supersedes an earlier failure" do
+      shell.runs = [ [
+        run_record(status: "completed", conclusion: "failure", id: 41, created_at: "2026-11-28T09:00:00Z"),
+        run_record(status: "completed", conclusion: "success", id: 43, created_at: "2026-11-28T11:00:00Z"),
+        run_record(status: "completed", conclusion: "success", id: 99).merge("displayTitle" => "Deploy images #{"f" * 40}")
+      ] ]
+      shell.manifest = built_manifest
+      tag_everything!
+
+      github_images.ensure_available!
+
+      expect(shell.commands).to include(a_string_starting_with("gh run download 43 "))
+    end
+  end
+
+  describe "a failed GitHub build" do
+    it "stops at once with a link to the run" do
+      shell.runs = [ [ run_record(status: "completed", conclusion: "failure") ] ]
+
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
+        expect(error.message).to include("the GitHub build for #{sha} failed: #{run_url}")
+        expect(error.detail).to include("gh run rerun 42")
+      }
+      expect(clock.slept).to be_empty
+      no_image_built_or_pushed!
+    end
+
+    it "treats a cancelled run as a failure too" do
+      shell.runs = [ [ run_record(status: "completed", conclusion: "cancelled") ] ]
+
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /was cancelled: #{Regexp.escape(run_url)}/)
+    end
+  end
+
+  describe "a missing image" do
+    it "fails when the run succeeded but a tag is not in the registry" do
+      shell.runs = [ [ run_record(status: "completed", conclusion: "success") ] ]
+      shell.manifest = built_manifest
+      tag_everything!
+      shell.tags.delete("ghcr.io/tkadauke/syrus-worker-dev:#{sha}")
+
+      expect { github_images.ensure_available! }
+        .to raise_error(Deploy::Failure, %r{succeeded but ghcr.io/tkadauke/syrus-worker-dev:#{sha} is not in the registry})
+      expect(shell.commands.grep(/imagetools create/)).to be_empty
+    end
+
+    it "fails when the run left no image manifest" do
+      shell.runs = [ [ run_record(status: "completed", conclusion: "success") ] ]
+
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /has no deploy-images artifact/)
+    end
+
+    it "fails when GitHub built a different image set than this checkout deploys" do
+      shell.runs = [ [ run_record(status: "completed", conclusion: "success") ] ]
+      shell.manifest = built_manifest(images: digests.except("ghcr.io/tkadauke/syrus-plugin-git-mirror"))
+      tag_everything!
+
+      expect { github_images.ensure_available! }
+        .to raise_error(Deploy::Failure, %r{image set differs.*missing: ghcr.io/tkadauke/syrus-plugin-git-mirror})
+    end
+
+    it "refuses a commit that is not on GitHub, before waiting for anything" do
+      shell.pushed_commit = nil
+
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /#{sha} is not on GitHub.*push it first/)
+      expect(shell.commands.grep(/gh run list/)).to be_empty
+    end
+  end
+
+  describe "the pinned digest" do
+    before do
+      shell.runs = [ [ run_record(status: "completed", conclusion: "success") ] ]
+      shell.manifest = built_manifest
+      tag_everything!
+    end
+
+    it "is exactly the digest GitHub recorded, and :latest is retagged to it without moving a layer" do
+      github_images.ensure_available!
+
+      registries.each do |registry|
+        expect(shell.commands).to include("docker buildx imagetools inspect #{registry}:#{sha} --format {{json .Manifest}}")
+        expect(shell.commands).to include("docker buildx imagetools create --tag #{registry}:latest #{registry}@#{digests[registry]}")
+      end
+      no_image_built_or_pushed!
+    end
+
+    it "fails, before :latest moves, when a tag no longer resolves to what GitHub built" do
+      # Re-tagged after the run, by anyone: the bytes behind the tag are not
+      # the ones GitHub built for this commit.
+      shell.tags["ghcr.io/tkadauke/syrus:#{sha}"] = "sha256:#{"f" * 64}"
+
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
+        expect(error.message).to eq("the registry does not hold the images GitHub built for #{sha}")
+        expect(error.detail).to include("ghcr.io/tkadauke/syrus:#{sha} resolves to sha256:#{"f" * 64}, GitHub built #{digests["ghcr.io/tkadauke/syrus"]}")
+      }
+      expect(shell.commands.grep(/imagetools create/)).to be_empty
+    end
+
+    it "fails when the manifest names another tag than this deploy pins" do
+      shell.manifest = built_manifest.merge("tag" => "0123456")
+
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /tagged 0123456, but this deploy pins #{sha}/)
+    end
+  end
+
+  describe "a dry run" do
+    before { shell.dry_run = true }
+
+    it "asks once and does not wait for a build still in progress" do
+      shell.runs = [ [ run_record(status: "in_progress") ] ]
+
+      github_images.ensure_available!
+
+      expect(clock.slept).to be_empty
+      expect(err.string).to include("dry run: GitHub images for #{sha} are not ready")
+    end
+
+    it "still fails on a failed build, which no real deploy could get past either" do
+      shell.runs = [ [ run_record(status: "completed", conclusion: "failure") ] ]
+
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /failed: #{Regexp.escape(run_url)}/)
+    end
+
+    it "verifies and records the :latest retags when the build is done" do
+      shell.runs = [ [ run_record(status: "completed", conclusion: "success") ] ]
+      shell.manifest = built_manifest
+      tag_everything!
+
+      github_images.ensure_available!
+
+      expect(shell.commands.grep(/imagetools create --tag .*:latest/).size).to eq(registries.size)
+    end
+  end
+end

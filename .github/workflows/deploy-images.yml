@@ -1,0 +1,106 @@
+# DEPLOY IMAGES: build the images `bin/deploy` rolls out, on GitHub, for every
+# push to main -- so a deploy from the operator's machine only does the cluster
+# half (`bin/deploy --from-github`).
+#
+# A local `bin/deploy` build is linux/amd64 under Rosetta emulation on a Mac,
+# then many gigabytes pushed up a home uplink. Here the same image set is built
+# natively on an amd64 runner, with a registry build cache, and pushed from
+# inside GitHub's network.
+#
+# This is a THIN caller of the shared `_build-app.yml` spine, the one release.yml
+# and test-build.yml use, so there is still exactly one build definition. It
+# asks the spine for its backend job only:
+#
+#   image_set: deploy       bin/deploy's images (syrus, syrus-worker-dev, the
+#                           syrus-worker-deps toolchain image, one service image
+#                           per container-backed plugin), built by
+#                           bin/build-deploy-images from lib/deploy's own naming,
+#                           tagged with the commit's first 10 hex digits
+#   backend_arches: amd64   the cluster is amd64; no arm64 leg
+#   build_apps: false       no CLI, no macOS desktop app, no Mac worker tarball,
+#                           and so no signing and no signing secrets
+#   cache_ref_prefix        the RELEASE cache, read-only here; the deploy build
+#                           writes <registry>:buildcache-deploy-amd64 refs of
+#                           its own, so it never evicts what a release reuses
+#
+# The run is named after the full commit it builds (run-name) because a
+# dispatched run's head SHA is the branch head, not the commit it was asked
+# for; bin/deploy --from-github finds its run by that name and downloads the
+# `deploy-images` artifact -- the digest each tag resolved to when this run
+# tagged it -- to check the registry against before pinning anything.
+#
+# Nothing here moves :latest or touches a cluster. Each commit gets its own
+# concurrency group and is never cancelled by a newer push: an operator may
+# deploy any commit, and a cancelled build would be a build to redo.
+name: Deploy images
+run-name: Deploy images ${{ inputs.sha || github.sha }}
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full 40-character SHA of a commit on main to build (empty: the head of main)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read # checkout only
+  packages: write # push the deploy images and their build cache to GHCR
+
+concurrency:
+  group: deploy-images-${{ inputs.sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # The commit to build: the pushed head, or the dispatched sha -- which must be
+  # a full SHA (the run name is matched on it) and already on main, so only
+  # reviewed source is ever built into a deployable image.
+  # ---------------------------------------------------------------------------
+  resolve:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve the commit
+        id: resolve
+        env:
+          REQUESTED: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          sha="${REQUESTED:-$GITHUB_SHA}"
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character lowercase commit SHA, got '$sha'"; exit 1
+          fi
+          if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
+            echo "::error::$sha is not a commit in this repository"; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::$sha is not on main -- only reviewed source is built into deploy images"; exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "### Deploy images for $sha" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: resolve
+    uses: ./.github/workflows/_build-app.yml
+    with:
+      image_set: deploy
+      ref: ${{ needs.resolve.outputs.sha }}
+      backend_arches: '["amd64"]'
+      build_apps: false
+      cache_ref_prefix: ghcr.io/tkadauke/syrus-backend:buildcache
+      push_image: true
+      run_integration_tests: false
+      # bin/deploy --from-github downloads <artifact_prefix>-images, i.e.
+      # `deploy-images` (Deploy::GithubImages::ARTIFACT).
+      artifact_prefix: deploy
+      artifact_retention_days: 30
+    # No secrets: build_apps: false means nothing is signed.

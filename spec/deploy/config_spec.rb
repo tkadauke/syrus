@@ -99,4 +99,21 @@ RSpec.describe Deploy::Config do
         .to be > config.flux_suspend_budget_seconds(4)
     end
   end
+
+  describe "images built on GitHub" do
+    it "waits up to an hour, asking every 20 seconds, unless told otherwise" do
+      config = build({}, from_github: true)
+      expect(config.github_images_timeout).to eq(3600)
+      expect(config.github_images_poll_interval).to eq(20)
+      expect(config.github_images_workflow).to eq("deploy-images.yml")
+      expect(config.github_repository).to eq("tkadauke/syrus")
+
+      expect(build({ "GITHUB_IMAGES_TIMEOUT" => "90m" }).github_images_timeout).to eq(5400)
+    end
+
+    it "rejects a malformed GitHub wait budget up front" do
+      expect { build({ "GITHUB_IMAGES_TIMEOUT" => "soon" }) }
+        .to raise_error(Deploy::UsageError, /GITHUB_IMAGES_TIMEOUT/)
+    end
+  end
 end

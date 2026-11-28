@@ -49,8 +49,6 @@ module Deploy
       config.skip_build ? verify_existing! : build_and_push!
     end
 
-    private
-
     def login!
       reporter.step("#{config.registry} login")
       token = shell.docker_lib(
@@ -74,6 +72,8 @@ module Deploy
       )
       raise Failure.new("GHCR login failed", detail: result.stderr) unless result.success?
     end
+
+    private
 
     # `--skip-build` still has to prove the tags exist. It used to skip the
     # login that lives on the build path, so verification ran with no

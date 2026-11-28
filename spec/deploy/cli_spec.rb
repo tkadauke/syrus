@@ -119,3 +119,63 @@ RSpec.describe "bin/deploy" do
     expect(offenders).to be_empty
   end
 end
+
+RSpec.describe Deploy::CLI, "--from-github" do
+  def parse(*argv, env: {})
+    described_class.parse(argv, env: env)
+  end
+
+  it "deploys HEAD's GitHub-built images when no SHA follows" do
+    config = parse("--production", "--from-github")
+
+    expect(config.from_github).to be(true)
+    expect(config.github_revision).to eq("HEAD")
+    expect(config.skip_build).to be(false)
+    expect(config.clusters.map(&:label)).to eq([ "production" ])
+  end
+
+  it "takes the SHA as the next argument, or after =, but never takes a flag for one" do
+    expect(parse("--from-github", "abc1234567", "--production").github_revision).to eq("abc1234567")
+    expect(parse("--from-github=abc1234567").github_revision).to eq("abc1234567")
+    config = parse("--from-github", "--production")
+    expect(config.github_revision).to eq("HEAD")
+    expect(config.staging).to be(false)
+  end
+
+  it "refuses to combine with --skip-build or --build-only" do
+    expect { parse("--from-github", "--skip-build") }.to raise_error(Deploy::UsageError, /exclusive/)
+    expect { parse("--build-only", "--from-github") }.to raise_error(Deploy::UsageError, /exclusive/)
+  end
+
+  # A dry run normally implies --skip-build, which would quietly replace the
+  # GitHub checks with "the tags exist". --from-github builds nothing anyway,
+  # so its dry run keeps asking GitHub what a real one would.
+  it "keeps the GitHub checks in a dry run" do
+    config = parse("--from-github", "--dry-run")
+
+    expect(config.dry_run).to be(true)
+    expect(config.skip_build).to be(false)
+    expect(config.from_github).to be(true)
+  end
+
+  it "documents the flag and its waiting budget" do
+    expect(described_class::USAGE).to include("--from-github [SHA]", "GITHUB_IMAGES_TIMEOUT")
+  end
+
+  it "keeps building locally by default" do
+    expect(parse.from_github).to be(false)
+    expect(parse.github_revision).to be_nil
+  end
+end
+
+RSpec.describe Deploy::Runner, "image source" do
+  it "takes the images from GitHub under --from-github and builds them locally otherwise" do
+    github = Deploy::Runner.new(config: Deploy::Config.new(env: {}, from_github: true), reporter: DeploySpec.reporter)
+    local = Deploy::Runner.new(config: Deploy::Config.new(env: {}), reporter: DeploySpec.reporter)
+
+    expect(github.instance_variable_get(:@image_source)).to be_a(Deploy::GithubImages)
+    expect(github.repo.revision).to eq("HEAD")
+    expect(local.instance_variable_get(:@image_source)).to be(local.images)
+    expect(local.repo.revision).to be_nil
+  end
+end

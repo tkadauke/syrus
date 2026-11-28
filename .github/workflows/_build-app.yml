@@ -27,6 +27,15 @@
 #   artifact_prefix          | staged                        | test-staged
 #   artifact_retention_days  | 7                             | 14
 #   run_integration_tests    | true                          | run_integration_tests input
+#
+# A third caller, deploy-images.yml, uses only the backend job: it passes
+# image_set: deploy, backend_arches: ["amd64"] and build_apps: false, so
+# build-backend builds bin/deploy's image set (syrus, syrus-worker-dev, the
+# toolchain image and the plugin service images, via bin/build-deploy-images)
+# instead of the distribution image, and nothing is signed. It reads the
+# release cache_ref_prefix and writes its own cache refs, so it can never
+# evict the cache the next release depends on.
+#
 # Signing runs identically on both (guards + preflights included) — rehearsing
 # the fragile part is the whole point of a dry-run release and half the value of
 # a test build. Attacker-influenceable values (version/tags) reach `run:` bodies
@@ -36,24 +45,40 @@ name: Build app (reusable)
 on:
   workflow_call:
     inputs:
+      image_set:
+        description: "Which images build-backend builds. 'release': the distribution image (syrus-backend) and its plugin-test companion, integration-tested. 'deploy': bin/deploy's image set for this commit (bin/build-deploy-images), tagged <10-hex sha>, with a manifest of the digests uploaded as <artifact_prefix>-images."
+        type: string
+        default: release
+      backend_arches:
+        description: "JSON list of architectures build-backend builds natively, one runner each (amd64 on ubuntu-latest, arm64 on ubuntu-24.04-arm)."
+        type: string
+        default: '["amd64","arm64"]'
+      build_apps:
+        description: "Build the CLI, the macOS desktop app and the native macOS worker artifact. False builds the backend job only (deploy images)."
+        type: boolean
+        default: true
+      ref:
+        description: "Commit to build (empty: the commit that triggered the caller)."
+        type: string
+        default: ""
       version:
-        description: "App version (X.Y.Z or X.Y.Z-test.N) — stamped into the desktop apps, the CLI tag v$version, AND baked into the backend image as SYRUS_VERSION so the in-app badge reads identically for app and backend."
+        description: "App version (X.Y.Z or X.Y.Z-test.N) — stamped into the desktop apps, the CLI tag v$version, AND baked into the backend image as SYRUS_VERSION so the in-app badge reads identically for app and backend. Unused by image_set: deploy, which bakes git-describe metadata exactly as bin/deploy does."
         type: string
-        required: true
+        default: ""
       image_primary_tag:
-        description: "Primary GHCR tag for the backend image (registry addressing only; the baked SYRUS_VERSION comes from `version`)."
+        description: "Primary GHCR tag for the backend image (registry addressing only; the baked SYRUS_VERSION comes from `version`). Release image set only."
         type: string
-        required: true
+        default: ""
       image_extra_tag:
         description: "Optional second GHCR tag applied by imagetools (empty string to skip)."
         type: string
         default: ""
       backend_image_pin:
-        description: "Fully-qualified image ref the desktop stages into manifest.json (SYRUS_BACKEND_IMAGE)."
+        description: "Fully-qualified image ref the desktop stages into manifest.json (SYRUS_BACKEND_IMAGE). Desktop builds only."
         type: string
-        required: true
+        default: ""
       cache_ref_prefix:
-        description: "BuildKit registry cache ref PREFIX; each per-arch leg appends -<arch>."
+        description: "BuildKit registry cache ref PREFIX; each per-arch leg appends -<arch>. image_set: deploy only reads it (cache-from) and writes per-image <registry>:buildcache-deploy-<arch> refs of its own."
         type: string
         required: true
       push_image:
@@ -87,22 +112,31 @@ on:
     # channel across the workflow_call boundary. So the five Apple credentials
     # build-mac needs are declared and passed explicitly: enumerated rather than
     # `secrets: inherit`, so the module can only ever read these five.
+    # Optional at the boundary so the deploy-images caller (build_apps: false,
+    # so build-mac never runs) is not handed signing credentials it cannot use.
+    # Every caller that signs passes all five (spec/desktop/auto_update_spec.rb
+    # pins that), and build-mac's "signing secrets present" guard fails fast
+    # with a clear message if one ever does not.
     secrets:
       CSC_LINK:
         description: "base64 of the Developer ID Application .p12."
-        required: true
+        required: false
       CSC_KEY_PASSWORD:
         description: "Export password for the .p12 in CSC_LINK."
-        required: true
+        required: false
       APPLE_API_KEY_P8:
         description: "Contents of the App Store Connect .p8 notarization key."
-        required: true
+        required: false
       APPLE_API_KEY_ID:
         description: "App Store Connect API key id."
-        required: true
+        required: false
       APPLE_API_ISSUER:
         description: "App Store Connect API issuer id."
-        required: true
+        required: false
+    outputs:
+      deploy_manifest:
+        description: "image_set: deploy only — the JSON manifest bin/build-deploy-images wrote: commit, tag, platform, and the digest every <registry>:<tag> resolves to. Also uploaded as the <artifact_prefix>-images artifact, which is what bin/deploy --from-github reads."
+        value: ${{ jobs.build-backend.outputs.deploy_manifest }}
 
 # A called workflow can never exceed the caller's granted permissions. Both
 # callers satisfy this (release adds contents: write on top, a superset).
@@ -120,19 +154,24 @@ jobs:
   # `merge-backend` then assembles the two digests into the multi-arch tag(s).
   # When push_image is false (a dry-run release) BOTH arches are still built and
   # integration-tested natively — a faithful rehearsal — but nothing is pushed.
+  #
+  # The legs come from backend_arches, and each leg's runner is derived from
+  # its arch rather than listed in a matrix `include`: an include entry whose
+  # arch is not in the matrix is ADDED as a new leg instead of being dropped,
+  # so an amd64-only caller (deploy-images) would still get an arm64 leg.
+  #
+  # image_set: deploy swaps the distribution-image steps for
+  # bin/build-deploy-images, which builds bin/deploy's own image set; the
+  # checkout, disk reclaim, buildx and GHCR login are shared.
   # ---------------------------------------------------------------------------
   build-backend:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-            platform: linux/amd64
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            platform: linux/arm64
-    runs-on: ${{ matrix.runner }}
+        arch: ${{ fromJSON(inputs.backend_arches) }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    outputs:
+      deploy_manifest: ${{ steps.deploy-images.outputs.manifest }}
     # A hang detector, not a budget. At 45 it stopped being the former: the
     # release of 2026-10-16 took 36min (amd64) / 31min (arm64), two days of
     # commits later the same legs took 46min / 40min, and the amd64 leg was
@@ -145,7 +184,12 @@ jobs:
     # rather than let a working build die on the clock.
     timeout-minutes: 75
     steps:
+      # Full history for the deploy image set: it bakes the same `git
+      # describe` version metadata into its images as a local bin/deploy build.
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: ${{ inputs.image_set == 'deploy' && '0' || '1' }}
 
       # The fat image (mise ruby/node/python/go toolchain), its mode=max build
       # cache, and the integration Compose stack overflow the runner's ~14GB
@@ -185,6 +229,7 @@ jobs:
       # maps to bin/publish-image's --skip-tests. The per-arch cache ref keeps
       # the two legs from clobbering each other's mode=max cache.
       - name: Build + integration-test (native ${{ matrix.arch }})
+        if: inputs.image_set == 'release'
         env:
           # The APP-STYLE version (X.Y.Z or X.Y.Z-test.N) is what gets BAKED
           # into the image as SYRUS_VERSION — it's what the backend half of
@@ -223,10 +268,10 @@ jobs:
       # push the repo-connected syrus-backend package. merge-backend combines
       # the digests.
       - name: Push ${{ matrix.arch }} by digest
-        if: inputs.push_image
+        if: inputs.push_image && inputs.image_set == 'release'
         env:
           IMAGE: ghcr.io/tkadauke/syrus-backend
-          PLATFORM: ${{ matrix.platform }}
+          PLATFORM: linux/${{ matrix.arch }}
           CACHE_REF: ${{ inputs.cache_ref_prefix }}-${{ matrix.arch }}
           # Lockstep with the build step above: the baked SYRUS_VERSION is the
           # app-style version, not the registry tag.
@@ -266,7 +311,7 @@ jobs:
           touch "/tmp/plugin-test-digests/${plugin_test_digest#sha256:}"
 
       - name: Upload digest
-        if: inputs.push_image
+        if: inputs.push_image && inputs.image_set == 'release'
         uses: actions/upload-artifact@v7
         with:
           name: digests-${{ matrix.arch }}
@@ -275,13 +320,57 @@ jobs:
           retention-days: 1
 
       - name: Upload plugin test digest
-        if: inputs.push_image
+        if: inputs.push_image && inputs.image_set == 'release'
         uses: actions/upload-artifact@v7
         with:
           name: plugin-test-digests-${{ matrix.arch }}
           path: /tmp/plugin-test-digests/*
           if-no-files-found: error
           retention-days: 1
+
+      # image_set: deploy -- bin/deploy's image set, under the names and tags
+      # a local `bin/deploy` build uses, from the same Ruby that names them
+      # there (lib/deploy/ci_images.rb). It pushes every image by digest, tags
+      # <registry>:<sha> only once the whole set built and the worker image
+      # passed its native-build smoke check, and never moves :latest -- that
+      # still means "what was last deployed", and bin/deploy --from-github
+      # moves it. The runner's system Ruby is enough: lib/deploy loads no gems.
+      # No integration gate, exactly as a local deploy build has none; the
+      # images are what ci.yml already tested as source.
+      - name: Build + push the bin/deploy image set (native ${{ matrix.arch }})
+        id: deploy-images
+        if: inputs.image_set == 'deploy'
+        env:
+          ARCH: ${{ matrix.arch }}
+          RELEASE_CACHE_PREFIX: ${{ inputs.cache_ref_prefix }}
+        run: |
+          set -euo pipefail
+          ruby --version
+          bin/build-deploy-images --arch "$ARCH" --release-cache-prefix "$RELEASE_CACHE_PREFIX" \
+            --manifest "$RUNNER_TEMP/deploy-images.json"
+
+      # The record bin/deploy --from-github checks the registry against: the
+      # digest every <registry>:<sha> resolved to right after this run tagged it.
+      - name: Upload the deploy image manifest
+        if: inputs.image_set == 'deploy'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact_prefix }}-images
+          path: ${{ runner.temp }}/deploy-images.json
+          if-no-files-found: error
+          retention-days: ${{ inputs.artifact_retention_days }}
+
+      - name: Summarize the deploy images
+        if: inputs.image_set == 'deploy'
+        run: |
+          set -euo pipefail
+          {
+            echo "### Deploy images $(jq -r .tag "$RUNNER_TEMP/deploy-images.json") ($(jq -r .platform "$RUNNER_TEMP/deploy-images.json"))"
+            echo
+            echo "| image | digest |"
+            echo "|---|---|"
+            jq -r '.tag as $t | .images | to_entries[] | "| `\(.key):\($t)` | `\(.value.digest)` |"' "$RUNNER_TEMP/deploy-images.json"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
   # Assemble the per-arch digests into the multi-arch manifest — the primary
@@ -291,11 +380,13 @@ jobs:
   # ---------------------------------------------------------------------------
   merge-backend:
     needs: build-backend
-    if: inputs.push_image
+    if: inputs.push_image && inputs.image_set == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Log in to GHCR
         uses: docker/login-action@v4
@@ -358,9 +449,12 @@ jobs:
   # Cross-compile the CLI and stage the tarballs + checksums.
   # ---------------------------------------------------------------------------
   build-cli:
+    if: inputs.build_apps
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: cli/go.mod
@@ -388,9 +482,12 @@ jobs:
   # metadata stamped with the same GIT_SHA as the backend image.
   # ---------------------------------------------------------------------------
   build-macos-worker:
+    if: inputs.build_apps
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Build native macOS worker source artifact
         env:
@@ -411,6 +508,7 @@ jobs:
   # verified before its artifacts are uploaded.
   # ---------------------------------------------------------------------------
   build-mac:
+    if: inputs.build_apps
     runs-on: macos-15
     timeout-minutes: 90
     # The gate, not the credential source: configure this environment with a
@@ -430,6 +528,8 @@ jobs:
       MAC_ICON: ${{ inputs.channel == 'test' && 'build/icon-test.png' || 'build/icon.png' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       # Signing runs on dry runs and test builds too — it's the fragile part
       # worth rehearsing. push_image never gates the build/sign.

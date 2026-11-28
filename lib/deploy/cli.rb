@@ -19,6 +19,11 @@ module Deploy
         bin/deploy --production    production only
         bin/deploy --build-only    build and push images, skip the rollout
         bin/deploy --skip-build    assume the images are already pushed
+        bin/deploy --from-github [SHA]
+                                   build nothing here: wait for GitHub's
+                                   Deploy images run for SHA (default HEAD,
+                                   which must be pushed), verify the digests
+                                   it recorded, then roll out as usual
         bin/deploy --dry-run       change nothing; print the command stream
                                    this deploy would run (implies --skip-build)
 
@@ -47,6 +52,20 @@ module Deploy
         $SYRUS_MACOS_UPDATE_SIGNING_KEY_FILE). SYRUS_DEPLOY_MACOS_WORKERS=0 skips
         it, for an installation without Mac workers.
 
+      Images built on GitHub (--from-github):
+        .github/workflows/deploy-images.yml builds this deploy's image set
+        natively for every push to main (or on dispatch, with a sha input).
+        --from-github needs the gh CLI logged in to GitHub. It finds the
+        newest run for the commit, fails at once with the run's link if it
+        failed, and otherwise waits for it:
+        GITHUB_IMAGES_TIMEOUT          waiting for the GitHub build      (60m)
+        GITHUB_IMAGES_POLL_INTERVAL    how often to ask                  (20s)
+        SYRUS_GITHUB_REPOSITORY        owner/repo              (tkadauke/syrus)
+        These images are tagged with the commit's first 10 hex digits. Before
+        anything is pinned, every <registry>:<sha> must resolve to exactly the
+        digest the GitHub run recorded; :latest is then retagged to it in the
+        registry (no layer upload). Building locally stays the default.
+
       DRY_RUN_STREAM=path captures the dry run's command stream to a file for
       diffing. The previous bash implementation is kept as bin/deploy-legacy
       and takes the same flags.
@@ -68,14 +87,26 @@ module Deploy
         skip_build = false
         build_only = false
         dry_run = false
+        from_github = false
+        github_revision = nil
 
-        argv.each do |arg|
+        args = argv.dup
+        until args.empty?
+          arg = args.shift
           case arg
           when "--staging"     then production = false
           when "--production"  then staging = false
           when "--build-only"  then build_only = true
           when "--skip-build"  then skip_build = true
           when "--dry-run"     then dry_run = true
+          when "--from-github"
+            from_github = true
+            # The SHA is optional: it is whatever follows, unless that is
+            # another flag.
+            github_revision = args.shift if args.first && !args.first.start_with?("-")
+          when /\A--from-github=(.+)\z/
+            from_github = true
+            github_revision = Regexp.last_match(1)
           when "-h", "--help"  then return :help
           else raise UsageError.new("unknown argument: #{arg}", detail: "see bin/deploy --help")
           end
@@ -83,7 +114,8 @@ module Deploy
 
         Config.new(
           env: env, staging: staging, production: production,
-          skip_build: skip_build, build_only: build_only, dry_run: dry_run
+          skip_build: skip_build, build_only: build_only, dry_run: dry_run,
+          from_github: from_github, github_revision: github_revision
         )
       end
     end

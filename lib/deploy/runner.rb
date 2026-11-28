@@ -12,8 +12,16 @@ module Deploy
       @stream = open_dry_run_stream
       @shell = Shell.new(reporter: reporter, clock: @clock, dry_run: config.dry_run, stream: @stream)
       @controls = ControlStack.new(reporter: reporter)
-      @repo = Repo.new(shell: @shell, reporter: reporter)
+      @repo = Repo.new(shell: @shell, reporter: reporter, revision: config.github_revision)
       @images = Images.new(config: config, repo: @repo, shell: @shell, reporter: reporter)
+      @image_source = if config.from_github
+        GithubImages.new(
+          config: config, repo: @repo, shell: @shell, reporter: reporter, images: @images,
+          waiter: Waiter.new(clock: @clock, reporter: reporter, dry_run: config.dry_run)
+        )
+      else
+        @images
+      end
       @macos_workers = MacosWorkers.new(
         config: config, repo: @repo, shell: @shell, reporter: reporter,
         waiter: Waiter.new(clock: @clock, reporter: reporter, dry_run: config.dry_run)
@@ -22,7 +30,7 @@ module Deploy
 
     def call
       preflight!
-      images.ensure_available!
+      @image_source.ensure_available!
 
       if config.build_only
         reporter.ok("images built and pushed for #{repo.sha}; skipping rollout (--build-only)")
@@ -58,7 +66,7 @@ module Deploy
 
     def preflight!
       repo.assert_clean!
-      reporter.step("deploying #{repo.sha} (branch #{repo.branch})")
+      reporter.step("deploying #{repo.sha} (branch #{repo.branch})#{" from GitHub-built images" if config.from_github}")
       eager_load_probe!
     end
 
@@ -72,6 +80,9 @@ module Deploy
     # run that produced it.
     def eager_load_probe!
       return if config.skip_build
+      # --from-github may deploy a commit other than this checkout's HEAD, and
+      # probing HEAD's code then says nothing about what rolls out.
+      return if config.from_github && !repo.deploying_head?
       return unless File.executable?("bin/check-eager-load")
 
       reporter.step("eager_load probe")

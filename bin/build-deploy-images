@@ -1,0 +1,74 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Build bin/deploy's image set for HEAD on a GitHub runner and write the
+# manifest `bin/deploy --from-github` verifies against. Called by the shared
+# build spine (.github/workflows/_build-app.yml, image_set: deploy); see
+# lib/deploy/ci_images.rb for what it builds and why it tags last.
+#
+# Usage:
+#   bin/build-deploy-images [--arch amd64] [--release-cache-prefix REF] [--manifest PATH]
+#
+# Expects docker buildx and a GHCR login with packages:write already in place.
+# Writes `manifest=<json>` to $GITHUB_OUTPUT when that is set.
+
+Dir.chdir(File.expand_path("..", __dir__))
+
+require "json"
+require_relative "../lib/deploy/errors"
+require_relative "../lib/deploy/duration"
+require_relative "../lib/deploy/clock"
+require_relative "../lib/deploy/reporter"
+require_relative "../lib/deploy/shell"
+require_relative "../lib/deploy/config"
+require_relative "../lib/deploy/repo"
+require_relative "../lib/deploy/dockerfile_stages"
+require_relative "../lib/deploy/registry_digest"
+require_relative "../lib/deploy/images"
+require_relative "../lib/deploy/waiter"
+require_relative "../lib/deploy/github_images"
+require_relative "../lib/deploy/ci_images"
+
+arch = "amd64"
+release_cache_prefix = nil
+manifest_path = Deploy::GithubImages::MANIFEST_FILE
+
+args = ARGV.dup
+until args.empty?
+  case (arg = args.shift)
+  when "--arch" then arch = args.shift
+  when "--release-cache-prefix" then release_cache_prefix = args.shift
+  when "--manifest" then manifest_path = args.shift
+  when "-h", "--help"
+    puts File.read(__FILE__)[/^# Build.*?(?=\n\n)/m].gsub(/^# ?/, "")
+    exit 0
+  else
+    warn "unknown argument: #{arg}"
+    exit 2
+  end
+end
+
+reporter = Deploy::Reporter.new
+shell = Deploy::Shell.new(reporter: reporter)
+config = Deploy::Config.new(env: ENV)
+# HEAD as an explicit revision: the tag is the fixed-length SHA
+# `bin/deploy --from-github` computes for the same commit.
+repo = Deploy::Repo.new(shell: shell, reporter: reporter, revision: "HEAD")
+
+begin
+  manifest = Deploy::CiImages.new(
+    config: config, repo: repo, shell: shell, reporter: reporter,
+    arch: arch, release_cache_prefix: release_cache_prefix
+  ).call
+rescue Deploy::Failure => e
+  reporter.error(e.message)
+  reporter.detail(e.detail)
+  exit e.exit_status
+end
+
+File.write(manifest_path, JSON.pretty_generate(manifest) + "\n")
+if (output = ENV["GITHUB_OUTPUT"].to_s) != ""
+  File.open(output, "a") { |file| file.puts("manifest=#{JSON.generate(manifest)}") }
+end
+reporter.ok("built #{manifest["images"].size} images for #{manifest["tag"]} (#{manifest["commit"]})")
+manifest["images"].each { |registry, entry| reporter.plain("   #{registry}:#{manifest["tag"]}  #{entry["digest"]}") }

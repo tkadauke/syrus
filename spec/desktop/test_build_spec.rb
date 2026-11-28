@@ -149,7 +149,12 @@ RSpec.describe "desktop test-build pipeline" do
     # ubuntu-24.04-arm, NO QEMU. All in the shared module.
     expect(build_text).to include("ubuntu-24.04-arm")
     expect(build_text).not_to include("setup-qemu-action")
-    expect(build_yaml.dig("jobs", "build-backend", "strategy", "matrix", "include")).to be_an(Array)
+    # The legs come from backend_arches (both by default, which is what a test
+    # build gets) and each leg's runner follows from its arch.
+    expect(build_yaml.dig("jobs", "build-backend", "strategy", "matrix", "arch")).to eq("${{ fromJSON(inputs.backend_arches) }}")
+    expect(build_yaml.dig(true, "workflow_call", "inputs", "backend_arches", "default")).to eq('["amd64","arm64"]')
+    expect(workflow.dig("jobs", "build", "with")).not_to have_key("backend_arches")
+    expect(build_yaml.dig("jobs", "build-backend", "runs-on")).to eq("${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}")
     # The build goes through bin/publish-image --no-push (integration gate
     # included; run_integration_tests=false maps to its --skip-tests flag).
     expect(build_text).to match(/args=\("\$VERSION" --no-push\)/)
@@ -168,8 +173,12 @@ RSpec.describe "desktop test-build pipeline" do
     expect(build_text).not_to match(/if:.*dry_run/)
     expect(workflow.dig("jobs", "build", "with", "push_image")).to eq(true)
     push_step = build_yaml.dig("jobs", "build-backend", "steps").find { |s| s["name"] == "Push ${{ matrix.arch }} by digest" }
-    expect(push_step["if"]).to eq("inputs.push_image")
-    expect(build_yaml.dig("jobs", "merge-backend", "if")).to eq("inputs.push_image")
+    # ...for the release image set: the default, and what this caller gets
+    # (deploy-images.yml is the only caller asking for image_set: deploy).
+    expect(push_step["if"]).to eq("inputs.push_image && inputs.image_set == 'release'")
+    expect(build_yaml.dig("jobs", "merge-backend", "if")).to eq("inputs.push_image && inputs.image_set == 'release'")
+    expect(build_yaml.dig(true, "workflow_call", "inputs", "image_set", "default")).to eq("release")
+    expect(workflow.dig("jobs", "build", "with")).not_to have_key("image_set")
     # The merged manifest is verified pullable through the shared helper.
     expect(build_text).to include('syrus_verify_pushed "$IMAGE" "$VERSION"')
     # Test builds write their OWN registry cache refs. bin/publish-image's
@@ -271,8 +280,12 @@ RSpec.describe "desktop test-build pipeline" do
     expect(build_text).to match(%r{run: bin/release-cli "\$TAG"})
     expect(build_text).to include("TAG: v${{ inputs.version }}")
     expect(build_text).to include("path: dist/releases/v${{ inputs.version }}/cli/")
-    # No input gate — release.yml's build-cli is unconditional, so is the module's.
-    expect(build_yaml.dig("jobs", "build-cli", "if")).to be_nil
+    # Gated only on build_apps, which defaults to true and which neither the
+    # release nor the test caller turns off, so for both build-cli is
+    # unconditional. Only deploy-images.yml, which ships no CLI, skips it.
+    expect(build_yaml.dig("jobs", "build-cli", "if")).to eq("inputs.build_apps")
+    expect(build_yaml.dig(true, "workflow_call", "inputs", "build_apps", "default")).to eq(true)
+    expect(workflow.dig("jobs", "build", "with")).not_to have_key("build_apps")
     # The test caller feeds the CLI tag off the -test. app version.
     expect(workflow.dig("jobs", "build", "with", "version")).to eq("${{ needs.prepare.outputs.app_version }}")
   end

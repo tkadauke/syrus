@@ -188,7 +188,11 @@ RSpec.describe "desktop auto-update and release pipeline" do
     expect(declarations.keys).to match_array(referenced)
     # Enumerated, never `secrets: inherit` -- the module reads these five and
     # nothing else the callers hold.
-    declarations.each { |name, spec| expect(spec["required"]).to be(true), "#{name} must be required" }
+    # Optional at the boundary, so the deploy-images caller -- which builds no
+    # app and never reaches build-mac -- is not handed signing credentials.
+    # That makes the every-signing-caller-passes-all-five check below the one
+    # that keeps a release from silently reading empty strings.
+    declarations.each { |name, spec| expect(spec["required"]).to be(false), "#{name} is passed by each signing caller" }
     declared = declarations.keys
 
     [YAML.safe_load(release_workflow), test_build].each do |caller_workflow|
@@ -196,7 +200,16 @@ RSpec.describe "desktop auto-update and release pipeline" do
       expect(passed).to be_a(Hash), "caller must pass the module's secrets explicitly"
       expect(passed.keys).to match_array(declared)
       declared.each { |name| expect(passed[name]).to eq("${{ secrets.#{name} }}") }
+      # A signing caller never turns the apps off.
+      expect(caller_workflow.dig("jobs", "build", "with")).not_to have_key("build_apps")
     end
+
+    deploy_images = YAML.safe_load(read(repo_root, ".github/workflows/deploy-images.yml"))
+    expect(deploy_images.dig("jobs", "build", "with", "build_apps")).to be(false)
+    expect(deploy_images.dig("jobs", "build")).not_to have_key("secrets")
+    expect(build.dig("jobs", "build-mac", "if")).to eq("inputs.build_apps")
+    # The guard that fails a signing build fast when a caller forgot one.
+    expect(build_workflow).to include("A signed build is required")
   end
 
   # Regression: `xcrun stapler validate` and `spctl` are the only verification
@@ -419,7 +432,9 @@ RSpec.describe "desktop auto-update and release pipeline" do
     # ubuntu-latest, arm64 on ubuntu-24.04-arm — so NO QEMU emulation.
     expect(build_workflow).to include("ubuntu-24.04-arm")
     expect(build_workflow).not_to include("setup-qemu-action")
-    expect(build.dig("jobs", "build-backend", "strategy", "matrix", "include")).to be_an(Array)
+    expect(build.dig("jobs", "build-backend", "strategy", "matrix", "arch")).to eq("${{ fromJSON(inputs.backend_arches) }}")
+    expect(build.dig(true, "workflow_call", "inputs", "backend_arches", "default")).to eq('["amd64","arm64"]')
+    expect(release.dig("jobs", "build", "with")).not_to have_key("backend_arches")
     # Each leg builds + integration-tests its own arch via bin/publish-image
     # --no-push (identical whether or not we push → both arches always
     # exercised), then push_image pushes that arch BY DIGEST. The tag/skip-tests
@@ -440,7 +455,8 @@ RSpec.describe "desktop auto-update and release pipeline" do
     # gated on push_image, which the release caller ties to a real (non-dry) run.
     expect(build_workflow).to include("docker buildx imagetools create")
     expect(build_workflow).to match(/imagetools create -t "\$IMAGE:\$VERSION"/)
-    expect(build.dig("jobs", "merge-backend", "if")).to eq("inputs.push_image")
+    expect(build.dig("jobs", "merge-backend", "if")).to eq("inputs.push_image && inputs.image_set == 'release'")
+    expect(release.dig("jobs", "build", "with")).not_to have_key("image_set")
     expect(release.dig("jobs", "build", "with", "push_image")).to eq("${{ needs.prepare.outputs.dry_run == 'false' }}")
     # ...and :latest is moved to :VERSION only in the atomic publish job, which
     # stays in release.yml.

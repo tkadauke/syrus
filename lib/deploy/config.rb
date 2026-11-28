@@ -30,18 +30,25 @@ module Deploy
     Cluster = Struct.new(:label, :kubeconfig, :namespace, keyword_init: true)
 
     attr_reader :env, :staging, :production, :skip_build, :build_only, :dry_run,
-      :dry_run_stream_path
+      :dry_run_stream_path, :from_github, :github_revision
 
     def initialize(env: ENV, staging: true, production: true, skip_build: false,
-                   build_only: false, dry_run: false)
+                   build_only: false, dry_run: false, from_github: false, github_revision: nil)
       @env = env
       @staging = staging
       @production = production
       @build_only = build_only
       @dry_run = dry_run
+      @from_github = from_github
+      # The revision whose GitHub-built images to deploy. HEAD unless the
+      # operator named one; meaningless without --from-github.
+      @github_revision = from_github ? (github_revision.to_s.empty? ? "HEAD" : github_revision) : nil
+      validate_image_source!(skip_build:)
       # A dry run must never need an image: "build nothing" is a far easier
       # property to be certain of than "classify every docker subcommand".
-      @skip_build = skip_build || dry_run
+      # --from-github builds nothing by construction, so its dry run keeps
+      # asking GitHub and the registry what a real one would find.
+      @skip_build = skip_build || (dry_run && !from_github)
       @dry_run_stream_path = env["DRY_RUN_STREAM"].to_s.empty? ? nil : env["DRY_RUN_STREAM"]
       validate!
     end
@@ -80,6 +87,20 @@ module Deploy
     def worker_deps_registry
       fetch("WORKER_DEPS_REGISTRY", worker_dev_registry.sub(/-dev\z/, "-deps"))
     end
+
+    # --- images built on GitHub (--from-github) --------------------------
+    # .github/workflows/deploy-images.yml builds this deploy's exact image set
+    # on a native runner for every push to main; --from-github waits for that
+    # run instead of building on this machine (Deploy::GithubImages).
+
+    def github_repository = fetch("SYRUS_GITHUB_REPOSITORY", "tkadauke/syrus")
+    def github_images_workflow = fetch("SYRUS_GITHUB_IMAGES_WORKFLOW", "deploy-images.yml")
+
+    # A cold build (toolchain image rebuilt, empty registry cache) has taken
+    # about as long as the release spine's amd64 leg, ~35 minutes; a routine
+    # code change is far less. The budget covers the cold case plus queueing.
+    def github_images_timeout = duration("GITHUB_IMAGES_TIMEOUT", "60m")
+    def github_images_poll_interval = duration("GITHUB_IMAGES_POLL_INTERVAL", "20s")
 
     # --- clusters -------------------------------------------------------
 
@@ -258,6 +279,18 @@ module Deploy
       %w[0 false no off].include?(value.to_s.strip.downcase)
     end
 
+    # The three image sources are exclusive. --skip-build trusts tags some
+    # earlier run pushed and checks only that they exist; --from-github checks
+    # that GitHub built them for this commit and that the registry still holds
+    # exactly those digests, so combining the two would silently drop the
+    # stronger check. --build-only with --from-github would build nothing.
+    def validate_image_source!(skip_build:)
+      return unless from_github
+
+      raise UsageError.new("--from-github and --skip-build are exclusive") if skip_build
+      raise UsageError.new("--from-github and --build-only are exclusive (GitHub already builds every push to main)") if build_only
+    end
+
     # Touch every duration and integer once, here, so a malformed one is
     # rejected now rather than mid-rollout.
     def validate!
@@ -274,6 +307,8 @@ module Deploy
       mysql_backup_drain_timeout
       macos_worker_update_timeout
       macos_worker_update_poll_interval
+      github_images_timeout
+      github_images_poll_interval
     rescue Duration::Invalid => e
       raise UsageError.new(e.message)
     end
