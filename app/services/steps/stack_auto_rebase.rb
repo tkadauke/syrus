@@ -14,8 +14,9 @@ module Steps
 
       results = []
       pending = []
+      entries = stack_entries
 
-      stack_entries.each do |entry|
+      entries.each do |entry|
         stack_job = Job.find_by(id: entry.fetch("job_id"))
         unless rebaseable_job?(stack_job)
           results << entry.merge("result" => { "succeeded" => false, "reason" => "not_rebaseable" })
@@ -39,7 +40,7 @@ module Steps
       end
 
       processed_ids = results.map { |entry| entry["job_id"] }
-      pending.concat(stack_entries.reject { |entry| processed_ids.include?(entry["job_id"]) })
+      pending.concat(entries.reject { |entry| processed_ids.include?(entry["job_id"]) })
       workflow.set_artifact!(StackRebasePlan::RESULTS_ARTIFACT, results)
       workflow.set_artifact!(StackRebasePlan::AGENT_PENDING_ARTIFACT, pending)
 
