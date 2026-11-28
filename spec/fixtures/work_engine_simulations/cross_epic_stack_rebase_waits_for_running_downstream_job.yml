@@ -1,0 +1,115 @@
+# Early Epic execution anchors a downstream Epic's root Job on the upstream
+# Epic's tail, so the upstream Epic's stack rebase also has members in the
+# downstream Epic. The rebase's start wait only looked for running member
+# work in the upstream Epic: it started beside a downstream Job that was
+# mid-implementation, and the reconciler, which groups Epic-wide work by every
+# Epic it covers, cancelled that Job's running workflow as an
+# epic_workflow_conflict, throwing hours of implementation away. The rebase
+# must wait for the running downstream Job instead, as it does in its own Epic.
+name: cross-epic stack rebase waits for running downstream job
+runner:
+  auto_retry_failed_jobs: false
+  global_reconcile: true
+features:
+  early_epic_dependency_execution: true
+repository:
+  owner: simulation
+  name: cross-epic-stack-rebase-waits-for-running-downstream-job
+epics:
+  upstream:
+    title: Upstream Epic
+    state: in_progress
+  downstream:
+    title: Downstream Epic
+    state: in_progress
+    depends_on:
+      - upstream
+jobs:
+  up_root:
+    title: Upstream root
+    epic: upstream
+    state: approved
+    branch_name: syrus/direct-up-root
+    pr_number: 4101
+    pr_checks_state: passing
+    approved_at: "2026-09-08 12:00:00"
+    # Old enough for the reconciler's queued-without-first-Run repair to
+    # start it, as it did in production.
+    workflow:
+      template: true
+      kind: stack_rebase
+      created_at: "2026-09-08 12:40:00"
+  up_tail:
+    title: Upstream tail
+    epic: upstream
+    state: approved
+    parent_job: up_root
+    depends_on:
+      - up_root
+    branch_name: syrus/direct-up-tail
+    pr_number: 4102
+    pr_checks_state: passing
+    approved_at: "2026-09-08 12:00:00"
+  down_root:
+    title: Downstream root anchored on the upstream tail
+    epic: downstream
+    state: approved
+    parent_job: up_tail
+    depends_on:
+      - up_tail
+    branch_name: syrus/direct-down-root
+    pr_number: 4103
+    pr_checks_state: passing
+    approved_at: "2026-09-08 12:00:00"
+  down_running:
+    title: Downstream Job mid-implementation
+    epic: downstream
+    state: running
+    parent_job: down_root
+    depends_on:
+      - down_root
+    branch_name: syrus/direct-down-running
+    workflow:
+      kind: initial
+      state: running
+      started_at: "2026-09-08 12:30:00"
+      work_unit:
+        state: running
+      steps:
+        - kind: prepare
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: implement
+          state: queued
+          run:
+            state: queued
+        - kind: pr_open
+          state: queued
+outcomes:
+  default: success
+  steps:
+    # Both take more than one tick, so the reconciler sees them side by side
+    # if the rebase is let start beside the running implementation.
+    implement:
+      - status: pending
+      - status: pending
+      - status: success
+    stack_auto_rebase:
+      - status: pending
+      - status: success
+        stack_results:
+          up_root: rebased
+          up_tail: rebased
+          down_root: rebased
+expect:
+  jobs:
+    down_running:
+      - implemented
+  queues:
+    active_runs: empty
+    active_work_units: empty
+  absent_events:
+    - epic_workflow_conflict
+  events:
+    - stack_auto_rebase ->

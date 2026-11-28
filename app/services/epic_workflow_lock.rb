@@ -34,11 +34,19 @@ class EpicWorkflowLock
   # Epic-wide work is queued or running). Only running ones: a member that is
   # merely queued is itself waiting for this Workflow, and waiting on it
   # would deadlock. Neither side preempts the other.
+  #
+  # "Its Epic" is every Epic the Workflow's unit covers, the same set
+  # ConflictDetector groups by: a stack rebase whose stack runs on into a
+  # downstream Epic (early Epic execution anchors that Epic's root on this
+  # Epic's tail) also has members there. Checking only the primary Job's
+  # Epic let such a rebase start beside a running downstream Job, and the
+  # reconciler then cancelled that Job's workflow, hours of work, as an
+  # Epic-wide conflict.
   def running_member_workflow
     return nil unless epic && workflow.epic_wide?
 
     Workflow.joins(:job)
-      .where(jobs: { epic_id: epic.id }, state: "running")
+      .where(jobs: { epic_id: covered_epic_ids }, state: "running")
       .where.not(id: workflow.id)
       .where.not(trigger_kind: WorkDefinitions.epic_wide_kinds)
       .order(:created_at, :id)
@@ -48,6 +56,16 @@ class EpicWorkflowLock
   private
 
   attr_reader :workflow
+
+  def covered_epic_ids
+    unit = workflow.work_unit
+    ids = [ epic.id ]
+    if unit
+      ids << unit.scope_id if unit.scope_type == "epic"
+      ids.concat(Job.where(id: unit.work_unit_members.select(:job_id)).where.not(epic_id: nil).distinct.pluck(:epic_id))
+    end
+    ids.compact.uniq
+  end
 
   def sorted_candidates(candidates)
     candidates

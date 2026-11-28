@@ -135,6 +135,50 @@ RSpec.describe EpicWorkflowLock do
         .to contain_exactly(include(workflow: workflow, reason: "an Epic-wide workflow is active"))
     end
 
+    # Regression: a stack rebase for an upstream Epic also had members in the
+    # downstream Epic that early execution had anchored onto it. The start
+    # wait only looked at the primary Job's Epic, so the rebase started beside
+    # a running downstream Job, and the reconciler, which groups by every
+    # covered Epic, cancelled that Job's running implementation.
+    describe "an Epic-wide workflow whose members reach into a downstream Epic" do
+      let(:downstream) { Factories.epic(user: epic.user, repository: epic.repository) }
+      let(:anchored) { Factories.job_record(user: epic.user, repository: epic.repository, epic: downstream, issue_number: 3) }
+      let(:running_downstream) { Factories.job_record(user: epic.user, repository: epic.repository, epic: downstream, issue_number: 4) }
+
+      def cross_epic_rebase(state)
+        workflow = Workflow.create!(job: first, trigger_kind: "stack_rebase", state: state)
+        [ workflow, attach_epic_unit(epic, workflow, member_jobs: [ first, second, anchored ], kind: "stack_rebase") ]
+      end
+
+      def downstream_member(state)
+        workflow = Workflow.create!(job: running_downstream, trigger_kind: "initial", state: state)
+        [ workflow, attach_epic_unit(downstream, workflow, member_jobs: [ running_downstream ], kind: "initial", scope_type: "job", scope_id: running_downstream.id) ]
+      end
+
+      it "waits for running member work in the downstream Epic before it starts" do
+        rebase, = cross_epic_rebase("queued")
+        member, = downstream_member("running")
+
+        expect(described_class.running_member_workflow_for(rebase)).to eq(member)
+      end
+
+      it "and the waiting pair is not reported as a conflict" do
+        _, keeper = cross_epic_rebase("queued")
+        _, member = downstream_member("running")
+
+        expect(described_class.conflicting_active_units([ keeper, member ])).to be_empty
+      end
+
+      it "still ignores running work in Epics it has no members in" do
+        rebase, = cross_epic_rebase("queued")
+        unrelated_epic = Factories.epic(user: epic.user, repository: epic.repository)
+        unrelated = Factories.job_record(user: epic.user, repository: epic.repository, epic: unrelated_epic, issue_number: 5)
+        Workflow.create!(job: unrelated, trigger_kind: "initial", state: "running")
+
+        expect(described_class.running_member_workflow_for(rebase)).to be_nil
+      end
+    end
+
     it "still reports a second active Epic-wide workflow, queued or not" do
       _, keeper = epic_wide_unit("running")
       second_wide = Workflow.create!(job: second, trigger_kind: "stack_rebase", state: "queued")

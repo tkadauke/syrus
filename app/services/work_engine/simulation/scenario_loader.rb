@@ -22,7 +22,7 @@ module WorkEngine
         needs_attention needs_attention_reason
       ].freeze
       WORKFLOW_UPDATE_KEYS = %w[
-        worker_hostname worker_storage_key started_at finished_at cleaned_up_at
+        worker_hostname worker_storage_key started_at finished_at cleaned_up_at created_at
       ].freeze
 
       def self.load!(path) = new(path).load!
