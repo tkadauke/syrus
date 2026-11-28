@@ -115,11 +115,14 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     expect(observed_before_reconcile.compact.first).to eq(0)
   end
 
-  def run_scenario(name, max_ticks: 50)
-    described_class.call(
-      path: SCENARIO_FIXTURE_ROOT.join("#{name}.yml"),
-      max_ticks: max_ticks
-    )
+  # A scenario that declares its own `max_ticks` (a long outage, say) gets
+  # that budget, exactly as bin/simulator runs it; the rest keep 50. Forcing
+  # 50 on every scenario made a 60-tick outage scenario unfinishable here
+  # while it passed under bin/simulator.
+  def run_scenario(name, max_ticks: nil)
+    path = SCENARIO_FIXTURE_ROOT.join("#{name}.yml")
+    declared = YAML.safe_load_file(path, aliases: true).to_h["max_ticks"]
+    described_class.call(path: path, max_ticks: max_ticks || declared.presence || 50)
   end
 
   def expected_statuses_for(name)
