@@ -274,6 +274,26 @@ RSpec.describe RuntimeTerminal::Provider do
     end
   end
 
+  describe "#session_live?" do
+    it "verifies the terminal relay can produce a semantic screen" do
+      relay = RuntimeTerminalFakeRelay.new(replay: "ready\n")
+      terminal_session = Terminal::Session.create!(
+        user: user, workflow: nil, name: "Runtime Terminal",
+        working_directory: runtime_session.workspace_ref, relay_address: relay.address,
+        started_at: 1.minute.ago
+      )
+      RuntimeTerminal::SessionLink.create!(runtime_session: runtime_session, terminal_session: terminal_session)
+
+      expect(provider.session_live?(runtime_session.id)).to be true
+    ensure
+      relay&.stop
+    end
+
+    it "rejects a running database record with no provider session" do
+      expect(provider.session_live?(runtime_session.id)).to be false
+    end
+  end
+
   describe "relay startup failure" do
     it "surfaces the runtime-session diagnostic when the terminal finishes before becoming ready" do
       terminal_session = Terminal::Session.create!(

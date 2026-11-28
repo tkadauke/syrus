@@ -1001,6 +1001,7 @@ on a provider instance scoped to one running session. Include
 | `self.detect` | `(repository, config) → truthy/falsy` | Whether this provider applies |
 | `self.capabilities` | `(repository, config) → RuntimeCapability Hash` | stream/input/inspect/build/artifacts this provider offers |
 | `#start_session` | `(workspace_ref, config) → Hash` | Starts a session; return value seeds the `RuntimeSession` record |
+| `#session_live?` | `(session_id) → Boolean` | Verifies a persisted running session still has a usable provider resource before reuse |
 | `#build_or_reload` | `(session_id, options)` | Restarts/recompiles/hot-reloads the target |
 | `#launch` | `(session_id, options)` | Launches (or relaunches) the target inside the session |
 | `#snapshot` | `(session_id, options)` | Captures a point-in-time view (e.g. a screenshot) |

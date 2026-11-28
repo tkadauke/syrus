@@ -105,6 +105,24 @@ module RuntimeSessions
       release_lease!
     end
 
+    # Records a provider resource that disappeared while its database record
+    # still claimed to be running. The update is guarded by the active
+    # operation id, keeping the failed transition and its diagnostics bound to
+    # the caller that won startup serialization.
+    def record_stale!(error)
+      message = "#{error.class}: #{error.message}"
+      operation = self.class.current(@session.reload)
+      return false unless operation
+
+      persist(
+        operation.merge("recovery_error" => message),
+        "#{@kind} found a stale running session; transitioned it to failed before recovery: #{message}",
+        state: "failed",
+        error: message,
+        require_current: true
+      )
+    end
+
     private
 
     def begin_operation!
