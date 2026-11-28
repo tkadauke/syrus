@@ -33,7 +33,10 @@ describe("native review haptics adapter", () => {
   it("preserves the commit lifecycle for reduced motion without forwarding invalid distances", () => {
     const postMessage = vi.fn()
     Object.assign(window, { webkit: { messageHandlers: { syrusHaptics: { postMessage } } } })
-    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })))
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: true }))
+    )
     beginReviewDragHaptics("drag_4")
     moveReviewDragHaptics("drag_4", Number.NaN)
     commitReviewDragHaptics("drag_4")
