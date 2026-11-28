@@ -295,15 +295,23 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       expect(provider).to receive(:start_session).once
         .with(workspace, hash_including(runtime_session: session))
         .and_return(pid: 123, port: 4000)
-      allow(provider).to receive(:launch).and_return(launched: true, url: "http://127.0.0.1:4000/")
-      allow(provider).to receive(:inspect).and_return(tree: [ { role: "main", name: "Syrus" } ])
+      expect(provider).to receive(:launch).with(session.id, { path: "/" })
+        .and_return(launched: true, url: "http://127.0.0.1:4000/")
+      expect(provider).to receive(:inspect).with(session.id, {})
+        .and_return(tree: [ { role: "main", name: "Syrus" } ])
 
       body = payload(call(provider: "stub"))
+      launch = payload(Mcp::Tools::RuntimeLaunchTool.call(
+        session_id: session.id, options: { path: "/" }, server_context: { chat_session: chat_session }
+      ))
+      inspection = payload(Mcp::Tools::RuntimeInspectTool.call(
+        session_id: session.id, server_context: { chat_session: chat_session }
+      ))
 
       expect(body).to include(id: session.id, state: "running")
       expect(body[:metadata]).to include(pid: 123, port: 4000)
-      expect(provider.launch(session.id, path: "/")).to include(launched: true)
-      expect(provider.inspect(session.id, {})).to include(tree: [ { role: "main", name: "Syrus" } ])
+      expect(launch).to include(launched: true)
+      expect(inspection).to include(tree: [ { role: "main", name: "Syrus" } ])
       messages = session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }
       expect(messages).to include(a_string_including("transitioned it to failed", "provider process is missing"))
       expect(messages).to include(a_string_including("startup provider operation succeeded"))
@@ -342,6 +350,27 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).not_to receive(:session_live?)
       expect(provider).not_to receive(:start_session)
+
+      response = call(provider: "stub")
+
+      expect(response).to be_error
+      expect(response.content.first[:text]).to include("revalidation is already in progress")
+      expect(session.reload.current_runtime_operation).to include("id" => "recovering", "state" => "active")
+    end
+  end
+
+  it "does not return a running session when another start wins the revalidation race" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running",
+        metadata: { "runtime_operation" => { "id" => "recovering", "kind" => "startup", "state" => "active", "deadline_at" => 1.minute.from_now.iso8601 } }
+      )
+      # Both callers observed no active operation before the winner persisted
+      # its startup operation under the session lock.
+      allow(RuntimeSessions::Operation).to receive(:reconcile_expired!).and_return(nil)
+      expect_any_instance_of(stub_runtime_provider_class).not_to receive(:session_live?)
+      expect_any_instance_of(stub_runtime_provider_class).not_to receive(:start_session)
 
       response = call(provider: "stub")
 
