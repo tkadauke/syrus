@@ -40,7 +40,16 @@ After the first commit (`react_commit`), `app/frontend/lib/chunkWarmup.ts`
 fetches the remaining lazy chunks in the background: one at a time, when the
 browser is idle, core product routes first, then plugin contributions, then
 plugin routes, then admin pages (admins only). A chunk something on screen is
-waiting for loads at once and pauses the queue until it settles. Warm-up stays
+waiting for loads at once and pauses the queue until it settles. Warm-up also
+yields to the page itself: it starts a background load only after two seconds
+with no on-demand chunk and no query or mutation in flight. A background load
+fetches its whole dependency graph in parallel, so one started mid-navigation
+took the browser's per-host connections and a small server's request threads
+(a preview, the E2E suite's three-thread Puma) ahead of the page's own route
+chunk and data; plugin pages, which learn their component from an API response
+only after warm-up has begun, waited longest. Warm-up never runs under browser
+automation (`navigator.webdriver`): those sessions are fresh profiles, so it
+would only add load, and E2E must prove every page renders without it. It stays
 off on save-data or 2g connections and waits while the tab is hidden. Every
 caller shares one promise per chunk, so a navigation after warm-up requests
 nothing new. A failed background load stops warm-up without reloading;

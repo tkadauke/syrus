@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { readInitialBootstrap } from "../api/bootstrap"
 import { startChunkWarmup } from "../lib/chunkWarmup"
 import { ADMIN_CHUNK_GROUP } from "./routeChunks"
@@ -12,14 +13,23 @@ import { ADMIN_CHUNK_GROUP } from "./routeChunks"
  * Signed-out visitors warm nothing, and only admins warm admin pages. The Vite
  * dev server compiles modules on request, so warming there would transform the
  * whole app on every page load; development skips it.
+ *
+ * Warm-up yields to the page: while any query or mutation is in flight, and
+ * for a quiet period after, it starts nothing, so a navigation's own chunk and
+ * data never queue behind a background load.
  */
 export function ChunkWarmupStarter() {
+  const queryClient = useQueryClient()
+
   useEffect(() => {
     if (import.meta.env.MODE === "development") return
     const user = readInitialBootstrap()?.current_user
     if (!user) return
-    startChunkWarmup({ skipGroups: user.admin ? [] : [ADMIN_CHUNK_GROUP] })
-  }, [])
+    startChunkWarmup({
+      skipGroups: user.admin ? [] : [ADMIN_CHUNK_GROUP],
+      isForegroundBusy: () => queryClient.isFetching() > 0 || queryClient.isMutating() > 0
+    })
+  }, [queryClient])
 
   return null
 }

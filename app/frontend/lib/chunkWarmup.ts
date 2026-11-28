@@ -11,6 +11,17 @@
 //     registration order within a priority;
 //   - a load something on screen is waiting for (`load()` of a registered
 //     loader) starts immediately and pauses the queue until it settles;
+//   - warm-up yields to the page itself: a background load starts only once
+//     no on-demand chunk and no foreground request (`isForegroundBusy`, the
+//     app's in-flight queries and mutations) has been seen for a quiet period.
+//     A background load pulls its whole dependency graph in parallel, so one
+//     started while the page is still fetching its own route chunk or data
+//     takes the browser's per-host connections and the server's request
+//     threads ahead of them: on a small server -- a Syrus preview, the E2E
+//     suite's three-thread Puma -- every first navigation waited behind it;
+//   - nothing starts under browser automation (`navigator.webdriver`): an
+//     automated session is a fresh, short-lived profile, so warming it only
+//     loads the server, and it must prove every page renders without warm-up;
 //   - nothing starts while the tab is hidden, and the queue never starts on a
 //     connection that asks to save data or reports 2g;
 //   - every caller shares one promise per chunk, so a navigation after
@@ -33,7 +44,21 @@ export type ChunkWarmupEnvironment = {
   isHidden: () => boolean
   onVisible: (callback: () => void) => void
   connection: () => ConnectionLike | undefined
+  isAutomated: () => boolean
+  scheduleAfter: (callback: () => void, delayMs: number) => void
+  now: () => number
 }
+
+export type ChunkWarmupStartOptions = {
+  skipGroups?: readonly string[]
+  /** True while the page has its own requests in flight; warm-up waits for a quiet period after it. */
+  isForegroundBusy?: () => boolean
+}
+
+/** How long the page must have been quiet before a background load may start. */
+export const FOREGROUND_QUIET_MS = 2000
+/** How often a busy page is checked again; bounds how late its quiet period is noticed. */
+export const FOREGROUND_BUSY_POLL_MS = 250
 
 type Entry = {
   id: string
@@ -62,7 +87,12 @@ function browserEnvironment(): ChunkWarmupEnvironment {
         if (document.visibilityState !== "hidden") callback()
       })
     },
-    connection: () => (navigator as Navigator & { connection?: ConnectionLike }).connection
+    connection: () => (navigator as Navigator & { connection?: ConnectionLike }).connection,
+    isAutomated: () => navigator.webdriver === true,
+    scheduleAfter: (callback, delayMs) => {
+      window.setTimeout(callback, delayMs)
+    },
+    now: () => Date.now()
   }
 }
 
@@ -75,6 +105,9 @@ export class ChunkWarmupQueue {
   private demandsInFlight = 0
   private backgroundInFlight: Entry | null = null
   private pumpScheduled = false
+  private retryScheduled = false
+  private isForegroundBusy: () => boolean = () => false
+  private lastForegroundActivityAt = 0
   private visibilityListening = false
   private readonly environment: () => ChunkWarmupEnvironment
 
@@ -100,11 +133,15 @@ export class ChunkWarmupQueue {
   }
 
   /** Begins background warm-up. Idempotent; call it after the first commit. */
-  start({ skipGroups = [] }: { skipGroups?: readonly string[] } = {}) {
+  start({ skipGroups = [], isForegroundBusy }: ChunkWarmupStartOptions = {}) {
     skipGroups.forEach((group) => this.skipGroups.add(group))
+    if (isForegroundBusy) this.isForegroundBusy = isForegroundBusy
     if (this.started) return
     this.started = true
-    if (this.slowConnection()) {
+    // The first commit is foreground activity too: the page has only just
+    // started asking for its data.
+    this.lastForegroundActivityAt = this.environment().now()
+    if (this.environment().isAutomated() || this.slowConnection()) {
       this.stopped = true
       return
     }
@@ -153,6 +190,7 @@ export class ChunkWarmupQueue {
     const promise = this.fetch(entry)
     const settle = () => {
       this.demandsInFlight -= 1
+      if (this.started) this.lastForegroundActivityAt = this.environment().now()
       this.schedulePump()
     }
     promise.then(settle, settle)
@@ -166,6 +204,25 @@ export class ChunkWarmupQueue {
       this.pumpScheduled = false
       this.pump()
     })
+  }
+
+  private scheduleRetry(delayMs: number) {
+    if (this.retryScheduled) return
+    this.retryScheduled = true
+    this.environment().scheduleAfter(() => {
+      this.retryScheduled = false
+      this.schedulePump()
+    }, delayMs)
+  }
+
+  /** Milliseconds until the page has been quiet long enough; 0 when it has. */
+  private foregroundWaitMs() {
+    const now = this.environment().now()
+    if (this.isForegroundBusy()) {
+      this.lastForegroundActivityAt = now
+      return FOREGROUND_BUSY_POLL_MS
+    }
+    return Math.max(0, this.lastForegroundActivityAt + FOREGROUND_QUIET_MS - now)
   }
 
   private nextEntry() {
@@ -182,6 +239,11 @@ export class ChunkWarmupQueue {
     if (this.environment().isHidden()) return
     const entry = this.nextEntry()
     if (!entry) return
+    const waitMs = this.foregroundWaitMs()
+    if (waitMs > 0) {
+      this.scheduleRetry(waitMs)
+      return
+    }
 
     this.backgroundInFlight = entry
     this.fetch(entry).then(
@@ -204,6 +266,6 @@ export function warmableChunk<T>(id: string, load: () => Promise<T>, options: Ch
   return chunkWarmup.register(id, load, options)
 }
 
-export function startChunkWarmup(options?: { skipGroups?: readonly string[] }) {
+export function startChunkWarmup(options?: ChunkWarmupStartOptions) {
   chunkWarmup.start(options)
 }

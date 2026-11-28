@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { ChunkWarmupQueue, type ChunkWarmupEnvironment } from "./chunkWarmup"
+import { ChunkWarmupQueue, FOREGROUND_BUSY_POLL_MS, FOREGROUND_QUIET_MS, type ChunkWarmupEnvironment } from "./chunkWarmup"
 
 type Deferred = { promise: Promise<unknown>; resolve: (value?: unknown) => void; reject: (error: unknown) => void }
 
@@ -13,27 +13,55 @@ function deferred(): Deferred {
   return { promise, resolve, reject }
 }
 
-function fakeEnvironment(overrides: Partial<{ hidden: boolean; connection: { saveData?: boolean; effectiveType?: string } }> = {}) {
+function fakeEnvironment(
+  overrides: Partial<{ hidden: boolean; automated: boolean; connection: { saveData?: boolean; effectiveType?: string } }> = {}
+) {
   const idle: Array<() => void> = []
+  const timers: Array<{ at: number; callback: () => void }> = []
   const visibleListeners: Array<() => void> = []
-  const state = { hidden: overrides.hidden ?? false }
+  const state = { hidden: overrides.hidden ?? false, now: 0 }
   const environment: ChunkWarmupEnvironment = {
     scheduleIdle: (callback) => idle.push(callback),
     isHidden: () => state.hidden,
     onVisible: (callback) => visibleListeners.push(callback),
-    connection: () => overrides.connection
+    connection: () => overrides.connection,
+    isAutomated: () => overrides.automated ?? false,
+    scheduleAfter: (callback, delayMs) => timers.push({ at: state.now + delayMs, callback }),
+    now: () => state.now
+  }
+  // Runs idle callbacks (and the microtasks their loads settle in) until
+  // nothing is left to schedule, without advancing the clock.
+  async function runIdle() {
+    for (let round = 0; round < 50; round += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const callbacks = idle.splice(0)
+      if (callbacks.length === 0) return
+      callbacks.forEach((callback) => callback())
+    }
   }
   return {
     environment,
     state,
-    // Runs idle callbacks (and the microtasks their loads settle in) until
-    // nothing is left to schedule.
+    runIdle,
+    // Moves the clock forward by `ms`, firing the timers that come due.
+    async advance(ms: number) {
+      state.now += ms
+      const due = timers.filter((timer) => timer.at <= state.now)
+      due.forEach((timer) => timers.splice(timers.indexOf(timer), 1))
+      due.forEach((timer) => timer.callback())
+      await runIdle()
+    },
+    // Lets the page go quiet: runs idle work and every timer, advancing the
+    // clock as far as they need.
     async flush() {
       for (let round = 0; round < 50; round += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        const callbacks = idle.splice(0)
-        if (callbacks.length === 0) return
-        callbacks.forEach((callback) => callback())
+        await runIdle()
+        if (timers.length === 0) return
+        const next = Math.min(...timers.map((timer) => timer.at))
+        state.now = Math.max(state.now, next)
+        const due = timers.filter((timer) => timer.at <= state.now)
+        due.forEach((timer) => timers.splice(timers.indexOf(timer), 1))
+        due.forEach((timer) => timer.callback())
       }
     },
     becomeVisible() {
@@ -252,5 +280,87 @@ describe("ChunkWarmupQueue", () => {
     expect(laterLoad).not.toHaveBeenCalled()
     await expect(loadStale()).resolves.toEqual({ fresh: true })
     expect(staleLoad).toHaveBeenCalledTimes(2)
+  })
+  it("waits for a quiet period after the first commit before warming anything", async () => {
+    const env = fakeEnvironment()
+    const queue = new ChunkWarmupQueue(env.environment)
+    const load = vi.fn(async () => ({}))
+    queue.register("chat", load, { priority: 0 })
+
+    queue.start()
+    await env.runIdle()
+    await env.advance(FOREGROUND_QUIET_MS - 1)
+    expect(load).not.toHaveBeenCalled()
+
+    await env.advance(1)
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it("starts no background load while the page's own requests are in flight", async () => {
+    const env = fakeEnvironment()
+    const queue = new ChunkWarmupQueue(env.environment)
+    const load = vi.fn(async () => ({}))
+    queue.register("chat", load, { priority: 0 })
+    let pageFetching = true
+
+    queue.start({ isForegroundBusy: () => pageFetching })
+    for (let elapsed = 0; elapsed < 5 * FOREGROUND_QUIET_MS; elapsed += FOREGROUND_BUSY_POLL_MS) await env.advance(FOREGROUND_BUSY_POLL_MS)
+    expect(load).not.toHaveBeenCalled()
+
+    // Its data arrived; warm-up still leaves it a quiet period to render and
+    // ask for anything that rendering needs.
+    // (Busy is sampled, so the quiet period may count from the last sample.)
+    pageFetching = false
+    await env.advance(FOREGROUND_QUIET_MS - FOREGROUND_BUSY_POLL_MS)
+    expect(load).not.toHaveBeenCalled()
+    await env.advance(FOREGROUND_QUIET_MS)
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it("lets a plugin page's on-demand chunk load alone, then waits a quiet period before resuming", async () => {
+    const env = fakeEnvironment()
+    const queue = new ChunkWarmupQueue(env.environment)
+    const log: string[] = []
+    const background = controlledLoader("background", log)
+    const pluginPage = controlledLoader("plugin-page", log)
+    queue.register("background", background.load, { priority: 0 })
+    const loadPluginPage = queue.register("plugin-page", pluginPage.load, { priority: 3 })
+    let pageFetching = true
+
+    // A plugin page learns which component to render from an API response,
+    // so its chunk is demanded only after that response arrives -- after
+    // warm-up has started. Nothing in the background may be ahead of it.
+    queue.start({ isForegroundBusy: () => pageFetching })
+    await env.advance(FOREGROUND_QUIET_MS * 2)
+    pageFetching = false
+    const demanded = loadPluginPage()
+    await env.advance(FOREGROUND_QUIET_MS * 2)
+    expect(log).toEqual(["start:plugin-page"])
+
+    pluginPage.pending.resolve()
+    await demanded
+    await env.advance(FOREGROUND_QUIET_MS - 1)
+    expect(log).toEqual(["start:plugin-page", "done:plugin-page"])
+
+    await env.advance(1)
+    expect(log).toEqual(["start:plugin-page", "done:plugin-page", "start:background"])
+  })
+
+  it("never warms under browser automation, while on-demand loads still work", async () => {
+    const env = fakeEnvironment({ automated: true })
+    const queue = new ChunkWarmupQueue(env.environment)
+    const load = vi.fn(async () => ({ name: "chat" }))
+    const background = vi.fn(async () => ({}))
+    const loadChat = queue.register("chat", load, { priority: 0 })
+    queue.register("job", background, { priority: 0 })
+
+    queue.start()
+    await env.flush()
+    expect(load).not.toHaveBeenCalled()
+
+    await expect(loadChat()).resolves.toEqual({ name: "chat" })
+    await env.flush()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(background).not.toHaveBeenCalled()
   })
 })

@@ -1,17 +1,22 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { RouteErrorBoundary } from "../components/RouteErrorBoundary"
-import { ChunkWarmupQueue, type ChunkWarmupEnvironment } from "../lib/chunkWarmup"
+import { ChunkWarmupQueue, FOREGROUND_QUIET_MS, type ChunkWarmupEnvironment } from "../lib/chunkWarmup"
 import { lazyRoute, preloadLazyRouteElement, RouteSuspense } from "./lazyRoute"
 
 afterEach(() => vi.restoreAllMocks())
 
 function immediateEnvironment(): ChunkWarmupEnvironment {
+  // Every clock read is a full quiet period later, so warm-up never waits.
+  let clock = 0
   return {
     scheduleIdle: (callback) => setTimeout(callback, 0),
     isHidden: () => false,
     onVisible: () => undefined,
-    connection: () => undefined
+    connection: () => undefined,
+    isAutomated: () => false,
+    scheduleAfter: (callback) => setTimeout(callback, 0),
+    now: () => (clock += FOREGROUND_QUIET_MS)
   }
 }
 

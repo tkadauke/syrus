@@ -1,4 +1,6 @@
-import { render } from "@testing-library/react"
+import { render as renderElement } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import type { ReactElement } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { StartupRenderMarker } from "../lib/StartupRenderMarker"
 
@@ -15,6 +17,10 @@ vi.mock("../api/bootstrap", async (importOriginal) => ({
 }))
 
 const { ChunkWarmupStarter } = await import("./ChunkWarmupStarter")
+
+function render(element: ReactElement, queryClient = new QueryClient()) {
+  return renderElement(<QueryClientProvider client={queryClient}>{element}</QueryClientProvider>)
+}
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -37,7 +43,7 @@ describe("ChunkWarmupStarter", () => {
     )
 
     expect(order.slice(0, 2)).toEqual(["react_commit", "warmup"])
-    expect(startChunkWarmup).toHaveBeenCalledWith({ skipGroups: [] })
+    expect(startChunkWarmup).toHaveBeenCalledWith(expect.objectContaining({ skipGroups: [] }))
   })
 
   it("leaves admin pages cold for non-admins", () => {
@@ -45,7 +51,35 @@ describe("ChunkWarmupStarter", () => {
 
     render(<ChunkWarmupStarter />)
 
-    expect(startChunkWarmup).toHaveBeenCalledWith({ skipGroups: ["admin"] })
+    expect(startChunkWarmup).toHaveBeenCalledWith(expect.objectContaining({ skipGroups: ["admin"] }))
+  })
+
+  it("reports the page busy while a query or mutation is in flight, so warm-up yields to it", async () => {
+    readInitialBootstrap.mockReturnValue({ current_user: { admin: false } })
+    const queryClient = new QueryClient()
+
+    render(<ChunkWarmupStarter />, queryClient)
+
+    const { isForegroundBusy } = startChunkWarmup.mock.calls[0][0] as { isForegroundBusy: () => boolean }
+    expect(isForegroundBusy()).toBe(false)
+
+    let finishQuery!: (value: string) => void
+    const query = queryClient.fetchQuery({ queryKey: ["page-data"], queryFn: () => new Promise<string>((resolve) => (finishQuery = resolve)) })
+    expect(isForegroundBusy()).toBe(true)
+    finishQuery("done")
+    await query
+    expect(isForegroundBusy()).toBe(false)
+
+    let finishMutation!: () => void
+    const mutation = queryClient
+      .getMutationCache()
+      .build(queryClient, { mutationFn: () => new Promise<void>((resolve) => (finishMutation = resolve)) })
+      .execute(undefined)
+    await Promise.resolve()
+    expect(isForegroundBusy()).toBe(true)
+    finishMutation()
+    await mutation
+    expect(isForegroundBusy()).toBe(false)
   })
 
   it("warms nothing for a signed-out visitor", () => {
