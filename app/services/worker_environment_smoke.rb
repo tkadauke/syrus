@@ -23,9 +23,17 @@ require_relative "worker_environment_smoke/formatter"
 # it does not report, is treated as unknown rather than failed, so an older
 # worker revision keeps taking work during a rollout.
 #
-# Checks are fast (a few seconds in total, run in parallel) and side-effect
+# Checks are fast (a few seconds in total, a few at a time) and side-effect
 # free: compiles happen in a private temp directory, and the data-root check
 # creates and removes its own uniquely named scratch files.
+#
+# A worker computes its report in a short-lived forked child (see
+# .compute_in_child), not in the process that publishes it. That process is
+# Solid Queue's fork supervisor, whose loop reaps every exited child with
+# waitpid2(-1): a check's subprocess spawned there could be reaped before
+# ProcessRunner waited on it, and the check crashed. Its connection pool also
+# serves the heartbeat, so checks queued on connections until they timed out.
+# The child has neither problem, and hands the report back over a pipe.
 #
 # Self-contained on purpose: `bin/worker-environment-smoke` runs it without
 # booting Rails so an operator, or a Mac release cutover, can check a host
@@ -40,6 +48,17 @@ class WorkerEnvironmentSmoke
   # Some checks failed, none of them essential: the worker keeps taking the
   # work that does not need the failed checks.
   DEGRADED = "degraded".freeze
+  # Checks run this many at a time: each one's ProcessRunner registers its
+  # process in the database, so running all of them at once needs as many
+  # connections as there are checks.
+  CONCURRENCY = 4
+  # Every check carries its own timeout (at most Checks::COMPILE_TIMEOUT);
+  # this bounds the whole forked run, a few rounds of the slowest.
+  CHILD_TIMEOUT_SECONDS = 120
+
+  # The forked child could not produce a report. The caller keeps the report
+  # it had and tries again on the next heartbeat.
+  ComputeFailed = Class.new(StandardError)
 
   # Mirrors Steps::Prepare::BASE_ENV_FORWARD: a check is only meaningful when
   # it runs with the environment the work it vouches for runs with. Inside
@@ -55,12 +74,55 @@ class WorkerEnvironmentSmoke
     # starts taking work again without a restart.
     def current
       @mutex ||= Mutex.new
-      @mutex.synchronize { @current ||= new.call }
+      @mutex.synchronize { @current ||= compute }
     end
 
     def refresh!
-      report = new.call
+      report = compute
       (@mutex ||= Mutex.new).synchronize { @current = report }
+    end
+
+    # The report for this host: in a forked child wherever this process
+    # publishes one (see the class comment), in process otherwise.
+    def compute
+      isolate? ? compute_in_child : new.call
+    end
+
+    def isolate?(env: ENV)
+      Process.respond_to?(:fork) && publishable?(env: env)
+    end
+
+    # Runs the checks in a forked child and returns its report. The child
+    # inherits only the forking thread -- not Solid Queue's reaping loop --
+    # and Active Record gives it pools of its own. Its own exit status is not
+    # needed, so it does not matter whether Process.detach or the supervisor
+    # reaps it. exit! skips the at_exit hooks the child inherited, such as the
+    # instance supervisor's, which would mark this worker finished.
+    def compute_in_child(timeout: CHILD_TIMEOUT_SECONDS)
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        payload = begin
+          JSON.generate(new.call)
+        rescue Exception => e # rubocop:disable Lint/RescueException -- the child must always answer
+          JSON.generate("compute_error" => "#{e.class}: #{e.message}")
+        end
+        writer.write(payload)
+        writer.close
+        disconnect_child_connections
+        exit!(0)
+      end
+      writer.close
+      Process.detach(pid)
+      report = JSON.parse(read_child_report(reader, pid, timeout))
+      raise ComputeFailed, report.fetch("compute_error") if report.key?("compute_error")
+
+      report
+    rescue JSON::ParserError => e
+      raise ComputeFailed, "the environment check child returned no report: #{e.message}"
+    ensure
+      reader&.close
+      writer&.close unless writer.nil? || writer.closed?
     end
 
     def refresh_if_stale!(now: Time.now)
@@ -75,6 +137,29 @@ class WorkerEnvironmentSmoke
 
     def reset!
       @current = nil
+    end
+
+    def read_child_report(reader, pid, timeout)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+      output = +""
+      loop do
+        remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        if remaining <= 0 || !reader.wait_readable(remaining)
+          Process.kill(:KILL, pid) rescue nil
+          raise ComputeFailed, "the environment checks did not finish within #{timeout}s"
+        end
+        chunk = reader.read_nonblock(64 * 1024, exception: false)
+        break if chunk.nil?
+
+        output << chunk unless chunk == :wait_readable
+      end
+      output
+    end
+
+    def disconnect_child_connections
+      ActiveRecord::Base.connection_handler.clear_all_connections! if defined?(ActiveRecord::Base)
+    rescue StandardError
+      nil
     end
 
     # Only worker processes publish a report. Web pods do not run work, and
@@ -131,9 +216,7 @@ class WorkerEnvironmentSmoke
   def call
     started = @clock.call
     child_env = child_environment
-    results = @checks.map do |check|
-      Thread.new { [ check.name, run_check(check, child_env) ] }
-    end.map(&:value).to_h
+    results = run_checks(child_env)
     failed = results.select { |_name, result| result["status"] == FAILED }.keys.sort
     status = if failed.empty? then PASSED
     elsif failed.any? { |name| results.dig(name, "essential") } then FAILED
@@ -151,6 +234,23 @@ class WorkerEnvironmentSmoke
   end
 
   private
+
+  def run_checks(child_env)
+    queue = Queue.new
+    @checks.each { |check| queue << check }
+    queue.close
+    results = {}
+    lock = Mutex.new
+    Array.new([ CONCURRENCY, @checks.size ].min) do
+      Thread.new do
+        while (check = queue.pop)
+          result = run_check(check, child_env)
+          lock.synchronize { results[check.name] = result }
+        end
+      end
+    end.each(&:join)
+    results
+  end
 
   def run_check(check, child_env)
     started = @clock.call

@@ -176,4 +176,25 @@ mysql2's extconf falls back to hard-coded Homebrew locations when `PATH` has
 no `mysql_config`. **Prevention:** `syrus_macos_runtime_path` includes the
 pinned MySQL client's `bin`, which holds only `mysql_config`.
 
+## The updater's report keeping a Mac worker looking live
+
+**Symptom:** a Mac worker's published capabilities or environment checks are
+hours old (`capability_diagnostics.environment_smoke.observed_at`), it records
+almost no host-health samples, yet `last_heartbeat_at` is always fresh.
+**Cause:** the updater's status report used to set `last_heartbeat_at` every
+minute, and the worker's heartbeat writes only when that column is a tick
+old, so the worker almost never published; a dead worker looked live, too.
+**Prevention:** the report endpoint leaves `last_heartbeat_at` to the worker
+(it seeds it only on a row that has none). On a Mac, judge liveness by the
+worker's own fields, never by the updater's `observed_at`.
+
+## Spawning subprocesses in Solid Queue's supervisor
+
+**Symptom:** a command run from the supervisor process (the heartbeat thread)
+fails with `undefined method 'exitstatus' for nil`, now logged as `reaped by
+another waiter`. **Cause:** Solid Queue's fork supervisor reaps every exited
+child with `waitpid2(-1)`, so it can reap a child before Ruby's own waiter
+does. **Prevention:** do not spawn from the supervisor; the environment
+checks run in a forked child (`WorkerEnvironmentSmoke.compute_in_child`).
+
 Return to the [pitfalls index](README.md).

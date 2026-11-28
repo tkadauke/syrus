@@ -34,7 +34,13 @@ module Api
               desired_version: desired,
               macos_updater_status: status,
               started_at: instance.started_at || now,
-              last_heartbeat_at: now
+              # The updater reports for the host, not for the worker process:
+              # liveness stays the worker's own heartbeat. Refreshing it here
+              # made a dead worker look live, and -- since the worker's
+              # heartbeat only writes when last_heartbeat_at is a tick old --
+              # kept the worker from ever publishing its capabilities,
+              # environment checks, and health samples.
+              last_heartbeat_at: instance.last_heartbeat_at || now
             )
             instance.save!
             sync_drain_identity!(instance, attrs)

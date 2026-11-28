@@ -114,6 +114,78 @@ RSpec.describe WorkerEnvironmentSmoke do
     end
   end
 
+  describe "running checks" do
+    it "runs at most CONCURRENCY checks at a time, so a refresh needs few database connections" do
+      running = 0
+      peak = 0
+      lock = Mutex.new
+      checks = Array.new(10) do |index|
+        fake_check("check_#{index}", lambda do |_env|
+          lock.synchronize { peak = [ peak, running += 1 ].max }
+          sleep 0.05
+          lock.synchronize { running -= 1 }
+          passed
+        end)
+      end
+
+      report = described_class.new(checks: checks).call
+
+      expect(report.fetch("checks").keys).to match_array(checks.map(&:name))
+      expect(peak).to eq(described_class::CONCURRENCY)
+    end
+  end
+
+  # A worker publishes its report from Solid Queue's fork supervisor, which
+  # reaps every exited child with waitpid2(-1). Regression: a check's
+  # subprocess could be reaped out from under it there (rarely, under load),
+  # and the data-root check crashed with NoMethodError on nil#exitstatus,
+  # keeping the host from all work. The checks now run in a forked child,
+  # which inherits no reaper thread; ProcessRunner's own guard is specced in
+  # process_runner_spec.
+  describe ".compute_in_child" do
+    it "returns the report computed in a separate process" do
+      allow(described_class).to receive(:new) do
+        described_class.allocate.tap { |smoke| allow(smoke).to receive(:call).and_return("status" => "passed", "failed" => [], "pid" => ::Process.pid) }
+      end
+
+      report = described_class.compute_in_child
+
+      expect(report).to include("status" => "passed", "failed" => [])
+      expect(report.fetch("pid")).not_to eq(::Process.pid)
+    end
+
+    it "raises ComputeFailed with the child's error, so the caller keeps its report" do
+      allow(described_class).to receive(:new) do
+        described_class.allocate.tap { |smoke| allow(smoke).to receive(:call).and_raise(IOError, "checks exploded") }
+      end
+
+      expect { described_class.compute_in_child }
+        .to raise_error(described_class::ComputeFailed, "IOError: checks exploded")
+    end
+
+    it "kills a child that does not finish in time" do
+      allow(described_class).to receive(:new) do
+        described_class.allocate.tap { |smoke| allow(smoke).to receive(:call) { sleep 30 } }
+      end
+
+      started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
+      expect { described_class.compute_in_child(timeout: 0.5) }
+        .to raise_error(described_class::ComputeFailed, /did not finish within 0.5s/)
+      expect(::Process.clock_gettime(::Process::CLOCK_MONOTONIC) - started).to be < 5
+    end
+
+    it "is how a publishing worker computes its report, and the suite computes in process" do
+      allow(described_class).to receive(:publishable?).and_return(true)
+      allow(described_class).to receive(:compute_in_child).and_return("status" => "passed", "failed" => [])
+
+      expect(described_class.refresh!).to include("status" => "passed")
+      expect(described_class).to have_received(:compute_in_child)
+
+      allow(described_class).to receive(:publishable?).and_call_original
+      expect(described_class.isolate?).to be(false)
+    end
+  end
+
   describe "WorkerCapabilities publication" do
     before do
       allow(WorkerCapabilities).to receive(:detected_defaults).and_return(capabilities: { "os" => [ "linux" ] }, diagnostics: {})

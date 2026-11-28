@@ -1062,7 +1062,14 @@ class ProcessRunner
         sample_resource_attribution!
         status = wait_thread.value
         sample_cgroup_exit!
-        process_exit_status = status.exitstatus || 1
+        # nil when something else in this process already reaped the child --
+        # Solid Queue's fork supervisor reaps every exited child with
+        # waitpid2(-1). The exit status is lost, so the command counts as
+        # failed rather than crashing the caller.
+        if status.nil?
+          Rails.logger.warn("[ProcessRunner] pid #{wait_thread.pid} was reaped by another waiter; its exit status is unknown")
+        end
+        process_exit_status = status&.exitstatus || 1
         operator_killed ||= @spawned_process&.reload&.kill_requested?
         clean_exit_after_aliveness =
           aliveness_failed &&

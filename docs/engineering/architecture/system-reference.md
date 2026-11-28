@@ -1211,7 +1211,13 @@ temp space, CLIs, a C extension build, the MySQL client mysql2 builds against,
 plus checks plugins contribute through step kinds' `worker_checks` and agent
 providers' `worker_environment_check`) through ProcessRunner, exactly like a
 prepare command, and publishes the report under
-`capability_diagnostics["environment_smoke"]`. It is deliberately not a
+`capability_diagnostics["environment_smoke"]`. A publishing worker computes
+the report in a short-lived forked child (`compute_in_child`), at most
+`CONCURRENCY` checks at a time: the publisher is Solid Queue's fork
+supervisor, whose `waitpid2(-1)` loop could reap a check's subprocess before
+ProcessRunner waited on it, and whose small connection pool the checks would
+otherwise contend for with the heartbeat. The child answers over a pipe and
+leaves with `exit!`, so the at_exit hooks it inherited never run. It is deliberately not a
 capability dimension: requirements never name it, so an older worker without
 a report stays eligible and nothing about existing placement changes.
 `WorkerEnvironmentSmoke::Requirements` derives the checks a step needs (base

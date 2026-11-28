@@ -54,6 +54,21 @@ RSpec.describe ProcessRunner, :ci_only do
     }.to raise_error(ActiveRecord::ConnectionNotEstablished)
   end
 
+  # Regression: in Solid Queue's fork supervisor, which reaps every exited
+  # child with waitpid2(-1), a command's child could be reaped before
+  # ProcessRunner waited on it. The waiter then has no status and the caller
+  # crashed with NoMethodError on nil#exitstatus.
+  it "fails a command whose child another waiter already reaped instead of crashing" do
+    allow_any_instance_of(Process::Waiter).to receive(:value).and_return(nil)
+    allow(Rails.logger).to receive(:warn)
+
+    result = run_command(ruby, "-e", "exit 0")
+
+    expect(result).not_to be_success
+    expect(result.exit_status).to eq(1)
+    expect(Rails.logger).to have_received(:warn).with(/reaped by another waiter; its exit status is unknown/)
+  end
+
   it "terminates an agent process when its chat reaches an authorization checkpoint" do
     user = Factories.user
     chat = ChatSession.create!(user: user)

@@ -189,6 +189,27 @@ RSpec.describe "API: /api/v1/app/admin/macos_worker_update", type: :request do
     expect(parse_body.dig("worker", "macos_updater_state")).to eq("failed")
   end
 
+  # Regression: every report refreshed the worker row's heartbeat, so a dead
+  # worker looked live, and the worker's own heartbeat -- which only writes
+  # once last_heartbeat_at is a tick old -- almost never published its
+  # capabilities and environment checks.
+  it "leaves the worker's own heartbeat alone" do
+    sign_in_as(admin)
+    worker_beat = 5.minutes.ago.change(usec: 0)
+    InstanceVersion.create!(hostname: "mac-mini-a", role: "worker", version: "oldsha",
+      started_at: 1.hour.ago, last_heartbeat_at: worker_beat, capabilities: { "os" => [ "macos" ] })
+
+    post "/api/v1/app/admin/macos_worker_update/report", params: {
+      status: { hostname: "mac-mini-a", worker_storage_key: "storage-a", state: "current", current_version: "oldsha" }
+    }
+
+    expect(response).to have_http_status(:ok)
+    instance = InstanceVersion.find_by!(hostname: "mac-mini-a", role: "worker")
+    expect(instance.last_heartbeat_at).to eq(worker_beat)
+    expect(instance.macos_updater_status).to include("state" => "current")
+    expect(InstanceVersion.fresh.where(hostname: "mac-mini-a")).to be_empty
+  end
+
   it "returns a drain directive for the requesting worker" do
     sign_in_as(admin)
     MacosWorkerDrain.create!(
