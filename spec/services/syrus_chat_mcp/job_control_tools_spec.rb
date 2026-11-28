@@ -101,6 +101,18 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
       .to match(/requires a note/)
   end
 
+  it "rejects a PR reference that is not recorded in the Job repository" do
+    job = Factories.job(repository: repository)
+
+    response = call_tool(
+      "close_job", job_id: job.id, reason: "implemented_elsewhere",
+      references: [ { type: "pr", id: 99_999 } ]
+    )
+
+    expect(response.dig(:result, :content, 0, :text)).to match(/referenced PR must be recorded/)
+    expect(chat_session.pending_actions).to be_empty
+  end
+
   it "creates one typed close_job pending action and records provenance on confirmation" do
     job = Factories.job(repository: repository)
     replacement = Factories.job(repository: repository)
@@ -239,7 +251,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     response = call_tool(
       "close_job_successfully",
       job_id: job.id,
-      closure_reason: "no_changes",
+      closure_reason: "not_needed",
       comment: "No unique patches remain against the stack parent."
     )
     pending_action = chat_session.pending_actions.find(payload(response)[:pending_action_id])
@@ -248,7 +260,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(pending_action).to have_attributes(action: "close_job_successfully", requested_by: "agent")
     expect(pending_action.payload).to eq(
       "job_id" => job.id,
-      "closure_reason" => "no_changes",
+      "closure_reason" => "not_needed",
       "comment" => "No unique patches remain against the stack parent."
     )
     expect(job.reload).to be_approved
@@ -285,14 +297,14 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     response = call_tool(
       "close_job_successfully",
       job_ids: [ job_one.id, job_two.id ],
-      closure_reason: "no_changes"
+      closure_reason: "not_needed"
     )
     body = payload(response)
     group = PendingActionGroup.find(body.fetch(:pending_action_group_id))
 
-    expect(body).to include(state: "pending", member_count: 2, message: "Close 2 Jobs as no_changes?")
+    expect(body).to include(state: "pending", member_count: 2, message: "Close 2 Jobs as not_needed?")
     payloads = group.chat_pending_actions.map(&:payload)
-    expect(payloads).to all(include("closure_reason" => "no_changes"))
+    expect(payloads).to all(include("closure_reason" => "not_needed"))
     expect(payloads.map { |p| p["job_id"] }).to contain_exactly(job_one.id, job_two.id)
     expect(job_one.reload).to be_approved
     expect(job_two.reload).to be_approved
@@ -305,7 +317,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     response = call_tool(
       "close_job_successfully",
       job_ids: [ closable_job.id, already_closed_job.id ],
-      closure_reason: "no_changes"
+      closure_reason: "not_needed"
     )
 
     expect(response.dig(:result, :isError)).to be true
@@ -1190,7 +1202,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     it "allows an admin to request a successful close for another user's job" do
       job = Factories.job_record(repository: other_repository, state: "approved")
 
-      response = admin_call("close_job_successfully", job_id: job.id, closure_reason: "no_changes")
+      response = admin_call("close_job_successfully", job_id: job.id, closure_reason: "not_needed")
 
       expect(response.dig(:result, :isError)).to be_falsey
       pending_action = admin_chat_session.pending_actions.find(payload(response)[:pending_action_id])

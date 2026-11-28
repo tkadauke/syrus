@@ -161,6 +161,8 @@ RSpec.describe "Syrus::Host facades replacing legacy plugin constants" do
       expect(Syrus::Host::Jobs.visible_to(user, scope: Job.none)).to be_empty
       expect(Syrus::Host::Jobs.terminal_states).to eq(Job::TERMINAL_STATES)
       expect(Syrus::Host::Jobs.user_facing_kinds).to eq(Job::Kind.user_facing_values)
+      expect(Syrus::Host::Jobs.closure_reasons).to eq(Job::ClosureReason.values)
+      expect(Syrus::Host::Jobs.successful_closure_reasons).to eq(Job::ClosureReason.successful_values)
       expect(Syrus::Host::Jobs.priority_rank("medium")).to eq(Job.priority_rank("medium"))
       expect(Syrus::Host::Repositories.accessible_repository_ids_for(user)).to eq(Repository.accessible_repository_ids_for(user))
       expect(Syrus::Host::Repositories.build(owner: "o", name: "n")).to be_a(Repository).and be_new_record

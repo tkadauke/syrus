@@ -4,10 +4,6 @@ class Coworkers::Activity
   PAGE_SIZE = 50
   WORKFLOWS_PER_JOB_PAGE = 10
   FAILURE_STATES = %w[failed cancelled blocked].freeze
-  SUCCESSFUL_CLOSURE_REASONS = %w[
-    pr_merged external_pr_merged pr_approved no_changes promotion_landed
-    hotfix_sync_landed investigation_reported emergency_landed
-  ].freeze
   class InvalidCursor < StandardError; end
 
   def self.weekly_spend_by_coworker(coworkers:, user:, now: Time.current)
@@ -69,7 +65,7 @@ class Coworkers::Activity
     relation = relation.where(id: Syrus::Host::Workflows.where(trigger_kind: @filters[:source]).select(:job_id)) if @filters[:source].present?
     if @filters[:failures_only] == "true"
       unsuccessful = relation.where(state: FAILURE_STATES)
-      closed = relation.where.not(closure_reason: [ nil, "", *SUCCESSFUL_CLOSURE_REASONS ])
+      closed = relation.where.not(closure_reason: [ nil, "", *Syrus::Host::Jobs.successful_closure_reasons ])
       relation = unsuccessful.or(closed)
     end
     if @filters[:query].present?
@@ -137,7 +133,7 @@ class Coworkers::Activity
   def duration(started, finished) = started && (((finished || @now) - started).round)
 
   def outcome_reason(job, workflows)
-    unsuccessful_closure = job.closed? && !job.closure_reason.in?([ nil, "", *SUCCESSFUL_CLOSURE_REASONS ])
+    unsuccessful_closure = job.closed? && !job.closure_reason.in?([ nil, "", *Syrus::Host::Jobs.successful_closure_reasons ])
     return unless job.failed? || unsuccessful_closure
 
     reason = job.landing_failure_reason.presence || workflows.reverse.find { |workflow| workflow.failure_reason.present? }&.failure_reason || job.closure_reason

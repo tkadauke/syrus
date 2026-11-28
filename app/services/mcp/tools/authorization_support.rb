@@ -258,10 +258,18 @@ module Mcp::Tools
         end
         raise AuthorizationError, "tool has no permission descriptor" unless capability_descriptor
 
-        Permissions::CoworkerAuthorizationRequest.new(
+        result = Permissions::CoworkerAuthorizationRequest.new(
           context:, descriptor: capability_descriptor, arguments:,
           purpose: "Invoke #{descriptor.tool_name}", request_on_ask: false
         ).call
+        return unless result.decision.allow?
+
+        server_context[:permission_authorization] = {
+          "tool_name" => descriptor.tool_name,
+          "invocation_fingerprint" => Permissions::InvocationFingerprint.call(
+            descriptor: capability_descriptor, arguments:
+          )
+        }.freeze
       end
 
       def normalized_coworker_workspace_path(path)

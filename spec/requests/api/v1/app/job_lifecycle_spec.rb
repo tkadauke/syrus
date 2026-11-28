@@ -261,6 +261,11 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(direct.reload).to be_closed
     expect(direct.closure_reason).to eq("cancelled")
+    transition = StateTransition.for_subject(direct).where(to_state: "closed").recent.first
+    expect(transition).to have_attributes(source: "operator", user_id: user.id)
+    expect(transition.metadata).to include(
+      "actor_type" => "human", "actor_id" => user.id, "via" => "UI", "closure_reason" => "cancelled"
+    )
     expect(parse_body).to include("message" => "Cancellation requested.")
   end
 
@@ -648,7 +653,9 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     new_job = Job.where(repository_id: repo.id, issue_number: 42).order(:created_at).last
     expect(response).to have_http_status(:created)
     expect(job.reload).to be_closed
-    expect(job.closure_reason).to eq("replaced")
+    expect(job.closure_reason).to eq("superseded")
+    transition = StateTransition.for_subject(job).where(to_state: "closed").recent.first
+    expect(transition.metadata["closure_references"]).to eq([ { "type" => "job", "id" => new_job.id } ])
     expect(new_job.id).not_to eq(original_id)
     expect(parse_body.dig("job", "id")).to eq(new_job.id)
     expect(parse_body.dig("old_job", "id")).to eq(original_id)
@@ -683,7 +690,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
     expect(response).to have_http_status(:created)
     expect(direct.reload).to be_closed
-    expect(direct.closure_reason).to eq("replaced")
+    expect(direct.closure_reason).to eq("superseded")
 
     new_job = Job.order(:created_at).last
     expect(new_job.kind).to eq("direct")
@@ -733,7 +740,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
     expect(response).to have_http_status(:created)
     expect(direct.reload).to be_closed
-    expect(direct.closure_reason).to eq("replaced")
+    expect(direct.closure_reason).to eq("superseded")
     expect(new_job.id).not_to eq(original_id)
     expect(new_job).to be_investigation
     expect(new_job.agent_provider).to eq("codex")

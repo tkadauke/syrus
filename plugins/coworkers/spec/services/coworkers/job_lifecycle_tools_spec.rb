@@ -80,6 +80,35 @@ RSpec.describe "coworker Job lifecycle tools" do
     )
   end
 
+  it "closes its own bookkeeping Job without confirmation when lifecycle autonomy allows it" do
+    allow_job_lifecycle!
+    job = Factories.job_record(
+      user: owner, repository:, state: "implemented", kind: "coworker_task",
+      origin: "coworkers", origin_id: coworker.id.to_s
+    )
+
+    response = Mcp::Tools::CloseJobTool.call(job_id: job.id, reason: "coworker_task", server_context:)
+
+    expect(payload(response)).to include("state" => "closed", "closure_reason" => "coworker_task")
+    expect(chat.pending_actions).to be_empty
+    expect(job.reload).to have_attributes(state: "closed", closure_reason: "coworker_task")
+    transition = StateTransition.for_subject(job).recent.first
+    expect(transition.metadata).to include(
+      "actor_type" => "coworker", "actor_id" => coworker.id,
+      "chat_session_id" => chat.id, "via" => "tool"
+    )
+  end
+
+  it "requires confirmation when a coworker tries to close another Job" do
+    allow_job_lifecycle!
+    job = Factories.job_record(user: owner, repository:, state: "implemented")
+
+    response = Mcp::Tools::CloseJobTool.call(job_id: job.id, reason: "not_needed", server_context:)
+
+    expect(chat.pending_actions.find(payload(response).fetch("pending_action_id"))).to have_attributes(action: "close_job")
+    expect(job.reload).to be_implemented
+  end
+
   it "rejects inaccessible Jobs without creating a pending action" do
     allow_job_lifecycle!
     inaccessible = Factories.job_record(repository: Factories.repository(user: Factories.user), state: "implemented")
