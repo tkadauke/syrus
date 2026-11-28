@@ -58,6 +58,85 @@ RSpec.describe Steps::StackAutoRebase do
     expect(workflow.reload.artifact("stack_rebase_agent_pending").map { |entry| entry["job_id"] }).to eq([ job.id, child.id ])
   end
 
+  it "refreshes a queued plan and its ownership when a linear descendant materializes" do
+    queued_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: job)
+    queued_step = queued_workflow.steps.find_by!(kind: "stack_auto_rebase")
+    queued_run = Run.create!(job: job, step: queued_step, trigger_kind: "stack_rebase")
+    grandchild = Factories.job_record(
+      user: user,
+      repository: repository,
+      issue_number: 44,
+      pr_number: 9,
+      branch_name: "syrus/issue-44-3",
+      parent_job: child
+    )
+    results = [ job, child, grandchild ].map.with_index do |_stack_job, index|
+      AutoRebase::Result.new(true, "rebased", "clean", changed: true, pre_sha: "pre#{index}", post_sha: "post#{index}", base_sha: "base#{index}")
+    end
+    allow(AutoRebase).to receive(:new).and_return(*results.map { |result| instance_double(AutoRebase, call: result) })
+
+    described_class.new(queued_run).call
+
+    expect(AutoRebase).to have_received(:new).with(job, base_branch: "main").ordered
+    expect(AutoRebase).to have_received(:new).with(child, base_branch: job.branch_name).ordered
+    expect(AutoRebase).to have_received(:new).with(grandchild, base_branch: child.branch_name).ordered
+    expect(queued_workflow.reload.artifact(StackRebasePlan::STACK_ARTIFACT).map { |entry| entry["job_id"] })
+      .to eq([ job.id, child.id, grandchild.id ])
+    expect(queued_workflow.artifact("stack_rebase_plan_reconciliation")).to include(
+      "status" => "refreshed",
+      "reason" => "linear_descendants_added"
+    )
+    expect(queued_workflow.work_unit.work_unit_members.pluck(:job_id)).to include(grandchild.id)
+    expect(queued_workflow.work_unit.work_unit_locks.active.pluck(:lock_key))
+      .to include("maintenance:rebase:job:#{grandchild.id}")
+  end
+
+  it "supersedes and recreates a queued workflow when a recorded branch head changed" do
+    job.runs.create!(trigger_kind: "initial", state: "succeeded", head_sha: "old-head")
+    queued_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: job)
+    queued_step = queued_workflow.steps.find_by!(kind: "stack_auto_rebase")
+    queued_run = Run.create!(job: job, step: queued_step, trigger_kind: "stack_rebase", state: "running")
+    job.runs.create!(trigger_kind: "chat_feedback", state: "succeeded", head_sha: "new-head")
+    allow(WorkUnits::Launcher).to receive(:start!).and_call_original
+    expect(AutoRebase).not_to receive(:new)
+
+    expect {
+      described_class.new(queued_run).call
+    }.to raise_error(Steps::Base::RunEndedExternally, /stale plan was superseded/)
+
+    expect(queued_workflow.reload).to be_cancelled
+    expect(queued_workflow.artifact("stack_rebase_plan_reconciliation")).to include(
+      "status" => "rejected",
+      "reason" => "branch_head_changed"
+    )
+    replacement = job.workflows.where(trigger_kind: "stack_rebase").where.not(id: queued_workflow.id).last
+    expect(replacement).to be_present
+    expect(replacement.artifact(StackRebasePlan::STACK_ARTIFACT).first["head_sha"]).to eq("new-head")
+    expect(WorkUnits::Launcher).to have_received(:start!).with(replacement)
+  end
+
+  it "stops without recreating while an Epic has a newly added unmaterialized member" do
+    epic = Factories.epic(user: user, repository: repository)
+    job.update!(epic: epic, state: "implemented")
+    child.update!(epic: epic, state: "implemented")
+    queued_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: job)
+    queued_step = queued_workflow.steps.find_by!(kind: "stack_auto_rebase")
+    queued_run = Run.create!(job: job, step: queued_step, trigger_kind: "stack_rebase", state: "running")
+    Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 45, state: "running")
+    expect(AutoRebase).not_to receive(:new)
+
+    expect {
+      described_class.new(queued_run).call
+    }.to raise_error(Steps::Base::RunEndedExternally)
+
+    expect(queued_workflow.reload).to be_cancelled
+    expect(queued_workflow.artifact("stack_rebase_plan_reconciliation")).to include(
+      "status" => "deferred",
+      "reason" => "epic_not_fully_materialized"
+    )
+    expect(job.workflows.where(trigger_kind: "stack_rebase").count).to eq(1)
+  end
+
   it "closes an already-landed stack member instead of leaving it to be rebased forever" do
     job.update!(state: "failed")
     result = AutoRebase::Result.new(
