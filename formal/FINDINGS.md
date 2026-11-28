@@ -9122,7 +9122,17 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   production manifests, which most likely do the same. Fix in both:
   `args: [bin/jobs]` instead of `command`.
 
-Checked through main `eccf8a892e`. Each loop iteration continues from there:
+- Main through `6a182444fc`. A retry after failure now withdraws the Job's
+  approval, and every landing gate (auto-merge, merge train, bundle) refuses a
+  Job without a recorded approval, with an invariant monitor for any approved
+  or landing Job lacking one; a landing capability hold releases only when the
+  resolver's blocking answer for the recorded Step clears (the same resolver
+  F150's hand-back consults); a review fetches the commits its evidence is
+  frozen against before capturing. Main implemented NY48 as `bbf6e020d4`,
+  superseding F161's narrower rule. The rest is the iOS shell, APNs device
+  registration and Xcode caching. Holds.
+
+Checked through main `6a182444fc`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
