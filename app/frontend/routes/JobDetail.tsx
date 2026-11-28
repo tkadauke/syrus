@@ -1206,7 +1206,17 @@ function SummaryTab({
               </KeyValue>
               {payload.job.finished_at ? (
                 <KeyValue label={t("detail_closed")}>
-                  <AbsoluteTimestamp value={payload.job.finished_at} /> ({payload.job.closure_reason || "unspecified"})
+                  <AbsoluteTimestamp value={payload.job.finished_at} /> ({payload.job.closure_reason || t("closure_unspecified")})
+                  {payload.job.closure_provenance ? (
+                    <span className="ml-1 text-xs text-gray-500 dark:text-gray-400">
+                      {t("closure_provenance", {
+                        actor: payload.job.closure_provenance.actor_type,
+                        via: payload.job.closure_provenance.via
+                      })}
+                      {payload.job.closure_provenance.references.map((reference) => ` · ${reference.type.toUpperCase()}-${reference.id}`).join("")}
+                      {payload.job.closure_provenance.note ? ` · ${payload.job.closure_provenance.note}` : ""}
+                    </span>
+                  ) : null}
                 </KeyValue>
               ) : null}
               {payload.job.closure_reason === "emergency_landed" ? (

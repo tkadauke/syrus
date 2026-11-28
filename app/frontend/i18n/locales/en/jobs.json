@@ -318,6 +318,8 @@
   "detail_cost": "Cost",
   "detail_started": "Started",
   "detail_closed": "Closed",
+  "closure_unspecified": "unspecified",
+  "closure_provenance": "by {{actor}} via {{via}}",
   "detail_emergency_land": "Emergency land",
   "detail_emergency_capture": "Emergency capture",
   "compare_emergency_capture": "Compare immutable capture",

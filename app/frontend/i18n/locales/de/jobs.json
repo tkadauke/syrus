@@ -311,6 +311,8 @@
   "detail_cost": "Kosten",
   "detail_started": "Gestartet",
   "detail_closed": "Geschlossen",
+  "closure_unspecified": "nicht angegeben",
+  "closure_provenance": "durch {{actor}} via {{via}}",
   "detail_emergency_land": "Emergency-Landung",
   "detail_emergency_capture": "Emergency-Capture",
   "compare_emergency_capture": "Unveränderlichen Capture vergleichen",

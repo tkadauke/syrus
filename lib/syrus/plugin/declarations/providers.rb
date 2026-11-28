@@ -75,6 +75,7 @@ module Syrus
           def trigger_kinds = entry[:trigger_kinds].map { |attrs| restore_symbols(attrs, :trigger_kinds) }
           def step_kinds = entry[:step_kinds].map { |attrs| restore_symbols(attrs, :step_kinds) }
           def job_kinds = entry[:job_kinds].map(&:deep_dup)
+          def closure_reasons = entry[:closure_reasons].map(&:deep_dup)
           def work_definitions = entry[:work_definitions].map { |constant| Providers.resolve(constant) }
           def implementation_names = entry[:work_definitions]
         end

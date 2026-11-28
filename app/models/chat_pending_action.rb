@@ -8,6 +8,7 @@ class ChatPendingAction < ApplicationRecord
 
   ACTIONS = %w[
     cancel_job
+    close_job
     close_job_successfully
     retry_job
     base_refresh_retry_job
@@ -110,6 +111,7 @@ class ChatPendingAction < ApplicationRecord
   # pattern is modeled on).
   JOB_RESOURCE_ACTIONS = %w[
     cancel_job
+    close_job
     close_job_successfully
     retry_job
     base_refresh_retry_job

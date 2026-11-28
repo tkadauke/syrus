@@ -37,6 +37,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
         Mcp::Tools::RemoveJobFromEpicTool,
         Mcp::Tools::UpdateJobTool,
         Mcp::Tools::CancelJobTool,
+        Mcp::Tools::CloseJobTool,
         Mcp::Tools::CloseJobSuccessfullyTool,
         Mcp::Tools::RetryJobTool,
         Mcp::Tools::BaseRefreshRetryJobTool,
@@ -87,6 +88,38 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(pending_action).to have_attributes(action: "cancel_job", requested_by: "agent")
     expect(pending_action.payload).to eq("job_id" => job.id, "reason" => "No longer needed.")
     expect(job.reload).to be_open
+  end
+
+  it "requires a registered close_job reason and its declared evidence" do
+    job = Factories.job(repository: repository)
+
+    expect(call_tool("close_job", job_id: job.id, reason: "made_up").dig(:result, :content, 0, :text))
+      .to match(/not one of|unknown closure reason/)
+    expect(call_tool("close_job", job_id: job.id, reason: "implemented_elsewhere").dig(:result, :content, 0, :text))
+      .to match(/requires at least one reference/)
+    expect(call_tool("close_job", job_id: job.id, reason: "wont_do").dig(:result, :content, 0, :text))
+      .to match(/requires a note/)
+  end
+
+  it "creates one typed close_job pending action and records provenance on confirmation" do
+    job = Factories.job(repository: repository)
+    replacement = Factories.job(repository: repository)
+    response = call_tool("close_job", job_id: job.id, reason: "superseded",
+                         references: [ { type: "job", id: replacement.id } ])
+    body = payload(response)
+    pending = chat_session.pending_actions.find(body.fetch(:pending_action_id))
+
+    expect(pending).to have_attributes(action: "close_job", requested_by: "agent")
+    pending.confirm!(user: user)
+
+    expect(job.reload).to have_attributes(state: "closed", closure_reason: "superseded")
+    transition = StateTransition.for_subject(job).where(to_state: "closed").last
+    expect(transition.metadata).to include(
+      "actor_type" => "agent",
+      "actor_id" => chat_session.id,
+      "via" => "tool",
+      "closure_references" => [ { "type" => "job", "id" => replacement.id } ]
+    )
   end
 
   it "rechecks cancellation safety after locking a stale Job" do

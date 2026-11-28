@@ -57,6 +57,7 @@ module Admin
       "read_repository_file" => "generic",
       "unland_job" => "generic",
       "unland_epic" => "generic",
+      "close_job" => "generic",
       "detach_job" => "generic",
       "runtime_wait" => "generic",
       "mail_search" => "generic",

@@ -426,6 +426,7 @@ module App
         last_feedback_addressed_at: iso8601(@job.last_feedback_addressed_at),
         last_ci_handled_sha: @job.last_ci_handled_sha,
         closure_reason: @job.closure_reason,
+        closure_provenance: closure_provenance_json,
         rollback_of: rollback_reference_json(@job.rollback_of),
         unlanded_by: rollback_reference_json(unland_audit[:successful]),
         unland: unland_json(@job),
@@ -492,6 +493,20 @@ module App
         start_blocked_details: start_blocked.fetch(:details),
         start_blocked_breakdown: start_blocked.fetch(:breakdown)
       }.merge(deployment_stages_json).merge(review_gate_fields_json)
+    end
+
+    def closure_provenance_json
+      transition = StateTransition.for_subject(@job).where(to_state: "closed").recent.first
+      return if transition.nil?
+
+      metadata = transition.metadata.to_h
+      {
+        actor_type: metadata["actor_type"] || (transition.user_id ? "human" : "system"),
+        actor_id: metadata["actor_id"] || transition.user_id,
+        via: metadata["via"] || transition.source,
+        references: metadata["closure_references"] || [],
+        note: metadata["closure_note"]
+      }
     end
 
     def rollback_reference_json(job)

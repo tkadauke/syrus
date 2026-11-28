@@ -14,7 +14,7 @@ module PendingActions
           validate_cancellable!
           action_job.cancel_active_execution!
           action_job.update!(canonical_job: canonical_job)
-          action_job.close_with_reason!(closure_reason(canonical_job))
+          action_job.close_with_reason!(closure_reason(canonical_job), references: [ canonical_job ].compact)
         end
       end
       action_job.reload

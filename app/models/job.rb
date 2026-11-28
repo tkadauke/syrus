@@ -1238,11 +1238,26 @@ class Job < ApplicationRecord
 
   # Closing refreshes the Epic's state, so the Epic is locked before the Job
   # row is written (NY40, parents before children).
-  def close_with_reason!(reason)
+  def close_with_reason!(reason, references: [], note: nil, actor_type: nil, actor_id: nil, via: nil)
+    reason = ClosureReason.normalize(reason)
+    definition = ClosureReason.fetch(reason)
+    references = Array(references).filter_map { |reference| reference.respond_to?(:to_gid_param) ? reference.to_gid_param : reference.presence }
+
+    metadata = {
+      "actor_type" => actor_type,
+      "actor_id" => actor_id,
+      "via" => via,
+      "closure_references" => references,
+      "closure_note" => note.to_s.strip.presence
+    }.compact
     transaction do
       Lineage.lock!(self)
-      update!(closure_reason: reason)
-      close!
+      StateTransition.with_source(StateTransition.current_source, user: StateTransition.current_user,
+                                  reason: definition.reason,
+                                  metadata: StateTransition.current_reason_metadata.merge(metadata)) do
+        update!(closure_reason: definition.reason)
+        close!
+      end
     end
   end
   def approve_for_landing!
@@ -1538,16 +1553,7 @@ class Job < ApplicationRecord
   # report -- see Workflows::Investigation. Investigation Jobs never close
   # themselves; this is only ever applied by an explicit operator action.
   INVESTIGATION_REPORTED_CLOSURE_REASON = "investigation_reported".freeze
-  SUCCESSFUL_CLOSURE_REASONS = [
-    "pr_merged",
-    "external_pr_merged",
-    "pr_approved",
-    "no_changes",
-    "promotion_landed",
-    "hotfix_sync_landed",
-    INVESTIGATION_REPORTED_CLOSURE_REASON,
-    "emergency_landed"
-  ].freeze
+  SUCCESSFUL_CLOSURE_REASONS = ClosureReason.successful_values
   # --- needs_attention flag --------------------------------------------------
   # Called by RunJob after a non-rebase run fails. Increments the
   # failure counter and auto-closes the job if the configured threshold
