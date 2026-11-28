@@ -379,7 +379,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::JobStateSerializer` (since 0.1.16) — Builds the per-record degraded error entry used when one row of a list payload fails to serialize; other serializer methods are not promised. Supported members: `per_record_error`.
 - `Syrus::Host::JobSystemKindMainBranchRepair` (since 0.1.16) — Core constant used by the main-branch health plugin; the value itself is the supported contract. Only the listed members are supported.
 - `Syrus::Host::JobVisibilityRestriction` (since 0.1.16) — Declarative plugin point a plugin includes to contribute; the contribution hooks it documents are the contract and host dispatch is not promised. Only the listed members are supported.
-- `Syrus::Host::Jobs` (since 0.1.16) — Queries Jobs by visibility, state, and ranking and creates them; every method returns a relation or plain value, and Job transitions, persistence, and callbacks are not promised. Supported members: `all`, `create!`, `find`, `find_by`, `none`, `open_threads`, `priority_rank`, `terminal_states`, `transaction`, `user_facing_kinds`, `visible_to`, `where`.
+- `Syrus::Host::Jobs` (since 0.1.16) — Queries Jobs by visibility, state, closure metadata, and ranking and creates them; every method returns a relation or plain value, and Job transitions, persistence, and callbacks are not promised. Supported members: `all`, `closure_reasons`, `create!`, `find`, `find_by`, `none`, `open_threads`, `priority_rank`, `successful_closure_reasons`, `terminal_states`, `transaction`, `user_facing_kinds`, `visible_to`, `where`.
 - `Syrus::Host::JunitXmlParser` (since 0.1.16) — Parses JUnit XML test reports; ParseError is raised on malformed input. Supported members: `ParseError`, `parse`.
 - `Syrus::Host::KubernetesCluster` (since 0.1.16) — Queries registered Kubernetes clusters through basic finders; credentials and unlisted columns are not promised. Only the listed members are supported. Supported members: `all`, `count`, `find`, `find_by`, `find_each`, `new`, `order`, `where`.
 - `Syrus::Host::LandedCommit` (since 0.1.16) — Queries landed-commit records. Supported members: `where`.
@@ -665,4 +665,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 150914 bytes (UTF-8, including this line).
+Size: 150981 bytes (UTF-8, including this line).
