@@ -147,7 +147,7 @@
     "passed": "Bestanden",
     "failed": "Fehlgeschlagen",
     "evidence": "Nachweise",
-    "empty": "Keine autonomen Aktionen in den letzten 24 Stunden.",
+    "empty": "Keine autonomen Aktionen aufgezeichnet.",
     "guardrails": {
       "repository_scope": "Repository-Freigabe",
       "own_job": "Eigener Job des Coworkers",

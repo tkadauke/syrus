@@ -136,7 +136,7 @@
     "passed": "Passed",
     "failed": "Failed",
     "evidence": "Evidence",
-    "empty": "No autonomous actions in the last 24 hours.",
+    "empty": "No autonomous actions recorded.",
     "guardrails": {
       "repository_scope": "Repository opt-in",
       "own_job": "Coworker's own Job",

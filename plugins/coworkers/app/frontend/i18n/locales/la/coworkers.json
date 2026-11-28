@@ -142,7 +142,7 @@
     "passed": "Transiit",
     "failed": "Defecit",
     "evidence": "Probationes",
-    "empty": "Nullae actiones autonomae intra horas XXIV.",
+    "empty": "Nullae actiones autonomae consignatae.",
     "guardrails": {
       "repository_scope": "Optio repositorii",
       "own_job": "Job proprium socii",
