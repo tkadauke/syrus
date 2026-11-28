@@ -395,6 +395,7 @@ function MobileGestureSurface({
     if (!origin || origin.pointerId !== event.pointerId) return
     const committedHorizontally = origin.mode === "gesture" && origin.armed && (origin.direction === "left" || origin.direction === "right")
     if (committedHorizontally) commitReviewDragHaptics(origin.hapticGestureId)
+    else cancelReviewDragHaptics(origin.hapticGestureId)
     start.current = undefined
     clearLongPress()
     setDragging(false)
