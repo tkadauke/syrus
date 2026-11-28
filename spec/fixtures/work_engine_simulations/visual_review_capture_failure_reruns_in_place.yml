@@ -1,0 +1,66 @@
+# A visual review whose preview would not start (the browser runtime failed
+# to launch) fails the same retryable way twice. StepDispatcher stops
+# rerunning it in place after the identical second failure, and the
+# reconciler takes over. Before the fix it saw an agentic -- not
+# "deterministic" -- step and applied retry_workflow, which started a fresh
+# workflow and re-implemented the Job from scratch to retry a browser launch.
+# A review that captured no evidence judged nothing and changed nothing, so
+# the repair is to rerun the review step where it is.
+name: visual review capture failure reruns in place
+max_ticks: 80
+repository:
+  owner: simulation
+  name: visual-review-capture-failure-reruns-in-place
+jobs:
+  reviewed:
+    title: Visual review whose preview would not start
+    state: running
+    agent_provider: codex
+    workflow:
+      kind: initial
+      state: running
+      work_unit:
+        state: running
+      steps:
+        - kind: implement
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: visual_review
+          state: queued
+          run:
+            state: queued
+        - kind: pr_open
+          state: queued
+outcomes:
+  default: success
+  steps:
+    visual_review:
+      - status: failure
+        problem_code: review_evidence_capture_failed
+        error_class: Steps::Base::StepFailed
+        error_message: "visual_review review could not execute: preview seed failed (timed out): bin/rails db:prepare db:seed"
+      - status: failure
+        problem_code: review_evidence_capture_failed
+        error_class: Steps::Base::StepFailed
+        error_message: "visual_review review could not execute: preview seed failed (timed out): bin/rails db:prepare db:seed"
+      - status: success
+expect:
+  jobs:
+    reviewed:
+      - implemented
+  run_evidence:
+    - job: reviewed
+      step: visual_review
+      classification: review_evidence_capture_failed
+  events:
+    - "retry_failed_step"
+    - "pr_open -> success"
+  absent_events:
+    - "retry_workflow"
+  queues:
+    active_runs: empty
+    active_work_units: empty
+success_states:
+  reviewed:
+    - implemented

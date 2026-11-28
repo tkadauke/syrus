@@ -9168,6 +9168,59 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     }
   end
 
+  # Regression: a visual review whose preview would not start failed twice
+  # identically, StepDispatcher stopped rerunning it in place, and the
+  # reconciler -- seeing an agentic, not "deterministic", step -- applied
+  # retry_workflow, which re-implemented the whole Job from scratch to retry
+  # a browser launch. A review judged nothing and changed nothing; rerunning
+  # the review step is the repair.
+  it "reruns a review step that could not capture evidence in place instead of retrying the workflow" do
+    failed_at = Time.current
+    job.update_columns(state: "running")
+    workflow.update_columns(state: "failed", finished_at: failed_at, cleaned_up_at: nil)
+    step.update_columns(kind: "visual_review", state: "failed", finished_at: failed_at)
+    run.update_columns(state: "failed", agent_provider: "codex", finished_at: failed_at)
+    RunFailureClassification.create!(
+      run: run,
+      classification: "review_evidence_capture_failed",
+      retryable: true,
+      confidence: 1.0,
+      reason: "The step reported this failure as Review evidence capture failed.",
+      classified_at: failed_at
+    )
+    allow(File).to receive(:directory?).and_call_original
+    allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(true)
+
+    result = reconcile_and_execute(run_id: run.id)
+
+    expect(plan(result, :retry_failed_step)).to have_attributes(auto_executable: true)
+    expect(plan(result, :retry_workflow)).to be_nil
+    expect(AutoRetryAttempt.where(workflow: workflow).pluck(:retry_kind)).to eq([ "failed_step" ])
+  end
+
+  it "still retries the workflow when an implement step fails the same retryable way" do
+    failed_at = Time.current
+    job.update_columns(state: "running")
+    workflow.update_columns(state: "failed", finished_at: failed_at, cleaned_up_at: nil)
+    step.update_columns(kind: "implement", state: "failed", finished_at: failed_at)
+    run.update_columns(state: "failed", agent_provider: "codex", finished_at: failed_at)
+    RunFailureClassification.create!(
+      run: run,
+      classification: "missing_required_tool_call",
+      retryable: true,
+      confidence: 1.0,
+      reason: "agent did not call its required tool",
+      classified_at: failed_at
+    )
+    allow(File).to receive(:directory?).and_call_original
+    allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(true)
+
+    result = reconcile_and_execute(run_id: run.id)
+
+    expect(plan(result, :retry_failed_step)).to be_nil
+    expect(plan(result, :retry_workflow)).to have_attributes(auto_executable: true)
+  end
+
   it "does not schedule duplicate retry_workflow attempts for repeated grader failure repair ticks" do
     assert_retry_workflow_reconcile_idempotent!(
       step_kind: "preflight_grader_collect",

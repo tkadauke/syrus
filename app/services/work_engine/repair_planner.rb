@@ -1023,8 +1023,23 @@ module WorkEngine
         def safe_step_retry?
           return false unless primary_workflow&.retry_available?
           return true if classification&.classification == AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
+          return true if review_rerun_in_place?
 
           step_kind&.deterministic_idempotent_repair?
+        end
+
+        # A reviewer step that failed for a run-scoped reason its problem
+        # says to retry (its preview or browser would not start, the agent
+        # never called its submit tool) judged nothing and leaves the
+        # workspace as it found it: rerunning the review is the whole repair.
+        # Without this a review step -- agentic, so not "deterministic" --
+        # fell through to retry_workflow, and a visual review whose preview
+        # would not start re-implemented the Job from scratch.
+        def review_rerun_in_place?
+          return false unless step_kind&.review_gate.present?
+
+          problem = Problem::Kind.resolve(classification&.classification)
+          problem.present? && problem.scope == :run && problem.default_remediation == :retry_step
         end
       end
 
