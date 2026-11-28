@@ -31,14 +31,14 @@ class PollAllMergeStatesJob < ApplicationJob
   def pollable_jobs
     Job.joins(:repository)
        .merge(Repository.active)
-       .where(<<~SQL.squish, closed: "closed", preempted: "preempted")
+       .where(<<~SQL.squish, closed: "closed", preempted: "preempted", superseded_suffix: "%superseded")
          (
            jobs.state != :closed
            AND (jobs.pr_number IS NOT NULL OR jobs.external_pr_number IS NOT NULL)
          )
          OR (
            jobs.state = :closed
-           AND jobs.closure_reason = :preempted
+           AND (jobs.closure_reason = :preempted OR jobs.closure_reason LIKE :superseded_suffix)
            AND jobs.external_pr_number IS NOT NULL
          )
        SQL

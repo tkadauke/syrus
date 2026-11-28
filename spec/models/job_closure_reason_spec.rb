@@ -15,3 +15,13 @@ RSpec.describe Job::ClosureReason do
     expect(described_class.normalize("replaced")).to eq("superseded")
   end
 end
+
+RSpec.describe Job::ClosureActor do
+  it "normalizes human, agent, and coworker provenance vocabulary" do
+    coworker = Struct.new(:kind).new("coworker")
+
+    expect(described_class.type_for(nil)).to eq("human")
+    expect(described_class.type_for(nil, requested_by: "agent")).to eq("agent")
+    expect(described_class.type_for(coworker, requested_by: "agent")).to eq("coworker")
+  end
+end

@@ -761,17 +761,17 @@ RSpec.describe PollMergeStateJob, :ci_only do
     end
   end
 
-  describe "finalizing preempted Jobs whose external PR is terminal" do
-    def preempted_job(external_pr_number: 99)
+  describe "finalizing superseded Jobs whose external PR is terminal" do
+    def superseded_job(external_pr_number: 99, closure_reason: "external_pr_superseded")
       job = Factories.job(user: user, repository: repository, pr_number: nil)
-      job.update!(state: "closed", closure_reason: "preempted",
+      job.update!(state: "closed", closure_reason: closure_reason,
                   external_pr_number: external_pr_number, finished_at: Time.current)
       mark_workflows_succeeded_for_polling!(job)
       job
     end
 
     it "finalizes to external_pr_merged and stops bumping mergeability when the external PR merged" do
-      preempted = preempted_job
+      preempted = superseded_job
       allow_any_instance_of(GithubClient).to receive(:pull_request).and_return(pr(merged: true, state: "closed"))
 
       described_class.perform_now(preempted.id)
@@ -781,7 +781,7 @@ RSpec.describe PollMergeStateJob, :ci_only do
     end
 
     it "finalizes to external_pr_closed when the external PR was closed unmerged" do
-      preempted = preempted_job
+      preempted = superseded_job
       allow_any_instance_of(GithubClient).to receive(:pull_request).and_return(pr(merged: false, state: "closed"))
 
       described_class.perform_now(preempted.id)
@@ -789,16 +789,16 @@ RSpec.describe PollMergeStateJob, :ci_only do
       expect(preempted.reload.closure_reason).to eq("external_pr_closed")
     end
 
-    it "leaves a preempted Job alone while its external PR is still open" do
-      preempted = preempted_job
+    it "leaves a superseded Job alone while its external PR is still open" do
+      preempted = superseded_job
       allow_any_instance_of(GithubClient).to receive(:pull_request).and_return(pr(merged: false, state: "open"))
 
       described_class.perform_now(preempted.id)
 
-      expect(preempted.reload.closure_reason).to eq("preempted")
+      expect(preempted.reload.closure_reason).to eq("external_pr_superseded")
     end
 
-    # Regression: a preempted (closed) Job whose tracked external PR is
+    # Regression: a superseded (closed) Job whose tracked external PR is
     # still open but behind/dirty used to fall through
     # finalize_terminal_external_pr (which only acts on a terminal PR)
     # straight into dispatch_rebase, which called
@@ -806,7 +806,7 @@ RSpec.describe PollMergeStateJob, :ci_only do
     # ActiveRecord::RecordInvalid (Workflow#job_must_be_open_on_create).
     [ "behind", "dirty" ].each do |mergeable_state|
       it "does not raise or schedule a rebase Workflow/WorkUnit for a closed Job with an open, #{mergeable_state} PR" do
-        preempted = preempted_job
+        preempted = superseded_job
         allow_any_instance_of(GithubClient).to receive(:pull_request).and_return(
           pr(merged: false, state: "open", mergeable_state: mergeable_state, mergeable: false)
         )
@@ -817,7 +817,7 @@ RSpec.describe PollMergeStateJob, :ci_only do
         }.to change(Workflow, :count).by(0).and change(WorkUnit, :count).by(0)
 
         expect(preempted.reload).to be_closed
-        expect(preempted.closure_reason).to eq("preempted")
+        expect(preempted.closure_reason).to eq("external_pr_superseded")
       end
     end
   end
