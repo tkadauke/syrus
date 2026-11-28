@@ -1,7 +1,7 @@
 require "rails_helper"
 require "socket"
 
-RSpec.describe "Browser canonical Runtime Session contract" do
+RSpec.describe "Browser canonical Runtime Session contract", full_chat_access: :all do
   class FormFixtureServer
     attr_reader :port
 
