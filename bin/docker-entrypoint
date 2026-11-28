@@ -41,9 +41,12 @@ check_pending_migrations() {
   ./bin/rails db:abort_if_pending_migrations
 }
 
-# If running the rails server then create or migrate existing databases.
+# If running the rails server then create or migrate existing databases, and
+# dump the schema cache from the migrated databases in the same Rails process
+# so the server boots warm (see Syrus::SchemaCache). The dump never fails the
+# boot; a stale or missing dump only means lazy schema loading.
 if [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; then
-  ./bin/rails db:prepare
+  ./bin/rails db:prepare syrus:schema_cache:dump
   prepare_search_database
 elif [ "${@: -1:1}" == "./bin/jobs" ] || [ "${@: -1:1}" == "bin/jobs" ]; then
   check_pending_migrations

@@ -182,6 +182,28 @@ lost the race to a web pod's `db-prepare` initContainer, the Job exhausted its
 attempts, and `bin/deploy` rolled the image overrides back -- while the
 migration had already been applied successfully by the pod that won.
 
+### Warm web boot and worker liveness
+
+A web container's entrypoint runs `./bin/rails db:prepare
+syrus:schema_cache:dump` before Puma: in the same Rails process that just
+migrated, it dumps Active Record's schema cache (`db/schema_cache.yml`,
+`db/<name>_schema_cache.yml`) from the live databases, and
+`config/initializers/schema_cache_warmup.rb` defines every cached model's
+attribute methods before Puma binds. A new pod therefore answers `/up` only
+once warm, instead of spending its first requests on lazy per-model `SCHEMA`
+queries. The dump cannot be baked into the image -- the build has no MySQL, and
+a SQLite-derived cache would carry the wrong column metadata. Rails' schema
+version check stays on, so a dump older than the database (a migration applied
+by a newer pod, a reused container filesystem) is ignored and lazy loading takes
+over. Neither step can fail the boot, and readiness never queries the database.
+
+Worker pods' `bin/healthcheck` liveness probe counts only heartbeats from this
+pod's own SolidQueue processes (matched on hostname, which SolidQueue records as
+the pod name), so one wedged pod is restarted even while other workers
+heartbeat. A container younger than `HEALTHCHECK_STARTUP_GRACE_SECONDS`
+(default 120) passes without a heartbeat while its supervisor registers, and an
+unreachable queue database still passes: killing workers cannot fix MySQL.
+
 ### Two migration budgets, not one
 
 Getting a migration pod running and applying migrations are separately

@@ -1,0 +1,117 @@
+require "rails_helper"
+require "tmpdir"
+
+RSpec.describe Syrus::SchemaCache do
+  let(:tasks) { ActiveRecord::Tasks::DatabaseTasks }
+  let(:pool) { ActiveRecord::Base.connection_pool }
+  let(:io) { StringIO.new }
+
+  around do |example|
+    Dir.mktmpdir { |dir| @dir = dir; example.run }
+  end
+
+  # A pool-shaped object whose schema cache is a private reflection over the
+  # real test pool, so dumping and loading never replace the reflection the
+  # rest of the suite shares. `dump!` normally re-establishes a temporary
+  # pool per database; doing that here would swap out the connection that
+  # holds the example's transaction.
+  def isolated_pool(reflection = ActiveRecord::ConnectionAdapters::SchemaReflection.new(nil))
+    bound = ActiveRecord::ConnectionAdapters::BoundSchemaReflection.new(reflection, pool)
+    instance_double(ActiveRecord::ConnectionAdapters::ConnectionPool, schema_reflection: reflection, schema_cache: bound)
+  end
+
+  def dump_primary(path)
+    allow(tasks).to receive(:cache_dump_filename).and_return(path)
+    allow(tasks).to receive(:with_temporary_pool_for_each).and_yield(isolated_pool)
+    described_class.dump!(env: "test", io: io)
+  end
+
+  def schema_queries
+    queries = []
+    callback = ->(*, payload) { queries << payload[:sql] if payload[:name] == "SCHEMA" }
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
+    queries
+  end
+
+  describe ".dump!" do
+    it "dumps every Rails-managed database and skips the search database" do
+      expect(described_class.dumpable_configs("test").map(&:name)).to eq([ "primary" ])
+
+      path = File.join(@dir, "schema_cache.yml")
+      expect(dump_primary(path)).to eq([ path ])
+
+      cache = ActiveRecord::ConnectionAdapters::SchemaCache._load_from(path)
+      expect(cache.cached?("jobs")).to be(true)
+      expect(cache.schema_version).to eq(pool.with_connection(&:schema_version))
+    end
+
+    it "removes the file of a database whose dump fails" do
+      path = File.join(@dir, "schema_cache.yml")
+      File.write(path, "stale")
+      allow(tasks).to receive(:cache_dump_filename).and_return(path)
+      allow(tasks).to receive(:with_temporary_pool_for_each).and_raise(ActiveRecord::ConnectionNotEstablished, "db down")
+
+      expect(described_class.dump!(env: "test", io: io)).to eq([])
+      expect(File).not_to exist(path)
+      expect(io.string).to include("skipped primary: ActiveRecord::ConnectionNotEstablished: db down")
+    end
+  end
+
+  describe "loading a dump" do
+    it "answers column lookups from the dump without schema queries" do
+      path = File.join(@dir, "schema_cache.yml")
+      dump_primary(path)
+      reflection = ActiveRecord::ConnectionAdapters::SchemaReflection.new(path)
+      reflection.load!(pool)
+
+      queries = schema_queries { reflection.columns_hash(pool, "jobs") }
+
+      expect(reflection.cached?("jobs")).to be(true)
+      expect(queries).to be_empty
+    end
+
+    it "ignores a dump whose schema version no longer matches and falls back to lazy loading" do
+      expect(ActiveRecord::ConnectionAdapters::SchemaReflection.check_schema_cache_dump_version).to be(true)
+      path = File.join(@dir, "schema_cache.yml")
+      dump_primary(path)
+      current = pool.with_connection(&:schema_version)
+      File.write(path, File.read(path).sub(/version: '?#{current}'?/, "version: '20000101000000'"))
+
+      reflection = ActiveRecord::ConnectionAdapters::SchemaReflection.new(path)
+      expect { reflection.load!(pool) }.to output(/Ignoring .*schema_cache\.yml because it has expired/).to_stderr
+
+      expect(reflection.cached?("jobs")).to be(false)
+      expect(reflection.columns_hash(pool, "jobs")).to include("id")
+    end
+  end
+
+  describe ".warm!" do
+    def model(pool)
+      double("model", name: "Job", abstract_class?: false, table_name: "jobs", connection_pool: pool)
+    end
+
+    it "defines attribute methods for models the dump covers" do
+      path = File.join(@dir, "schema_cache.yml")
+      dump_primary(path)
+      warmed_model = model(isolated_pool(ActiveRecord::ConnectionAdapters::SchemaReflection.new(path)))
+      expect(warmed_model).to receive(:define_attribute_methods)
+
+      expect(described_class.warm!(models: [ warmed_model ], io: io)).to eq(1)
+    end
+
+    it "leaves models lazy when there is no dump" do
+      lazy_model = model(isolated_pool(ActiveRecord::ConnectionAdapters::SchemaReflection.new(File.join(@dir, "missing.yml"))))
+      expect(lazy_model).not_to receive(:define_attribute_methods)
+
+      expect(described_class.warm!(models: [ lazy_model ], io: io)).to eq(0)
+    end
+
+    it "never fails boot when the database cannot be reached" do
+      unreachable = instance_double(ActiveRecord::ConnectionAdapters::ConnectionPool)
+      allow(unreachable).to receive(:schema_reflection).and_raise(ActiveRecord::ConnectionNotEstablished, "db down")
+
+      expect(described_class.warm!(models: [ model(unreachable) ], io: io)).to eq(0)
+      expect(io.string).to include("could not warm Job: ActiveRecord::ConnectionNotEstablished: db down")
+    end
+  end
+end

@@ -88,3 +88,8 @@ process-runner-pipeline*
 /.dockerignore
 /Dockerfile*
 /public/excalidraw-assets
+
+# Schema cache dumps are written at container boot from the live database
+# (bin/docker-entrypoint, Syrus::SchemaCache); a local dump must never be
+# committed or baked into an image.
+/db/*schema_cache.yml

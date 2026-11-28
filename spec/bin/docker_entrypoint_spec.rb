@@ -66,6 +66,23 @@ RSpec.describe "bin/docker-entrypoint" do
     end
   end
 
+  it "dumps the schema cache in the same Rails process that prepares the databases for the server" do
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "bin"))
+      File.write(File.join(dir, "bin/rails"), "#!/bin/sh\necho \"$*\" >> rails.calls\n")
+      File.chmod(0o755, File.join(dir, "bin/rails"))
+
+      _stdout, stderr, status = Open3.capture3(entrypoint_env(dir), entrypoint, "./bin/rails", "server", chdir: dir)
+
+      expect(status).to be_success, stderr
+      expect(File.readlines(File.join(dir, "rails.calls"), chomp: true)).to eq([
+        "db:prepare syrus:schema_cache:dump",
+        "syrus:prepare_search",
+        "server"
+      ])
+    end
+  end
+
   it "runs plugin sync before Rails for every command" do
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, "bin"))
