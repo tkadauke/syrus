@@ -136,11 +136,12 @@ module Admin
       archive_epic
       authorized_tool_call
       base_refresh_retry_job
-      cancel_authorization_request
       cancel_job
+      cancel_authorization_request
       cancel_stale_work
       check_job_mergeability
       clear_provider_circuit
+      close_job
       close_job_successfully
       complete_implement_step
       coworker_permission_request

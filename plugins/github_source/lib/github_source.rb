@@ -21,7 +21,7 @@ module SyrusGithubSource
     source_host input_source: "InputSources::Github",
                 source_control_provider: "SourceControl::GithubOperations"
     workflow_kinds closure_reasons: [
-      { reason: "external_pr_superseded", category: "bookkeeping" },
+      { reason: "external_pr_superseded", category: "bookkeeping", tracks_external_pr_terminal_state: true },
       { reason: "external_pr_stale", category: "bookkeeping" }
     ]
     route :get, "/api/v1/app/admin/github_api_usage", to: "api/v1/app/admin/github_api_usage#show"

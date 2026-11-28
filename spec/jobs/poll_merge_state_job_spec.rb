@@ -778,6 +778,14 @@ RSpec.describe PollMergeStateJob, :ci_only do
 
       expect(preempted.reload.closure_reason).to eq("external_pr_merged")
       expect(preempted.pr_mergeable_checked_at).to be_nil # persist_mergeability skipped
+      transition = StateTransition.for_subject(preempted).recent.first
+      expect(transition).to have_attributes(
+        from_state: "closed", to_state: "closed", source: "system", event_name: "external_pr_terminal"
+      )
+      expect(transition.metadata).to include(
+        "actor_type" => "system", "via" => "GitHub event", "closure_reason" => "external_pr_merged",
+        "closure_references" => [ { "type" => "pr", "id" => 99 } ]
+      )
     end
 
     it "finalizes to external_pr_closed when the external PR was closed unmerged" do

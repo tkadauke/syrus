@@ -131,8 +131,7 @@ RSpec.describe Mcp::Sidecar do
         list_epics
         read_epic
         approve_job
-        cancel_job
-        close_job_successfully
+        close_job
         retry_job
         base_refresh_retry_job
         set_job_priority
@@ -147,7 +146,7 @@ RSpec.describe Mcp::Sidecar do
         mark_goal_blocked
         hold_job
       ])
-      expect(tool_names.size).to eq(35)
+      expect(tool_names.size).to eq(34)
       expect(tool_names).not_to include("complete_implement_step")
     end
 

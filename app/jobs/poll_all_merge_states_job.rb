@@ -29,16 +29,17 @@ class PollAllMergeStatesJob < ApplicationJob
   private
 
   def pollable_jobs
+    tracker_reasons = Job::ClosureReason.external_pr_tracker_values
     Job.joins(:repository)
        .merge(Repository.active)
-       .where(<<~SQL.squish, closed: "closed", preempted: "preempted", superseded_suffix: "%superseded")
+       .where(<<~SQL.squish, closed: "closed", preempted: "preempted", tracker_reasons: tracker_reasons)
          (
            jobs.state != :closed
            AND (jobs.pr_number IS NOT NULL OR jobs.external_pr_number IS NOT NULL)
          )
          OR (
            jobs.state = :closed
-           AND (jobs.closure_reason = :preempted OR jobs.closure_reason LIKE :superseded_suffix)
+           AND (jobs.closure_reason = :preempted OR jobs.closure_reason IN (:tracker_reasons))
            AND jobs.external_pr_number IS NOT NULL
          )
        SQL
