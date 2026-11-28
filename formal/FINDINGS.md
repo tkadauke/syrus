@@ -9132,7 +9132,12 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   superseding F161's narrower rule. The rest is the iOS shell, APNs device
   registration and Xcode caching. Holds.
 
-Checked through main `6a182444fc`. Each loop iteration continues from there:
+- Main through `e4b203e828`: RunJob's lifecycle lock-conflict log now
+  carries the causal exception (redacted) and an SQL fingerprint; the rest is
+  the iOS app (push diagnostics, signing, TestFlight, CI) and the web app's
+  update announcements. No engine invariant.
+
+Checked through main `e4b203e828`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
