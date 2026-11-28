@@ -140,9 +140,10 @@ RSpec.describe IndexOperationalLogEventsJob do
       described_class.perform_now([ event_one.id, event_two.id ])
     }.to raise_error(ActiveRecord::StatementInvalid)
 
-    expect(
-      OperationalLogIndex.search(query: "first", since: 1.hour.ago).map { |row| row[:operational_log_event_id] }
-    ).not_to include(event_one.id)
+    indexed_event_ids = OperationalLogIndex.connection.select_values(
+      "SELECT operational_log_event_id FROM operational_log_fts"
+    ).map(&:to_i)
+    expect(indexed_event_ids).not_to include(event_one.id, event_two.id)
   end
 
   def prepare_search_tables
