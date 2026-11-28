@@ -8,13 +8,13 @@ module Coworkers
     end
 
     def call
-      events = Permissions::CoworkerAudit.events_for(coworker)
+      all_events = Permissions::CoworkerAudit.events_for(coworker)
         .select { |event| event.action == "coworker_job_autonomy_action" }
-        .last(100).reverse
+      events = all_events.last(100).reverse
       jobs = visible_jobs(events)
       {
         actions: events.map { |event| serialize(event, jobs[event.params["job_id"]]) },
-        digest: digest(events.select { |event| event.performed_at >= WINDOW.ago }),
+        digest: digest(all_events.select { |event| event.performed_at >= WINDOW.ago }),
         autonomy_enabled: autonomy_enabled?
       }
     end
@@ -46,8 +46,7 @@ module Coworkers
 
     def autonomy_enabled?
       coworker.permission_rules.rules.where(policy: "allow").any? do |rule|
-        Coworkers::JobAutonomy::CAPABILITIES.value?(rule.capability.to_s.sub(/@v\d+\z/, "")) &&
-          rule.constraints.to_h["mode"] == "enabled"
+        Coworkers::JobAutonomy::CAPABILITIES.value?(rule.capability.to_s.sub(/@v\d+\z/, ""))
       end
     end
   end
