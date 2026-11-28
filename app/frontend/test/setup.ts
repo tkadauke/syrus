@@ -4,6 +4,7 @@ import { resetApiClientStateForTests } from "../api/clientTestState"
 import { cleanup, configure } from "@testing-library/react"
 import { afterEach, vi } from "vitest"
 import { _clearRecentApiRequestsForTest } from "../api/client"
+import { resetAppUpdateForTests } from "../lib/appUpdate"
 
 // jsdom's Blob lacks stream(), which @shikijs/engine-oniguruma's inlined wasm
 // loader calls (Blob -> stream -> DecompressionStream). Provide it from the
@@ -58,10 +59,10 @@ vi.mock("@rails/actioncable", () => ({
   })
 }))
 
-// Coverage instrumentation adds ~40% overhead. Raise the default 1000ms
-// asyncUtilTimeout so findBy* queries don't expire before slow components
-// finish rendering their async data under instrumented builds.
-configure({ asyncUtilTimeout: 5000 })
+// Coverage instrumentation and production-shaped lazy route boundaries add
+// substantial overhead. Keep findBy* queries from expiring while slow
+// components are still rendering under instrumented, parallel builds.
+configure({ asyncUtilTimeout: 10_000 })
 
 function ensureLocalStorage() {
   if (typeof window === "undefined") return
@@ -118,6 +119,7 @@ Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
 
 afterEach(() => {
   resetApiClientStateForTests()
+  resetAppUpdateForTests()
   cleanup()
   _clearRecentApiRequestsForTest()
   vi.clearAllMocks()
