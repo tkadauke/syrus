@@ -107,6 +107,10 @@ module Mcp::Tools
 
         Mcp::Tools.success(runtime_session_payload(runtime_session.reload))
       rescue RuntimeSessions::Operation::AlreadyActive
+        if was_running
+          return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
+        end
+
         Mcp::Tools.success(runtime_session_payload(runtime_session.reload))
       rescue ActiveRecord::RecordInvalid => e
         Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
