@@ -20,7 +20,7 @@ module SyrusBrowser
       return unless prepare_previews! if visual_review_runtime_targets.any?(&:legacy_browser)
 
       begin
-        start_runtime_sessions!
+        return if start_runtime_sessions! == :preview_command_finding
 
         run.update!(prompt: reviewer_prompt) if run.prompt.blank?
 
@@ -122,7 +122,12 @@ module SyrusBrowser
       )
       workflow.set_artifact!("visual_review_preview_preparation_failure", failure)
       step.update!(details: step.details.to_h.merge("preview_preparation_failure" => failure))
-      log("[visual_review] preview preparation unavailable: #{e.message}")
+      log("[visual_review] preview preparation unavailable: #{e.message}\n#{failure['output_tail']}".strip)
+      if workspace_preview_command_failure?(preview_command_failure_from(e))
+        record_preview_command_finding!(failure)
+        return false
+      end
+
       record_skip!("Visual review infrastructure could not prepare the preview (#{failure['reason']}): #{e.message}", skip_reason: failure["reason"])
       skip_or_fail_unavailable_review!(
         review_kind: "visual_review",
@@ -210,19 +215,109 @@ module SyrusBrowser
       # error's details. Without it the Run log read only "preview setup
       # failed: npm ci", and nobody could tell a broken lockfile from a flaky
       # registry.
-      output_tail = e.respond_to?(:details) ? e.details.to_h["output_tail"].presence : nil
-      failure["output_tail"] = output_tail if output_tail
+      command_failure = preview_command_failure_from(e)
+      failure.merge!(command_failure)
+      output_tail = failure["output_tail"]
       log("[visual_review] runtime session start failed: #{e.message}\n#{output_tail}".strip)
       workflow.set_artifact!("visual_review_runtime_failure", failure)
+      step.update!(details: step.details.to_h.merge("preview_preparation_failure" => failure)) if command_failure.any?
+      return record_preview_command_finding!(failure) if workspace_preview_command_failure?(command_failure)
+
       # A runtime that would not start is a transient capture failure, not an
       # unavailable review: reported as review_execution_unavailable it was
       # never retried, and one failed browser launch stranded the Job -- and
       # every Job stacked on it -- for days.
       fail_with!(
         :review_evidence_capture_failed,
-        "visual_review review could not execute: #{failure["message"]}",
-        evidence: { review_kind: "visual_review", reason: failure["reason"] }
+        [ "visual_review review could not execute: #{failure["message"]}", output_excerpt(output_tail) ].compact.join("\n"),
+        evidence: {
+          "review_kind" => "visual_review", "reason" => failure["reason"],
+          **failure.slice("phase", "command", "exit_status", "timed_out", "output_tail")
+        }
       )
+    end
+
+    PREVIEW_COMMAND_DETAIL_KEYS = %w[phase command exit_status timed_out stopped operator_killed output_tail].freeze
+    FINDING_OUTPUT_TAIL_BYTES = 4.kilobytes
+    FAILURE_EXCERPT_LINES = 6
+
+    def preview_command_failure_from(error)
+      details = error.respond_to?(:details) ? error.details.to_h.stringify_keys : {}
+      failure = details.slice(*PREVIEW_COMMAND_DETAIL_KEYS)
+      failure["output_tail"] = failure["output_tail"].presence
+      failure["preview_failure_reason"] = details["reason"].presence
+      failure.compact
+    end
+
+    # The preview's seed ran to completion in the reviewed workspace and
+    # exited with an ordinary error status. That is an answer about the
+    # workspace -- the branch's migrations or seed data, or database state an
+    # earlier command left there -- and rerunning it on any worker gives the
+    # same answer. Treated as infrastructure, it failed the workflow and the
+    # retry re-implemented the Job from scratch without a word about why, so
+    # it could not converge.
+    #
+    # Everything else stays infrastructure: a timeout, a kill or stop, a
+    # signal (exit > 128), a missing interpreter (126/127), a setup command
+    # (package registries flake), or a failure that is not a command at all.
+    def workspace_preview_command_failure?(command_failure)
+      status = command_failure["exit_status"]
+      command_failure["phase"] == "seed" &&
+        status.is_a?(Integer) && status.between?(1, 125) &&
+        !command_failure["timed_out"] && !command_failure["stopped"] && !command_failure["operator_killed"]
+    end
+
+    # Hand the failure back the way a failed grader is: as a needs_work
+    # finding the review loop gives the next implement iteration, which can
+    # fix the seed and see that it now succeeds.
+    def record_preview_command_finding!(failure)
+      critique = preview_command_finding_critique(failure)
+      iterations = review_iterations
+      iterations << {
+        "iteration" => step.iteration,
+        "step_id" => step.id,
+        "run_id" => run.id,
+        "critique" => critique,
+        "verdict" => "needs_work",
+        "artifacts" => [],
+        "preview_command_failure" => failure.slice(*PREVIEW_COMMAND_DETAIL_KEYS)
+      }
+      workflow.set_artifact!("visual_review_iterations", iterations)
+      Syrus::Host::ReviewFindingEvents.record(
+        workflow: workflow,
+        step: step,
+        run: run,
+        review_kind: "visual",
+        iteration: step.iteration,
+        verdict: "needs_work",
+        critique: critique,
+        skipped: false
+      )
+      log("[visual_review] the preview seed failed in this workspace; returned it to the implementation as a finding")
+      :preview_command_finding
+    end
+
+    def preview_command_finding_critique(failure)
+      command = failure["command"].presence || "the preview seed command"
+      tail = failure["output_tail"].to_s
+      tail = tail.byteslice(-FINDING_OUTPUT_TAIL_BYTES, FINDING_OUTPUT_TAIL_BYTES).scrub if tail.bytesize > FINDING_OUTPUT_TAIL_BYTES
+      <<~MARKDOWN.strip
+        Visual review could not start the preview: the preview seed command `#{command}` exited #{failure["exit_status"]} in this workspace, so the change could not be reviewed in a browser.
+
+        The preview runs `.syrus.yml`'s `preview.seed` in this workflow's workspace. Fix whatever makes it fail -- the branch's migrations or seed data, or database state an earlier command left in the workspace (an out-of-date or half-migrated development database, for example) -- then run `#{command}` yourself and confirm it succeeds.
+
+        Output tail:
+        ```
+        #{tail.strip.presence || "(the command printed nothing)"}
+        ```
+      MARKDOWN
+    end
+
+    def output_excerpt(output_tail)
+      lines = output_tail.to_s.lines.map(&:rstrip).reject(&:blank?).last(FAILURE_EXCERPT_LINES)
+      return if lines.empty?
+
+      "Output tail:\n#{lines.join("\n")}"
     end
 
     def stop_runtime_sessions!

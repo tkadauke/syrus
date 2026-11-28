@@ -95,7 +95,19 @@ class PreviewPreparation
       "operator_killed" => result.operator_killed?,
       "output_tail" => tail.encode("UTF-8", invalid: :replace, undef: :replace, replace: "?").strip
     }
-    raise Error.new("preview #{phase} failed#{result.timed_out? ? ' (timed out)' : ''}: #{command}", details: details)
+    raise Error.new("preview #{phase} failed#{failure_qualifier(result)}: #{command}", details: details)
+  end
+
+  # Say how the command ended, so the one-line failure a Run, a Step and the
+  # Job page show already separates "the seed exited 1" from "the seed was
+  # killed": the first is about the workspace, the second about the worker.
+  def failure_qualifier(result)
+    if result.timed_out? then " (timed out)"
+    elsif result.operator_killed? then " (killed)"
+    elsif result.stopped? then " (stopped)"
+    elsif !result.exit_status.nil? then " (exit #{result.exit_status})"
+    else ""
+    end
   end
 
   def preview_workdir

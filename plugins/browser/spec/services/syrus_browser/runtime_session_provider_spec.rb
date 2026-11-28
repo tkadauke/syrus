@@ -57,12 +57,25 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
     it "launches the dev server via the shared PreviewProcessLauncher, keyed by workspace_ref" do
       result = PreviewProcessLauncher::Result.new(pid: 123, port: 3001, url: "http://localhost:3001", reused: false)
       launcher = instance_double(PreviewProcessLauncher)
-      allow(PreviewProcessLauncher).to receive(:new).with("/workspace/chat-1").and_return(launcher)
+      allow(PreviewProcessLauncher).to receive(:new).with("/workspace/chat-1", run: nil).and_return(launcher)
       expect(launcher).to receive(:launch!).with(key: "/workspace/chat-1", port: 3001).and_return(result)
 
       metadata = provider.start_session("/workspace/chat-1", { port: 3001 })
 
       expect(metadata).to eq(workspace_ref: "/workspace/chat-1", pid: 123, port: 3001, url: "http://localhost:3001")
+    end
+
+    it "attributes the preview's processes to the runtime session's Run" do
+      review_run = instance_double(Run)
+      review_session = instance_double(RuntimeSession, run: review_run)
+      launcher = instance_double(PreviewProcessLauncher)
+      allow(PreviewProcessLauncher).to receive(:new).with("/workspace/chat-1", run: review_run).and_return(launcher)
+      allow(launcher).to receive(:launch!).and_return(
+        PreviewProcessLauncher::Result.new(pid: 424_246, port: 3001, url: "http://localhost:3001", reused: false)
+      )
+      provider.start_session("/workspace/chat-1", { runtime_session: review_session })
+
+      expect(PreviewProcessLauncher).to have_received(:new).with("/workspace/chat-1", run: review_run)
     end
 
     it "defaults to port 3001 when no port is configured" do

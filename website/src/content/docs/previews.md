@@ -32,6 +32,11 @@ break once the preview is behind a proxy and HTTPS origin.
 Seed commands should be idempotent. A preview may be started repeatedly on the
 same branch while a user or reviewer investigates the change.
 
+If the seed exits with an error during visual review, Syrus returns the
+command's exit status and output tail to the implementing agent as a review
+finding, so the next iteration can fix the seed. A seed that times out, is
+killed, or a browser that cannot launch is retried as infrastructure instead.
+
 When the bundled Rails plugin auto-detects a repository, SQLite development
 databases work without extra deployment configuration. A Rails repository
 whose development adapter is PostgreSQL requires the preview runtime to have

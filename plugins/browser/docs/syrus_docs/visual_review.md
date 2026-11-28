@@ -173,6 +173,18 @@ owner's visible Jobs, and pass the normal pending-action confirmation.
 Failure to start a selected browser or other visual-review runtime fails the
 review coverage; it is not recorded as a successful `skipped` verdict.
 
+When the preview's `seed` command runs to completion and exits with an error
+(exit status 1-125), the review records a `needs_work` finding instead of
+failing. The finding names the command, its exit status, and the tail of its
+output, and the repair loop hands it to the next implement iteration like any
+other review finding: the branch's migrations or seed data, or database state
+an earlier command left in the workspace, must be fixed before the change can
+be reviewed in a browser. Every other start-up failure -- a seed that timed out
+or was killed, a setup command, a browser that would not launch -- is treated
+as infrastructure: the failure message and Run log carry the command's exit
+status and output tail, and the review step is retried in place, without
+re-implementing the change.
+
 ## Which workflows include visual review
 
 The automatic visual_review loop runs in `initial`, `retry`, `pr_comment`,

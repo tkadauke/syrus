@@ -172,6 +172,113 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     expect(handler).to have_received(:log).with(a_string_including("npm ERR! lockfile out of sync"))
   end
 
+  describe "a preview seed that fails while the runtime starts" do
+    let(:seed_tail) do
+      "== 20260501235117 CreateUsers: migrating ===\n" \
+        "SQLite3::SQLException: table \"users\" already exists\n" \
+        "Tasks: TOP => db:prepare\n"
+    end
+
+    # The shape production raises: PreviewProcessLauncher re-raises the
+    # preparation failure as a LaunchError, carrying the command's evidence.
+    def launch_error(exit_status:, timed_out: false)
+      qualifier = timed_out ? " (timed out)" : " (exit #{exit_status})"
+      Syrus::Host::PreviewProcessLauncher::LaunchError.new(
+        "preview seed failed#{qualifier}: bin/rails db:prepare db:seed",
+        details: {
+          "reason" => "preview_seed_failed", "phase" => "seed", "command" => "bin/rails db:prepare db:seed",
+          "exit_status" => exit_status, "timed_out" => timed_out, "stopped" => false, "operator_killed" => false,
+          "output_tail" => seed_tail
+        }
+      )
+    end
+
+    def start_runtime_failing_with(error)
+      lifecycle = instance_double(VisualReviewRuntimeSession, stop!: true, start_required?: true)
+      allow(lifecycle).to receive(:start!).and_raise(error)
+      allow(handler).to receive(:visual_review_runtime_targets).and_return([ double(legacy_browser: false, to_h: {}) ])
+      allow(handler).to receive(:start_runtime_sessions!).and_call_original
+      allow(handler).to receive(:stop_runtime_sessions!).and_call_original
+      allow(handler).to receive(:discard_reviewer_workspace_changes)
+      allow(VisualReviewRuntimeSession).to receive(:new).and_return(lifecycle)
+    end
+
+    # Regression: a seed that exited 1 in the workspace failed the step as a
+    # retryable capture failure with no output, and the retry re-implemented
+    # the whole Job from scratch -- which could never fix it, because nothing
+    # said what was wrong.
+    it "returns a seed that exited non-zero to the implementation as a needs_work finding" do
+      start_runtime_failing_with(launch_error(exit_status: 1))
+      expect(handler).not_to receive(:run_agent)
+      allow(ReviewFindingEvents).to receive(:record)
+
+      expect { handler.call }.not_to raise_error
+
+      finding = workflow.reload.artifact("visual_review_iterations").sole
+      expect(finding).to include("verdict" => "needs_work", "iteration" => review_step.iteration, "run_id" => run.id)
+      expect(finding["critique"]).to include(
+        "`bin/rails db:prepare db:seed` exited 1",
+        "table \"users\" already exists"
+      )
+      expect(finding["preview_command_failure"]).to include("exit_status" => 1, "phase" => "seed")
+      expect(ReviewFindingEvents).to have_received(:record).with(hash_including(verdict: "needs_work", skipped: false))
+      expect(review_step.reload.details["preview_preparation_failure"]).to include(
+        "exit_status" => 1, "output_tail" => seed_tail
+      )
+      expect(workflow.artifact("visual_review_runtime_failure")).to include("exit_status" => 1, "output_tail" => seed_tail)
+    end
+
+    it "hands the finding to the next implement iteration's prompt" do
+      start_runtime_failing_with(launch_error(exit_status: 1))
+      allow(handler).to receive(:run_agent)
+
+      handler.call
+
+      prompt = Steps::Implement.new(implement_run).send(:append_review_feedback, "Do the task.")
+      expect(prompt).to include("bin/rails db:prepare db:seed", "table \"users\" already exists")
+    end
+
+    it "keeps a timed-out seed a retryable capture failure and says why in the failure" do
+      start_runtime_failing_with(launch_error(exit_status: nil, timed_out: true))
+      expect(handler).not_to receive(:run_agent)
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("review_evidence_capture_failed")
+        expect(error.message).to include(
+          "visual_review review could not execute: preview seed failed (timed out)",
+          "table \"users\" already exists"
+        )
+        expect(error.evidence).to include("timed_out" => true, "output_tail" => seed_tail)
+      }
+      expect(workflow.reload.artifact("visual_review_iterations")).to be_blank
+    end
+
+    [ 127, 137 ].each do |status|
+      it "keeps a seed that exited #{status} (missing interpreter or signal) a retryable capture failure" do
+        start_runtime_failing_with(launch_error(exit_status: status))
+
+        expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+          expect(error.problem.code).to eq("review_evidence_capture_failed")
+        }
+      end
+    end
+
+    it "returns a legacy preview's failed seed as a finding instead of skipping the review" do
+      allow(handler).to receive(:visual_review_runtime_targets).and_return([ double(legacy_browser: true, to_h: {}) ])
+      allow_any_instance_of(PreviewPreparation).to receive(:call).and_raise(
+        PreviewPreparation::Error.new("preview seed failed (exit 1): bin/rails db:prepare db:seed",
+                                      details: launch_error(exit_status: 1).details)
+      )
+      expect(handler).not_to receive(:run_agent)
+      allow(ReviewFindingEvents).to receive(:record)
+
+      expect { handler.call }.not_to raise_error
+
+      expect(workflow.reload.artifact("visual_review_iterations").sole).to include("verdict" => "needs_work")
+      expect(workflow.workflow_warnings).to be_empty
+    end
+  end
+
   it "records optional browser-provider startup failure as failed coverage instead of a successful skip" do
     target = double(legacy_browser: false)
     lifecycle = instance_double(VisualReviewRuntimeSession, stop!: true, start_required?: false)

@@ -11,7 +11,19 @@ require "fileutils"
 # check before declaring the dev server ready — one implementation of
 # dev-server lifecycle management, not two independently-drifting copies.
 class PreviewProcessLauncher
-  class LaunchError < StandardError; end
+  # `details` carries a failed preparation command's structured evidence
+  # (phase, command, exit status, output tail). Dropping it here left a visual
+  # review that could not seed its preview with only the bare
+  # "preview seed failed: <command>", and nobody -- the implementing agent
+  # included -- could tell a broken migration from a dead worker.
+  class LaunchError < StandardError
+    attr_reader :details
+
+    def initialize(message = nil, details: {})
+      super(message)
+      @details = details.to_h
+    end
+  end
   class HealthCheckTimeout < StandardError; end
 
   HEALTH_CHECK_TIMEOUT_SECONDS = 60
@@ -87,7 +99,7 @@ class PreviewProcessLauncher
       preview_key: @preview_key
     ).call
   rescue PreviewPreparation::Error => e
-    raise LaunchError, e.message
+    raise LaunchError.new(e.message, details: e.details)
   end
 
   private

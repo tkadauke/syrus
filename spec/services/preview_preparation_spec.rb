@@ -95,6 +95,31 @@ RSpec.describe PreviewPreparation do
     }
   end
 
+  # Regression: a seed that exited 1 read only "preview seed failed: <command>",
+  # the same words as one the worker killed, so nobody could tell a broken
+  # migration from a dead worker.
+  it "says how the command ended and keeps its exit status and output tail" do
+    PreparedWorkspaceState.new(workspace_path).record!([ "bundle install", "npm ci" ])
+    runner = double("ProcessRunner")
+    allow(ProcessRunner).to receive(:new) do |options|
+      options.fetch(:on_output_chunk).call("SQLite3::SQLException: table \"users\" already exists\n")
+      runner
+    end
+    allow(runner).to receive(:run).and_return(result(exit_status: 1))
+
+    expect {
+      described_class.new(workspace_path, project_id: "web", workflow: workflow).call
+    }.to raise_error(described_class::Error, "preview seed failed (exit 1): bin/seed") { |error|
+      expect(error.details).to include(
+        "phase" => "seed",
+        "command" => "bin/seed",
+        "exit_status" => 1,
+        "timed_out" => false,
+        "output_tail" => include("table \"users\" already exists")
+      )
+    }
+  end
+
   it "redacts database credentials from preparation logs and failure evidence" do
     messages = []
     runner = double("ProcessRunner")

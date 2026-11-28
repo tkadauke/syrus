@@ -50,7 +50,11 @@ module SyrusBrowser
       config = config.to_h.symbolize_keys
       port = Integer(config[:port] || DEFAULT_PORT)
 
-      result = Syrus::Host::PreviewProcessLauncher.new(workspace_ref).launch!(key: workspace_ref, port: port)
+      # Attribute the preview's setup, seed and server processes to the Run
+      # that asked for them, so they appear in that Run's process list
+      # instead of floating unowned on the Workflow.
+      run = config[:runtime_session]&.run
+      result = Syrus::Host::PreviewProcessLauncher.new(workspace_ref, run: run).launch!(key: workspace_ref, port: port)
 
       { workspace_ref: workspace_ref, pid: result.pid, port: result.port, url: result.url }
     end
@@ -58,7 +62,7 @@ module SyrusBrowser
     def build_or_reload(session_id, options)
       runtime_session = find_runtime_session(session_id)
       Syrus::Host::AgentPreviewRegistry.kill(runtime_session.workspace_ref)
-      start_session(runtime_session.workspace_ref, options)
+      start_session(runtime_session.workspace_ref, options.to_h.merge(runtime_session: runtime_session))
     end
 
     def launch(session_id, options)
