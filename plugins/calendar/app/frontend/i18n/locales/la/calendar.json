@@ -43,5 +43,13 @@
     "coworker_turn_in_flight": "responsum in colloquio principali adhuc agitur",
     "active_work_lock": "alius cursus destinatus iam currit"
   },
-  "cadence_bands": "Fasciae frequentiae altae"
+  "cadence_bands": "Fasciae frequentiae altae",
+  "cadence_summary_one": "1 frequentia systematis",
+  "cadence_summary_other": "{{count}} frequentiae systematis",
+  "view_cadences": "Videre",
+  "close_cadences": "Claudere",
+  "occurrence_pages": "Paginae eventuum calendarii",
+  "showing_occurrences": "Eventus {{first}}–{{last}} ex {{total}} monstrantur",
+  "previous_occurrences": "Eventus priores",
+  "next_occurrences": "Eventus proximos"
 }

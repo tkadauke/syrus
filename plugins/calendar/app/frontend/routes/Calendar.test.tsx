@@ -56,7 +56,7 @@ describe("CalendarRoute", () => {
     expect(screen.getByText("Some event sources are temporarily unavailable.")).toBeInTheDocument()
   })
 
-  it("shows cadence bands once and exposes accessible execution details", async () => {
+  it("summarizes cadence bands in one compact row and keeps details in a bounded dialog", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(
       jsonResponse({
         events: [
@@ -87,16 +87,109 @@ describe("CalendarRoute", () => {
       </QueryClientProvider>
     )
 
-    const details = await screen.findByRole("button", { name: "Queue cleanup" })
-    expect(screen.getAllByText("Queue cleanup")).toHaveLength(1)
+    const summary = await screen.findByRole("button", { name: /1 system cadence/ })
     const cadenceBands = screen.getByLabelText("High-frequency cadence bands")
-    expect(cadenceBands.querySelector(".grid")?.className).toContain("sm:grid-cols-2")
+    expect(cadenceBands).toContainElement(summary)
+    expect(summary).toHaveClass("flex", "min-w-0")
+    expect(screen.queryByRole("button", { name: "Queue cleanup" })).not.toBeInTheDocument()
+    expect(screen.getByTestId("week-time-grid")).toBeInTheDocument()
+    fireEvent.click(summary)
+
+    const details = screen.getByRole("button", { name: "Queue cleanup" })
     expect(details).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(details)
     expect(details).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Duration: 12.0 seconds")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open owning feature" })).toHaveAttribute("href", "/admin/queues")
     expect(screen.getByText(/Times shown in/)).toBeInTheDocument()
+  })
+
+  it.each([
+    [393, 852, "mobile"],
+    [1440, 900, "desktop"]
+  ])("keeps calendar content ahead of cadence details at a %sx%s %s viewport", async (width, height) => {
+    Object.defineProperties(window, {
+      innerWidth: { configurable: true, value: width },
+      innerHeight: { configurable: true, value: height }
+    })
+    const startsAt = new Date()
+    startsAt.setHours(12, 0, 0, 0)
+    const bands = Array.from({ length: 24 }, (_, index) => ({
+      source_id: "calendar:solid_queue",
+      id: `band-${index}`,
+      kind: "recurring_maintenance",
+      title: `System poller ${index}`,
+      starts_at: startsAt.toISOString(),
+      destination_path: "/admin/queues",
+      state: "healthy",
+      cadence: { label: "every minute", band: true },
+      metadata: {}
+    }))
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse({
+        events: [
+          ...bands,
+          {
+            source_id: "calendar:test",
+            id: "meaningful-event",
+            kind: "test",
+            title: "Meaningful calendar event",
+            starts_at: startsAt.toISOString(),
+            destination_path: "/test",
+            state: "planned",
+            metadata: {}
+          }
+        ],
+        failures: []
+      })
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/calendar"]}>
+          <CalendarRoute />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const summary = await screen.findByRole("button", { name: /24 system cadences/ })
+    const grid = screen.getByTestId("week-time-grid")
+    expect(summary).toHaveClass("flex", "w-full", "min-w-0")
+    expect(grid.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "System poller 23" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Meaningful calendar event" })).toBeInTheDocument()
+  })
+
+  it("paginates dense occurrence sets so the accessibility tree stays bounded", async () => {
+    const startsAt = new Date()
+    startsAt.setHours(12, 0, 0, 0)
+    const events = Array.from({ length: 1_001 }, (_, index) => ({
+      source_id: "calendar:test",
+      id: `event-${index}`,
+      kind: "test",
+      title: `Occurrence ${index}`,
+      starts_at: startsAt.toISOString(),
+      destination_path: "/test",
+      state: "planned",
+      metadata: {}
+    }))
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ events, failures: [] }))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/calendar"]}>
+          <CalendarRoute />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    expect(await screen.findByText("Showing 1–200 of 1001 events")).toBeInTheDocument()
+    expect(document.querySelectorAll("[data-calendar-event]")).toHaveLength(200)
+    expect(screen.queryByRole("button", { name: "Occurrence 200" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Next events" }))
+    expect(screen.getByText("Showing 201–400 of 1001 events")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Occurrence 200" })).toBeInTheDocument()
+    expect(document.querySelectorAll("[data-calendar-event]")).toHaveLength(200)
   })
 
   it("links a scheduled execution to both its Job and owning task", async () => {
