@@ -69,7 +69,7 @@ module PendingActions
     def audit_metadata(canonical_job)
       actor = action.subject || user
       {
-        "actor_type" => actor.class.polymorphic_name,
+        "actor_type" => Job::ClosureActor.type_for(action.subject, requested_by: action.requested_by),
         "actor_id" => actor.id,
         "chat_session_id" => action.chat_session_id,
         "human_reason" => payload["reason"].presence || action.reason.presence || "Operator cancelled Job.",
