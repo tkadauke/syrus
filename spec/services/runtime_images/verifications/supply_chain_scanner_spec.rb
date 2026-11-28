@@ -34,6 +34,8 @@ RSpec.describe RuntimeImages::Verifications::SupplyChainScanner do
     allow(runner).to receive(:call).and_return([ JSON.generate("Version" => "0.76.2"), 0 ])
 
     expect { scanner.call(image) }.to raise_error(RuntimeImages::ProviderError, /database version/)
+    expect { scanner.call(image) }.to raise_error(described_class::DatabaseUnavailable)
+    expect { scanner.current_database_version }.to raise_error(described_class::DatabaseUnavailable)
   end
 
   it "scans an unverified image through the digest-validating acquisition boundary" do

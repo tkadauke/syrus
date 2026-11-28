@@ -1,6 +1,12 @@
 module RuntimeImages
   module Verifications
     class SupplyChainScanner
+      # The scanner ran but has no vulnerability database yet (never
+      # downloaded on this worker, or offline). Still a ProviderError, so a
+      # verification fails closed on it; the recurring sweep tells it apart
+      # from a broken scanner and skips the round instead.
+      class DatabaseUnavailable < ProviderError; end
+
       Scan = Data.define(:sbom, :report, :scanner_name, :scanner_version, :database_version, :scanned_at)
       OUTPUT_LIMIT = 32.megabytes
       TIMEOUT = 10.minutes
@@ -41,7 +47,7 @@ module RuntimeImages
 
       def database_revision(identity)
         db = Hash(identity["VulnerabilityDB"] || identity["VulnerabilityDBInfo"])
-        db["UpdatedAt"] || db["DownloadedAt"] || db["Version"] || raise(ProviderError, "scanner database version is unavailable")
+        db["UpdatedAt"] || db["DownloadedAt"] || db["Version"] || raise(DatabaseUnavailable, "scanner database version is unavailable")
       end
 
       def run(argv)
