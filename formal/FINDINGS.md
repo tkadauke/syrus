@@ -9137,7 +9137,9 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   the iOS app (push diagnostics, signing, TestFlight, CI) and the web app's
   update announcements. No engine invariant.
 
-Checked through main `e4b203e828`. Each loop iteration continues from there:
+- Main through `36e11f777d`: randomized RSpec order and spec isolation only.
+
+Checked through main `36e11f777d`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
