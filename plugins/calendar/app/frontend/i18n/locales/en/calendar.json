@@ -43,5 +43,13 @@
     "coworker_turn_in_flight": "main chat turn in progress",
     "active_work_lock": "another scheduled occurrence is running"
   },
-  "cadence_bands": "High-frequency cadence bands"
+  "cadence_bands": "High-frequency cadence bands",
+  "cadence_summary_one": "1 system cadence",
+  "cadence_summary_other": "{{count}} system cadences",
+  "view_cadences": "View",
+  "close_cadences": "Close",
+  "occurrence_pages": "Calendar occurrence pages",
+  "showing_occurrences": "Showing {{first}}–{{last}} of {{total}} events",
+  "previous_occurrences": "Previous events",
+  "next_occurrences": "Next events"
 }
