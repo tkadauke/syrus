@@ -108,3 +108,20 @@
     New failures declare workspace_lost at the source.
   cases:
     - 44e11365805e-48cdad746a0b7504
+
+- status: intentional
+  to: worker_died/retryable
+  reason: >-
+    A Run whose own exception is the worker losing its database connection
+    (ActiveRecord::ConnectionFailed, "Lost connection to ... server during
+    query", "MySQL server has gone away") is a retryable lost worker: a
+    restart killing the process mid-query, a network drop or a database
+    failover, never the step's work. With no other text these were
+    non-retryable application or validation errors that stranded the Job.
+    Only the recorded exception counts, never step output.
+  cases:
+    - 3c669162a124-6574a2a0ba9fdead
+    - 6a41951ca512-c00307dee74a7750
+    - 7f6656182b95-62d2871ce6f123db
+    - eceebb53f81d-3c2177c14d12759f
+    - fb138a9562dd-bfdbddf5c87c3db9

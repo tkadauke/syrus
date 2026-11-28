@@ -322,7 +322,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: schedule_auto_retry!
-    sha: beed4af32bca1761
+    sha: b655d6ee3bc60509
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_provider_delay_no_longer_matches

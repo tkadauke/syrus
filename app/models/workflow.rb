@@ -35,6 +35,9 @@ class Workflow < ApplicationRecord
   # the Job page. Treated like a superseded cancellation so the Job's own state
   # is left alone: the auxiliary workflow was never what drove it.
   DISMISSED_BY_OPERATOR_REASON = "dismissed_by_operator"
+  # Written when #record_run_failure! fails the Workflow for reaching
+  # AppSetting.max_job_failures failed Runs.
+  RUN_FAILURE_LIMIT_REASON = "run_failure_limit_reached"
 
   belongs_to :job
   belongs_to :user
@@ -950,6 +953,14 @@ class Workflow < ApplicationRecord
       reload(lock: true)
       self.failure_count += 1
       if state == "running" && failure_count >= AppSetting.max_job_failures && may_fail?
+        # Name the reason: this transition used to leave failure_reason empty,
+        # so a Workflow failed by the limit read as failed for no reason.
+        reason = run_failure_limit_reason
+        self.failure_reason = reason
+        self.artifacts = (artifacts || {}).merge(
+          "failure_reason" => reason,
+          "run_failure_limit" => { "failure_count" => failure_count, "max_job_failures" => AppSetting.max_job_failures }
+        )
         # Persist the counter and state transition in the same transaction.
         # RunJob may retry this method after a transient lock conflict, so the
         # increment must roll back if the threshold transition cannot commit.
@@ -976,6 +987,17 @@ class Workflow < ApplicationRecord
     Rails.logger.warn(
       "[Workflow##{id}] schedule_auto_retry! failed to enqueue ReconcileJob: #{e.class}: #{e.message}"
     )
+  end
+
+  # "run_failure_limit_reached (3/3): <the failure that reached it>". The last
+  # failure's own text stays in the reason because landing failure handling
+  # reads failure_reason before the Run's diagnostic.
+  def run_failure_limit_reason
+    prefix = "#{RUN_FAILURE_LIMIT_REASON} (#{failure_count}/#{AppSetting.max_job_failures})"
+    last_failed = Run.where(step_id: steps.select(:id), state: "failed").reorder(id: :desc).first
+    diagnostic = last_failed&.run_diagnostic
+    detail = diagnostic ? "#{diagnostic.error_class}: #{diagnostic.error_message}" : last_failed&.agent_outcome
+    [ prefix, detail.presence ].compact.join(": ").squish.truncate(255)
   end
 
   def first_step

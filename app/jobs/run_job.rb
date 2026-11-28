@@ -186,6 +186,7 @@ class RunJob < ApplicationJob
     # Raise it as it is: handle_failure would mask it with a NoMethodError
     # on the nil Run, and retry_on below redelivers the transient ones.
     raise unless @run
+    return if redeliver_unclaimed_run_after_connection_loss?(e)
 
     if PostImplementationReviewFailure.optional_step?(@step)
       log("WARNING: optional post-implementation review failed: #{e.class}: #{e.message}", kind: "system")
@@ -1218,6 +1219,8 @@ class RunJob < ApplicationJob
 
     return cancel_run_after_external_cancellation! if cancelled_while_running?
 
+    mark_worker_lost_database!(exception)
+
     # Failing a Run locks its whole lineage, so sibling graders of one
     # workflow failing together queue on the same Job row. The last of a
     # burst timed out, and its Run recorded the lock wait instead of the
@@ -1227,11 +1230,86 @@ class RunJob < ApplicationJob
     end
 
     with_lifecycle_lock_retry("record_landing_failure") { record_landing_failure!(exception) }
-    if @workflow && !workflow_controlled_failure? && !collector_judged_grader_failure?
+    if @workflow && !workflow_controlled_failure? && !collector_judged_grader_failure? && !in_place_retry_scheduled?
       with_lifecycle_lock_retry("record_failure") do
         @workflow.record_run_failure!
       end
     end
+  end
+
+  # A Run that never started has nothing to lose: the claim transaction rolled
+  # back with the connection, so the Run is still queued exactly as it was.
+  # Failing it charged the step for the worker's infrastructure. A macOS
+  # worker that lost MySQL during its claim, seconds before it restarted,
+  # failed a queued format step as a "timeout" (the only timing text was the
+  # earlier no-capable-worker hold) and with it the operator's retry.
+  #
+  # So deliver it again, to whichever capable worker is up. The state is read
+  # back from the database, not from the in-memory copy, which may already
+  # say running from the claim that rolled back. If even that read fails the
+  # original error goes up unchanged and the Run stays queued; the reconciler
+  # re-enqueues a queued Run whose queue job failed or vanished.
+  CONNECTION_LOSS_REDELIVERY_DELAY = 15.seconds
+
+  def redeliver_unclaimed_run_after_connection_loss?(error)
+    return false unless DatabaseConnectionLoss.unreachable?(error)
+
+    begin
+      return false unless ::Run.where(id: @run.id).pick(:state) == "queued"
+
+      Rails.logger.warn(
+        "[RunJob] lost the database connection before Run ##{@run.id} was claimed " \
+          "(#{error.class}: #{error.message})#{" during shutdown" if @shutdown_requested} - " \
+          "delivering it again in #{CONNECTION_LOSS_REDELIVERY_DELAY.inspect}"
+      )
+      defer_run(@run.id, CONNECTION_LOSS_REDELIVERY_DELAY)
+    rescue StandardError => e
+      Rails.logger.warn("[RunJob] could not redeliver Run ##{@run.id} after a lost database connection: #{e.class}: #{e.message}")
+      raise error
+    end
+    log_connection_loss_redelivery(error)
+    true
+  end
+
+  def log_connection_loss_redelivery(error)
+    JobLog.append!(
+      run: @run,
+      kind: "system",
+      chunk: "worker lost its database connection before #{@step&.kind} started " \
+        "(#{error.class}: #{error.message}); the Run was not started and is delivered again"
+    )
+  rescue StandardError => e
+    Rails.logger.warn("[RunJob] could not log the redelivery of Run ##{@run.id}: #{e.class}: #{e.message}")
+  end
+
+  # A Run that was running when the worker lost its database connection was
+  # interrupted, not failed: the worker restarting (SIGTERM during an update,
+  # an operator restart), a network drop or a database failover took the
+  # connection out from under a query. Record it as the lost worker it is, so
+  # it is retried like one -- in place where the step allows it, never counted
+  # against the identical-failure budget -- instead of being read from log text
+  # as a timeout or an application error.
+  def mark_worker_lost_database!(exception)
+    return unless @run && !@run.terminal?
+    return unless DatabaseConnectionLoss.unreachable?(exception)
+
+    @run.agent_outcome = AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
+    log(
+      "worker lost its database connection while #{@step&.kind} ran" \
+        "#{" during shutdown" if @shutdown_requested}; recording the Run as interrupted by a lost worker",
+      kind: "system"
+    )
+  rescue StandardError => e
+    Rails.logger.warn("[RunJob] could not record the lost database connection for Run ##{@run&.id}: #{e.class}: #{e.message}")
+  end
+
+  # The Run's failure scheduled an in-place retry of its Step
+  # (Runs::LifecyclePropagation#scheduled_in_place_step_retry?), so the Step is
+  # still running and the retry is the next thing to happen. Counting it toward
+  # the Workflow's failure limit failed the Workflow out from under that retry
+  # -- the same reason #handle_running_reentry does not count it.
+  def in_place_retry_scheduled?
+    @run.present? && AutoRetryAttempt.pending.where(run_id: @run.id).exists?
   end
 
   # A cancelled Workflow or Step kills its running processes; the handler

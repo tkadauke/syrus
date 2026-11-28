@@ -1621,6 +1621,25 @@ RSpec.describe Workflow, :ci_only do
       expect(wf.reload).to be_failed
     end
 
+    # Regression: the limit failed the Workflow with an empty failure_reason,
+    # so it read as failed for no reason at all.
+    it "names the limit and the failure that reached it as the failure reason" do
+      cap = AppSetting.max_job_failures
+      wf.update!(failure_count: cap - 1)
+      step = Step.create!(workflow: wf, kind: "format", position: 0, state: "failed")
+      failed = Run.create!(job: job, step: step, trigger_kind: "initial", agent_provider: wf.agent_provider, state: "skipped")
+      failed.update_columns(state: "failed")
+      RunDiagnostic.create!(run: failed, error_class: "Steps::Base::StepFailed", error_message: "format check failed")
+
+      wf.record_run_failure!
+
+      wf.reload
+      expect(wf).to be_failed
+      expect(wf.failure_reason).to eq("run_failure_limit_reached (#{cap}/#{cap}): Steps::Base::StepFailed: format check failed")
+      expect(wf.artifact("failure_reason")).to eq(wf.failure_reason)
+      expect(wf.artifact("run_failure_limit")).to eq("failure_count" => cap, "max_job_failures" => cap)
+    end
+
     it "rolls back the increment when the threshold transition hits a lock conflict" do
       cap = AppSetting.max_job_failures
       wf.update!(failure_count: cap - 1)

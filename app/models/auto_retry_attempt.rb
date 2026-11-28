@@ -104,7 +104,26 @@ class AutoRetryAttempt < ApplicationRecord
   validates :attempt_number, presence: true, numericality: { only_integer: true, greater_than: 0 }
   validates :scheduled_at, presence: true
 
-  scope :budget_scope_for, ->(job:, agent_provider:, failure_classification:) {
+  # Skips that say the source Run's failure stopped mattering: its Step
+  # recovered, or a later loop iteration replaced it. They never ran, and
+  # nothing about them says the *next* failure is a repeat. They still count
+  # toward retrying their own source Run -- that is what stops the planner
+  # re-planning a retry for a superseded Run forever -- but not toward a
+  # different Run's.
+  #
+  # Counting them Job-wide let a stale failure spend a new one's budget: a
+  # superseded grader timeout was re-planned and skipped three times within
+  # half an hour, which exhausted the Job's `timeout` budget, and a later
+  # transient failure in the operator's retry was left for operator review
+  # with no attempt ever made.
+  SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES = [
+    "source step superseded by a later loop iteration",
+    "source step already recovered"
+  ].freeze
+
+  # `run:` is the Run the budget is being spent for; omitted, every
+  # non-exempt attempt counts, as before.
+  scope :budget_scope_for, ->(job:, agent_provider:, failure_classification:, run: nil) {
     scope = where(
       job: job,
       agent_provider: agent_provider,
@@ -113,7 +132,15 @@ class AutoRetryAttempt < ApplicationRecord
     exempt_clauses = BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES.map { "skipped_reason NOT LIKE ?" }.join(" AND ")
     exempt_values = BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES.map { |prefix| "#{sanitize_sql_like(prefix)}%" }
 
-    scope.where(skipped_reason: nil).or(scope.where(exempt_clauses, *exempt_values))
+    scope = scope.where(skipped_reason: nil).or(scope.where(exempt_clauses, *exempt_values))
+    next scope unless run
+
+    moot_clauses = SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.map { "skipped_reason LIKE ?" }.join(" OR ")
+    moot_values = SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.map { |prefix| "#{sanitize_sql_like(prefix)}%" }
+    scope.where(
+      "skipped_reason IS NULL OR run_id = ? OR NOT (#{moot_clauses})",
+      run.id, *moot_values
+    )
   }
 
   # Not yet performed and not skipped — a retry that is still going to happen.

@@ -86,6 +86,49 @@ RSpec.describe AutoRetryAttempt, type: :model do
       expect(scope.count).to eq(1)
     end
 
+    # Regression: a superseded grader timeout was re-planned and skipped three
+    # times, which spent the Job's whole `timeout` budget, and a later
+    # transient failure of a different Run was never retried at all.
+    describe "for a specific Run" do
+      let(:superseded_run) do
+        Run.create!(job: job, step: run.step, trigger_kind: run.trigger_kind, agent_provider: "claude", state: "skipped")
+      end
+
+      before do
+        AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.each_with_index do |reason, index|
+          described_class.create!(valid_attrs(run: superseded_run, failure_classification: "timeout",
+                                              attempt_number: index + 1, skipped_reason: reason))
+        end
+      end
+
+      def budget(for_run)
+        described_class.budget_scope_for(job: job, agent_provider: "claude", failure_classification: "timeout", run: for_run)
+      end
+
+      it "does not charge a different Run for attempts whose own source Run stopped mattering" do
+        expect(budget(run)).to be_empty
+      end
+
+      it "still charges those attempts to their own source Run, so its re-planning stops" do
+        expect(budget(superseded_run).count).to eq(AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.size)
+      end
+
+      it "still charges every other Run for performed and other skipped attempts" do
+        performed = described_class.create!(valid_attrs(run: superseded_run, failure_classification: "timeout",
+                                                        attempt_number: 3, performed_at: Time.current))
+        not_retryable = described_class.create!(valid_attrs(run: superseded_run, failure_classification: "timeout",
+                                                            attempt_number: 4,
+                                                            skipped_reason: "#{described_class::NOT_RETRYABLE_SKIP_PREFIX}: timeout"))
+
+        expect(budget(run)).to contain_exactly(performed, not_retryable)
+      end
+
+      it "counts every non-exempt attempt Job-wide when no Run is given" do
+        expect(described_class.budget_scope_for(job: job, agent_provider: "claude", failure_classification: "timeout").count)
+          .to eq(AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.size)
+      end
+    end
+
     it "excludes skipped attempts from retry budget accounting" do
       described_class.create!(valid_attrs(skipped_reason: "That agent is not available for retry."))
 

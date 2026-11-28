@@ -389,7 +389,8 @@ module WorkEngine
               attempt_number = AutoRetryAttempt.budget_scope_for(
                 job: job,
                 agent_provider: agent_provider,
-                failure_classification: classification
+                failure_classification: classification,
+                run: source_run
               ).lock.count + 1
               if attempt_number > retry_budget_limit(classification)
                 locked_skip = skipped("retry budget exhausted for #{agent_provider}/#{classification}")

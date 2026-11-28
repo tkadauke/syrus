@@ -1,0 +1,86 @@
+# An earlier grader timeout was superseded by a later loop iteration, and the
+# reconciler kept re-planning a retry for it: three attempts, each skipped
+# because the Run they were for no longer mattered. None ran. A later, new
+# timeout of a different step then found the Job's whole `timeout` budget
+# spent and was left for operator review with no attempt ever made, while the
+# Job was still flagged for attention by that earlier failure.
+#
+# Skips like that still bound their own source Run's re-planning, but they do
+# not spend a different Run's budget: the new failure is retried.
+name: superseded retry attempts leave new failure budget
+repository:
+  owner: simulation
+  name: superseded-retry-attempts-leave-new-failure-budget
+jobs:
+  ios:
+    title: iOS work with a stale superseded retry history
+    state: failed
+    agent_provider: claude
+    needs_attention: true
+    needs_attention_reason: grader_loop_no_progress
+    workflow:
+      kind: initial
+      state: failed
+      work_unit:
+        state: failed
+      steps:
+        - kind: prepare
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: implement
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: summarize
+          state: failed
+          run:
+            state: failed
+            diagnostic:
+              error_class: Timeout::Error
+              error_message: execution expired
+            classification:
+              classification: timeout
+              retryable: true
+              reason: The run failed because an operation timed out.
+        - kind: pr_open
+          state: queued
+auto_retry_attempts:
+  superseded_1:
+    job: ios
+    step_kind: implement
+    failure_classification: timeout
+    agent_provider: claude
+    attempt_number: 1
+    skipped_reason: source step superseded by a later loop iteration
+  superseded_2:
+    job: ios
+    step_kind: implement
+    failure_classification: timeout
+    agent_provider: claude
+    attempt_number: 2
+    skipped_reason: source step superseded by a later loop iteration
+  superseded_3:
+    job: ios
+    step_kind: implement
+    failure_classification: timeout
+    agent_provider: claude
+    attempt_number: 3
+    skipped_reason: source step superseded by a later loop iteration
+runner:
+  # Only the engine's own retry paths may recover the Job.
+  auto_retry_failed_jobs: false
+outcomes:
+  default: success
+expect:
+  jobs:
+    ios:
+      - implemented
+  queues:
+    active_runs: empty
+    active_work_units: empty
+  events:
+    - "auto retry"
+    - "summarize -> success"
+  absent_events:
+    - "operator_review_retry_budget_exhausted"

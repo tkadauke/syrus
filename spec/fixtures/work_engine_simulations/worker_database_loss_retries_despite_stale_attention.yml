@@ -1,0 +1,68 @@
+# An operator retry of a Job still flagged for attention by an earlier,
+# unrelated failure. Its format step lost the worker's database connection
+# mid-run -- the worker restarting under it -- and then passed.
+#
+# Production recorded that lost connection as a `timeout` charged to the
+# step, and the Job ended failed with no retry. A lost connection is a lost
+# worker: retried in place, at once, outside the identical-failure budget, and
+# the stale attention flag does not stop it.
+name: worker database loss retries despite stale attention
+repository:
+  owner: simulation
+  name: worker-database-loss-retries-despite-stale-attention
+jobs:
+  ios:
+    title: iOS work retried by the operator
+    state: running
+    needs_attention: true
+    needs_attention_reason: grader_loop_no_progress
+    workflow:
+      kind: retry
+      state: running
+      work_unit:
+        state: running
+      steps:
+        - kind: prepare
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: implement
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: format
+          state: queued
+          run:
+            state: queued
+        - kind: summarize
+          state: queued
+        - kind: pr_open
+          state: queued
+runner:
+  # Only the engine's own retry paths may recover the Job.
+  auto_retry_failed_jobs: false
+outcomes:
+  default: success
+  steps:
+    format:
+      - status: failure
+        error_class: ActiveRecord::ConnectionFailed
+        error_message: "Mysql2::Error::ConnectionError: Lost connection to MySQL server during query"
+      - status: success
+expect:
+  jobs:
+    ios:
+      - implemented
+  queues:
+    active_runs: empty
+    active_work_units: empty
+  run_evidence:
+    - job: ios
+      step: format
+      classification: worker_died
+      count: 1
+  events:
+    - "auto retry"
+    - "format -> {\"status\" => \"success\"}"
+  absent_events:
+    - "operator_review_retry_budget_exhausted"

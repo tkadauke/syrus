@@ -125,6 +125,12 @@ class RunFailureClassifier
       result("storage_unavailable", 0.95, true, "Active Storage is temporarily unavailable; retry after the storage backend recovers.")
     when process_memory_limit_exceeded?
       result("process_memory_limit_exceeded", 0.99, true, "A subprocess exceeded its cgroup memory ceiling and the kernel killed its process group.")
+    # Before the text inference below: the exception itself says the worker
+    # lost the database, and unrelated log text -- a no-capable-worker hold
+    # quoting a "timed out" environment check -- must not turn that into a
+    # timeout, nor the absence of any text into an application error.
+    when database_connection_lost?
+      result("worker_died", 0.95, true, "The worker lost its database connection while the run was active (a worker restart, network drop, or database failover); the step is retried on a worker that can reach the database.")
     when timeout?
       result("timeout", 0.85, true, "The run failed because an operation timed out.")
     when provider_prompt_too_long?
@@ -414,6 +420,17 @@ class RunFailureClassifier
 
   def process_memory_limit_exceeded?
     spawned_processes.any? { |process| process_cgroup_oom_kill?(process) }
+  end
+
+  # Read from the recorded exception only (DatabaseConnectionLoss), never from
+  # step output. RunJob also stamps `worker_died` when the worker could not
+  # reach the database at all mid-run.
+  def database_connection_lost?
+    return false unless diagnostic
+
+    DatabaseConnectionLoss.lost?(diagnostic.error_class, diagnostic.error_message) ||
+      (run.agent_outcome == AutoRetryAttempt::WORKER_DIED_CLASSIFICATION &&
+        diagnostic.error_class.to_s.in?(DatabaseConnectionLoss::UNREACHABLE_ERROR_CLASS_NAMES))
   end
 
   def process_cgroup_oom_kill?(process)

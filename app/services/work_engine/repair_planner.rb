@@ -352,7 +352,8 @@ module WorkEngine
           AutoRetryAttempt.budget_scope_for(
             job: run.job,
             agent_provider: agent_provider,
-            failure_classification: retry_classification
+            failure_classification: retry_classification,
+            run: run
           ).count + 1
         end
 
