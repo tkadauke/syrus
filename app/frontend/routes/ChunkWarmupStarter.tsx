@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { readInitialBootstrap } from "../api/bootstrap"
-import { startChunkWarmup } from "../lib/chunkWarmup"
+import { disableChunkWarmup, startChunkWarmup } from "../lib/chunkWarmup"
 import { ADMIN_CHUNK_GROUP } from "./routeChunks"
 
 /**
@@ -22,9 +22,15 @@ export function ChunkWarmupStarter() {
   const queryClient = useQueryClient()
 
   useEffect(() => {
-    if (import.meta.env.MODE === "development") return
+    if (import.meta.env.MODE === "development") {
+      disableChunkWarmup("dev_server")
+      return
+    }
     const user = readInitialBootstrap()?.current_user
-    if (!user) return
+    if (!user) {
+      disableChunkWarmup("signed_out")
+      return
+    }
     startChunkWarmup({
       skipGroups: user.admin ? [] : [ADMIN_CHUNK_GROUP],
       isForegroundBusy: () => queryClient.isFetching() > 0 || queryClient.isMutating() > 0
