@@ -3029,11 +3029,12 @@ Supported members:
 
 Since: `0.1.16`
 
-Times named plugin phases; event storage and thresholds are not promised. Only the listed members are supported.
+Times named plugin phases and exposes recent slow-SQL observations without exposing event storage internals. Only the listed members are supported.
 
 Supported members:
 
 - `phase`
+- `recent_slow_sql`
 
 ### `Syrus::Host::PermissionAuthorizationDecision`
 
