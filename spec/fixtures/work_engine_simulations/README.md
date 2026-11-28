@@ -128,6 +128,13 @@ Workflow event
 conditions accept `start_blocked:` alongside `state:` to match on the
 current start-block reason.
 
+A Job can seed its Workflow history in order with `workflows:` (an earlier
+failed attempt, then the current one). A seeded `auto_retry_attempts:` entry
+answers the Job's latest Workflow, or the latest of `workflow_kind:`; give
+`workflow_index:` (0 = the oldest) to make it answer an older one. A
+simulated auto retry that is skipped prints its skipped reason in the event
+log, so `events:` can pin *why* it was skipped.
+
 Feature flags can be enabled for a scenario with a top-level `features:` map,
 and repository columns can be set under `repository:`. For distributed-workflow
 regressions, set both `features.distributed_workflow_dag: true` and

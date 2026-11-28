@@ -132,6 +132,12 @@ agent provider, or a package registry: Syrus keeps retrying those on a
 widening backoff for up to 90 minutes, so an outage ends with the work
 carrying on rather than waiting for an operator.
 
+An automatic retry answers one failed attempt, and it is dropped once that
+attempt no longer matters: when the failed workflow later succeeded, or a
+newer attempt at the same Job has started since. The newer attempt's own
+failures are what get retried, so a retry scheduled for an older attempt never
+re-implements a Job that a later attempt already finished.
+
 Agent-produced commits can be preserved through checkpoint refs, so a later
 retry can recover useful work even if the original workspace disappeared.
 

@@ -487,6 +487,13 @@ module WorkEngine
 
         def auto_retry_blocker_for(workflow, retry_kind, source_run, lock: false)
           return "retry already pending" if auto_retry_attempts_of(workflow, lock: lock).pending.exists?
+          # The rule AutoRetryJob applies before launching: an attempt for a
+          # source that has since recovered, or that a newer attempt replaced,
+          # is only ever skipped -- and a skipped retry_workflow attempt frees
+          # the per-workflow slot, so the next pass planned another.
+          if Workflows::AutoRetrySupersession.superseded?(workflow)
+            return "source workflow was already superseded; nothing left to retry"
+          end
           if (existing = existing_unskipped_attempt_for_run(workflow, source_run, lock: lock))
             return "#{existing.retry_kind} auto-retry ##{existing.id} was already scheduled for this Run"
           end

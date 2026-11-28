@@ -4548,6 +4548,11 @@ module WorkEngine
       return false unless workflow.job&.open?
       return false unless Workflows::ValidationSupersession.active_repair_workflow?(workflow)
       return false if latest_workflow_for_job(workflow.job) == workflow
+      # A newer whole-Job attempt replaced it: that attempt's own failures are
+      # the live ones. Without this an older retry's failure was planned again
+      # as soon as the newer attempt finished the Job, and the retry
+      # re-implemented an implemented Job.
+      return false if Workflows::AutoRetrySupersession.superseded_by_later_job_attempt?(workflow)
 
       !Workflows::ValidationSupersession.successful_validation_workflow_after?(workflow)
     end

@@ -835,4 +835,24 @@ RSpec.describe WorkEngine::RepairExecutor do
       expect(intent.reload).to be_requested
     end
   end
+
+  describe "retry_workflow" do
+    # Regression: the planner kept re-planning a retry_workflow for an older
+    # failed retry after a newer whole-Job attempt replaced it; each attempt
+    # it scheduled could only be skipped (or, worse, launch a re-implementation
+    # of an implemented Job). Scheduling refuses the superseded source.
+    it "refuses to schedule a retry for a source a newer whole-Job attempt replaced" do
+      workflow.update_columns(trigger_kind: "retry", state: "failed", finished_at: 2.hours.ago)
+      Workflow.create!(job: job, trigger_kind: "retry", state: "succeeded", created_at: 1.hour.ago, finished_at: 30.minutes.ago)
+
+      execution = nil
+      expect {
+        execution = described_class.call(
+          result: RepairResult.new([ repair_plan(action: "retry_workflow", target: workflow) ])
+        ).sole
+      }.not_to change(AutoRetryAttempt, :count)
+
+      expect(execution).to have_attributes(status: "skipped", message: "source workflow was already superseded; nothing left to retry")
+    end
+  end
 end

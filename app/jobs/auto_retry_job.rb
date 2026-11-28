@@ -14,7 +14,7 @@ class AutoRetryJob < ApplicationJob
     end
 
     if stale_attempt?(attempt)
-      attempt.update!(skipped_reason: "source workflow was already superseded by a successful workflow")
+      attempt.update!(skipped_reason: stale_attempt_reason(attempt))
       WorkUnits::AutoRetryBackoff.clear!(attempt)
       log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
       return
@@ -413,6 +413,14 @@ class AutoRetryJob < ApplicationJob
     # again. Three intents produced fourteen cancelled workflows that way.
     # Both sides now share one rule.
     Workflows::AutoRetrySupersession.superseded?(attempt.workflow)
+  end
+
+  def stale_attempt_reason(attempt)
+    if (newer = Workflows::AutoRetrySupersession.later_job_attempt_for(attempt.workflow))
+      return "source workflow was already superseded by newer attempt Workflow ##{newer.id} (#{newer.state})"
+    end
+
+    "source workflow was already superseded by a successful workflow"
   end
 
   def retry_failed_step(attempt)

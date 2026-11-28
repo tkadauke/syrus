@@ -1,0 +1,145 @@
+# An older retry Workflow failed its format step on a lost database
+# connection (worker_died, retryable). A newer retry already replaced it and
+# reached publication, where pr_open waits for a stable stack base: the first
+# pr_open fails awaiting_stable_base, and the rerun publishes. A retry_workflow
+# attempt for the *older* retry was scheduled meanwhile.
+#
+# The newer attempt is a checkpoint resume with no grader step, so the
+# validation rule still read the older retry's failure as unvalidated: when
+# the attempt fired after the Job was implemented it launched a fresh retry
+# that re-implemented finished work. The attempt must be skipped as
+# superseded by the newer attempt, and no Workflow may be launched.
+name: stale retry after newer attempt recovers is skipped
+repository:
+  owner: simulation
+  name: stale-retry-after-newer-attempt-recovers-is-skipped
+runner:
+  auto_retry_failed_jobs: false
+jobs:
+  child:
+    title: Stacked child
+    state: running
+    workflows:
+      - kind: initial
+        state: failed
+        created_at: "2025-12-31 00:00:00 UTC"
+        started_at: "2025-12-31 00:00:00 UTC"
+        finished_at: "2025-12-31 01:00:00 UTC"
+        cleaned_up_at: "2025-12-31 01:30:00 UTC"
+        work_unit:
+          state: failed
+        intent:
+          state: failed
+        steps:
+          - kind: prepare
+            state: succeeded
+            run:
+              state: succeeded
+              finished_at: "2025-12-31 00:05:00 UTC"
+          - kind: implement
+            state: failed
+            run:
+              state: failed
+              agent_outcome: error
+              finished_at: "2025-12-31 01:00:00 UTC"
+      - kind: retry
+        state: failed
+        created_at: "2026-01-01 00:00:00 UTC"
+        started_at: "2026-01-01 00:00:00 UTC"
+        finished_at: "2026-01-01 01:00:00 UTC"
+        cleaned_up_at: "2026-01-01 01:30:00 UTC"
+        work_unit:
+          state: failed
+        intent:
+          state: failed
+        steps:
+          - kind: prepare
+            state: succeeded
+            run:
+              state: succeeded
+              finished_at: "2026-01-01 00:05:00 UTC"
+          - kind: implement
+            state: succeeded
+            run:
+              state: succeeded
+              finished_at: "2026-01-01 00:40:00 UTC"
+          - kind: format
+            state: failed
+            run:
+              state: failed
+              finished_at: "2026-01-01 01:00:00 UTC"
+              diagnostic:
+                error_class: ActiveRecord::ConnectionFailed
+                error_message: "Mysql2::Error::ConnectionError: Lost connection to MySQL server during query"
+              classification:
+                classification: worker_died
+                retryable: true
+                reason: The worker lost its database connection while the run was active.
+          - kind: pr_open
+            state: queued
+      - kind: retry
+        state: running
+        created_at: "2026-01-01 02:00:00 UTC"
+        started_at: "2026-01-01 02:00:00 UTC"
+        work_unit:
+          state: running
+        steps:
+          - kind: prepare
+            state: succeeded
+            run:
+              state: succeeded
+              finished_at: "2026-01-01 02:05:00 UTC"
+          - kind: pr_open
+            state: queued
+            run:
+              state: queued
+auto_retry_attempts:
+  stale_retry:
+    job: child
+    workflow_index: 1
+    step_kind: format
+    retry_kind: retry_workflow
+    failure_classification: worker_died
+    agent_provider: codex
+    scheduled_at: "2099-01-01 00:00:00 UTC"
+events:
+  # CI has only just started on the freshly published PR, so the retry
+  # enqueuer's "PR is already current and checks are passing" refusal cannot
+  # stand in for the supersession check, as it could not in production.
+  - name: CI starts on the published PR
+    once: true
+    when:
+      job:
+        id: child
+        state: implemented
+        has_pr: true
+    do:
+      set_pr_checks:
+        job: child
+        state: pending
+outcomes:
+  default: success
+  steps:
+    pr_open:
+      - status: failure
+        problem_code: awaiting_stable_base
+        error_class: Steps::PrOpen::AwaitingStableBase
+        error_message: "post-rebase validation failed after rebasing onto syrus/parent (45f0f4c3)"
+      - status: success
+success_states:
+  child:
+    - implemented
+expect:
+  jobs:
+    child:
+      - implemented
+  queues:
+    active_runs: empty
+  events_ordered:
+    - "pr_open -> {\"status\" => \"failure\", \"problem_code\" => \"awaiting_stable_base\""
+    - "pr_open -> {\"status\" => \"success\"}"
+    - "CI starts on the published PR"
+    - "fast-forward auto retry"
+    - "retry_workflow -> skipped: source workflow was already superseded by newer attempt"
+  absent_events:
+    - "retry_workflow -> started"

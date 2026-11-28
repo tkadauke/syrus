@@ -619,6 +619,48 @@ RSpec.describe AutoRetryJob do
     expect(RetryWorkflowEnqueuer).not_to have_received(:call)
   end
 
+  # Regression: a retry_workflow attempt for an older failed retry fired after
+  # a newer retry and its checkpoint resume (prepare + pr_open, no grader) had
+  # implemented the Job. The resume is not a validating Workflow, so the
+  # validation rule kept the older failure live and the attempt launched a
+  # fresh retry that re-implemented finished work.
+  it "skips a retry_workflow attempt whose source a newer whole-Job attempt replaced" do
+    attempt = failed_attempt!(retry_kind: "retry_workflow")
+    workflow.update_columns(trigger_kind: "retry")
+    newer = Workflow.create!(
+      job: job, trigger_kind: "retry", state: "failed",
+      created_at: workflow.finished_at + 1.minute, finished_at: workflow.finished_at + 10.minutes
+    )
+    newer.steps.create!(kind: "grader_collect", position: 0, state: "succeeded")
+    newer.steps.create!(kind: "pr_open", position: 1, state: "failed")
+    resume = Workflow.create!(
+      job: job, trigger_kind: "retry", state: "succeeded",
+      created_at: workflow.finished_at + 15.minutes, finished_at: workflow.finished_at + 20.minutes
+    )
+    resume.steps.create!(kind: "prepare", position: 0, state: "succeeded")
+    resume.steps.create!(kind: "pr_open", position: 1, state: "succeeded")
+    job.update_columns(state: "implemented")
+    allow(RetryWorkflowEnqueuer).to receive(:call)
+
+    expect { described_class.perform_now(attempt.id) }.not_to change(Workflow, :count)
+
+    expect(attempt.reload.skipped_reason)
+      .to eq("source workflow was already superseded by newer attempt Workflow ##{newer.id} (failed)")
+    expect(attempt.performed_at).to be_nil
+    expect(RetryWorkflowEnqueuer).not_to have_received(:call)
+    expect(AutoRetryAttempt.skip_reason_category(attempt.skipped_reason)).to eq("source_workflow_was_already_superseded")
+  end
+
+  it "still launches the retry while the only newer attempt is the one answering this source" do
+    attempt = failed_attempt!(retry_kind: "retry_workflow")
+    workflow.update_columns(trigger_kind: "retry")
+    answer = Workflow.create!(job: job, trigger_kind: "retry", state: "queued", created_at: workflow.finished_at + 1.minute)
+    answer.set_artifact!("auto_retry_attempt_id", attempt.id)
+
+    expect(Workflows::AutoRetrySupersession.superseded?(workflow)).to be(false)
+    expect(attempt.stale_pending_reason).to be_nil
+  end
+
   it "skips pending attempts for terminal jobs" do
     attempt = failed_attempt!(retry_kind: "retry_workflow")
     job.update_columns(state: "closed", closure_reason: "pr_merged")

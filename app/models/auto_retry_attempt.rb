@@ -236,6 +236,9 @@ class AutoRetryAttempt < ApplicationRecord
   def stale_pending_reason
     return "job is terminal" if job&.state.in?(Job::TERMINAL_STATES)
     return "source workflow was already superseded by a successful workflow" if superseded_by_successful_workflow?
+    if (newer = Workflows::AutoRetrySupersession.later_job_attempt_for(workflow))
+      return "source workflow was already superseded by newer attempt Workflow ##{newer.id} (#{newer.state})"
+    end
     return "source step already recovered" if run&.step&.state.in?(%w[succeeded skipped])
     return "source step superseded by a later loop iteration" if run&.step&.superseded_by_later_loop_iteration?
     # Only a same-attempt retry reuses the source Run's workspace; a fresh

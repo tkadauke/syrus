@@ -706,6 +706,12 @@ module WorkEngine
 
         scope = job.workflows
         scope = scope.where(trigger_kind: attrs["workflow_kind"]) if attrs["workflow_kind"].present?
+        # `workflow_index:` picks one Workflow of a `workflows:` history by
+        # position (0 = the oldest), for an attempt answering an older one.
+        if attrs.key?("workflow_index")
+          return scope.reorder(:id).offset(attrs.fetch("workflow_index").to_i).first ||
+            raise(ArgumentError, "auto_retry_attempt for #{job.slug} has no workflow at index #{attrs['workflow_index']}")
+        end
         scope.order(:id).last || raise(ArgumentError, "auto_retry_attempt for #{job.slug} has no workflow")
       end
 

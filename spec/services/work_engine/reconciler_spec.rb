@@ -8458,10 +8458,20 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       job.update_columns(state: "running")
     end
 
-    it "is still planned while no retry was scheduled for the Run" do
+    it "is still planned while no retry was scheduled for the Run and only unrelated work followed it" do
+      job.workflows.where(trigger_kind: "retry", state: "running").update_all(trigger_kind: "rebase")
+
       result = reconcile(job_id: job.id)
 
       expect(kind(result, :retryable_run_failure)).to be_present
+    end
+
+    # A newer whole-Job attempt replaced the failed retry, so its failure is
+    # history even though no retry was ever scheduled for its Run.
+    it "is not planned once a newer whole-Job attempt replaced it" do
+      result = reconcile(job_id: job.id)
+
+      expect(kind(result, :retryable_run_failure)).to be_nil
     end
 
     it "is not planned again once that retry has run" do
@@ -8679,6 +8689,47 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     validated.steps.create!(kind: "grader_collect", position: 0, state: "succeeded", finished_at: 9.minutes.ago)
 
     result = reconcile(job_id: job.id)
+
+    expect(kind(result, :retryable_run_failure)).to be_nil
+    expect(plan(result, :retry_workflow)).to be_nil
+  end
+
+  # Regression: an older retry failed on a lost database connection; a newer
+  # retry graded and then failed at pr_open waiting for a stable stack base;
+  # its checkpoint resume (prepare + pr_open, no grader) implemented the Job.
+  # The resume is not a validating Workflow, so the older retry's failure was
+  # still "awaiting validation" and was planned the moment the resume
+  # finished: the retry_workflow re-implemented an implemented Job.
+  it "does not plan a retry for an older retry once a newer whole-Job attempt replaced it" do
+    workflow.update_columns(state: "failed", trigger_kind: "retry", started_at: 3.hours.ago, finished_at: 2.hours.ago, cleaned_up_at: nil)
+    step.update_columns(kind: "format", state: "failed", finished_at: 2.hours.ago)
+    run.update_columns(state: "failed", trigger_kind: "retry", agent_provider: job.agent_provider, finished_at: 2.hours.ago)
+    RunFailureClassification.create!(
+      run: run, classification: "worker_died", retryable: true, confidence: 0.9,
+      reason: "lost database connection", classified_at: 2.hours.ago
+    )
+    newer = Workflow.create!(
+      job: job, trigger_kind: "retry", agent_provider: job.agent_provider, state: "failed",
+      created_at: 90.minutes.ago, finished_at: 10.minutes.ago
+    )
+    newer.steps.create!(kind: "grader_collect", position: 0, state: "succeeded", finished_at: 30.minutes.ago)
+    pr_open = newer.steps.create!(kind: "pr_open", position: 1, state: "failed", finished_at: 10.minutes.ago)
+    pr_open_run = pr_open.runs.create!(job: job, trigger_kind: "retry", agent_provider: job.agent_provider, state: "failed", finished_at: 10.minutes.ago)
+    resume = Workflow.create!(
+      job: job, trigger_kind: "retry", agent_provider: job.agent_provider, state: "succeeded",
+      created_at: 8.minutes.ago, finished_at: 2.minutes.ago,
+      artifacts: { "auto_retry_attempt_id" => AutoRetryAttempt.create!(
+        job: job, workflow: newer, run: pr_open_run, agent_provider: job.agent_provider,
+        failure_classification: "awaiting_stable_base", retry_kind: "retry_workflow",
+        attempt_number: 1, scheduled_at: 9.minutes.ago, performed_at: 8.minutes.ago
+      ).id }
+    )
+    resume.steps.create!(kind: "prepare", position: 0, state: "succeeded", finished_at: 6.minutes.ago)
+    resume.steps.create!(kind: "pr_open", position: 1, state: "succeeded", finished_at: 2.minutes.ago)
+    job.update_columns(state: "implemented")
+
+    result = nil
+    expect { result = reconcile_and_execute(job_id: job.id) }.not_to change(AutoRetryAttempt, :count)
 
     expect(kind(result, :retryable_run_failure)).to be_nil
     expect(plan(result, :retry_workflow)).to be_nil

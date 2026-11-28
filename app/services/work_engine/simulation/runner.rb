@@ -1342,7 +1342,14 @@ module WorkEngine
         pending_auto_retry_attempts.where("scheduled_at <= ?", Time.current).order(:scheduled_at, :id).each do |attempt|
           AutoRetryJob.perform_now(attempt.id)
           attempt.reload
-          events << "tick #{tick}: auto retry #{attempt.id} #{attempt.retry_kind} -> #{attempt.performed_at.present? ? "started" : "skipped"}"
+          outcome = if attempt.performed_at.present?
+            "started"
+          elsif attempt.skipped_reason.present?
+            "skipped: #{attempt.skipped_reason}"
+          else
+            "skipped"
+          end
+          events << "tick #{tick}: auto retry #{attempt.id} #{attempt.retry_kind} -> #{outcome}"
         end
       end
 
