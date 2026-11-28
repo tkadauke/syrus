@@ -1,9 +1,20 @@
 #!/usr/bin/env ruby
 # K8s liveness probe target for the worker pod.
 #
-# Exits 0 if at least one SolidQueue process has heartbeated within
-# HEALTHCHECK_FRESHNESS_SECONDS (default 180). Exits 1 when the queue DB is
-# reachable and no recent worker heartbeat exists.
+# Exits 0 if at least one SolidQueue process registered by THIS pod has
+# heartbeated within HEALTHCHECK_FRESHNESS_SECONDS (default 180). Exits 1 when
+# the queue DB is reachable and this pod has no recent heartbeat of its own.
+#
+# The check is scoped to this pod's hostname. SolidQueue records
+# `Socket.gethostname` on every process row, which in Kubernetes is the pod
+# name. Counting heartbeats cluster-wide let one wedged pod stay "alive" for
+# as long as any other worker pod kept heartbeating.
+#
+# Startup tolerance: a freshly started container gets
+# HEALTHCHECK_STARTUP_GRACE_SECONDS (default 120) before a missing heartbeat
+# fails the probe, so a slow Rails boot isn't killed before its supervisor
+# registers. The container's age is read from PID 1's start time in /proc;
+# where /proc is unavailable the grace is skipped.
 #
 # Why a standalone script: K8s liveness runs in the container as a
 # new process. Booting Rails for a heartbeat check would cost ~5-10s
@@ -31,7 +42,29 @@ require_relative "../config/syrus_bundle_env"
 require "bundler/setup"
 require "mysql2"
 
+require "socket"
+
 FRESHNESS_SECONDS = Integer(ENV.fetch("HEALTHCHECK_FRESHNESS_SECONDS", "180"))
+STARTUP_GRACE_SECONDS = Integer(ENV.fetch("HEALTHCHECK_STARTUP_GRACE_SECONDS", "120"))
+PROC_ROOT = ENV.fetch("HEALTHCHECK_PROC_ROOT", "/proc")
+# Matches SolidQueue::Processes::Base#hostname. The override exists for specs.
+HOSTNAME = ENV.fetch("HEALTHCHECK_HOSTNAME") { Socket.gethostname }.dup.force_encoding(Encoding::UTF_8)
+CLOCK_TICKS_PER_SECOND = 100
+
+# Seconds since PID 1 (the container's entrypoint) started, or nil when it
+# can't be determined. /proc/1/stat field 22 is the start time in clock ticks
+# since boot; /proc/uptime is seconds since boot. USER_HZ is 100 on every
+# Linux build Syrus ships on.
+def container_age_seconds
+  uptime = File.read(File.join(PROC_ROOT, "uptime")).split.first.to_f
+  stat = File.read(File.join(PROC_ROOT, "1", "stat"))
+  # Fields after the parenthesised comm start at field 3.
+  fields = stat[(stat.rindex(")") + 2)..].split
+  start_ticks = Integer(fields[19])
+  uptime - (start_ticks.to_f / CLOCK_TICKS_PER_SECOND)
+rescue StandardError
+  nil
+end
 
 def env!(key)
   value = ENV[key]
@@ -56,15 +89,22 @@ begin
     SELECT COUNT(*) AS live
     FROM solid_queue_processes
     WHERE last_heartbeat_at > UTC_TIMESTAMP() - INTERVAL #{FRESHNESS_SECONDS} SECOND
+      AND hostname = '#{client.escape(HOSTNAME)}'
   SQL
 
   live = row.fetch("live").to_i
   if live.zero?
-    warn "[healthcheck] no SolidQueue processes heartbeating in last #{FRESHNESS_SECONDS}s"
+    age = container_age_seconds
+    if age && age < STARTUP_GRACE_SECONDS
+      puts "starting (container up #{age.round}s, grace #{STARTUP_GRACE_SECONDS}s, no heartbeat yet for #{HOSTNAME})"
+      exit 0
+    end
+
+    warn "[healthcheck] no SolidQueue processes on #{HOSTNAME} heartbeating in last #{FRESHNESS_SECONDS}s"
     exit 1
   end
 
-  puts "ok (#{live} live processes)"
+  puts "ok (#{live} live processes on #{HOSTNAME})"
   exit 0
 rescue Mysql2::Error => e
   warn "[healthcheck] DB error: #{e.class}: #{e.message}"

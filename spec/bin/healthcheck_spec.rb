@@ -2,6 +2,7 @@ require "rails_helper"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require "fileutils"
 
 # The healthcheck script runs as a fresh process from K8s liveness, not
 # inside the Rails worker. Bundler isn't pre-activated there, so the
@@ -84,6 +85,105 @@ RSpec.describe "bin/healthcheck", :ci_only do
 
       expect(status).to be_success, "expected DB outage to keep liveness green, got #{status.exitstatus}: stdout=#{stdout.inspect} stderr=#{stderr.inspect}"
       expect(stderr).to include("DB error: Mysql2::Error: simulated connection outage")
+    end
+  end
+
+  # A fake mysql2 that answers the heartbeat query with a fixed count and
+  # records the SQL it was asked, so the spec can pin both the exit code and
+  # the per-pod scoping without a real MySQL.
+  def with_fake_mysql(live:)
+    Dir.mktmpdir do |dir|
+      sql_log = File.join(dir, "queries.log")
+      File.write(File.join(dir, "mysql2.rb"), <<~RUBY)
+        module Mysql2
+          class Error < StandardError; end
+          class Client
+            def initialize(*); end
+            def escape(value) = value.gsub("'", "''")
+            def close; end
+
+            def query(sql)
+              File.write(#{sql_log.inspect}, sql, mode: "a")
+              [ { "live" => #{live} } ]
+            end
+          end
+        end
+      RUBY
+      yield dir, -> { File.exist?(sql_log) ? File.read(sql_log) : "" }
+    end
+  end
+
+  # Fabricates /proc/uptime and /proc/1/stat so the container looks
+  # `age_seconds` old: PID 1 started at tick (uptime - age) * 100.
+  def fake_proc(dir, age_seconds:)
+    proc_root = File.join(dir, "proc")
+    FileUtils.mkdir_p(File.join(proc_root, "1"))
+    uptime = 10_000.0
+    start_ticks = ((uptime - age_seconds) * 100).to_i
+    File.write(File.join(proc_root, "uptime"), "#{uptime} 1234.0\n")
+    fields = [ "S" ] + Array.new(18, "0") + [ start_ticks.to_s, "0", "0" ]
+    File.write(File.join(proc_root, "1", "stat"), "1 (ruby (worker)) #{fields.join(" ")}\n")
+    proc_root
+  end
+
+  def probe_env(dir, overrides = {})
+    {
+      "HOME" => ENV.fetch("HOME"),
+      "PATH" => ENV.fetch("PATH"),
+      "RUBYLIB" => dir,
+      "SYRUS_DATABASE_PASSWORD" => "secret",
+      "HEALTHCHECK_HOSTNAME" => "syrus-worker-7d9f-abcde",
+      "HEALTHCHECK_PROC_ROOT" => File.join(dir, "no-proc")
+    }.merge(overrides)
+  end
+
+  it "counts only heartbeats registered by this pod's hostname" do
+    with_fake_mysql(live: 2) do |dir, queries|
+      stdout, stderr, status = spawn_clean(probe_env(dir))
+
+      expect(status).to be_success, "stdout=#{stdout.inspect} stderr=#{stderr.inspect}"
+      expect(stdout).to include("2 live processes on syrus-worker-7d9f-abcde")
+      expect(queries.call).to include("hostname = 'syrus-worker-7d9f-abcde'")
+      expect(queries.call).to include("last_heartbeat_at > UTC_TIMESTAMP() - INTERVAL 180 SECOND")
+    end
+  end
+
+  it "fails when this pod has no fresh heartbeat, even if other pods do" do
+    # The fake answers the hostname-scoped query, so a zero here is exactly
+    # the state "other workers heartbeat, this one doesn't".
+    with_fake_mysql(live: 0) do |dir, _queries|
+      proc_root = fake_proc(dir, age_seconds: 3_600)
+      stdout, stderr, status = spawn_clean(probe_env(dir, "HEALTHCHECK_PROC_ROOT" => proc_root))
+
+      expect(status.exitstatus).to eq(1), "stdout=#{stdout.inspect} stderr=#{stderr.inspect}"
+      expect(stderr).to include("no SolidQueue processes on syrus-worker-7d9f-abcde heartbeating")
+    end
+  end
+
+  it "fails without a heartbeat when the container age cannot be read" do
+    with_fake_mysql(live: 0) do |dir, _queries|
+      _stdout, _stderr, status = spawn_clean(probe_env(dir))
+
+      expect(status.exitstatus).to eq(1)
+    end
+  end
+
+  it "stays live during the startup grace before the supervisor registers" do
+    with_fake_mysql(live: 0) do |dir, _queries|
+      proc_root = fake_proc(dir, age_seconds: 30)
+      stdout, stderr, status = spawn_clean(probe_env(dir, "HEALTHCHECK_PROC_ROOT" => proc_root))
+
+      expect(status).to be_success, "stdout=#{stdout.inspect} stderr=#{stderr.inspect}"
+      expect(stdout).to include("starting (container up 30s, grace 120s")
+    end
+  end
+
+  it "escapes the hostname it interpolates into the query" do
+    with_fake_mysql(live: 1) do |dir, queries|
+      _stdout, _stderr, status = spawn_clean(probe_env(dir, "HEALTHCHECK_HOSTNAME" => "pod'x"))
+
+      expect(status).to be_success
+      expect(queries.call).to include("hostname = 'pod''x'")
     end
   end
 end
