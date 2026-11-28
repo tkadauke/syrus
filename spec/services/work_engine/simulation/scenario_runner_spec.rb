@@ -115,7 +115,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     expect(observed_before_reconcile.compact.first).to eq(0)
   end
 
-  def run_scenario(name, max_ticks: 50)
+  def run_scenario(name, max_ticks: nil)
     described_class.call(
       path: SCENARIO_FIXTURE_ROOT.join("#{name}.yml"),
       max_ticks: max_ticks
