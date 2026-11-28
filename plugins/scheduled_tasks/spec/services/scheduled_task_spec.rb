@@ -109,6 +109,18 @@ RSpec.describe ScheduledTasks::Prompt do
       expect(output).to include("Last PR: #17 (closed)")
     end
 
+    it "reads the canonical not-needed result from the closure registry" do
+      job = task.jobs.create!(
+        user: user, repository: repository,
+        kind: "cron", scheduled_task_id: task.id, issue_number: nil, pr_number: 18
+      )
+      job.close_with_reason!("not_needed")
+
+      output = described_class.new(scheduled_task: task, fired_at: fired_at).to_s
+
+      expect(output).to include("Last PR: #18 (not_needed)")
+    end
+
     it "picks the newest PR job when multiple exist" do
       task.jobs.create!(
         user: user, repository: repository,

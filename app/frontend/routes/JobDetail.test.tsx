@@ -1029,7 +1029,7 @@ describe("JobDetailView", () => {
           ...baseJob(),
           state: "closed",
           summary_state: "closed",
-          closure_reason: "no_changes",
+          closure_reason: "not_needed",
           finished_at: "2026-07-31T06:00:00Z",
           no_pr_reason: {
             kind: "no_effective_changes",

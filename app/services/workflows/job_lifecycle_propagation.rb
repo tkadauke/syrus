@@ -108,12 +108,12 @@ module Workflows
       # "No changes" closes only a Job whose work never produced a PR. On a Job
       # with a PR, a follow-up that gave up without a diff says nothing about
       # the PR's work: closing it would drop an unmerged PR, and the `landed`
-      # dependency mode counts a no_changes closure as landed. It fails.
+      # dependency mode counts a not_needed closure as landed. It fails.
       if no_changes_produced_failure? && !job_has_pull_request?
         return unless job.may_close?
 
         StateTransition.with_source("propagate") do
-          job.close_with_reason!("no_changes")
+          job.close_with_reason!("not_needed")
         end
       else
         StateTransition.with_source("propagate") do

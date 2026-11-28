@@ -11,6 +11,13 @@ module MaintenanceTasks
       batch_size 100
       max_parallelism 1
 
+      MAPPERS = {
+        "pr_approved" => :map_pr_approved,
+        "no_changes" => :map_no_changes,
+        nil => :map_missing,
+        "cancelled" => :map_cancelled
+      }.freeze
+
       step "normalize", "Normalize closure reasons", "Walks closed Jobs in primary-key windows and updates only rows with a deterministic mapping."
 
       def estimate_total_units = scope.count
@@ -39,29 +46,66 @@ module MaintenanceTasks
         reason, references = mapping_for(job)
         return false unless reason
 
-        metadata = {
-          "actor_type" => "system", "via" => "backfill",
+        transition = StateTransition.for_subject(job).where(to_state: "closed").recent.first
+        metadata = closure_provenance(transition).merge(
           "closure_reason" => reason, "closure_references" => references
-        }.compact
+        ).compact
         Job.transaction do
           job.update_columns(closure_reason: reason, updated_at: Time.current)
-          transition = StateTransition.for_subject(job).where(to_state: "closed").recent.first
           transition&.update!(metadata: transition.metadata.to_h.merge(metadata))
         end
         true
       end
 
       def mapping_for(job)
-        case job.closure_reason
-        when "pr_approved"
-          [ job.landed_sha.present? ? "pr_merged" : "pr_closed", [] ]
-        when "no_changes"
-          [ "not_needed", [] ]
-        when nil
-          [ "main_grader", [] ] if job.main_grader?
-        when "cancelled"
-          [ "duplicate", [ { "type" => "job", "id" => job.canonical_job_id } ] ] if job.canonical_job_id
-        end
+        mapper = MAPPERS[job.closure_reason]
+        send(mapper, job) if mapper
+      end
+
+      def map_pr_approved(job)
+        [ legacy_pull_request_state(job) == :merged ? "pr_merged" : "pr_closed", [] ]
+      end
+
+      def map_no_changes(_job) = [ "not_needed", [] ]
+      def map_missing(job) = ([ "main_grader", [] ] if job.main_grader?)
+
+      def map_cancelled(job)
+        return [ "duplicate", [ { "type" => "job", "id" => job.canonical_job_id } ] ] if job.canonical_job_id
+
+        reason = recorded_cancel_reason(job)
+        [ reason, [] ] if reason
+      end
+
+      def legacy_pull_request_state(job)
+        return :merged if job.landed_sha.present?
+
+        link = job.pr_links.find { |candidate| candidate.pr_number == job.pr_number }
+        recorded = link&.metadata.to_h["pr_state"]
+        return recorded.to_sym if recorded.in?(%w[merged closed])
+
+        link ||= JobPrLink.new(job:, role: JobPrLink::ROLE_LOCAL, pr_number: job.pr_number)
+        Steps::LinkedPullRequest.new(link:, repository: job.repository, user: job.user).resolve.state
+      end
+
+      def recorded_cancel_reason(job)
+        transition = StateTransition.for_subject(job).where(to_state: "closed").recent.first
+        candidates = [ transition&.metadata.to_h["reason_key"], transition&.metadata.to_h["closure_reason"] ]
+        action = ChatPendingAction.where(action: %w[cancel_job close_job], state: "confirmed")
+          .where("JSON_EXTRACT(payload, '$.job_id') = ?", job.id).order(confirmed_at: :desc).first
+        candidates.concat([ action&.payload.to_h["closure_reason"], action&.payload.to_h["reason"] ])
+        candidates.filter_map { |candidate| Job::ClosureReason.find(Job::ClosureReason.normalize(candidate))&.reason }
+          .find { |reason| reason != "cancelled" }
+      end
+
+      def closure_provenance(transition)
+        return { "actor_type" => "system", "via" => "backfill" } unless transition
+
+        existing = transition.metadata.to_h
+        {
+          "actor_type" => existing["actor_type"] || (transition.user_id ? "human" : "system"),
+          "actor_id" => existing["actor_id"] || transition.user_id,
+          "via" => existing["via"] || transition.source
+        }
       end
     end
   end
