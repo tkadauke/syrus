@@ -691,7 +691,10 @@ remaining gap belongs to sandbox enforcement.
 ## Job autonomy guardrails
 
 Repository-scoped coworker permissions can allow a coworker to file Jobs and
-act on Jobs it filed itself. The permission editor configures maximum open
+act on Jobs it filed itself. The five separately configurable actions are file
+a Job, approve a Job for landing, submit feedback, cancel, and retry. They are
+off by default, are opted in per coworker and per repository, and never grant
+ordinary chats durable autonomy. The permission editor configures maximum open
 self-filed Jobs, self-approvals per day, and feedback rounds per Job. Reaching
 a limit never discards the action: it creates an operator-confirmation request
 whose evidence names the exceeded limit.
@@ -707,6 +710,16 @@ Jobs explicitly filed as bug fixes have an additional regression-proof gate.
 A newly added regression spec must pass in the implemented branch and fail
 when rerun at the base revision. The proof is cached against the exact base and
 implementation HEAD; advancing the implementation invalidates it.
+
+Each action starts in shadow mode, where Syrus records what the coworker would
+have done but still asks the operator. The Capabilities tab compares shadow
+predictions with operator decisions before the owner enables real execution.
+Enabled actions appear in the coworker's **Autonomy inbox** with their named
+permission rule, exact evidence, and every guardrail outcome. Its daily digest
+counts actions from the last 24 hours. **Hold Job** uses the normal manual Job
+pause, so a self-approved Job cannot land until an authorized operator resumes
+it. **Disable all autonomy** is the coworker kill switch: it revokes every one
+of the five autonomy permissions at once without changing unrelated grants.
 
 ## Coworker page payload limits
 

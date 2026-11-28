@@ -120,6 +120,7 @@
     "about": "Über (optional)"
   },
   "tabs": {
+    "autonomy": "Autonomie-Postfach",
     "chat": "Chat",
     "chats": "Chats",
     "profile": "Profil",
@@ -129,6 +130,35 @@
     "memory": "Gedächtnis",
     "workspace": "Workspace",
     "activity": "Aktivität"
+  },
+  "autonomy": {
+    "title": "Autonomie-Postfach",
+    "description": "Aktionen, die dieser Coworker selbstständig ausgeführt hat, samt Regel, Nachweisen und Schutzprüfungen.",
+    "loading": "Autonome Aktionen werden geladen…",
+    "error": "Autonome Aktionen konnten nicht geladen werden.",
+    "kill_switch": "Gesamte Autonomie deaktivieren",
+    "kill_confirm": "Alle fünf Autonomiefähigkeiten dieses Coworkers deaktivieren?",
+    "digest_title": "Letzte 24 Stunden",
+    "digest_description": "Tägliche Zusammenfassung der autonomen Aktionen dieses Coworkers.",
+    "empty_digest": "Heute keine autonomen Aktionen.",
+    "action_summary": "{{action}} bei {{job}} nach Regel {{rule}}",
+    "hold": "Job anhalten",
+    "held": "Angehalten",
+    "passed": "Bestanden",
+    "failed": "Fehlgeschlagen",
+    "evidence": "Nachweise",
+    "empty": "Keine autonomen Aktionen in den letzten 24 Stunden.",
+    "guardrails": {
+      "repository_scope": "Repository-Freigabe",
+      "own_job": "Eigener Job des Coworkers",
+      "open_job_budget": "Budget offener Jobs",
+      "self_approval_budget": "Selbstfreigabe-Budget",
+      "feedback_round_budget": "Feedbackrunden-Budget",
+      "implementation_workflow": "Implementierungs-Workflow",
+      "required_reviews": "Erforderliche Reviews",
+      "sensitive_change_carve_out": "Ausnahme für sensible Änderungen",
+      "regression_proof": "Regressionsnachweis"
+    }
   },
   "approvals": {
     "loading": "Genehmigungen werden geladen…",

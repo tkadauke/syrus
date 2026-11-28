@@ -133,7 +133,8 @@ module Mcp::Tools
 
         server_context[:coworker_job_autonomy] = {
           "tool_name" => tool_name, "rule_id" => decision.rule.id,
-          "coworker_id" => actor.id, "job_id" => job&.id, "repository_id" => repository.id
+          "coworker_id" => actor.id, "job_id" => job&.id, "repository_id" => repository.id,
+          "evidence" => decision.evidence, "guardrail_outcomes" => decision.guardrail_outcomes
         }.compact.freeze
         true
       end
