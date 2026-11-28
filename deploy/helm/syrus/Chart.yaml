@@ -1,0 +1,18 @@
+apiVersion: v2
+name: syrus
+description: >-
+  Syrus on Kubernetes: the web app, its compute/home/preview workers, the git
+  mirror plugin service, and a single-instance MySQL. The chart owns how Syrus
+  runs; an environment supplies hostnames, placement, storage, sizing and
+  secret names through values.
+type: application
+# The chart's own version. Bump it when the templates or chart-owned defaults
+# change; the application revision is image.tag, not this.
+version: 0.1.0
+# The deployed revision is image.tag (a commit SHA). appVersion stays a
+# placeholder so a tag bump never requires a chart version bump.
+appVersion: "main"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/tkadauke/syrus
+sources:
+  - https://github.com/tkadauke/syrus

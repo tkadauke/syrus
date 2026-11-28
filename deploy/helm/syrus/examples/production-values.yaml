@@ -1,0 +1,136 @@
+# Production-shaped values: every key the reference production cluster sets,
+# with the same sizing and wiring. Private identifiers (hostnames, node
+# names, LAN addresses, TLS secret names) are placeholders because this
+# repository is public; the real ones live with the infrastructure repo's
+# HelmRelease. Layer a values file with only those identifiers on top:
+#
+#   helm template syrus deploy/helm/syrus \
+#     -f deploy/helm/syrus/examples/production-values.yaml \
+#     -f <private-identifiers.yaml> --set image.tag=<sha>
+#
+# Only ENVIRONMENT keys appear here. Probes, lifecycle hooks, strategies,
+# grace periods and init containers come from the chart's own defaults.
+
+image:
+  repository: ghcr.io/tkadauke/syrus
+  workerRepository: ghcr.io/tkadauke/syrus-worker-dev
+  tag: 0000000000
+
+imagePullSecrets: [ghcr-credentials]
+
+timezone: America/New_York
+
+app:
+  host: syrus.example.internal
+  previewBaseDomain: syrus.example.internal
+  githubRepo: tkadauke/syrus
+  bugReportOwner: tkadauke
+  rolloutRestartToken: 2026-06-02-c5946dcc
+
+secrets:
+  rails: syrus-rails
+  mysql: syrus-mysql-password
+  s3: syrus-minio
+  sccache: syrus-sccache
+  gitMirror: syrus-git-mirror-token
+
+s3:
+  bucket: syrus-attachments
+  endpoint: http://minio.minio-production.svc.cluster.local:9000
+  region: us-east-1
+
+sccache:
+  bucket: syrus-build-cache
+  endpoint: http://minio.minio-production.svc.cluster.local:9000
+  region: auto
+  keyPrefix: syrus/
+
+search:
+  persistence:
+    storageClassName: local-path
+    size: 10Gi
+
+web:
+  replicas: 2
+  metricsPublic: true
+  resources:
+    requests: {cpu: 200m, memory: 200Mi}
+
+workers:
+  homeHostPath: /data-nvme/syrus-home
+  home:
+    rspecProcesses: 3
+    chatConcurrency: 4
+    resources:
+      requests: {cpu: "3", memory: 4Gi}
+      limits: {cpu: "3", memory: 16Gi}
+  compute:
+    rspecProcesses: 3
+    pools:
+      - name: compute
+        resources:
+          requests: {cpu: 500m, memory: 4Gi}
+          limits: {cpu: "8", memory: 16Gi}
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - {key: syrus.internal/chat-home, operator: DoesNotExist}
+                    - key: kubernetes.io/hostname
+                      operator: NotIn
+                      values: [large-node-1, large-node-2, large-node-3]
+      - name: compute-large
+        resources:
+          requests: {cpu: 500m, memory: 4Gi}
+          limits: {cpu: "16", memory: 40Gi}
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - {key: syrus.internal/chat-home, operator: DoesNotExist}
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      values: [large-node-1, large-node-2, large-node-3]
+
+preview:
+  enabled: true
+
+gitMirror:
+  enabled: true
+  repository: ghcr.io/tkadauke/syrus-plugin-git-mirror
+  resources:
+    requests: {cpu: 200m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  persistence:
+    storageClassName: longhorn
+    size: 100Gi
+
+mysql:
+  enabled: true
+  innodbBufferPoolSize: "12884901888"
+  innodbRedoLogCapacity: "1073741824"
+  resources:
+    requests: {cpu: "2", memory: 18Gi}
+    limits: {memory: 22Gi}
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values: [database-node]
+  persistence:
+    existingClaim: syrus-mysql-volume-restore
+  lanService:
+    enabled: true
+    annotations:
+      metallb.universe.tf/loadBalancerIPs: 192.0.2.10
+    loadBalancerSourceRanges: [192.0.2.20/32]
+
+ingress:
+  traefik:
+    enabled: true
+    tlsSecretName: example-tls

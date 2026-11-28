@@ -1,0 +1,105 @@
+{{- $fullname := include "syrus.fullname" . -}}
+{{- $tag := include "syrus.image" . -}}
+{{- $s := .Values.secrets -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-web
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.web.replicas }}
+  selector:
+    matchLabels:
+      name: {{ $fullname }}-web
+  strategy:
+    {{- toYaml .Values.web.strategy | nindent 4 }}
+  template:
+    metadata:
+      labels:
+        name: {{ $fullname }}-web
+    spec:
+      {{- with .Values.web.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "syrus.dnsConfig" . | nindent 6 }}
+      {{- include "syrus.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      terminationGracePeriodSeconds: {{ .Values.web.terminationGracePeriodSeconds }}
+      # Migrations are an explicit deploy step (bin/deploy's db-prepare Job),
+      # not a Helm hook. db-prepare here also runs on every boot so a pod
+      # started against a fresh database brings it up; it is a no-op when the
+      # schema is current. See docs/engineering/operations/helm-chart.md.
+      initContainers:
+      {{- if .Values.mysql.enabled }}
+      - name: mysql-init
+        image: {{ .Values.mysql.initImage }}
+        command:
+        - sh
+        - -c
+        - {{ .Files.Get "files/mysql_init.sh" | toJson }}
+        env:
+        - name: TZ
+          value: {{ .Values.timezone | quote }}
+        - name: DB_HOST
+          value: {{ include "syrus.databaseHost" . | quote }}
+        {{- include "syrus.secretEnv" (dict "name" "MYSQL_ROOT_PASSWORD" "secret" $s.mysql "key" "password") | nindent 8 }}
+        {{- include "syrus.secretEnv" (dict "name" "SYRUS_DB_PASSWORD" "secret" $s.mysql "key" "password") | nindent 8 }}
+      {{- end }}
+      - name: db-prepare
+        image: {{ .Values.image.repository }}:{{ $tag }}
+        command: ["sh", "-c", "rm -f db/schema.rb && bundle exec rails db:prepare"]
+        env:
+        {{- include "syrus.railsEnv" . | nindent 8 }}
+        volumeMounts:
+        - mountPath: {{ .Values.search.mountPath }}
+          name: syrus-search
+      containers:
+      - name: syrus-web
+        image: {{ .Values.image.repository }}:{{ $tag }}
+        env:
+        {{- include "syrus.railsEnv" . | nindent 8 }}
+        - name: SYRUS_ROLE
+          value: web
+        - name: SYRUS_METRICS_PUBLIC
+          value: {{ ternary "1" "0" .Values.web.metricsPublic | quote }}
+        - name: SYRUS_GIT_HISTORY_INTERNAL_HOST
+          value: {{ $fullname }}-git-history
+        {{- include "syrus.gitMirrorEnv" . | nindent 8 }}
+        ports:
+        - containerPort: 3000
+        {{- with .Values.web.lifecycle }}
+        lifecycle:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.web.startupProbe }}
+        startupProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.web.readinessProbe }}
+        readinessProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.web.livenessProbe }}
+        livenessProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.web.resources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        volumeMounts:
+        - mountPath: {{ .Values.search.mountPath }}
+          name: syrus-search
+      volumes:
+      - name: syrus-search
+        persistentVolumeClaim:
+          claimName: {{ $fullname }}-search

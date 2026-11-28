@@ -1,0 +1,58 @@
+{{- if .Values.ingress.traefik.enabled }}
+{{- $fullname := include "syrus.fullname" . -}}
+{{- $t := .Values.ingress.traefik -}}
+apiVersion: traefik.containo.us/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $fullname }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+  {{- with $t.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  entryPoints:
+    {{- toYaml $t.entryPoints | nindent 4 }}
+  routes:
+  - kind: Rule
+    match: Host(`{{ .Values.app.host }}`)
+    services:
+    - kind: Service
+      name: {{ $fullname }}-web
+      port: 3000
+  {{- with $t.tlsSecretName }}
+  tls:
+    secretName: {{ . }}
+  {{- end }}
+{{- if .Values.preview.enabled }}
+---
+# Previews are served by the web app under preview-<slug>.<previewBaseDomain>.
+apiVersion: traefik.containo.us/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $fullname }}-preview
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+  {{- with $t.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  entryPoints:
+    {{- toYaml $t.entryPoints | nindent 4 }}
+  routes:
+  - kind: Rule
+    match: HostRegexp(`{subdomain:preview-[a-zA-Z0-9-]+}.{{ .Values.app.previewBaseDomain | default .Values.app.host }}`)
+    services:
+    - kind: Service
+      name: {{ $fullname }}-web
+      port: 3000
+  {{- with $t.tlsSecretName }}
+  tls:
+    secretName: {{ . }}
+  {{- end }}
+{{- end }}
+{{- end }}

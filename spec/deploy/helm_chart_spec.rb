@@ -1,0 +1,228 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "open3"
+require "tmpdir"
+require_relative "../../lib/deploy/helm_chart_equivalence"
+
+# The Helm chart at deploy/helm/syrus, and the check that proves it renders
+# what production runs. Three layers, from always-on to environment-gated:
+#
+#   - the comparison's own rules, on fixtures (no tools needed);
+#   - rendering the chart (needs helm; skipped cleanly without it);
+#   - equivalence with the infrastructure repository's rendered production
+#     manifests (needs that checkout and its environment values; skipped
+#     cleanly otherwise, so CI without them stays green).
+RSpec.describe Deploy::HelmChartEquivalence do
+  def yaml(*docs) = docs.map { |d| YAML.dump(d) }.join
+
+  def deployment(name, labels: { "app" => "syrus" }, image: "ghcr.io/tkadauke/syrus", env: [])
+    {
+      "apiVersion" => "apps/v1", "kind" => "Deployment",
+      "metadata" => { "name" => name, "labels" => labels },
+      "spec" => { "template" => { "spec" => { "containers" => [ { "name" => "c", "image" => image, "env" => env } ] } } }
+    }
+  end
+
+  def compare(reference, rendered, tag: "abc1234567")
+    described_class.new(reference: [ reference ], rendered: rendered, tag: tag).compare
+  end
+
+  describe "documented differences" do
+    it "treats the reference's Flux-tagged images, inline Rails keys and Helm metadata as equal to the chart's" do
+      reference = yaml(
+        deployment("syrus-web", env: [ { "name" => "RAILS_MASTER_KEY", "value" => "literal" }, { "name" => "TZ", "value" => "UTC" } ]),
+        { "apiVersion" => "v1", "kind" => "Secret", "metadata" => { "name" => "syrus-minio" } },
+        { "apiVersion" => "batch/v1", "kind" => "CronJob", "metadata" => { "name" => "syrus-mysql-backup" } },
+        { "apiVersion" => "v1", "kind" => "PersistentVolumeClaim", "metadata" => { "name" => "syrus-search", "labels" => { "app" => "syrus" } } },
+        { "apiVersion" => "v1", "kind" => "Service", "metadata" => { "name" => "unlabelled" } },
+      )
+      helm = { "app.kubernetes.io/managed-by" => "Helm", "helm.sh/chart" => "syrus-0.1.0" }
+      rendered = yaml(
+        deployment("syrus-web", labels: { "app" => "syrus" }.merge(helm), image: "ghcr.io/tkadauke/syrus:abc1234567", env: [
+          { "name" => "RAILS_MASTER_KEY", "valueFrom" => { "secretKeyRef" => { "key" => "master_key", "name" => "syrus-rails" } } },
+          { "name" => "TZ", "value" => "UTC" }
+        ]),
+        { "apiVersion" => "v1", "kind" => "PersistentVolumeClaim",
+          "metadata" => { "name" => "syrus-search", "labels" => { "app" => "syrus" }.merge(helm),
+                          "annotations" => { "helm.sh/resource-policy" => "keep" } } },
+        { "apiVersion" => "v1", "kind" => "Service", "metadata" => { "name" => "unlabelled", "labels" => { "app" => "syrus" }.merge(helm) } },
+      )
+
+      result = compare(reference, rendered)
+
+      expect(result.report).to eq("")
+      expect(result).to be_identical
+    end
+
+    it "leaves images outside Syrus's repositories exactly as the reference pins them" do
+      result = compare(yaml(deployment("syrus-mysql", image: "mysql:8.0.45")), yaml(deployment("syrus-mysql", image: "mysql:8.0.46")))
+
+      expect(result.report).to include("image: reference \"mysql:8.0.45\", chart \"mysql:8.0.46\"")
+    end
+  end
+
+  describe "what it reports" do
+    it "names a changed field by its path, with list items named" do
+      reference = yaml(deployment("syrus-web", env: [ { "name" => "TZ", "value" => "UTC" } ]))
+      rendered = yaml(deployment("syrus-web", env: [ { "name" => "TZ", "value" => "America/New_York" } ]))
+
+      expect(compare(reference, rendered).report)
+        .to include('spec.template.spec.containers[c].env[TZ].value: reference "UTC", chart "America/New_York"')
+    end
+
+    it "is order-sensitive for lists, since env and args order matter to a pod" do
+      a = { "name" => "A", "value" => "1" }
+      b = { "name" => "B", "value" => "2" }
+
+      expect(compare(yaml(deployment("w", env: [ a, b ])), yaml(deployment("w", env: [ b, a ])))).not_to be_identical
+    end
+
+    it "names the first differing line of an embedded script" do
+      script = ->(grant) { { "name" => "SCRIPT", "value" => "#!/bin/sh\nset -e\n#{grant}\n" } }
+      result = compare(yaml(deployment("w", env: [ script.call("GRANT A;") ])), yaml(deployment("w", env: [ script.call("GRANT B;") ])))
+
+      expect(result.report).to include('differs from line 3: reference "GRANT A;", chart "GRANT B;"')
+    end
+
+    it "lists objects only one side has" do
+      result = compare(yaml(deployment("gone")), yaml(deployment("new")))
+
+      expect(result.missing).to eq([ "Deployment/gone" ])
+      expect(result.extra).to eq([ "Deployment/new" ])
+    end
+  end
+
+  describe "rendering the chart" do
+    before { skip "helm is not installed" unless described_class.helm_available? }
+
+    let(:example) { described_class::EXAMPLE_VALUES }
+
+    def render(*overrides, values: [ example ])
+      args = [ "helm", "template", "syrus", described_class::CHART, "--namespace", "syrus-test" ]
+      values.each { |file| args.push("-f", file) }
+      overrides.each { |o| args.push("--set", o) }
+      out, err, status = Open3.capture3(*args)
+      [ status.success? ? YAML.load_stream(out).compact : nil, err ]
+    end
+
+    def objects(docs) = docs.map { |d| "#{d['kind']}/#{d.dig('metadata', 'name')}" }.sort
+
+    it "lints cleanly with the production-shaped example values" do
+      out, status = Open3.capture2e("helm", "lint", described_class::CHART, "-f", example)
+
+      expect(status).to be_success, out
+    end
+
+    it "renders every production workload, service, volume and route" do
+      docs, err = render
+
+      expect(docs).not_to be_nil, err
+      expect(objects(docs)).to eq(%w[
+        CronJob/syrus-mysql-slow-log-rotate
+        DaemonSet/syrus-worker-compute DaemonSet/syrus-worker-compute-large
+        Deployment/syrus-git-mirror Deployment/syrus-mysql Deployment/syrus-preview
+        Deployment/syrus-web Deployment/syrus-worker-home
+        IngressRoute/syrus IngressRoute/syrus-preview
+        PersistentVolumeClaim/syrus-git-mirror-data PersistentVolumeClaim/syrus-search
+        Service/syrus-git-history Service/syrus-git-mirror Service/syrus-mysql
+        Service/syrus-mysql-lan Service/syrus-preview Service/syrus-web
+      ])
+      expect(docs.map { |d| d.dig("metadata", "namespace") }.uniq).to eq([ "syrus-test" ])
+    end
+
+    it "tags every Syrus image with the single image.tag value" do
+      docs, = render("image.tag=feedface12")
+      images = docs.flat_map do |d|
+        spec = d.dig("spec", "template", "spec") || {}
+        (Array(spec["initContainers"]) + Array(spec["containers"])).map { |c| c["image"] }
+      end
+      syrus = images.select { |i| i.start_with?("ghcr.io/tkadauke/") }
+
+      expect(syrus).not_to be_empty
+      expect(syrus).to all(end_with(":feedface12"))
+    end
+
+    it "refuses to render without an image tag" do
+      Dir.mktmpdir do |dir|
+        values = File.join(dir, "untagged.yaml")
+        File.write(values, { "image" => { "tag" => "" } }.to_yaml)
+        docs, err = render(values: [ example, values ])
+
+        expect(docs).to be_nil
+        expect(err).to include("image.tag")
+      end
+    end
+
+    it "refuses a compute drain window that outlasts the pod's grace period" do
+      docs, err = render("workers.compute.shutdownTimeoutSeconds=3600")
+
+      expect(docs).to be_nil
+      expect(err).to include("shutdownTimeoutSeconds (3600) must be below terminationGracePeriodSeconds (3600)")
+    end
+
+    it "exposes the rollout tuning as values" do
+      tuning = {
+        "workers" => {
+          "compute" => {
+            "updateStrategy" => { "rollingUpdate" => { "maxSurge" => 1 } },
+            "lifecycle" => { "preStop" => { "exec" => { "command" => %w[sleep 5] } } }
+          },
+          "home" => { "terminationGracePeriodSeconds" => 120 }
+        }
+      }
+      docs = Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "tuning.yaml"), tuning.to_yaml)
+        render(values: [ example, File.join(dir, "tuning.yaml") ]).first
+      end
+      compute = docs.find { |d| d.dig("metadata", "name") == "syrus-worker-compute-large" }
+      home = docs.find { |d| d.dig("metadata", "name") == "syrus-worker-home" }
+
+      expect(compute.dig("spec", "updateStrategy")).to eq("type" => "RollingUpdate", "rollingUpdate" => { "maxSurge" => 1, "maxUnavailable" => 0 })
+      expect(compute.dig("spec", "template", "spec", "containers", 0, "lifecycle")).to eq("preStop" => { "exec" => { "command" => %w[sleep 5] } })
+      expect(home.dig("spec", "template", "spec", "terminationGracePeriodSeconds")).to eq(120)
+    end
+
+    it "drops MySQL and points every Rails process at an external database when mysql is disabled" do
+      docs, = render("mysql.enabled=false", "database.host=db.example.internal")
+      web = docs.find { |d| d["kind"] == "Deployment" && d.dig("metadata", "name") == "syrus-web" }
+      db_host = web.dig("spec", "template", "spec", "containers", 0, "env").find { |e| e["name"] == "DB_HOST" }
+
+      expect(objects(docs).grep(/mysql/)).to be_empty
+      expect(web.dig("spec", "template", "spec", "initContainers").map { |c| c["name"] }).to eq([ "db-prepare" ])
+      expect(db_host["value"]).to eq("db.example.internal")
+    end
+
+    it "validates against the Kubernetes schemas when kubeconform is installed" do
+      kubeconform = ENV.fetch("KUBECONFORM", "kubeconform")
+      skip "kubeconform is not installed" unless system(kubeconform, "-v", out: File::NULL, err: File::NULL)
+
+      out, = Open3.capture2("helm", "template", "syrus", described_class::CHART, "-f", example)
+      report, status = Open3.capture2e(kubeconform, "-strict", "-summary", "-ignore-missing-schemas", stdin_data: out)
+
+      expect(status).to be_success, report
+    end
+  end
+
+  describe "equivalence with the production manifests" do
+    let(:infra) { described_class.infra_root }
+    let(:environment_values) { described_class.environment_values(infra) }
+
+    before do
+      skip "helm is not installed" unless described_class.helm_available?
+      skip "no infrastructure checkout at #{infra} (set SYRUS_INFRA_REPO)" unless File.directory?(File.join(infra, ".git"))
+      skip "no environment values at #{environment_values} (set SYRUS_HELM_VALUES)" unless File.exist?(environment_values)
+    end
+
+    it "renders the committed production kustomization, apart from the documented differences" do
+      tag = "0123456789"
+      result = described_class.new(
+        reference: described_class.reference_yaml(infra, revision: "HEAD"),
+        rendered: described_class.render(values: [ described_class::EXAMPLE_VALUES, environment_values ], tag: tag),
+        tag: tag,
+      ).compare
+
+      expect(result).to be_identical, result.report
+    end
+  end
+end

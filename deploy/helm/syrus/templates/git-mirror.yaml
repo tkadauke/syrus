@@ -1,0 +1,97 @@
+{{- if .Values.gitMirror.enabled }}
+{{- $fullname := include "syrus.fullname" . -}}
+{{- $gm := .Values.gitMirror -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-git-mirror
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ $fullname }}-git-mirror
+  # One writer per mirror volume.
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: {{ $fullname }}-git-mirror
+    spec:
+      {{- with $gm.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "syrus.dnsConfig" . | nindent 6 }}
+      {{- include "syrus.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsUser: 1000
+      containers:
+      - name: git-mirror
+        image: {{ $gm.repository }}:{{ include "syrus.image" . }}
+        env:
+        - name: TZ
+          value: {{ .Values.timezone | quote }}
+        {{- include "syrus.secretEnv" (dict "name" "GIT_MIRROR_TOKEN" "secret" .Values.secrets.gitMirror "key" "token") | nindent 8 }}
+        ports:
+        - containerPort: 8080
+          name: http
+        {{- with $gm.livenessProbe }}
+        livenessProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with $gm.readinessProbe }}
+        readinessProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with $gm.resources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        volumeMounts:
+        - mountPath: /data
+          name: data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: {{ $fullname }}-git-mirror-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-git-mirror
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  ports:
+  - name: http
+    port: 8080
+  selector:
+    app: {{ $fullname }}-git-mirror
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}-git-mirror-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+  annotations:
+    # The mirror is rebuildable, but a re-clone of every repository is slow;
+    # never let `helm uninstall` take it.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $gm.persistence.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $gm.persistence.size }}
+{{- end }}

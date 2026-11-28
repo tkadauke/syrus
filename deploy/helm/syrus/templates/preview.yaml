@@ -1,0 +1,64 @@
+{{- if .Values.preview.enabled }}
+{{- $fullname := include "syrus.fullname" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-preview
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.preview.replicas }}
+  selector:
+    matchLabels:
+      name: {{ $fullname }}-preview
+  strategy:
+    {{- toYaml .Values.preview.strategy | nindent 4 }}
+  template:
+    metadata:
+      labels:
+        name: {{ $fullname }}-preview
+    spec:
+      {{- with .Values.preview.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "syrus.dnsConfig" . | nindent 6 }}
+      {{- include "syrus.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      terminationGracePeriodSeconds: {{ .Values.preview.terminationGracePeriodSeconds }}
+      {{- include "syrus.workerInitContainers" . | nindent 6 }}
+      containers:
+      - name: syrus-preview
+        image: {{ .Values.image.workerRepository }}:{{ include "syrus.image" . }}
+        command: [bin/preview]
+        env:
+        {{- include "syrus.railsEnv" . | nindent 8 }}
+        {{- include "syrus.workerEnv" (dict "ctx" . "role" "preview") | nindent 8 }}
+        - name: SYRUS_PREVIEW_INTERNAL_HOST
+          value: {{ $fullname }}-preview
+        {{- include "syrus.gitMirrorEnv" . | nindent 8 }}
+        volumeMounts:
+        - mountPath: /syrus-home
+          name: worker-data
+      volumes:
+      {{- include "syrus.workerDataVolume" . | nindent 6 }}
+---
+# Headless: the web app proxies each preview to the preview pod's own IP.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-preview
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  ports:
+  - name: http
+    port: 80
+  selector:
+    name: {{ $fullname }}-preview
+{{- end }}

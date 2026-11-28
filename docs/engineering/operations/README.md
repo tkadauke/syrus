@@ -9,6 +9,8 @@ recovering Syrus itself. Operator feature instructions remain in
 - [Deployment](deployment.md) — build, migrate, roll out, and verify.
 - [Deploying Syrus](deploying-syrus.md) — two-version rollouts, PWA behavior,
   Kubernetes ordering, and migration-job budgets.
+- [Helm chart](helm-chart.md) — the chart, its ownership split, the
+  equivalence check against the rendered manifests, Flux cutover, and rollback.
 - [Data retention](data-retention.md) — retention registry, sweeping,
   archiving, pruning, size estimation, and extension points.
 - [Per-spawn resource limits](resource-limits.md) — operational rollout note

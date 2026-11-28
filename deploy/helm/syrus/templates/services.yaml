@@ -1,0 +1,49 @@
+{{- $fullname := include "syrus.fullname" . -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-web
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  ports:
+  - name: http
+    port: 3000
+  selector:
+    name: {{ $fullname }}-web
+---
+# The home worker serves git history to the web pods (SYRUS_GIT_HISTORY_INTERNAL_HOST).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-git-history
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  ports:
+  - name: http
+    port: 4571
+  selector:
+    name: {{ $fullname }}-worker-home
+---
+# Shared by web and the home worker. RWO: both pods must land on one node
+# for a node-local storage class; the storage class is the environment's call.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}-search
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.search.persistence.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.search.persistence.size }}

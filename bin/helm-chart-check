@@ -1,0 +1,83 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Checks for the Helm chart at deploy/helm/syrus.
+#
+#   bin/helm-chart-check render
+#     helm lint + helm template with the production-shaped example values,
+#     then kubeconform on the output when it is installed. Needs only helm.
+#
+#   bin/helm-chart-check equivalence [--infra DIR] [--working-tree | --revision REV]
+#                                    [--values FILE] [--tag SHA]
+#     Renders the chart with the example values plus the environment's own
+#     values (its real identifiers) and compares it, as data, with the infrastructure repository's
+#     rendered production kustomization. Exits 0 when identical apart from
+#     the documented differences (lib/deploy/helm_chart_equivalence.rb), 1
+#     with a field-level report otherwise.
+#
+#     --infra   defaults to $SYRUS_INFRA_REPO, else ~/code/greenacres
+#     --values  the environment values file; defaults to $SYRUS_HELM_VALUES,
+#               else <infra>/apps/production/syrus/helm-values.yaml
+#     --revision defaults to HEAD; --working-tree reads uncommitted files
+
+require "optparse"
+require "open3"
+require_relative "../lib/deploy/helm_chart_equivalence"
+
+E = Deploy::HelmChartEquivalence
+KUBECONFORM = ENV.fetch("KUBECONFORM", "kubeconform")
+
+def render_check
+  abort "helm is not installed" unless E.helm_available?
+
+  ok = system("helm", "lint", E::CHART, "-f", E::EXAMPLE_VALUES)
+  rendered = E.render(values: [E::EXAMPLE_VALUES], tag: "0000000000")
+  puts "rendered #{rendered.scan(/^kind: /).length} objects"
+  if system(KUBECONFORM, "-v", out: File::NULL, err: File::NULL)
+    # IngressRoute is a Traefik CRD with no schema in the default catalog.
+    output, status = Open3.capture2e(KUBECONFORM, "-strict", "-summary", "-ignore-missing-schemas", stdin_data: rendered)
+    puts output
+    ok &&= status.success?
+  else
+    puts "kubeconform not installed; skipped schema validation"
+  end
+  exit(ok ? 0 : 1)
+end
+
+def equivalence_check(argv)
+  infra = E.infra_root
+  revision = "HEAD"
+  values = nil
+  tag = "0000000000"
+  OptionParser.new do |o|
+    o.on("--infra DIR") { |v| infra = v }
+    o.on("--revision REV") { |v| revision = v }
+    o.on("--working-tree") { revision = nil }
+    o.on("--values FILE") { |v| values = v }
+    o.on("--tag SHA") { |v| tag = v }
+  end.parse!(argv)
+  values ||= E.environment_values(infra)
+  abort "no infrastructure checkout at #{infra}" unless Dir.exist?(infra)
+  abort "no environment values at #{values} (set --values or SYRUS_HELM_VALUES)" unless File.exist?(values)
+
+  result = E.new(
+    reference: E.reference_yaml(infra, revision: revision),
+    rendered: E.render(values: [E::EXAMPLE_VALUES, values], tag: tag),
+    tag: tag,
+  ).compare
+
+  puts "documented differences:"
+  E::DIFFERENCES.each { |name, why| puts "  #{name}: #{why}" }
+  if result.identical?
+    puts "identical to #{infra} (#{revision || 'working tree'})"
+  else
+    puts result.report
+    exit 1
+  end
+end
+
+case ARGV.shift
+when "render" then render_check
+when "equivalence" then equivalence_check(ARGV)
+else abort "usage: bin/helm-chart-check render | equivalence [options]"
+end

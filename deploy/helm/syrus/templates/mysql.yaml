@@ -1,0 +1,195 @@
+{{- if .Values.mysql.enabled }}
+{{- $fullname := include "syrus.fullname" . -}}
+{{- $m := .Values.mysql -}}
+{{- $claim := $m.persistence.existingClaim | default (printf "%s-mysql-volume" $fullname) -}}
+{{- $ping := "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-mysql
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: syrus
+      tier: mysql
+  # A single-instance database: never two mysqlds on one data directory.
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: syrus
+        tier: mysql
+    spec:
+      {{- with $m.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "syrus.dnsConfig" . | nindent 6 }}
+      terminationGracePeriodSeconds: {{ $m.terminationGracePeriodSeconds }}
+      containers:
+      - name: mysql
+        image: {{ $m.image }}
+        # Single instance: no binlog. The slow log goes to a table because the
+        # Admin UI reads mysql.slow_log (granted in mysql-init, rotated by the
+        # slow-log CronJob).
+        args:
+        - mysqld
+        - --skip-log-bin
+        - --sync-binlog=0
+        - --innodb-redo-log-capacity={{ $m.innodbRedoLogCapacity }}
+        - --innodb-buffer-pool-size={{ $m.innodbBufferPoolSize }}
+        - --slow-query-log=ON
+        - --long-query-time=1
+        - --log-output=TABLE
+        env:
+        - name: TZ
+          value: {{ .Values.timezone | quote }}
+        {{- include "syrus.secretEnv" (dict "name" "MYSQL_ROOT_PASSWORD" "secret" .Values.secrets.mysql "key" "password") | nindent 8 }}
+        - name: MYSQL_ROOT_HOST
+          value: "%"
+        # glibc keeps per-thread arenas; without a cap mysqld's RSS grows far
+        # past the buffer pool and the pod is OOM-killed.
+        - name: MALLOC_ARENA_MAX
+          value: "2"
+        ports:
+        - containerPort: 3306
+          name: mysql
+        # Crash recovery on a large redo log can take most of an hour.
+        startupProbe:
+          exec:
+            command: [sh, -c, {{ $ping | quote }}]
+          initialDelaySeconds: 15
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 360
+        readinessProbe:
+          exec:
+            command: [sh, -c, {{ $ping | quote }}]
+          periodSeconds: 10
+          timeoutSeconds: 5
+          successThreshold: 1
+          failureThreshold: 3
+        livenessProbe:
+          exec:
+            command: [sh, -c, {{ $ping | quote }}]
+          periodSeconds: 60
+          timeoutSeconds: 15
+          failureThreshold: 5
+        {{- with $m.resources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        volumeMounts:
+        - mountPath: /var/lib/mysql
+          name: mysql-persistent-storage
+      volumes:
+      - name: mysql-persistent-storage
+        persistentVolumeClaim:
+          claimName: {{ $claim }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-mysql
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  ports:
+  - name: http
+    port: 3306
+  selector:
+    app: syrus
+    tier: mysql
+{{- if not $m.persistence.existingClaim }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+  annotations:
+    # The database. `helm uninstall` must never delete it.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $m.persistence.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $m.persistence.size }}
+{{- end }}
+{{- if $m.lanService.enabled }}
+---
+# MySQL for clients outside the cluster (native macOS workers).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-mysql-lan
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+  {{- with $m.lanService.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: LoadBalancer
+  {{- with $m.lanService.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  ports:
+  - name: mysql
+    port: 3306
+  selector:
+    app: syrus
+    tier: mysql
+{{- end }}
+{{- if $m.slowLogRotate.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $fullname }}-mysql-slow-log-rotate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $m.slowLogRotate.schedule | quote }}
+  timeZone: {{ .Values.timezone }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: syrus
+            tier: mysql-slow-log-rotate
+        spec:
+          restartPolicy: OnFailure
+          containers:
+          - name: rotate
+            image: {{ $m.image }}
+            command: [/bin/bash, -c]
+            args:
+            - {{ .Files.Get "files/slow_log_rotate.sh" | toJson }}
+            env:
+            - name: MYSQL_HOST
+              value: {{ $fullname }}-mysql
+            {{- include "syrus.secretEnv" (dict "name" "MYSQL_ROOT_PASSWORD" "secret" .Values.secrets.mysql "key" "password") | nindent 12 }}
+            - name: ROTATE_THRESHOLD_ROWS
+              value: {{ $m.slowLogRotate.thresholdRows | quote }}
+{{- end }}
+{{- end }}

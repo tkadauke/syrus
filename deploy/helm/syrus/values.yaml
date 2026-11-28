@@ -1,0 +1,302 @@
+# Syrus chart values.
+#
+# Two kinds of key live here, and the difference is the point of the chart:
+#
+#   ENVIRONMENT keys have no meaningful default. Hostnames, node placement,
+#   storage classes and sizes, resource limits and CPU budgets, replica
+#   counts, the image repository, and the *names* of Secrets belong to the
+#   cluster Syrus is installed into. An environment's values file sets them.
+#
+#   CHART keys describe how Syrus runs: probes, lifecycle hooks, update
+#   strategies, grace periods, init containers, and the env wiring the code
+#   depends on. Their defaults below ARE the supported configuration. They
+#   are values so a tuning change can be tried without a chart release, but
+#   the durable home for a better default is this file, not an environment's
+#   overrides.
+#
+# Secret *values* never appear in values. Every credential is read from a
+# Secret the environment provides; see `secrets` below for the key contract.
+
+# -- [chart] Prefix for every resource name. Changing it on an installed
+# release renames (and so replaces) every object, including PVCs.
+fullnameOverride: syrus
+
+# -- [environment] TZ for every container and the CronJob schedule zone.
+timezone: America/New_York
+
+image:
+  # -- [environment] Web/app image repository.
+  repository: ghcr.io/tkadauke/syrus
+  # -- [environment] Worker and preview image repository.
+  workerRepository: ghcr.io/tkadauke/syrus-worker-dev
+  # -- [environment] The deployed revision: one tag, shared by every Syrus
+  # image (app, worker, plugin services). Continuous deploy bumps only this.
+  # Required.
+  tag: ""
+
+# -- [environment] Names of image pull Secrets.
+imagePullSecrets: []
+
+# -- [chart] Pod DNS options for every workload. ndots:1 keeps the many
+# external hostnames agents resolve from walking the cluster search path.
+dnsConfig:
+  options:
+    - name: ndots
+      value: "1"
+
+app:
+  # -- [environment] Public hostname (SYRUS_APP_HOST). Required.
+  host: ""
+  # -- [environment] Base domain previews are served under; defaults to host.
+  previewBaseDomain: ""
+  # -- [environment] Repository Syrus files its own bug reports against.
+  githubRepo: tkadauke/syrus
+  # -- [environment] Owner notified about bug reports.
+  bugReportOwner: tkadauke
+  # -- [environment] Opaque nonce; changing it restarts every Rails pod.
+  rolloutRestartToken: ""
+
+# -- [environment] Secret names. The keys inside each Secret are the chart's
+# contract and are fixed:
+#   rails:     master_key, secret_key_base
+#   mysql:     password (MySQL root password; also the `syrus` user's)
+#   s3:        access_key_id, secret_access_key
+#   sccache:   access_key_id, secret_access_key
+#   gitMirror: token
+secrets:
+  rails: syrus-rails
+  mysql: syrus-mysql-password
+  s3: syrus-minio
+  sccache: syrus-sccache
+  gitMirror: syrus-git-mirror-token
+
+# -- [environment] Attachment storage (S3-compatible).
+s3:
+  bucket: ""
+  endpoint: ""
+  region: us-east-1
+
+# -- [environment] Shared compiler cache (S3-compatible).
+sccache:
+  bucket: ""
+  endpoint: ""
+  region: auto
+  keyPrefix: syrus/
+
+database:
+  # -- [environment] MySQL host. Empty means the chart's own MySQL Service.
+  host: ""
+
+search:
+  # -- [chart] Where the search index lives inside web and home pods.
+  mountPath: /home/rails/.syrus-search
+  persistence:
+    # -- [environment]
+    storageClassName: ""
+    # -- [environment]
+    size: 10Gi
+
+web:
+  # -- [environment]
+  replicas: 2
+  # -- [environment]
+  resources: {}
+  # -- [environment]
+  affinity: {}
+  # -- [environment]
+  nodeSelector: {}
+  # -- [environment] Serve /metrics without scrape authentication.
+  metricsPublic: false
+  # -- [chart] Two replicas, one surge, never fewer ready pods than desired.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  # -- [chart] Longer than preStop so Puma finishes in-flight requests.
+  terminationGracePeriodSeconds: 60
+  # -- [chart] Keep serving while the ingress stops routing to this pod.
+  lifecycle:
+    preStop:
+      exec:
+        command: ["sleep", "15"]
+  # -- [chart]
+  startupProbe:
+    httpGet: {path: /up, port: 3000}
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 60
+  # -- [chart]
+  readinessProbe:
+    httpGet: {path: /up, port: 3000}
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 2
+  # -- [chart]
+  livenessProbe:
+    httpGet: {path: /up, port: 3000}
+    periodSeconds: 20
+    timeoutSeconds: 10
+    failureThreshold: 6
+
+workers:
+  # -- [environment] hostPath for /syrus-home on every worker and preview
+  # node. It holds workspaces and the mise toolchain cache; it is a node
+  # disk on purpose (see the multi-worker storage notes).
+  homeHostPath: /var/lib/syrus-home
+  # -- [chart] bin/healthcheck's heartbeat freshness window.
+  healthcheckFreshnessSeconds: 180
+  # -- [chart] Agent sandboxing needs SYS_ADMIN.
+  securityContext:
+    allowPrivilegeEscalation: true
+    capabilities:
+      add: [SYS_ADMIN]
+  # -- [chart]
+  livenessProbe:
+    exec:
+      command: [bin/healthcheck]
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    timeoutSeconds: 10
+    failureThreshold: 3
+
+  # The single home worker: polling, chat, control plane, git history.
+  home:
+    # -- [chart] There is exactly one home worker.
+    replicas: 1
+    # -- [environment]
+    resources: {}
+    # -- [environment]
+    affinity: {}
+    # -- [environment]
+    nodeSelector: {}
+    # -- [environment] Parallel rspec processes for graders on this pod.
+    rspecProcesses: 3
+    # -- [environment] Concurrent chat turns on this pod.
+    chatConcurrency: 4
+    # -- [chart] Matches config/queue.home.yml's thread count.
+    dbPool: 6
+    # -- [chart] Recreate: two home workers must never overlap.
+    strategy:
+      type: Recreate
+    # -- [chart]
+    terminationGracePeriodSeconds: 600
+    # -- [chart]
+    lifecycle: {}
+    # -- [chart]
+    readinessProbe: {}
+
+  # Compute workers: one DaemonSet per pool. Every key set here is shared by
+  # all pools; a pool may override any of them.
+  compute:
+    # -- [environment]
+    rspecProcesses: 3
+    # -- [chart] SolidQueue's drain window on SIGTERM. Must stay below the
+    # pod's grace period; the chart refuses to render otherwise.
+    shutdownTimeoutSeconds: 3540
+    # -- [chart] An hour covers the longest grader the old pod still holds.
+    terminationGracePeriodSeconds: 3600
+    # -- [chart] Surge: the new pod starts beside the old one and takes new
+    # work while the old one drains.
+    updateStrategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 100%
+        maxUnavailable: 0
+    # -- [chart]
+    lifecycle: {}
+    # -- [chart]
+    readinessProbe: {}
+    # -- [environment] Each pool becomes DaemonSet <fullname>-worker-<name>.
+    # Pools typically differ only in affinity and resources.
+    pools:
+      - name: compute
+        resources: {}
+        affinity: {}
+
+preview:
+  # -- [environment]
+  enabled: true
+  # -- [chart]
+  replicas: 1
+  # -- [environment]
+  affinity: {}
+  # -- [chart]
+  strategy:
+    type: Recreate
+  # -- [chart]
+  terminationGracePeriodSeconds: 600
+
+gitMirror:
+  # -- [environment]
+  enabled: true
+  # -- [environment] Tagged with image.tag like every Syrus image.
+  repository: ghcr.io/tkadauke/syrus-plugin-git-mirror
+  # -- [environment]
+  resources: {}
+  # -- [environment]
+  affinity: {}
+  persistence:
+    # -- [environment]
+    storageClassName: ""
+    # -- [environment]
+    size: 100Gi
+  # -- [chart]
+  livenessProbe:
+    httpGet: {path: /healthz, port: 8080}
+    initialDelaySeconds: 15
+    periodSeconds: 30
+    failureThreshold: 3
+  # -- [chart]
+  readinessProbe:
+    httpGet: {path: /healthz, port: 8080}
+    initialDelaySeconds: 5
+    periodSeconds: 10
+
+mysql:
+  # -- [environment] Off when the environment provides its own MySQL; then
+  # set database.host.
+  enabled: true
+  # -- [chart] Server version Syrus is tested against.
+  image: mysql:8.0.45
+  # -- [chart] Client image the web pod's mysql-init uses.
+  initImage: mysql:8.0
+  # -- [environment] Sized to the pod's memory.
+  innodbBufferPoolSize: "134217728"
+  # -- [environment]
+  innodbRedoLogCapacity: "104857600"
+  # -- [environment]
+  resources: {}
+  # -- [environment]
+  affinity: {}
+  # -- [chart] Time for InnoDB to flush on shutdown.
+  terminationGracePeriodSeconds: 300
+  persistence:
+    # -- [environment] Use an existing claim instead of creating one.
+    existingClaim: ""
+    # -- [environment]
+    storageClassName: ""
+    # -- [environment]
+    size: 50Gi
+  # -- [environment] Extra LoadBalancer Service for MySQL clients outside the
+  # cluster (native macOS workers).
+  lanService:
+    enabled: false
+    annotations: {}
+    loadBalancerSourceRanges: []
+  # -- [chart] mysql.slow_log is a table (the Admin UI reads it) with no
+  # retention of its own; rotate it nightly.
+  slowLogRotate:
+    enabled: true
+    schedule: "0 3 * * *"
+    thresholdRows: 20000
+
+ingress:
+  # -- [environment] Traefik IngressRoutes for the app host and, when
+  # previews are enabled, the preview wildcard.
+  traefik:
+    enabled: false
+    entryPoints: [websecure]
+    annotations:
+      kubernetes.io/ingress.class: traefik
+    tlsSecretName: ""

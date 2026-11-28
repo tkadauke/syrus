@@ -1,0 +1,80 @@
+{{- $fullname := include "syrus.fullname" . -}}
+{{- $home := .Values.workers.home -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-worker-home
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  replicas: {{ $home.replicas }}
+  selector:
+    matchLabels:
+      name: {{ $fullname }}-worker-home
+  strategy:
+    {{- toYaml $home.strategy | nindent 4 }}
+  template:
+    metadata:
+      labels:
+        name: {{ $fullname }}-worker-home
+    spec:
+      {{- with $home.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $home.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "syrus.dnsConfig" . | nindent 6 }}
+      {{- include "syrus.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      terminationGracePeriodSeconds: {{ $home.terminationGracePeriodSeconds }}
+      {{- include "syrus.workerInitContainers" . | nindent 6 }}
+      containers:
+      - name: syrus-worker
+        image: {{ .Values.image.workerRepository }}:{{ include "syrus.image" . }}
+        command: [bin/jobs]
+        env:
+        {{- include "syrus.railsEnv" . | nindent 8 }}
+        {{- include "syrus.workerEnv" (dict "ctx" . "role" "worker") | nindent 8 }}
+        - name: SOLID_QUEUE_CONFIG
+          value: config/queue.home.yml
+        - name: DB_POOL
+          value: {{ $home.dbPool | quote }}
+        {{- include "syrus.gitMirrorEnv" . | nindent 8 }}
+        - name: RSPEC_PROCESSES
+          value: {{ $home.rspecProcesses | quote }}
+        - name: CHAT_CONCURRENCY
+          value: {{ $home.chatConcurrency | quote }}
+        securityContext:
+          {{- toYaml .Values.workers.securityContext | nindent 10 }}
+        {{- with $home.lifecycle }}
+        lifecycle:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with $home.readinessProbe }}
+        readinessProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .Values.workers.livenessProbe }}
+        livenessProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with $home.resources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        volumeMounts:
+        - mountPath: /syrus-home
+          name: worker-data
+        - mountPath: {{ .Values.search.mountPath }}
+          name: syrus-search
+      volumes:
+      {{- include "syrus.workerDataVolume" . | nindent 6 }}
+      - name: syrus-search
+        persistentVolumeClaim:
+          claimName: {{ $fullname }}-search
