@@ -165,6 +165,13 @@ export type JobRecord = {
   pr_mergeable_checked_at: string | null
   pr_checks: JobPrChecks | null
   closure_reason: string | null
+  closure_provenance?: {
+    actor_type: string
+    actor_id: number | null
+    via: string
+    references: Array<{ type: "job" | "pr" | "epic"; id: number }>
+    note: string | null
+  } | null
   rollback_of?: JobRollbackReference | null
   unlanded_by?: JobRollbackReference | null
   unland?: { available?: boolean; state: "landed" | "in_progress" | "failed" | "reverted" | null; rollback_job: JobRollbackReference | null }
