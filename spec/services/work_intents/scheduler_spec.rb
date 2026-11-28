@@ -199,6 +199,43 @@ RSpec.describe WorkIntents::Scheduler do
     expect(stale_intent.reload).to be_satisfied
   end
 
+  # Regression: an orphaned initial intent requested while the job's first
+  # implementation was still running was relaunched once that implementation
+  # succeeded, because only workflows *created* after the request counted.
+  it "satisfies an initial intent requested while the succeeding implementation was already in flight" do
+    job.update!(state: "implemented", pr_number: 12_346, branch_name: "syrus/simulated-in-flight")
+    first = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
+    first.update_columns(state: "succeeded", created_at: 3.hours.ago, started_at: 3.hours.ago, finished_at: 1.hour.ago)
+    first.work_unit.mark_terminal!("succeeded")
+    first.work_unit.update_columns(created_at: 3.hours.ago, finished_at: 1.hour.ago)
+    orphan = WorkIntent.create!(
+      kind: "initial", state: "requested", repository: repository, scope_type: "job", scope_id: job.id,
+      actor: user, source_type: "workflow_launch"
+    )
+    orphan.update_columns(created_at: 2.hours.ago, requested_at: 2.hours.ago)
+
+    expect {
+      result = described_class.start_ready!(orphan.reload)
+      expect(result).to be_already_satisfied
+    }.not_to change { job.workflows.count }
+
+    expect(orphan.reload).to be_satisfied
+  end
+
+  it "still launches an initial intent requested after the job's last implementation finished" do
+    job.update!(state: "implemented", pr_number: 12_347, branch_name: "syrus/simulated-finished")
+    first = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
+    first.update_columns(state: "succeeded", created_at: 3.hours.ago, started_at: 3.hours.ago, finished_at: 2.hours.ago)
+    first.work_unit.mark_terminal!("succeeded")
+    later = WorkIntent.create!(
+      kind: "initial", state: "requested", repository: repository, scope_type: "job", scope_id: job.id,
+      actor: user, source_type: "workflow_launch"
+    )
+    later.update_columns(created_at: 1.hour.ago, requested_at: 1.hour.ago)
+
+    expect(WorkIntents::Fulfillment.already_fulfilled?(later.reload)).to be(false)
+  end
+
   it "relaunches a provider-blocked active unit when the job now resolves to a different provider" do
     job.update!(agent_provider: "claude", job_provider_setting: "codex", state: "running")
     workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job, agent_provider: "claude", idempotency_key: "spec-provider-switch")

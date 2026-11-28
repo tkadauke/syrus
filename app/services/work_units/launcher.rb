@@ -240,7 +240,9 @@ module WorkUnits
     def start_workflowless!
       raise ArgumentError, "#{definition.kind} runs a Workflow; use instantiate" unless definition.workflowless?
 
-      WorkIntent.transaction do
+      # Same savepoint as #instantiate: a LockConflict must not leave an
+      # orphaned requested WorkIntent behind in a caller's transaction.
+      WorkIntent.transaction(requires_new: true) do
         intent = find_or_create_intent!
         unit = create_unit!(intent)
         create_locks!(unit)
@@ -250,8 +252,15 @@ module WorkUnits
       end
     end
 
+    # The savepoint (requires_new) makes a rejected launch leave nothing
+    # behind. Callers such as Job#create_initial_run_unless_started rescue
+    # LockConflict inside an enclosing transaction; without a savepoint the
+    # WorkIntent row created before the conflict was detected survived that
+    # rescue and committed as a requested intent with no WorkUnit. JobWakeup
+    # later started that orphan as soon as the job went idle, running a whole
+    # second implementation of an already implemented job.
     def instantiate
-      WorkIntent.transaction do
+      WorkIntent.transaction(requires_new: true) do
         job.ensure_planned_execution_requirements!
         intent = find_or_create_intent!
         intent.lock! if idempotency_key.present?

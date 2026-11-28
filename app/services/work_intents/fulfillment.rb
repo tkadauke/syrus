@@ -33,10 +33,21 @@ module WorkIntents
       fulfilled_by_later_workflow?(intent, job, latest_unit_created_at)
     end
 
+    # An implementation that was still in flight when the intent was requested
+    # and succeeded afterwards fulfils it as well: a second "implement this
+    # job" request made while the first attempt was running asks for the same
+    # outcome, not for a fresh implementation once it lands. Counting only
+    # workflows created after the request relaunched such an intent and
+    # re-implemented a job whose branch and PR were already published.
     def fulfilled_by_later_workflow?(intent, job, latest_unit_created_at)
       scope = job.workflows
         .where(state: "succeeded", trigger_kind: IMPLEMENTATION_TRIGGER_KINDS)
-      scope = scope.where("created_at > ?", latest_unit_created_at) if latest_unit_created_at
+      if latest_unit_created_at
+        scope = scope.where(
+          "workflows.created_at > :at OR workflows.finished_at > :at",
+          at: latest_unit_created_at
+        )
+      end
       scope = scope.where.not(id: intent.work_units.where.not(workflow_id: nil).select(:workflow_id))
       scope.exists?
     end

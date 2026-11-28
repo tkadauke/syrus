@@ -1,0 +1,59 @@
+# A second Epic release pass re-launched an already released child's initial
+# workflow. The launch conflicted with the running implementation and was
+# rescued, but its WorkIntent survived as a requested intent with no unit.
+# Once that implementation succeeded and published the PR, the orphan must
+# count as fulfilled: relaunching it re-implemented the job from scratch and
+# diverged the published branch that downstream stacked jobs were built on.
+name: orphan initial intent requested during implementation
+repository:
+  owner: simulation
+  name: orphan-initial-intent-requested-during-implementation
+jobs:
+  job:
+    title: Orphan initial intent requested during implementation
+    state: implemented
+    branch_name: syrus/simulated-orphan-initial
+    pr_number: 12002
+    workflow:
+      kind: initial
+      state: succeeded
+      created_at: "2026-09-09 11:28:59 UTC"
+      started_at: "2026-09-09 12:48:12 UTC"
+      finished_at: "2026-09-09 13:38:39 UTC"
+      intent:
+        state: satisfied
+      work_unit:
+        state: succeeded
+      steps:
+        - kind: prepare
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: implement
+          state: succeeded
+          run:
+            state: succeeded
+            head_sha: published-head
+        - kind: pr_open
+          state: succeeded
+          run:
+            state: succeeded
+            head_sha: published-head
+work_intents:
+  orphan_initial:
+    kind: initial
+    state: requested
+    job: job
+    created_at: "2026-09-09 11:29:16 UTC"
+outcomes:
+  default: success
+expect:
+  jobs:
+    job:
+      - implemented
+  queues:
+    active_runs: empty
+    active_work_units: empty
+  absent_events:
+    - launch_requested_work_intent
+    - implement ->

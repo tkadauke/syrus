@@ -332,6 +332,38 @@ RSpec.describe WorkUnits::Launcher do
       expect(WorkUnit.where(kind: "initial", scope_type: "job", scope_id: job.id)).to contain_exactly(owner.work_unit)
     end
 
+    # Regression: a second Epic release pass launched the initial workflow of
+    # each already-released child again. The launch hit the active-dedup
+    # conflict and Job#create_initial_run_unless_started rescued it inside the
+    # release transaction, but the WorkIntent created first survived as a
+    # requested intent with no unit. JobWakeup later started it, and every
+    # child of the Epic was implemented a second time.
+    it "leaves no requested WorkIntent behind when a conflict is rescued inside an enclosing transaction" do
+      owner = described_class.instantiate(kind: "initial", job: job)
+
+      ActiveRecord::Base.transaction do
+        described_class.instantiate(kind: "initial", job: job)
+      rescue WorkUnits::Launcher::LockConflict
+        nil
+      end
+
+      expect(WorkIntent.where(kind: "initial", scope_type: "job", scope_id: job.id))
+        .to contain_exactly(owner.work_unit.work_intent)
+    end
+
+    it "leaves no requested WorkIntent behind when a lock-key conflict is rescued inside an enclosing transaction" do
+      described_class.instantiate(kind: "chat_feedback", job: job)
+      intent_count = WorkIntent.count
+
+      ActiveRecord::Base.transaction do
+        described_class.instantiate(kind: "chat_feedback", job: job)
+      rescue WorkUnits::Launcher::LockConflict
+        nil
+      end
+
+      expect(WorkIntent.count).to eq(intent_count)
+    end
+
     it "treats duplicate active_dedup_key errors as lock conflicts when the owner is not immediately visible" do
       error = ActiveRecord::StatementInvalid.new(
         "Mysql2::Error: Duplicate entry 'job:#{job.id}:initial' for key 'work_units.idx_work_units_active_dedup_key_unique'"
