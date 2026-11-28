@@ -3,6 +3,15 @@ module Steps
     def call
       log("stack_auto_rebase: attempting deterministic stack rebase (#{workflow.slug})")
 
+      reconciliation = StackRebasePlanReconciler.call(workflow)
+      if reconciliation.stopped?
+        supersede_stale_plan!(reconciliation.evidence, recreate: reconciliation.recreate?)
+        raise RunEndedExternally, "stack_auto_rebase: stale plan was superseded before branch mutation"
+      end
+      if reconciliation.status == "refreshed"
+        log("stack_auto_rebase: refreshed stale plan to include live descendants #{reconciliation.evidence['live_job_ids'].join(', ')}")
+      end
+
       results = []
       pending = []
 
@@ -39,8 +48,37 @@ module Steps
 
     private
 
+    def supersede_stale_plan!(evidence, recreate:)
+      log("stack_auto_rebase: rejected stale plan (#{evidence['reason']}); superseding before branch mutation")
+      requested_by = workflow.artifact("requested_by").presence || "system"
+      agent_provider = workflow.agent_provider
+      WorkUnits::WorkflowCancellation.cancel!(
+        workflow,
+        reason: Workflow::SUPERSEDED_BY_REBASE_REASON,
+        cause: {
+          kind: "stack_topology_repair",
+          initiator_class: "Workflow",
+          initiator_id: workflow.id,
+          control_path: "stack_auto_rebase#supersede_stale_plan!",
+          source: evidence
+        },
+        artifacts: {
+          "cancelled_reason" => Workflow::SUPERSEDED_BY_REBASE_REASON,
+          "stack_rebase_plan_reconciliation" => evidence
+        }
+      )
+      return unless recreate
+
+      replacement = RebaseWorkflowSelector.instantiate(
+        job: job.reload,
+        agent_provider: agent_provider,
+        requested_by: requested_by
+      )
+      WorkUnits::Launcher.start!(replacement)
+    end
+
     def stack_entries
-      Array(workflow.artifact(StackRebasePlan::STACK_ARTIFACT))
+      Array(workflow.reload.artifact(StackRebasePlan::STACK_ARTIFACT))
     end
 
     def rebaseable_job?(stack_job)
