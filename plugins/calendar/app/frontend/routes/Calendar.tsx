@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { FilterBar, topFilterChildren, type FilterChip, type FilterSchemaField, type FilterTree } from "@app/components/FilterBar"
 import { Avatar } from "@app/components/Avatar"
 import { Modal } from "@app/components/Modal"
-import { Notice, Page, PageHeading, Section, Text } from "@app/components/ui"
+import { Button, Notice, Page, PageHeading, Section, Text } from "@app/components/ui"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
 import { fetchCalendar, type CalendarEvent } from "../api/calendar"
@@ -14,6 +14,7 @@ const EVENT_DETAILS_MODAL_CLASS = [
   "max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto",
   "rounded-[var(--radius-panel)] bg-surface p-5 shadow-[var(--shadow-panel)]"
 ].join(" ")
+const OCCURRENCES_PER_PAGE = 200
 
 export default function CalendarRoute() {
   const { t, i18n } = useT("calendar")
@@ -28,6 +29,8 @@ export default function CalendarRoute() {
   const sources = Array.from(new Set((query.data?.events ?? []).map((event) => event.source_id)))
   const categories = Array.from(new Set((query.data?.events ?? []).map((event) => event.kind)))
   const events = (query.data?.events ?? []).filter((event) => matchesFilters(event, filterTree))
+  const cadenceBands = events.filter((event) => event.cadence?.band)
+  const occurrences = events.filter((event) => !event.cadence?.band)
   const filterSchema: FilterSchemaField[] = [
     { field: "source", label: t("source_filter"), bucket: "calendar", operators: ["is", "is_not"], values: sources },
     { field: "category", label: t("category_filter"), bucket: "calendar", operators: ["is", "is_not"], values: categories }
@@ -68,27 +71,22 @@ export default function CalendarRoute() {
       {query.isError ? <Notice tone="danger">{t("error")}</Notice> : null}
       {query.data?.failures.length ? <Notice tone="warning">{t("partial")}</Notice> : null}
       {query.data && events.length === 0 ? <Notice>{t("empty")}</Notice> : null}
-      {view === "week" ? <Week events={events} anchor={anchor} formatter={formatter} timeZone={timeZone} /> : <Agenda events={events} formatter={formatter} />}
+      <CadenceSummary events={cadenceBands} formatter={formatter} />
+      {view === "week" ? (
+        <Week events={occurrences} anchor={anchor} formatter={formatter} timeZone={timeZone} />
+      ) : (
+        <Agenda events={occurrences} formatter={formatter} />
+      )}
     </Page.Root>
   )
 }
 
 function Week({ events, anchor, formatter, timeZone }: { events: CalendarEvent[]; anchor: Date; formatter: Intl.DateTimeFormat; timeZone: string }) {
-  const { t } = useT("calendar")
-  const bands = events.filter((event) => event.cadence?.band)
-  const occurrences = events.filter((event) => !event.cadence?.band)
-  const positioned = positionEvents(occurrences, timeZone)
+  const page = useOccurrencePage(events)
+  const positioned = positionEvents(page.events, timeZone)
   return (
     <div className="space-y-3">
-      {bands.length ? (
-        <Section.Root className="min-w-0 p-3" aria-label={t("cadence_bands")}>
-          <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {bands.map((event) => (
-              <EventCard event={event} formatter={formatter} key={`${event.source_id}-${event.id}`} />
-            ))}
-          </div>
-        </Section.Root>
-      ) : null}
+      <OccurrencePagination {...page} />
       <div className="max-h-[75vh] overflow-auto rounded border border-border" data-testid="week-time-grid">
         <div className="grid min-w-[76rem] grid-cols-[4rem_repeat(7,minmax(10rem,1fr))]">
           <div className="sticky left-0 top-0 z-30 border-b border-r border-border bg-surface" />
@@ -141,12 +139,92 @@ function Week({ events, anchor, formatter, timeZone }: { events: CalendarEvent[]
 }
 
 function Agenda({ events, formatter }: { events: CalendarEvent[]; formatter: Intl.DateTimeFormat }) {
+  const page = useOccurrencePage(events)
   return (
     <div className="space-y-2">
-      {events.map((event) => (
+      <OccurrencePagination {...page} />
+      {page.events.map((event) => (
         <EventCard event={event} formatter={formatter} key={`${event.source_id}-${event.id}`} />
       ))}
     </div>
+  )
+}
+
+function CadenceSummary({ events, formatter }: { events: CalendarEvent[]; formatter: Intl.DateTimeFormat }) {
+  const { t } = useT("calendar")
+  const [open, setOpen] = useState(false)
+  if (!events.length) return null
+
+  return (
+    <>
+      <Section.Root className="mb-3 min-w-0" aria-label={t("cadence_bands")}>
+        <button
+          aria-expanded={open}
+          className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left"
+          onClick={() => setOpen(true)}
+          type="button"
+        >
+          <Text className="shrink-0 font-medium">{t("cadence_summary", { count: events.length })}</Text>
+          <Text className="min-w-0 flex-1 truncate" variant="caption" tone="muted">
+            {events.map((event) => event.title).join(" · ")}
+          </Text>
+          <Text className="shrink-0 text-brand" variant="caption">
+            {t("view_cadences")}
+          </Text>
+        </button>
+      </Section.Root>
+      <Modal className={EVENT_DETAILS_MODAL_CLASS} label={t("cadence_bands")} onClose={() => setOpen(false)} open={open}>
+        <div className="mb-3 flex items-center justify-between gap-3 border-b border-border pb-3">
+          <Text variant="heading-md">{t("cadence_bands")}</Text>
+          <Button onClick={() => setOpen(false)} size="sm" variant="secondary">
+            {t("close_cadences")}
+          </Button>
+        </div>
+        <div className="space-y-2">
+          {events.map((event) => (
+            <EventCard event={event} formatter={formatter} key={`${event.source_id}-${event.id}`} />
+          ))}
+        </div>
+      </Modal>
+    </>
+  )
+}
+
+type OccurrencePage = ReturnType<typeof useOccurrencePage>
+
+function useOccurrencePage(events: CalendarEvent[]) {
+  const [pageIndex, setPageIndex] = useState(0)
+  const pageCount = Math.max(1, Math.ceil(events.length / OCCURRENCES_PER_PAGE))
+  const eventSetKey = `${events[0]?.source_id ?? ""}:${events[0]?.id ?? ""}:${events.at(-1)?.source_id ?? ""}:${events.at(-1)?.id ?? ""}:${events.length}`
+  useEffect(() => setPageIndex(0), [eventSetKey])
+  return {
+    events: events.slice(pageIndex * OCCURRENCES_PER_PAGE, (pageIndex + 1) * OCCURRENCES_PER_PAGE),
+    pageIndex,
+    pageCount,
+    total: events.length,
+    setPageIndex
+  }
+}
+
+function OccurrencePagination({ pageIndex, pageCount, total, setPageIndex }: Omit<OccurrencePage, "events">) {
+  const { t } = useT("calendar")
+  if (pageCount === 1) return null
+  const first = pageIndex * OCCURRENCES_PER_PAGE + 1
+  const last = Math.min(total, (pageIndex + 1) * OCCURRENCES_PER_PAGE)
+  return (
+    <nav className="flex min-w-0 items-center justify-between gap-2 text-sm" aria-label={t("occurrence_pages")}>
+      <Text className="truncate" variant="caption" tone="muted">
+        {t("showing_occurrences", { first, last, total })}
+      </Text>
+      <div className="flex shrink-0 gap-2">
+        <Button disabled={pageIndex === 0} onClick={() => setPageIndex((current) => current - 1)} size="sm" variant="secondary">
+          {t("previous_occurrences")}
+        </Button>
+        <Button disabled={pageIndex === pageCount - 1} onClick={() => setPageIndex((current) => current + 1)} size="sm" variant="secondary">
+          {t("next_occurrences")}
+        </Button>
+      </div>
+    </nav>
   )
 }
 

@@ -43,5 +43,13 @@
     "coworker_turn_in_flight": "im Hauptchat läuft noch eine Antwort",
     "active_work_lock": "ein anderer geplanter Lauf läuft bereits"
   },
-  "cadence_bands": "Hochfrequente Taktbänder"
+  "cadence_bands": "Hochfrequente Taktbänder",
+  "cadence_summary_one": "1 Systemtakt",
+  "cadence_summary_other": "{{count}} Systemtakte",
+  "view_cadences": "Anzeigen",
+  "close_cadences": "Schließen",
+  "occurrence_pages": "Seiten mit Kalenderereignissen",
+  "showing_occurrences": "{{first}}–{{last}} von {{total}} Ereignissen",
+  "previous_occurrences": "Vorherige Ereignisse",
+  "next_occurrences": "Nächste Ereignisse"
 }
