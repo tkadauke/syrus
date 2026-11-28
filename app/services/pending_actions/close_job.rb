@@ -42,10 +42,7 @@ module PendingActions
     private
 
     def closure_actor_type(actor)
-      return actor.class.polymorphic_name if actor
-      return "agent" if action.requested_by == "agent"
-
-      "human"
+      Job::ClosureActor.type_for(actor, requested_by: action.requested_by)
     end
 
     def validate_requirements!(definition, references, note, errors: nil)

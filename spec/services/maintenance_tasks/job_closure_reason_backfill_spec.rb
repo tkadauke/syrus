@@ -19,6 +19,12 @@ RSpec.describe MaintenanceTasks::Definitions::JobClosureReasonBackfill do
     expect(merged.reload.closure_reason).to eq("pr_merged")
     expect(duplicate.reload.closure_reason).to eq("duplicate")
     expect(task.checkpoint.fetch("after_id")).to be >= duplicate.id
+    expect(StateTransition.for_subject(no_change).recent.first).to have_attributes(
+      from_state: "closed", to_state: "closed", source: "system", event_name: "closure_reason_backfill"
+    )
+    expect(StateTransition.for_subject(no_change).recent.first.metadata).to include(
+      "actor_type" => "system", "via" => "backfill", "closure_reason" => "not_needed"
+    )
   end
 
   it "uses the recorded PR-state lookup when merge evidence is not stored on the Job" do

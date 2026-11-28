@@ -131,7 +131,10 @@ module Api
             return
           end
 
-          job.reject_triage!
+          StateTransition.with_source(
+            "operator", user: Current.user, reason: "cancelled",
+            metadata: { "actor_type" => "human", "actor_id" => Current.user.id, "via" => "UI" }
+          ) { job.reject_triage! }
           render_job(job.reload, message: lifecycle_t("rejected"), changed: [ "state" ])
         end
 

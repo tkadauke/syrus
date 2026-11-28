@@ -81,13 +81,13 @@ class PollMergeStateJob < ApplicationJob
       @pr = @client.pull_request(pr_repo.slug, pr_number, bypass_cache: true) if mergeability_undetermined?(@pr)
       @client.clear_api_blocked!
 
-      # A preempted Job tracks an external PR only to keep it rebased while
+      # A superseded Job tracks an external PR only to keep it rebased while
       # that PR is open. Once the external PR reaches a terminal state,
       # finalize the Job so PollAllMergeStatesJob stops re-selecting it —
       # otherwise it re-fetches the PR and bumps the Job (via
       # persist_mergeability) every poll forever, surfacing long-closed
       # work as "recent activity". (PollExternalPrJob does this for *open*
-      # Jobs; closed-preempted Jobs only flow through here.)
+      # Jobs; closed superseded Jobs only flow through here.)
       return if finalize_terminal_external_pr(@pr)
 
       # Cheap refreshes first: mergeability comes straight off the PR
@@ -188,10 +188,10 @@ class PollMergeStateJob < ApplicationJob
     Rails.logger.warn("[PollMergeStateJob] #{@job.slug} commits_behind_base skipped: #{e.class}: #{e.message}")
   end
 
-  # Finalize a preempted Job whose tracked external PR has merged or
+  # Finalize a superseded external-PR Job whose tracked PR has merged or
   # closed, retiring it from the polling scope. Returns true when it acted.
   def finalize_terminal_external_pr(pr)
-    return false unless @job.closed? && @job.closure_reason == "preempted"
+    return false unless @job.closed? && externally_superseded?(@job)
     return false if @job.external_pr_number.blank?
 
     if pr.merged
@@ -202,12 +202,17 @@ class PollMergeStateJob < ApplicationJob
       return false
     end
 
-    Rails.logger.info("[PollMergeStateJob] finalized preempted #{@job.slug}: external PR ##{@job.external_pr_number} -> #{@job.closure_reason}")
+    Rails.logger.info("[PollMergeStateJob] finalized superseded #{@job.slug}: external PR ##{@job.external_pr_number} -> #{@job.closure_reason}")
     true
   end
 
+  def externally_superseded?(job)
+    job.closure_reason == "preempted" ||
+      (job.external_pr_number.present? && job.closure_reason.to_s.end_with?("_superseded"))
+  end
+
   # The only closed Jobs `PollAllMergeStatesJob` fans out to are
-  # preempted external-PR trackers (see its `pollable_jobs` scope) whose
+  # superseded external-PR trackers (see its `pollable_jobs` scope) whose
   # tracked PR is still open — `finalize_terminal_external_pr` above
   # already resolved the terminal case. A closed Job must never be
   # approved for landing or reach `RebaseWorkflowSelector.instantiate`:

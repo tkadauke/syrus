@@ -687,7 +687,7 @@ class Job < ApplicationRecord
     state :coding
     state :failed
     # Legacy semi-terminal state for older no-change outcomes. New automatic
-  # no-change outcomes close the Job with closure_reason=not_needed.
+    # no-change outcomes close the Job with closure_reason=not_needed.
     state :no_change_needed
     state :approved
     state :landing
@@ -817,7 +817,7 @@ class Job < ApplicationRecord
     end
 
     # Legacy repair transition for old no-change rows. Normal no-change
-  # propagation now closes the Job with closure_reason=not_needed.
+    # propagation now closes the Job with closure_reason=not_needed.
     event :mark_no_change_needed do
       transitions from: :running, to: :no_change_needed
     end
