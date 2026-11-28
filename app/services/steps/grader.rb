@@ -906,9 +906,12 @@ module Steps
       raise Errno::ELOOP
     end
 
+    # The log is read back as raw bytes; decode before excerpting so a
+    # multibyte character survives instead of becoming "???".
     def grader_output_excerpt(output)
+      output = ProcessOutput.utf8(output)
       output = failure_focused_output_excerpt(output) if output.bytesize > OUTPUT_INLINE_BYTES
-      output.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "?")
+      output
     end
 
     def durable_grade_log_excerpt(fallback_output = nil)

@@ -57,4 +57,25 @@ RSpec.describe Lineage do
 
     expect(run.prompt).to eq("unsaved")
   end
+
+  # Regression: a rescued Step#details update left raw ASCII-8BIT bytes on the
+  # in-memory Step. Change detection serializes JSON attributes, so every
+  # later lock of a Run under that Step raised JSON::GeneratorError -- and the
+  # RunJob failing the Run crashed with it, leaving the Run running.
+  it "replaces an unserializable in-memory JSON value with the locked row's" do
+    run
+    step.update!(details: { "name" => "rspec" })
+    # What the grader did: an update! that raised and was rescued.
+    expect { run.step.update!(details: run.step.details.merge("base_retry_result" => { "output" => "\xE2\x9C\x93 passed".b })) }
+      .to raise_error(JSON::GeneratorError)
+    run.prompt = "unsaved"
+    expect { run.step.changed }.to raise_error(JSON::GeneratorError)
+
+    expect { described_class.lock!(run) }.not_to raise_error
+
+    expect(run.step.details).to eq("name" => "rspec")
+    expect(run.step.changed).not_to include("details")
+    expect(run.prompt).to eq("unsaved")
+    expect { run.step.save! }.not_to raise_error
+  end
 end

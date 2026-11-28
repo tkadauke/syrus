@@ -219,12 +219,11 @@ module Steps
     end
 
     def append_output_tail(tail, chunk, max_bytes:)
-      tail << chunk.to_s
-      tail.replace(tail.safe_byteslice(-max_bytes, max_bytes)) if tail.bytesize > max_bytes
+      ProcessOutput.append_tail(tail, chunk, max_bytes)
     end
 
     def compact_output_tail(tail)
-      tail.to_s.encode("UTF-8", invalid: :replace, undef: :replace, replace: "?").strip
+      ProcessOutput.utf8(tail).strip
     end
 
     # Announces that a step just finished running a shell command, so
@@ -407,12 +406,7 @@ module Steps
     end
 
     def utf8(text)
-      string = text.to_s
-      if string.encoding == Encoding::ASCII_8BIT
-        string.dup.force_encoding(Encoding::UTF_8).scrub("")
-      else
-        string.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "")
-      end
+      ProcessOutput.utf8(text, replace: "")
     end
 
     # ---- Agentic helpers (used by agent-spawning handlers) ----

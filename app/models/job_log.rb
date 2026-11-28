@@ -203,12 +203,7 @@ class JobLog < ApplicationRecord
   before_destroy { raise ActiveRecord::ReadOnlyRecord, "JobLog is append-only" unless destroyed_by_association }
 
   def self.utf8(chunk)
-    string = chunk.to_s
-    if string.encoding == Encoding::ASCII_8BIT
-      string.dup.force_encoding(Encoding::UTF_8).scrub("")
-    else
-      string.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "")
-    end
+    ProcessOutput.utf8(chunk, replace: "")
   end
   private_class_method :utf8
 end

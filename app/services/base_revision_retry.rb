@@ -395,6 +395,10 @@ class BaseRevisionRetry
       display_command: redacted_command(command),
       on_output_chunk: ->(chunk) { output << chunk }
     ).run
+    # The chunks are raw pipe bytes, so the accumulator is ASCII-8BIT by now.
+    # Decode the whole stream once it is complete: the fingerprint compares it
+    # with the candidate's UTF-8 output, and the tail goes into Step#details.
+    output.replace(ProcessOutput.utf8(output))
 
     if result.timed_out?
       output << "\n[brr] timed out after #{TIMEOUT_SECONDS.to_i}s\n"
@@ -515,11 +519,12 @@ class BaseRevisionRetry
   # shorter than 16 KiB threw the whole thing away. Every retry output this
   # records is well under that, which is how a declined retry came to be
   # recorded with no output at all.
+  #
+  # The tail is stored in a JSON attribute, so it is decoded to valid UTF-8
+  # here as well as in run_command: a run that raised mid-stream reaches
+  # skipped with the raw bytes still in the accumulator.
   def output_tail(output)
-    text = output.to_s
-    return text if text.bytesize <= OUTPUT_INLINE_BYTES
-
-    text.safe_byteslice(-OUTPUT_INLINE_BYTES, OUTPUT_INLINE_BYTES)
+    ProcessOutput.tail(output, OUTPUT_INLINE_BYTES)
   end
 
   def full_command_reason(status, candidate_fingerprint, base_fingerprint, inherited)

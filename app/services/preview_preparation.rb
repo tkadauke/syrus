@@ -78,8 +78,7 @@ class PreviewPreparation
       display_command: command,
       on_output_chunk: ->(chunk) {
         safe_chunk = CommandRedactor.redact(chunk.to_s)
-        tail << safe_chunk
-        tail.replace(tail.safe_byteslice(-OUTPUT_TAIL_BYTES, OUTPUT_TAIL_BYTES)) if tail.bytesize > OUTPUT_TAIL_BYTES
+        ProcessOutput.append_tail(tail, safe_chunk, OUTPUT_TAIL_BYTES)
         @log.call(safe_chunk.chomp, kind: "system") if safe_chunk.present?
       }
     ).run
@@ -93,7 +92,7 @@ class PreviewPreparation
       "timed_out" => result.timed_out?,
       "stopped" => result.stopped?,
       "operator_killed" => result.operator_killed?,
-      "output_tail" => tail.encode("UTF-8", invalid: :replace, undef: :replace, replace: "?").strip
+      "output_tail" => ProcessOutput.utf8(tail).strip
     }
     raise Error.new("preview #{phase} failed#{failure_qualifier(result)}: #{command}", details: details)
   end

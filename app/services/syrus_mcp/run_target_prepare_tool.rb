@@ -171,12 +171,11 @@ module SyrusMcp
       end
 
       def append_output_tail(output_tail, chunk)
-        output_tail << chunk.to_s
-        output_tail.replace(output_tail.safe_byteslice(-OUTPUT_TAIL_BYTES, OUTPUT_TAIL_BYTES)) if output_tail.bytesize > OUTPUT_TAIL_BYTES
+        ProcessOutput.append_tail(output_tail, chunk, OUTPUT_TAIL_BYTES)
       end
 
       def compact_output_tail(output)
-        output.to_s.encode("UTF-8", invalid: :replace, undef: :replace, replace: "?").strip
+        ProcessOutput.utf8(output).strip
       end
 
       def reason_suffix(reason)

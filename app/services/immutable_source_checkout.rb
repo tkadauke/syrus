@@ -659,8 +659,7 @@ class ImmutableSourceCheckout
     return if chunk.blank?
 
     limit = Steps::Prepare::OUTPUT_TAIL_BYTES
-    tail << chunk.to_s
-    tail.replace(tail.safe_byteslice(-limit, limit)) if tail.bytesize > limit
+    ProcessOutput.append_tail(tail, chunk, limit)
   end
 
   def prepare_failure_payload(command, result, tail)
@@ -672,7 +671,7 @@ class ImmutableSourceCheckout
       "operator_killed" => result.operator_killed?,
       "aliveness_failed" => result.aliveness_failed?,
       "duration_s" => result.duration_s&.round(2),
-      "output_tail" => tail.encode("UTF-8", invalid: :replace, undef: :replace, replace: "?")
+      "output_tail" => ProcessOutput.utf8(tail)
     }
   end
 

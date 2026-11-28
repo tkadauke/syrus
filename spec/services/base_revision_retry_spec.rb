@@ -843,6 +843,45 @@ RSpec.describe BaseRevisionRetry do
     expect(result).to have_attributes(ran: false, reason: "base_retry_operator_killed")
   end
 
+  # Regression: pipe chunks are ASCII-8BIT, and appending them to the empty
+  # accumulator made the whole output ASCII-8BIT. Its tail went into
+  # Step#details, where serializing "\xE2" raised JSON::GeneratorError -- and
+  # left the unpersistable value on the in-memory Step, which then crashed
+  # the RunJob failing the grader's Run.
+  it "decodes raw process output to UTF-8 before it reaches the Step's details" do
+    grader_step.update!(details: grader_step.details.merge(
+      "output" => "✓ 3 passed\n✗ 1 failed\n",
+      "base_retry" => { "strategy" => "full_command" }
+    ))
+    runner = instance_double(ProcessRunner)
+    allow(ProcessRunner).to receive(:new) do |**options|
+      allow(runner).to receive(:run) do
+        # A chunk boundary splits the "✓" (E2 9C 93).
+        [ "\xE2\x9C".b, "\x93 3 passed\n\xE2\x9C\x97 1 failed\n".b ].each { |chunk| options[:on_output_chunk].call(chunk) }
+        process_runner_result(exit_status: 1)
+      end
+      runner
+    end
+    retry_check = described_class.new(workflow: workflow, grader_step: grader_step, base_sha: "main123", log: ->(_message) { })
+    allow(retry_check).to receive(:git) do |*args|
+      FileUtils.mkdir_p(args.fetch(3)) if args.first(3) == [ "worktree", "add", "--detach" ]
+      ""
+    end
+
+    result = retry_check.call
+
+    expect(result).to have_attributes(ran: true, inherited: true, reason: "base_retry_full_command_failed_same_output")
+    expect(result.output).to eq("✓ 3 passed\n✗ 1 failed\n")
+    expect(result.output.encoding).to eq(Encoding::UTF_8)
+    expect { grader_step.update!(details: grader_step.details.merge("base_retry_result" => { "output" => result.output })) }
+      .not_to raise_error
+  end
+
+  it "decodes the raw output a declined retry records" do
+    expect(described_class.new(workflow: workflow, grader_step: grader_step, base_sha: "main123", log: ->(_) { })
+      .send(:skipped, "base_retry_error", output: "\xE2\x9C\x93 ok\n".b).output).to eq("✓ ok\n")
+  end
+
   # Regression. A focused retry runs `bin/rspec-worker` directly instead of the
   # grader's full command, so it never writes the merged junit file the grader
   # step advertises -- rspec-worker writes one per-worker file under

@@ -82,8 +82,10 @@ module Lineage
       row = by_id[record.id]
       next unless row
 
-      unsaved = record.changed
+      unsaved, unserializable = unsaved_attribute_names(record)
       stale = row.attributes.reject do |name, value|
+        next false if unserializable.include?(name)
+
         unsaved.include?(name) || !record.has_attribute?(name) || record.read_attribute(name) == value
       end
       next if stale.empty?
@@ -97,6 +99,37 @@ module Lineage
       stale.each { |name, value| record[name] = value }
       record.clear_attribute_changes(stale.keys)
     end
+  end
+
+  # The caller's unsaved attributes, to keep on top of the locked row, and
+  # the attributes whose in-memory value cannot be serialized at all.
+  #
+  # A JSON attribute is cast lazily: an assigned value is serialized the
+  # first time it is read or checked for changes, so a value that cannot be
+  # serialized (a Hash holding a String of raw, non-UTF-8 bytes) raises from
+  # `changed` and from read_attribute alike. Such a value is not a change the
+  # caller can keep -- every save of the record raises the same error. It is
+  # left behind by a save that already failed on it and was rescued, on a
+  # record this call may reach only as an ancestor in memory, and raising
+  # here took down every lifecycle event under that record, including the
+  # one failing the Run, so the Run stayed running. Instead the committed
+  # value replaces it, as for any stale attribute: the transition proceeds
+  # from the row, and the record can be saved again.
+  def unsaved_attribute_names(record)
+    [ record.changed, [] ]
+  rescue JSON::GeneratorError, EncodingError
+    unserializable = record.attribute_names.select do |name|
+      record.read_attribute(name)
+      false
+    rescue JSON::GeneratorError, EncodingError => e
+      Rails.logger.warn(
+        "[Lineage] #{record.class.name} ##{record.id} #{name} holds an unserializable value " \
+          "(#{e.class}: #{e.message}); replacing it with the locked row's"
+      )
+      true
+    end
+    unsaved = (record.attribute_names - unserializable).select { |name| record.attribute_changed?(name) }
+    [ unsaved, unserializable ]
   end
 
   MODELS = [ Epic, Job, WorkIntent, WorkUnit, Workflow, Step, Run ].freeze
