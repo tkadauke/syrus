@@ -51,7 +51,7 @@ RSpec.describe Permissions::JobLifecycle do
   end
 
   it "defaults lifecycle mutations to ask and raises no registry findings for lifecycle tools" do
-    expect(chat_entries.fetch("cancel_job").descriptor.defaults.values.uniq).to eq([ :ask ])
+    expect(chat_entries.fetch("close_job").descriptor.defaults.values.uniq).to eq([ :ask ])
 
     findings = Permissions::CapabilityRegistryValidator.for_application.findings
     lifecycle = findings.select do |finding|

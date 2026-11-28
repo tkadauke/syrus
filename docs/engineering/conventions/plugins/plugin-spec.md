@@ -378,7 +378,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::JobStateSerializer` (since 0.1.16) — Builds the per-record degraded error entry used when one row of a list payload fails to serialize; other serializer methods are not promised. Supported members: `per_record_error`.
 - `Syrus::Host::JobSystemKindMainBranchRepair` (since 0.1.16) — Core constant used by the main-branch health plugin; the value itself is the supported contract. Only the listed members are supported.
 - `Syrus::Host::JobVisibilityRestriction` (since 0.1.16) — Declarative plugin point a plugin includes to contribute; the contribution hooks it documents are the contract and host dispatch is not promised. Only the listed members are supported.
-- `Syrus::Host::Jobs` (since 0.1.16) — Queries Jobs by visibility, state, and ranking and creates them; every method returns a relation or plain value, and Job transitions, persistence, and callbacks are not promised. Supported members: `all`, `create!`, `find`, `find_by`, `none`, `open_threads`, `priority_rank`, `terminal_states`, `transaction`, `user_facing_kinds`, `visible_to`, `where`.
+- `Syrus::Host::Jobs` (since 0.1.16) — Queries Jobs by visibility, state, closure metadata, and ranking and creates them; every method returns a relation or plain value, and Job transitions, persistence, and callbacks are not promised. Supported members: `all`, `closure_reasons`, `create!`, `find`, `find_by`, `none`, `open_threads`, `priority_rank`, `successful_closure_reasons`, `terminal_states`, `transaction`, `user_facing_kinds`, `visible_to`, `where`.
 - `Syrus::Host::JunitXmlParser` (since 0.1.16) — Parses JUnit XML test reports; ParseError is raised on malformed input. Supported members: `ParseError`, `parse`.
 - `Syrus::Host::KubernetesCluster` (since 0.1.16) — Queries registered Kubernetes clusters through basic finders; credentials and unlisted columns are not promised. Only the listed members are supported. Supported members: `all`, `count`, `find`, `find_by`, `find_each`, `new`, `order`, `where`.
 - `Syrus::Host::LandedCommit` (since 0.1.16) — Queries landed-commit records. Supported members: `where`.
@@ -426,7 +426,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::PendingActionToolSupport` (since 0.1.16) — Mixin for MCP tools that create pending actions; the action lifecycle is not promised. Only the listed members are supported.
 - `Syrus::Host::PendingWorkWakeup` (since 0.1.16) — Wakes the scheduler after an input source finds pending work for a repository. Supported members: `call`.
 - `Syrus::Host::PerformanceLogEvent` (since 0.1.16) — Reads performance-log event retention bounds (retention_floor, retention_window); event storage is not promised. Only the listed members are supported. Supported members: `retention_floor`, `retention_window`.
-- `Syrus::Host::PerformanceLogging` (since 0.1.16) — Times named plugin phases; event storage and thresholds are not promised. Only the listed members are supported. Supported members: `phase`.
+- `Syrus::Host::PerformanceLogging` (since 0.1.16) — Times named plugin phases and exposes recent slow-SQL observations without exposing event storage internals. Only the listed members are supported. Supported members: `phase`, `recent_slow_sql`.
 - `Syrus::Host::PermissionAuthorizationDecision` (since 0.1.16) — Bases plugin authorization decisions returned by the permission engine; persistence is not promised. Only the listed members are supported. Supported members: `new`.
 - `Syrus::Host::PermissionAuthorizationRequest` (since 0.1.16) — Bases plugin authorization requests evaluated by the permission engine; evaluation is not promised. Only the listed members are supported. Supported members: `new`.
 - `Syrus::Host::PermissionCapabilityAdapter` (since 0.1.16) — Builds capability descriptors from plugin tool definitions, registry entries, and coworker-parity entries; the descriptor schema beyond essential? is not promised. Only the listed members are supported. Supported members: `for_coworker_parity`, `for_plugin_definition`, `for_registry_entry`, `normalize_arguments`, `redact_arguments`.
@@ -664,4 +664,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 150264 bytes (UTF-8, including this line).
+Size: 150385 bytes (UTF-8, including this line).

@@ -2508,17 +2508,19 @@ Declarative plugin point a plugin includes to contribute; the contribution hooks
 
 Since: `0.1.16`
 
-Queries Jobs by visibility, state, and ranking and creates them; every method returns a relation or plain value, and Job transitions, persistence, and callbacks are not promised.
+Queries Jobs by visibility, state, closure metadata, and ranking and creates them; every method returns a relation or plain value, and Job transitions, persistence, and callbacks are not promised.
 
 Supported members:
 
 - `all`
+- `closure_reasons`
 - `create!`
 - `find`
 - `find_by`
 - `none`
 - `open_threads`
 - `priority_rank`
+- `successful_closure_reasons`
 - `terminal_states`
 - `transaction`
 - `user_facing_kinds`
@@ -3018,11 +3020,12 @@ Supported members:
 
 Since: `0.1.16`
 
-Times named plugin phases; event storage and thresholds are not promised. Only the listed members are supported.
+Times named plugin phases and exposes recent slow-SQL observations without exposing event storage internals. Only the listed members are supported.
 
 Supported members:
 
 - `phase`
+- `recent_slow_sql`
 
 ### `Syrus::Host::PermissionAuthorizationDecision`
 

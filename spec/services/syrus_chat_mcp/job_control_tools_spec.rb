@@ -1146,8 +1146,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
           Mcp::Tools::ApproveJobTool,
           Mcp::Tools::UnapproveJobTool,
           Mcp::Tools::SetJobPriorityTool,
-          Mcp::Tools::CancelJobTool,
-          Mcp::Tools::CloseJobSuccessfullyTool,
+          Mcp::Tools::CloseJobTool,
           Mcp::Tools::RetryJobTool,
           Mcp::Tools::ForceFailJobTool,
           Mcp::Tools::RebaseJobTool
@@ -1189,26 +1188,16 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
       expect(job.reload.priority).to eq("high")
     end
 
-    it "allows an admin to cancel another user's job" do
+    it "allows an admin to request closure of another user's job" do
       job = Factories.job_record(repository: other_repository, state: "queued")
 
-      response = admin_call("cancel_job", job_id: job.id, reason: "No longer needed.")
-
-      expect(response.dig(:result, :isError)).to be_falsey
-      pending_action = admin_chat_session.pending_actions.find(payload(response)[:pending_action_id])
-      expect(pending_action).to have_attributes(action: "cancel_job", payload: { "job_id" => job.id, "reason" => "No longer needed." })
-    end
-
-    it "allows an admin to request a successful close for another user's job" do
-      job = Factories.job_record(repository: other_repository, state: "approved")
-
-      response = admin_call("close_job_successfully", job_id: job.id, closure_reason: "not_needed")
+      response = admin_call("close_job", job_id: job.id, reason: "obsolete")
 
       expect(response.dig(:result, :isError)).to be_falsey
       pending_action = admin_chat_session.pending_actions.find(payload(response)[:pending_action_id])
       expect(pending_action).to have_attributes(
-        action: "close_job_successfully",
-        payload: { "job_id" => job.id, "closure_reason" => "no_changes" }
+        action: "close_job",
+        payload: include("job_id" => job.id, "closure_reason" => "obsolete")
       )
     end
 
