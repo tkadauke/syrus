@@ -290,6 +290,33 @@ RSpec.describe StackBaseFreshness, :ci_only do
     expect { barrier(validator: -> { false }).ensure_fresh! }.to raise_error(described_class::ValidationFailed)
   end
 
+  # Regression: the failed rebase stayed checked out. It descends from the live
+  # parent, so the in-place rerun of pr_open found it "fresh", skipped
+  # validation, and published the very tree that had just failed it.
+  it "restores the pre-rebase head when post-rebase validation fails, so a rerun validates again" do
+    pre_rebase_head = sh(child, "rev-parse", "HEAD")
+    live = force_rebase_parent!
+
+    expect { barrier(validator: -> { false }).ensure_fresh! }.to raise_error(described_class::ValidationFailed)
+    expect(sh(child, "rev-parse", "HEAD")).to eq(pre_rebase_head)
+    expect(barrier.descends_from?(live)).to be(false)
+    expect(workflow.reload.artifact(described_class::PREPARED_ARTIFACT)["sha"]).to eq(@prepared)
+
+    validated = 0
+    result = barrier(validator: -> { validated += 1; true }).ensure_fresh!
+    expect(result.status).to eq(:rebased)
+    expect(validated).to eq(1)
+  end
+
+  it "restores the pre-rebase head when post-rebase validation raises" do
+    pre_rebase_head = sh(child, "rev-parse", "HEAD")
+    force_rebase_parent!
+
+    expect { barrier(validator: -> { raise Timeout::Error, "grader timed out" }).ensure_fresh! }
+      .to raise_error(Timeout::Error)
+    expect(sh(child, "rev-parse", "HEAD")).to eq(pre_rebase_head)
+  end
+
   it "refuses to proceed when the live parent head cannot be resolved" do
     expect { barrier(fetch: -> { "" }).ensure_fresh! }.to raise_error(described_class::AwaitingStableBase)
   end

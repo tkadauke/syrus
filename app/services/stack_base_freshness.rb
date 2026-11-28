@@ -98,8 +98,9 @@ class StackBaseFreshness
       history << live
       rebases += 1
       say("stack base #{@parent_ref} moved (#{short(prepared)} -> #{short(live)}); rebasing completed work (attempt #{rebases}/#{@max_rebases})")
+      pre_rebase_head = head_sha
       rebase_onto!(live, prepared, history)
-      validate!(live, prepared, history)
+      validate_or_restore!(live, prepared, history, pre_rebase_head)
       prepared = live
       record_prepared!(live)
     end
@@ -234,6 +235,30 @@ class StackBaseFreshness
     end
   rescue GitRunner::GitError
     []
+  end
+
+  # A rebased tree that failed (or could not finish) post-rebase validation
+  # must not stay checked out. It descends from the live parent, so the next
+  # pr_open on this workspace -- the in-place rerun seconds later -- found it
+  # "fresh", skipped validation, and published exactly the tree that had just
+  # failed it. Restoring the pre-rebase head makes every later attempt rebase
+  # and validate again.
+  def validate_or_restore!(live, prepared, history, pre_rebase_head)
+    validate!(live, prepared, history)
+  rescue StandardError
+    restore_head!(pre_rebase_head)
+    raise
+  end
+
+  def restore_head!(sha)
+    return if sha.blank?
+
+    @git.run("reset", "--hard", sha, chdir: @path)
+    say("restored #{short(sha)} after the rebased tree failed post-rebase validation")
+  end
+
+  def head_sha
+    @git.run("rev-parse", "HEAD", chdir: @path).strip
   end
 
   def validate!(live, prepared, history)

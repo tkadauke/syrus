@@ -1001,7 +1001,10 @@ the parent was rebased meanwhile. If that replay conflicts, `pr_open` fails with
 `stack_base_agent_rebase -> grade loop repaired by landing_fix -> pr_open`. A
 second conflict in that last `pr_open` fails the Workflow instead of resolving
 again. A parent that keeps moving, or a replay that fails validation, still
-ends as `awaiting_stable_base`, which is retried.
+ends as `awaiting_stable_base`, which is retried. A replay that fails
+validation is undone before the step fails, so every retry replays onto the
+live parent and validates again; a rebased tree that failed validation is
+never published.
 
 ### post_implementation_review
 
