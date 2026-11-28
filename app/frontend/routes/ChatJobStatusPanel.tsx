@@ -24,7 +24,7 @@ function jobBorderClass(job: ChatJobStatusJobItem): string {
   if (job.blocker) return job.blocker.reason === "awaiting_review" ? "border-l-amber-400" : "border-l-red-500"
 
   const s = job.active_workflow?.state || job.state
-  if (s === "pr_merged" || s === "external_pr_merged" || s === "no_changes") return "border-l-emerald-500"
+  if (s === "pr_merged" || s === "external_pr_merged" || s === "not_needed") return "border-l-emerald-500"
   if (s === "implemented" || s === "approved" || s === "landing") return "border-l-amber-400"
   if (s === "open" || s === "coding" || s === "queued" || s === "running") return "border-l-info"
   return "border-l-gray-300"

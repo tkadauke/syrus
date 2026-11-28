@@ -38,8 +38,8 @@ module Mcp::Tools
 
     class << self
       def call(job_id:, reason:, references: nil, note: nil, server_context:)
-        definition = Job::ClosureReason.find(reason)
         return Mcp::Tools.invalid("reason is required") if reason.blank?
+        definition = Job::ClosureReason.find(reason)
         return Mcp::Tools.invalid("unknown closure reason: #{reason}") unless definition
 
         references = Array(references)
@@ -53,6 +53,23 @@ module Mcp::Tools
 
         normalized_references = normalize_references!(job, references)
         context = McpToolContext.from_server_context(server_context)
+        if autonomous_coworker_close?(context:, job:, definition:, arguments: {
+          job_id:, reason:, references:, note:
+        }.compact)
+          StateTransition.with_source("operator", user: context.user, reason: definition.reason,
+                                      metadata: { "actor_type" => "coworker", "actor_id" => context.agent_actor.id,
+                                                  "chat_session_id" => context.chat_session.id, "via" => "tool" }) do
+            ApplicationRecord.transaction do
+              job.cancel_active_execution!
+              job.close_with_reason!(definition.reason, references: normalized_references, note:)
+            end
+          end
+          return Mcp::Tools.success(
+            state: job.reload.state, job_id: job.id, closure_reason: definition.reason,
+            message: "Closed #{job.slug} as #{definition.reason}."
+          )
+        end
+
         pending_action = create_pending_action_for_current_message!(
           server_context,
           server_context.fetch(:chat_session),
@@ -96,9 +113,25 @@ module Mcp::Tools
           when "epic"
             epic = Epic.find(id)
             raise ArgumentError, "referenced Epic must belong to the same repository" unless epic.repository_id == job.repository_id
+          when "pr"
+            recorded_jobs = job.repository.jobs.where.not(id: job.id)
+            recorded = recorded_jobs.where(pr_number: id).or(recorded_jobs.where(external_pr_number: id)).exists? ||
+              JobPrLink.joins(:job).where.not(job_id: job.id)
+                .where(jobs: { repository_id: job.repository_id }, pr_number: id).exists?
+            raise ArgumentError, "referenced PR must be recorded in the same repository" unless recorded
           end
           { "type" => type, "id" => id }
         end
+      end
+
+      def autonomous_coworker_close?(context:, job:, definition:, arguments:)
+        actor = context.agent_actor
+        return false unless definition.agent_without_confirmation
+        return false unless actor&.respond_to?(:kind) && actor.kind == "coworker"
+        return false unless job.origin == "coworkers" && job.origin_id.to_s == actor.id.to_s
+
+        descriptor = McpToolRegistry.entries(surface: :coworker).find { |entry| entry.tool == self }&.descriptor
+        descriptor && context.permission_authorized_for?(tool_name: tool_name, descriptor:, arguments:)
       end
     end
   end

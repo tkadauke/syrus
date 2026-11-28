@@ -21,6 +21,47 @@ RSpec.describe MaintenanceTasks::Definitions::JobClosureReasonBackfill do
     expect(task.checkpoint.fetch("after_id")).to be >= duplicate.id
   end
 
+  it "uses the recorded PR-state lookup when merge evidence is not stored on the Job" do
+    job = Factories.job_record(user:, repository:, state: "closed", closure_reason: "pr_approved", pr_number: 42)
+    resolver = instance_double(Steps::LinkedPullRequest, resolve: Steps::LinkedPullRequest::Result.new(state: :merged, number: 42))
+    allow(Steps::LinkedPullRequest).to receive(:new).and_return(resolver)
+
+    definition.perform_batch(task)
+
+    expect(job.reload.closure_reason).to eq("pr_merged")
+    expect(Steps::LinkedPullRequest).to have_received(:new).with(
+      link: have_attributes(pr_number: 42), repository:, user:
+    )
+  end
+
+  it "preserves closing-transition actor provenance while adding normalized closure evidence" do
+    job = Factories.job_record(user:, repository:, state: "implemented")
+    StateTransition.with_source("operator", user:, metadata: { "actor_type" => "human", "via" => "UI" }) do
+      job.update!(closure_reason: "no_changes")
+      job.close!
+    end
+
+    definition.perform_batch(task)
+
+    transition = StateTransition.for_subject(job).where(to_state: "closed").recent.first
+    expect(transition.metadata).to include(
+      "actor_type" => "human", "actor_id" => user.id, "via" => "UI",
+      "closure_reason" => "not_needed", "closure_references" => []
+    )
+  end
+
+  it "recovers a registered cancellation reason from the closing transition" do
+    job = Factories.job_record(user:, repository:, state: "implemented")
+    StateTransition.with_source("operator", user:, reason: "obsolete") do
+      job.update!(closure_reason: "cancelled")
+      job.close!
+    end
+
+    definition.perform_batch(task)
+
+    expect(job.reload.closure_reason).to eq("obsolete")
+  end
+
   it "is idempotent after its checkpoint reaches the end" do
     job = Factories.job_record(user:, repository:, state: "closed", closure_reason: "no_changes")
 

@@ -258,7 +258,10 @@ module Api
               next
             end
 
-            job.cancel_active_runs_and_close!("cancelled")
+            StateTransition.with_source(
+              "operator", user: Current.user, reason: "cancelled",
+              metadata: { "actor_type" => "human", "actor_id" => Current.user.id, "via" => "UI" }
+            ) { job.cancel_active_runs_and_close!("cancelled") }
             closed_ids << job.id
           end
 

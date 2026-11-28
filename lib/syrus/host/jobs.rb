@@ -14,6 +14,8 @@ module Syrus
       def self.user_facing_kinds = ::Job::Kind.user_facing_values
 
       def self.terminal_states = ::Job::TERMINAL_STATES
+      def self.closure_reasons = ::Job::ClosureReason.values
+      def self.successful_closure_reasons = ::Job::ClosureReason.successful_values
     end
   end
 end

@@ -1,12 +1,5 @@
 module App
   class SetupStatus
-    SUCCESSFUL_CLOSURE_REASONS = %w[
-      pr_merged
-      external_pr_merged
-      pr_approved
-      no_changes
-    ].freeze
-
     def self.call(user:)
       new(user).as_json
     end
@@ -155,7 +148,7 @@ module App
     end
 
     def successful_first_job?
-      @successful_first_job = user.jobs.where(closure_reason: SUCCESSFUL_CLOSURE_REASONS).exists? unless defined?(@successful_first_job)
+      @successful_first_job = user.jobs.where(closure_reason: Job::ClosureReason.successful_values).exists? unless defined?(@successful_first_job)
       @successful_first_job
     end
 

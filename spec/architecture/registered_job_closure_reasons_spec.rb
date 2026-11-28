@@ -12,7 +12,7 @@ RSpec.describe "Job closure reason registration" do
     offenders = ROOTS.flat_map do |root|
       Dir[Rails.root.join(root, "**/*.rb")].filter_map do |path|
         reasons = File.read(path).scan(CALL_PATTERN).flatten
-        unknown = reasons.reject { |reason| registered.include?(Job::ClosureReason.normalize(reason)) }
+        unknown = reasons.reject { |reason| registered.include?(reason) }
         "#{Pathname(path).relative_path_from(Rails.root)}: #{unknown.join(', ')}" if unknown.any?
       end
     end
