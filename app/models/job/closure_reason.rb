@@ -5,12 +5,13 @@ class Job
   module ClosureReason
     CATEGORIES = %w[delivered replaced declined gave_up external bookkeeping cancelled].freeze
 
-    Entry = Data.define(:reason, :category, :success, :requires_reference, :requires_note, :agent_without_confirmation) do
+    Entry = Data.define(:reason, :category, :success, :requires_reference, :requires_note,
+                        :agent_without_confirmation, :tracks_external_pr_terminal_state) do
       def initialize(reason:, category:, success: false, requires_reference: false, requires_note: false,
-                     agent_without_confirmation: false)
+                     agent_without_confirmation: false, tracks_external_pr_terminal_state: false)
         raise ArgumentError, "unknown closure category: #{category}" unless CATEGORIES.include?(category.to_s)
         super(reason: reason.to_s, category: category.to_s, success:, requires_reference:, requires_note:,
-              agent_without_confirmation:)
+              agent_without_confirmation:, tracks_external_pr_terminal_state:)
       end
     end
 
@@ -69,6 +70,7 @@ class Job
     def fetch(reason) = by_reason.fetch(reason.to_s)
     def find(reason) = by_reason[reason.to_s]
     def successful_values = entries.select(&:success).map(&:reason).freeze
+    def external_pr_tracker_values = entries.select(&:tracks_external_pr_terminal_state).map(&:reason).freeze
     def grouped = entries.group_by(&:category)
     def normalize(reason) = LEGACY_ALIASES.fetch(reason.to_s, reason.to_s)
   end

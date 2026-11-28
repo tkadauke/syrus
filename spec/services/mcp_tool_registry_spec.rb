@@ -169,8 +169,10 @@ RSpec.describe McpToolRegistry do
 
       expect(coworker_names).to include(*expected_shared)
       expect(coworker_names).to include(
-        "approve_job", "cancel_job", "read_workflow", "read_run_transcript", "list_pending_actions"
+        "approve_job", "close_job", "read_workflow", "read_run_transcript", "list_pending_actions"
       )
+      expect(chat_entries.map(&:tool_name)).not_to include("cancel_job", "close_job_successfully")
+      expect(coworker_names).not_to include("cancel_job", "close_job_successfully")
       # Admin tools are shared; `user.admin?` is applied to the owner.
       expect(coworker_names).to include("admin_overview", "force_fail_job")
       # Coworker-specific absences are owned and tested by the coworkers plugin

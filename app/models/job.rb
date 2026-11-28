@@ -596,7 +596,7 @@ class Job < ApplicationRecord
   # A Job marked investigation-only at creation time: no PR is expected.
   # Drives Workflows::Investigation (prepare -> investigate -> submit_report)
   # instead of Workflows::Initial in #create_initial_run, so a blank diff
-  # never dead-ends the Job in the generic no_changes closure with no
+  # never dead-ends the Job in the generic not_needed closure with no
   # narrative captured.
   #
   # Set either by InvestigationJobs::Creator (a `direct` Job from a confirmed
@@ -1557,7 +1557,7 @@ class Job < ApplicationRecord
     LandingFailureCode.resolve(landing_failure_code) ||
       LandingFailureCode.legacy_from_reason(landing_failure_reason)
   end
-  # The closure reason an operator (or the close_job_successfully chat/admin
+  # The closure reason an operator (or the close_job chat
   # tool) applies to an investigation Job after reviewing its submitted
   # report -- see Workflows::Investigation. Investigation Jobs never close
   # themselves; this is only ever applied by an explicit operator action.

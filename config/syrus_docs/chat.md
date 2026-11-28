@@ -104,22 +104,21 @@ add_dependency_job_id)` atomically swaps one prerequisite while preserving its
 satisfaction mode by default. Repository, cycle, and Epic-chain validation is
 applied to the final edge set, and dependency wakeups run only after commit.
 
-Nine chat-sidecar tools wire into this infrastructure: `reopen_job`,
-`retry_job`, `cancel_job`, `close_job_successfully`, `force_landing_recheck`,
+Eight chat-sidecar tools wire into this infrastructure: `reopen_job`,
+`retry_job`, `close_job`, `force_landing_recheck`,
 `admin_kill_process`, `approve_job`, `unapprove_job`, and `archive_epic`.
 `archive_epic` always creates a single pending confirmation because confirming
 the archive cancels and closes every still-open child Job. The Job/process
-tools each accept either a singular id param (`job_id`/`process_id`) for the
+tools that support grouping accept either a singular id param (`job_id`/`process_id`) for the
 original single-target behavior, or a plural array param
 (`job_ids`/`process_ids`) that creates one `PendingActionGroup` instead of one
 pending action per id. Passing both or neither is rejected before anything is
-created. `close_job_successfully`
-takes one `closure_reason` for the whole call, applied identically to every
-member's payload -- targets that need different reasons require separate
-calls. `approve_job` and `unapprove_job` keep executing immediately and
+created. `close_job` is deliberately single-target: it requires a registered
+semantic reason and any references or note declared by that reason, so each
+Job's evidence remains explicit. `approve_job` and `unapprove_job` keep executing immediately and
 synchronously for a single `job_id` (unchanged behavior, no pending action
 at all), but a `job_ids` array now goes through the same grouped
-pending-confirmation path as the other six tools, since batching several
+pending-confirmation path where applicable, since batching several
 approvals/unapprovals behind one operator confirmation is exactly the
 higher-risk case this infrastructure exists for.
 
@@ -204,8 +203,8 @@ whole request. Once confirmed, grouped members execute independently and the
 group reports each member's success or failure.
 
 `hold_job` stops a Job that is executing before its turn without closing it.
-You may hold Jobs you own; admins may hold any Job (the same rule as
-`cancel_job`). On confirmation it cancels the Job's active Runs and Workflows, releases their
+You may hold Jobs you own; admins may hold any Job. On confirmation it cancels
+the Job's active Runs and Workflows, releases their
 work-unit locks, and returns the Job to waiting on its unsatisfied
 dependencies (or to backlog with `to_backlog`, for Jobs without a PR). The Job,
 its PR and its branch are kept. It requires a `reason` and refuses a Job with

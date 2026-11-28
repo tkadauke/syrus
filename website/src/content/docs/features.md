@@ -1454,11 +1454,10 @@ cleanup, state transitions, execution-placement overrides, and CI-repair
 reruns. These batches are capped and deduplicated. Each target is revalidated
 when confirmed and reports its own applied, ineligible, or failed outcome, so
 one changed target does not roll back successful repairs for the others.
-Successful Job close is separate from cancellation: `close_job_successfully`
-records a successful closure reason such as `not_needed`, which satisfies
-dependencies and Epic progress, while `cancel_job` remains non-successful. When
-the Job has a tracked PR, Syrus can post the supplied explanation and close the
-PR after confirmation; any GitHub cleanup failure is reported in chat.
+Agents close Jobs through `close_job`, which requires a registered semantic
+reason plus any references or note declared by that reason. Successful reasons
+such as `not_needed` satisfy dependencies and Epic progress, while replaced,
+declined, external, and bookkeeping reasons keep their distinct semantics.
 On the Job detail page, implementation retries can also be enqueued with any
 other agent provider the operator has configured. That retry-with-provider
 choice is one-shot for the retry workflow. The Job detail page also has a
