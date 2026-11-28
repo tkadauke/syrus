@@ -68,7 +68,8 @@ class StackRebasePlan
         "pr_number" => stack_job.pr_number || stack_job.external_pr_number,
         "branch_name" => stack_job.branch_name,
         "base_branch" => base_branch_for(stack_job, base_overrides),
-        "parent_job_id" => stack_job.parent_job_id
+        "parent_job_id" => stack_job.parent_job_id,
+        "head_sha" => stack_job.head_sha
       }
     end
     merged
