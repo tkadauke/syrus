@@ -30,12 +30,16 @@ describe("native review haptics adapter", () => {
     ])
   })
 
-  it("does not begin incremental feedback for reduced motion or forward invalid distances", () => {
+  it("preserves the commit lifecycle for reduced motion without forwarding invalid distances", () => {
     const postMessage = vi.fn()
     Object.assign(window, { webkit: { messageHandlers: { syrusHaptics: { postMessage } } } })
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })))
     beginReviewDragHaptics("drag_4")
     moveReviewDragHaptics("drag_4", Number.NaN)
-    expect(postMessage).not.toHaveBeenCalled()
+    commitReviewDragHaptics("drag_4")
+    expect(postMessage.mock.calls.map(([message]) => message)).toEqual([
+      { type: "begin", gestureId: "drag_4", increment: 24 },
+      { type: "commit", gestureId: "drag_4" }
+    ])
   })
 })

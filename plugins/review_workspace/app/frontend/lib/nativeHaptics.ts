@@ -8,7 +8,6 @@ function handler(): HapticsHandler | undefined {
 export const REVIEW_DRAG_HAPTIC_INCREMENT = 24
 
 export function beginReviewDragHaptics(gestureId: string, increment = REVIEW_DRAG_HAPTIC_INCREMENT) {
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return
   handler()?.postMessage({ type: "begin", gestureId, increment })
 }
 
