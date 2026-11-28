@@ -129,7 +129,13 @@ RSpec.describe "coworker Job lifecycle tools" do
     audit = Permissions::CoworkerAudit.events_for(coworker).last
     expect(audit.params).to include(
       "permission_rule_id" => rule.id, "job_id" => job.id,
-      "autonomous_action" => "approve_job"
+      "autonomous_action" => "approve_job",
+      "evidence" => include("action" => "approve_job", "repository_id" => repository.id, "permission_rule_id" => rule.id),
+      "guardrail_outcomes" => include(
+        "required_reviews" => include("passed" => true),
+        "sensitive_change_carve_out" => include("passed" => true),
+        "regression_proof" => include("passed" => true)
+      )
     )
   end
 

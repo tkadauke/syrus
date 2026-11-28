@@ -195,6 +195,20 @@ export type CoworkerApproval = {
     accent_hex: string | null
   }
 }
+export type CoworkerAutonomyPayload = {
+  actions: {
+    id: number
+    action: "propose_job" | "approve_job" | "submit_chat_feedback" | "cancel_job" | "retry_job"
+    occurred_at: string
+    rule_id: number
+    evidence: Record<string, unknown>
+    guardrail_outcomes: Record<string, { passed: boolean; reason?: string } & Record<string, unknown>>
+    job: { id: number; slug: string; title: string; path: string; state: string; held: boolean } | null
+    hold_available: boolean
+  }[]
+  digest: Record<string, number>
+  autonomy_enabled: boolean
+}
 export type CoworkerModelOptions = {
   provider: string
   provider_label: string
@@ -284,6 +298,9 @@ export function fetchCoworkerApprovals(id: string) {
 }
 export const decideCoworkerApproval = (coworkerId: string, approvalId: number, decision: "approve" | "reject") =>
   postJson<{ approval: CoworkerApproval }>(`/api/v1/app/coworkers/${coworkerId}/approvals/${approvalId}/${decision}`)
+export const fetchCoworkerAutonomy = (id: string) => getJson<CoworkerAutonomyPayload>(`/api/v1/app/coworkers/${id}/autonomy`)
+export const disableCoworkerAutonomy = (id: string) => postJson<{ revoked: number }>(`/api/v1/app/coworkers/${id}/autonomy/disable`)
+export const holdAutonomousJob = (jobId: number) => postJson(`/api/v1/app/jobs/${jobId}/pause`)
 export function createCoworkerSchedule(
   id: string,
   schedule: { name: string; prompt: string; kind: string; schedule_input?: string; fire_at?: string; after_run: "wake" | "quiet" }

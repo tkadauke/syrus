@@ -109,6 +109,7 @@
     "about": "About (optional)"
   },
   "tabs": {
+    "autonomy": "Autonomy inbox",
     "chat": "Chat",
     "chats": "Chats",
     "profile": "Profile",
@@ -118,6 +119,35 @@
     "memory": "Memory",
     "workspace": "Workspace",
     "activity": "Activity"
+  },
+  "autonomy": {
+    "title": "Autonomy inbox",
+    "description": "Actions this coworker took independently, with the rule, evidence, and guardrail results that allowed them.",
+    "loading": "Loading autonomous actions…",
+    "error": "Autonomous actions could not be loaded.",
+    "kill_switch": "Disable all autonomy",
+    "kill_confirm": "Disable all five autonomy capabilities for this coworker?",
+    "digest_title": "Last 24 hours",
+    "digest_description": "Daily digest of autonomous actions by this coworker.",
+    "empty_digest": "No autonomous actions today.",
+    "action_summary": "{{action}} on {{job}} under rule {{rule}}",
+    "hold": "Hold Job",
+    "held": "Held",
+    "passed": "Passed",
+    "failed": "Failed",
+    "evidence": "Evidence",
+    "empty": "No autonomous actions in the last 24 hours.",
+    "guardrails": {
+      "repository_scope": "Repository opt-in",
+      "own_job": "Coworker's own Job",
+      "open_job_budget": "Open Job budget",
+      "self_approval_budget": "Self-approval budget",
+      "feedback_round_budget": "Feedback-round budget",
+      "implementation_workflow": "Implementation Workflow",
+      "required_reviews": "Required reviews",
+      "sensitive_change_carve_out": "Sensitive-change carve-out",
+      "regression_proof": "Regression proof"
+    }
   },
   "approvals": {
     "loading": "Loading approvals…",

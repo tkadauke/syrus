@@ -115,6 +115,7 @@
     "about": "De collega (facultativum)"
   },
   "tabs": {
+    "autonomy": "Capsa autonomiae",
     "chat": "Colloquium",
     "chats": "Colloquia",
     "profile": "Forma",
@@ -124,6 +125,35 @@
     "memory": "Memoria",
     "workspace": "Spatium",
     "activity": "Acta"
+  },
+  "autonomy": {
+    "title": "Capsa autonomiae",
+    "description": "Actiones quas hic socius sua sponte fecit, cum regula, probationibus, et eventibus custodiarum.",
+    "loading": "Actiones autonomae onerantur…",
+    "error": "Actiones autonomae onerari non potuerunt.",
+    "kill_switch": "Omnem autonomiam exstingue",
+    "kill_confirm": "Quinque facultates autonomiae huius socii exstinguere?",
+    "digest_title": "Horae XXIV recentes",
+    "digest_description": "Digestum diurnum actionum autonomarum huius socii.",
+    "empty_digest": "Nullae actiones autonomae hodie.",
+    "action_summary": "{{action}} in {{job}} sub regula {{rule}}",
+    "hold": "Job retine",
+    "held": "Retentus",
+    "passed": "Transiit",
+    "failed": "Defecit",
+    "evidence": "Probationes",
+    "empty": "Nullae actiones autonomae intra horas XXIV.",
+    "guardrails": {
+      "repository_scope": "Optio repositorii",
+      "own_job": "Job proprium socii",
+      "open_job_budget": "Modus Job aperti",
+      "self_approval_budget": "Modus approbationum propriarum",
+      "feedback_round_budget": "Modus circuituum responsionis",
+      "implementation_workflow": "Workflow exsecutionis",
+      "required_reviews": "Recognitiones requisitae",
+      "sensitive_change_carve_out": "Exceptio mutationum sensibilium",
+      "regression_proof": "Probatio regressionis"
+    }
   },
   "approvals": {
     "loading": "Approbationes onerantur…",

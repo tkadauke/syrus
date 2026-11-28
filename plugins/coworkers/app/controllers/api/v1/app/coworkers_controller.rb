@@ -54,6 +54,18 @@ module Api
           }
         end
 
+        def autonomy
+          coworker = authorized_coworker
+          render json: Coworkers::AutonomyInbox.new(coworker:, user: Syrus::Host::Current.user).call
+        end
+
+        def disable_autonomy
+          coworker = find_coworker
+          authorize coworker, :manage_grants?, policy_class: CoworkerPolicy
+          revoked = Coworkers::AutonomyKillSwitch.call(coworker:, actor: Syrus::Host::Current.user)
+          render json: { revoked: }
+        end
+
         def schedules
           coworker = authorized_coworker
           render json: { schedules: schedules_json(coworker) }
