@@ -36,8 +36,10 @@ cookies live in the web view's persistent data store.
 
 To skip the screen in development or UI automation, pass a launch argument
 (also settable in the Xcode scheme): `-SyrusServerURL http://localhost:3000`.
-Use **⋯ → Switch server** to return to the connection screen; this unregisters
-the device's push token from the old server and clears that server's web data.
+Use **⋯ → Server settings** to see the exact selected origin or choose another
+recent server. Changing it unregisters the device's push token from the old
+server, clears that server's web data, reconnects, and safely repeats push
+registration after sign-in.
 
 Navigation: same-origin pages stay in the app; tapped cross-origin links open
 in Safari; cross-origin redirects (e.g. sign-in via GitHub) stay in-app. The
@@ -188,7 +190,7 @@ cannot do it.
 6. Send again, background the app, tap the notification: the app opens the
    Notifications page; *Last push* shows `test (tapped)` and *Last deep link*
    shows `opened /notifications`. Repeat from a force-quit state.
-7. Sign out in the web UI (or ⋯ → *Switch server*): Diagnostics/the server no
+7. Sign out in the web UI (or change origins in *Server settings*): Diagnostics/the server no
    longer lists the device, and a test push sends nothing to it.
 8. Switch to a second server, sign in, and confirm the device registers there and
    not on the first.
@@ -201,13 +203,13 @@ where to look (`Syrus/Web/WebFailure.swift`):
 
 | Source | Examples | Recovery |
 | --- | --- | --- |
-| Network problem | offline, timeout, DNS/host unreachable | auto-retries when connectivity returns or the app foregrounds; **Try again** |
-| Server problem | HTTP 5xx, untrusted certificate, TLS failure, dropped connection | **Try again** (hidden for certificate errors), **Change server** |
-| Session expired | main-frame HTTP 401/403 | **Sign in again** restarts at the server root |
-| App problem | web content process killed repeatedly | **Try again** |
+| Network problem | offline, timeout, DNS/host unreachable | auto-retries when connectivity returns or the app foregrounds; **Retry** |
+| Server problem | Untrusted certificate, TLS failure, dropped connection | **Retry** (hidden for certificate errors), **Open Settings** |
+| App problem | web content process killed repeatedly | **Retry** |
 
-Other shell behaviors: a banner shows while offline with a page loaded;
-attachments and non-renderable responses download and open the share sheet;
+Reachable HTTP responses, including error and sign-in pages, remain in the web
+application. Other shell behaviors: a banner shows while offline with a page
+loaded; attachments and non-renderable responses download and open the share sheet;
 pull-to-refresh keeps its spinner until the reload finishes; the keyboard
 shrinks the web view; errors are announced to VoiceOver and the error screen
 scales with Dynamic Type.

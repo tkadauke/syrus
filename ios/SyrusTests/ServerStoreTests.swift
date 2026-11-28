@@ -54,4 +54,20 @@ final class ServerStoreTests: XCTestCase {
 
         XCTAssertEqual(ServerStore(defaults: defaults).selected?.description, "http://localhost:3000")
     }
+
+    func testSettingsDraftPresentsAndParsesSelectedServer() throws {
+        let selected = try ServerURL.parse("https://syrus.example.com:8443")
+        var draft = ServerSettingsDraft(selected: selected)
+
+        XCTAssertEqual(draft.input, selected.description)
+        draft.input = "other.example.com"
+        XCTAssertEqual(try draft.server().description, "https://other.example.com")
+    }
+
+    func testSettingsDraftRejectsInvalidServer() throws {
+        var draft = ServerSettingsDraft(selected: try ServerURL.parse("syrus.example.com"))
+        draft.input = "not a server address"
+
+        XCTAssertThrowsError(try draft.server())
+    }
 }

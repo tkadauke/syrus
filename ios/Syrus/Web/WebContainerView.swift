@@ -6,7 +6,7 @@ import WebKit
 struct WebContainerView: View {
     let server: ServerURL
     @ObservedObject var model: WebViewModel
-    let onSwitchServer: () -> Void
+    let onOpenSettings: () -> Void
     let onEnableNotifications: () -> Void
     let onShowDiagnostics: () -> Void
     let notificationsStatus: String
@@ -31,7 +31,7 @@ struct WebContainerView: View {
             }
 
             if case .failed(let failure) = model.state {
-                ErrorOverlay(server: server, failure: failure, retry: model.reload, switchServer: onSwitchServer)
+                ErrorOverlay(server: server, failure: failure, retry: model.reload, openSettings: onOpenSettings)
             }
         }
         .overlay(alignment: .topTrailing) { menu }
@@ -65,9 +65,9 @@ struct WebContainerView: View {
             Button("Reload", systemImage: "arrow.clockwise", action: model.reload)
             Button(notificationsStatus, systemImage: "bell", action: onEnableNotifications)
             Button("Diagnostics", systemImage: "stethoscope", action: onShowDiagnostics)
+            Button("Server settings", systemImage: "server.rack", action: onOpenSettings)
             Divider()
             Text(server.description)
-            Button("Switch server", systemImage: "server.rack", role: .destructive, action: onSwitchServer)
         } label: {
             Image(systemName: "ellipsis.circle.fill")
                 .font(.title2)
@@ -99,7 +99,7 @@ private struct ErrorOverlay: View {
     let server: ServerURL
     let failure: WebFailure
     let retry: () -> Void
-    let switchServer: () -> Void
+    let openSettings: () -> Void
 
     @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 44
 
@@ -124,9 +124,9 @@ private struct ErrorOverlay: View {
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("web-error-retry")
                     }
-                    Button("Change server", action: switchServer)
+                    Button("Open Settings", action: openSettings)
                         .buttonStyle(.bordered)
-                        .accessibilityIdentifier("web-error-change-server")
+                        .accessibilityIdentifier("web-error-open-settings")
                 }
             }
             .padding(32)

@@ -206,11 +206,9 @@ extension WebViewModel: WKNavigationDelegate {
         if isAttachment || !navigationResponse.canShowMIMEType {
             return decisionHandler(.download)
         }
-        if navigationResponse.isForMainFrame, let status = http?.statusCode,
-           WebFailure.classify(statusCode: status) != nil {
-            mainFrameResponded(statusCode: status)
-            return decisionHandler(.cancel)
-        }
+        // A response proves the server is reachable. Let the web application
+        // render its own HTTP error and sign-in pages instead of replacing
+        // them with native recovery UI.
         decisionHandler(.allow)
     }
 
