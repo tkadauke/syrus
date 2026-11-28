@@ -10,7 +10,7 @@ import * as maintenanceApi from "../api/maintenanceTasks"
 import type { ChatGroupRecord, ChatNavRecord, ChatsIndexPayload, MoreChatsPayload } from "../api/chats"
 import type { MaintenanceTask } from "../api/maintenanceTasks"
 import { recentChatsQueryKey } from "../lib/chatCache"
-import { AppChromeV2 } from "./AppChromeV2"
+import { AppChromeV2, OPEN_CHAT_DRAWER_EVENT } from "./AppChromeV2"
 import {
   SIDEBAR_COLLAPSED_KEY,
   SIDEBAR_WIDTH_KEY,
@@ -90,6 +90,16 @@ describe("AppChromeV2", () => {
     expect(openDrawer).toBeDefined()
     expect(within(openDrawer as HTMLElement).getByRole("button", { name: "Close sidebar" })).toBeInTheDocument()
     expect(within(openDrawer as HTMLElement).getAllByLabelText(/test build, isolated from your production Syrus/i)).toHaveLength(1)
+  })
+
+  it("opens the existing mobile chat drawer for the iOS shell event", () => {
+    renderAppChrome()
+
+    act(() => window.dispatchEvent(new CustomEvent(OPEN_CHAT_DRAWER_EVENT)))
+
+    const openDrawer = screen.getAllByTestId("sidebar-content").at(-1)
+    expect(openDrawer).toBeDefined()
+    expect(within(openDrawer as HTMLElement).getByRole("button", { name: "Close sidebar" })).toBeInTheDocument()
   })
 
   it("uses semantic brand tokens for active primary sidebar links", () => {

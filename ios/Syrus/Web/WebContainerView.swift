@@ -164,6 +164,7 @@ private struct WebViewRepresentable: UIViewRepresentable {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: HapticsBridge.messageName)
         webView.configuration.userContentController.add(context.coordinator.hapticsBridge, name: HapticsBridge.messageName)
         context.coordinator.webView = webView
+        context.coordinator.installChatDrawerGesture(on: webView)
         return webView
     }
 
@@ -176,11 +177,26 @@ private struct WebViewRepresentable: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: HapticsBridge.messageName)
+        coordinator.removeChatDrawerGesture(from: uiView)
     }
 
     final class Coordinator: NSObject {
         weak var webView: WKWebView?
         let hapticsBridge = HapticsBridge()
+        private var chatDrawerEdgeSwipe: ChatDrawerEdgeSwipe?
+
+        func installChatDrawerGesture(on webView: WKWebView) {
+            guard chatDrawerEdgeSwipe == nil else { return }
+            let edgeSwipe = ChatDrawerEdgeSwipe(webView: webView)
+            webView.addGestureRecognizer(edgeSwipe.recognizer)
+            chatDrawerEdgeSwipe = edgeSwipe
+        }
+
+        func removeChatDrawerGesture(from webView: WKWebView) {
+            guard let chatDrawerEdgeSwipe else { return }
+            webView.removeGestureRecognizer(chatDrawerEdgeSwipe.recognizer)
+            self.chatDrawerEdgeSwipe = nil
+        }
 
         @objc func refresh(_ control: UIRefreshControl) {
             webView?.reload()
