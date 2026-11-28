@@ -36,6 +36,7 @@ module Permissions
       "rebase_job" => Operation.new(JOBS, "rebase", WORK_CONTROL, :medium),
       "reopen_job" => Operation.new(JOBS, "reopen", WORK_CONTROL, :medium),
       "close_job_successfully" => Operation.new(JOBS, "close", STATE_CHANGE, :high),
+      "close_job" => Operation.new(JOBS, "close", STATE_CHANGE, :high),
       "check_job_mergeability" => Operation.new(JOBS, "check_mergeability", WORK_CONTROL, :low),
       "unland_job" => Operation.new(JOBS, "unland", WORK_CONTROL, :high),
       "start_epic" => Operation.new(EPICS, "start", WORK_CONTROL, :medium),

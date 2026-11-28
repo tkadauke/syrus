@@ -307,6 +307,8 @@
   "detail_cost": "Sumptus",
   "detail_started": "Inceptum",
   "detail_closed": "Clausum",
+  "closure_unspecified": "non indicatum",
+  "closure_provenance": "ab {{actor}} via {{via}}",
   "detail_emergency_land": "Subitus landing",
   "detail_emergency_capture": "Captura subita",
   "compare_emergency_capture": "Capturam immutabilem compara",
