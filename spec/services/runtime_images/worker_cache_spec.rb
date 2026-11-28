@@ -435,7 +435,7 @@ RSpec.describe RuntimeImages::WorkerCache do
       first = publish("prefetch-bounded-a")
       second = publish("prefetch-bounded-b")
 
-      expect(bounded.prefetch([ first, second ]).map(&:outcome)).to eq(%w[ready ready])
+      expect(bounded.prefetch([ first, second ]).map(&:outcome)).to eq(%w[evicted_size_limit ready])
       expect(RuntimeImageCacheEntry.for_host("w1").pluck(:runtime_image_id)).to contain_exactly(second.id)
     end
 
