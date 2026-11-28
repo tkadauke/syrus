@@ -25,6 +25,7 @@ module RuntimeToolSpecHelpers
       def self.capabilities(_repository, _config) = { stream: "screenshot", input: %w[pointer] }
 
       def start_session(workspace_ref, _config) = { workspace_ref: workspace_ref, pid: 123, port: 4000 }
+      def session_live?(_session_id) = true
       def build_or_reload(_session_id, _options) = { reloaded: true }
       def launch(_session_id, options) = { launched: true, options: options }
       def snapshot(_session_id, options) = { snapshot: true, options: options }

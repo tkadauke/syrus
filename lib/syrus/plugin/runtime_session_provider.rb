@@ -24,6 +24,7 @@ module Syrus
     #     def self.capabilities(repository, config) = ...
     #
     #     def start_session(workspace_ref, config) = ...
+    #     def session_live?(session_id) = ...
     #     def build_or_reload(session_id, options) = ...
     #     def launch(session_id, options) = ...
     #     def snapshot(session_id, options) = ...
@@ -80,6 +81,14 @@ module Syrus
       # record (e.g. metadata).
       def start_session(_workspace_ref, _config)
         raise NotImplementedError, "#{self.class}#start_session is required"
+      end
+
+      # Verifies that the provider-owned process/session behind a persisted
+      # running RuntimeSession is still reachable and usable. Runtime start
+      # calls this before reusing a running record so database state cannot
+      # outlive the provider resource it represents.
+      def session_live?(_session_id)
+        raise NotImplementedError, "#{self.class}#session_live? is required"
       end
 
       # Builds or reloads the running target (e.g. restart a dev server,

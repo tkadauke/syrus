@@ -264,8 +264,8 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
   end
 
   # Starting reused any session that was not stopped, a running one included,
-  # and started its provider again (F147).
-  it "reports a running session instead of starting its provider again" do
+  # and started its provider again.
+  it "reuses a genuinely live running session without starting its provider again" do
     with_workspace do |workspace|
       session = RuntimeSession.create!(
         repository: repository, chat_session: chat_session, workspace_ref: workspace,
@@ -277,7 +277,36 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       body = payload(call(provider: "stub"))
 
       expect(body).to include(id: session.id, state: "running")
-      expect(session.reload.current_runtime_operation).to include("id" => "op-done")
+      expect(session.reload.current_runtime_operation).to include("kind" => "startup", "outcome" => "succeeded")
+    end
+  end
+
+  it "fails and recovers a running record whose provider session is missing" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running",
+        metadata: { "pid" => 999, "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
+      )
+      provider = instance_double(stub_runtime_provider_class)
+      allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+      expect(provider).to receive(:session_live?).with(session.id)
+        .and_raise(RuntimeSessionProviders::ConfigurationError, "provider process is missing")
+      expect(provider).to receive(:start_session).once
+        .with(workspace, hash_including(runtime_session: session))
+        .and_return(pid: 123, port: 4000)
+      allow(provider).to receive(:launch).and_return(launched: true, url: "http://127.0.0.1:4000/")
+      allow(provider).to receive(:inspect).and_return(tree: [ { role: "main", name: "Syrus" } ])
+
+      body = payload(call(provider: "stub"))
+
+      expect(body).to include(id: session.id, state: "running")
+      expect(body[:metadata]).to include(pid: 123, port: 4000)
+      expect(provider.launch(session.id, path: "/")).to include(launched: true)
+      expect(provider.inspect(session.id, {})).to include(tree: [ { role: "main", name: "Syrus" } ])
+      messages = session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }
+      expect(messages).to include(a_string_including("transitioned it to failed", "provider process is missing"))
+      expect(messages).to include(a_string_including("startup provider operation succeeded"))
     end
   end
 
@@ -299,6 +328,26 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
 
       expect(response).not_to be_error
       expect(session.reload.current_runtime_operation).to include("id" => "op-1", "state" => "active")
+    end
+  end
+
+  it "does not probe or recover a stale running session twice while another start is active" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running",
+        metadata: { "runtime_operation" => { "id" => "recovering", "kind" => "startup", "state" => "active", "deadline_at" => 1.minute.from_now.iso8601 } }
+      )
+      provider = instance_double(stub_runtime_provider_class)
+      allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+      expect(provider).not_to receive(:session_live?)
+      expect(provider).not_to receive(:start_session)
+
+      response = call(provider: "stub")
+
+      expect(response).to be_error
+      expect(response.content.first[:text]).to include("revalidation is already in progress")
+      expect(session.reload.current_runtime_operation).to include("id" => "recovering", "state" => "active")
     end
   end
 

@@ -79,16 +79,28 @@ module Mcp::Tools
 
         current = RuntimeSessions::Operation.reconcile_expired!(runtime_session)
         if current&.fetch("state", nil) == "active"
-          return Mcp::Tools.success(runtime_session_payload(runtime_session.reload))
-        end
-        # A running session is already started; starting it again would run a
-        # second provider process for it (F147).
-        return Mcp::Tools.success(runtime_session_payload(runtime_session.reload)) if runtime_session.reload.state == "running"
+          state = runtime_session.reload.state
+          return Mcp::Tools.success(runtime_session_payload(runtime_session)) if state == "starting"
 
-        runtime_session.update!(state: "starting", last_error: nil)
+          return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
+        end
+        was_running = runtime_session.reload.state == "running"
+        runtime_session.update!(state: "starting", last_error: nil) unless was_running
         operation = RuntimeSessions::Operation.new(session: runtime_session, kind: :startup)
         result = operation.call do
-          provider_class.new.start_session(workspace_path, config.merge(runtime_session: runtime_session))
+          provider = provider_class.new
+          if was_running
+            begin
+              next {} if provider.session_live?(runtime_session.id)
+
+              raise RuntimeSessionProviders::ConfigurationError,
+                    "#{provider_class.display_name} provider session is no longer live"
+            rescue StandardError => error
+              operation.record_stale!(error)
+            end
+          end
+
+          provider.start_session(workspace_path, config.merge(runtime_session: runtime_session))
         end
         return Mcp::Tools.invalid("failed to start runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?
