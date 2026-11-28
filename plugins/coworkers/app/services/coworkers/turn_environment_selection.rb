@@ -22,7 +22,16 @@ module Coworkers
 
       gate_enabled = Feature.coworker_custom_environments_enabled?
       base_launch = Syrus::Host::RuntimeImages.base_launch
-      unavailable!(base_launch.message || base_launch.code) unless base_launch.ready?
+      unless base_launch.ready?
+        # With custom environments off and no coworker base ever promoted,
+        # turns run as they did before image pinning existed, unpinned.
+        # Requiring a base here refused every coworker turn on an instance
+        # that had never published one. With the gate on, an unready base
+        # still fails closed.
+        return nil unless gate_enabled
+
+        unavailable!(base_launch.message || base_launch.code)
+      end
 
       if gate_enabled && coworker.environment&.active_activation
         custom_selection(base_launch, gate_enabled:)

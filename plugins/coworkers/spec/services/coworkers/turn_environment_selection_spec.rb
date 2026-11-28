@@ -33,6 +33,24 @@ RSpec.describe Coworkers::TurnEnvironmentSelection do
     )
   end
 
+  # An instance that never promoted a coworker base refused every coworker
+  # turn as "environment unavailable" once image pinning shipped.
+  it "runs the turn unpinned while the gate is disabled and no base was ever promoted" do
+    Feature.create!(slug: "coworker_custom_environments", category: "Labs", name: "x",
+                    enabled: false, experimental: true)
+
+    expect(described_class.new(coworker:, user_message: message).resolve).to be_nil
+    expect(Coworkers::TurnEnvironmentBinding.where(user_message_id: message.id)).to be_empty
+  end
+
+  it "still fails closed for an unready base while the gate is enabled" do
+    Feature.create!(slug: "coworker_custom_environments", category: "Labs", name: "x",
+                    enabled: true, experimental: true)
+
+    expect { described_class.new(coworker:, user_message: message).resolve }
+      .to raise_error(described_class::Unavailable)
+  end
+
   it "reuses the durable digest when the gate and active base change later" do
     original = active_base(payload: "original")
     Feature.create!(slug: "coworker_custom_environments", category: "Labs", name: "x",
