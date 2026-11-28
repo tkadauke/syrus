@@ -5248,6 +5248,12 @@ Spec first: "runs the turn unpinned while custom environments are off" failed
 before the change; the refusal cases pass both before and after. Public and
 operator docs describe the rule.
 
+**Superseded on main.** Main's `bbf6e020d4` implemented the same decision
+with a broader condition: with custom environments off, a turn runs unpinned
+whenever no base is launch-ready, including after the active base was revoked
+(it never runs on the revoked image). This branch's narrower check and its
+"revoked base still blocks" example were dropped in favour of main's.
+
 ## F159. A severe coworker base revocation stopped nothing that ran on it — fixed (NY47: A)
 
 **Invariant.** A severe revocation means the revoked bits are unsafe: nothing

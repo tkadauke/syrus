@@ -64,11 +64,11 @@ non-root user, so a broken provider binary fails the build.
 ## Before the first promotion
 
 Coworker turns pin an execution image at admission
-(`Coworkers::TurnEnvironmentSelection`). While no base has ever been promoted
-for the platform (`launch_state` `no_active_base`) and
-`coworker_custom_environments` is off, a turn runs unpinned, as before pinning
-existed (NY48). A promoted base that is later revoked still blocks turns
-(`base_revoked`) until another is promoted or rolled back to.
+(`Coworkers::TurnEnvironmentSelection`). While `coworker_custom_environments`
+is off and no base is launch-ready for the platform (none promoted yet, or the
+active one revoked), a turn runs unpinned, as before pinning existed (NY48);
+it never runs on the revoked image. With the flag on, an unready base still
+refuses the turn.
 
 ## Runtime ABI
 
