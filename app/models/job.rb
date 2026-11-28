@@ -686,7 +686,7 @@ class Job < ApplicationRecord
     state :coding
     state :failed
     # Legacy semi-terminal state for older no-change outcomes. New automatic
-    # no-change outcomes close the Job with closure_reason=no_changes.
+  # no-change outcomes close the Job with closure_reason=not_needed.
     state :no_change_needed
     state :approved
     state :landing
@@ -816,7 +816,7 @@ class Job < ApplicationRecord
     end
 
     # Legacy repair transition for old no-change rows. Normal no-change
-    # propagation now closes the Job with closure_reason=no_changes.
+  # propagation now closes the Job with closure_reason=not_needed.
     event :mark_no_change_needed do
       transitions from: :running, to: :no_change_needed
     end
@@ -1231,7 +1231,16 @@ class Job < ApplicationRecord
   def close_with_reason!(reason, references: [], note: nil, actor_type: nil, actor_id: nil, via: nil)
     reason = ClosureReason.normalize(reason)
     definition = ClosureReason.fetch(reason)
-    references = Array(references).filter_map { |reference| reference.respond_to?(:to_gid_param) ? reference.to_gid_param : reference.presence }
+    references = Array(references).filter_map do |reference|
+      model_type = reference.class.respond_to?(:model_name) ? reference.class.model_name.element : nil
+      if model_type.in?(%w[job epic]) && reference.respond_to?(:id)
+        { "type" => model_type, "id" => reference.id }
+      elsif reference.respond_to?(:to_h)
+        reference.to_h.stringify_keys.presence
+      else
+        reference.presence
+      end
+    end
 
     metadata = {
       "actor_type" => actor_type,
@@ -2477,7 +2486,7 @@ class Job < ApplicationRecord
   end
 
   def saved_change_to_stack_parent_resolved_terminal?
-    state_changed_in_transaction? && closed? && closure_reason.in?(%w[ pr_merged no_changes ])
+    state_changed_in_transaction? && closed? && closure_reason.in?(%w[ pr_merged not_needed ])
   end
 
   def saved_change_to_successful_closed_dependency?
@@ -2486,7 +2495,7 @@ class Job < ApplicationRecord
 
   def saved_change_needs_landing_queue_processor?
     return true if state_changed_in_transaction? && approved?
-    return true if state_changed_in_transaction? && closed? && closure_reason.in?(%w[ pr_merged no_changes ])
+    return true if state_changed_in_transaction? && closed? && closure_reason.in?(%w[ pr_merged not_needed ])
     return true if saved_change_to_priority? && priority == "urgent" && (approved? || landing?)
 
     false

@@ -775,7 +775,7 @@ before storing proposal dependency fields or materializing Job/Epic dependency
 rows. Dependencies on terminal targets that cannot satisfy the same runtime
 dependency gate are rejected with an operator-facing message, for example a Job
 closed as `cancelled` or an archived Epic. Successfully closed Job dependencies
-(`pr_merged`, `external_pr_merged`, `pr_approved`, `no_changes`) are valid and
+(`pr_merged`, `external_pr_merged`, `not_needed`) are valid and
 do not block the new Job from starting.
 
 The chat MCP `add_job_dependency` tool accepts `satisfaction_mode`. The default
@@ -783,9 +783,9 @@ The chat MCP `add_job_dependency` tool accepts `satisfaction_mode`. The default
 once an upstream Job has an implemented PR with a durable head, before landing,
 while final dependency satisfaction still requires a successful close.
 Use `landed` when execution must wait until an upstream Job closes through a
-genuine landing outcome with a recorded `landed_sha`. A genuine `no_changes`
+genuine landing outcome with a recorded `landed_sha`. A genuine `not_needed`
 close also satisfies `landed`, because there was no repository change to land;
-`pr_approved` does not. `landed` accepts only Job targets. Epic completion is not
+close also satisfies this mode. `landed` accepts only Job targets. Epic completion is not
 proof that one individual Job landed, so Epic targets are rejected for this mode.
 Use `closed` only for cleanup or teardown gates where the dependent Job should
 start once the target Job is terminal even if it was cancelled.

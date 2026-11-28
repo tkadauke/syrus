@@ -212,7 +212,7 @@ module Api
             actor_type: "operator", actor: Current.user, origin: "job_page", reason: params[:reason]
           ) do
             ApplicationRecord.transaction do
-              job.cancel_active_runs_and_close!("replaced") if job.open?
+              job.cancel_active_execution! if job.open?
               skip_prepare = job.sync_skip_prepare_from_source!
 
               attrs = {
@@ -246,6 +246,10 @@ module Api
 
               new_job = Current.user.jobs.create!(attrs)
               new_job.advance_after_triage! if new_job.may_advance_after_triage?
+              StateTransition.with_source(
+                "operator", user: Current.user, reason: "superseded",
+                metadata: { "actor_type" => "human", "actor_id" => Current.user.id, "via" => "UI" }
+              ) { job.close_with_reason!("superseded", references: [ new_job ]) } if job.open?
 
               job.dependent_links.find_each do |dependency|
                 dependency.update!(depends_on_job_id: new_job.id)
@@ -305,7 +309,10 @@ module Api
             return
           end
 
-          job.cancel_active_runs_and_close!("cancelled")
+          StateTransition.with_source(
+            "operator", user: Current.user, reason: "cancelled",
+            metadata: { "actor_type" => "human", "actor_id" => Current.user.id, "via" => "UI" }
+          ) { job.cancel_active_runs_and_close!("cancelled") }
           render_job(job.reload, message: lifecycle_t("cancellation_requested"), changed: [ "state", "runs" ])
         end
 
