@@ -159,6 +159,10 @@ private struct WebViewRepresentable: UIViewRepresentable {
             refresh.addTarget(context.coordinator, action: #selector(Coordinator.refresh(_:)), for: .valueChanged)
             webView.scrollView.refreshControl = refresh
         }
+        // The model owns and may reuse this WKWebView across SwiftUI view
+        // lifetimes, so replace any prior shell handler before registering.
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: HapticsBridge.messageName)
+        webView.configuration.userContentController.add(context.coordinator.hapticsBridge, name: HapticsBridge.messageName)
         context.coordinator.webView = webView
         return webView
     }
@@ -170,8 +174,13 @@ private struct WebViewRepresentable: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: HapticsBridge.messageName)
+    }
+
     final class Coordinator: NSObject {
         weak var webView: WKWebView?
+        let hapticsBridge = HapticsBridge()
 
         @objc func refresh(_ control: UIRefreshControl) {
             webView?.reload()
