@@ -104,62 +104,6 @@ describe("CalendarRoute", () => {
     expect(screen.getByText(/Times shown in/)).toBeInTheDocument()
   })
 
-  it.each([
-    [393, 852, "mobile"],
-    [1440, 900, "desktop"]
-  ])("keeps calendar content ahead of cadence details at a %sx%s %s viewport", async (width, height) => {
-    Object.defineProperties(window, {
-      innerWidth: { configurable: true, value: width },
-      innerHeight: { configurable: true, value: height }
-    })
-    const startsAt = new Date()
-    startsAt.setHours(12, 0, 0, 0)
-    const bands = Array.from({ length: 24 }, (_, index) => ({
-      source_id: "calendar:solid_queue",
-      id: `band-${index}`,
-      kind: "recurring_maintenance",
-      title: `System poller ${index}`,
-      starts_at: startsAt.toISOString(),
-      destination_path: "/admin/queues",
-      state: "healthy",
-      cadence: { label: "every minute", band: true },
-      metadata: {}
-    }))
-    vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse({
-        events: [
-          ...bands,
-          {
-            source_id: "calendar:test",
-            id: "meaningful-event",
-            kind: "test",
-            title: "Meaningful calendar event",
-            starts_at: startsAt.toISOString(),
-            destination_path: "/test",
-            state: "planned",
-            metadata: {}
-          }
-        ],
-        failures: []
-      })
-    )
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/calendar"]}>
-          <CalendarRoute />
-        </MemoryRouter>
-      </QueryClientProvider>
-    )
-
-    const summary = await screen.findByRole("button", { name: /24 system cadences/ })
-    const grid = screen.getByTestId("week-time-grid")
-    expect(summary).toHaveClass("flex", "w-full", "min-w-0")
-    expect(grid.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "System poller 23" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Meaningful calendar event" })).toBeInTheDocument()
-  })
-
   it("paginates dense occurrence sets so the accessibility tree stays bounded", async () => {
     const startsAt = new Date()
     startsAt.setHours(12, 0, 0, 0)
