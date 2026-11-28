@@ -442,6 +442,12 @@ describe("ReviewWorkspaceRoute", () => {
     fireEvent.pointerMove(card, { clientX: 102, clientY: 120, pointerId: 82, pointerType: "touch" })
     fireEvent.pointerCancel(card, { pointerId: 82, pointerType: "touch" })
     expect(postMessage.mock.calls.map(([message]) => message.type)).toEqual(["begin", "cancel"])
+
+    postMessage.mockClear()
+    fireEvent.pointerDown(card, { clientX: 100, clientY: 200, pointerId: 83, pointerType: "touch" })
+    fireEvent.pointerMove(card, { clientX: 130, clientY: 201, pointerId: 83, pointerType: "touch" })
+    fireEvent.pointerUp(card, { clientX: 130, clientY: 201, pointerId: 83, pointerType: "touch" })
+    expect(postMessage.mock.calls.map(([message]) => message.type)).toEqual(["begin", "move", "cancel"])
   })
 
   it("keeps ambiguous touch motion pending, then locks and arms one horizontal action", async () => {
