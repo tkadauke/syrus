@@ -2232,7 +2232,10 @@ module WorkEngine
             run.step.update_columns(state: "queued", started_at: nil, finished_at: nil, updated_at: Time.current)
           end
           SolidQueueRunJobPruner.delete_pending_for_run!(run.id)
-          run.reenqueue!(ignore_workflow_affinity: true)
+          # Mirrors WorkflowWorkspaceRecovery: a resumed Run follows the
+          # identity the reconstruction recorded.
+          run.workflow.reload
+          run.reenqueue!(ignore_workflow_affinity: false)
         end
         events << "workspace reconstructed for workflow #{workflow.id}; resumed #{stranded.size} stranded runs"
         recovery_message = "workspace reconstructed and #{stranded.size} stranded runs resumed"

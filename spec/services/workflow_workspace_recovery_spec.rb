@@ -84,6 +84,34 @@ RSpec.describe WorkflowWorkspaceRecovery do
     )
   end
 
+  # Regression: recovery rebuilt the workspace on one worker and offered the
+  # resumed security review to the whole pool. Another worker took it, cloned
+  # the workspace fresh from the Job's branch -- without the checkpoint, so
+  # without the implementation's earlier commits -- and the review failed to
+  # freeze its evidence until the reconciler retried the whole workflow.
+  it "resumes a stranded Run on the worker that reconstructed its workspace" do
+    allow(WorkflowWorkspaceLifecycle).to receive(:record_identity!).and_call_original
+    allow(SyrusVersion).to receive(:hostname).and_return("worker-recovering")
+    allow(WorkerStorageIdentity).to receive(:queue_key).and_return("storage-recovering")
+    allow(InstanceVersion).to receive(:worker_queue_live?).and_call_original
+    allow(InstanceVersion).to receive(:worker_queue_live?).with("resume-storage-recovering").and_return(true)
+    workflow.update_columns(worker_hostname: "worker-lost", worker_storage_key: "storage-lost")
+    step = workflow.steps.create!(kind: "security_review", position: 99, state: "queued")
+    review = step.runs.create!(
+      job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider, state: "queued"
+    )
+    recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
+    allow(recovery).to receive(:durable_candidates).and_return([ candidate ])
+
+    before_count = ActiveJob::Base.queue_adapter.enqueued_jobs.size
+    expect(recovery.call).to have_attributes(status: "recovered", run: review)
+
+    resumed = ActiveJob::Base.queue_adapter.enqueued_jobs.drop(before_count)
+      .select { |entry| entry[:job] == RunJob && entry.fetch(:args).first == review.id }
+    expect(resumed.map { |entry| entry[:queue] }).to eq([ "resume-storage-recovering" ])
+    expect(workflow.reload).to have_attributes(worker_hostname: "worker-recovering", worker_storage_key: "storage-recovering")
+  end
+
   # Regression: during a rolling deploy the reaper on another worker found
   # this workflow's workspace missing and replayed a grader that was still
   # running, so a second execution rebuilt its checkout under the live suite.

@@ -1,0 +1,95 @@
+# A worker restart took the workflow workspace with it while a security
+# review member waited for host admission. Recovery rebuilt the workspace on
+# another worker from the latest implement checkpoint and resumed the review,
+# which then could not freeze its evidence: the earlier implement iteration's
+# commit it diffs against was not in the checkout, so `git rev-parse` failed
+# twice. The reconciler applied retry_workflow and the Job re-implemented from
+# scratch.
+#
+# The review now fetches the commits it freezes evidence against from the
+# published checkpoint refs before capturing, and a capture failure that
+# survives that is a retry-the-step problem: the review reruns where it is and
+# the implementation is kept.
+name: review evidence base missing after reconstruction reruns in place
+max_ticks: 120
+reconciler:
+  ignored_issue_kinds: []
+repository:
+  owner: simulation
+  name: review-evidence-base-missing-after-reconstruction
+jobs:
+  reviewed:
+    title: Security review resumed into a reconstructed workspace
+    state: running
+    agent_provider: codex
+    workflow:
+      kind: initial
+      state: running
+      worker_hostname: worker-lost
+      worker_storage_key: storage-lost
+      workspace_lifecycle_state: created
+      work_unit:
+        state: running
+      steps:
+        - kind: implement
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: security_review
+          state: queued
+          run:
+            state: queued
+        - kind: pr_open
+          state: queued
+runtime:
+  workers:
+    - worker-live
+  worker_storage_keys:
+    worker-live: storage-live
+  workspace:
+    exists: true
+    reconstructable: true
+    recovered_worker: worker-live
+    recovered_storage_key: storage-live
+events:
+  - name: owning worker and storage disappear
+    do:
+      lose_worker: { hostname: worker-lost }
+      lose_storage: { job: reviewed, reason: pinned host admission deferral budget exhausted }
+outcomes:
+  default: success
+  steps:
+    security_review:
+      - status: failure
+        problem_code: review_evidence_capture_failed
+        error_class: Steps::Base::StepFailed
+        error_message: "could not freeze security_review evidence: git rev-parse --verify 1111111111111111111111111111111111111111^{commit} exited 128\nfatal: Needed a single revision"
+      - status: failure
+        problem_code: review_evidence_capture_failed
+        error_class: Steps::Base::StepFailed
+        error_message: "could not freeze security_review evidence: git rev-parse --verify 1111111111111111111111111111111111111111^{commit} exited 128\nfatal: Needed a single revision"
+      - status: success
+expect:
+  jobs:
+    reviewed:
+      - implemented
+  workspace_events:
+    - { job: reviewed, event_type: storage_lost, actor: simulation }
+    - { job: reviewed, event_type: reconstructed, actor: workspace_recovery }
+    - { job: reviewed, event_type: ownership_transferred, actor: workspace_recovery }
+  run_evidence:
+    - job: reviewed
+      step: security_review
+      classification: review_evidence_capture_failed
+  events:
+    - "workspace reconstructed"
+    - "retry_failed_step"
+    - "pr_open -> success"
+  absent_events:
+    - "retry_workflow"
+  queues:
+    active_runs: empty
+    active_work_units: empty
+success_states:
+  reviewed:
+    - implemented

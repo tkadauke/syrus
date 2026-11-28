@@ -400,7 +400,52 @@ class WorkflowWorkspace
     end
   end
 
+  # Makes commits an earlier Step recorded -- an Implement Run's base or head
+  # -- present in this checkout, and returns the ones that still are not.
+  #
+  # Nothing guarantees the checkout a later Step runs in is the one that made
+  # them. A workspace lost with its worker is rebuilt from the latest durable
+  # checkpoint, and a Run resumed on a worker without the workspace clones it
+  # fresh from the Job's branch: either way an older iteration's commit can be
+  # absent. A review that then froze evidence against it failed, and the
+  # reconciler threw the implementation away with a whole-workflow retry.
+  #
+  # The commits were published: every mutation Run pushes a checkpoint ref,
+  # and a checkpoint whose base is the wanted commit descends from it. Fetch
+  # those refs (kept locally under the same name, so a later gc cannot prune
+  # what was fetched), then the Job's branch, then the commit by id.
+  def ensure_commits_present!(shas)
+    missing = Array(shas).compact_blank.uniq.reject { |sha| git_object_present?(sha) }
+    return [] if missing.empty?
+
+    durable_refs_containing(missing).each do |ref|
+      break if missing.empty?
+
+      fetch_durable_ref(ref)
+      missing.reject! { |sha| git_object_present?(sha) }
+    end
+    missing.each { |sha| ensure_commit_available!(sha) }
+    missing.reject { |sha| git_object_present?(sha) }
+  end
+
   private
+
+  def durable_refs_containing(shas)
+    checkpoint_refs = RunCheckpoint.published.where(job_id: @job.id)
+      .where("commit_sha IN (:shas) OR base_sha IN (:shas)", shas: shas)
+      .recent.pluck(:remote_ref)
+    branch = @job.branch_name.presence
+    (checkpoint_refs + Array(branch && "refs/heads/#{branch}")).uniq
+  end
+
+  def fetch_durable_ref(ref)
+    local_ref = ref.start_with?("refs/heads/") ? "refs/syrus/fetched/#{ref.delete_prefix('refs/heads/')}" : ref
+    authenticated_git("git_workflow_fetch_missing_commit") do |url|
+      @git.run("fetch", "--no-tags", url, "+#{ref}:#{local_ref}", chdir: path.to_s, env: @env)
+    end
+  rescue GitRunner::GitError => e
+    notify("could not fetch #{ref} for a missing commit: #{e.message.lines.first&.strip}")
+  end
 
   # Delete every other terminal workflow's workspace on this Job before
   # cloning a fresh one. Per-Job SQ concurrency ensures nothing else is

@@ -199,6 +199,7 @@ module Steps
       existing = ReviewEvidence.find_by(run_id: run.id)
       return existing if existing
 
+      ensure_reviewed_commits_present!
       ReviewEvidence::Capture.call(
         run: run,
         workspace_path: workspace.path,
@@ -212,6 +213,25 @@ module Steps
         "could not freeze #{review_step_kind} evidence: #{e.message}",
         evidence: { review_kind: review_step_kind, error_class: e.class.name }
       )
+    end
+
+    # The evidence is frozen against commits an Implement Run recorded, which
+    # need not be in this checkout: a workspace rebuilt after its worker was
+    # lost, or cloned fresh by the worker a resumed Run landed on, can lack an
+    # earlier iteration's commit. Fetch them before freezing. A commit that
+    # still cannot be obtained is an infrastructure failure of this Run -- the
+    # capture below fails with a retry-the-step problem, never one that sends
+    # the implementation back to be redone.
+    def ensure_reviewed_commits_present!
+      wanted = [ review_base_ref, step.details.to_h["reviewed_head_sha"] ]
+        .map(&:to_s).select { |ref| ref.match?(/\A\h{40}\z/) }
+      return if wanted.empty? || !workspace.respond_to?(:ensure_commits_present!)
+
+      missing = workspace.ensure_commits_present!(wanted)
+      return if missing.empty?
+
+      log("review commit#{'s' unless missing.one?} #{missing.map { |sha| sha.first(12) }.join(', ')} " \
+          "not in the workspace and could not be fetched", kind: "system")
     end
 
     def review_criteria = adversarial_review_criteria

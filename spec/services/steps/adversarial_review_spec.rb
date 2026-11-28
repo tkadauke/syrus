@@ -79,6 +79,45 @@ RSpec.describe Steps::AdversarialReview do
     expect(ReviewEvidence::Capture).not_to have_received(:call)
   end
 
+  # Regression: a review resumed into a rebuilt workspace froze evidence
+  # against the Implement Run's base -- an earlier iteration's commit the
+  # checkout did not have -- and failed `git rev-parse` until the reconciler
+  # retried the whole workflow, discarding the implementation.
+  describe "commits the evidence is frozen against" do
+    let(:base_sha) { "b" * 40 }
+    let(:reviewed_head_sha) { "c" * 40 }
+    let(:workspace) do
+      instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/workspace"), base_ref: "origin/main")
+    end
+
+    before do
+      allow(handler).to receive(:workspace).and_return(workspace)
+      implement_run.update!(base_sha: base_sha)
+      review_step.update!(details: { "reviewed_head_sha" => reviewed_head_sha })
+    end
+
+    it "makes them present in the workspace before freezing evidence" do
+      allow(workspace).to receive(:ensure_commits_present!).and_return([])
+
+      handler.send(:capture_review_evidence!)
+
+      expect(workspace).to have_received(:ensure_commits_present!).with([ base_sha, reviewed_head_sha ]).ordered
+      expect(ReviewEvidence::Capture).to have_received(:call).with(hash_including(base_ref: base_sha)).ordered
+    end
+
+    it "fails with the retry-the-step problem when a commit cannot be obtained" do
+      allow(workspace).to receive(:ensure_commits_present!).and_return([ base_sha ])
+      allow(ReviewEvidence::Capture).to receive(:call).and_raise(
+        GitRunner::GitError.new([ "rev-parse", "--verify", "#{base_sha}^{commit}" ], 128, "fatal: Needed a single revision")
+      )
+
+      expect { handler.send(:capture_review_evidence!) }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("review_evidence_capture_failed")
+        expect(Problem::Kind.resolve(error.problem.code).default_remediation).to eq(:retry_step)
+      }
+    end
+  end
+
   it "materializes opaque reviewer context through the plugin contributor" do
     review_step.update!(details: { "reviewer_target" => { "type" => "synthetic", "reference" => "7" } })
     context = { "manifest" => { "source" => "safe" }, "restricted_text" => "protected plugin context" }.freeze

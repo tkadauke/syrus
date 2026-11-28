@@ -720,6 +720,8 @@ Before spending an agent turn, the step applies `visual_review.when_files_change
 
 If the reviewer agent finishes without calling its required MCP tool (`submit_adversarial_review` / `submit_visual_review`), the step raises and `RunFailureClassifier` records `missing_required_tool_call` (confidence 0.85, retryable). Both steps discard the reviewer's workspace changes before this failure is raised, so there is no partial state a retry could compound — `WorkEngine::RepairExecutor` picks it up on the normal 5m/20m/1h auto-retry backoff instead of surfacing as an operator-action-required stuck-job alarm.
 
+Before a review step freezes its evidence it makes sure the commits it reviews against (the implementing step's recorded base and the head it was asked to review) are in the workflow checkout. A checkout rebuilt after a lost worker can lack an earlier iteration's commit, so the review fetches it from the published agent checkpoints, then the Job's branch, then by commit id. If a commit still cannot be obtained, the review fails with `review_evidence_capture_failed`, a retry-the-step infrastructure failure: the review reruns in place under the normal retry budget, and the implementation is kept rather than redone in a fresh Workflow.
+
 Required-tool validation reconciles parsed provider-transcript calls with
 completed, successful MCP usage receipts scoped to the same Run and tool. A
 persisted sidecar receipt therefore satisfies the gate when a provider changes

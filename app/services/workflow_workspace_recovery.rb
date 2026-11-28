@@ -61,10 +61,10 @@ class WorkflowWorkspaceRecovery
 
       replayable = machine.active_runs.reject { |run| machine.live_execution?(run) }
       grader_runs = replayable.select { |run| run.step.kind.in?(PARALLEL_GRADER_KINDS) }
-      grader_runs.each { |run| machine.requeue!(run) }
+      grader_runs.each { |run| machine.requeue!(run, to_reconstructed_workspace: true) }
 
       control_run = replayable.reject { |run| run.step.kind.in?(PARALLEL_GRADER_KINDS) }.last
-      machine.requeue!(control_run) if control_run
+      machine.requeue!(control_run, to_reconstructed_workspace: true) if control_run
 
       resumed = grader_runs + Array(control_run)
       return machine.success(nil, "workspace reconstructed; no active Run needed reconciliation") if resumed.empty?
@@ -170,7 +170,15 @@ class WorkflowWorkspaceRecovery
   # Compare-and-set on the Run's row: the Runs were read before any of this
   # ran, and one that finished meanwhile must not be reset to queued and
   # executed again.
-  def requeue!(run)
+  #
+  # A Run resumed into the workspace just reconstructed here must follow the
+  # identity Reconstruct recorded, not be offered to the whole pool: a worker
+  # without the workspace cloned it fresh from the Job's branch -- without the
+  # checkpoint, so without the implementation's earlier commits -- and a
+  # security review resumed that way failed to freeze its evidence three
+  # times. Only a Run whose workspace was released, not rebuilt, has no
+  # worker to go back to.
+  def requeue!(run, to_reconstructed_workspace: false)
     if run.running?
       now = Time.current
       reset = { state: "queued", started_at: nil, finished_at: nil, updated_at: now }
@@ -182,7 +190,8 @@ class WorkflowWorkspaceRecovery
       run.step&.reload
     end
     retire_pending_queue_jobs!(run)
-    run.reenqueue!(ignore_workflow_affinity: true)
+    run.workflow.reload if to_reconstructed_workspace
+    run.reenqueue!(ignore_workflow_affinity: !to_reconstructed_workspace)
   end
 
   # A worker that died mid-preflight took the mutable workspace with it, but

@@ -53,6 +53,65 @@ RSpec.describe WorkflowWorkspace, :ci_only do
     end
   end
 
+  # Regression: a workspace rebuilt after its worker was lost lacked an
+  # earlier implement iteration's commit, a security review that froze its
+  # evidence against that commit failed `git rev-parse`, and the reconciler
+  # retried the whole workflow, discarding the implementation.
+  describe "#ensure_commits_present!" do
+    let(:ws) { described_class.new(workflow) }
+
+    def implement_checkpoint!(position:, base_sha:, commit_sha:, remote_ref:)
+      step = workflow.steps.create!(kind: "implement", position: position, state: "succeeded")
+      run = step.runs.create!(
+        job: job, user: user, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider,
+        state: "succeeded", base_sha: base_sha, head_sha: commit_sha
+      )
+      RunCheckpoint.create!(
+        run: run, workflow: workflow, step: step, job: job, repository: repository, user: user,
+        step_kind: "implement", base_sha: base_sha, commit_sha: commit_sha, remote_ref: remote_ref,
+        status: "published", published_at: Time.current
+      )
+    end
+
+    it "fetches an earlier iteration's commit from the checkpoint that descends from it" do
+      ws.setup
+      checkpoint_ref = "refs/syrus/checkpoints/runs/#{SecureRandom.hex(4)}"
+      first_head = second_head = nil
+      Dir.mktmpdir("syrus-wfws-iterations") do |work|
+        sh("git clone -q #{bare_remote_dir} #{work}")
+        File.write(File.join(work, "feature.rb"), "iteration one\n")
+        sh("git -C #{work} add feature.rb && git -C #{work} commit -q -m 'iteration one'")
+        first_head = sh("git -C #{work} rev-parse HEAD").strip
+        File.write(File.join(work, "feature.rb"), "iteration two\n")
+        sh("git -C #{work} commit -q -am 'iteration two'")
+        second_head = sh("git -C #{work} rev-parse HEAD").strip
+        sh("git -C #{work} push -q origin HEAD:#{checkpoint_ref}")
+      end
+      implement_checkpoint!(position: 10, base_sha: first_head, commit_sha: second_head, remote_ref: checkpoint_ref)
+      expect(ws.send(:git_object_present?, first_head)).to be(false)
+
+      expect(ws.ensure_commits_present!([ first_head ])).to eq([])
+
+      expect(sh("git -C #{ws.path} cat-file -t #{first_head}").strip).to eq("commit")
+      expect(sh("git -C #{ws.path} rev-parse #{checkpoint_ref}").strip).to eq(second_head)
+    end
+
+    it "returns a commit no durable ref or remote can supply" do
+      ws.setup
+      unknown = "1" * 40
+
+      expect(ws.ensure_commits_present!([ unknown ])).to eq([ unknown ])
+    end
+
+    it "does nothing for commits the checkout already has" do
+      ws.setup
+      head = sh("git -C #{ws.path} rev-parse HEAD").strip
+      expect(ws).not_to receive(:fetch_durable_ref)
+
+      expect(ws.ensure_commits_present!([ head, nil, "" ])).to eq([])
+    end
+  end
+
   # `setup` checks path.exist? and only then clones, so a directory that appears
   # in between -- a previous attempt on this same workflow that died mid-clone,
   # or a concurrent run -- reaches `git clone` and is rejected with "already
