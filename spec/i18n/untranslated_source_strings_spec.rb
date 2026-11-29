@@ -511,6 +511,11 @@ RSpec.describe "Untranslated source strings", type: :unit do
     # A generic TypeScript signature, `f<T>(a: X, b: Y): Result<T>`, reads
     # as `>…<` text; its return type annotation gives it away.
     |\)\s*:\s*[A-Z]\w*\s*\z
+    # A generic call or cast, `getJson<T>(...)` or `(event as CustomEvent<T>)`,
+    # leaves an identifier glued to the `<` (JSX text before a tag ends in
+    # whitespace or punctuation, not a bare camelCase call), or an `as` cast.
+    |\A[a-z]\w*[A-Z]\w*\z
+    |\bas\s+[A-Z]\w*\z
     /x
   end
 
@@ -688,6 +693,15 @@ RSpec.describe "Untranslated source strings", type: :unit do
   it "does not mistake a generic TypeScript signature for JSX text" do
     Tempfile.create([ "i18n-audit", ".ts" ], Rails.root.join("tmp")) do |file|
       file.write("export function load<T>(id: string, options: Options): Loader<T> {}\n")
+      file.flush
+
+      expect(findings_for(file.path)).to be_empty
+    end
+  end
+
+  it "does not mistake generic calls or casts for JSX text" do
+    Tempfile.create([ "i18n-audit", ".tsx" ], Rails.root.join("tmp")) do |file|
+      file.write("const a = getJson<Foo>(path)\nwindow.addEventListener(\"x\", (e) => setUpdate((e as CustomEvent<Bar>).detail))\n")
       file.flush
 
       expect(findings_for(file.path)).to be_empty
