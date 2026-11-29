@@ -94,6 +94,7 @@ describe("handled error reporting", () => {
   it("excludes cancellation and deliberate control-flow outcomes", () => {
     expect(isReportableHandledError(new DOMException("aborted", "AbortError"))).toBe(false)
     expect(isReportableHandledError(new ApiError("validation", { status: 422 }))).toBe(false)
+    expect(isReportableHandledError(new ApiError("reconnecting", { status: 503, code: "relay_unavailable" }))).toBe(false)
     expect(
       reportHandledError(new Error("declined"), {
         surface: "permissions",

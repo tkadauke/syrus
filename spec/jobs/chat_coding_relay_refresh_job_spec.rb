@@ -41,9 +41,33 @@ RSpec.describe ChatCodingRelayRefreshJob do
       path = ChatWorkspace.repo_path_for(chat_session, repository)
       FileUtils.mkdir_p(path.join(".git"))
 
-      expect(ChatWorkspace).to receive(:refresh_relay_credentials!).with(chat_session, repository)
+      expect(ChatWorkspace).to receive(:refresh_relay_credentials!).with(chat_session, repository) do
+        chat_session.update_columns(coding_relay_address: "127.0.0.1:9283", coding_relay_token: "fresh-token")
+      end
+      stub_request(:get, "http://127.0.0.1:9283/workspace/files")
+        .with(query: { "session_id" => chat_session.id.to_s }, headers: { "Authorization" => "Bearer fresh-token" })
+        .to_return(status: 200, body: { files: [] }.to_json)
 
       described_class.perform_now(chat_session.id)
+
+      expect(chat_session.reload.coding_relay_refresh_status).to eq("succeeded")
+      expect(chat_session.coding_relay_refresh_attempt).to eq(1)
+    end
+
+    it "retains a bounded failure when relay readiness cannot be read back" do
+      chat_session = ChatSession.create!(user: user, repository: repository)
+      FileUtils.mkdir_p(ChatWorkspace.repo_path_for(chat_session, repository).join(".git"))
+      allow(ChatWorkspace).to receive(:refresh_relay_credentials!) do
+        chat_session.update_columns(coding_relay_address: "127.0.0.1:9283", coding_relay_token: "fresh-token")
+      end
+      stub_request(:get, "http://127.0.0.1:9283/workspace/files")
+        .with(query: { "session_id" => chat_session.id.to_s })
+        .to_return(status: 503, body: {}.to_json)
+
+      described_class.perform_now(chat_session.id)
+
+      expect(chat_session.reload.coding_relay_refresh_status).to eq("failed")
+      expect(chat_session.coding_relay_refresh_failure).to include("HTTP 503")
     end
   end
 
