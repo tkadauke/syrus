@@ -206,7 +206,7 @@ final class PushTests: XCTestCase {
         await NotificationReconciler(manager: manager).reconcile(server: server, openedNotificationIDs: [13], via: performer)
 
         XCTAssertEqual(performer.requests.first?.path, NotificationReconciler.path)
-        XCTAssertEqual(performer.requests.first?.body["delivered_notification_ids"] as? [Int], [12, 13])
+        XCTAssertEqual(performer.requests.first?.body["delivered_notification_ids"] as? [Int], [13, 12])
         XCTAssertEqual(performer.requests.first?.body["opened_notification_ids"] as? [Int], [13])
         XCTAssertEqual(performer.requests.first?.body["opened_notification_id"] as? Int, 13)
         XCTAssertEqual(manager.removed, ["stale"])
@@ -375,7 +375,7 @@ final class PushTests: XCTestCase {
         ]
         let performer = FakePerformer()
         performer.statuses = [nil, nil, 200]
-        performer.bodies = ["", "", #"{"unread_count":0,"actionable_notification_ids":[]}"#]
+        performer.bodies = ["", "", #"{"unread_count":0,"actionable_notification_ids":[],"acknowledged_opened_notification_ids":[13,14]}"#]
         let defaults = UserDefaults(suiteName: #function)!
         defaults.removePersistentDomain(forName: #function)
         let servers = ServerStore(defaults: defaults)
@@ -399,6 +399,47 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(performer.requests[0].body["opened_notification_ids"] as? [Int], [13])
         XCTAssertEqual(performer.requests[1].body["opened_notification_ids"] as? [Int], [13, 14])
         XCTAssertEqual(performer.requests[2].body["opened_notification_ids"] as? [Int], [13, 14])
+    }
+
+    func testLegacyServerAcknowledgesOnlyScalarOpenedNotification() async {
+        let manager = FakeDeliveredNotificationManager()
+        let serverID = PushRegistrationService.serverIdentifier(for: server)
+        manager.delivered = [
+            DeliveredNotification(requestIdentifier: "first", userInfo: ["syrus": ["server_id": serverID, "notification_id": 13]])!,
+            DeliveredNotification(requestIdentifier: "second", userInfo: ["syrus": ["server_id": serverID, "notification_id": 14]])!,
+        ]
+        let performer = FakePerformer()
+        performer.statuses = [nil, nil, 200, 200]
+        performer.bodies = [
+            "",
+            "",
+            #"{"unread_count":1,"actionable_notification_ids":[13,14]}"#,
+            #"{"unread_count":0,"actionable_notification_ids":[],"acknowledged_opened_notification_ids":[14]}"#,
+        ]
+        let defaults = UserDefaults(suiteName: #function)!
+        defaults.removePersistentDomain(forName: #function)
+        let servers = ServerStore(defaults: defaults)
+        servers.select(server)
+        let model = AppModel(
+            servers: servers,
+            web: WebViewModel(monitorsNetwork: false),
+            push: PushCoordinator(defaults: defaults, reconciler: NotificationReconciler(manager: manager))
+        )
+
+        await model.reconcileNotifications(
+            openedNotification: .init(notificationID: 13, serverID: serverID),
+            via: performer
+        )
+        await model.reconcileNotifications(
+            openedNotification: .init(notificationID: 14, serverID: serverID),
+            via: performer
+        )
+        await model.reconcileNotifications(via: performer)
+        await model.reconcileNotifications(via: performer)
+
+        XCTAssertEqual(performer.requests[2].body["opened_notification_ids"] as? [Int], [13, 14])
+        XCTAssertEqual(performer.requests[2].body["opened_notification_id"] as? Int, 13)
+        XCTAssertEqual(performer.requests[3].body["opened_notification_ids"] as? [Int], [14])
     }
 
     // MARK: Diagnostics
