@@ -59,8 +59,8 @@ module Syrus
         reason category success requires_reference requires_note agent_without_confirmation
         tracks_external_pr_terminal_state
       ].freeze
-      PROBLEM_KEYS = %i[code scope retryable default_remediation failure_codes issue_kinds label].freeze
-      PROBLEM_REQUIRED = %i[code scope retryable default_remediation].freeze
+      PROBLEM_KEYS = %i[code scope retryable default_remediation origin failure_codes issue_kinds label].freeze
+      PROBLEM_REQUIRED = %i[code scope retryable default_remediation origin].freeze
       PROBE_KEYS = %i[dimension token diagnostic_key].freeze
 
       # Keys whose symbol-ness is part of the entry contract. Declarations carry
@@ -68,7 +68,7 @@ module Syrus
       SYMBOL_FIELDS = {
         trigger_kinds: %i[feedback_kind],
         step_kinds: %i[fail_policy reconcile_strategy repair_semantics],
-        problem_kinds: %i[scope default_remediation]
+        problem_kinds: %i[scope default_remediation origin]
       }.freeze
 
       module_function
