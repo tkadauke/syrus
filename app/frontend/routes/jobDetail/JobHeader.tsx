@@ -1,6 +1,7 @@
 import type { FormEvent, KeyboardEvent } from "react"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { useT } from "../../hooks/useT"
 import { Button } from "../../components/Button"
 import { Select } from "../../components/Select"
@@ -109,6 +110,8 @@ export function HeaderActions({
   onApprove?: () => void
 }) {
   const { t } = useT("jobs")
+  const location = useLocation()
+  const navigate = useNavigate()
   const [retryFeedbackOpen, setRetryFeedbackOpen] = useState(false)
   const [retryFeedbackInput, setRetryFeedbackInput] = useState<RetryPostInput | null>(null)
   const [placementConfirmationOpen, setPlacementConfirmationOpen] = useState(false)
@@ -173,6 +176,28 @@ export function HeaderActions({
     setRetryFeedbackInput(action.input as RetryPostInput)
     setRetryFeedbackOpen(true)
   }
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const notificationAction = params.get("notification_action")
+    if (!notificationAction) return
+
+    // Consume the native handoff before opening a dialog. A refresh or a
+    // later policy-driven payload update must not replay a consequential
+    // action the operator already considered.
+    params.delete("notification_action")
+    const search = params.toString()
+    navigate(`${location.pathname}${search ? `?${search}` : ""}${location.hash}`, { replace: true })
+
+    if (notificationAction === "approve" && approveAction) {
+      void triggerApproveShortcut()
+    } else if (notificationAction === "retry" && retryAction) {
+      if (retryAction.key === "retry_with") openRetryDialog(retryAction)
+      else command.mutate({ ...retryAction.input, confirm: t("confirm_retry_shortcut") })
+    }
+    // Header action eligibility is the authenticated server response. Run only
+    // when the URL handoff changes; action refreshes must never resurrect it.
+  }, [location.hash, location.pathname, location.search, navigate])
 
   function handleOverflowActionClick(action: HeaderAction) {
     if (action.key === "retry_with") {

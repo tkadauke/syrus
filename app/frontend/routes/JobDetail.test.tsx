@@ -5478,6 +5478,74 @@ describe("Job detail navigation", () => {
 describe("Job Detail keyboard shortcuts", () => {
   afterEach(() => vi.restoreAllMocks())
 
+  it("opens authenticated approval confirmation from a notification action and consumes the handoff", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Job approved." }))
+    const payload = jobPayload({ job: { ...baseJob(), state: "implemented", summary_state: "implemented" } })
+    renderJobDetail({ ...payload, actions: { ...payload.actions, can_approve: true } }, {
+      initialEntry: "/app-shell/jobs/1?notification_action=approve&tab=summary",
+      showLocation: true
+    })
+
+    expect(await screen.findByText("Approve this Job?")).toBeInTheDocument()
+    expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/jobs/1?tab=summary")
+    expect(screen.getByTestId("location")).not.toHaveTextContent("notification_action")
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("opens confirmation for the currently eligible retry action from a notification", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retrying." }))
+    const payload = jobPayload({ job: { ...baseJob(), state: "failed", summary_state: "failed" } })
+    renderJobDetail({
+      ...payload,
+      actions: {
+        ...payload.actions,
+        retry_failed_step_action: { key: "retry_failed_step", label: "Retry failed step", path: "/api/v1/app/jobs/1/retry_failed_step" },
+        retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/api/v1/app/jobs/1/retry_implementation" }
+      }
+    }, { initialEntry: "/app-shell/jobs/1?notification_action=retry" })
+
+    expect(await screen.findByText("Retry this Job now?")).toBeInTheDocument()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/jobs/1/retry_failed_step", expect.objectContaining({ method: "POST" }))
+    })
+  })
+
+  it("opens the implementation retry dialog from a notification when no failed step is retryable", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retrying." }))
+    const payload = jobPayload({ job: { ...baseJob(), state: "failed", summary_state: "failed" } })
+    renderJobDetail({
+      ...payload,
+      actions: {
+        ...payload.actions,
+        retry_failed_step_action: null,
+        retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/api/v1/app/jobs/1/retry_implementation" }
+      }
+    }, { initialEntry: "/app-shell/jobs/1?notification_action=retry" })
+
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByRole("button", { name: "Retry" })).toBeInTheDocument()
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it.each(["approve", "retry", "delete", "approve%2Fretry"])(
+    "safely consumes an ineligible or malformed notification action: %s",
+    async (notificationAction) => {
+      const fetchSpy = vi.spyOn(window, "fetch")
+      renderJobDetail(jobPayload(), {
+        initialEntry: `/app-shell/jobs/1?notification_action=${notificationAction}`,
+        showLocation: true
+      })
+
+      await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/jobs/1"))
+      expect(screen.getByTestId("location")).not.toHaveTextContent("notification_action")
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(fetchSpy).not.toHaveBeenCalled()
+    }
+  )
+
   it("does not register the approve shortcut when the job cannot be approved", () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "ok" }))
     renderJobDetail(jobPayload({ job: { ...baseJob(), state: "implemented", summary_state: "implemented" } }))
