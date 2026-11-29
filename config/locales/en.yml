@@ -28,6 +28,9 @@
 #       enabled: "ON"
 
 en:
+  errors:
+    messages:
+      prerequisites_unhealthy: "cannot be enabled until every prerequisite is healthy"
   agent_questions:
     recorded: "Question(s) recorded. End your turn now."
     answered: "Answer submitted. The workflow will continue."
