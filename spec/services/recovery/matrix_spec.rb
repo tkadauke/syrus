@@ -13,6 +13,20 @@ RSpec.describe Recovery::Matrix do
     expect(matrix.values).to all(satisfy { |rows| rows.keys == Problem::Kind.values.sort })
   end
 
+  it "is read-only when the instance setting row does not exist" do
+    AppSetting.delete_all
+
+    expect { described_class.generate }.not_to change(AppSetting, :count)
+  end
+
+  it "pins the synthetic merge-train policy instead of reading the instance setting" do
+    AppSetting.current.update!(merge_train_failure_policy: "keep_assembly")
+
+    answers = described_class.generate.fetch("matrix").fetch("implement").fetch("worker_died")
+
+    expect(answers.fetch("landing_merge_train").fetch("merge_train_rung")).to eq("restart")
+  end
+
   it "keeps current restart-workflow disagreement visible" do
     answers = matrix.fetch("implement").fetch("workspace_lost")
 
