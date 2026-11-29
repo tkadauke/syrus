@@ -44,6 +44,15 @@ messages and compact log rows expose Copy through the same gesture. Meaningful
 pointer movement or early release cancels the gesture, and opening another
 message or tapping elsewhere dismisses the current actions.
 
+In the iOS app, the chat attachment menu can record the screen as a video
+walkthrough when the `video_walkthroughs` plugin is enabled. The operator
+explicitly chooses whether to include microphone audio, and iOS displays its
+system recording indicator throughout capture. Stopping opens the native
+preview and trim editor; using the result returns it to the existing chat
+walkthrough flow, with the same duration, size, one-video-per-message, upload,
+analysis, retry, and retention rules as an uploaded video. Discarding or
+cancelling removes the temporary recording.
+
 The primary new-chat form defaults its repository selector to the same backend
 rule as the create endpoint: the most recently created accessible chat with a
 repository attached, then the first active accessible repository by owner/name,

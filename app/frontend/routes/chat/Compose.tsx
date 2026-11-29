@@ -1496,12 +1496,12 @@ export function Compose({
     // through here, so one check gates them all.
     if (!walkthroughsEnabled) {
       setAttachmentError(t("walkthrough_disabled"))
-      return false
+      return "rejected" as const
     }
     if (!options.assumeConfigured && !payload.gemini_configured) {
       pendingVideoRef.current = { file, nativeIntakeId: options.nativeIntakeId }
       setGeminiSheetOpen(true)
-      return false
+      return "retry" as const
     }
 
     // Never clobber an in-flight walkthrough: replacing during upload would
@@ -1509,24 +1509,24 @@ export function Compose({
     // Only a settled draft (ready/failed) is replaceable.
     if (walkthrough && (walkthrough.status === "uploading" || walkthrough.status === "analyzing")) {
       setAttachmentError(t("walkthrough_one_at_a_time"))
-      return false
+      return "retry" as const
     }
 
     if (file.size > MAX_WALKTHROUGH_BYTES) {
       setAttachmentError(t("walkthrough_too_large"))
-      return false
+      return "rejected" as const
     }
 
     const durationSeconds = options.knownDuration ?? (await measureVideoDuration(file))
     if (durationSeconds && durationSeconds > MAX_WALKTHROUGH_DURATION_SECONDS) {
       setAttachmentError(t("walkthrough_too_long", { limit: formatClock(MAX_WALKTHROUGH_DURATION_SECONDS), actual: formatClock(durationSeconds) }))
-      return false
+      return "rejected" as const
     }
 
     setAttachmentError(null)
     walkthroughKeyRef.current += 1
     setWalkthrough({ key: walkthroughKeyRef.current, file, filename: file.name || "walkthrough.webm", durationSeconds, status: "ready", percent: 0, nativeIntakeId: options.nativeIntakeId })
-    return true
+    return "accepted" as const
   }
 
   const recorder = useWalkthroughRecorder({

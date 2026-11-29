@@ -15,6 +15,7 @@ type NativeIntakeItem = {
 
 export type NativeCaptureSource = "camera" | "photos" | "files" | "scan" | "screencast"
 export type NativeIntakeError = "policy" | "read"
+export type NativeWalkthroughIntakeResult = "accepted" | "retry" | "rejected"
 
 type NativeIntakeHandler = {
   postMessage: (request: { action: "list" | "read" | "readChunk" | "acknowledge" | "capture" | "stopScreencast" | "cancelScreencast"; id?: string; source?: NativeCaptureSource; chatPath?: string; offset?: number; length?: number }) => Promise<unknown>
@@ -87,7 +88,7 @@ export async function importNativeIntake(
   onText: (value: string) => void,
   onAttachment: (attachment: ChatComposeAttachment) => void,
   onError: (error: NativeIntakeError) => void,
-  onWalkthrough?: (file: File, nativeIntakeId: string) => Promise<boolean>
+  onWalkthrough?: (file: File, nativeIntakeId: string) => Promise<NativeWalkthroughIntakeResult>
 ): Promise<void> {
   const bridge = handler()
   if (!bridge) return
@@ -134,7 +135,9 @@ export async function importNativeIntake(
           if (typeof encoded !== "string") throw new Error("missing intake data")
           parts.push(decodeBase64(encoded))
         }
-        if (await onWalkthrough(new File(parts, item.name || "Syrus Walkthrough.mov", { type: item.mimeType || "video/quicktime" }), item.id)) imported.add(item.id)
+        const result = await onWalkthrough(new File(parts, item.name || "Syrus Walkthrough.mov", { type: item.mimeType || "video/quicktime" }), item.id)
+        if (result === "accepted") imported.add(item.id)
+        if (result === "rejected") await bridge.postMessage({ action: "acknowledge", id: item.id })
         continue
       } else {
         const name = item.name || "attachment"

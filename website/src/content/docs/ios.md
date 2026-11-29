@@ -32,6 +32,15 @@ survive a temporary web-view reload without uploading the staged bytes twice.
 If camera access is denied, the composer explains how to enable it in iOS
 Settings; cancelling a system picker leaves the draft unchanged.
 
+When the `video_walkthroughs` plugin is enabled, the attachment menu also
+offers **Record this iPhone or iPad**. Choose screen-only recording or include
+microphone narration explicitly; iOS keeps its system recording indicator
+visible during capture. After stopping, preview or trim the QuickTime movie in
+the native editor, then use it to create the normal walkthrough draft. The
+existing walkthrough rules still apply: one video per message, a 15-minute and
+500 MB limit, visible upload and analysis progress, retry support, and temporary
+raw-video retention. Cancelling or discarding removes the temporary recording.
+
 ## Simulator builds
 
 Simulator builds and tests are unsigned and need no Apple account:
