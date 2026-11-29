@@ -42,6 +42,8 @@
 	<true/>
 	<key>SyrusAPNSEnvironment</key>
 	<string>$(SYRUS_APNS_ENVIRONMENT)</string>
+	<key>SyrusAppGroupIdentifier</key>
+	<string>$(SYRUS_APP_GROUP_IDENTIFIER)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

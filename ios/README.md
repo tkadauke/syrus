@@ -9,6 +9,14 @@ ActivityKit extension shows only the Job number, phase, elapsed time, and
 outcome. Activity push tokens are treated as linked device identifiers under
 the privacy manifest's app-functionality declaration.
 
+Home-screen widgets show bounded running/recent Jobs and unread approvals,
+questions, or failures in small and medium layouts. The signed-in web view
+refreshes a credential-free App Group snapshot when the app is active; widgets
+never make network requests or store authentication material. Each snapshot is
+labeled by server, links back to the existing Job route, and visibly ages when
+the app cannot refresh it. Before first sign-in (and after sign-out), widgets
+show an invitation to open the app instead of placeholder account data.
+
 ## Layout
 
 | Path | Purpose |
@@ -17,6 +25,7 @@ the privacy manifest's app-functionality declaration.
 | `Syrus/Servers` | `ServerURL` parsing, persisted `ServerStore`, connection screen |
 | `Syrus/Web` | `WKWebView` host, `NavigationPolicy`, load/error states |
 | `Syrus/Push` | APNs authorization, token registration with the Syrus API, notification routing |
+| `Syrus/Widgets`, `SyrusWidgets` | Authenticated snapshot refresh and WidgetKit extension |
 | `SyrusTests` | Unit tests (URL parsing, persistence, navigation policy, push registration) |
 
 ## Local setup
@@ -104,7 +113,9 @@ the team, bundle-id override, and API key come from your environment.
   Xcode device builds.
 - Debug uses `Syrus.Debug.entitlements` (`aps-environment: development`);
   Release uses `Syrus.Release.entitlements` (`production`). Both are
-  automatically signed. Simulator builds/tests stay unsigned (`make test`).
+  automatically signed. The app and widget extension also share the
+  `group.app.syrus.ios` App Group, which must be enabled for both identifiers
+  in the provisioning portal. Simulator builds/tests stay unsigned (`make test`).
 - `PrivacyInfo.xcprivacy` declares no tracking, the push token as app-functionality
   device ID, and `UserDefaults` access (reason `CA92.1`);
   `ITSAppUsesNonExemptEncryption` is `false`. Review these before submitting if
