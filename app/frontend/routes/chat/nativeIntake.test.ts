@@ -95,12 +95,32 @@ describe("native chat intake", () => {
     const item = { id: "movie-one", kind: "walkthrough", name: "Walkthrough.mov", mimeType: "video/quicktime", size: 5 }
     const postMessage = vi.fn().mockResolvedValueOnce([item]).mockResolvedValueOnce(btoa("movie"))
     window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
-    const onWalkthrough = vi.fn().mockResolvedValue(true)
+    const onWalkthrough = vi.fn().mockResolvedValue("accepted")
 
     await importNativeIntake("7", [], vi.fn(), vi.fn(), vi.fn(), onWalkthrough)
 
     expect(postMessage).toHaveBeenNthCalledWith(2, { action: "readChunk", id: "movie-one", offset: 0, length: 5 })
     expect(onWalkthrough).toHaveBeenCalledWith(expect.objectContaining({ name: "Walkthrough.mov", size: 5, type: "video/quicktime" }), "movie-one")
+    expect(postMessage).not.toHaveBeenCalledWith({ action: "acknowledge", id: "movie-one" })
+  })
+
+  it("acknowledges a permanently rejected native screencast", async () => {
+    const item = { id: "movie-one", kind: "walkthrough", name: "Walkthrough.mov", mimeType: "video/quicktime", size: 5 }
+    const postMessage = vi.fn().mockResolvedValueOnce([item]).mockResolvedValueOnce(btoa("movie")).mockResolvedValueOnce(true)
+    window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
+
+    await importNativeIntake("7", [], vi.fn(), vi.fn(), vi.fn(), vi.fn().mockResolvedValue("rejected"))
+
+    expect(postMessage).toHaveBeenLastCalledWith({ action: "acknowledge", id: "movie-one" })
+  })
+
+  it("keeps a retryable native screencast staged", async () => {
+    const item = { id: "movie-one", kind: "walkthrough", name: "Walkthrough.mov", mimeType: "video/quicktime", size: 5 }
+    const postMessage = vi.fn().mockResolvedValueOnce([item]).mockResolvedValueOnce(btoa("movie"))
+    window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
+
+    await importNativeIntake("7", [], vi.fn(), vi.fn(), vi.fn(), vi.fn().mockResolvedValue("retry"))
+
     expect(postMessage).not.toHaveBeenCalledWith({ action: "acknowledge", id: "movie-one" })
   })
 
