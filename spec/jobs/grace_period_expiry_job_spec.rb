@@ -24,7 +24,7 @@ RSpec.describe GracePeriodExpiryJob do
   end
 
   it "does nothing when the job is already closed" do
-    job.close_with_reason!("manual")
+    job.close_with_reason!("cancelled")
     described_class.perform_now(job.id)
     expect(job.reload.closed?).to be true
   end

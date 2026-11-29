@@ -341,7 +341,7 @@ RSpec.describe RetryWorkflowEnqueuer do
 
   it "rejects closed jobs" do
     finish_current_run!
-    job.close_with_reason!("manual")
+    job.close_with_reason!("cancelled")
 
     expect {
       result = described_class.call(job: job)
