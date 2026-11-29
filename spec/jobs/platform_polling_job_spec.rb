@@ -193,6 +193,10 @@ RSpec.describe PlatformPollingJob do
 
     context "when SolidQueue tables are unavailable" do
       it "returns false rather than raising" do
+        # The stub simulates the missing tables; verifying it loads
+        # SolidQueue::Job's schema, so create the tables first rather than
+        # depending on an earlier example having cached it.
+        ensure_solid_queue_test_tables!
         allow(SolidQueue::Job).to receive(:where).and_raise(ActiveRecord::StatementInvalid)
         instance = concrete_class.new
         expect(instance.send(:duplicate_running?)).to be false
