@@ -516,10 +516,12 @@ RSpec.describe Steps::ForcePush do
       workflow.set_artifact!("auto_rebase_result", { "reason" => "rebased", "changed" => true, "succeeded" => true, "pre_sha" => "old", "post_sha" => "new" })
       job.update!(mergeability_base_sha: "basesha", mergeability_base_ref: "master")
       prior = Workflows::AutoMerge.instantiate(job: job)
+      # Graded on the base the rebase lands on; the moved-base case below
+      # re-records it on an older base.
       LandingValidationCache.record!(
         workflow: prior,
         head_sha: "oldhead",
-        base_sha: "oldbase",
+        base_sha: "basesha",
         base_ref: "master",
         grader_fingerprint: "fp",
         changed_files_fingerprint: LandingValidationCache.changed_files_fingerprint([ "app/models/job.rb" ])
@@ -628,7 +630,7 @@ RSpec.describe Steps::ForcePush do
       expect(run.job_logs.pluck(:chunk).join("\n")).to include("required grader configuration changed")
     end
 
-    it "re-stamps when the changed-file selection changes" do
+    it "does not re-stamp when the changed-file selection changes" do
       job.repository.update!(trust_clean_rebase_grade: true)
       handler = described_class.new(run)
       git = stub_git(handler)
@@ -636,11 +638,30 @@ RSpec.describe Steps::ForcePush do
 
       handler.call
 
-      artifact = workflow.reload.artifact("landing_validation")
-      expect(artifact).to be_present
-      expect(artifact["head_sha"]).to eq("newhead789")
-      expect(artifact["changed_files_fingerprint"]).to eq(LandingValidationCache.changed_files_fingerprint([ "app/services/new.rb" ]))
-      expect(run.job_logs.pluck(:chunk).join("\n")).to include("force_push: carried green grade across clean rebase")
+      expect(workflow.reload.artifact("landing_validation")).to be_nil
+      expect(run.job_logs.pluck(:chunk).join("\n")).to include("changed-file selection changed")
+    end
+
+    # Regression: a grade for the old base carried onto a rebase over a moved
+    # base, so the merged tree that landed had never been graded.
+    it "does not re-stamp when the base moved since the grade" do
+      job.repository.update!(trust_clean_rebase_grade: true)
+      LandingValidationCache.record!(
+        workflow: job.workflows.where(trigger_kind: "auto_merge").order(:id).last,
+        head_sha: "oldhead",
+        base_sha: "oldbase",
+        base_ref: "master",
+        grader_fingerprint: "fp",
+        changed_files_fingerprint: LandingValidationCache.changed_files_fingerprint([ "app/models/job.rb" ])
+      )
+      workflow.set_artifact!("auto_rebase_result", { "reason" => "rebased", "changed" => true, "succeeded" => true, "pre_sha" => "old", "post_sha" => "new", "base_sha" => "basesha" })
+      handler = described_class.new(run)
+      stub_git(handler)
+
+      handler.call
+
+      expect(workflow.reload.artifact("landing_validation")).to be_nil
+      expect(run.job_logs.pluck(:chunk).join("\n")).to include("base moved from oldbase to basesha under master")
     end
 
     it "does not re-stamp when the PR has no prior green grade to carry forward" do

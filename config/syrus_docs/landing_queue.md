@@ -269,9 +269,14 @@ The flag is off by default and gates only this observability UI and payload. Dis
 ## trust_clean_rebase_grade
 
 When `trust_clean_rebase_grade` is enabled (off by default), a clean `rebase`
-workflow can carry forward a prior green landing validation to the new
-head/base pair. A clean merge-train rebase can do the same for a base-moved
-Epic integration branch.
+workflow can carry forward a prior green landing validation to the new head,
+but only when the base it lands on is the base that validation graded (same
+base commit, or the same base tree). A rebase onto a base that moved since the
+grade produces a merged tree no grader has seen, so its graders run again.
+
+A merge train never carries a grade onto a moved base: a base-moved merge-train
+rebase always runs the grade loop again before
+`merge_train_land_after_rebase`, so the exact tree that lands has been graded.
 
 Carried validation retires the skipped grade loop so later landing steps do not
 wait on work that will never run.
@@ -285,23 +290,26 @@ files, using the target graph's file-scope selection (`when_files_changed` and
 target dependencies); a grader with no declared scope covers every file, so it
 re-runs. Every other required grader's passing result is carried forward from the
 prior landing validation, and the carry-forward records why each grader was
-carried or re-run. A grader is carried only when the prior validation was for the
+carried or re-run. Files the base branch itself changed between the base the
+prior validation graded and the base the rebase landed on count as touched too,
+so a grader whose scope they reach re-runs. A merge train whose base moved
+re-validates in full. A grader is carried only when the prior validation was for the
 head the rebase started from and recorded a conclusive pass with unchanged command
 and environment fingerprints; anything unproven re-runs. Without
 `trust_clean_rebase_grade`, an agent-resolved rebase re-validates in full.
 
 Grade carry-forward records fresh validation evidence for the post-rebase head,
 tree, base, grader plan, and changed files. It only carries forward from a real
-successful required-grader validation, not another carried result. With
-`trust_clean_rebase_grade`, changed files are diagnostic rather than a veto;
-the accepted risk is that a clean rebase onto a moved base changes the apparent
-diff. Carry-forward is reported distinctly and never applied speculatively.
+successful required-grader validation, not another carried result, and is
+declined when the base commit or the changed-file selection differs from the
+one that validation graded. Carry-forward is reported distinctly and never
+applied speculatively.
 
 ## Landing validation reuse
 
 A successful required-grader validation may be reused only for the same candidate head and tree, base ref, required grader plan, and changed-file set. Non-speculative reuse also requires the same base commit. Entries older than seven days are rejected.
 
-With `trust_clean_rebase_grade`, a successful validation can carry forward across a clean rebase onto a moved base when the base ref and required grader plan still match. Carry-forward must originate from a real successful validation, never another carried result, and is reported distinctly from exact-head reuse. Speculative validation never uses this exception. Audit logs explain every reuse or rerun decision.
+With `trust_clean_rebase_grade`, a successful validation can carry forward across a clean rebase when the base commit (or base tree), base ref, required grader plan, and changed-file set still match. A base that moved since the validation always re-grades. Carry-forward must originate from a real successful validation, never another carried result, and is reported distinctly from exact-head reuse. Speculative validation never uses this exception. Audit logs explain every reuse or rerun decision.
 
 ## Dependency gating
 

@@ -747,11 +747,23 @@ module Steps
       source = LandingValidationCache.carry_forward_source_for(
         job: job,
         base_ref: record["base_ref"],
+        base_sha: record["base_sha"],
         grader_fingerprint: grader_fingerprint,
-        changed_files_fingerprint: nil
+        changed_files_fingerprint: nil,
+        allow_base_move: true
       )
       unless source.reusable?
         log("[grader_fanout] agentic rebase: not carrying graders forward - #{source.reason}")
+        return unchanged
+      end
+
+      base_changed = base_changed_files_since(source.artifact["base_sha"], record["base_sha"])
+      if base_changed.nil?
+        log("[grader_fanout] agentic rebase: not carrying graders forward - could not list what the base changed between #{source.artifact["base_sha"].to_s.first(9)} and #{record["base_sha"].to_s.first(9)}")
+        return unchanged
+      end
+      if base_changed.any? && workflow.trigger_kind == "merge_train"
+        log("[grader_fanout] agentic rebase: not carrying graders forward - the base moved under a merge train, which lands only a tree it graded")
         return unchanged
       end
 
@@ -761,7 +773,10 @@ module Steps
         return unchanged
       end
 
-      touched = Array(record["touched_files"])
+      # The prior grade covered the old base. Every file the base itself
+      # changed since then reaches the rebased tree just as surely as a file
+      # the agent touched, so a grader whose scope it reaches runs again.
+      touched = (Array(record["touched_files"]) + base_changed).uniq.sort
       partition = LandingAgenticRebase.partition(
         graders: active_graders,
         touched_files: touched,
@@ -783,6 +798,20 @@ module Steps
       record_agentic_rebase_carry_forward!(carried, partition.rerun, touched, source, manifest)
       carried_names = carried.map { |grader, _| grader.name }.to_set
       [ active_graders.reject { |grader| carried_names.include?(grader.name) }, carried ]
+    end
+
+    # Files the base branch changed between the base the prior validation was
+    # graded on and the base the rebase landed on. nil when that cannot be
+    # shown (a base missing from either side, or a commit this checkout does
+    # not have), which callers treat as "carry nothing".
+    def base_changed_files_since(old_base_sha, new_base_sha)
+      return nil if old_base_sha.blank? || new_base_sha.blank?
+      return [] if old_base_sha == new_base_sha
+
+      GitRunner.new.run("diff", "--name-only", "--no-renames", old_base_sha, new_base_sha, chdir: workspace.path.to_s)
+        .split("\n").map(&:strip).reject(&:empty?).uniq
+    rescue GitRunner::GitError
+      nil
     end
 
     def agentic_rebase_carry_forward_applicable?

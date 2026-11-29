@@ -129,6 +129,9 @@ module Steps
       source = LandingValidationCache.carry_forward_source_for(
         job: job,
         base_ref: base_ref,
+        # The base this rebase actually landed on, which is what the carried
+        # grade would have to have been graded against.
+        base_sha: rebase_base_sha.presence || job.mergeability_base_sha.presence,
         grader_fingerprint: grader_fingerprint,
         changed_files_fingerprint: changed_files_fingerprint
       )

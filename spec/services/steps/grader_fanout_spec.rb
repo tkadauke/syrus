@@ -1828,11 +1828,15 @@ RSpec.describe Steps::GraderFanout, :ci_only do
 
     # The landing validation the rebase would otherwise discard: green for the
     # pre-rebase head, recorded by the same fanout fingerprint.
-    def arrange_agentic_rebase(touched_files:, trust: true)
+    def arrange_agentic_rebase(touched_files:, trust: true, base_changed_files: [], trigger_kind: "merge_train")
       write_config(agentic_config)
-      workflow.update!(trigger_kind: "merge_train")
+      workflow.update!(trigger_kind: trigger_kind)
       job.repository.update!(trust_clean_rebase_grade: trust)
       stub_changed_files("app/a.rb", "docs/a.md")
+      # What the base itself changed between the graded base and the one the
+      # rebase landed on.
+      allow(@git).to receive(:run).with("diff", "--name-only", "--no-renames", "oldbase", "base123", chdir: anything)
+        .and_return(base_changed_files.join("\n"))
       LandingValidationCache.record!(
         workflow: workflow, head_sha: "pre123", base_sha: "oldbase", base_ref: "main",
         grader_fingerprint: current_fingerprint, validation_source: "graders"
@@ -1871,6 +1875,46 @@ RSpec.describe Steps::GraderFanout, :ci_only do
 
       expect(grader_names).to eq([ "repo-wide" ])
       expect(workflow.reload.artifact(described_class::CARRIED_FORWARD_ARTIFACT_KEY).map { |entry| entry["name"] }).to contain_exactly("docs-lint", "ruby-specs")
+    end
+
+    # The prior grade ran on the old base. A file the base changed since then
+    # reaches the rebased tree as surely as one the agent touched.
+    it "re-runs a grader whose scope a file the base itself changed reaches" do
+      arrange_agentic_rebase(touched_files: [ "docs/a.md" ], base_changed_files: [ "app/b.rb" ], trigger_kind: "auto_merge")
+
+      handler.call
+
+      expect(grader_names).to contain_exactly("docs-lint", "ruby-specs", "repo-wide")
+    end
+
+    it "carries a grader the base's own changes do not reach" do
+      arrange_agentic_rebase(touched_files: [ "app/a.rb" ], base_changed_files: [ "app/b.rb" ], trigger_kind: "auto_merge")
+
+      handler.call
+
+      expect(grader_names).to contain_exactly("ruby-specs", "repo-wide")
+      expect(workflow.reload.artifact(described_class::CARRIED_FORWARD_ARTIFACT_KEY).map { |entry| entry["name"] }).to eq([ "docs-lint" ])
+    end
+
+    # A merge train lands only a tree it graded: with the base moved under
+    # it, nothing from the old base's grade is carried.
+    it "re-validates a merge train in full when the base moved under it" do
+      arrange_agentic_rebase(touched_files: [ "docs/a.md" ], base_changed_files: [ "README.md" ])
+
+      handler.call
+
+      expect(grader_names).to contain_exactly("docs-lint", "ruby-specs", "repo-wide")
+      expect(workflow.reload.artifact(described_class::CARRIED_FORWARD_ARTIFACT_KEY)).to eq([])
+    end
+
+    it "re-validates in full when what the base changed cannot be listed" do
+      arrange_agentic_rebase(touched_files: [ "docs/a.md" ], trigger_kind: "auto_merge")
+      allow(@git).to receive(:run).with("diff", "--name-only", "--no-renames", "oldbase", "base123", chdir: anything)
+        .and_raise(GitRunner::GitError.new(%w[git diff], 128, "bad object oldbase"))
+
+      handler.call
+
+      expect(grader_names).to contain_exactly("docs-lint", "ruby-specs", "repo-wide")
     end
 
     it "re-validates in full when the repository does not trust clean rebases" do
