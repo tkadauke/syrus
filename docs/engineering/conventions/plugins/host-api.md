@@ -2961,6 +2961,17 @@ Supported members:
 - `relative_path`
 - `root`
 
+### `Syrus::Host::PendingActionApiInvocation`
+
+Since: `0.1.16`
+
+Invokes a registered pending action from a plugin-owned authenticated API surface with validation, authorization, and audit logging; persistence and confirmation internals are not promised. Only the listed members are supported.
+
+Supported members:
+
+- `call`
+- `new`
+
 ### `Syrus::Host::PendingActionAuthorizedToolCall`
 
 Since: `0.1.16`
@@ -4279,6 +4290,7 @@ Supported members:
 - `publish_local`
 - `request_build`
 - `retain`
+- `reverify`
 - `revocation_details`
 - `revoke`
 - `worker_health`
@@ -4383,6 +4395,9 @@ Reads instance-wide operator settings; setting storage is not promised.
 
 Supported members:
 
+- `coworker_environment_automatic_rollback_threshold`
+- `coworker_environment_policy`
+- `coworker_environment_rollback_retention_count`
 - `ui_engagement_telemetry_enabled?`
 
 ### `Syrus::Host::SidebarPage`
