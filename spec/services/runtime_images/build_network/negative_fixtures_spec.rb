@@ -76,6 +76,17 @@ RSpec.describe "build network negative fixtures" do
       expect { resolver.resolve("mixed.example") }.to raise_error(resolver_class::Blocked, /forbidden/)
     end
 
+    it "pins the validated address from one lookup instead of resolving the name again at connect time" do
+      lookups = 0
+      resolver = resolver_class.new(lookup: lambda { |_host|
+        lookups += 1
+        lookups == 1 ? [ "93.184.216.34" ] : [ "169.254.169.254" ]
+      })
+
+      expect(resolver.resolve("rebind.example")).to eq([ "93.184.216.34" ])
+      expect(lookups).to eq(1)
+    end
+
     it "refuses a name that does not resolve" do
       resolver = resolver_class.new(lookup: ->(_host) { [] })
       expect { resolver.resolve("nowhere.example") }.to raise_error(resolver_class::Blocked, /did not resolve/)
