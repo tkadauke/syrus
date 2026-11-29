@@ -119,7 +119,7 @@ describe("App chat messages", () => {
     // The tab component is lazily loaded, so wait for it to mount before
     // reaching for its Fullscreen button.
     fireEvent.click(await screen.findByRole("button", { name: "Fullscreen" }))
-    expect(screen.getByRole("button", { name: "Exit fullscreen" })).toHaveAttribute("aria-pressed", "true")
+    expect(await screen.findByRole("button", { name: "Exit fullscreen" })).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(screen.getByRole("button", { name: "Exit fullscreen" }))
     expect(screen.getByRole("button", { name: "Fullscreen" })).toHaveAttribute("aria-pressed", "false")
     fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }))
