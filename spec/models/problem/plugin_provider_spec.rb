@@ -6,7 +6,8 @@ RSpec.describe "plugin problem providers", :reset_plugin_registry do
       include Syrus::Plugin::ProblemProvider
       def self.problem_namespace = "synthetic"
       def self.problem_kinds
-        [{ code: "synthetic.unavailable", scope: :external, retryable: true, default_remediation: :defer }]
+        [{ code: "synthetic.unavailable", scope: :external, retryable: true, default_remediation: :defer,
+           origin: :declared_only }]
       end
     end
   end
@@ -25,7 +26,9 @@ RSpec.describe "plugin problem providers", :reset_plugin_registry do
   end
 
   it "rejects problem codes outside the provider namespace" do
-    allow(provider).to receive(:problem_kinds).and_return([{ code: "unscoped", scope: :run, retryable: false, default_remediation: :fail }])
+    allow(provider).to receive(:problem_kinds).and_return([
+      { code: "unscoped", scope: :run, retryable: false, default_remediation: :fail, origin: :declared_only }
+    ])
     allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
     allow(Syrus::PluginRegistry).to receive(:providers_for).with(:problem_provider).and_return([ provider ])
 
