@@ -38,8 +38,11 @@ cookies live in the web view's persistent data store.
 
 To skip the screen in development or UI automation, pass a launch argument
 (also settable in the Xcode scheme): `-SyrusServerURL http://localhost:3000`.
-Use **⋯ → Server settings** to see the exact selected origin or choose another
-recent server. Changing it unregisters the device's push token from the old
+Once the web app loads, use the navigation drawer's account menu → **App
+settings** to reload, manage notifications, open diagnostics, see the exact
+selected origin, or switch servers. The native **⋯** menu provides the same
+recovery actions while the app is loading or cannot connect. Changing servers
+unregisters the device's push token from the old
 server, clears that server's web data, reconnects, and safely repeats push
 registration after sign-in.
 
@@ -86,7 +89,7 @@ a successful upload remove the temporary recording.
 
 ## Push notifications
 
-Flow: the app asks for notification permission (⋯ → *Enable notifications*),
+Flow: the app asks for notification permission (**App settings** → *Enable notifications*),
 registers with APNs, and hands the hex device token to Syrus **through the
 signed-in web view** (it reuses the session cookie and CSRF token, so the app
 stores no credentials):
@@ -203,7 +206,7 @@ independent of the app build.
 
 ## Diagnostics and physical-device acceptance
 
-**⋯ → Diagnostics** shows each push-setup step with a pass/warn/fail marker:
+**App settings → Diagnostics** shows each push-setup step with a pass/warn/fail marker:
 selected server, session state, notification permission, APNs token (last six
 characters only), APNs environment and bundle id, token sync outcome, what the
 server has registered for you (including "APNs not configured", "device
@@ -217,7 +220,7 @@ build) and once for **production** (TestFlight/Release build). The simulator
 cannot do it.
 
 1. Install the build; connect to the server and sign in.
-2. ⋯ → *Enable notifications* and allow. Open ⋯ → *Diagnostics*, tap *Refresh*.
+2. **App settings** → *Enable notifications* and allow. Open **App settings** → *Diagnostics*, tap *Refresh*.
 3. Every row is green: Session *Signed in*, Permission *Authorized*, APNs token
    present, Token sync *Registered with server*, Server push status *Registered
    (sandbox|production)* matching the build. If a row is red, it names the failing

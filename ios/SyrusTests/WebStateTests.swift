@@ -149,6 +149,32 @@ final class WebViewModelStateTests: XCTestCase {
 }
 
 @MainActor
+final class WebContainerMenuVisibilityTests: XCTestCase {
+    func testNativeMenuIsOnlyHiddenAfterTheWebAppLoads() {
+        XCTAssertTrue(WebContainerView.showsNativeMenu(for: .idle))
+        XCTAssertTrue(WebContainerView.showsNativeMenu(for: .loading))
+        XCTAssertTrue(WebContainerView.showsNativeMenu(for: .failed(WebFailure(kind: .offline))))
+        XCTAssertFalse(WebContainerView.showsNativeMenu(for: .loaded))
+    }
+}
+
+final class AppSettingsBridgeTests: XCTestCase {
+    private let server = try! ServerURL.parse("https://syrus.example.com")
+
+    func testPresentsSettingsOnlyForAnEmptyMainFrameMessageFromTheServerOrigin() {
+        var presentations = 0
+        let bridge = AppSettingsBridge(server: { self.server }, present: { presentations += 1 })
+
+        bridge.receive(url: URL(string: "https://syrus.example.com/dashboard"), isMainFrame: true, body: NSNull())
+        bridge.receive(url: URL(string: "https://evil.example.com/dashboard"), isMainFrame: true, body: NSNull())
+        bridge.receive(url: URL(string: "https://syrus.example.com/frame"), isMainFrame: false, body: NSNull())
+        bridge.receive(url: URL(string: "https://syrus.example.com/dashboard"), isMainFrame: true, body: ["unexpected": true])
+
+        XCTAssertEqual(presentations, 1)
+    }
+}
+
+@MainActor
 final class AppModelServerSettingsTests: XCTestCase {
     func testIntakeDeepLinkSwitchesToItsConfiguredServerBeforeOpeningChat() async throws {
         let suite = "syrus.intake-server-switch.\(UUID().uuidString)"
@@ -208,6 +234,22 @@ final class AppModelServerSettingsTests: XCTestCase {
 
         XCTAssertTrue(model.showsServerSettings)
         XCTAssertFalse(model.showsDiagnostics)
+    }
+
+    func testWebBridgePresentsAppSettings() {
+        let suite = "syrus.app-settings-navigation.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let web = WebViewModel(monitorsNetwork: false)
+        let model = AppModel(
+            servers: ServerStore(defaults: defaults),
+            web: web,
+            push: PushCoordinator(defaults: defaults)
+        )
+
+        web.openAppSettings()
+
+        XCTAssertTrue(model.showsAppSettings)
     }
 
     func testChangingServerResetsShellAndPersistsNewSelection() async throws {
