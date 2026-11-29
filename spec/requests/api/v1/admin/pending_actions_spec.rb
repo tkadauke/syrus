@@ -171,7 +171,8 @@ RSpec.describe "API: /api/v1/admin/pending_actions/invoke", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(closeable_job.reload).to be_closed
-    expect(closeable_job.closure_reason).to eq("no_changes")
+    # The legacy no_changes request is recorded under its canonical name.
+    expect(closeable_job.closure_reason).to eq("not_needed")
 
     audit = AdminAction.order(:id).last
     expect(audit.action).to eq("pending_action_close_job_successfully")
