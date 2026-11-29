@@ -1,5 +1,6 @@
 module Steps
   class BuilderFanout < Base
+    include GradeLoopMember
     include PrepareTargetExecution
 
     ARTIFACT_KEY = "opportunistic_builder_targets".freeze
