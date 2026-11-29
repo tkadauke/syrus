@@ -1246,6 +1246,15 @@ class Job < ApplicationRecord
     Syrus::Events.publish("job.state_changed", **domain_event_payload.merge(previous_state: previous, state: current))
   end
 
+  # The stored reason under its current registry name. Rows written before a
+  # rename keep the legacy name until the one-off closure-reason backfill
+  # rewrites them; deciding readers (dependencies, Epic completion) compare
+  # this, so a Job closed as no_changes still satisfies its dependents and
+  # completes its Epic before an admin runs the backfill (F170).
+  def normalized_closure_reason
+    closure_reason && ClosureReason.normalize(closure_reason)
+  end
+
   # Closing refreshes the Epic's state, so the Epic is locked before the Job
   # row is written (NY40, parents before children).
   def close_with_reason!(reason, references: [], note: nil, actor_type: nil, actor_id: nil, via: nil)

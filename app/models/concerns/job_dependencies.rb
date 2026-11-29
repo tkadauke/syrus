@@ -61,7 +61,7 @@ module JobDependencies
     # closure_reason "pr_merged". SUCCESSFUL_CLOSURE_REASONS already
     # includes that, so the (closed? && reason in set) branch covers
     # both kinds of successful close.
-    closed? && Job::SUCCESSFUL_CLOSURE_REASONS.include?(closure_reason)
+    closed? && Job::SUCCESSFUL_CLOSURE_REASONS.include?(normalized_closure_reason)
   end
   def force_run_dependencies!(user:)
     update!(

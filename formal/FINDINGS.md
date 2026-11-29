@@ -5165,6 +5165,30 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F170. Renaming a closure reason turned stored no-change closes into failed prerequisites — fixed
+
+**Invariant.** Dependency satisfaction is monotone: a prerequisite that has
+succeeded stays succeeded. Renaming a closure reason must not change what a
+stored Job means.
+
+**Counterexample.** Main's closure-reason registry (`a34a7241ca` and
+following) renamed `no_changes` to `not_needed` (and `promotion_landed`,
+`replaced`, `operator_cancelled`, `preempted` to their new names) and added a
+one-off backfill an admin runs to rewrite stored rows. The deciding readers
+compare the new names only: `SatisfactionModes::Landed`,
+`Job#dependency_succeeded?` (success mode) and `Epic#complete?`/`#stuck?`.
+Until the backfill ran, a Job closed as `no_changes` no longer satisfied its
+landed or success dependents, and `Landed#terminal_unsuccessful_for_execution?`
+read it as a terminally unsuccessful prerequisite; its Epic stopped
+completing and read as stuck. Main's own spec "accepts a genuine no-changes
+close without requiring a landed SHA" was red.
+
+**Fix.** `Job#normalized_closure_reason` maps a stored legacy name through
+`ClosureReason.normalize`, and those readers compare it. Spec first: "treats a
+stored legacy no_changes close as the not_needed it now means" failed on both
+verdicts. Display-only counts (dashboard tallies) still read the stored name
+and settle once the backfill runs.
+
 ## F169. A GitHub approval the landing gate refuses kept re-approving the Job — fixed
 
 **Invariant.** Recording a `github_review` approval, keeping it, and
@@ -9356,7 +9380,12 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   fails with the current message, which is not retryable, so the retry is
   bounded by one more attempt per legacy failure (and the retry budget).
 
-Checked through main `f31bf20bec`. Each loop iteration continues from there:
+- Main through `599a4bd618` (closure-reason registry and provenance, unified
+  close tool, SPA loader diagnostics). Fixed: F170. New closes go through
+  `Job#close_with_reason!`, which normalizes and validates the reason, so the
+  remaining legacy writers (the simulator's `no_changes`) store the new name.
+
+Checked through main `599a4bd618`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 

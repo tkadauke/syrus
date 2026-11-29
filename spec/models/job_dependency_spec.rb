@@ -414,6 +414,22 @@ RSpec.describe JobDependency do
       expect(dependency).to be_dependency_succeeded
     end
 
+    # The closure-reason registry renamed no_changes to not_needed, and a
+    # one-off backfill (run by an admin) rewrites stored rows. Until it runs,
+    # a Job closed as no_changes stopped satisfying its landed dependents and
+    # read as a terminally unsuccessful prerequisite (F170). Readers compare
+    # the normalized reason.
+    it "treats a stored legacy no_changes close as the not_needed it now means" do
+      prerequisite = Factories.job_record(user: user, repository: repository, issue_number: 12, state: "closed", landed_sha: nil)
+      prerequisite.update_columns(closure_reason: "no_changes")
+      dependent = Factories.job_record(user: user, repository: repository, issue_number: 13, state: "queued")
+
+      dependency = described_class.create!(job: dependent, depends_on_job: prerequisite, source: "manual", satisfaction_mode: "landed")
+
+      expect(dependency).to be_dependency_succeeded
+      expect(JobDependency::SatisfactionModes.for(dependency).terminal_unsuccessful_for_execution?).to be(false)
+    end
+
     it "rejects landed dependencies on Epic targets" do
       dependent = Factories.job_record(user: user, repository: repository, issue_number: 11, state: "queued")
       epic = Factories.epic(user: user, repository: repository, state: "done")

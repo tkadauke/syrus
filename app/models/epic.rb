@@ -310,7 +310,7 @@ class Epic < ApplicationRecord
 
   def complete?
     child_jobs = work_jobs.reload
-    child_jobs.any? && child_jobs.all? { |job| job.closed? && SUCCESSFUL_JOB_CLOSURE_REASONS.include?(job.closure_reason) }
+    child_jobs.any? && child_jobs.all? { |job| job.closed? && SUCCESSFUL_JOB_CLOSURE_REASONS.include?(job.normalized_closure_reason) }
   end
 
   # Landing is not a real Epic state (it's a Job-level AASM state), but it is
@@ -328,7 +328,7 @@ class Epic < ApplicationRecord
     in_progress? &&
       child_jobs.any? &&
       child_jobs.none?(&:open?) &&
-      !child_jobs.all? { |job| job.closed? && SUCCESSFUL_JOB_CLOSURE_REASONS.include?(job.closure_reason) }
+      !child_jobs.all? { |job| job.closed? && SUCCESSFUL_JOB_CLOSURE_REASONS.include?(job.normalized_closure_reason) }
   end
 
   def all_jobs_closed?

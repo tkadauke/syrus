@@ -768,6 +768,12 @@ RSpec.describe Job, :ci_only do
       expect(job.closure_reason).to eq("obsolete")
     end
 
+    it "stores a legacy closure reason under its registered name" do
+      job = Factories.job
+      job.close_with_reason!("no_changes")
+      expect(job.closure_reason).to eq("not_needed")
+    end
+
     it "closes main_grader jobs instead of leaving them implemented" do
       user = Factories.user
       repository = Factories.repository(user: user)
