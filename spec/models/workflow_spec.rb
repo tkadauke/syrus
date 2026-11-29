@@ -775,7 +775,7 @@ RSpec.describe Workflow, :ci_only do
 
       expect { wf.fail!; wf.save! }
         .to change { job.reload.state }.from("running").to("closed")
-      expect(job.reload.closure_reason).to eq("no_changes")
+      expect(job.reload.closure_reason).to eq("not_needed")
     end
 
     it "drives :running → :failed (not :no_change_needed) for other failure types even with NoChangesProduced on a different run" do

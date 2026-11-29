@@ -748,7 +748,7 @@ RSpec.describe RunJob, :ci_only do
       implement_run = wf.steps.find_by(kind: "implement").runs.first
       expect(implement_run.state).to eq("failed")
       expect(job.state).to eq("closed")
-      expect(job.closure_reason).to eq("no_changes")
+      expect(job.closure_reason).to eq("not_needed")
     end
   end
 
@@ -781,7 +781,7 @@ RSpec.describe RunJob, :ci_only do
 
       expect(job.workflows.last.state).to eq("failed")
       expect(job.reload.state).to eq("closed")
-      expect(job.closure_reason).to eq("no_changes")
+      expect(job.closure_reason).to eq("not_needed")
       expect(@pr_stub).not_to have_been_requested
     end
   end
