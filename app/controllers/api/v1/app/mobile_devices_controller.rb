@@ -62,7 +62,7 @@ module Api
         private
 
         def device_attributes
-          permitted = params.permit(:platform, :token, :apns_environment, :bundle_id, :device_name, :app_version, :os_version)
+          permitted = params.permit(:platform, :token, :apns_environment, :bundle_id, :device_name, :app_version, :os_version, :server_identifier)
           raise ActionController::ParameterMissing, :token if permitted[:token].blank?
 
           permitted.to_h.symbolize_keys.compact_blank

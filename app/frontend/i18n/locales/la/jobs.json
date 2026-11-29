@@ -82,6 +82,7 @@
   "confirm_rebase_cancels_running": "Cursus operis huic Operi nunc fit. Si nunc rebase facies, is cancellabitur et rebase pro eo incipiet. Pergere?",
   "confirm_unapprove": "Hoc Opus ad statum implementatum reducere?",
   "confirm_approve_shortcut": "Hoc Opus probare?",
+  "notification_retry_confirm": "Hoc Opus a loco restitutionis nunc permisso iterum temptare?",
   "confirm_reopen_shortcut": "Hoc Opus iterum aperire?",
   "confirm_retry_shortcut": "Hoc Opus nunc iterum conari?",
   "confirm_cancel": "Laborem currentem cancellare et hoc Opus claudere?",

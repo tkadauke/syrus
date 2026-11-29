@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_192324) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_054636) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -2883,6 +2883,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_192324) do
     t.datetime "last_delivered_at"
     t.datetime "disabled_at"
     t.string "disabled_reason"
+    t.string "server_identifier", limit: 64
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["platform", "token"], name: "index_mobile_devices_on_platform_and_token", unique: true

@@ -84,6 +84,7 @@
   "confirm_rebase_cancels_running": "Für diesen Job läuft gerade ein Workflow. Ein Rebase jetzt bricht ihn ab und startet stattdessen den Rebase. Fortfahren?",
   "confirm_unapprove": "Diesen Job zurück auf implementiert setzen?",
   "confirm_approve_shortcut": "Diesen Job genehmigen?",
+  "notification_retry_confirm": "Diesen Job ab dem derzeit zulässigen Wiederherstellungspunkt erneut versuchen?",
   "confirm_reopen_shortcut": "Diesen Job wieder öffnen?",
   "confirm_retry_shortcut": "Diesen Job jetzt erneut versuchen?",
   "confirm_cancel": "Laufende Arbeit abbrechen und diesen Job schließen?",
