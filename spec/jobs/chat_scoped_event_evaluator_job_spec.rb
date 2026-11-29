@@ -37,6 +37,28 @@ RSpec.describe ChatScopedEventEvaluatorJob do
     expect(event.evaluator_result).to include("decision" => "no_op")
   end
 
+  it "evaluates a legacy persisted chat with a null provider through its effective provider" do
+    legacy_chat = ChatSession.create!(user: user, chat_provider: "claude")
+    legacy_event = ChatScopedEvent.create!(
+      chat_session: legacy_chat,
+      source_kind: "insight_created",
+      payload: { "summary" => "New insight" }
+    )
+    relation = instance_double(ActiveRecord::Relation, find_by: legacy_event)
+    allow(ChatScopedEvent).to receive(:includes).with(:chat_session).and_return(relation)
+    allow(legacy_chat).to receive(:chat_provider).and_return(nil)
+    ChatEventEvaluator.runner = successful_evaluator_runner
+
+    expect(legacy_chat.chat_provider).to be_nil
+    expect(legacy_chat.effective_chat_provider).to eq("claude")
+
+    described_class.perform_now(legacy_event.id, legacy_chat.id)
+
+    expect(legacy_event.reload).to be_evaluator_completed
+    expect(legacy_event.evaluator_result).to include("decision" => "no_op")
+    expect(legacy_event.evaluator_result).not_to have_key("failure")
+  end
+
   it "evaluates every registered canonical provider once, including a scheduled retry" do
     PluginRecord.find_or_create_by!(name: "muse_agent").update!(enabled: true, default_enabled: false, disableable: true)
     ChatEventEvaluator.runner = successful_evaluator_runner

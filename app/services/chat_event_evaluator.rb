@@ -45,7 +45,12 @@ class ChatEventEvaluator
     @event.mark_evaluator_running!(session_id: session_id)
 
     clone = clone_context
-    provider_class = ChatProviders.for(@chat_session.chat_provider)
+    configured_provider = if @chat_session.chat_provider.nil?
+      @chat_session.effective_chat_provider
+    else
+      @chat_session.chat_provider
+    end
+    provider_class = ChatProviders.for(configured_provider)
     provider = provider_class.provider_key.to_s
     transcript = transcript_for(provider_class, session_id, clone.messages)
     result = @runner.call(
