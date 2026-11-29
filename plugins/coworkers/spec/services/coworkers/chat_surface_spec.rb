@@ -50,13 +50,13 @@ RSpec.describe "Coworker chat surface" do
     JSON.parse(response.content.first.fetch(:text))
   end
 
-  def allow_tool(tool_class)
+  def allow_tool(tool_class, resource_scope: {})
     descriptor = McpToolRegistry.entries(surface: :coworker).find { |entry| entry.tool == tool_class }.descriptor
     PermissionRule.create!(
       owner_user: owner, created_by_user: owner, updated_by_user: owner,
       subject_selector_type: "agent", subject_selector_id: coworker.id.to_s,
       subject_role_keys: [], capability: descriptor.capability, operation: descriptor.operation,
-      resource_type: descriptor.resource_scope.type.to_s, resource_scope: {}, constraints: {},
+      resource_type: descriptor.resource_scope.type.to_s, resource_scope:, constraints: {},
       policy: "allow", policy_layer: "agent", source: "operator", provenance: {}
     )
   end
@@ -537,6 +537,12 @@ RSpec.describe "Coworker chat surface" do
     other_coworker_side_chat = ChatSession.create!(user: owner, title: "Robin side", mode: "coding")
     Coworkers::Chat.create!(coworker: other_coworker, chat_session: other_coworker_side_chat, role: "side")
     other_coworker_chat.messages.create!(role: "user", content: { "text" => "Robin transcript" })
+    third_coworker = Coworkers::Coworker.create!(
+      owner_user: owner, name: "Sam", handle: "sam-chat-reader",
+      workspace_repo: repository.remote_url
+    )
+    third_coworker_chat = ChatSession.create!(user: owner, title: "Sam")
+    Coworkers::Chat.create!(coworker: third_coworker, chat_session: third_coworker_chat, role: "main")
     other_user = Factories.user
     owner_accessible_chat = ChatSession.create!(user: other_user, title: "Shared with owner")
     ChatShare.create!(chat_session: owner_accessible_chat, target: owner, shared_by_user: other_user)
@@ -557,10 +563,16 @@ RSpec.describe "Coworker chat surface" do
       params: { name: "list_chats", arguments: { scope: "Robin" } } }.to_json)
     denied = JSON.parse(JSON.parse(raw_denied).dig("result", "content", 0, "text"))
     expect(denied).to include("approval_policy" => "queue")
+    transcript_denied = response_payload(Mcp::Tools::ReadChatMessagesTool.call(
+      server_context: context, chat_session_id: other_coworker_chat.id
+    ))
+    expect(transcript_denied).to include("approval_policy" => "queue")
+    expect(chat.pending_actions.order(:id).last.payload.fetch("arguments"))
+      .to eq("chat_session_id" => other_coworker_chat.id)
 
     # Both tools deliberately share one operation identifier, so this durable
     # rule authorizes discovery and the transcript exposed by that discovery.
-    allow_tool(Mcp::Tools::ListChatsTool)
+    allow_tool(Mcp::Tools::ListChatsTool, resource_scope: { "scope" => "coworker:#{other_coworker.id}" })
     first_page = response_payload(list_chats.call(
       server_context: context, scope: "robin", mode: "planning", page: 1, per_page: 1
     ))
@@ -572,7 +584,20 @@ RSpec.describe "Coworker chat surface" do
       server_context: context, chat_session_id: other_coworker_chat.id
     ))
     expect(transcript.fetch("messages").first.dig("content", "text")).to eq("Robin transcript")
+    owner_denied = response_payload(Mcp::Tools::ReadChatMessagesTool.call(
+      server_context: context, chat_session_id: owner_chat.id
+    ))
+    shared_denied = response_payload(Mcp::Tools::ReadChatMessagesTool.call(
+      server_context: context, chat_session_id: owner_accessible_chat.id
+    ))
+    other_coworker_denied = response_payload(Mcp::Tools::ReadChatMessagesTool.call(
+      server_context: context, chat_session_id: third_coworker_chat.id
+    ))
+    expect(owner_denied).to include("approval_policy" => "queue")
+    expect(shared_denied).to include("approval_policy" => "queue")
+    expect(other_coworker_denied).to include("approval_policy" => "queue")
 
+    allow_tool(Mcp::Tools::ListChatsTool, resource_scope: { "scope" => "global" })
     global = response_payload(list_chats.call(server_context: context, scope: "global"))
     expect(global.fetch("chats").pluck("id")).to include(owner_chat.id, owner_accessible_chat.id)
     expect(global.fetch("chats").pluck("id")).not_to include(chat.id, other_coworker_chat.id, other_coworker_side_chat.id)

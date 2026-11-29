@@ -92,6 +92,16 @@ class Coworkers::Coworker < Syrus::Host::Record
     own_chat_authorizers.fetch(tool_name.to_s, -> { false }).call(arguments)
   end
 
+  # Listing and transcript reads share one permission operation. Project both
+  # tool shapes onto the same named scope so a durable rule for one coworker
+  # cannot authorize global chats or a different coworker.
+  def permission_arguments_for(tool_name, arguments)
+    resolver = chat_permission_scope_resolvers[tool_name.to_s]
+    return arguments unless resolver
+
+    arguments.to_h.merge(chat_scope: resolver.call(arguments))
+  end
+
   def listed_chats = coworker_chats.reject(&:mention?)
 
   def permission_rules = Coworkers::PermissionRules.new(self)
@@ -145,6 +155,32 @@ class Coworkers::Coworker < Syrus::Host::Record
         coworker_chats.exists?(chat_session_id:)
       }
     }
+  end
+
+  def chat_permission_scope_resolvers
+    {
+      "list_chats" => method(:listing_permission_scope),
+      "read_chat_messages" => method(:transcript_permission_scope)
+    }
+  end
+
+  def listing_permission_scope(arguments)
+    requested = (arguments[:scope] || arguments["scope"]).to_s.strip
+    return "global" if requested.blank? || requested.casecmp?("global")
+
+    targets = self.class.where(owner_user_id: owner_user_id)
+      .where("LOWER(name) = ?", requested.downcase).limit(2).to_a
+    targets.one? ? "coworker:#{targets.first.id}" : "unresolved:#{requested.downcase}"
+  end
+
+  def transcript_permission_scope(arguments)
+    chat_session_id = arguments[:chat_session_id] || arguments["chat_session_id"]
+    target = self.class.where(owner_user_id: owner_user_id)
+      .joins(:coworker_chats)
+      .where(coworker_chats: { chat_session_id: })
+      .where.not(coworker_chats: { role: "mention" })
+      .first
+    target ? "coworker:#{target.id}" : "global"
   end
 
   def assign_default_color

@@ -68,7 +68,10 @@ module Permissions
       def descriptor_for(tool_name, required_roles: Syrus::Host::PermissionCoworkerDefaultPolicy::ROLES)
         operation = OPERATIONS.fetch(tool_name.to_s)
         descriptor(tool_name: tool_name, operation_name: shared_operation_name(tool_name), family: operation.family, effects: operation.effects, risk: operation.risk,
-          default: operation.default, benign_internal: operation.benign_internal, roles: required_roles)
+          default: operation.default, benign_internal: operation.benign_internal, roles: required_roles,
+          resource_scope: chat_access_tool?(tool_name) ? chat_access_scope : nil,
+          resource_scope_resolver: (->(arguments) { { "scope" => arguments.fetch(:chat_scope) } } if chat_access_tool?(tool_name)),
+          fingerprint_normalizer: (->(arguments) { deep_normalize(arguments.except(:chat_scope, "chat_scope")) } if chat_access_tool?(tool_name)))
       end
 
       # The grant default implied by every non-ungated tool in a family.
@@ -82,7 +85,8 @@ module Permissions
       # shared safety rule, so a new tool cannot silently inherit +allow+.
       def descriptor(tool_name:, family:, effects:, risk:, default:, roles: Syrus::Host::PermissionCoworkerDefaultPolicy::ROLES,
         operation_name: tool_name,
-        benign_internal: nil, maximum_autonomy: nil, durations: nil, essential: false, deniable_reason: nil)
+        benign_internal: nil, maximum_autonomy: nil, durations: nil, essential: false, deniable_reason: nil,
+        resource_scope: nil, resource_scope_resolver: nil, fingerprint_normalizer: nil)
         family = family.to_s
         operation = "#{family}/#{operation_name.to_s.tr('/', '.').gsub(/[^a-zA-Z0-9_.-]/, '_').downcase}@v1"
         effects = Array(effects)
@@ -100,20 +104,31 @@ module Permissions
           defaults: Array(roles).index_with { default },
           maximum_autonomy: maximum_autonomy,
           authority_durations: durations,
-          resource_scope: { type: :none },
+          resource_scope: resource_scope || { type: :none },
+          resource_scope_resolver:,
           benign_internal: benign_internal,
           essential: essential,
           deniable_reason: deniable_reason,
           classifier: ->(_arguments) { { operation: operation, effects: effects, risk: risk, confidence: :certain } },
-          fingerprint_normalizer: ->(arguments) { deep_normalize(arguments) },
+          fingerprint_normalizer: fingerprint_normalizer || ->(arguments) { deep_normalize(arguments) },
           redactor: ->(arguments) { Syrus::Host::PermissionCapabilityAdapter.redact_arguments(arguments) }
         ))
       end
 
       private
 
+      def chat_access_tool?(tool_name) = %w[list_chats read_chat_messages].include?(tool_name.to_s)
+
+      def chat_access_scope
+        @chat_access_scope ||= {
+          type: :coworker_chat_scope,
+          validate: ->(scope, context:) { "scope is required" if scope["scope"].blank? },
+          label: ->(scope, context:) { scope.fetch("scope") }
+        }.freeze
+      end
+
       def shared_operation_name(tool_name)
-        %w[list_chats read_chat_messages].include?(tool_name.to_s) ? "access_scoped_chats" : tool_name
+        chat_access_tool?(tool_name) ? "access_scoped_chats" : tool_name
       end
 
       def deep_normalize(value) = Syrus::Host::PermissionCapabilityAdapter.normalize_arguments(value)
