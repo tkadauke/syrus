@@ -331,6 +331,40 @@ RSpec.describe Syrus::PluginLoader do
     end
   end
 
+  # Regression: a worker that booted while MySQL was restarting recorded every
+  # plugin it reached in to_prepare as failed to load, because the lookup of
+  # its existing manifest read plugin enablement. Load failures are permanent
+  # for the process, so its plugin contributions (a chat provider's session
+  # rehydrator, plugin workflow kinds) stayed missing after the database came
+  # back.
+  it "installs a plugin definition while plugin enablement cannot be read" do
+    Dir.mktmpdir do |temporary|
+      snapshot = Syrus::PluginRegistry.snapshot
+      app_root = Pathname.new(temporary).join("app").tap { |path| path.join("plugins").mkpath }
+      external_root = Pathname.new(temporary).join("external").tap(&:mkpath)
+      write_plugin(external_root, directory_name: "fixture", gem_name: "external_loader_fixture")
+
+      described_class.new(
+        plugin_roots: Syrus::PluginRoots.new(application_root: app_root, external_path: external_root)
+      ).load!
+      definition = ExternalLoaderFixture.instance_variable_get(:@syrus_plugin_definition)
+
+      Syrus::PluginRegistry.clear_plugin_record_cache!
+      allow(Syrus::PluginRegistry).to receive(:enablement_retry_sleep)
+      allow(PluginRecord).to receive(:all).and_raise(ActiveRecord::ConnectionNotEstablished, "Can't connect to server")
+      allow(PluginRecord).to receive(:find_or_initialize_by).and_raise(ActiveRecord::ConnectionNotEstablished, "Can't connect to server")
+
+      expect { described_class.install_definition!(definition) }.not_to raise_error
+
+      manifest = Syrus::PluginRegistry.registered_manifest("external_loader_fixture")
+      expect(manifest.loaded).to be(true)
+      expect(manifest.metadata.to_h).not_to have_key(:load_state)
+    ensure
+      Syrus::PluginRegistry.restore(snapshot) if snapshot
+      Object.send(:remove_const, :ExternalLoaderFixture) if defined?(ExternalLoaderFixture)
+    end
+  end
+
   %i[review_gate adjudicator post_implementation_review_provider job_visibility_restriction repository_filter].each do |point|
     it "isolates a plugin that still registers the removed #{point} point and reports plugin health" do
       Dir.mktmpdir do |temporary|
