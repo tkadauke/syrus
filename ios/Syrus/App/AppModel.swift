@@ -17,6 +17,7 @@ final class AppModel: ObservableObject {
     @Published var showsAppSettings = false
     @Published var deepLinkPrompt: DeepLinkPrompt?
     @Published var showsSearch = false
+    private var pendingOpenedNotificationID: Int?
 
     init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil, spotlight: SpotlightStore? = nil) {
         let web = web ?? WebViewModel()
@@ -24,7 +25,10 @@ final class AppModel: ObservableObject {
         self.web = web
         self.push = push ?? PushCoordinator()
         self.spotlight = spotlight ?? SpotlightStore()
-        web.onPageActivity = { [weak self] in self?.syncPush() }
+        web.onPageActivity = { [weak self] in
+            self?.syncPush()
+            Task { await self?.reconcileNotifications() }
+        }
         web.openAppSettings = { [weak self] in self?.openAppSettings() }
         web.onPageVisited = { [weak self] server, path, title in
             guard let self, self.servers.recent.contains(server) else { return }
@@ -127,6 +131,16 @@ final class AppModel: ObservableObject {
         Task { await push.service.syncIfNeeded(server: server, via: web) }
     }
 
+    func reconcileNotifications(openedNotificationID: Int? = nil) async {
+        if let openedNotificationID { pendingOpenedNotificationID = openedNotificationID }
+        let reconciled = await push.reconciler.reconcile(
+            server: servers.selected,
+            openedNotificationID: pendingOpenedNotificationID,
+            via: web
+        )
+        if reconciled { pendingOpenedNotificationID = nil }
+    }
+
     func openServerSettings() {
         showsDiagnostics = false
         showsAppSettings = false
@@ -161,6 +175,7 @@ final class AppModel: ObservableObject {
         }
         if resetDestination { await web.resetWebsiteData(for: server) }
         pendingPath = path
+        pendingOpenedNotificationID = nil
         servers.select(server)
         showsServerSettings = false
     }

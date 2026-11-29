@@ -71,6 +71,14 @@ app versions ignore the extra payload fields and retain the normal notification
 tap deep link. Devices registered by older app versions receive the legacy
 deep-link-only payload until they register again with a current build.
 
+Alerts use stable thread and collapse identifiers for their Job, chat, or
+repository. When the app foregrounds or opens an alert, it sends at most 100
+delivered notification IDs to the authenticated server. The server returns the
+authoritative unread count and the newest unread alert for each subject; the
+app corrects its badge and removes only stale alerts belonging to the selected
+server. Offline, signed-out, and not-yet-loaded web states leave device state
+untouched and retry after later page activity.
+
 ## Diagnosing push setup
 
 `GET /api/v1/app/mobile_devices` returns the signed-in user's registered
