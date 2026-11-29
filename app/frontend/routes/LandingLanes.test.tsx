@@ -216,6 +216,37 @@ describe("landing lanes", () => {
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2))
   })
 
+  it("uses aggregate progress for one continuous dashboard-strip indicator", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(["landing_lanes"], payload)
+
+    render(<LandingLanesStrip />, { wrapper: wrapper(client) })
+
+    const rocketProgress = screen.getByRole("progressbar", { name: "acme/rocket Lane 1 landing progress" })
+    expect(rocketProgress).toHaveAttribute("aria-valuenow", "68")
+    expect(rocketProgress).toHaveClass("bg-subtle")
+    expect(rocketProgress.children).toHaveLength(1)
+    expect(rocketProgress.firstElementChild).toHaveStyle({ width: "68%" })
+    expect(rocketProgress.firstElementChild).toHaveClass("bg-brand")
+  })
+
+  it("keeps compact lane metadata readable in capped wide and stacked narrow layouts", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(["landing_lanes"], payload)
+
+    render(<LandingLanesStrip />, { wrapper: wrapper(client) })
+
+    const job = screen.getByRole("link", { name: "JOB-10" })
+    const row = job.closest(".grid")
+    expect(row?.closest(".max-w-3xl")).toBeInTheDocument()
+    expect(row?.closest("[class*='container-type']")).toHaveClass("[container-type:inline-size]")
+    expect(row).toHaveClass("grid-cols-[auto_minmax(0,1fr)]", "@[40rem]:grid-cols-[4rem_minmax(6rem,10rem)_minmax(6rem,9rem)_minmax(8rem,14rem)_auto]")
+    expect(job.parentElement).toHaveClass("min-w-0", "break-words")
+    expect(screen.getByText("grading")).toBeInTheDocument()
+    expect(screen.getByText("~3 min best case")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "View all lanes" })).toHaveAttribute("href", "/landing_lanes")
+  })
+
   it("shows every occupied branch lane and omits empty sections and repositories", () => {
     const activePayload: LandingLanesPayload = {
       estimate_kind: "best_case",
