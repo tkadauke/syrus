@@ -983,6 +983,7 @@ la:
 
     admin_features:
       not_found: "Proprium non inventum est."
+      prerequisites_unhealthy: "Hoc proprium excitari non potest donec omnia requisita sana sint."
 
     admin_invitations:
       created: "Invitatio pro %{email} creata est."
