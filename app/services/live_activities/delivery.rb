@@ -1,5 +1,7 @@
 module LiveActivities
   class Delivery
+    COCOA_REFERENCE_DATE = Time.utc(2001, 1, 1)
+
     def initialize(client: Apns::Client.new, clock: -> { Time.current })
       @client = client
       @clock = clock
@@ -16,7 +18,7 @@ module LiveActivities
           "content-state": {
             phase: state.phase,
             outcome: state.outcome,
-            "started-at": activity.started_at.to_i
+            "started-at": activity.started_at.to_f - COCOA_REFERENCE_DATE.to_f
           },
           "dismissal-date": state.terminal? ? (@clock.call + 1.hour).to_i : nil
         }.compact
