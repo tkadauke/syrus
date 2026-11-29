@@ -138,6 +138,18 @@ RSpec.describe Coworkers::EnvironmentPublicationAuthority do
     }.to raise_error(Coworkers::EnvironmentRevision::InvalidTransition, /no longer authorized/)
   end
 
+  it "revalidates administrator authority immediately before publication" do
+    administrator = Factories.user(admin: true)
+    result = described_class.administrator_approval(
+      user: administrator, owner:, coworker:, environment:, revision:, risk:, reason: "approve verified candidate"
+    )
+    administrator.update!(global_role: "user")
+
+    expect {
+      described_class.revalidate!(result, owner:, coworker:, environment:, revision:)
+    }.to raise_error(Coworkers::EnvironmentRevision::InvalidTransition, /no longer authorized/)
+  end
+
   it "revalidates a revoked one-use lease immediately before publication" do
     descriptor = described_class.new(owner:, coworker:, environment:, revision:, risk:).send(:descriptor)
     subject = described_class.new(owner:, coworker:, environment:, revision:, risk:).send(:permission_subject)

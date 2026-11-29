@@ -29,6 +29,7 @@ RSpec.describe Syrus::Host::PublicApis do
     expect(Syrus::Host::BackupArtifactSource).to equal(Syrus::Plugin::BackupArtifactSource)
     expect(Syrus::Host::BackupDestination).to equal(Syrus::Plugin::BackupDestination)
     expect(Syrus::Host::SystemAlertProvider).to equal(Syrus::Plugin::SystemAlertProvider)
+    expect(Syrus::Host::PendingActionApiInvocation).to equal(PendingActions::ApiInvocation)
     expect(Syrus::Host::ExternalReviewer).to equal(Syrus::Plugin::ExternalReviewer)
     expect(Syrus::Host::ExternalReviewContext).to equal(Syrus::Plugin::ExternalReviewContext)
     expect(Syrus::Host::Toolkit).to equal(Syrus::Plugin::Toolkit)

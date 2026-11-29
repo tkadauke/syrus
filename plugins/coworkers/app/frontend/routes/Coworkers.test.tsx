@@ -321,7 +321,9 @@ it("shows restricted evidence to administrators and submits an audited action re
   expect(screen.getByText(/restricted detail/)).toBeInTheDocument()
   const confirm = screen.getByRole("button", { name: "Confirm action" })
   expect(confirm).toBeDisabled()
-  fireEvent.change(screen.getByRole("textbox", { name: "Concise audit reason" }), { target: { value: "candidate violates policy" } })
+  const reason = screen.getByRole("textbox", { name: "Concise audit reason" })
+  expect(reason).toHaveAttribute("maxLength", "500")
+  fireEvent.change(reason, { target: { value: "candidate violates policy" } })
   fireEvent.click(confirm)
   await waitFor(() => expect(requests).toHaveLength(1))
   expect(JSON.parse(String(requests[0].body))).toMatchObject({
