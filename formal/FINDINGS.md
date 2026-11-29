@@ -5165,6 +5165,29 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## L27. Job-state drift still repaired a few times a day — lead, not fixed
+
+A production sample (1,500 reconciler events, about six hours) has six applied
+`unambiguous_job_state_drift` repairs on five Jobs: queued Job under a running
+Workflow (twice), failed Job under a running Workflow (twice, same minute),
+running Job after its Workflow failed (twice). One queued case was an Epic
+child whose initial Workflow was created three hours after the Job and was
+running twenty seconds later with the Job still queued.
+
+Ruled out: the transitions into `queued` (from triaging, backlog,
+blocked_by_epic, reset) start the initial Run from a transition `after`
+callback, before the new state is written, but the Workflow itself starts
+later in RunJob, after commit, by which time the Job is queued; a probe of the
+triage path shows Job, Workflow and Run all queued and no drift.
+
+Suspected, unconfirmed: `Epic#unblock_child_jobs!` calls
+`start_pending_workflows_if_dependencies_satisfied!` for a child it does not
+release (`may_release_epic_block?` false). A Workflow started while its Job is
+`blocked_by_epic` leaves the Job behind (`start_running` accepts only queued
+and implemented), and the later release to `queued` produces this drift.
+Needs the Job's state transition history to confirm; the reconciler repairs
+each case within a pass.
+
 ## F177. Deep pages of the reconciler activity log failed with "Out of sort memory" — fixed
 
 **Invariant.** Every page the activity endpoint advertises (`total_pages`)
