@@ -13,12 +13,18 @@ require "rails_helper"
 RSpec.describe "declared step problems" do
   # `fail_with!(:code, ...)` and `problem_code :code`, wherever they appear.
   DECLARATION = /(?:fail_with!\(|problem_code )[:\s]*:([a-z0-9_]+)/
-  SOURCES = Dir[Rails.root.join("app/services/steps/**/*.rb")] +
-            Dir[Rails.root.join("plugins/*/app/services/steps/**/*.rb")] +
-            Dir[Rails.root.join("plugins/*/lib/**/steps/**/*.rb")]
+  def handler_sources
+    Step::Kind.entries.flat_map do |entry|
+      entry.handler_class.ancestors.take_while { |ancestor| ancestor != Object }.flat_map do |ancestor|
+        methods = ancestor.public_instance_methods(false) + ancestor.protected_instance_methods(false) +
+          ancestor.private_instance_methods(false)
+        methods.filter_map { |method| ancestor.instance_method(method).source_location&.first }
+      end
+    end.uniq
+  end
 
   it "names a code the shared vocabulary knows" do
-    unknown = SOURCES.flat_map do |path|
+    unknown = handler_sources.flat_map do |path|
       File.read(path).scan(DECLARATION).flatten.uniq.filter_map do |code|
         "#{Pathname(path).relative_path_from(Rails.root)}: #{code}" unless Problem::Kind.exists?(code)
       end
@@ -39,8 +45,9 @@ RSpec.describe "declared step problems" do
   end
 
   it "actually finds declarations, so a rename cannot quietly empty this check" do
-    found = SOURCES.flat_map { |path| File.read(path).scan(DECLARATION).flatten }
+    found = handler_sources.flat_map { |path| File.read(path).scan(DECLARATION).flatten }
 
     expect(found).to include("merge_train_rebuild_required", "merge_train_rebase_conflict", "grader_failure")
+    expect(handler_sources).to include(SyrusBrowser::VisualReviewStep.instance_method(:call).source_location.first)
   end
 end
