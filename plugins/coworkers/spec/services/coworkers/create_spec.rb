@@ -104,7 +104,7 @@ RSpec.describe Coworkers::Create, :allow_host_execution do
       "one entry per event", "@handle", "at most 64 KiB", Coworkers::PromptSection::TRUNCATION_MARKER
     )
     expect(remote.seeded_files.fetch("AGENTS.md")).to include(
-      "Scheduling mechanisms are distinct", "`schedule_recurring`", "`schedule_wakeup`",
+      "Immediate work and scheduling mechanisms are distinct", "`run_coworker_job`", "`schedule_recurring`", "`schedule_wakeup`",
       "chat-local", "side chats", "`manage_coworker_schedule`", "deliver results to your main chat",
       "successful result before reporting"
     )
