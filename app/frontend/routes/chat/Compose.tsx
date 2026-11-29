@@ -1875,7 +1875,13 @@ export function Compose({
       if (result === "selected") window.dispatchEvent(new CustomEvent("syrus:native-intake-ready"))
     } catch (error) {
       const code = String(error)
-      setAttachmentError(code.includes("permission_denied") ? t("native_capture_permission_error") : code.includes("policy_rejected") ? t("native_capture_policy_error") : t("native_capture_error"))
+      setAttachmentError(
+        code.includes("permission_denied")
+          ? t("native_capture_permission_error")
+          : code.includes("policy_rejected")
+            ? t("native_capture_policy_error")
+            : t("native_capture_error")
+      )
     }
   }
 

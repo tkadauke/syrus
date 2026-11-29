@@ -17,7 +17,12 @@ export type NativeCaptureSource = "camera" | "photos" | "files" | "scan"
 export type NativeIntakeError = "policy" | "read"
 
 type NativeIntakeHandler = {
-  postMessage: (request: { action: "list" | "read" | "acknowledge" | "capture"; id?: string; source?: NativeCaptureSource; chatPath?: string }) => Promise<unknown>
+  postMessage: (request: {
+    action: "list" | "read" | "acknowledge" | "capture"
+    id?: string
+    source?: NativeCaptureSource
+    chatPath?: string
+  }) => Promise<unknown>
 }
 
 declare global {
