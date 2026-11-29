@@ -46,11 +46,19 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertNil(SyrusWidgetSnapshotStore.selected(defaults: defaults))
     }
 
-    func testDeepLinkUsesExistingJobRouteWithoutEmbeddingServer() {
-        let link = snapshot(id: "one", label: "one.example", jobID: 42).deepLink(for: "/jobs/42")
-        XCTAssertEqual(link?.scheme, "syrus")
-        XCTAssertEqual(URLComponents(url: link!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, "/jobs/42")
-        XCTAssertFalse(link!.absoluteString.contains("one.example"))
+    func testDeepLinkUsesExistingJobRouteWithoutEmbeddingServer() throws {
+        let link = try XCTUnwrap(snapshot(id: "one", label: "one.example", jobID: 42).deepLink(for: "/jobs/42"))
+        XCTAssertEqual(link.scheme, "syrus")
+        XCTAssertEqual(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, "/jobs/42")
+        XCTAssertFalse(link.absoluteString.contains("one.example"))
+    }
+
+    func testDeepLinkRejectsMalformedSnapshotPaths() {
+        let subject = snapshot(id: "one", label: "one.example", jobID: 42)
+
+        XCTAssertNil(subject.deepLink(for: "jobs/42"))
+        XCTAssertNil(subject.deepLink(for: "//example.com/jobs/42"))
+        XCTAssertNil(subject.deepLink(for: "/jobs/\u{0}42"))
     }
 
     private func snapshot(id: String, label: String, jobID: Int) -> SyrusWidgetSnapshot {

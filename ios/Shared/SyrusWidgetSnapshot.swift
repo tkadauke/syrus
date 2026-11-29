@@ -25,6 +25,10 @@ struct SyrusWidgetSnapshot: Codable, Equatable {
     let attention: [AttentionItem]
 
     func deepLink(for path: String) -> URL? {
+        guard path.hasPrefix("/"), !path.hasPrefix("//"),
+              !path.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        else { return nil }
+
         var components = URLComponents()
         components.scheme = "syrus"
         components.host = "open"
@@ -43,7 +47,7 @@ enum SyrusWidgetSnapshotStore {
 
     static func load(defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) -> [SyrusWidgetSnapshot] {
         guard let data = defaults?.data(forKey: snapshotsKey) else { return [] }
-        return (try? decoder.decode([SyrusWidgetSnapshot].self, from: data)) ?? []
+        return (try? JSONDecoder.widget.decode([SyrusWidgetSnapshot].self, from: data)) ?? []
     }
 
     static func selected(defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) -> SyrusWidgetSnapshot? {
@@ -71,16 +75,18 @@ enum SyrusWidgetSnapshotStore {
         if let data = try? encoder.encode(snapshots) { defaults.set(data, forKey: snapshotsKey) }
     }
 
-    private static var decoder: JSONDecoder {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return decoder
-    }
-
     private static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         return encoder
+    }
+}
+
+extension JSONDecoder {
+    static var widget: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
     }
 }
