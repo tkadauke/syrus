@@ -16,4 +16,14 @@ RSpec.describe Prompts::ImplementationContract do
     expect(prompt).to include(Prompts::ShellCommandExecutionContract::TEXT)
     expect(prompt).to include("# Syrus implementation contract")
   end
+
+  it "reserves report_cannot_proceed for blockers an operator cannot answer" do
+    prompt = described_class.new(task_context: "Do the work.").to_s
+
+    expect(prompt).to include(
+      "Use `report_cannot_proceed` only for",
+      "environment/capability blocker that an operator answer cannot resolve",
+      "do not use it for a product or implementation decision"
+    )
+  end
 end
