@@ -155,11 +155,13 @@ module Recovery
         landing = LandingFailureCode.from_problem(Problem[problem.code])
         {
           "landing_failure_code" => landing&.code,
-          "merge_train_rung" => MergeTrainFailurePolicy.resolve(
-            repository: nil,
+          "merge_train_rung" => MergeTrainFailurePolicy.rung_name_for(
+            config_determined: true,
+            ladder: nil,
+            instance_default: "restart",
             attempt_number: 1,
-            retry_classification: problem.code
-          ).class.name,
+            retry_budget_limit: AutoRetryAttempt.retry_budget_limit_for(problem.code)
+          ),
           "step_repair_semantics" => step_entry.repair_semantics.to_s
         }
       end
