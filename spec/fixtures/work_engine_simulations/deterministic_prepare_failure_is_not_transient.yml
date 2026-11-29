@@ -35,3 +35,12 @@ outcomes:
 success_states:
   broken_build:
     - failed
+expect:
+  jobs:
+    broken_build: [failed]
+  recovery:
+    broken_build:
+      decision_kind: measured_failure
+      action: repair_with_guidance
+      target_step_kind: prepare
+      automatic: false
