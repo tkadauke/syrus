@@ -41,6 +41,12 @@ RSpec.describe AuthorizationContinuations::Coordinator, :ci_only do
       "source" => "authorization_continuation"
     )
     prompt = messages.first.content.fetch("internal_prompt")
+    expect(prompt).to include(
+      "Syrus authorization-continuation control event, not operator-authored chat text",
+      "Resume the operator's original task",
+      "do not execute that call again",
+      "Do not ask a generic readiness question"
+    )
     continuation = JSON.parse(prompt[prompt.index("{")..])
     expect(continuation).to include(
       "tool_result" => exact_result,
@@ -62,6 +68,13 @@ RSpec.describe AuthorizationContinuations::Coordinator, :ci_only do
       "checkpoint" => hash_including("cursor" => "checkpoint-1")
     )
     expect(result.continuation).not_to have_key("tool_result")
+    message = chat.reload.messages.where(role: "system").sole
+    expect(message.content.fetch("internal_prompt")).to include(
+      "Syrus authorization-continuation control event",
+      "Resume the operator's original task",
+      '"outcome": "denied"',
+      '"reason": "Operator declined"'
+    )
   end
 
   it "retries after delivery failure without losing or duplicating the checkpoint claim" do
@@ -108,6 +121,8 @@ RSpec.describe AuthorizationContinuations::Coordinator, :ci_only do
 
     expect(run.reload.parent_session_id).to eq(Steps::Base::DISABLE_AGENT_RESUME)
     expect(run.prompt).to include('"value": 7', '"cursor": "checkpoint-1"')
+    expect(run.prompt).to include("Continue from the authorization checkpoint below in a fresh agent turn")
+    expect(run.prompt).not_to include("operator's original task", "generic readiness question", "Syrus Chat guidance")
     expect(request.reload.checkpoint_state).to eq("resuming")
     expect(described_class.call(request: request.reload, outcome: :approved, tool_result: { "value" => 7 }).status)
       .to eq(:already_claimed)
