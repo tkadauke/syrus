@@ -4,18 +4,36 @@ import WidgetKit
 @MainActor
 final class WidgetSnapshotUpdater {
     static let path = "/api/v1/app/widget_snapshot"
+    private let defaults: UserDefaults?
+    private let reloadTimelines: () -> Void
+    private var generation = 0
 
-    func refresh(server: ServerURL?, via performer: WebRequestPerforming) async {
+    init(
+        defaults: UserDefaults? = UserDefaults(suiteName: SyrusWidgetSnapshotStore.appGroup),
+        reloadTimelines: @escaping () -> Void = { WidgetCenter.shared.reloadAllTimelines() }
+    ) {
+        self.defaults = defaults
+        self.reloadTimelines = reloadTimelines
+    }
+
+    func refresh(
+        server: ServerURL?,
+        via performer: WebRequestPerforming,
+        remainsSelected: @escaping () -> Bool = { true }
+    ) async {
         guard let server else { return }
+        generation += 1
+        let requestGeneration = generation
         let serverID = PushRegistrationService.serverIdentifier(for: server)
-        SyrusWidgetSnapshotStore.select(serverID: serverID)
-        WidgetCenter.shared.reloadAllTimelines()
+        SyrusWidgetSnapshotStore.select(serverID: serverID, defaults: defaults)
+        reloadTimelines()
         guard let response = try? await performer.perform(method: "GET", path: Self.path, jsonBody: [:])
         else { return }
+        guard requestGeneration == generation, remainsSelected() else { return }
 
         if response.status == 401 || response.status == 403 {
-            SyrusWidgetSnapshotStore.remove(serverID: serverID)
-            WidgetCenter.shared.reloadAllTimelines()
+            SyrusWidgetSnapshotStore.remove(serverID: serverID, defaults: defaults)
+            reloadTimelines()
             return
         }
         guard response.status == 200,
@@ -25,8 +43,8 @@ final class WidgetSnapshotUpdater {
 
         snapshot.serverID = serverID
         snapshot.serverLabel = server.host
-        SyrusWidgetSnapshotStore.save(snapshot.value)
-        WidgetCenter.shared.reloadAllTimelines()
+        SyrusWidgetSnapshotStore.save(snapshot.value, defaults: defaults)
+        reloadTimelines()
     }
 
     private struct SnapshotPayload: Decodable {

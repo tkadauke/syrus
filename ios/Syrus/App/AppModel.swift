@@ -48,7 +48,12 @@ final class AppModel: ObservableObject {
     }
 
     func refreshWidgets() async {
-        await widgets.refresh(server: servers.selected, via: web)
+        let server = servers.selected
+        await widgets.refresh(
+            server: server,
+            via: web,
+            remainsSelected: { [weak self] in self?.servers.selected == server }
+        )
     }
 
     func reconcileNotifications(openedNotification: PushCoordinator.OpenedNotification? = nil, via performer: WebRequestPerforming? = nil) async {

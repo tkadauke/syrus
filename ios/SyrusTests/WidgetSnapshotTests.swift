@@ -1,6 +1,23 @@
 import XCTest
 @testable import Syrus
 
+@MainActor
+private final class WidgetSnapshotPerformer: WebRequestPerforming {
+    private(set) var requestCount = 0
+    private var responses: [Int: CheckedContinuation<WebResponse?, Error>] = [:]
+
+    func perform(method: String, path: String, jsonBody: [String: Any]) async throws -> WebResponse? {
+        let request = requestCount
+        requestCount += 1
+        return try await withCheckedThrowingContinuation { responses[request] = $0 }
+    }
+
+    func complete(_ request: Int, with response: WebResponse) {
+        responses.removeValue(forKey: request)?.resume(returning: response)
+    }
+}
+
+@MainActor
 final class WidgetSnapshotTests: XCTestCase {
     private var suite: String!
     private var defaults: UserDefaults!
@@ -59,6 +76,53 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertNil(subject.deepLink(for: "jobs/42"))
         XCTAssertNil(subject.deepLink(for: "//example.com/jobs/42"))
         XCTAssertNil(subject.deepLink(for: "/jobs/\u{0}42"))
+    }
+
+    func testOlderSuccessCannotRestoreSnapshotAfterNewerUnauthorizedResponse() async throws {
+        let server = try ServerURL.parse("https://one.example")
+        let serverID = PushRegistrationService.serverIdentifier(for: server)
+        let performer = WidgetSnapshotPerformer()
+        let updater = WidgetSnapshotUpdater(defaults: defaults, reloadTimelines: {})
+
+        let older = Task { await updater.refresh(server: server, via: performer) }
+        await waitForRequests(1, from: performer)
+        let newer = Task { await updater.refresh(server: server, via: performer) }
+        await waitForRequests(2, from: performer)
+
+        performer.complete(1, with: .init(status: 401, body: ""))
+        await newer.value
+        performer.complete(0, with: .init(status: 200, body: snapshotPayload(jobID: 42)))
+        await older.value
+
+        XCTAssertFalse(SyrusWidgetSnapshotStore.load(defaults: defaults).contains { $0.serverID == serverID })
+        XCTAssertNil(SyrusWidgetSnapshotStore.selected(defaults: defaults))
+    }
+
+    func testResponseIsDiscardedWhenItsServerIsNoLongerSelected() async throws {
+        let server = try ServerURL.parse("https://one.example")
+        let performer = WidgetSnapshotPerformer()
+        let updater = WidgetSnapshotUpdater(defaults: defaults, reloadTimelines: {})
+        var selected = true
+
+        let refresh = Task {
+            await updater.refresh(server: server, via: performer, remainsSelected: { selected })
+        }
+        await waitForRequests(1, from: performer)
+        selected = false
+        performer.complete(0, with: .init(status: 200, body: snapshotPayload(jobID: 42)))
+        await refresh.value
+
+        XCTAssertTrue(SyrusWidgetSnapshotStore.load(defaults: defaults).isEmpty)
+    }
+
+    private func waitForRequests(_ count: Int, from performer: WidgetSnapshotPerformer) async {
+        while performer.requestCount < count { await Task.yield() }
+    }
+
+    private func snapshotPayload(jobID: Int) -> String {
+        """
+        {"generated_at":"2026-11-29T12:00:00Z","running":[{"id":\(jobID),"title":"Job \(jobID)","state":"running","path":"/jobs/\(jobID)","updated_at":"2026-11-29T11:59:00Z"}],"recent":[],"attention":[]}
+        """
     }
 
     private func snapshot(id: String, label: String, jobID: Int) -> SyrusWidgetSnapshot {
