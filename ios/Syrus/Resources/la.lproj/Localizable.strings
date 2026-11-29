@@ -1,0 +1,5 @@
+"Open Syrus and configure a server first." = "Aperi Syrum et primum moderatrum configura.";
+"Shortcuts require a Syrus server that uses HTTPS." = "Compendia moderatrum Syri per HTTPS requirunt.";
+"Enter a canonical Job ID such as JOB-42." = "Insere indicem canonicum Operis, ut JOB-42.";
+"Syrus couldn’t create a safe link for that destination." = "Syrus nexum tutum ad illum finem creare non potuit.";
+"Opening Syrus. Sign in if asked." = "Syrus aperitur. Intra si rogaberis.";

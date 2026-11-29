@@ -117,6 +117,28 @@ For unrelated domains that cannot share a wildcard, add another string to the
 `com.apple.developer.associated-domains` array in both entitlement files and
 ensure the provisioning profile permits every entry.
 
+## Siri Shortcuts and App Intents
+
+Syrus donates read-only App Shortcuts for opening approvals, running Jobs,
+repository health, a canonical `JOB-<id>`, and a new chat. Each shortcut opens
+an HTTPS universal link through the same allowlisted router as links from Mail
+or Safari. Shortcuts never approve, retry, cancel, or otherwise mutate work in
+the background; authentication remains in the server's web session.
+
+The currently selected server is the default. A shortcut may name another
+recent server, which is especially important when two servers contain the same
+Job ID. An unconfigured app explains that a server must be added first, and
+plain-HTTP development servers are intentionally unavailable to system
+shortcuts because they cannot provide universal links.
+
+No Siri transcript, shortcut invocation, Job ID, or server choice is collected
+by the app. Server configuration continues to use `UserDefaults` as declared in
+`PrivacyInfo.xcprivacy`; invoking a shortcut adds no new data collection.
+
+App Intents metadata is generated during normal Debug and Release builds. Test
+the donated phrases on a signed physical-device build because Siri and the
+Shortcuts app do not expose their full integration in the unit-test runner.
+
 ## Push notifications
 
 Flow: the app asks for notification permission (**App settings** → *Enable notifications*),

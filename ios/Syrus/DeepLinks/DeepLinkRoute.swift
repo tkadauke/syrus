@@ -29,6 +29,9 @@ struct DeepLinkRoute: Equatable {
         Rule(#"^/epics/[A-Za-z0-9_-]+$"#, queryNames: ["tab"]),
         Rule(#"^/workflows/[0-9]+$"#),
         Rule(#"^/repositories/[0-9]+$"#, queryNames: ["tab"]),
+        Rule(#"^/repositories$"#),
+        Rule(#"^/dashboard/jobs$"#, queryNames: ["state"]),
+        Rule(#"^/chats/new$"#),
         Rule(#"^/permissions/inbox$"#, queryNames: ["page"]),
         Rule(#"^/notifications$"#, queryNames: ["page"]),
     ]

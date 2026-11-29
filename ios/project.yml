@@ -10,6 +10,7 @@ settings:
     SWIFT_VERSION: "5.9"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    ENABLE_APP_INTENTS_METADATA_GENERATION: YES
 configFiles:
   Debug: Config/Debug.xcconfig
   Release: Config/Release.xcconfig
