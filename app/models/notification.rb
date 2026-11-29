@@ -23,4 +23,15 @@ class Notification < ApplicationRecord
     cutoff = retention_cutoff
     cutoff ? where("created_at < ?", cutoff) : none
   }
+
+  # Stable across delivery and reconciliation so APNs and the native app can
+  # replace status updates for one subject without disturbing other alerts.
+  def mobile_grouping_identifier
+    return "job-#{job_id}" if job_id
+    chat_match = target_path.to_s.match(%r{\A/chats/(\d+)(?:[/?#]|\z)})
+    return "chat-#{chat_match[1]}" if chat_match
+    return "repository-#{repository_id}" if repository_id
+
+    "syrus"
+  end
 end

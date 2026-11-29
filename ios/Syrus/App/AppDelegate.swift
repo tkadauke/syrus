@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let userInfo = response.notification.request.content.userInfo
+        let openedNotificationID = await MainActor.run { PushCoordinator.notificationID(from: userInfo) }
         await MainActor.run {
             if response.actionIdentifier != UNNotificationDefaultActionIdentifier {
                 if let destination = AppModel.shared.push.notificationAction(
@@ -45,5 +46,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             if let path = AppModel.shared.push.notificationTapped(userInfo: userInfo) { AppModel.shared.open(path: path) }
         }
+        await AppModel.shared.reconcileNotifications(openedNotificationID: openedNotificationID)
     }
 }

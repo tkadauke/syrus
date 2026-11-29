@@ -46,6 +46,8 @@ en:
       other: "%{count} approval requests need your attention."
       fallback: "An agent is waiting for permission"
   mobile_devices:
+    reconcile:
+      too_many_ids: "At most %{limit} notification IDs may be reconciled."
     test_push:
       body: "Test notification: tap to confirm the deep link opens."
       not_configured: "APNs is not configured on this server."

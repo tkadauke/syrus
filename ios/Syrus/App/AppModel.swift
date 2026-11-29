@@ -13,13 +13,17 @@ final class AppModel: ObservableObject {
     @Published var pendingPath: String?
     @Published var showsDiagnostics = false
     @Published var showsServerSettings = false
+    private var pendingOpenedNotificationID: Int?
 
     init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil) {
         let web = web ?? WebViewModel()
         self.servers = servers ?? ServerStore()
         self.web = web
         self.push = push ?? PushCoordinator()
-        web.onPageActivity = { [weak self] in self?.syncPush() }
+        web.onPageActivity = { [weak self] in
+            self?.syncPush()
+            Task { await self?.reconcileNotifications() }
+        }
     }
 
     func connect() {
@@ -59,6 +63,16 @@ final class AppModel: ObservableObject {
         Task { await push.service.syncIfNeeded(server: server, via: web) }
     }
 
+    func reconcileNotifications(openedNotificationID: Int? = nil) async {
+        if let openedNotificationID { pendingOpenedNotificationID = openedNotificationID }
+        let reconciled = await push.reconciler.reconcile(
+            server: servers.selected,
+            openedNotificationID: pendingOpenedNotificationID,
+            via: web
+        )
+        if reconciled { pendingOpenedNotificationID = nil }
+    }
+
     func openServerSettings() {
         showsDiagnostics = false
         showsServerSettings = true
@@ -78,6 +92,7 @@ final class AppModel: ObservableObject {
             web.tearDown()
             await web.resetWebsiteData(for: previous)
         }
+        pendingOpenedNotificationID = nil
         servers.select(server)
         showsServerSettings = false
     }
