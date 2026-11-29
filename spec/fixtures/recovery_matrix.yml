@@ -568,8 +568,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -763,7 +763,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -1955,8 +1955,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -2150,7 +2150,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -3342,8 +3342,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -3537,7 +3537,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -4729,8 +4729,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -4924,7 +4924,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -6116,8 +6116,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -6311,7 +6311,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -7503,8 +7503,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -7698,7 +7698,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -8890,8 +8890,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -9085,7 +9085,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -10277,8 +10277,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -10472,7 +10472,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -11664,8 +11664,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -11859,7 +11859,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -13051,8 +13051,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -13246,7 +13246,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -14438,8 +14438,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -14633,7 +14633,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -15825,8 +15825,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -16020,7 +16020,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -17212,8 +17212,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -17407,7 +17407,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -18599,8 +18599,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -18794,7 +18794,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -19986,8 +19986,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -20181,7 +20181,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -21373,8 +21373,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -21568,7 +21568,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -22760,8 +22760,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -22955,7 +22955,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -24147,8 +24147,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -24342,7 +24342,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -25534,8 +25534,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -25729,7 +25729,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -26921,8 +26921,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -27116,7 +27116,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -28308,8 +28308,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -28503,7 +28503,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -29695,8 +29695,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -29890,7 +29890,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -31082,8 +31082,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -31277,7 +31277,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -32469,8 +32469,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -32664,7 +32664,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -33856,8 +33856,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -34051,7 +34051,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -35243,8 +35243,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -35438,7 +35438,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -36630,8 +36630,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -36825,7 +36825,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -38017,8 +38017,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -38212,7 +38212,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -39404,8 +39404,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -39599,7 +39599,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -40791,8 +40791,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -40986,7 +40986,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -42178,8 +42178,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -42373,7 +42373,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -43565,8 +43565,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -43760,7 +43760,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -44952,8 +44952,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -45147,7 +45147,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -46339,8 +46339,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -46534,7 +46534,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -47726,8 +47726,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -47921,7 +47921,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -48588,8 +48588,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48609,8 +48609,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48651,8 +48651,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48693,8 +48693,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48798,8 +48798,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48819,8 +48819,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48840,8 +48840,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48861,8 +48861,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48882,8 +48882,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48903,8 +48903,8 @@ matrix:
       auto_retry_job:
         action: retry_workflow
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48966,8 +48966,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49008,8 +49008,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49029,8 +49029,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49092,8 +49092,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49113,8 +49113,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49155,8 +49155,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49176,8 +49176,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49239,8 +49239,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49302,13 +49302,13 @@ matrix:
       auto_retry_job:
         action: retry_workflow
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -49323,8 +49323,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49365,8 +49365,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49386,8 +49386,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49407,8 +49407,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49512,8 +49512,8 @@ matrix:
       auto_retry_job:
         action: retry_workflow
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49533,8 +49533,8 @@ matrix:
       auto_retry_job:
         action: retry_workflow
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49575,8 +49575,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49596,8 +49596,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49659,8 +49659,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49701,8 +49701,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49785,8 +49785,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -50500,8 +50500,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -50695,7 +50695,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -51887,8 +51887,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -52082,7 +52082,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -53274,8 +53274,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -53469,7 +53469,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -54661,8 +54661,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -54856,7 +54856,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -56048,8 +56048,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -56243,7 +56243,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -57435,8 +57435,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -57630,7 +57630,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -58822,8 +58822,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -59017,7 +59017,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -60209,8 +60209,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -60404,7 +60404,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -61596,8 +61596,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -61791,7 +61791,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -62983,8 +62983,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -63178,7 +63178,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -64370,8 +64370,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -64565,7 +64565,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -65757,8 +65757,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -65952,7 +65952,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -67144,8 +67144,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -67339,7 +67339,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -68531,8 +68531,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -68726,7 +68726,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -69918,8 +69918,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -70113,7 +70113,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -71305,8 +71305,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -71500,7 +71500,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -72692,8 +72692,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -72887,7 +72887,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -74079,8 +74079,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -74274,7 +74274,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -75466,8 +75466,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -75661,7 +75661,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -76853,8 +76853,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -77048,7 +77048,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -78240,8 +78240,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -78435,7 +78435,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -79627,8 +79627,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -79822,7 +79822,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -81014,8 +81014,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -81209,7 +81209,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -82401,8 +82401,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -82596,7 +82596,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -83788,8 +83788,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -83983,7 +83983,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -85175,8 +85175,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -85370,7 +85370,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -86562,8 +86562,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -86757,7 +86757,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -87949,8 +87949,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -88144,7 +88144,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -89336,8 +89336,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -89531,7 +89531,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -90723,8 +90723,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -90918,7 +90918,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -92110,8 +92110,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -92305,7 +92305,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -93497,8 +93497,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -93692,7 +93692,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -94884,8 +94884,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -95079,7 +95079,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -96271,8 +96271,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -96466,7 +96466,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -97658,8 +97658,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -97853,7 +97853,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -99045,8 +99045,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -99240,7 +99240,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -100432,8 +100432,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -100627,7 +100627,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -101819,8 +101819,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -102014,7 +102014,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -103206,8 +103206,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -103401,7 +103401,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -104593,8 +104593,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -104788,7 +104788,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -105980,8 +105980,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -106175,7 +106175,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
@@ -107367,8 +107367,8 @@ matrix:
       auto_retry_job:
         action: none
       repair_planner:
-        action: rebuild_merge_train
-        automatic: true
+        action: operator_review_recovery
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -107562,7 +107562,7 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: provider_auth_expired
-        retryable: false
+        retryable: true
       landing_merge_train:
         landing_failure_code:
         merge_train_rung: restart
