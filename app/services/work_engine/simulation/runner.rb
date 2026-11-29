@@ -446,6 +446,7 @@ module WorkEngine
           when "close" then close_job!(value)
           when "complete_epic" then complete_epic!(value)
           when "fail" then fail_job!(value)
+          when "operator_recover" then operator_recover!(value)
           when "set_pr_checks" then set_pr_checks!(value)
           when "advance_main" then advance_main!(value)
           when "exhaust_provider_usage" then exhaust_provider_usage!(value)
@@ -491,6 +492,48 @@ module WorkEngine
       def wake_jobs_event!(tick, value)
         explicit_wake_ticks << tick
         wake_all_jobs!(only: value == "all" ? nil : value)
+      end
+
+      # Exercise the same decision-to-command handoff as the Job page. The
+      # page renders one of these two actions from RecoveryDecision#mode; the
+      # simulator deliberately uses those production modes rather than
+      # reopening records itself.
+      def operator_recover!(value)
+        job = Job.find(value)
+        workflow = job.latest_workflow
+        decision = RecoveryDecision.for(job: job, workflow: workflow)
+        page_actions = App::JobRetryActions.for(job)
+        mode = case decision.mode
+        when "failed_step"
+          raise ArgumentError, "the Job page has no failed-step recovery for #{job.slug}" unless page_actions[:failed_step]
+
+          RetryJobs::Modes::FailedStep.new(job: job, source_workflow_id: workflow&.id)
+        when "implementation", "restart"
+          raise ArgumentError, "the Job page has no implementation recovery for #{job.slug}" unless page_actions[:implementation]
+
+          RetryJobs::Modes::Implementation.new(
+            job: job,
+            source_workflow_id: workflow&.id,
+            explicit_operator_intent: true
+          )
+        else
+          raise ArgumentError, "unsupported recovery mode #{decision.mode.inspect} for #{job.slug}"
+        end
+
+        preflight = mode.preflight
+        raise ArgumentError, preflight.message unless preflight.eligible?
+
+        result = RecoveryInterventions::Perform.call(
+          job: job,
+          source_workflow: workflow,
+          action: mode.recovery_action,
+          mode: decision.mode,
+          actor_type: "operator",
+          origin: "simulation"
+        ) { mode.execute }
+        raise ArgumentError, result.error unless result.success?
+
+        events << "tick #{@current_tick}: operator recovery #{decision.recommended_action} for #{job.slug}"
       end
 
       # Overrides the scripted outcome of the next Run of `job` (optionally of
@@ -2177,6 +2220,7 @@ module WorkEngine
 
       def expectations_complete?
         expected_jobs_match? &&
+          expected_recovery_match? &&
           expected_epics_match? &&
           expected_merge_train_counts_match? &&
           expected_queues_match? &&
@@ -2189,6 +2233,39 @@ module WorkEngine
           expected_absent_events_match? &&
           expected_ordered_events_match? &&
           expected_git_match?
+      end
+
+      # `recovery` is keyed by Job and pins the operator-facing answer for the
+      # current failed/blocked/cancelled workflow. `automatic` records whether
+      # the declared failure classification is eligible for automatic retry;
+      # it is policy evidence, independent of whether this scenario enables
+      # the runner's automatic retry loop.
+      def expected_recovery_match?
+        expectations.fetch("recovery", {}).all? do |id, expected|
+          job = Job.find(id)
+          workflow = job.latest_workflow
+          decision = RecoveryDecision.for(job: job, workflow: workflow)
+          failed_step = RetryFailedStepEnqueuer.failed_step_for(workflow) if workflow
+          classification = RetryFailedStepEnqueuer.failure_evidence_run(failed_step)&.run_failure_classification&.classification
+          actual = {
+            "kind" => decision.kind,
+            "decision_kind" => decision.kind,
+            "action" => decision.recommended_action,
+            "recommended_action" => decision.recommended_action,
+            "target_step" => failed_step&.kind,
+            "target_step_kind" => failed_step&.kind,
+            "automatic" => recovery_classification_automatic?(classification)
+          }
+          expected.to_h.all? { |key, value| actual.fetch(key.to_s) == value }
+        end
+      end
+
+      def recovery_classification_automatic?(classification)
+        return false if classification.blank?
+
+        Problem::Kind.fetch(classification).retryable
+      rescue ArgumentError
+        false
       end
 
       def expected_git_match?
