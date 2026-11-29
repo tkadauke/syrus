@@ -974,10 +974,6 @@ function DecisionPanel({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">{t("checks")}</h3>
           <p className={`mt-2 text-sm ${canApprove ? "text-success-text" : "text-text-secondary"}`}>{canApprove ? t("checks_ready") : t("checks_blocked")}</p>
         </section>
-        <section className="mt-4 border-t border-border pt-4" aria-label={t("findings")}>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">{t("findings")}</h3>
-          <div className="mt-2" ref={setConversationTarget} />
-        </section>
       </div>
       <div className={MOBILE_ACTION_BAR_CLASS}>
         {confirming && isDesktop ? (
@@ -1055,6 +1051,10 @@ function DecisionPanel({
           {errorMessage(mutationError, t("mutation_error"))}
         </p>
       ) : null}
+      <section className="mt-4 hidden border-t border-border pt-4 lg:block" aria-label={t("findings")}>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">{t("findings")}</h3>
+        <div className="mt-2" ref={setConversationTarget} />
+      </section>
       {isDesktop ? <p className="mt-5 text-xs text-text-secondary">{t("shortcuts")}</p> : null}
     </aside>
   )
