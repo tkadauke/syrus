@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "../components/Button"
 import { PageHeading, SectionHeading } from "../components/Heading"
+import { DataTable } from "../components/ui"
 import { fetchRuntimeImageHealth, reconcileRuntimeImages, runtimeImageAuditExportPath, type HealthCheck } from "../api/runtimeImages"
 import { useT } from "../hooks/useT"
 import { errorMessage } from "../lib/errorMessage"
@@ -81,26 +82,24 @@ function Operations({ data }: { data: Awaited<ReturnType<typeof fetchRuntimeImag
       <section className="grid gap-6 lg:grid-cols-2">
         <div>
           <SectionHeading>{t("runtime_image_operations.workers")}</SectionHeading>
-          <div className="mt-3 overflow-x-auto rounded border border-border">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr>
-                  <th className="p-3">{t("runtime_image_operations.host")}</th>
-                  <th>{t("runtime_image_operations.entries")}</th>
-                  <th>{t("runtime_image_operations.bytes")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.cache.map((row) => (
-                  <tr className="border-t border-border" key={row.hostname}>
-                    <td className="p-3">{row.hostname}</td>
-                    <td>{row.entries}</td>
-                    <td>{formatBytes(row.bytes)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable.Root density="compact" wrapperClassName="mt-3">
+            <DataTable.Header>
+              <DataTable.Row>
+                <DataTable.HeadCell>{t("runtime_image_operations.host")}</DataTable.HeadCell>
+                <DataTable.HeadCell>{t("runtime_image_operations.entries")}</DataTable.HeadCell>
+                <DataTable.HeadCell>{t("runtime_image_operations.bytes")}</DataTable.HeadCell>
+              </DataTable.Row>
+            </DataTable.Header>
+            <DataTable.Body>
+              {data.cache.map((row) => (
+                <DataTable.Row key={row.hostname}>
+                  <DataTable.Cell>{row.hostname}</DataTable.Cell>
+                  <DataTable.Cell>{row.entries}</DataTable.Cell>
+                  <DataTable.Cell>{formatBytes(row.bytes)}</DataTable.Cell>
+                </DataTable.Row>
+              ))}
+            </DataTable.Body>
+          </DataTable.Root>
         </div>
         <div>
           <SectionHeading>{t("runtime_image_operations.audit")}</SectionHeading>
