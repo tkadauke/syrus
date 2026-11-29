@@ -5,6 +5,20 @@ RSpec.describe RuntimeImages::BuildNetwork::SourceClass do
     expect(described_class.keys).to match_array(%w[os_mirror language_registry source_host artifact_registry exact_domain repository_namespace internal_mirror])
     expect { described_class.for("nope") }.to raise_error(KeyError)
   end
+
+  it "describes required and optional ecosystem configuration polymorphically" do
+    language_registry = described_class.for("language_registry")
+    internal_mirror = described_class.for("internal_mirror")
+    source_host = described_class.for("source_host")
+
+    expect(language_registry).to be_ecosystem_configurable
+    expect(language_registry).to be_ecosystem_required
+    expect(language_registry.ecosystems).to include("npm")
+    expect(internal_mirror).to be_ecosystem_configurable
+    expect(internal_mirror).not_to be_ecosystem_required
+    expect(internal_mirror.ecosystems).to be_nil
+    expect(source_host).not_to be_ecosystem_configurable
+  end
 end
 
 RSpec.describe RuntimeImageBuildNetworkRule do

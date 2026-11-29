@@ -8,8 +8,8 @@ import { EnvironmentNetworkRules } from "./EnvironmentNetworkRules"
 const payload = {
   rules: [{ id: 1, source_class: "source_host", host: "github.com", port: 443, path_prefix: "", ecosystem: "", required: false, enabled: true, note: "Source fetches" }],
   source_classes: [
-    { key: "source_host", ecosystem_required: false, path_scoped: false, allows_private_addresses: false, requirable: false, displaced_by_required_mirror: false },
-    { key: "internal_mirror", ecosystem_required: false, path_scoped: false, allows_private_addresses: true, requirable: true, displaced_by_required_mirror: false }
+    { key: "source_host", ecosystem_configurable: false, ecosystem_required: false, ecosystem_options: null, path_scoped: false, allows_private_addresses: false, requirable: false, displaced_by_required_mirror: false },
+    { key: "internal_mirror", ecosystem_configurable: true, ecosystem_required: false, ecosystem_options: null, path_scoped: false, allows_private_addresses: true, requirable: true, displaced_by_required_mirror: false }
   ],
   language_ecosystems: ["npm", "pypi"]
 }
@@ -36,12 +36,35 @@ describe("EnvironmentNetworkRules", () => {
     expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).toMatchObject({ source_class: "source_host", host: "registry.example", port: 443, enabled: true })
   })
 
-  it("reveals required-mirror controls for internal mirrors", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(payload))
+  it("creates an internal mirror scoped to an optional ecosystem", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((_input, init) => Promise.resolve(jsonResponse(init?.method === "POST" ? { ...payload.rules[0], id: 2, source_class: "internal_mirror", host: "npm.internal", ecosystem: "npm", required: true } : payload)))
     renderPage()
     await screen.findByText("github.com:443")
 
     fireEvent.change(screen.getByLabelText("Destination type"), { target: { value: "internal_mirror" } })
+    fireEvent.change(screen.getByLabelText("Host"), { target: { value: "npm.internal" } })
+    fireEvent.change(screen.getByLabelText("Ecosystem"), { target: { value: "npm" } })
+    fireEvent.click(screen.getByLabelText("Required mirror"))
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }))
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3))
+    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).toMatchObject({ source_class: "internal_mirror", ecosystem: "npm", required: true })
+  })
+
+  it("preserves and updates an existing internal mirror ecosystem", async () => {
+    const scopedPayload = { ...payload, rules: [{ ...payload.rules[0], source_class: "internal_mirror", host: "npm.internal", ecosystem: "npm", required: true }] }
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((_input, init) => Promise.resolve(jsonResponse(init?.method === "PATCH" ? { ...scopedPayload.rules[0], ecosystem: "pypi" } : scopedPayload)))
+    renderPage()
+    await screen.findByText("npm.internal:443")
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    expect(screen.getByLabelText("Ecosystem")).toHaveValue("npm")
     expect(screen.getByLabelText("Required mirror")).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("Ecosystem"), { target: { value: "pypi" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }))
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3))
+    expect(fetchSpy.mock.calls[1][1]?.method).toBe("PATCH")
+    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).toMatchObject({ ecosystem: "pypi", required: true })
   })
 })

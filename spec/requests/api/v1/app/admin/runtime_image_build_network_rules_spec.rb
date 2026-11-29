@@ -18,6 +18,8 @@ RSpec.describe "App API: admin runtime-image build-network rules", type: :reques
 
     get path
     expect(response.parsed_body.fetch("rules").sole).to include("host" => "mirror.internal")
+    expect(response.parsed_body.fetch("source_classes").find { |source| source.fetch("key") == "internal_mirror" })
+      .to include("ecosystem_configurable" => true, "ecosystem_required" => false, "ecosystem_options" => nil)
 
     delete "#{path}/#{created.fetch('id')}"
     expect(response).to have_http_status(:no_content)
