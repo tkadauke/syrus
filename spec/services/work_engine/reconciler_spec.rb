@@ -97,6 +97,42 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
   end
 
+  # Required reviews of a new HEAD are created when the dispatcher advances
+  # from the mutation Step that produced it
+  # (ImmutableReviewHeadBarrier.refresh_required_reviews!). If that advance is
+  # lost, the barrier holds every later Step; the reconciler must still get a
+  # review of the new HEAD materialized and started rather than resume the
+  # held Step into the barrier (M92).
+  it "rematerializes the required review a lost advance never created instead of resuming into the barrier" do
+    workflow.steps.delete_all
+    workflow.update!(state: "running", started_at: 10.minutes.ago)
+    workflow.set_artifact!("review_gate_contributions", [ {
+      "step_kind" => "adversarial_review",
+      "verdict_artifact" => "adversarial_review_iterations",
+      "exit_verdicts" => %w[approved skipped],
+      "required" => true
+    } ])
+    review = workflow.steps.create!(kind: "adversarial_review", position: 0, state: "succeeded", finished_at: 9.minutes.ago,
+      loop_id: "adversarial", iteration: 1, details: { "reviewed_head_sha" => "head-a", "required" => true })
+    review.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded", finished_at: 9.minutes.ago)
+    repair = workflow.steps.create!(kind: "implement", position: 1, state: "succeeded", finished_at: 8.minutes.ago,
+      depends_on_ids: [ review.id ])
+    repair.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded", head_sha: "head-b",
+      finished_at: 8.minutes.ago)
+    tail = workflow.steps.create!(kind: "pr_open", position: 2, state: "queued", depends_on_ids: [ repair.id ])
+    tail.update_columns(created_at: 7.minutes.ago)
+    review.update!(next_step: repair)
+    repair.update!(next_step: tail)
+    expect(Workflows::ImmutableReviewHeadBarrier.satisfied_for?(tail)).to be(false)
+
+    reconcile_and_execute(workflow_id: workflow.id)
+
+    rematerialized = workflow.reload.steps.where(kind: "adversarial_review").where.not(id: review.id).sole
+    expect(rematerialized.details).to include("reviewed_head_sha" => "head-b", "review_barrier_rematerialized" => true)
+    expect(rematerialized.runs).to exist
+    expect(tail.reload.runs).to be_empty
+  end
+
   it "fails closed with typed evidence when unsafe downstream work already started" do
     workflow.steps.delete_all
     workflow.update!(state: "running", started_at: 2.minutes.ago)

@@ -5515,6 +5515,19 @@ queued-without-claim repair noticed. The same shape was in
 successor back when the worker stops between deciding and running" failed
 before the change.
 
+## M92. A lost advance after a repair does not strand a Workflow behind the review barrier — holds, no bug
+
+Required reviews of a new HEAD are materialized when the dispatcher advances
+from the mutation Step that produced it. If that advance is lost, the
+immutable-HEAD barrier holds every later Step. A probe that put a review of
+an older HEAD *after* the implement that produced the newer one did strand
+the Workflow (the reconciler resumed the held Step into the barrier every
+pass), but that order is unreachable: the dispatcher stamps a review with the
+HEAD current when it runs. In the reachable shape (the repair follows its
+review in the same loop), the reconciler's pass materializes a review of the
+new HEAD and starts it; the spec "rematerializes the required review a lost
+advance never created instead of resuming into the barrier" pins that.
+
 ## M91. Renaming a closure reason changes no stored Job's verdict — proved (F170)
 
 `ClosureRename.lean` models the old and new closure-reason names,
