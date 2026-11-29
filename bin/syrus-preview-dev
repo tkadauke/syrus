@@ -36,6 +36,11 @@ if [ -z "${CI:-}" ] && [ -z "${E2E_ISOLATE:-}" ]; then
 
   npm run build -- --watch >> log/vite.log 2>&1 &
   pids+=("$!")
+else
+  # The same immutable checkout on the Ruby side: no code reloading or
+  # per-query debug logging (see config/environments/development.rb). On a
+  # loaded grader the single Rails process is the E2E suite's bottleneck.
+  export SYRUS_DEV_STATIC_CHECKOUT="${SYRUS_DEV_STATIC_CHECKOUT:-1}"
 fi
 
 wait_for_file() {

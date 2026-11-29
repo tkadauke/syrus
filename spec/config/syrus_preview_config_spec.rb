@@ -40,6 +40,12 @@ RSpec.describe "Syrus self-preview configuration" do
     expect(preview_script).to include(watcher_guard)
     expect(preview_script.index(watcher_guard))
       .to be < preview_script.index("npm run build -- --watch")
+    # The Ruby side of the same immutable checkout: no code reloading or debug
+    # query logging (config/environments/development.rb), unless overridden.
+    static_checkout = 'export SYRUS_DEV_STATIC_CHECKOUT="${SYRUS_DEV_STATIC_CHECKOUT:-1}"'
+    expect(preview_script).to include(static_checkout)
+    expect(preview_script.index(static_checkout)).to be > preview_script.index("npm run build -- --watch")
+    expect(preview_script.index(static_checkout)).to be < preview_script.index("bin/rails server")
     expect(preview_script).to include("wait_for_file app/assets/builds/.vite/manifest.json log/vite.log")
     expect(preview_script).to include("wait_for_file app/assets/builds/tailwind.css log/tailwind.log")
 
