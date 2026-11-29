@@ -9,14 +9,16 @@ module Coworkers
       job = work_unit.workflow&.job || work_unit.member_jobs.first
       return Syrus::Host::WorkGateResult.pass unless job
       coworker = Coworkers::Coworker.find_by(id: job.origin_id) if job.origin == "coworkers"
-      main_chat = coworker&.coworker_chats&.find_by(role: "main")&.chat_session
-      return Syrus::Host::WorkGateResult.pass unless main_chat&.turn_in_flight?
+      chat = Coworkers::BackgroundRunDestination.for_workflow!(work_unit.workflow)
+      return Syrus::Host::WorkGateResult.pass unless chat&.turn_in_flight?
 
       Syrus::Host::WorkGateResult.block(
         reason: REASON,
         retry_at: RETRY_DELAY.from_now,
-        details: { "coworker_id" => coworker.id, "chat_session_id" => main_chat.id }
+        details: { "coworker_id" => coworker.id, "chat_session_id" => chat.id }
       )
+    rescue Coworkers::BackgroundRunDestination::Invalid => error
+      Syrus::Host::WorkGateResult.block(reason: "coworker_destination_invalid", details: { "message" => error.message })
     end
   end
 end

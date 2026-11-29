@@ -18,6 +18,7 @@ class Coworkers::Create
     "chats.read_shared" => "confirm",
     "coworker.message" => "confirm",
     "coworker.spawn_chat" => "confirm",
+    "coworker.run_job" => "confirm",
     "schedule.manage_self" => "confirm",
     "syrus.read_jobs" => "auto",
     "syrus.jobs" => "confirm",
@@ -46,7 +47,9 @@ class Coworkers::Create
     from any one memory file and include
     `[truncated at the coworker memory cap]` when more content exists.
 
-    Scheduling mechanisms are distinct. Repository schedules
+    Immediate work and scheduling mechanisms are distinct. Use
+    `run_coworker_job` for immediate one-off delegated work whose result must
+    return to this chat. Repository schedules
     (`schedule_recurring`) are owned by a repository, create unattended
     background Jobs and Workflows, and never resume a chat. Chat wakeups
     (`schedule_wakeup`, `list_wakeups`, `cancel_wakeup`) are one-shot and
