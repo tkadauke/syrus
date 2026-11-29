@@ -98,6 +98,7 @@ module Mcp::Tools
             rescue StandardError => error
               operation.record_stale!(error)
             end
+            stop_stale_provider_resource(provider, runtime_session)
           end
 
           provider.start_session(workspace_path, config.merge(runtime_session: runtime_session))
@@ -117,6 +118,18 @@ module Mcp::Tools
       end
 
       private
+
+      # "Not live" also means "could not reach it": a terminal relay refusing
+      # a connection, a dev server missing the connect timeout. The old
+      # resource may still be running and owned by this session, and starting
+      # the replacement beside it left the session with two provider
+      # processes (F167). Stop it first; a resource that is already gone may
+      # fail to stop, which must not block recovery.
+      def stop_stale_provider_resource(provider, runtime_session)
+        provider.stop_session(runtime_session.id)
+      rescue StandardError => error
+        Rails.logger.info("[RuntimeStartTool] stopping stale runtime session ##{runtime_session.id} failed: #{error.class}: #{error.message}")
+      end
 
       def resolve_provider_class(provider, repository, config)
         if provider.present?

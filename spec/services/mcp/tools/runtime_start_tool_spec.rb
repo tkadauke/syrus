@@ -292,6 +292,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).to receive(:session_live?).with(session.id)
         .and_raise(RuntimeSessionProviders::ConfigurationError, "provider process is missing")
+      allow(provider).to receive(:stop_session).with(session.id)
       expect(provider).to receive(:start_session).once
         .with(workspace, hash_including(runtime_session: session))
         .and_return(pid: 123, port: 4000)
@@ -315,6 +316,46 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       messages = session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }
       expect(messages).to include(a_string_including("transitioned it to failed", "provider process is missing"))
       expect(messages).to include(a_string_including("startup provider operation succeeded"))
+    end
+  end
+
+  # A provider answers "not live" for a resource it could not reach as well as
+  # for one that is gone: the terminal relay refusing a connection, or a busy
+  # dev server missing the one-second connect timeout. Recovery then started a
+  # replacement beside the old process, still running and still owned by the
+  # session, so the session had two provider processes (F167). The old
+  # resource is stopped before the replacement starts.
+  it "stops the stale provider resource before starting its replacement" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running",
+        metadata: { "pid" => 999, "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
+      )
+      provider = instance_double(stub_runtime_provider_class)
+      allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+      allow(provider).to receive(:session_live?).with(session.id).and_return(false)
+      expect(provider).to receive(:stop_session).with(session.id).ordered
+      expect(provider).to receive(:start_session).ordered.and_return(pid: 123, port: 4000)
+
+      expect(payload(call(provider: "stub"))).to include(id: session.id, state: "running")
+    end
+  end
+
+  it "still starts a replacement when stopping the stale resource fails" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running",
+        metadata: { "pid" => 999, "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
+      )
+      provider = instance_double(stub_runtime_provider_class)
+      allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+      allow(provider).to receive(:session_live?).with(session.id).and_return(false)
+      allow(provider).to receive(:stop_session).and_raise(ActiveRecord::RecordNotFound)
+      expect(provider).to receive(:start_session).once.and_return(pid: 123, port: 4000)
+
+      expect(payload(call(provider: "stub"))).to include(id: session.id, state: "running")
     end
   end
 

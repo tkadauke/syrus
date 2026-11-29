@@ -5165,6 +5165,25 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F167. Recovering a runtime session that only looked dead left two provider processes — fixed
+
+**Invariant.** A runtime session owns at most one provider process (the F147
+invariant).
+
+**Counterexample.** Main's `d988f4f21a`/`f12a33cd80` check a running
+session's provider before reusing it, and start a replacement when the check
+says it is not live. Both providers answer "not live" for a resource they
+could not *reach* as well as for one that is gone: the terminal provider on a
+relay `ConnectionError`, the browser provider when a busy dev server misses
+the one-second connect timeout; the tool also treats any error from the check
+as stale. The old process was never stopped, so the replacement ran beside it,
+both owned by the session.
+
+**Fix.** Recovery stops the stale resource (`stop_session`) before starting
+the replacement; a resource that is already gone may fail to stop, which is
+logged and does not block recovery. Spec first: "stops the stale provider
+resource before starting its replacement" failed with no stop.
+
 ## F166. Self-filed Jobs behind an Epic never reached the coworker's open-Job budget — fixed
 
 **Invariant.** A coworker filing Jobs autonomously stays within
@@ -9259,7 +9278,14 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   restore, validated publication, process output encoding, verification
   sweep keys, chunk warm-up, visual review input). Proved: M89, M90.
 
-Checked through main `7167cc78a7`. Each loop iteration continues from there:
+- Main through `7328a00531` (runtime session liveness before reuse;
+  coworker one-off runs; serialized coworker workspace finalization). Fixed:
+  F167. The finalization now rereads the merge artifact under the Workflow row
+  lock (`lock.find`), so two deliveries finalize once. One-off runs validate
+  the destination chat at launch and again at delivery, and the tool defaults
+  to confirmation.
+
+Checked through main `7328a00531`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
