@@ -547,6 +547,60 @@ EOF
 
 RUN chmod 0755 /usr/local/bin/syrus-sccache-compiler
 
+# Helm + kubeconform for the Helm chart grader (`bin/helm-chart-check render`
+# and spec/deploy/helm_chart_spec.rb). Helm stays on the v3 line the chart is
+# developed and Flux-reconciled against. kubeconform validates offline against
+# a checksummed copy of the Kubernetes JSON schemas for the kinds the chart
+# renders, pinned to the production cluster's minor version at an immutable
+# schema-repository commit, so graders never fetch schemas at grade time
+# (Deploy::HelmChartEquivalence picks up /opt/kubeconform/schemas when it
+# exists). spec/deploy/helm_chart_spec.rb fails when the chart renders a core kind this
+# set does not cover.
+ARG HELM_VERSION=3.22.1
+ARG HELM_LINUX_AMD64_SHA256=896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea
+ARG HELM_LINUX_ARM64_SHA256=4c29e286b279d170fa048ddfc3e4e83dcd069ca9c52102766ba672d7149e694d
+ARG KUBECONFORM_VERSION=0.8.0
+ARG KUBECONFORM_LINUX_AMD64_SHA256=9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+ARG KUBECONFORM_LINUX_ARM64_SHA256=1f53fc8e81258197a35e8603054162a5af1de8c5af13746c71ab680d9534ed87
+ARG KUBERNETES_SCHEMA_COMMIT=e62c03bd5a52fd34ff6ac28d083e2a300e0ae7c1
+ARG KUBERNETES_SCHEMA_VERSION=v1.35.3
+RUN set -eu; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64) helm_sha256="$HELM_LINUX_AMD64_SHA256"; kubeconform_sha256="$KUBECONFORM_LINUX_AMD64_SHA256" ;; \
+      arm64) helm_sha256="$HELM_LINUX_ARM64_SHA256"; kubeconform_sha256="$KUBECONFORM_LINUX_ARM64_SHA256" ;; \
+      *) echo "unsupported architecture for helm: $arch" >&2; exit 1 ;; \
+    esac; \
+    helm_tarball="helm-v${HELM_VERSION}-linux-${arch}.tar.gz"; \
+    curl -fsSL -o "/tmp/${helm_tarball}" "https://get.helm.sh/${helm_tarball}"; \
+    echo "$helm_sha256  /tmp/${helm_tarball}" | sha256sum -c -; \
+    tar -xzf "/tmp/${helm_tarball}" -C /tmp "linux-${arch}/helm"; \
+    install -m 0755 "/tmp/linux-${arch}/helm" /usr/local/bin/helm; \
+    rm -rf "/tmp/${helm_tarball}" "/tmp/linux-${arch}"; \
+    kubeconform_tarball="kubeconform-linux-${arch}.tar.gz"; \
+    curl -fsSL -o "/tmp/${kubeconform_tarball}" \
+      "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/${kubeconform_tarball}"; \
+    echo "$kubeconform_sha256  /tmp/${kubeconform_tarball}" | sha256sum -c -; \
+    tar -xzf "/tmp/${kubeconform_tarball}" -C /usr/local/bin kubeconform; \
+    chmod 0755 /usr/local/bin/kubeconform; \
+    rm -f "/tmp/${kubeconform_tarball}"; \
+    schema_dir=/opt/kubeconform/schemas; \
+    mkdir -p "$schema_dir"; \
+    for entry in \
+      cronjob-batch-v1:df6e1fe99d94e35944027b7bc4317039f22f49cff40c4eb1dc0b54f02fcf8940 \
+      daemonset-apps-v1:d6adf88a0790ee7c51f240b01712aaafc897fd2212633aa76331c2a38c216789 \
+      deployment-apps-v1:46dc7cc4bec2c9a62400491e2b8057635afbfa6838999c518f7bea5c621a989b \
+      persistentvolumeclaim-v1:6136871ac0337f11a48da5231a2807407c7386967e3432f344141b902f6a538c \
+      service-v1:8bf019854daed511e7c174896a898173fa65d88ec5937c687a37303d4cc9351b; do \
+      schema="${entry%%:*}"; \
+      curl -fsSL -o "${schema_dir}/${schema}.json" \
+        "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/${KUBERNETES_SCHEMA_COMMIT}/${KUBERNETES_SCHEMA_VERSION}-standalone-strict/${schema}.json"; \
+      echo "${entry#*:}  ${schema_dir}/${schema}.json" | sha256sum -c -; \
+    done; \
+    chmod -R a+rX /opt/kubeconform; \
+    helm version --short; \
+    kubeconform -v
+
 # Pull pre-compiled runtimes + the mise binary from the runtime-cache
 # stage. This is the layer that previously ran `mise install ...` and
 # took ~13 min cold; now it's a fast COPY of artifacts that were

@@ -280,6 +280,18 @@ always run. The render checks run when `helm` is on `PATH`. The equivalence
 check runs only when the infrastructure checkout and its values file are
 present, and is skipped cleanly otherwise.
 
+The worker toolchain image (the Dockerfile's `worker-deps` stage) ships
+pinned, checksummed `helm` and `kubeconform` binaries plus the Kubernetes JSON
+schemas for the kinds the chart renders, at `/opt/kubeconform/schemas`. With
+that directory present, `render` and the spec validate offline against it; set
+`SYRUS_KUBECONFORM_SCHEMA_DIR` to use another directory. Without it,
+kubeconform falls back to its online catalog. The `helm-chart` grader in
+`.syrus.yml` runs `bin/helm-chart-check render` whenever `deploy/helm/**`,
+the check script, or its library changes. It fails, rather than skips, when
+either tool is missing. If the chart starts rendering a new core kind, add
+that kind's schema (name and checksum) to the Dockerfile layer;
+`helm_chart_spec.rb` fails until you do.
+
 ## Cutover
 
 1. **Make the old manifests chart-shaped.** In the infrastructure repository,

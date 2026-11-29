@@ -460,6 +460,24 @@ grade:
       - "bin/publish-plugin-images"
     timeout_minutes: 20
 
+  - name: helm-chart
+    description: |
+      Lints and renders the Helm chart under deploy/helm/syrus with the
+      production-shaped example values, then validates every rendered object
+      against the Kubernetes schemas with kubeconform, offline against the
+      worker image's baked schema set. Catches template errors, broken values
+      wiring and objects the cluster would reject before anyone installs the
+      chart. The tool preflight fails rather than silently skipping on a
+      worker image without helm or kubeconform.
+    run: command -v helm >/dev/null && command -v kubeconform >/dev/null && bin/helm-chart-check render
+    phases: [review, landing, ci]
+    required: true
+    when_files_changed:
+      - "deploy/helm/**"
+      - "bin/helm-chart-check"
+      - "lib/deploy/helm_chart_equivalence.rb"
+    timeout_minutes: 2
+
   - name: plugin-model-namespaces
     description: |
       Ensures plugin-owned Active Record models are namespaced and use

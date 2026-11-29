@@ -93,6 +93,31 @@ RSpec.describe Deploy::HelmChartEquivalence do
     end
   end
 
+  describe ".schema_file_for" do
+    it "names kubeconform's standalone schema files and skips custom resources" do
+      expect(described_class.schema_file_for("apps/v1", "Deployment")).to eq("deployment-apps-v1.json")
+      expect(described_class.schema_file_for("batch/v1", "CronJob")).to eq("cronjob-batch-v1.json")
+      expect(described_class.schema_file_for("v1", "PersistentVolumeClaim")).to eq("persistentvolumeclaim-v1.json")
+      expect(described_class.schema_file_for("traefik.containo.us/v1alpha1", "IngressRoute")).to be_nil
+    end
+  end
+
+  describe ".kubeconform_command" do
+    it "validates offline against the baked schemas when the directory exists" do
+      Dir.mktmpdir do |dir|
+        stub_const("ENV", ENV.to_h.merge("SYRUS_KUBECONFORM_SCHEMA_DIR" => dir))
+
+        expect(described_class.kubeconform_command).to include("-schema-location", File.join(dir, described_class::SCHEMA_FILE_TEMPLATE))
+      end
+    end
+
+    it "falls back to kubeconform's default catalog without baked schemas" do
+      stub_const("ENV", ENV.to_h.merge("SYRUS_KUBECONFORM_SCHEMA_DIR" => "/nonexistent/kubeconform-schemas"))
+
+      expect(described_class.kubeconform_command).not_to include("-schema-location")
+    end
+  end
+
   describe "rendering the chart" do
     before { skip "helm is not installed" unless described_class.helm_available? }
 
@@ -194,13 +219,27 @@ RSpec.describe Deploy::HelmChartEquivalence do
     end
 
     it "validates against the Kubernetes schemas when kubeconform is installed" do
-      kubeconform = ENV.fetch("KUBECONFORM", "kubeconform")
-      skip "kubeconform is not installed" unless system(kubeconform, "-v", out: File::NULL, err: File::NULL)
+      skip "kubeconform is not installed" unless described_class.kubeconform_available?
 
       out, = Open3.capture2("helm", "template", "syrus", described_class::CHART, "-f", example)
-      report, status = Open3.capture2e(kubeconform, "-strict", "-summary", "-ignore-missing-schemas", stdin_data: out)
+      report, status = Open3.capture2e(*described_class.kubeconform_command, stdin_data: out)
 
       expect(status).to be_success, report
+    end
+
+    # The worker image validates offline against a fixed schema set, with
+    # -ignore-missing-schemas for the Traefik CRDs; a new core kind in the
+    # chart must come with its schema in the Dockerfile, or it would be
+    # silently skipped.
+    it "has a baked schema for every core kind the chart renders" do
+      schema_dir = described_class.kubeconform_schema_dir
+      skip "no baked kubeconform schemas at #{described_class::IMAGE_SCHEMA_DIR}" unless schema_dir
+
+      docs, err = render
+      expect(docs).not_to be_nil, err
+      needed = docs.filter_map { |doc| described_class.schema_file_for(doc["apiVersion"], doc["kind"]) }.uniq.sort
+
+      expect(needed.reject { |file| File.exist?(File.join(schema_dir, file)) }).to be_empty
     end
   end
 

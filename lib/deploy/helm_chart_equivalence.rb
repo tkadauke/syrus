@@ -64,6 +64,36 @@ module Deploy
 
     def self.helm_available? = system("helm", "version", out: File::NULL, err: File::NULL) || false
 
+    KUBECONFORM = ENV.fetch("KUBECONFORM", "kubeconform")
+    # The worker toolchain image bakes checksummed schemas for the kinds the
+    # chart renders here (see the Dockerfile's worker-deps stage), so graders
+    # validate offline. Without it kubeconform uses its default online catalog.
+    IMAGE_SCHEMA_DIR = "/opt/kubeconform/schemas"
+    SCHEMA_FILE_TEMPLATE = "{{ .ResourceKind }}{{ .KindSuffix }}.json"
+
+    def self.kubeconform_available? = system(KUBECONFORM, "-v", out: File::NULL, err: File::NULL) || false
+
+    def self.kubeconform_schema_dir
+      dir = ENV.fetch("SYRUS_KUBECONFORM_SCHEMA_DIR", IMAGE_SCHEMA_DIR)
+      File.directory?(dir) ? dir : nil
+    end
+
+    def self.kubeconform_command
+      command = [ KUBECONFORM, "-strict", "-summary", "-ignore-missing-schemas" ]
+      dir = kubeconform_schema_dir
+      command.push("-schema-location", File.join(dir, SCHEMA_FILE_TEMPLATE)) if dir
+      command
+    end
+
+    # kubeconform's schema file name for a rendered object, or nil for a
+    # custom resource (an API group with a dot), which has no schema here.
+    def self.schema_file_for(api_version, kind)
+      group, version = api_version.include?("/") ? api_version.split("/", 2) : [ nil, api_version ]
+      return nil if group&.include?(".")
+
+      [ kind.downcase, group, version ].compact.join("-") + ".json"
+    end
+
     # The infrastructure repository checkout the reference is read from.
     def self.infra_root = ENV.fetch("SYRUS_INFRA_REPO", File.expand_path("~/code/greenacres"))
 

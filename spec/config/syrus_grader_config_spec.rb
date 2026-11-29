@@ -245,6 +245,33 @@ RSpec.describe "Syrus grader configuration" do
     )
   end
 
+  it "renders and schema-validates the Helm chart with both tools required" do
+    grader = RepoGradePlan.for(Rails.root).graders.find { |entry| entry.name == "helm-chart" }
+
+    expect(grader).to have_attributes(
+      command: "command -v helm >/dev/null && command -v kubeconform >/dev/null && bin/helm-chart-check render",
+      phases: %w[review landing ci],
+      required: true,
+      timeout_minutes: 2,
+      when_files_changed: [
+        "deploy/helm/**",
+        "bin/helm-chart-check",
+        "lib/deploy/helm_chart_equivalence.rb"
+      ]
+    )
+  end
+
+  it "selects the Helm chart grader only for chart and chart-check changes" do
+    selected = lambda do |changed_files|
+      root_graph.affected("//:grade/helm-chart", changed_files: changed_files).affected
+    end
+
+    expect(selected.call([ "deploy/helm/syrus/templates/web.yaml" ])).to be(true)
+    expect(selected.call([ "bin/helm-chart-check" ])).to be(true)
+    expect(selected.call([ "app/models/job.rb" ])).to be(false)
+    expect(selected.call([ "app/frontend/routes/Dashboard.tsx" ])).to be(false)
+  end
+
   it "does not keep the old broad Go workspace backstop in the root config" do
     config = SyrusYml.new(Rails.root.join(".syrus.yml").read).parse
 

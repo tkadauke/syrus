@@ -5,7 +5,8 @@
 #
 #   bin/helm-chart-check render
 #     helm lint + helm template with the production-shaped example values,
-#     then kubeconform on the output when it is installed. Needs only helm.
+#     then kubeconform on the output when it is installed (offline, against
+#     the worker image's baked schemas, when present). Needs only helm.
 #
 #   bin/helm-chart-check equivalence [--infra DIR] [--working-tree | --revision REV]
 #                                    [--values FILE] [--tag SHA]
@@ -25,7 +26,6 @@ require "open3"
 require_relative "../lib/deploy/helm_chart_equivalence"
 
 E = Deploy::HelmChartEquivalence
-KUBECONFORM = ENV.fetch("KUBECONFORM", "kubeconform")
 
 def render_check
   abort "helm is not installed" unless E.helm_available?
@@ -33,9 +33,9 @@ def render_check
   ok = system("helm", "lint", E::CHART, "-f", E::EXAMPLE_VALUES)
   rendered = E.render(values: [E::EXAMPLE_VALUES], tag: "0000000000")
   puts "rendered #{rendered.scan(/^kind: /).length} objects"
-  if system(KUBECONFORM, "-v", out: File::NULL, err: File::NULL)
+  if E.kubeconform_available?
     # IngressRoute is a Traefik CRD with no schema in the default catalog.
-    output, status = Open3.capture2e(KUBECONFORM, "-strict", "-summary", "-ignore-missing-schemas", stdin_data: rendered)
+    output, status = Open3.capture2e(*E.kubeconform_command, stdin_data: rendered)
     puts output
     ok &&= status.success?
   else

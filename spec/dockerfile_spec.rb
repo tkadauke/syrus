@@ -297,6 +297,28 @@ RSpec.describe "Dockerfile" do
     expect(app_stage).not_to include("sccache")
   end
 
+  it "installs checksum-pinned helm, kubeconform and offline schemas for the Helm chart grader, only in the worker image" do
+    stage = worker_deps_stage
+    app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
+
+    %w[HELM_LINUX_AMD64_SHA256 HELM_LINUX_ARM64_SHA256 KUBECONFORM_LINUX_AMD64_SHA256 KUBECONFORM_LINUX_ARM64_SHA256].each do |arg|
+      expect(stage).to match(/^ARG #{arg}=\h{64}$/)
+    end
+    expect(stage).to match(/^ARG HELM_VERSION=3\.\d+\.\d+$/)
+    expect(stage).to match(/^ARG KUBERNETES_SCHEMA_COMMIT=\h{40}$/)
+    expect(stage).to include('echo "$helm_sha256  /tmp/${helm_tarball}" | sha256sum -c -')
+    expect(stage).to include('echo "$kubeconform_sha256  /tmp/${kubeconform_tarball}" | sha256sum -c -')
+    expect(stage).to include('echo "${entry#*:}  ${schema_dir}/${schema}.json" | sha256sum -c -')
+    expect(stage).to include("install -m 0755 \"/tmp/linux-${arch}/helm\" /usr/local/bin/helm")
+    expect(stage).to include("schema_dir=/opt/kubeconform/schemas;")
+
+    # Every schema the image bakes is named the way kubeconform looks it up.
+    baked = stage.scan(/^\s+([a-z]+(?:-[a-z0-9]+)+):\h{64}/).flatten
+    expect(baked).to include("deployment-apps-v1", "service-v1")
+
+    expect(app_stage).not_to include("helm")
+  end
+
   it "pins worker package-manager versions" do
     stage = worker_deps_stage
 
