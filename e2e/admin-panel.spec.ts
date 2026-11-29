@@ -32,13 +32,16 @@ test("admin renders queue, stuck jobs, plugin registry, and process inventory", 
   await signInAsDemo(page)
 
   await openAdminNav(page, "Queue")
-  await expect(page.getByRole("heading", { name: "Queue" })).toBeVisible()
+  // Page titles by level and exact name: admin pages' smart-folder rails have
+  // group headings of their own ("Queues", "Processes") that a loose match
+  // also resolves to.
+  await expect(page.getByRole("heading", { level: 1, name: "Queue", exact: true })).toBeVisible()
   await expect(page.getByRole("navigation", { name: "Queue tabs" }).getByRole("link", { name: "Active" })).toBeVisible()
   await expect(page.getByRole("navigation", { name: "Admin queue smart folders" })).toBeVisible()
   await expect(page.getByRole("row").filter({ hasText: fixture.queueClass })).toContainText("runs")
 
   await openAdminNav(page, "Stuck")
-  await expect(page.getByRole("heading", { name: "Stuck Things" })).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1, name: "Stuck Things", exact: true })).toBeVisible()
   const refreshStuck = page.getByRole("button", { name: "Refresh" })
   await expect(refreshStuck).toBeEnabled()
   await refreshStuck.click()
@@ -61,7 +64,7 @@ test("admin renders queue, stuck jobs, plugin registry, and process inventory", 
   await expect(pluginCard(page, "Agent Insights")).toContainText("Disabled")
 
   await openAdminNav(page, "Processes")
-  await expect(page.getByRole("heading", { name: "Processes" })).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1, name: "Processes", exact: true })).toBeVisible()
   const processRow = page.getByRole("row").filter({ hasText: fixture.processCommand })
   await expect(processRow).toContainText("agent")
   await expect(processRow).toContainText(fixture.processHost)
