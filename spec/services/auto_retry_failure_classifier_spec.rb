@@ -238,6 +238,18 @@ RSpec.describe AutoRetryFailureClassifier do
     expect(result).not_to be_retryable
   end
 
+  it "keeps a declared content refusal retryable when no classification row exists" do
+    fail_run!(error_class: "Steps::Base::StepFailed", error_message: "agent reported provider_content_refused")
+    run.update!(agent_provider: "codex")
+    run.run_diagnostic.update!(problem_code: ProviderContentRefusal::CLASSIFICATION)
+    run.run_failure_classification&.destroy!
+
+    result = described_class.call(workflow: workflow)
+
+    expect(result).to be_retryable
+    expect(result.classification).to eq(ProviderContentRefusal::CLASSIFICATION)
+  end
+
   # A token can expire between admission and use -- production saw one go
   # between 09:03 and 09:28 -- so no availability check at admission can
   # prevent it, and the run that discovers it is the one that pays. The
