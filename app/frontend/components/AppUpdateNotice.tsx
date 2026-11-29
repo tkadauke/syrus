@@ -9,7 +9,10 @@ export function AppUpdateNotice() {
   const [, setClock] = useState(0)
 
   useEffect(() => {
-    const refresh = (event: Event) => setUpdate((event as CustomEvent<AppUpdate>).detail ?? readAppUpdate())
+    const refresh = (event: Event) => {
+      const customEvent = event as CustomEvent<AppUpdate>
+      setUpdate(customEvent.detail ?? readAppUpdate())
+    }
     window.addEventListener(APP_UPDATE_EVENT, refresh)
     return () => window.removeEventListener(APP_UPDATE_EVENT, refresh)
   }, [])
