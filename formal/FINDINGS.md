@@ -5604,7 +5604,11 @@ prepared SHA is only advanced after validation, so the two stay consistent.
 
 Main's `a25e35e652` (validated publication) also holds for what it claims: a
 rebuilt workspace only ever restores a ref whose SHA equals the Workflow's
-latest successful mutation head (`durable_head?` filters every candidate), and
+latest successful mutation head (`durable_head?` filters every candidate) --
+correction: that relied on `latest_mutation_head` naming the latest head, and
+it named the oldest (its `order` was appended after the `runs` association's
+default `created_at` order). Main fixed it in `c51e9ced29` with `reorder`; this
+check read the predicate's name instead of its ordering -- and
 `ValidatedPublication` reports `:already_in_base` only when every path the
 validated head changed reads the same in the base. A replay of a lost head
 that the parent did not move under is published without a fresh validation,
@@ -9661,7 +9665,14 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 
 - Main through `d6055fffb7` (iOS settings in the account menu): client only.
 
-Checked through main `d6055fffb7`. Each loop iteration continues from there:
+- Main through `2ae94b592e`. Main landed the F177 deferred join itself for all
+  admin activity feeds (`4bc56e5bde`), made the closure-reason backfill
+  converge (`958fd2b5ab`; still pending in production when checked), and fixed
+  the oldest-head bug behind M90's corrected claim (`c51e9ced29`). Rebased onto
+  main's F177; the rest are a bounded implement-step context, worker memory
+  health against the cgroup limit, and autoloadable manual-run files.
+
+Checked through main `2ae94b592e`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
