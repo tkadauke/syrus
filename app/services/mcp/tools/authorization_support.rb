@@ -41,6 +41,10 @@ module Mcp::Tools
       # letting the exception escape -- an authorization error still maps to
       # not_authorized in ToolDispatch#call.
       def authorization_gate(tool, server_context, arguments)
+        # A tool may refuse a target outside the caller's own access before
+        # any approval is requested: the operator should never be asked to
+        # approve a call that can only fail as not_authorized.
+        tool.preflight_authorization!(arguments) if tool.respond_to?(:preflight_authorization!)
         pending_scheduled_authorization(tool, server_context, arguments) ||
           pending_coworker_approval(tool, server_context, arguments) ||
           pending_actor_approval(tool, server_context, arguments)

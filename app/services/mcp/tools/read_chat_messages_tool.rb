@@ -18,6 +18,14 @@ module Mcp::Tools
     )
 
     class << self
+      # Coworker transcript reads outside the coworker's own chats are held
+      # for a scoped grant. A chat the owner cannot access at all is refused
+      # here, before that hold, instead of queueing a request that would fail.
+      def preflight_authorization!(arguments)
+        find_chat_session!(arguments[:chat_session_id] || arguments["chat_session_id"],
+          include_authorized_coworker_chats: true)
+      end
+
       def call(server_context:, chat_session_id:, page: 1)
         chat_session = find_chat_session!(chat_session_id, include_authorized_coworker_chats: true)
 
