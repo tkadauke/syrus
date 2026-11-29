@@ -9,6 +9,7 @@ final class AppModel: ObservableObject {
     let web: WebViewModel
     let push: PushCoordinator
     let spotlight: SpotlightStore
+    let widgets = WidgetSnapshotUpdater()
     lazy var liveActivities = LiveActivityCoordinator(performer: web, server: { [weak self] in self?.servers.selected })
 
     /// Deep link from a tapped notification, consumed once the web view is ready.
@@ -30,6 +31,7 @@ final class AppModel: ObservableObject {
         web.onPageActivity = { [weak self] in
             self?.syncPush()
             Task { await self?.reconcileNotifications() }
+            Task { await self?.refreshWidgets() }
         }
         web.openAppSettings = { [weak self] in self?.openAppSettings() }
         web.onPageVisited = { [weak self] server, path, title in
@@ -131,6 +133,10 @@ final class AppModel: ObservableObject {
     func syncPush() {
         guard let server = servers.selected else { return }
         Task { await push.service.syncIfNeeded(server: server, via: web) }
+    }
+
+    func refreshWidgets() async {
+        await widgets.refresh(server: servers.selected, via: web)
     }
 
     func reconcileNotifications(openedNotification: PushCoordinator.OpenedNotification? = nil, via performer: WebRequestPerforming? = nil) async {

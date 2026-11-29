@@ -34,6 +34,7 @@ struct SyrusApp: App {
                     model.web.resume()
                     model.syncPush()
                     Task { await model.reconcileNotifications() }
+                    Task { await model.refreshWidgets() }
                 }
         }
     }

@@ -2,6 +2,8 @@
 // bundle-id override come from the git-ignored Config/Local.xcconfig (copy
 // Local.xcconfig.example) or from the environment via scripts/release.sh.
 SYRUS_IOS_BUNDLE_ID = app.syrus.ios
+SYRUS_APP_BUNDLE_IDENTIFIER = $(SYRUS_IOS_BUNDLE_ID)
+SYRUS_APP_GROUP_IDENTIFIER = group.$(SYRUS_APP_BUNDLE_IDENTIFIER)
 PRODUCT_BUNDLE_IDENTIFIER = $(SYRUS_IOS_BUNDLE_ID)
 DEVELOPMENT_TEAM =
 CODE_SIGN_STYLE = Automatic
