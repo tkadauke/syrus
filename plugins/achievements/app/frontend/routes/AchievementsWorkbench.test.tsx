@@ -34,7 +34,12 @@ function definition(overrides: Partial<WorkbenchDefinition>): WorkbenchDefinitio
     visibility: "visible",
     category: "landing",
     rarity: "common",
-    presentation: { title_key: "achievements:example.first_job_landed.title", description_key: "achievements:example.first_job_landed.description", inscription_key: "achievements:example.first_job_landed.inscription", glyph: "torch" },
+    presentation: {
+      title_key: "achievements:example.first_job_landed.title",
+      description_key: "achievements:example.first_job_landed.description",
+      inscription_key: "achievements:example.first_job_landed.inscription",
+      glyph: "torch"
+    },
     implementation_status: "implemented",
     ...overrides
   }
@@ -141,7 +146,11 @@ describe("AchievementsWorkbench", () => {
     const catalog = await screen.findByTestId("workbench-emblem-catalog")
     const combinationKey = (element: Element) => ["glyph", "rarity", "scope", "state"].map((name) => element.getAttribute(`data-${name}`)).join(":")
     const actual = [...catalog.querySelectorAll(":scope > span")].map(combinationKey).sort()
-    const expected = ACHIEVEMENT_GLYPHS.flatMap((glyph) => ["bronze", "silver", "gold", "imperial"].flatMap((rarity) => ["instance", "user"].flatMap((scope) => ["unlocked", "locked", "hidden"].map((state) => `${glyph}:${rarity}:${scope}:${state}`)))).sort()
+    const expected = ACHIEVEMENT_GLYPHS.flatMap((glyph) =>
+      ["bronze", "silver", "gold", "imperial"].flatMap((rarity) =>
+        ["instance", "user"].flatMap((scope) => ["unlocked", "locked", "hidden"].map((state) => `${glyph}:${rarity}:${scope}:${state}`))
+      )
+    ).sort()
     expect(actual).toEqual(expected)
   })
 
