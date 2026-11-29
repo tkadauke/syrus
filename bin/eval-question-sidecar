@@ -4,9 +4,17 @@ require_relative "../config/boot"
 require "json"
 require "mcp"
 
-capture_index = ARGV.index("--capture")
-capture_path = capture_index && ARGV[capture_index + 1]
-abort("usage: eval-question-sidecar --capture PATH") if capture_path.to_s.empty?
+def argument(name)
+  index = ARGV.index(name)
+  index && ARGV[index + 1]
+end
+
+capture_path = argument("--capture")
+capture_device = Integer(argument("--capture-device"), exception: false)
+capture_inode = Integer(argument("--capture-inode"), exception: false)
+if capture_path.to_s.empty? || !capture_device || !capture_inode
+  abort("usage: eval-question-sidecar --capture PATH --capture-device DEVICE --capture-inode INODE")
+end
 
 class EvalAskUserQuestionTool < MCP::Tool
   tool_name "ask_user_question"
@@ -20,15 +28,25 @@ class EvalAskUserQuestionTool < MCP::Tool
   )
 
   class << self
-    attr_accessor :capture_path
+    attr_accessor :capture_path, :capture_device, :capture_inode
 
     def call(questions:, defaults:, server_context:)
-      File.write(capture_path, JSON.generate(questions:, defaults:))
+      File.open(capture_path, File::WRONLY | File::NOFOLLOW) do |capture|
+        stat = capture.stat
+        unless stat.file? && stat.dev == capture_device && stat.ino == capture_inode
+          raise "eval question capture file identity changed"
+        end
+
+        capture.truncate(0)
+        capture.write(JSON.generate(questions:, defaults:))
+      end
       MCP::Tool::Response.new([ { type: "text", text: "Question recorded. End your turn now." } ])
     end
   end
 end
 
 EvalAskUserQuestionTool.capture_path = capture_path
+EvalAskUserQuestionTool.capture_device = capture_device
+EvalAskUserQuestionTool.capture_inode = capture_inode
 server = MCP::Server.new(name: "syrus-eval-question", tools: [ EvalAskUserQuestionTool ], server_context: {})
 MCP::Server::Transports::StdioTransport.new(server).open

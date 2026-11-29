@@ -14,7 +14,8 @@ RSpec.describe Evals::AgentRun, :ci_only do
       RunJob.agent_runner = ->(prompt:, mcp_config:, **_) {
         expect(prompt).to include("Operator question policy", "Effective eagerness: collaborative")
         server = JSON.parse(File.read(mcp_config)).fetch("mcpServers").fetch("syrus-eval-question")
-        capture_path = server.fetch("args").last
+        args = server.fetch("args")
+        capture_path = args.fetch(args.index("--capture") + 1)
         expect(server.fetch("command")).to end_with("bin/eval-question-sidecar")
         File.write(capture_path, JSON.generate(
           questions: [ { question: "Should API clients receive cents or decimal strings?" } ],
