@@ -103,10 +103,35 @@ class GraderResourceGrant
   # A declared `cpu_min` raises that floor, both for this grader and for the
   # whole-host peers already counted, so a host that could only give a shard
   # less than its minimum reads as booked and the shard is rerouted.
+  #
+  # A bounded grader that declared several cores is held to the same
+  # accounting: it is booked out of a host whose claims leave fewer than it
+  # asked for. Without that the declaration only shrank other graders'
+  # grants. Two three-core E2E shards were admitted onto a six-core worker
+  # an RSpec shard already booked whole (their own grant read "1 cpu of 6"),
+  # ran a Rails server, Chromium and Playwright on what was left, and timed
+  # out mid-flow. A bounded grader of one core -- every undeclared grader --
+  # costs too little to place and stays with the concurrency target.
   def cpu_booked?
-    return false unless request.unbounded_cpu?
+    return false unless reserves_cpu?
 
-    booked_cpu_cores + whole_host_floor > host_capacity
+    booked_cpu_cores + booking_cores > host_capacity
+  end
+
+  # Whether admission places this grader by its declared cores.
+  def reserves_cpu?
+    whole_host? || request.cpu.to_i > 1
+  end
+
+  def whole_host?
+    request.unbounded_cpu?
+  end
+
+  # The cores admission books for this grader until its spawn is visible:
+  # the floor a whole-host grader is always granted, or what a bounded
+  # grader declared (no more than the host has).
+  def booking_cores
+    request.unbounded_cpu? ? whole_host_floor : request.cpu_ceiling(host_capacity)
   end
 
   def booked_cpu_cores

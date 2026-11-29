@@ -953,6 +953,16 @@ grant. The resolved width reaches the command as
 calling `nproc` itself, which on a container without a CPU quota reports the
 whole node.
 
+Declared cores also decide where a grader starts. A worker whose claims would
+leave fewer cores than a grader declared passes it to a worker that has them: a
+`cpu: all` grader needs at least half the worker (or its `cpu_min`), and a
+grader that declared a fixed `cpu` above one needs that many. A fixed-`cpu`
+grader waits for such a worker for at most ten minutes and then starts where
+it is. Declare the cores a grader keeps busy at once -- a browser suite runs an
+app server, a browser and a test runner side by side -- so it is not placed on a
+worker that only has room for one of them. Single-core graders are not placed
+this way.
+
 Plugin-defined grader types supply their own default — `type: rspec` asks for
 `cpu: all` in modes where `parallel_rspec` is enabled and claims nothing in
 serial modes; `type: vitest` asks for `cpu: all` (with `cpu_min: 2`) in every

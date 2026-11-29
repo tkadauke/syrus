@@ -249,11 +249,64 @@ RSpec.describe RunHostAdmission do
       end
     end
 
-    it "leaves bounded graders to the existing guards" do
+    it "leaves single-core bounded graders to the existing guards" do
       run.step.update!(details: { "name" => "lint", "resources" => { "cpu" => 1 } })
       2.times { |i| whole_host_grader_on_worker_a(i) }
 
       expect(described_class.call(run: run)).to be_admit
+    end
+
+    # Regression: two three-core E2E shards were admitted onto a six-core
+    # worker an RSpec shard (cpu: all, cpu_min: 6) already booked whole. Their
+    # own grant read "1 cpu of 6", the host ran at 90-99% CPU, and the shards'
+    # specs timed out mid-flow while larger workers had room.
+    describe "bounded graders that declared several cores" do
+      before do
+        run.step.update!(details: { "name" => "e2e-3-of-3", "resources" => { "cpu" => 3, "memory" => 4.gigabytes } })
+      end
+
+      it "reroutes from a host a whole-host grader already books" do
+        shard = whole_host_grader_on_worker_a(0)
+        shard.step.update!(details: shard.step.details.merge("resources" => { "cpu" => "all", "cpu_min" => 6 }))
+
+        decision = described_class.call(run: run)
+
+        expect(decision).to be_defer
+        expect(decision.reason).to be_in(DistributedRunAdmissionRouter::REROUTABLE_REASONS)
+        expect(decision.details["resource_guard_binding_terms"]).to eq([ "grader_cpu_booked" ])
+      end
+
+      it "reroutes when bounded claims already leave fewer cores than it declared" do
+        2.times do |i|
+          peer = whole_host_grader_on_worker_a(i)
+          peer.step.update!(details: peer.step.details.merge("name" => "e2e-#{i + 1}-of-3", "resources" => { "cpu" => 3 }))
+        end
+
+        expect(described_class.call(run: run).details["resource_guard_binding_terms"]).to eq([ "grader_cpu_booked" ])
+      end
+
+      it "admits beside a peer when the host still has the cores, and books them before it spawns" do
+        peer = whole_host_grader_on_worker_a(0)
+        peer.step.update!(details: peer.step.details.merge("name" => "e2e-1-of-3", "resources" => { "cpu" => 3 }))
+
+        expect(described_class.call(run: run)).to be_admit
+        expect(GraderResourceGrant.inflight_claims(excluding_run_id: nil)).to eq(run.id => 3)
+      end
+
+      it "counts a sibling admitted moments ago that has not spawned yet" do
+        sibling = run.step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
+        GraderResourceGrant.record_inflight!(sibling.id, 4)
+
+        expect(described_class.call(run: run)).to be_defer
+      end
+
+      it "starts where it is after waiting out the patience window rather than never" do
+        whole_host_grader_on_worker_a(0)
+        whole_host_grader_on_worker_a(1)
+        run.update_columns(created_at: (described_class::CPU_MIN_PATIENCE + 1.minute).ago)
+
+        expect(described_class.call(run: run)).to be_admit
+      end
     end
   end
 

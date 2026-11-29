@@ -345,6 +345,14 @@ fraction of it. Concurrent `all` graders share what is left but each gets at
 least half the worker, bounded by free memory, so a grader that starts on a busy
 worker never runs serially.
 
+Declared cores also decide where a grader starts. A worker that cannot give a
+grader the cores it declared passes it to one that can: an `all` grader needs at
+least half the worker (or its `cpu_min`), and a grader that declared a fixed
+`cpu` above one needs that many, waiting at most ten minutes for a worker before
+it starts where it is. Declare what a grader keeps busy at once; a browser
+suite running an app server, a browser and a test runner side by side needs
+several cores, and starved of them its timeouts fire mid-flow.
+
 Read those variables instead of calling `nproc`: inside a container without a
 CPU quota, `nproc` reports the whole node and the grader will oversubscribe.
 Framework grader types set a sensible default — `type: rspec` asks for `all`

@@ -227,6 +227,47 @@ RSpec.describe GraderResourceGrant do
     end
   end
 
+  describe "cpu booking" do
+    let(:three_cores) { GraderResourceRequest.new(cpu: 3) }
+
+    it "books a bounded multi-core grader out of a host whose claims leave fewer cores than it declared" do
+      spawn_for(run_for(grader_step(resources: GraderResourceRequest.new(cpu: GraderResourceRequest::ALL, cpu_min: 6), position: 98)))
+      run = run_for(grader_step(resources: three_cores))
+
+      grant = described_class.new(run: run, hostname: "worker-a")
+
+      expect(grant).to be_reserves_cpu
+      expect(grant.booking_cores).to eq(3)
+      expect(grant).to be_cpu_booked
+    end
+
+    it "does not book a bounded multi-core grader out of a host with room for it" do
+      spawn_for(run_for(grader_step(resources: three_cores, position: 98)))
+      run = run_for(grader_step(resources: three_cores))
+
+      expect(described_class.new(run: run, hostname: "worker-a")).not_to be_cpu_booked
+    end
+
+    it "books no more than the host has for a grader that declared more" do
+      run = run_for(grader_step(resources: GraderResourceRequest.new(cpu: 12)))
+
+      grant = described_class.new(run: run, hostname: "worker-a")
+
+      expect(grant.booking_cores).to eq(8)
+      expect(grant).not_to be_cpu_booked
+    end
+
+    it "leaves single-core graders unplaced by cores" do
+      4.times { |i| spawn_for(run_for(grader_step(resources: unbounded, position: 90 + i))) }
+      run = run_for(grader_step(resources: GraderResourceRequest.new(cpu: 1)))
+
+      grant = described_class.new(run: run, hostname: "worker-a")
+
+      expect(grant).not_to be_reserves_cpu
+      expect(grant).not_to be_cpu_booked
+    end
+  end
+
   describe "details" do
     it "records both sides of the resolution so a bad grant is diagnosable" do
       run = run_for(grader_step(resources: unbounded))

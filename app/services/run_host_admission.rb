@@ -65,7 +65,7 @@ class RunHostAdmission
     return admit("provider_bound_step") if provider_bound_candidate?
     return busy("concurrency_target") if active_compute_run_count >= concurrency_target
 
-    book_whole_host_grader!
+    book_cpu_reserving_grader!
     admit("host_capacity_available")
   end
 
@@ -73,11 +73,19 @@ class RunHostAdmission
 
   attr_reader :run, :queue_name, :now
 
-  # A whole-host grader goes where the cores are free. The busy refusal is
-  # reroutable, so DistributedRunAdmissionRouter hands it to the least-loaded
-  # healthy worker instead of stacking it on a host whose CPUs are taken.
+  # A grader that declared its cores goes where they are free. The busy
+  # refusal is reroutable, so DistributedRunAdmissionRouter hands it to the
+  # least-loaded healthy worker instead of stacking it on a host whose CPUs
+  # are taken. A whole-host grader always waits for one. A bounded grader
+  # waits at most CPU_MIN_PATIENCE and then starts where it is, like a
+  # whole-host grader below its cpu_min: a fleet without free cores makes it
+  # slower, never stuck.
   def grader_cpu_booked?
-    whole_host_grader_grant&.cpu_booked? || false
+    grant = cpu_reserving_grader_grant
+    return false unless grant&.cpu_booked?
+    return true if grant.whole_host?
+
+    run.created_at.nil? || run.created_at > now - CPU_MIN_PATIENCE
   end
 
   # A whole-host grader that declared a `cpu_min` waits for a host that can
@@ -89,7 +97,7 @@ class RunHostAdmission
   CPU_MIN_PATIENCE = 10.minutes
 
   def grader_below_cpu_min?
-    grant = whole_host_grader_grant
+    grant = cpu_reserving_grader_grant
     return false unless grant&.below_cpu_min?
 
     run.created_at.nil? || run.created_at > now - CPU_MIN_PATIENCE
@@ -100,18 +108,20 @@ class RunHostAdmission
   # shows every one of them an empty host. Booking the admitted grader in the
   # grant's in-flight registry closes that window; its real grant replaces the
   # entry when it spawns, and the registry drops it once the Run is terminal.
-  def book_whole_host_grader!
-    grant = whole_host_grader_grant
-    GraderResourceGrant.record_inflight!(run.id, grant.whole_host_floor) if grant
+  def book_cpu_reserving_grader!
+    grant = cpu_reserving_grader_grant
+    GraderResourceGrant.record_inflight!(run.id, grant.booking_cores) if grant
   end
 
-  def whole_host_grader_grant
-    return @whole_host_grader_grant if defined?(@whole_host_grader_grant)
+  # The grant of a grader admission places by its declared cores: a
+  # whole-host grader, or a bounded one that declared more than one core.
+  def cpu_reserving_grader_grant
+    return @cpu_reserving_grader_grant if defined?(@cpu_reserving_grader_grant)
 
-    @whole_host_grader_grant =
-      if step.kind == "grader"
+    @cpu_reserving_grader_grant =
+      if step.kind == "grader" && GraderResourceRequest.from_details(step.details&.dig("resources"))
         grant = GraderResourceGrant.new(run: run, hostname: hostname)
-        grant if GraderResourceRequest.from_details(step.details&.dig("resources"))&.unbounded_cpu?
+        grant if grant.reserves_cpu?
       end
   end
 
