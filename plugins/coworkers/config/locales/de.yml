@@ -1,6 +1,7 @@
 de:
   api:
     coworkers:
+      environment_action_completed: "Environment-Aktion abgeschlossen."
       environment_foreign_revision: "muss zu dieser Umgebung gehören"
       environment_inconsistent_activation: "Aktive Umgebungszeiger stimmen nicht mit ihrer unveränderlichen Aktivierung überein."
       environment_compat_bound_missing: "muss zusammen mit der anderen Grenze gesetzt werden"
