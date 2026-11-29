@@ -33,6 +33,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     merge_train_unverified_member_reconciles_after_land
     non_agentic_claim_without_process_retries
     operator_recovers_failed_prepare
+    operator_restarts_from_base
     linear_epic_siblings_implement_in_turn
     parallel_grader_worker_loss_retries
     parallel_landing_lanes_survive_a_failed_unit
@@ -159,6 +160,23 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
       actor_type: "operator",
       origin: "simulation",
       recovery_kind: "measured_failure"
+    )
+  end
+
+  it "starts over with a replacement Job and transfers dependent links" do
+    result = run_scenario("operator_restarts_from_base")
+
+    expect(result).to be_success
+    original, dependent = Job.where(id: result.job_ids.first(2)).order(:id)
+    replacement = Job.where(repository: original.repository, issue_number: original.issue_number).where.not(id: original.id).sole
+    expect(original.reload).to have_attributes(state: "closed", closure_reason: "superseded")
+    expect(replacement).to be_implemented
+    expect(dependent.dependencies.sole.depends_on_job).to eq(replacement)
+    expect(original.recovery_interventions.last).to have_attributes(
+      resulting_workflow: replacement.latest_workflow,
+      actor_type: "operator",
+      origin: "simulation",
+      recovery_kind: "restart_from_base"
     )
   end
 
