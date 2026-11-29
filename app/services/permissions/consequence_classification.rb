@@ -114,10 +114,12 @@ module Permissions
         return true if ESSENTIAL.fetch(surface, []).include?(tool_name.to_s)
 
         # Coworkers share the chat essentials.
-        surface == :coworker && ESSENTIAL.fetch(:chat).include?(tool_name.to_s)
+        surface == :coworker && tool_name.to_s != "list_chats" && ESSENTIAL.fetch(:chat).include?(tool_name.to_s)
       end
 
       def deniable_reason(tool_name, surface:)
+        return :confidential_cross_boundary if surface.to_sym == :coworker && tool_name.to_s == "list_chats"
+
         DENIABLE_BY_TOOL[tool_name.to_s]
       end
 
