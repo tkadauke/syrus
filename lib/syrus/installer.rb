@@ -39,6 +39,7 @@ module Syrus
     @registrations = {}
     @scope = nil
     @applied_fingerprint = nil
+    @applied_revision = 0
 
     class << self
       # Label-keyed so a Zeitwerk reload replaces an installer rather than
@@ -58,6 +59,11 @@ module Syrus
       end
 
       def defined_labels = @mutex.synchronize { @registrations.keys.dup }
+
+      # Moves every time the installed effects are disposed or re-applied, so
+      # a caller that synced earlier can tell whether what is installed now is
+      # still what it synced -- without paying for another sync to find out.
+      def applied_revision = @mutex.synchronize { @applied_revision }
 
       # Cheap on the hot path: computes the fingerprint and returns unless it
       # moved. Callers may treat this as "make sure what is installed matches
@@ -100,6 +106,7 @@ module Syrus
           @scope&.dispose
           @scope = nil
           @applied_fingerprint = nil
+          @applied_revision += 1
         end
       end
 
@@ -113,6 +120,7 @@ module Syrus
           @scope&.dispose
           @scope = nil
           @applied_fingerprint = nil
+          @applied_revision += 1
           @registrations = snapshot.dup
         end
       end
@@ -166,6 +174,7 @@ module Syrus
         @scope&.dispose
         @scope = EffectScope.new(label: "installer")
         @applied_fingerprint = current
+        @applied_revision += 1
         failed = false
 
         # A snapshot, because an install can define a new registration: a

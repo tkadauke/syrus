@@ -89,7 +89,7 @@ module Syrus
         # write cannot leave a stale cache behind for the next one.
         if required_records_already_enabled?
           Syrus::PluginRegistry.clear_plugin_record_cache!
-          return
+          return true
         end
 
         # Rails can load this support file before test database maintenance has
@@ -115,26 +115,56 @@ module Syrus
           record.update!(enabled: false) if record.enabled?
         end
         Syrus::PluginRegistry.clear_plugin_record_cache!
+        false
       rescue ActiveRecord::ActiveRecordError
         # The registry itself fails open when plugin_records is unreadable.
         # Match that behavior here so database maintenance failures surface in
         # the example that needs the database, not in this global support hook.
+        false
       end
 
+      # Returns the plugins this example's path switches on.
       def restore_example_plugin_records(example)
         plugin_names = EXAMPLE_ENABLED_PLUGIN_PATHS.filter_map do |plugin_name, path_pattern|
           plugin_name if path_pattern.match?(example.metadata[:file_path].to_s)
         end
-        return if plugin_names.empty?
+        return plugin_names if plugin_names.empty?
 
         plugin_names.each do |plugin_name|
           record = PluginRecord.find_or_create_by!(name: plugin_name)
           record.update!(enabled: true) unless record.enabled?
         end
         Syrus::PluginRegistry.clear_plugin_record_cache!
+        plugin_names
       rescue ActiveRecord::ActiveRecordError
         # Match restore_test_provider_records: database maintenance failures
         # should surface in the example that actually needs the database.
+        plugin_names
+      end
+
+      # Installed effects -- chat message observers, chat session methods,
+      # rehydrators -- live on process-global classes and only follow plugin
+      # state when Syrus::Installer.sync! runs. Restoring the registry moves
+      # the generation but syncs nothing, so without this an example ran with
+      # whatever an earlier example last synced. A request path that never
+      # happens to sync before it commits (posting a chat message) then saw
+      # the coworkers plugin enabled but not installed, and silently dropped
+      # its mention-delivery callback.
+      #
+      # A full sync re-applies every install (~7ms), too much to pay on every
+      # example. Skip it only when nothing has been re-applied or disposed
+      # since this hook last synced and the example expects the same plugin
+      # state that sync installed: then what is installed is already right.
+      def sync_installed_effects(baseline:, example_plugin_names:)
+        key = [ example_plugin_names.sort, Syrus::PluginRegistry.beta_mode_enabled? ]
+        if baseline && @installed_effects_key == key && @installed_effects_revision == Syrus::Installer.applied_revision
+          return false
+        end
+
+        Syrus::Installer.sync!
+        @installed_effects_key = baseline ? key : nil
+        @installed_effects_revision = Syrus::Installer.applied_revision
+        true
       end
 
       def beta_mode_excluded?(example)
@@ -246,9 +276,10 @@ RSpec.configure do |config|
     Syrus::PluginInvocation.runtime_health.reset! if defined?(Syrus::PluginInvocation)
     Syrus::SpecSupport::BundledPlugins.with_default_beta_mode(example) do
       unless example.metadata[:reset_plugin_registry]
-        restore_test_provider_records.call
-        Syrus::SpecSupport::BundledPlugins.restore_example_plugin_records(example)
+        baseline = restore_test_provider_records.call
+        example_plugin_names = Syrus::SpecSupport::BundledPlugins.restore_example_plugin_records(example)
         Syrus::PluginRegistry.restore(snapshot) if snapshot
+        Syrus::SpecSupport::BundledPlugins.sync_installed_effects(baseline:, example_plugin_names:)
       end
       example.run
     end

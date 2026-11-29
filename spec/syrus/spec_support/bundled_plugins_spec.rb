@@ -87,6 +87,50 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
     end
   end
 
+  describe ".sync_installed_effects" do
+    # Regression: the harness restored the registry and plugin records before
+    # each example but never synced the installer, so installed effects (the
+    # coworkers mention-delivery callback on ChatMessage) were whatever an
+    # earlier example last synced -- missing after one that reset the registry.
+    it "reinstalls effects an earlier example disposed" do
+      PluginRecord.find_or_create_by!(name: "coworkers").update!(enabled: true, disableable: true)
+      Syrus::PluginRegistry.clear_plugin_record_cache!
+      described_class.sync_installed_effects(baseline: true, example_plugin_names: [ "coworkers" ])
+      expect(ChatMessage._commit_callbacks.map(&:filter)).to include(:delegate_coworker_mention)
+
+      Syrus::Installer.reset!
+      expect(ChatMessage._commit_callbacks.map(&:filter)).not_to include(:delegate_coworker_mention)
+
+      described_class.sync_installed_effects(baseline: true, example_plugin_names: [ "coworkers" ])
+      expect(ChatMessage._commit_callbacks.map(&:filter)).to include(:delegate_coworker_mention)
+    end
+
+    it "skips the sync while what it installed is still in place for the same plugin state" do
+      described_class.sync_installed_effects(baseline: true, example_plugin_names: [ "coworkers" ])
+      Syrus::PluginRegistry.bump_generation!
+
+      expect(Syrus::Installer).not_to receive(:sync!)
+
+      expect(described_class.sync_installed_effects(baseline: true, example_plugin_names: [ "coworkers" ])).to be(false)
+    end
+
+    it "syncs when the example expects a different plugin state" do
+      described_class.sync_installed_effects(baseline: true, example_plugin_names: [ "coworkers" ])
+
+      expect(Syrus::Installer).to receive(:sync!).and_call_original
+
+      expect(described_class.sync_installed_effects(baseline: true, example_plugin_names: [])).to be(true)
+    end
+
+    it "always syncs after the plugin records had to be restored" do
+      described_class.sync_installed_effects(baseline: false, example_plugin_names: [])
+
+      expect(Syrus::Installer).to receive(:sync!).and_call_original
+
+      expect(described_class.sync_installed_effects(baseline: false, example_plugin_names: [])).to be(true)
+    end
+  end
+
   describe ".with_default_beta_mode" do
     it "does not rewrite the suite default for ordinary core and plugin examples" do
       AppSetting.current.update!(beta_mode_enabled: true)

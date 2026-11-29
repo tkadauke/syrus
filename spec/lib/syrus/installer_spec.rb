@@ -28,6 +28,23 @@ RSpec.describe Syrus::Installer, :reset_plugin_registry do
     expect(log).to eq([ :installed ])
   end
 
+  it "moves the applied revision whenever installs are re-applied or disposed" do
+    described_class.define("probe") { |_scope| nil }
+    described_class.sync!
+    applied = described_class.applied_revision
+
+    described_class.sync!
+    expect(described_class.applied_revision).to eq(applied)
+
+    Syrus::PluginRegistry.bump_generation!
+    described_class.sync!
+    reapplied = described_class.applied_revision
+    expect(reapplied).to be > applied
+
+    described_class.reset!
+    expect(described_class.applied_revision).to be > reapplied
+  end
+
   it "does not re-run while the active plugin set is unchanged" do
     runs = 0
     described_class.define("probe") { |_scope| runs += 1; nil }
