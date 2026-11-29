@@ -71,7 +71,10 @@ module Coworkers
         resource_scope: { type: :none },
         classifier: ->(_arguments) { { operation:, effects:, risk:, confidence: :certain } },
         fingerprint_normalizer: method(:normalize), redactor: method(:redact),
-        budget_dimensions: (name == :request_build ? %i[compute_time storage network_egress] : [])
+        budget_dimensions: (name == :request_build ? %i[compute_time storage network_egress] : []),
+        # A candidate build has no barrier effect but spends build budget and
+        # replaces the coworker's pending candidate, so it stays deniable.
+        deniable_reason: (:material_control if name == :request_build)
       )
     end
   end

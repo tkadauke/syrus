@@ -310,11 +310,17 @@ RSpec.describe PersistentMcpDaemon do
         expect(JSON.parse(owner_filtered.content.first.fetch(:text)).fetch("results").pluck("chat_session_id"))
           .to eq([ other_coworker_chat.id ])
 
+        # The owner's global chats are outside this coworker's scope. The
+        # unscoped chats.read_shared rule does not reach a scoped chat grant,
+        # so the transcript read is held for the owner's decision instead of
+        # exposing the transcript.
         read_response = call_workflow_tool(
           path, "read_chat_messages", token: token,
           arguments: { chat_session_id: owner_chat.id }
         )
-        expect(json_body(read_response).dig("result", "isError")).to be(true)
+        read_payload = JSON.parse(json_body(read_response).dig("result", "content", 0, "text"))
+        expect(read_payload).to include("approval_policy" => "queue")
+        expect(read_payload).not_to have_key("messages")
 
         foreign_search = call_workflow_tool(path, "search_chats", token: token, arguments: { query: "foreignhistoryneedle" })
         expect(JSON.parse(json_body(foreign_search).dig("result", "content", 0, "text")).fetch("results")).to be_empty

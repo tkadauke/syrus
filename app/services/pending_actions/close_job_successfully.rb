@@ -4,7 +4,7 @@ module PendingActions
 
     def execute
       job = action_permitted_job
-      reason = payload.fetch("closure_reason")
+      reason = Job::ClosureReason.normalize(payload.fetch("closure_reason"))
       raise ArgumentError, "#{reason} is not a successful Job closure reason." unless successful_reason?(reason)
       raise ArgumentError, "#{job.slug} is already closed." if job.closed?
       raise ArgumentError, "#{job.slug} cannot be closed from #{job.state}." unless job.may_close?
@@ -45,8 +45,11 @@ module PendingActions
 
     private
 
+    # Pending actions requested before the closure-reason rename still carry
+    # legacy values such as no_changes; they stay confirmable and record the
+    # canonical reason.
     def successful_reason?(reason)
-      Job::SUCCESSFUL_CLOSURE_REASONS.include?(reason.to_s)
+      Job::SUCCESSFUL_CLOSURE_REASONS.include?(Job::ClosureReason.normalize(reason))
     end
 
     def action_permitted_job

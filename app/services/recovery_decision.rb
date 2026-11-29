@@ -35,7 +35,7 @@ class RecoveryDecision
 
       @failed_step = workflow && RetryFailedStepEnqueuer.failed_step_for(workflow)
     end
-    def failed_run = failed_step&.latest_run
+    def failed_run = RetryFailedStepEnqueuer.failure_evidence_run(failed_step)
     def classification = failed_run&.run_failure_classification&.classification.to_s.presence
     def stop = workflow&.artifact(GraderLoopProgress::STOP_ARTIFACT_KEY).to_h
     def retry_available? = workflow&.retry_available? == true

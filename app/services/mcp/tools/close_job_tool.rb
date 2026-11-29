@@ -85,12 +85,18 @@ module Mcp::Tools
           subject: context.agent_actor
         )
 
+        # A coworker's repository-scoped autonomy rule covers closing its own
+        # Job the way cancelling did: only with an unsuccessful reason. A
+        # successful reason satisfies dependents, so it keeps confirmation.
+        autonomous = !definition.success &&
+          AuthorizationSupport.complete_autonomous_pending_action!(pending_action, server_context, job:)
+
         Mcp::Tools.success(
           pending_action_id: pending_action.id,
-          state: pending_action.state,
+          state: pending_action.reload.state,
           job_id: job.id,
           closure_reason: definition.reason,
-          message: "Close #{job.slug} as #{definition.reason}? Operator confirmation is required."
+          message: autonomous ? "Closed #{job.slug} as #{definition.reason}." : "Close #{job.slug} as #{definition.reason}? Operator confirmation is required."
         )
       rescue ActiveRecord::RecordInvalid, ArgumentError => e
         Mcp::Tools.invalid(e.message)

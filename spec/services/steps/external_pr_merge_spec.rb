@@ -146,7 +146,11 @@ RSpec.describe Steps::ExternalPrMerge do
     )
   end
 
-  it "rebases and keeps merging a same-repository external PR when the base moved and clean rebases are trusted" do
+  # Regression: the final clean rebase re-stamped the old base's grade onto
+  # the rebased head unconditionally, so the external PR merged a combined
+  # tree no grader had seen. external_pr_merge has no re-grade branch; the
+  # next landing attempt grades the rebased head.
+  it "defers instead of merging when a clean rebase onto a moved base cannot carry the grade" do
     repository.update!(trust_clean_rebase_grade: true)
     job.update!(mergeability_base_ref: "main", mergeability_base_sha: "validated-base")
     workflow.job.reload
@@ -157,6 +161,49 @@ RSpec.describe Steps::ExternalPrMerge do
         "required_graders_passed" => true,
         "head_sha" => "abc123",
         "base_sha" => "validated-base",
+        "base_ref" => "main",
+        "grader_fingerprint" => "grader-fp",
+        "changed_files_fingerprint" => "files-fp",
+        "checked_at" => Time.current.iso8601
+      }
+    )
+    rebase_result = AutoRebase::Result.new(
+      true, "rebased", "advanced abc1234 → def5678",
+      changed: true, pre_sha: "abc123", post_sha: "def5678", base_sha: "current-base"
+    )
+    allow(AutoRebase).to receive(:new).and_return(instance_double(AutoRebase, call: rebase_result))
+    allow(client).to receive(:pull_request).and_return(pr(head_sha: "abc123", base_sha: "current-base"))
+    allow(client).to receive(:branch_head_sha).with("acme/widgets", "main").and_return("current-base")
+    stub_repository_tree_sha("def5678", "tree5678")
+    stub_repository_tree_sha("current-base", "current-base-tree")
+    allow(client).to receive(:merge_pull_request)
+
+    expect {
+      described_class.new(run).call
+    }.to have_enqueued_job(LandingQueueProcessorJob)
+      .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+
+    expect(client).not_to have_received(:merge_pull_request)
+    expect(workflow.reload).to be_cancelled
+    expect(workflow.artifact(LandingValidationCache::ARTIFACT_KEY)).to include(
+      "head_sha" => "abc123", "base_sha" => "validated-base"
+    )
+    expect(job.reload.mergeability_base_sha).to eq("current-base")
+  end
+
+  it "rebases and keeps merging a same-repository external PR when the moved base has the graded base's tree" do
+    repository.update!(trust_clean_rebase_grade: true)
+    stub_repository_tree_sha("current-base", "same-base-tree")
+    job.update!(mergeability_base_ref: "main", mergeability_base_sha: "validated-base")
+    workflow.job.reload
+    workflow.set_artifact!("external_pr_head_ref", "contributor-branch")
+    workflow.set_artifact!(
+      LandingValidationCache::ARTIFACT_KEY,
+      {
+        "required_graders_passed" => true,
+        "head_sha" => "abc123",
+        "base_sha" => "validated-base",
+        "base_tree_sha" => "same-base-tree",
         "base_ref" => "main",
         "grader_fingerprint" => "grader-fp",
         "changed_files_fingerprint" => "files-fp",
@@ -201,6 +248,17 @@ RSpec.describe Steps::ExternalPrMerge do
     workflow.job.reload
     workflow.set_artifact!("external_pr_head_repo", "acme/widgets")
     workflow.set_artifact!("external_pr_head_ref", "contributor-branch")
+    # A grade the rebase may carry: the moved base has the graded base's tree.
+    workflow.set_artifact!(
+      LandingValidationCache::ARTIFACT_KEY,
+      {
+        "required_graders_passed" => true, "head_sha" => "abc123",
+        "base_sha" => "validated-base", "base_tree_sha" => "same-base-tree", "base_ref" => "main",
+        "grader_fingerprint" => "grader-fp", "changed_files_fingerprint" => "files-fp",
+        "checked_at" => Time.current.iso8601
+      }
+    )
+    stub_repository_tree_sha("current-base", "same-base-tree")
     rebase_result = AutoRebase::Result.new(
       true,
       "rebased",

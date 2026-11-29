@@ -38,7 +38,26 @@ module WorkEngine
     #         discriminator: zombie_workflow # optional prefix
     #         required: true                # fail if it never appears
     #         reason: why this is the point of the scenario
+    #
+    # Beside the registry, the simulator asserts structural guarantees that
+    # have no production monitor because a violation is already the outcome
+    # it prevents (UNGRADED_TRAIN_LANDING and UNGRADED_SOLO_LANDING below).
+    # They always run and fail on the first tick they are seen.
     class InvariantAssertions
+      # A merge train that rebased onto a moved base lands a tree no earlier
+      # grade saw. Landing it is only sound once a grade loop after that
+      # rebase passed; a carried or skipped grade is a validation of a
+      # different tree.
+      UNGRADED_TRAIN_LANDING = "graded_train_landing"
+      TRAIN_LAND_KINDS = %w[merge_train_land merge_train_land_after_rebase].freeze
+      # The same guarantee for a solo landing (auto_merge, external_pr_merge):
+      # a merge step whose final clean rebase moved the base merges only once
+      # a grade loop after that rebase passed. The rebase and the merge can be
+      # the same step; then it may merge only when the rebase kept the graded
+      # base (same commit or same tree), never on a carried grade otherwise.
+      UNGRADED_SOLO_LANDING = "graded_solo_landing"
+      SOLO_MERGE_KINDS = %w[auto_merge external_pr_merge].freeze
+      LANDING_TRIGGER_KINDS = %w[merge_train auto_merge external_pr_merge].freeze
       DEFAULT_SUSTAIN_TICKS = {
         "landing_progress" => 10,
         "approval_backing" => 1,
@@ -94,6 +113,7 @@ module WorkEngine
 
       def initialize(job_ids:, only: nil, except: nil, sustain: nil, options: nil, expected: nil)
         @scope = Invariants::Scope.for_jobs(job_ids)
+        @job_ids = Array(job_ids)
         keys = only.present? ? Array(only).map { |key| Invariants.fetch(key).key } : Invariants.keys
         Array(except).each { |key| Invariants.fetch(key) }
         @keys = keys - Array(except).map(&:to_s)
@@ -124,7 +144,7 @@ module WorkEngine
           failures << line(violation, streak) if sustained?(streak)
         end
         @streaks.select! { |fingerprint, _| present.key?(fingerprint) }
-        failures
+        failures + ungraded_landing_lines(tick)
       end
 
       # The end-of-scenario check. A quiescent world stays as it is, so every
@@ -145,6 +165,7 @@ module WorkEngine
             failures << line(violation, streak, final: true)
           end
         end
+        failures.concat(ungraded_landing_lines(tick))
         expected.each do |expectation|
           next unless expectation.required
           next if @expected_seen.include?(expectation)
@@ -157,6 +178,64 @@ module WorkEngine
       private
 
       attr_reader :scope, :keys, :sustain, :options
+
+      def ungraded_landing_lines(tick)
+        return [] if @job_ids.empty?
+
+        Workflow.where(job_id: @job_ids, trigger_kind: LANDING_TRIGGER_KINDS).includes(:steps).flat_map do |workflow|
+          steps = workflow.steps.sort_by(&:position)
+          steps.each_with_index.filter_map do |land, index|
+            next unless land.state == "succeeded"
+            next ungraded_solo_landing_line(tick, workflow, steps, index) if SOLO_MERGE_KINDS.include?(land.kind)
+            next unless TRAIN_LAND_KINDS.include?(land.kind)
+
+            earlier = steps.first(index)
+            rebase_index = earlier.rindex { |candidate| candidate.kind == "merge_train_rebase" && candidate.state == "succeeded" }
+            next unless rebase_index
+
+            window = earlier.drop(rebase_index + 1)
+            next if window.any? { |candidate| candidate.kind == "grader_collect" && candidate.state == "succeeded" }
+
+            collects = window.select { |candidate| candidate.kind == "grader_collect" }
+              .map { |candidate| "##{candidate.id} #{candidate.state}#{candidate.details.to_h["skip_reason"].present? ? " (#{candidate.details.to_h["skip_reason"]})" : ""}" }
+            "tick #{tick}: invariant #{UNGRADED_TRAIN_LANDING} Workflow ##{workflow.id}: #{land.kind} Step ##{land.id} landed after " \
+              "merge_train_rebase Step ##{steps[rebase_index].id} without a passing grade of the rebased tree " \
+              "(grader_collect after the rebase: #{collects.presence&.join(', ') || 'none'})"
+          end
+        end
+      end
+
+      def ungraded_solo_landing_line(tick, workflow, steps, index)
+        land = steps[index]
+        detail_key = Steps::AutoMergeControl::BASE_MOVE_REBASE_DETAIL
+        rebase_index = steps.first(index + 1).rindex do |candidate|
+          SOLO_MERGE_KINDS.include?(candidate.kind) && candidate.details.to_h[detail_key].is_a?(Hash)
+        end
+        return nil unless rebase_index
+
+        rebase = steps[rebase_index].details.to_h[detail_key]
+        if rebase_index == index
+          return nil if graded_base_kept?(rebase)
+
+          return "tick #{tick}: invariant #{UNGRADED_SOLO_LANDING} Workflow ##{workflow.id}: #{land.kind} Step ##{land.id} merged its own " \
+            "clean rebase onto a moved base (#{rebase["validated_base_sha"].to_s.first(12)} -> #{rebase["base_sha"].to_s.first(12)}) " \
+            "without re-grading the rebased tree (carried: #{rebase["carried"].inspect}, #{rebase["reason"]})"
+        end
+
+        window = steps[(rebase_index + 1)...index]
+        return nil if window.any? { |candidate| candidate.kind == "grader_collect" && candidate.state == "succeeded" }
+
+        "tick #{tick}: invariant #{UNGRADED_SOLO_LANDING} Workflow ##{workflow.id}: #{land.kind} Step ##{land.id} merged after " \
+          "the base-moving rebase in #{steps[rebase_index].kind} Step ##{steps[rebase_index].id} without a passing grader_collect in between"
+      end
+
+      # What the merged tree can share with the graded one: the same base
+      # commit, or a base with the same tree.
+      def graded_base_kept?(rebase)
+        return true if rebase["validated_base_sha"].present? && rebase["validated_base_sha"] == rebase["base_sha"]
+
+        rebase["validated_base_tree_sha"].present? && rebase["validated_base_tree_sha"] == rebase["base_tree_sha"]
+      end
 
       def evaluate
         Invariants.evaluate(now: Time.current, scope: scope, only: keys, options: options)

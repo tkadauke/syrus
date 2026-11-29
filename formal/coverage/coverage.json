@@ -3171,7 +3171,30 @@
       "safety_or_liveness": "liveness",
       "producer": "Steps::PrOpen#ensure_stack_base_fresh!; Workflows::Base.stack_aware_pr_open; Steps::StackBaseAgentRebase",
       "done_by": "F106 (NY29)",
-      "notes": "StackConflictRecovery.lean: a resolved conflict publishes; every path ends within two pr_open attempts, never as an exhausted retry budget."
+      "notes": "StackConflictRecovery.lean: a resolved conflict publishes; every path ends within two pr_open attempts, never as an exhausted retry budget. A clean replay whose combined tree fails post-rebase validation takes the same branch (stack_base_validation_failed); it used to be awaiting_stable_base and was retried unchanged until the budget ran out (validation_before_never_publishes)."
+    },
+    {
+      "id": "stranded-stacked-publication",
+      "area": "retries",
+      "title": "A stacked Job without a PR failed pr_open on the stack base barrier and nothing re-drives it",
+      "kind": "issue_kind",
+      "issue_kinds": [
+        "stranded_stacked_publication"
+      ],
+      "classifiers": [
+        "classify_stranded_stacked_publications"
+      ],
+      "class": "b",
+      "safety_or_liveness": "liveness",
+      "producer": "Steps::PrOpen#ensure_stack_base_fresh! reported a failed post-rebase validation as awaiting_stable_base; StackRebaseCoordinator#enqueue_rebase returned early for a child without a PR",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [
+        "stranded_stacked_publication_validation_failure_repairs"
+      ],
+      "status": "done",
+      "done_by": "StackConflictRecovery.lean",
+      "notes": "A failed validation is now stack_base_validation_failed and takes pr_open's repair branch; parent moves and landings re-drive PR-less children through StackedPublicationRedrive. The issue covers Workflows that failed the old way, templates persisted before the branch existed, and parent events that were missed. Each re-drive leaves a newer Run, so it is not re-driven in a loop."
     },
     {
       "id": "approval-effect-backed",

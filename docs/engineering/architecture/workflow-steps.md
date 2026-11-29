@@ -496,11 +496,27 @@ push conditional on a different ref, so if the parent moved between the final
 check and the push, that publication is rolled back (new branch deleted, or the
 previous tip restored, both leased on the pushed head) and recorded in
 `workflow.artifacts["stale_publication_rolled_back"]`. If the parent never settles,
-the rebase conflicts, or post-rebase validation fails, `pr_open` fails with the
-`awaiting_stable_base` problem, keeps the completed work, writes
-`workflow.artifacts["awaiting_stable_base"]` with the observed parent heads, and
-publishes nothing. Whole-stack restacking remains the recovery path for stacks
-that were already published stale.
+`pr_open` fails with the `awaiting_stable_base` problem, keeps the completed
+work, writes `workflow.artifacts["awaiting_stable_base"]` with the observed
+parent heads, and publishes nothing. A conflicting replay fails with
+`stack_base_rebase_conflict` and a clean replay whose combined tree fails
+post-rebase validation fails with `stack_base_validation_failed`
+(`workflow.artifacts["stack_base_validation_failed"]`); both expand the
+`stack_base_agent_rebase -> landing_fix grade loop -> pr_open` branch, since
+retrying the same replay onto the same parent fails the same way. Whole-stack
+restacking remains the recovery path for stacks that were already published
+stale.
+
+A child that fails this barrier has no PR, so nothing PR-driven re-drives it.
+`StackedPublicationRedrive` does: `StackRebaseCoordinator` calls it when the
+parent is amended or lands, and the reconciler's `stranded_stacked_publication`
+issue catches the cases those events miss -- an `awaiting_stable_base` failure
+whose parent has since finished new work or landed, and a validation failure
+that never got the repair branch (one reported as `awaiting_stable_base`
+before the branch existed, or a Workflow whose persisted chain template
+predates it; the re-drive adds the branch to the template). The re-drive
+retries the failed `pr_open` in place; each one leaves a newer Run, so a
+re-drive that fails again is judged afresh rather than looped.
 
 Stack rebase publication applies the same fail-closed principle to the whole
 affected stack. Its final step verifies uncached remote heads and PR bases

@@ -232,7 +232,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `ingest_pull_request` | coworker | deferred | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.ingestion` | - | deniable (external ingestion) |
 | `list_artifacts` | coworker | deferred | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.workflow_reads` | - | essential |
 | `list_chat_media` | coworker | deferred | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.attachments` | - | essential |
-| `list_chats` | coworker | deferred | read | no | `chat:coworker`, `agent:coworker` | - | `chats.read_shared` | - | essential |
+| `list_chats` | coworker | deferred | read | no | `chat:coworker`, `agent:coworker` | - | `chats.read_shared` | - | deniable (confidential cross boundary) |
 | `list_delivery_tracks` | coworker | deferred | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.job_reads` | - | essential |
 | `list_job_workflows` | coworker | deferred | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.workflow_reads` | - | essential |
 | `list_open_issues` | coworker | deferred | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.ingestion` | - | essential |
@@ -449,4 +449,4 @@ tools stay shared and rely on canonical permission checks.
 | `requires_local_checkout` | Needs a Local Mode daemon workspace. | local-mode | `all` | tools gated to a dedicated chat role |
 | `evaluator_run_bound` | Bound to the disposable scoped-event evaluator. | chat | `all` | tools gated to a dedicated chat role |
 | `syrus_dev_sanitized_diagnostics` | Sanitized Syrus diagnostics are offered through coworker grants; ordinary chats read diagnostics through admin tools. | syrus-dev | `planner`, `coding`, `local` | `read_performance_diagnostics`, `read_syrus_logs` |
-| `coworker_identity_lifecycle` | Coworker workspace, reply, schedule and spawn tools operate on a coworker identity that has no non-coworker subject; ordinary chats get only the deferred drafting tools. | coworkers | `planner`, `coding`, `local` | `message_coworker`, `reply_in_chat_thread`, `run_coworker_job`, `manage_coworker_schedule`, `spawn_coworker_chat`, `spawn_syrus_chat`, `write_coworker_file`, `edit_coworker_file`, `move_coworker_file`, `delete_coworker_file` |
+| `coworker_identity_lifecycle` | Coworker workspace, reply, schedule and spawn tools operate on a coworker identity that has no non-coworker subject; ordinary chats get only the deferred drafting tools. | coworkers | `planner`, `coding`, `local` | `message_coworker`, `reply_in_chat_thread`, `run_coworker_job`, `manage_coworker_schedule`, `spawn_coworker_chat`, `spawn_syrus_chat`, `write_coworker_file`, `edit_coworker_file`, `move_coworker_file`, `delete_coworker_file`, `inspect_coworker_environment`, `request_coworker_environment_build`, `request_coworker_environment_publication`, `request_coworker_environment_rollback` |

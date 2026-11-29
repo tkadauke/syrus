@@ -151,6 +151,27 @@ runner:
   global_reconcile: true
 ```
 
+Steps are simulated, so a `grader_collect` normally passes whatever its
+graders did. A scenario about whether a failed required grader may be
+dismissed as inherited opts into the real rung-0 decision: with
+`runner: { adjudicate_grader_collect: true }`, a collect with no scripted
+outcome asks `Adjudicators::InheritedGraderFailure` about the failed required
+graders of its iteration, passes when it dismisses them, and otherwise fails
+with `grader_failure`.
+
+With `repository.trust_clean_rebase_grade: true`, a successful
+`merge_train_rebase` advances the train's base SHA (the outcome's
+`new_base_sha`, or a simulated one) and runs the step's real carry-forward
+decision against the Job's prior landing validation, so a carried grade skips
+the following grade loop exactly as production would.
+
+The same key lets a solo landing's `auto_merge` model a base that moved
+after its grade: an outcome with `base_moved_to: <sha>` advances the Job's
+validated base, rewrites the head, and runs the step's real carry-forward
+decision. A carried grade merges in that step; a declined one fails it with
+`landing_base_moved_regrade`, so the Workflow's Try branch runs the landing
+grade loop before the next `auto_merge` (script one outcome per attempt).
+
 Distributed runtime can be modeled with a top-level `runtime:` block. `workers`
 round-robins active Runs across simulated hosts; `step_workers` pins a specific
 step kind or named grader (`grader:rspec`) to a host; and
@@ -431,6 +452,16 @@ invariants:
       required: true                 # fail if it never appears
       reason: the scenario models a failed dependency holding its dependent
 ```
+
+Beside the registry, every scenario asserts `graded_train_landing`: a merge
+train that rebased onto a moved base must pass a grade loop after that rebase
+before a land step succeeds. It has no production monitor (a violation is a
+landing that already happened) and fails the scenario on the tick it is seen.
+`graded_solo_landing` is the same guarantee for `auto_merge` and
+`external_pr_merge`: after a merge step's final clean rebase moved the base,
+a later merge step needs a passing `grader_collect` in between, and the
+rebasing step itself may merge only when the rebase kept the graded base
+commit or base tree.
 
 ## Row-lock order
 

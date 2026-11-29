@@ -18,16 +18,22 @@ module Syrus
     class << self
       attr_reader :plugins_by_name, :boot_attempt_id
 
+      # Only consults the in-memory registry, never plugin enablement: this
+      # runs from to_prepare at boot, and a process that boots while the
+      # database is unreachable would otherwise record every plugin it reaches
+      # as failed to load. A load failure is permanent for the life of the
+      # process, so its contributions (chat rehydrators, workflow kinds, ...)
+      # would stay withheld long after the database came back.
       def install_definition!(definition)
         plugin = @plugins_by_name&.fetch(definition.name, nil)
-        existing_manifest = Syrus::PluginRegistry.all_plugins.find { |candidate| candidate.name == definition.name }
+        existing_manifest = Syrus::PluginRegistry.registered_manifest(definition.name)
         if existing_manifest && !existing_manifest.loaded && existing_manifest.metadata.to_h.key?(:load_state)
           definition.discard_engine!
           return existing_manifest
         end
 
         failed_dependency = plugin&.required_dependencies&.find do |name|
-          manifest = Syrus::PluginRegistry.all_plugins.find { |candidate| candidate.name == name }
+          manifest = Syrus::PluginRegistry.registered_manifest(name)
           manifest && !manifest.loaded
         end
         if failed_dependency

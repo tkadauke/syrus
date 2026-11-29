@@ -1053,7 +1053,7 @@ RSpec.describe PollRepositoryJob, :ci_only do
       job_46.runs.first.tap { |r| r.start!; r.succeed!; r.save! }
 
       job_42 = Job.create!(user: user, repository: repository, issue_number: 42)
-      job_42.close_with_reason!("manual")
+      job_42.close_with_reason!("cancelled")
 
       expect {
         described_class.perform_now(repository.id)

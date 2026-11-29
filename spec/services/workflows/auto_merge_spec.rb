@@ -38,6 +38,43 @@ RSpec.describe Workflows::AutoMerge do
     end
   end
 
+  describe "re-grading after a base move" do
+    before do
+      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).and_return(
+        RepoDefaultBranchSyrusYml::Result.new(config: nil, source: "none", note: nil)
+      )
+    end
+
+    def fail_with_regrade!(merge_step)
+      merge_step.update!(details: merge_step.details.merge("failure_code" => Steps::AutoMergeControl::BaseMovedRegrade::FAILURE_CODE))
+      StepDispatcher.fail_from(merge_step)
+    end
+
+    # A solo landing must grade the tree it merges: when auto_merge's clean
+    # rebase onto a moved base cannot carry the grade, the merge step's Try
+    # branch grades the rebased head before a fresh auto_merge.
+    it "inserts the landing grade loop, push and a fresh auto_merge, a bounded number of times" do
+      workflow = described_class.instantiate(job: job)
+      merge_step = workflow.steps.find_by!(kind: "auto_merge")
+      expect(described_class.const_get(:BASE_MOVE_REGRADE_ATTEMPTS)).to eq(3)
+
+      described_class::BASE_MOVE_REGRADE_ATTEMPTS.times do
+        expect(Steps::AutoMerge.new(Run.new(job: job, step: merge_step, trigger_kind: "auto_merge")).landing_regrade_branch_available?).to be(true)
+        fail_with_regrade!(merge_step)
+        inserted = workflow.reload.steps.order(:position).last(4)
+        expect(inserted.map(&:kind)).to eq(%w[ grader_fanout grader_collect push auto_merge ])
+        expect(merge_step.reload.next_step).to eq(inserted.first)
+        merge_step = inserted.last
+      end
+
+      # The innermost merge step is plain: no branch is left, so the step
+      # defers instead of re-grading again.
+      expect(merge_step.details["try_id"]).to be_nil
+      expect(Steps::AutoMerge.new(Run.new(job: job, step: merge_step, trigger_kind: "auto_merge")).landing_regrade_branch_available?).to be(false)
+      expect(workflow.steps.where(kind: "auto_merge").count).to eq(described_class::BASE_MOVE_REGRADE_ATTEMPTS + 1)
+    end
+  end
+
   describe ".after_success" do
     it "tries to land the queue and checks for a continuous-deploy trigger" do
       workflow = described_class.instantiate(job: job)

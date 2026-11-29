@@ -6,7 +6,8 @@ before `Steps::AutoMerge` (and `Steps::ExternalPrMerge`) call GitHub's merge.
 The landing graders validated the PR head rebased onto the base recorded by
 the mergeability preflight (`job.mergeability_base_sha`). If the base branch
 has moved since, GitHub's rebase merge would land commits that no grader ran
-on, so the step defers (or rebases and continues) instead.
+on, so the step defers (or rebases, and re-grades the rebased tree unless
+the base it graded is unchanged) instead.
 
 The check reads the live base head from GitHub. Before the fix, an error from
 that read, or a blank answer, returned "base unchanged" and the merge went

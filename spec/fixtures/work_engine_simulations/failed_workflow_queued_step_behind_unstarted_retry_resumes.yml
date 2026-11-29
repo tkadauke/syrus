@@ -1,0 +1,67 @@
+# The stored shape the run-failure limit used to leave behind: a Workflow
+# failed by the limit in the same second StepDispatcher reopened its visual
+# review for a rerun. The failure cancelled the rerun before it started, so
+# the visual review sat queued behind a cancelled Run with its failed Run
+# before that, and no Step read as failed. The failed-step lookup found
+# nothing, the retry it planned had no Step to resume, and the Job page
+# offered only a restart from base -- although everything before the review
+# had succeeded and its failure (the agent never called its submit tool) is
+# retried by rerunning the step. The retry resumes from that visual review.
+name: failed workflow queued step behind unstarted retry resumes
+max_ticks: 80
+repository:
+  owner: simulation
+  name: failed-workflow-queued-step-behind-unstarted-retry-resumes
+jobs:
+  reviewed:
+    title: Visual review stranded behind a cancelled rerun
+    state: failed
+    agent_provider: codex
+    workflow:
+      kind: initial
+      state: failed
+      work_unit:
+        state: failed
+      steps:
+        - kind: prepare
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: implement
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: visual_review
+          state: queued
+          runs:
+            - state: failed
+              started_at: "2026-01-01T08:07:14Z"
+              finished_at: "2026-01-01T08:19:21Z"
+              diagnostic:
+                error_class: Steps::Base::StepFailed
+                error_message: "agent didn't call submit_visual_review"
+                problem_code: missing_required_tool_call
+              classification:
+                classification: missing_required_tool_call
+                retryable: true
+            - state: cancelled
+              finished_at: "2026-01-01T08:19:22Z"
+        - kind: pr_open
+          state: queued
+outcomes:
+  default: success
+expect:
+  jobs:
+    reviewed:
+      - implemented
+  events:
+    - "via failed_step"
+    - "pr_open -> success"
+  absent_events:
+    - "retry_workflow"
+  queues:
+    active_runs: empty
+    active_work_units: empty
+success_states:
+  reviewed:
+    - implemented

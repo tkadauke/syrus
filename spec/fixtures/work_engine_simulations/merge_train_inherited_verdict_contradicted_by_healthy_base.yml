@@ -1,0 +1,118 @@
+name: merge train inherited verdict contradicted by healthy base
+# A focused base-revision retry reported a required grader's failure as
+# inherited ("the base fails it too"), but main-branch health graded that very
+# base commit healthy. The base checkout a retry runs in can be polluted with
+# the candidate's own results, so a verdict the base's recorded health
+# contradicts must not dismiss the failure: grader_collect fails instead of
+# letting merge_train_land publish the failing tree.
+runner:
+  auto_retry_failed_jobs: false
+  adjudicate_grader_collect: true
+repository:
+  owner: simulation
+  name: merge-train-inherited-verdict-contradicted-by-healthy-base
+  auto_merge_enabled: true
+  main_branch_health_enabled: true
+  pr_check_gate: own_only
+main_branch_health_checks:
+  - sha: base-healthy-sha
+    checked_at: "2026-09-15 09:00:00"
+    source: grader_workflow
+    ci_health: healthy
+    grader_health: healthy
+epics:
+  feature:
+    title: Feature whose landing failure is not inherited
+jobs:
+  alpha:
+    title: Alpha member with a self-confirming base retry
+    epic: feature
+    state: landing
+    branch_name: syrus/direct-alpha
+    pr_number: 6901
+    approved_at: "2026-09-15 09:10:00"
+    workflow:
+      kind: merge_train
+      state: running
+      artifacts:
+        merge_train_id: 1
+        merge_train_base_sha: base-healthy-sha
+        grade_plan_head_sha: integration-head-sha
+        grade_plan_fingerprint: rspec-fingerprint
+      work_unit:
+        state: running
+      steps:
+        - key: fanout
+          kind: grader_fanout
+          state: succeeded
+          iteration: 1
+          loop_id: grade-loop
+        - key: rspec
+          kind: grader
+          state: failed
+          iteration: 1
+          loop_id: grade-loop
+          depends_on:
+            - fanout
+          details:
+            name: rspec-ci
+            command: bundle exec parallel_rspec --exec-args bin/rspec-worker
+            junit_output: .syrus/grade-output/rspec-ci-junit.xml
+            required: true
+            failures: allow_inherited
+            base_retry:
+              strategy: plugin
+            base_retry_result:
+              ran: true
+              inherited: true
+              reason: base_retry_failed_cases_match
+              method: focused_files
+              command: bin/rspec-worker spec/models/widget_spec.rb
+              base_sha: base-healthy-sha
+              base_failed_identities:
+                - "spec/models/widget_spec.rb\0Widget reads the new key"
+              introduced_failed_identities: []
+          run:
+            state: failed
+        - key: collect
+          kind: grader_collect
+          state: queued
+          iteration: 1
+          loop_id: grade-loop
+          depends_on:
+            - rspec
+          run:
+            state: queued
+        - key: land
+          kind: merge_train_land
+          state: queued
+          depends_on:
+            - collect
+  beta:
+    title: Beta member riding the same train
+    epic: feature
+    state: landing
+    branch_name: syrus/direct-beta
+    pr_number: 6902
+    approved_at: "2026-09-15 09:11:00"
+merge_trains:
+  active:
+    epic: feature
+    state: grading
+    base_branch: main
+    base_sha: base-healthy-sha
+    integration_branch: syrus/merge-train-inherited-verdict-contradicted
+    integration_sha: integration-head-sha
+    workflow_job: alpha
+    members:
+      - job: alpha
+        state: included
+      - job: beta
+        state: included
+outcomes:
+  default: success
+expect:
+  events:
+    - grader_collect -> {"status" => "failure", "failure_code" => "grader_failure"
+  absent_events:
+    - merge_train_land -> success

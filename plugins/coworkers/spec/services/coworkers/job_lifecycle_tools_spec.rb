@@ -196,7 +196,7 @@ RSpec.describe "coworker Job lifecycle tools" do
   it "keeps operator confirmation for an ungranted own Job" do
     job = Factories.job_record(user: owner, repository:, state: "implemented", filed_by_coworker_id: coworker.id)
 
-    response = Mcp::Tools::CancelJobTool.call(job_id: job.id, reason: "Obsolete.", server_context:)
+    response = Mcp::Tools::CloseJobTool.call(job_id: job.id, reason: "obsolete", server_context:)
 
     expect(response).not_to be_error
     expect(job.reload).to be_implemented
@@ -209,14 +209,14 @@ RSpec.describe "coworker Job lifecycle tools" do
       capability: "coworker.jobs.cancel", approval_policy: "auto", scope: repository.id, actor: owner
     )
 
-    response = Mcp::Tools::CancelJobTool.call(job_id: job.id, reason: "Obsolete.", server_context:)
+    response = Mcp::Tools::CloseJobTool.call(job_id: job.id, reason: "obsolete", server_context:)
 
     expect(response).not_to be_error
     expect(job.reload).to be_implemented
     pending = chat.pending_actions.last
     expect(pending).to be_pending
     shadow = coworker.job_autonomy_shadow_decisions.last
-    expect(shadow).to have_attributes(action: "cancel_job", predicted_decision: "act", chat_pending_action: pending)
+    expect(shadow).to have_attributes(action: "close_job", predicted_decision: "act", chat_pending_action: pending)
     expect(shadow.evidence).to include("job_id" => job.id, "repository_id" => repository.id)
     expect(shadow.guardrail_outcomes).to include(
       "repository_scope" => { "passed" => true, "repository_id" => repository.id },
@@ -246,14 +246,28 @@ RSpec.describe "coworker Job lifecycle tools" do
       capability: "coworker.jobs.cancel", approval_policy: "auto", scope: repository.id, actor: owner, constraints: { "mode" => "enabled" }
     )
 
-    response = Mcp::Tools::CancelJobTool.call(job_id: job.id, reason: "Superseded.", server_context:)
+    response = Mcp::Tools::CloseJobTool.call(job_id: job.id, reason: "obsolete", server_context:)
 
     expect(response).not_to be_error
     expect(job.reload).to be_closed
+    expect(job.closure_reason).to eq("obsolete")
     expect(chat.pending_actions.last).to be_confirmed
     expect(Permissions::CoworkerAudit.events_for(coworker).last.params).to include(
-      "job_id" => job.id, "autonomous_action" => "cancel_job"
+      "job_id" => job.id, "autonomous_action" => "close_job"
     )
+  end
+
+  it "keeps confirmation for a successful close under the repository rule" do
+    job = Factories.job_record(user: owner, repository:, state: "implemented", filed_by_coworker_id: coworker.id)
+    coworker.permission_rules.update!(
+      capability: "coworker.jobs.cancel", approval_policy: "auto", scope: repository.id, actor: owner, constraints: { "mode" => "enabled" }
+    )
+
+    response = Mcp::Tools::CloseJobTool.call(job_id: job.id, reason: "not_needed", server_context:)
+
+    expect(response).not_to be_error
+    expect(job.reload).to be_implemented
+    expect(chat.pending_actions.last).to be_pending
   end
 
   it "autonomously submits feedback on its own Job under the repository rule" do

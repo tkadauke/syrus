@@ -225,6 +225,20 @@ class Problem
       # by pr_open's agent conflict-resolution branch, not by a retry.
       Entry.new(code: "stack_base_rebase_conflict", scope: :external, retryable: false,
                 default_remediation: :branch),
+      # The replay onto the restacked parent applied cleanly, but the combined
+      # tree fails the review-phase graders: the child's work is incompatible
+      # with the parent's new commits. Retrying the same replay fails the same
+      # way, so it is repaired by pr_open's branch (replay, landing_fix grade
+      # loop, publish), not by a retry or a wait.
+      Entry.new(code: "stack_base_validation_failed", scope: :external, retryable: false,
+                default_remediation: :branch,
+                label: "Stack base validation failed"),
+      # A solo landing's base moved after its grade and the clean rebase onto
+      # it produced a tree no grader saw. Retrying the merge would merge it
+      # ungraded, so the merge step's Try branch re-grades the rebased head.
+      Entry.new(code: "landing_base_moved_regrade", scope: :external, retryable: false,
+                default_remediation: :branch,
+                label: "Landing base moved; re-grading"),
       Entry.new(code: "github_push_protection", scope: :external, retryable: false,
                 default_remediation: :escalate),
       Entry.new(code: "github_api_rejected", scope: :external, retryable: false,

@@ -748,7 +748,7 @@ RSpec.describe RunJob, :ci_only do
       implement_run = wf.steps.find_by(kind: "implement").runs.first
       expect(implement_run.state).to eq("failed")
       expect(job.state).to eq("closed")
-      expect(job.closure_reason).to eq("no_changes")
+      expect(job.closure_reason).to eq("not_needed")
     end
   end
 
@@ -781,7 +781,7 @@ RSpec.describe RunJob, :ci_only do
 
       expect(job.workflows.last.state).to eq("failed")
       expect(job.reload.state).to eq("closed")
-      expect(job.closure_reason).to eq("no_changes")
+      expect(job.closure_reason).to eq("not_needed")
       expect(@pr_stub).not_to have_been_requested
     end
   end
@@ -1467,13 +1467,33 @@ RSpec.describe RunJob, :ci_only do
       AppSetting.current.update!(max_job_failures: 1)
       RunJob.agent_runner = ->(**_) {
         AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: true,
-                                    outcome: "error_during_execution", final_text: nil, session_id: nil)
+                                    outcome: "error_max_turns", final_text: nil, session_id: nil)
       }
       job; drain_workflow!(job)
 
       expect(job.workflows.last.state).to eq("failed")
+      expect(job.workflows.last.failure_count).to eq(1)
       # Job stays open — failure cap is per-Workflow now, not per-Job
       expect(job.reload).to be_open
+    end
+
+    # A provider-transient failure is rerun after a backoff. That rerun is the
+    # Step's own retry, not the Workflow's failure: counted, the cap failed the
+    # Workflow out from under the backoff it had just scheduled.
+    it "does not spend the cap on a failure the Step is waiting to rerun" do
+      AppSetting.current.update!(max_job_failures: 1)
+      RunJob.agent_runner = ->(**_) {
+        AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: true,
+                                    outcome: "error_during_execution", final_text: nil, session_id: nil)
+      }
+      job; drain_workflow!(job)
+
+      workflow = job.workflows.last
+      implement = workflow.steps.find_by!(kind: "implement")
+      expect(workflow).to be_running
+      expect(workflow.failure_count).to eq(0)
+      expect(implement).to be_queued
+      expect(implement.details).to include(StepDispatcher::RETRY_NOT_BEFORE_DETAIL)
     end
 
     # Regression: a main-repair preflight fans out 130 graders in parallel

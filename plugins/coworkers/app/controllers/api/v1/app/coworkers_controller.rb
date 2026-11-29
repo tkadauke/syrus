@@ -92,7 +92,6 @@ module Api
 
           coworker = environment_coworker
           environment = coworker.environment || raise(ActiveRecord::RecordNotFound)
-          PendingActions::CoworkerEnvironmentAction # Load the plugin-owned action family before registry lookup.
           action_key = params.require(:action_key).to_s
           unless PendingActions::CoworkerEnvironmentAction.supports_action?(action_key)
             raise ArgumentError, "unsupported coworker environment action"
@@ -105,30 +104,6 @@ module Api
           render json: { ok: true, message: I18n.t("api.coworkers.environment_action_completed") }
         rescue ActiveRecord::RecordInvalid, ArgumentError => error
           render_error("invalid_environment_action", error.message, status: :unprocessable_content)
-        end
-
-        def review_context
-          coworker = Coworkers::Coworker.find(params[:id])
-          unless Syrus::Host::Current.user.admin? || coworker.owner_user_id == Syrus::Host::Current.user.id
-            return head :forbidden
-          end
-          context = Coworkers::ReviewContext.find_by!(coworker:, run_id: params[:run_id])
-          Syrus::Host::AdminActions.log!(user: Syrus::Host::Current.user, action: "coworker_review_context_read",
-            params: { "coworker_id" => coworker.id, "run_id" => context.run_id })
-          render json: { run_id: context.run_id, manifest: context.manifest, exact_context: context.exact_context,
-                         persistence_state: context.persistence_state, tombstoned_at: context.tombstoned_at }
-        end
-
-        def review_context
-          coworker = Coworkers::Coworker.find(params[:id])
-          unless Syrus::Host::Current.user.admin? || coworker.owner_user_id == Syrus::Host::Current.user.id
-            return head :forbidden
-          end
-          context = Coworkers::ReviewContext.find_by!(coworker:, run_id: params[:run_id])
-          Syrus::Host::AdminActions.log!(user: Syrus::Host::Current.user, action: "coworker_review_context_read",
-            params: { "coworker_id" => coworker.id, "run_id" => context.run_id })
-          render json: { run_id: context.run_id, manifest: context.manifest, exact_context: context.exact_context,
-                         persistence_state: context.persistence_state, tombstoned_at: context.tombstoned_at }
         end
 
         def review_context
@@ -154,30 +129,6 @@ module Api
             params: { "coworker_id" => coworker.id, "run_id" => context.run_id, "review_evidence_id" => context.review_evidence_id })
           render json: { run_id: context.run_id, review_evidence_id: context.review_evidence_id, path:, content: journal.text,
                          truncated: journal.truncated, persisted_commit_sha: context.persisted_commit_sha }
-        end
-
-        def review_context
-          coworker = Coworkers::Coworker.find(params[:id])
-          unless Syrus::Host::Current.user.admin? || coworker.owner_user_id == Syrus::Host::Current.user.id
-            return head :forbidden
-          end
-          context = Coworkers::ReviewContext.find_by!(coworker:, run_id: params[:run_id])
-          Syrus::Host::AdminActions.log!(user: Syrus::Host::Current.user, action: "coworker_review_context_read",
-            params: { "coworker_id" => coworker.id, "run_id" => context.run_id })
-          render json: { run_id: context.run_id, manifest: context.manifest, exact_context: context.exact_context,
-                         persistence_state: context.persistence_state, tombstoned_at: context.tombstoned_at }
-        end
-
-        def review_context
-          coworker = Coworkers::Coworker.find(params[:id])
-          unless Syrus::Host::Current.user.admin? || coworker.owner_user_id == Syrus::Host::Current.user.id
-            return head :forbidden
-          end
-          context = Coworkers::ReviewContext.find_by!(coworker:, run_id: params[:run_id])
-          Syrus::Host::AdminActions.log!(user: Syrus::Host::Current.user, action: "coworker_review_context_read",
-            params: { "coworker_id" => coworker.id, "run_id" => context.run_id })
-          render json: { run_id: context.run_id, manifest: context.manifest, exact_context: context.exact_context,
-                         persistence_state: context.persistence_state, tombstoned_at: context.tombstoned_at }
         end
 
         def create

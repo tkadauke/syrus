@@ -681,7 +681,113 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     end
   end
 
-  it "rebases and keeps merging when the base branch moved and clean rebases are trusted" do
+  describe "a base that moved after validation under trusted clean rebases" do
+    let(:handler) { described_class.new(run) }
+
+    before do
+      job.repository.update!(trust_clean_rebase_grade: true)
+      job.approve!(via: "github_review")
+      job.update!(mergeability_base_ref: "main", mergeability_base_sha: "validated-base")
+      job.start_landing!
+      job.save!
+      workflow.set_artifact!(
+        LandingValidationCache::ARTIFACT_KEY,
+        {
+          "required_graders_passed" => true,
+          "head_sha" => "old-head",
+          "base_sha" => "validated-base",
+          "base_ref" => "main",
+          "grader_fingerprint" => "grader-fp",
+          "changed_files_fingerprint" => "files-fp",
+          "validation_source" => "graders",
+          "checked_at" => Time.current.iso8601
+        }
+      )
+      rebase_result = AutoRebase::Result.new(
+        true,
+        "rebased",
+        "advanced abc1234 → def5678",
+        changed: true,
+        pre_sha: "old-head",
+        post_sha: "new-head",
+        base_sha: "current-base"
+      )
+      allow(AutoRebase).to receive(:new).and_return(instance_double(AutoRebase, call: rebase_result))
+      allow(client).to receive(:branch_head_sha).with("acme/widgets", "main").and_return("current-base")
+      stub_repository_tree_sha("new-head", "new-tree")
+      stub_repository_tree_sha("current-base", "current-base-tree")
+      allow(client).to receive(:merge_pull_request).and_return(OpenStruct.new(merged: true))
+      allow(client).to receive(:add_issue_comment)
+      # The workflow checkout move is git against a real clone; the decision
+      # to make it is what these examples pin.
+      allow(handler).to receive(:sync_workspace_to_rebased_head!).and_return(true)
+    end
+
+    # Regression: the final clean rebase re-stamped the grade of the old base
+    # onto the rebased head unconditionally, so a solo landing merged a
+    # combined tree no grader had seen.
+    it "re-grades the rebased head instead of merging it on the old base's grade" do
+      expect { handler.call }.to raise_error(Steps::AutoMergeControl::BaseMovedRegrade, /re-grading rebased head new-head/)
+
+      expect(client).not_to have_received(:merge_pull_request)
+      expect(handler).to have_received(:sync_workspace_to_rebased_head!)
+        .with(branch: "syrus/issue-42-1", base_ref: "main", post_sha: "new-head", context: "auto_merge")
+      expect(step.reload.details).to include(
+        "failure_code" => Steps::AutoMergeControl::BaseMovedRegrade::FAILURE_CODE,
+        Steps::AutoMergeControl::BASE_MOVE_REBASE_DETAIL => include(
+          "validated_base_sha" => "validated-base",
+          "base_sha" => "current-base",
+          "post_sha" => "new-head",
+          "carried" => false
+        )
+      )
+      expect(workflow.reload.artifact(LandingValidationCache::ARTIFACT_KEY)).to include(
+        "head_sha" => "old-head", "base_sha" => "validated-base", "validation_source" => "graders"
+      )
+      # The next merge step merges the head GitHub reports after the re-grade,
+      # not the rebase's head.
+      expect(workflow.artifact("landing_base_moved_rebase")).to be_nil
+      expect(workflow.artifact("landing_base_moved_regrade")).to include("post_sha" => "new-head")
+      expect(job.reload).to have_attributes(mergeability_base_sha: "current-base", mergeability_head_sha: "new-head")
+    end
+
+    it "routes the failure into the Workflow's re-grade branch" do
+      expect { handler.call }.to raise_error(Steps::AutoMergeControl::BaseMovedRegrade)
+
+      StepDispatcher.fail_from(step.reload)
+
+      expect(workflow.reload.steps.order(:position).pluck(:kind)).to eq(
+        %w[ mergeability_preflight prepare grader_fanout grader_collect push auto_merge grader_fanout grader_collect push auto_merge ]
+      )
+      expect(workflow).not_to be_failed
+    end
+
+    it "defers instead of merging when no re-grade branch is left" do
+      step.update!(details: step.details.except("try_id"))
+
+      expect { handler.call }.to have_enqueued_job(LandingQueueProcessorJob)
+        .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+
+      expect(client).not_to have_received(:merge_pull_request)
+      expect(handler).not_to have_received(:sync_workspace_to_rebased_head!)
+      expect(job.reload).to be_approved
+      expect(workflow.reload).to be_cancelled
+    end
+
+    it "defers instead of merging when the workflow checkout cannot be moved to the rebased head" do
+      allow(handler).to receive(:sync_workspace_to_rebased_head!).and_return(false)
+
+      expect { handler.call }.to have_enqueued_job(LandingQueueProcessorJob)
+        .at(be_within(3.seconds).of(LandingQueueProcessor::MERGEABILITY_RECHECK_DELAY.from_now))
+
+      expect(client).not_to have_received(:merge_pull_request)
+      expect(job.reload).to be_approved
+      expect(workflow.reload).to be_cancelled
+      expect(step.reload.details).not_to include("failure_code")
+    end
+  end
+
+  it "merges the rebased head when a clean rebase onto a moved base keeps the graded base" do
     job.repository.update!(trust_clean_rebase_grade: true)
     job.approve!(via: "github_review")
     job.update!(mergeability_base_ref: "main", mergeability_base_sha: "validated-base")
@@ -693,6 +799,7 @@ RSpec.describe Steps::AutoMerge, :ci_only do
         "required_graders_passed" => true,
         "head_sha" => "old-head",
         "base_sha" => "validated-base",
+        "base_tree_sha" => "same-base-tree",
         "base_ref" => "main",
         "grader_fingerprint" => "grader-fp",
         "changed_files_fingerprint" => "files-fp",
@@ -711,6 +818,7 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     allow(AutoRebase).to receive(:new).and_return(instance_double(AutoRebase, call: rebase_result))
     allow(client).to receive(:branch_head_sha).with("acme/widgets", "main").and_return("current-base", "current-base")
     stub_repository_tree_sha("new-head", "new-tree")
+    stub_repository_tree_sha("current-base", "same-base-tree")
     allow(client).to receive(:merge_pull_request).and_return(OpenStruct.new(merged: true))
     allow(client).to receive(:add_issue_comment)
     described_class.new(run).call

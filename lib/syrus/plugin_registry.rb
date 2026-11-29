@@ -326,7 +326,7 @@ module Syrus
               extension_points: provides.keys.map(&:to_s).sort
             }.compact
           )
-        rescue ActiveRecord::ActiveRecordError
+        rescue ActiveRecord::ActiveRecordError, EnablementUnavailable
           # Table/database not available (e.g. asset precompile or
           # db:schema:load in progress). Ignore - the registry operates in
           # memory; the DB record will be created on first boot with DB access.
@@ -673,6 +673,14 @@ module Syrus
 
       def registered_names
         @mutex.synchronize { @plugins.map(&:name) }
+      end
+
+      # The registered manifest for `name`, without its enabled state. Unlike
+      # all_plugins this never reads PluginRecord, so it is safe where only
+      # registration (loaded, load_state) matters and the database may be down.
+      def registered_manifest(name)
+        name = name.to_s
+        @mutex.synchronize { @plugins.find { |manifest| manifest.name == name } }
       end
 
       # Called once boot settles (see config/initializers/plugin_registry.rb) since

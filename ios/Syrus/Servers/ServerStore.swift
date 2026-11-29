@@ -27,9 +27,11 @@ final class ServerStore: ObservableObject {
     @Published private(set) var recent: [ServerURL]
 
     private let defaults: UserDefaults
+    private let shareConfiguration: ShareConfiguration
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, shareConfiguration: ShareConfiguration = ShareConfiguration()) {
         self.defaults = defaults
+        self.shareConfiguration = shareConfiguration
         let decoder = JSONDecoder()
         recent = defaults.data(forKey: Self.recentKey).flatMap { try? decoder.decode([ServerURL].self, from: $0) } ?? []
 
@@ -39,6 +41,7 @@ final class ServerStore: ObservableObject {
         } else {
             selected = defaults.data(forKey: Self.selectedKey).flatMap { try? decoder.decode(ServerURL.self, from: $0) }
         }
+        publishShareConfiguration()
     }
 
     func select(_ server: ServerURL) {
@@ -77,5 +80,8 @@ final class ServerStore: ObservableObject {
 
     private func persistRecent() {
         if let data = try? JSONEncoder().encode(recent) { defaults.set(data, forKey: Self.recentKey) }
+        publishShareConfiguration()
     }
+
+    private func publishShareConfiguration() { shareConfiguration.replaceServers(recent) }
 }

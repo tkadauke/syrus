@@ -775,7 +775,7 @@ RSpec.describe Workflow, :ci_only do
 
       expect { wf.fail!; wf.save! }
         .to change { job.reload.state }.from("running").to("closed")
-      expect(job.reload.closure_reason).to eq("no_changes")
+      expect(job.reload.closure_reason).to eq("not_needed")
     end
 
     it "drives :running → :failed (not :no_change_needed) for other failure types even with NoChangesProduced on a different run" do
@@ -1166,6 +1166,32 @@ RSpec.describe Workflow, :ci_only do
       expect(done_run.reload.state).to    eq("succeeded")
       expect(failed_step.reload.state).to eq("failed")
       expect(failed_run.reload.state).to  eq("failed")
+    end
+
+    it "puts a Step reopened for a rerun back to failed when it cancels the rerun before it started" do
+      done_step = Step.create!(workflow: wf, kind: "implement", position: 0, state: "succeeded",
+                               started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+      review = Step.create!(workflow: wf, kind: "visual_review", position: 1) # reopened: queued
+      tail_step = Step.create!(workflow: wf, kind: "format", position: 2)
+      Run.create!(job: job, step: done_step, trigger_kind: "initial", state: "succeeded")
+      failed_run = Run.create!(job: job, step: review, trigger_kind: "initial", state: "failed",
+                               started_at: 1.minute.ago, finished_at: Time.current)
+      retry_run = Run.create!(job: job, step: review, trigger_kind: "initial")
+      tail_run = Run.create!(job: job, step: tail_step, trigger_kind: "initial")
+
+      wf.start!
+      wf.fail!
+      wf.save!
+
+      expect(retry_run.reload).to be_cancelled
+      expect(review.reload).to be_failed
+      expect(failed_run.reload).to be_failed
+      expect(RetryFailedStepEnqueuer.failed_step_for(wf.reload)).to eq(review)
+      # A queued Step with no failure behind its cancelled Run is tail, kept
+      # queued for retry-from-failed-step.
+      expect(tail_run.reload).to be_cancelled
+      expect(tail_step.reload).to be_queued
+      expect(wf.reload).to be_failed
     end
 
     it "is idempotent — failing twice doesn't crash when there are no orphan Runs left" do

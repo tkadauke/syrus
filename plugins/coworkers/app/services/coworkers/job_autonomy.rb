@@ -4,6 +4,9 @@ module Coworkers
       "propose_job" => "coworker.jobs.propose",
       "approve_job" => "coworker.jobs.approve",
       "submit_chat_feedback" => "coworker.jobs.feedback",
+      # Closing replaced cancel_job on the coworker surface; cancel_job stays
+      # listed so decisions recorded before the change remain valid.
+      "close_job" => "coworker.jobs.cancel",
       "cancel_job" => "coworker.jobs.cancel",
       "retry_job" => "coworker.jobs.retry"
     }.freeze

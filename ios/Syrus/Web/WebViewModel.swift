@@ -33,19 +33,34 @@ final class WebViewModel: NSObject, ObservableObject {
     private let network: NetworkMonitor?
     private var consecutiveContentCrashes = 0
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+    private let intakeBridge: IntakeBridge
+    private let captureCoordinator: NativeCaptureCoordinator
+    private let shareConfiguration = ShareConfiguration()
 
     /// Called after a main-frame load finishes or the URL changes, so push
     /// registration can retry once the user has signed in.
     var onPageActivity: (() -> Void)?
+    var openAppSettings: () -> Void = {}
 
     init(monitorsNetwork: Bool = true) {
         network = monitorsNetwork ? NetworkMonitor() : nil
         let configuration = WKWebViewConfiguration()
+        let intakeStore = try? IntakeStore()
+        let bridge = IntakeBridge(store: intakeStore)
+        intakeBridge = bridge
+        captureCoordinator = NativeCaptureCoordinator(store: intakeStore)
+        bridge.captureCoordinator = captureCoordinator
+        bridge.install(on: configuration.userContentController)
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
         configuration.applicationNameForUserAgent = Self.userAgentSuffix
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
+
+        bridge.capture = { [weak self] request, completion in
+            guard let self else { return completion(.failure(.unavailable)) }
+            captureCoordinator.present(request, from: presentingViewController, completion: completion)
+        }
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -72,6 +87,13 @@ final class WebViewModel: NSObject, ObservableObject {
         network?.start()
     }
 
+    private var presentingViewController: UIViewController? {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+        var controller = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
+        while let presented = controller?.presentedViewController { controller = presented }
+        return controller
+    }
+
     static var userAgentSuffix: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         return "SyrusiOS/\(version)"
@@ -80,6 +102,7 @@ final class WebViewModel: NSObject, ObservableObject {
     /// Loads the server (or a deep-link path on it).
     func load(server: ServerURL, path: String? = nil) {
         self.server = server
+        intakeBridge.activate(server: server)
         let target = path.flatMap { server.resolving(path: $0) } ?? server.url
         state = .loading
         webView.load(URLRequest(url: target, timeoutInterval: Self.requestTimeout))
@@ -228,6 +251,10 @@ extension WebViewModel: WKNavigationDelegate {
         consecutiveContentCrashes = 0
         state = .loaded
         onPageActivity?()
+        intakeBridge.notifyPage(webView)
+        if let server, let path = webView.url?.path {
+            shareConfiguration.rememberChat(serverOrigin: server.description, path: path, title: webView.title ?? "Chat")
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

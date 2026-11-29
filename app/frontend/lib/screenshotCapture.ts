@@ -64,6 +64,7 @@ export function captureViewport(html2canvas: Html2Canvas, options: CaptureOption
     windowWidth: window.innerWidth,
     windowHeight: window.innerHeight,
     useCORS: true,
+    cache: renderImageCache(),
     ignoreElements: plan ? (element) => plan.emptied.has(element.parentElement as Element) : undefined,
     onclone: (_clonedDoc, element) => {
       const clonedDoc = element.ownerDocument
@@ -98,12 +99,102 @@ export function captureFullPage(html2canvas: Html2Canvas) {
     windowWidth: window.innerWidth,
     windowHeight: window.innerHeight,
     useCORS: true,
+    cache: renderImageCache(),
     onclone: (_clonedDoc, element) => {
       normalizeCloneForCapture(element.ownerDocument, "fullPage")
       restoreScrollPositions(element.ownerDocument, 0, 0)
       untag()
     }
   }).finally(untag)
+}
+
+// html2canvas starts loading an image -- every inline <svg> icon included --
+// as soon as its DOM pass reaches it, and starts that image's timeout at the
+// same moment. But the DOM pass is one synchronous task over the whole clone,
+// so no load event can be delivered until it ends. On a heavy page the pass
+// alone can outlast the timeout (WebKit spends 20s+ on a long review diff that
+// is not hollowed), and then every icon times out before its load is even
+// seen and drops out of the screenshot.
+//
+// This cache loads images the way html2canvas's own does for these captures
+// (useCORS, no proxy, no taint), but starts one shared timeout when rendering
+// first asks for an image -- after the DOM pass -- so the timeout bounds the
+// wait for the network, not html2canvas's own work.
+export const IMAGE_TIMEOUT_MS = 15_000
+
+export type ImageCache = {
+  addImage(src: string): Promise<void>
+  match(src: string): Promise<HTMLImageElement> | undefined
+  has(src: string): boolean
+  keys(): Promise<string[]>
+}
+
+export function createDeferredTimeoutImageCache(timeoutMs = IMAGE_TIMEOUT_MS): ImageCache {
+  const loading = new Map<string, Promise<HTMLImageElement>>()
+  const matched = new Map<string, Promise<HTMLImageElement>>()
+  let deadline: Promise<never> | null = null
+
+  return {
+    addImage(src) {
+      if (!loading.has(src)) {
+        const image = loadImage(src)
+        // handled-error-expected: Failures reach html2canvas through match; an
+        // image it never renders must not become an unhandled rejection.
+        image.catch(() => {})
+        loading.set(src, image)
+      }
+      return Promise.resolve()
+    },
+    match(src) {
+      const image = loading.get(src)
+      if (!image) return undefined
+      if (!deadline) {
+        deadline = new Promise<never>((_resolve, reject) => {
+          window.setTimeout(() => reject(new Error(`Timed out (${timeoutMs}ms) loading image`)), timeoutMs)
+        })
+      }
+      let result = matched.get(src)
+      if (!result) {
+        result = Promise.race([image, deadline])
+        matched.set(src, result)
+      }
+      return result
+    },
+    has: (src) => loading.has(src),
+    keys: () => Promise.resolve(Array.from(loading.keys()))
+  }
+}
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = reject
+    if (needsAnonymousCrossOrigin(src)) img.crossOrigin = "anonymous"
+    img.src = src
+    // As html2canvas does: an inline XML image can report complete without
+    // ever firing load.
+    if (img.complete) window.setTimeout(() => resolve(img), 500)
+  })
+}
+
+// html2canvas's rule with useCORS: cross-origin images load in CORS mode so
+// they cannot taint the canvas, and so do base64 inline ones (older iOS Safari
+// tainted the canvas otherwise). Other inline images and blobs load as-is.
+function needsAnonymousCrossOrigin(src: string) {
+  if (/^data:image\/.*;base64,/i.test(src)) return true
+  if (/^(data|blob):/i.test(src)) return false
+  try {
+    return new URL(src, document.baseURI).origin !== window.location.origin
+  } catch {
+    // handled-error-expected: An unparsable source loads as-is and fails on its own.
+    return false
+  }
+}
+
+// html2canvas types its cache option as its own, unexported class.
+function renderImageCache() {
+  return createDeferredTimeoutImageCache() as unknown as NonNullable<Parameters<Html2Canvas>[1]>["cache"]
 }
 
 export function normalizeCloneForCapture(clonedDoc: Document, captureMode: CaptureMode) {
@@ -272,6 +363,7 @@ export function installScreenshotCaptureDebugHook() {
   try {
     if (window.localStorage.getItem("syrus.debug.screenshotCapture") !== "1") return
   } catch {
+    // handled-error-expected: Without browser storage there is no opt-in, so no debug hook.
     return
   }
   ;(window as unknown as { __syrusScreenshotCapture?: unknown }).__syrusScreenshotCapture = {

@@ -574,9 +574,31 @@ class Workflow < ApplicationRecord
     Step.lock.where(workflow_id: id).order(:id).to_a
     request_live_process_kill!
     Run.where(step_id: steps.select(:id)).active.find_each do |run|
-      RunResourceSummary.refresh_for(run.reload(lock: true)) if run.cancel_columns_if_active!
+      next unless run.cancel_columns_if_active!
+
+      RunResourceSummary.refresh_for(run.reload(lock: true))
+      restore_failure_behind_unstarted_retry!(run)
     end
   end
+
+  # A Step reopened for a retry whose fresh Run is cancelled here, before it
+  # ever started, has not been retried: its failure still stands. Left queued,
+  # the failed Workflow showed a Step that was neither failed nor running
+  # behind a cancelled Run, and recovery found no failed Step to resume from
+  # and offered only a restart from base. Put it back to failed so the earlier
+  # failed Run stays the Step's evidence and Retry resumes from it. The Step's
+  # failure cascade is a no-op: the Workflow is already failed.
+  def restore_failure_behind_unstarted_retry!(run)
+    return if run.started_at.present?
+
+    step = steps.find_by(id: run.step_id)
+    return unless step&.queued?
+    return unless step.runs.where("id < ?", run.id).reorder(id: :desc).first&.failed?
+
+    step.fail!
+    step.save!
+  end
+  private :restore_failure_behind_unstarted_retry!
 
   def cancel_active_descendants!(reason: "terminal_workflow_active_descendants", step_scope: persisted_active_steps)
     # Reapers and repairs call this outside a Workflow event, so the

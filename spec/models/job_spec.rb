@@ -763,9 +763,9 @@ RSpec.describe Job, :ci_only do
 
     it "stores closure_reason via close_with_reason!" do
       job = Factories.job
-      job.close_with_reason!("manual")
+      job.close_with_reason!("obsolete")
       expect(job).to be_closed
-      expect(job.closure_reason).to eq("manual")
+      expect(job.closure_reason).to eq("obsolete")
     end
 
     it "closes main_grader jobs instead of leaving them implemented" do
@@ -3945,9 +3945,9 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
         job = Factories.job_record(user: user, repository: repository, state: "coding",
                                    linked_chat_id: chat_session.id)
 
-        job.cancel_new_coding_job!(reason: "replaced")
+        job.cancel_new_coding_job!(reason: "obsolete")
 
-        expect(job.reload.closure_reason).to eq("replaced")
+        expect(job.reload.closure_reason).to eq("obsolete")
       end
 
       it "returns false when job is not in coding state" do

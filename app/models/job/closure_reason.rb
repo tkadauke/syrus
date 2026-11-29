@@ -40,6 +40,8 @@ class Job
       entry("issue_closed", "external"),
       entry("pr_closed", "external"),
       entry("external_pr_closed", "external"),
+      # Someone applied the syrus-stop label to the Job's pull request.
+      entry("syrus_stop", "external"),
       entry("epic_archived", "external"),
       entry("repository_archived", "external"),
       entry("main_grader", "bookkeeping"),

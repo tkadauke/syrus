@@ -74,8 +74,8 @@ RSpec.describe PendingActions::Invocation do
     repository = Factories.repository(user: admin)
     invocation = non_chat_invocation(user: admin, repository: repository)
 
-    expect(ChatPendingAction::ACTIONS.size).to eq(88)
-    expect(ChatPendingAction::ACTIONS).to include("repair_queue_affinity")
+    expect(ChatPendingAction::ACTIONS.size).to eq(89)
+    expect(ChatPendingAction::ACTIONS).to include("repair_queue_affinity", "close_job")
     ChatPendingAction::ACTIONS.each do |action_key|
       command = PendingActions.for(action_key).new(invocation)
 

@@ -15,7 +15,12 @@ struct WebContainerView: View {
         ZStack(alignment: .top) {
             // Only ignore the container (home indicator) area: the keyboard
             // region must still shrink the web view so inputs stay visible.
-            WebViewRepresentable(webView: model.webView, isLoading: model.state == .loading)
+            WebViewRepresentable(
+                webView: model.webView,
+                isLoading: model.state == .loading,
+                server: server,
+                onOpenAppSettings: { [weak model] in model?.openAppSettings() }
+            )
                 .ignoresSafeArea(.container, edges: .bottom)
 
             if case .loading = model.state {
@@ -34,7 +39,9 @@ struct WebContainerView: View {
                 ErrorOverlay(server: server, failure: failure, retry: model.reload, openSettings: onOpenSettings)
             }
         }
-        .overlay(alignment: .topTrailing) { menu }
+        .overlay(alignment: .topTrailing) {
+            if Self.showsNativeMenu(for: model.state) { menu }
+        }
         .onChange(of: model.state) { _, state in
             if case .failed(let failure) = state {
                 UIAccessibility.post(notification: .announcement, argument: failure.spokenSummary)
@@ -58,6 +65,10 @@ struct WebContainerView: View {
         } message: { message in
             Text(message)
         }
+    }
+
+    static func showsNativeMenu(for state: WebViewModel.LoadState) -> Bool {
+        state != .loaded
     }
 
     private var menu: some View {
@@ -152,6 +163,8 @@ private struct ShareSheet: UIViewControllerRepresentable {
 private struct WebViewRepresentable: UIViewRepresentable {
     let webView: WKWebView
     let isLoading: Bool
+    let server: ServerURL
+    let onOpenAppSettings: () -> Void
 
     func makeUIView(context: Context) -> WKWebView {
         if webView.scrollView.refreshControl == nil {
@@ -163,27 +176,45 @@ private struct WebViewRepresentable: UIViewRepresentable {
         // lifetimes, so replace any prior shell handler before registering.
         webView.configuration.userContentController.removeScriptMessageHandler(forName: HapticsBridge.messageName)
         webView.configuration.userContentController.add(context.coordinator.hapticsBridge, name: HapticsBridge.messageName)
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: AppSettingsBridge.messageName)
+        webView.configuration.userContentController.add(context.coordinator.appSettingsBridge, name: AppSettingsBridge.messageName)
         context.coordinator.webView = webView
         context.coordinator.installChatDrawerGesture(on: webView)
         return webView
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
+        context.coordinator.currentServer = server
+        context.coordinator.onOpenAppSettings = onOpenAppSettings
         // Keep the spinner up until the reload really finishes (or fails).
         if !isLoading { uiView.scrollView.refreshControl?.endRefreshing() }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(server: server, onOpenAppSettings: onOpenAppSettings)
+    }
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: HapticsBridge.messageName)
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: AppSettingsBridge.messageName)
         coordinator.removeChatDrawerGesture(from: uiView)
     }
 
     final class Coordinator: NSObject {
         weak var webView: WKWebView?
         let hapticsBridge = HapticsBridge()
+        var currentServer: ServerURL
+        var onOpenAppSettings: () -> Void
+        lazy var appSettingsBridge = AppSettingsBridge(
+            server: { [weak self] in self?.currentServer },
+            present: { [weak self] in self?.onOpenAppSettings() }
+        )
         private var chatDrawerEdgeSwipe: ChatDrawerEdgeSwipe?
+
+        init(server: ServerURL, onOpenAppSettings: @escaping () -> Void) {
+            currentServer = server
+            self.onOpenAppSettings = onOpenAppSettings
+        }
 
         func installChatDrawerGesture(on webView: WKWebView) {
             guard chatDrawerEdgeSwipe == nil else { return }

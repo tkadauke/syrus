@@ -9,6 +9,8 @@ RSpec.describe Job::ClosureReason do
     expect(described_class.successful_values).to include("not_needed", "already_implemented")
     expect(described_class.external_pr_tracker_values).to contain_exactly("external_pr_superseded")
     expect(described_class.values).not_to include("pr_approved", "no_changes", "replaced")
+    # PollPullRequestJob closes a Job whose PR carries the syrus-stop label.
+    expect(described_class.fetch("syrus_stop")).to have_attributes(category: "external", success: false)
   end
 
   it "normalizes persisted legacy synonyms at the closure boundary" do

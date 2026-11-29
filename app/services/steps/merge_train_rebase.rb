@@ -68,19 +68,30 @@ module Steps
 
       log("merge_train_rebase: rebased #{train.integration_branch} to " \
           "#{new_integration_sha.first(9)} (new base #{new_base_sha.first(9)})")
-      carry_forward_landing_validation!(git, chdir, train, head_sha: new_integration_sha, tree_sha: tree_sha, base_sha: new_base_sha)
+      carry_forward_landing_validation!(git, chdir, train, head_sha: new_integration_sha, tree_sha: tree_sha, base_sha: new_base_sha, old_base_sha: old_base_sha)
     end
 
-    private
-
-    def carry_forward_landing_validation!(git, chdir, train, head_sha:, tree_sha:, base_sha:)
+    # The decision half of the clean-rebase carry-forward, separated from the
+    # git reads that produce its inputs so the work-engine simulator drives the
+    # same code with simulated SHAs and fingerprints.
+    #
+    # A merge train exists to land one tree it graded. This step only runs
+    # because the base moved, and the rebased integration head is a tree no
+    # grader has seen: the other train that landed first can break it without
+    # a single conflict. So a train never carries a grade onto a moved base;
+    # the grade loop after this step runs on the exact tree that will land.
+    def apply_landing_validation_carry_forward!(train, head_sha:, tree_sha:, base_sha:, old_base_sha:, grader_fingerprint:, changed_files_fingerprint:)
       return unless repository.trust_clean_rebase_grade?
 
-      grader_fingerprint = current_landing_grader_fingerprint
-      changed_files_fingerprint = current_changed_files_fingerprint(git, chdir, base_sha)
+      if old_base_sha.present? && old_base_sha != base_sha
+        log("merge_train_rebase: did not carry green grade across clean rebase - base moved from #{old_base_sha.first(9)} to #{base_sha.to_s.first(9)}; a merge train grades the exact tree it lands", kind: "system")
+        return
+      end
+
       source = LandingValidationCache.carry_forward_source_for(
         job: job,
         base_ref: train.base_branch,
+        base_sha: base_sha,
         grader_fingerprint: grader_fingerprint,
         changed_files_fingerprint: changed_files_fingerprint
       )
@@ -115,6 +126,22 @@ module Steps
         base_sha: base_sha
       )
       skip_revalidated_grade_steps!(head_sha, source)
+    end
+
+    private
+
+    def carry_forward_landing_validation!(git, chdir, train, head_sha:, tree_sha:, base_sha:, old_base_sha:)
+      return unless repository.trust_clean_rebase_grade?
+
+      apply_landing_validation_carry_forward!(
+        train,
+        head_sha: head_sha,
+        tree_sha: tree_sha,
+        base_sha: base_sha,
+        old_base_sha: old_base_sha,
+        grader_fingerprint: current_landing_grader_fingerprint,
+        changed_files_fingerprint: current_changed_files_fingerprint(git, chdir, base_sha)
+      )
     end
 
     # Must build the plan exactly the way the fingerprint was written, or the

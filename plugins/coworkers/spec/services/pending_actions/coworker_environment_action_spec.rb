@@ -21,6 +21,14 @@ RSpec.describe PendingActions::CoworkerEnvironmentAction do
       payload: { environment_id: environment.id, revision_id: })
   end
 
+  it "resolves every supported key to its own action class through the registry" do
+    described_class::ACTION_KEYS.each do |key|
+      klass = PendingActions.for(key)
+      expect(klass.superclass).to eq(described_class)
+      expect(klass.action_key).to eq(key)
+    end
+  end
+
   it "requires an audit reason" do
     expect { invocation("reset_coworker_environment", revision_id: nil, reason: "").call }
       .to raise_error(ActiveRecord::RecordInvalid)

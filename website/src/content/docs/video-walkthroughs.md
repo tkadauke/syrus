@@ -29,6 +29,12 @@ or paste a video file from the clipboard. Video walkthroughs are sent by a
 separate upload path instead of the normal message-attachment path, so large
 screen recordings do not become base64 chat payloads.
 
+In the iOS app, choose **Record this iPhone or iPad** from the same attachment
+menu. Before recording, choose explicitly whether to include microphone
+narration. iOS shows its system recording indicator during capture; after you
+stop, its native editor lets you preview and trim the QuickTime movie before it
+enters this same walkthrough upload and analysis flow.
+
 In the desktop app, recording can show a floating HUD and a red-pen annotation
 overlay. The red pen is included when you share the full screen; on macOS,
 hold-to-draw needs Accessibility permission, but recording still works without

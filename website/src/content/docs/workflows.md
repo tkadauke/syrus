@@ -20,6 +20,10 @@ Workflow(trigger_kind) -> Step -> Step -> Step
 Each Step owns one or more Runs. A Run is an attempt to execute that Step.
 Retries create new Runs without erasing the old transcript.
 
+On a Job's Workflows tab, Syrus expands the most recent Workflow by default
+so its Steps and Runs are immediately visible. Older Workflows stay collapsed
+until opened, including every Workflow on older history pages.
+
 Under the hood, Work Intents and Work Units now sit between a Job and its
 Workflows. A Work Intent records the desired work, such as "land this Job" or
 "repair this CI failure"; a Work Unit records one scheduler-owned attempt to
@@ -75,7 +79,11 @@ A Job stacked on another Job's branch may finish after its parent was rebased.
 publishing. If the replay conflicts, it expands a recovery branch,
 `stack_base_agent_rebase -> grade loop repaired by landing_fix -> pr_open`, so
 an agent resolves the conflict in the same workspace instead of the Job
-failing. A second conflict fails the Job with a clear reason.
+failing. A second conflict fails the Job with a clear reason. A replay that
+applies cleanly but whose combined result fails the review graders takes the
+same branch, so `landing_fix` repairs the combined tree rather than the same
+replay being retried. A stacked Job that is waiting for its parent to settle
+is picked up again when the parent changes or lands.
 
 `pr_open` always publishes the implementation the reviews and graders
 validated. When the replay leaves nothing to publish, Syrus compares the
@@ -172,17 +180,26 @@ asynchronously after a push, `auto_merge` briefly polls for a transient
 `unknown` state to settle before deferring, so a completed green grade is
 not thrown away just because GitHub had not finished recomputing yet.
 
+A landing always grades the tree it merges. If another landing moved the base
+after the graders ran, `auto_merge` never merges on the old grade: it defers,
+or, with **Trust clean rebases**, rebases onto the new base and, unless the new
+base is the graded commit or has the same tree, runs the landing grade loop on
+the rebased head before a fresh `auto_merge` merges it. A base that keeps
+moving repeats this a bounded number of times before the landing defers.
+
 Landing attempts reuse a prior green grading result when the exact same
 head SHA has already passed required graders, or when a different commit
 has the same Git tree SHA, base ref, base SHA, and required-grader
 fingerprint. Repositories can also opt into **Trust clean rebases**
 (`trust_clean_rebase_grade`) to carry a green result across a
-conflict-free rebase, trading a small logical-conflict risk for landing
-throughput. Landing logs name the reuse path (`exact_head`,
+conflict-free rebase onto the same base it was graded on. A base that moved
+since the grade always re-grades, and a merge train always grades the exact
+tree it lands. Landing logs name the reuse path (`exact_head`,
 `same_tree`, or `clean_rebase_carry_forward`) or explain why graders ran
 again. With the same setting on, a rebase the agent had to resolve re-runs only
-the graders whose scope covers a file the agent's resolution changed; every other
-grader's passing result is carried forward, and the log says why.
+the graders whose scope covers a file the agent's resolution or the moved base
+changed; every other grader's passing result is carried forward, and the log
+says why.
 
 When a pull request's CI checks are red, Syrus distinguishes a failure the Job
 introduced from one it inherited from a base branch that was already broken. It

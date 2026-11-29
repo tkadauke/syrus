@@ -2405,7 +2405,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       handler.call
     end
 
-    it "carries forward a prior merge-train validation after a clean base-moved recovery rebase even when changed-file selection changes" do
+    it "carries forward a prior merge-train validation across a clean rebase that left the graded base in place" do
       repository.update!(trust_clean_rebase_grade: true)
       a = member_job(issue_number: 1)
       train = build_train([ a ])
@@ -2439,13 +2439,14 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
       allow(git).to receive(:run)
-      allow(git).to receive(:run).with("rev-parse", "FETCH_HEAD", chdir: "/tmp/ws").and_return("newbase222\n")
+      # The fetched base tip is the one the prior grade ran on.
+      allow(git).to receive(:run).with("rev-parse", "FETCH_HEAD", chdir: "/tmp/ws").and_return("oldbase111\n")
       allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: "/tmp/ws").and_return("newintsha999\n")
       # After `git rebase`, the integration branch ref moves with HEAD -- which
       # is what lets publish_integration_head! push it without re-checkout.
       allow(git).to receive(:run).with("rev-parse", "--verify", "refs/heads/#{train.integration_branch}", chdir: "/tmp/ws").and_return("newintsha999\n")
       allow(git).to receive(:run).with("rev-parse", "HEAD^{tree}", chdir: "/tmp/ws").and_return("newtree999\n")
-      allow(git).to receive(:run).with("diff", "--name-only", "newbase222...HEAD", chdir: "/tmp/ws").and_return("app/services/new_base_only.rb\n")
+      allow(git).to receive(:run).with("diff", "--name-only", "oldbase111...HEAD", chdir: "/tmp/ws").and_return("app/models/job.rb\n")
       target_graph = TargetGraph.new
       allow(TargetGraph::Compiler).to receive(:compile).with(Pathname.new("/tmp/ws")).and_return(target_graph)
       expect(GraderConclusionCache).to receive(:fingerprint_for_plan).with(anything, target_graph: target_graph).and_return("fp")
@@ -2456,10 +2457,10 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(artifact).to include(
         "head_sha" => "newintsha999",
         "tree_sha" => "newtree999",
-        "base_sha" => "newbase222",
+        "base_sha" => "oldbase111",
         "base_ref" => "master",
         "grader_fingerprint" => "fp",
-        "changed_files_fingerprint" => LandingValidationCache.changed_files_fingerprint([ "app/services/new_base_only.rb" ]),
+        "changed_files_fingerprint" => LandingValidationCache.changed_files_fingerprint([ "app/models/job.rb" ]),
         "validation_source" => "clean_rebase"
       )
       expect(handler.workflow.steps.find_by!(kind: "prepare")).to be_skipped
@@ -2471,7 +2472,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         "match_type" => "clean_rebase_carry_forward",
         "reason" => "prior required-grader validation matches current grader configuration",
         "head_sha" => "newintsha999",
-        "base_sha" => "newbase222",
+        "base_sha" => "oldbase111",
         "source_workflow_id" => prior.id
       )
       expect(handler.run.job_logs.pluck(:chunk).join("\n")).to include("merge_train_rebase: carried green grade across clean rebase")
@@ -2483,6 +2484,56 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       land = handler.workflow.steps.find_by!(kind: "merge_train_land_after_rebase")
       expect(collect).to be_retry_until_barrier_superseded
       expect { StepDispatcher.advance_from(collect) }.to change { land.reload.runs.count }.by(1)
+    end
+
+    # Regression: carry-forward compared only the base ref name, so a train
+    # whose base moved (another train landed first) carried its old grade onto
+    # the rebased integration head, and the exact tree that landed on the base
+    # was never graded.
+    it "does not carry forward merge-train validation when the base SHA moved under the same ref" do
+      repository.update!(trust_clean_rebase_grade: true)
+      a = member_job(issue_number: 1)
+      train = build_train([ a ])
+      train.update!(integration_branch: "syrus/merge-train-epic-#{epic.id}-x", integration_sha: "intsha111")
+      prior = Workflow.create!(
+        job: a,
+        trigger_kind: "merge_train",
+        artifacts: {
+          LandingValidationCache::ARTIFACT_KEY => {
+            "required_graders_passed" => true,
+            "head_sha" => "intsha111",
+            "base_sha" => "oldbase111",
+            "base_ref" => "master",
+            "grader_fingerprint" => "fp",
+            "changed_files_fingerprint" => LandingValidationCache.changed_files_fingerprint([ "app/models/job.rb" ]),
+            "validation_source" => "graders"
+          }
+        }
+      )
+      Step.create!(workflow: prior, kind: "merge_train_land", position: 0)
+
+      handler = rebase_step_handler(train)
+      append_recovery_steps(handler, loop_id: "recovery-loop")
+      allow(handler).to receive(:repository).and_return(repository)
+      workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/ws"), branch_name: "x")
+      git = instance_double(GitRunner)
+      allow(handler).to receive(:workspace).and_return(workspace)
+      allow(handler).to receive(:streaming_git).and_return(git)
+      allow(git).to receive(:run)
+      allow(git).to receive(:run).with("rev-parse", "FETCH_HEAD", chdir: "/tmp/ws").and_return("newbase222\n")
+      allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: "/tmp/ws").and_return("newintsha999\n")
+      allow(git).to receive(:run).with("rev-parse", "--verify", "refs/heads/#{train.integration_branch}", chdir: "/tmp/ws").and_return("newintsha999\n")
+      allow(git).to receive(:run).with("rev-parse", "HEAD^{tree}", chdir: "/tmp/ws").and_return("newtree999\n")
+      allow(git).to receive(:run).with("diff", "--name-only", "newbase222...HEAD", chdir: "/tmp/ws").and_return("app/models/job.rb\n")
+      allow(TargetGraph::Compiler).to receive(:compile).with(Pathname.new("/tmp/ws")).and_return(TargetGraph.new)
+      allow(GraderConclusionCache).to receive(:fingerprint_for_plan).and_return("fp")
+
+      handler.call
+
+      expect(handler.workflow.reload.artifact(LandingValidationCache::ARTIFACT_KEY)).to be_nil
+      expect(handler.workflow.steps.find_by!(kind: "grader_fanout")).to be_queued
+      expect(handler.workflow.steps.find_by!(kind: "grader_collect")).to be_queued
+      expect(handler.run.job_logs.pluck(:chunk).join("\n")).to include("base moved from oldbase11 to newbase22")
     end
 
     it "does not carry forward merge-train validation when the required grader set changed" do
@@ -2514,13 +2565,13 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
       allow(git).to receive(:run)
-      allow(git).to receive(:run).with("rev-parse", "FETCH_HEAD", chdir: "/tmp/ws").and_return("newbase222\n")
+      allow(git).to receive(:run).with("rev-parse", "FETCH_HEAD", chdir: "/tmp/ws").and_return("oldbase111\n")
       allow(git).to receive(:run).with("rev-parse", "HEAD", chdir: "/tmp/ws").and_return("newintsha999\n")
       # After `git rebase`, the integration branch ref moves with HEAD -- which
       # is what lets publish_integration_head! push it without re-checkout.
       allow(git).to receive(:run).with("rev-parse", "--verify", "refs/heads/#{train.integration_branch}", chdir: "/tmp/ws").and_return("newintsha999\n")
       allow(git).to receive(:run).with("rev-parse", "HEAD^{tree}", chdir: "/tmp/ws").and_return("newtree999\n")
-      allow(git).to receive(:run).with("diff", "--name-only", "newbase222...HEAD", chdir: "/tmp/ws").and_return("app/models/job.rb\n")
+      allow(git).to receive(:run).with("diff", "--name-only", "oldbase111...HEAD", chdir: "/tmp/ws").and_return("app/models/job.rb\n")
       allow(TargetGraph::Compiler).to receive(:compile).with(Pathname.new("/tmp/ws")).and_return(TargetGraph.new)
       allow(GraderConclusionCache).to receive(:fingerprint_for_plan).and_return("new-fp")
 

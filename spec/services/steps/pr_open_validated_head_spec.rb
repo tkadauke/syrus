@@ -120,7 +120,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
 
     expect(handler.send(:close_empty_new_publication_branch!)).to be(true)
     apply_pending_job_closures!
-    expect(job.reload.closure_reason).to eq("no_changes")
+    expect(job.reload.closure_reason).to eq("not_needed")
     expect(workflow.reload.artifact("no_pr_reason")).to include(
       "reason" => "empty_publication_branch", "validated_head" => validated,
       "validated_changes" => "already_in_base", "validated_own_base" => @parent_old,

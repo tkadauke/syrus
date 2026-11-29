@@ -66,7 +66,7 @@ RSpec.describe PollForkReviewPrJob, :ci_only do
   end
 
   it "does nothing when the job is closed" do
-    job.close_with_reason!("manual")
+    job.close_with_reason!("cancelled")
     expect(ForkReviewApprover).not_to receive(:new)
     described_class.perform_now(job.id)
   end

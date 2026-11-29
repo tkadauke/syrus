@@ -45,6 +45,18 @@ module Steps
       problem_code :stack_base_rebase_conflict
     end
 
+    # The replay onto the live parent applied cleanly, but the combined tree
+    # failed post-rebase validation. The parent is not moving: the child's
+    # work is incompatible with the parent's new commits, so a retry fails
+    # the same way. The repair branch (stack_base_agent_rebase replays the
+    # work again, the landing_fix grade loop repairs the combined tree, then
+    # one plain pr_open) matches on FAILURE_CODE.
+    class StackBaseValidationFailed < StepFailed
+      FAILURE_CODE = "stack_base_validation_failed".freeze
+      ARTIFACT = "stack_base_validation_failed".freeze
+      problem_code :stack_base_validation_failed
+    end
+
     def call
       workspace.setup
       verify_coding_handoff_snapshot!
@@ -109,6 +121,8 @@ module Steps
       log("pr_open: stack base #{base} confirmed at #{result.live_sha} (#{result.status})")
     rescue StackBaseFreshness::RebaseConflict => e
       raise_stack_base_rebase_conflict!(e)
+    rescue StackBaseFreshness::ValidationFailed => e
+      raise_stack_base_validation_failed!(e)
     rescue StackBaseFreshness::Error => e
       raise_awaiting_stable_base!(e)
     end
@@ -196,6 +210,21 @@ module Steps
       mark_failure_code!(StackBaseRebaseConflict::FAILURE_CODE)
       log("pr_open: replaying #{job.slug} onto its restacked parent conflicted; handing the conflict to the agent: #{error.message}")
       raise StackBaseRebaseConflict.new(error.message, evidence: error.evidence)
+    end
+
+    # Reported as awaiting_stable_base, a failed post-rebase validation was
+    # retried with backoff: the same clean replay onto the same parent head
+    # failed the same grader every time until the retry budget ran out, and
+    # the Job sat failed with no PR and nothing left to re-drive it.
+    def raise_stack_base_validation_failed!(error)
+      workflow.set_artifact!(StackBaseValidationFailed::ARTIFACT, error.evidence.merge(
+        "message" => error.message,
+        "detected_at" => Time.current.iso8601
+      ))
+      mark_failure_code!(StackBaseValidationFailed::FAILURE_CODE)
+      log("pr_open: #{job.slug} replayed cleanly onto its restacked parent but the combined tree failed validation; " \
+          "handing it to the repair branch: #{error.message}")
+      raise StackBaseValidationFailed.new(error.message, evidence: error.evidence)
     end
 
     def stack_base_freshness(git, base)

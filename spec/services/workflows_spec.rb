@@ -949,6 +949,17 @@ RSpec.describe Workflows do
         { "type" => "step", "kind" => "pr_open" }
       ])
     end
+
+    # A clean replay whose combined tree fails post-rebase validation used to
+    # be retried as awaiting_stable_base until the retry budget ran out; it
+    # now takes the same repair branch as a conflict.
+    it "routes a stack-base replay that fails validation to the same repair branch" do
+      wf = Workflows::Initial.instantiate(job: job)
+
+      node = wf.chain_template.find { |candidate| candidate["type"] == "try" && candidate["step"] == "pr_open" }
+      expect(node.dig("on_failure", "stack_base_validation_failed")).to eq(stack_base_recovery_branch_nodes)
+      expect(Workflows::Base.stack_base_recovery_branch_template("stack_base_validation_failed")).to eq(stack_base_recovery_branch_nodes)
+    end
   end
 
   def expect_follow_up_push_template(workflow)

@@ -230,7 +230,9 @@ RSpec.describe ChatPendingAction, :ci_only do
     expect(run.reload).to be_cancelled
   end
 
-  it "confirms a close_job_successfully action by closing with no_changes and satisfying dependents" do
+  # Pending actions requested before the closure-reason rename carry the
+  # legacy no_changes value; confirming one records the canonical reason.
+  it "confirms a legacy no_changes close_job_successfully action as not_needed and satisfies dependents" do
     prerequisite = Factories.job(repository: repository)
     dependent = Job.create!(
       user: user,
@@ -249,7 +251,7 @@ RSpec.describe ChatPendingAction, :ci_only do
     }.to change { dependent.reload.dependencies_satisfied? }.from(false).to(true)
 
     expect(prerequisite.reload).to be_closed
-    expect(prerequisite.closure_reason).to eq("no_changes")
+    expect(prerequisite.closure_reason).to eq("not_needed")
     expect(run.reload).to be_cancelled
     expect(action.reload.result).to eq(prerequisite)
     expect(action.payload["github_result"]).to include("status" => "not_applicable")

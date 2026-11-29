@@ -233,6 +233,27 @@ module Admin
       syrus.read_jobs
     ].freeze
 
+    # Admin-only coworker environment lifecycle actions. They are reachable on
+    # the admin API through the generic PendingAction endpoint, and the
+    # coworkers plugin invokes them from its own admin-gated environment actions
+    # route; core registers no user API, CLI, or MCP contract for them.
+    COWORKER_ENVIRONMENT_ACTION_CAPABILITIES = %w[
+      approve_coworker_environment_publication
+      deny_coworker_environment_publication
+      rebuild_coworker_environment
+      reconcile_coworker_environment
+      reset_coworker_environment
+      reverify_coworker_environment
+      revoke_coworker_environment
+      rollback_coworker_environment
+      terminate_coworker_environment_executions
+    ].freeze
+    COWORKER_ENVIRONMENT_ACTION_DECISIONS = {
+      user_api: { status: "not_exposed", reason: "No core user API endpoint; the coworkers plugin invokes this admin-only PendingAction from its own environment actions route." },
+      cli: { status: "not_exposed", reason: "No CLI command is registered for coworker environment lifecycle actions." },
+      mcp: { status: "not_exposed", reason: "Coworker environment lifecycle actions are operator decisions with no MCP tool exposure." }
+    }.freeze
+
     EXPLICIT_SURFACE_DECISIONS = begin
       decisions = {}
 
@@ -257,6 +278,11 @@ module Admin
         %i[user_api admin_api cli].each do |surface|
           decisions[key][surface] = { status: "not_exposed", reason: COWORKER_MCP_REASON }
         end
+      end
+
+      COWORKER_ENVIRONMENT_ACTION_CAPABILITIES.each do |key|
+        decisions[key] ||= {}
+        decisions[key].merge!(COWORKER_ENVIRONMENT_ACTION_DECISIONS)
       end
 
       STATIC_CAPABILITIES.each do |key, definition|

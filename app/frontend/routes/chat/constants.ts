@@ -71,6 +71,8 @@ export const CHAT_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024
 
 export const CHAT_ATTACHMENT_TOTAL_MAX_BYTES = 20 * 1024 * 1024
 
+export const CHAT_ATTACHMENT_MAX_COUNT = 10
+
 const binaryExtensions = chatAttachmentPolicy.binary_extensions as Record<string, string[]>
 const textExtensions = chatAttachmentPolicy.text_extensions as string[]
 const textFilenames = chatAttachmentPolicy.text_filenames as string[]

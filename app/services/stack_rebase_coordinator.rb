@@ -34,7 +34,7 @@ class StackRebaseCoordinator
 
       if child.branch_name.present? && child.pr_number.present?
         enqueue_rebase(child)
-      else
+      elsif !redrive_unpublished_child(child)
         child.start_pending_workflows_if_dependencies_satisfied!
       end
     end
@@ -60,7 +60,8 @@ class StackRebaseCoordinator
 
   def enqueue_rebase(child)
     return if child.closed?
-    return if child.branch_name.blank? || child.pr_number.blank?
+    return redrive_unpublished_child(child) if child.pr_number.blank?
+    return if child.branch_name.blank?
     return if WorkUnits::Ownership.active_for_job?(child)
     return if RebaseWorkflowSelector.active_merge_train_for_stack?(child)
     return if automatic_rebase_deferred_until_epic_materialized?(child)
@@ -68,6 +69,18 @@ class StackRebaseCoordinator
 
     workflow = RebaseWorkflowSelector.instantiate(job: child, base_branch: child.effective_base_branch)
     WorkUnits::Launcher.start!(workflow)
+  end
+
+  # A child whose pr_open failed on the stack base barrier has no PR, so there
+  # is no branch to rebase -- but the parent moving or landing is exactly the
+  # change it was waiting for. Replaying its finished work onto the parent
+  # again is its pr_open, not a rebase Workflow. Returns whether it re-drove.
+  def redrive_unpublished_child(child)
+    candidate = StackedPublicationRedrive.candidate(child, parent_event: true)
+    return false unless candidate
+    return false if automatic_rebase_deferred_until_epic_materialized?(child)
+
+    StackedPublicationRedrive.call(candidate).started?
   end
 
   # A failed workflow with a pending auto-retry is neither running nor finished,

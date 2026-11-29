@@ -1,0 +1,77 @@
+# Retryable step failures that StepDispatcher reruns in place -- a review's
+# MCP sidecar failing, an agent that never called its submit tool -- were
+# each counted toward the Workflow's run-failure limit. A production
+# workflow spent two of its three on a review that then passed, and the
+# third on its visual review's first failure: the dispatcher had already
+# reopened the visual review with a fresh Run when the limit failed the
+# Workflow in the same second. The failure cancelled that Run before it
+# started and left the visual review queued, so no Step read as failed and
+# recovery offered only a restart from base. A rerun the Step's own budget
+# allows is not the Workflow's failure; the Workflow runs on and lands.
+name: step rerun does not spend workflow failure limit
+max_ticks: 80
+repository:
+  owner: simulation
+  name: step-rerun-does-not-spend-workflow-failure-limit
+jobs:
+  reviewed:
+    title: Reviews that fail retryably before they pass
+    state: running
+    agent_provider: codex
+    workflow:
+      kind: initial
+      state: running
+      work_unit:
+        state: running
+      steps:
+        - kind: prepare
+          state: succeeded
+          run:
+            state: succeeded
+        - kind: implement
+          state: queued
+          run:
+            state: queued
+        - kind: visual_review
+          state: queued
+        - kind: pr_open
+          state: queued
+outcomes:
+  default: success
+  steps:
+    implement:
+      - status: failure
+        problem_code: mcp_sidecar_failure
+        error_class: Steps::Base::StepFailed
+        error_message: "required MCP tool call(s) failed in the sidecar: submit_report"
+      - status: failure
+        problem_code: missing_required_tool_call
+        error_class: Steps::Base::StepFailed
+        error_message: "agent didn't call submit_report"
+      - status: success
+    visual_review:
+      - status: failure
+        problem_code: missing_required_tool_call
+        error_class: Steps::Base::StepFailed
+        error_message: "agent didn't call submit_visual_review"
+      - status: success
+expect:
+  jobs:
+    reviewed:
+      - implemented
+  run_evidence:
+    - job: reviewed
+      step: visual_review
+      classification: missing_required_tool_call
+  events:
+    - "pr_open -> success"
+  absent_events:
+    - "retryable_run_failure"
+    - "retry_failed_step"
+    - "retry_workflow"
+  queues:
+    active_runs: empty
+    active_work_units: empty
+success_states:
+  reviewed:
+    - implemented

@@ -291,7 +291,7 @@
     "autonomy_mode": "Autonomy mode",
     "modes": { "shadow": "Shadow — record only", "enabled": "Enabled — act autonomously" },
     "shadow_agreement": "Shadow agreement",
-    "actions": { "propose_job": "File Job", "approve_job": "Approve", "submit_chat_feedback": "Send feedback", "cancel_job": "Cancel", "retry_job": "Retry" },
+    "actions": { "propose_job": "File Job", "approve_job": "Approve", "submit_chat_feedback": "Send feedback", "close_job": "Close", "cancel_job": "Cancel", "retry_job": "Retry" },
     "agreement_result": "{{agreed}} of {{paired}} agreed ({{rate}}%)",
     "no_paired_decisions": "No operator decision paired yet ({{count}} shadow decisions).",
     "disagreements": "Disagreements",

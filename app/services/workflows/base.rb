@@ -416,15 +416,30 @@ module Workflows
     # resolves the conflict with an agent in the same workspace, re-validates
     # the result, and opens the PR. The trailing pr_open is a plain step, so a
     # second conflict fails the Workflow rather than looping.
+    #
+    # A replay that applies cleanly but fails post-rebase validation takes the
+    # same branch: stack_base_agent_rebase replays the work again (no agent is
+    # needed when it applies), and the grade loop's landing_fix repairs the
+    # combined tree before the trailing pr_open publishes it.
     def self.stack_aware_pr_open(max_iterations: AppSetting.grade_max_iterations)
-      Workflows::Try.new(:pr_open).on_failure(
-        Steps::PrOpen::StackBaseRebaseConflict::FAILURE_CODE,
-        [
-          :stack_base_agent_rebase,
-          landing_grader_retry_loop(max_iterations: max_iterations),
-          :pr_open
-        ]
-      )
+      Workflows::Try.new(:pr_open)
+        .on_failure(Steps::PrOpen::StackBaseRebaseConflict::FAILURE_CODE, stack_base_recovery_branch(max_iterations: max_iterations))
+        .on_failure(Steps::PrOpen::StackBaseValidationFailed::FAILURE_CODE, stack_base_recovery_branch(max_iterations: max_iterations))
+    end
+
+    def self.stack_base_recovery_branch(max_iterations: AppSetting.grade_max_iterations)
+      [
+        :stack_base_agent_rebase,
+        landing_grader_retry_loop(max_iterations: max_iterations),
+        :pr_open
+      ]
+    end
+
+    # The serialized branch a pr_open Try node needs for `failure_code`, for a
+    # Workflow whose template was persisted before that branch existed.
+    def self.stack_base_recovery_branch_template(failure_code)
+      node = stack_aware_pr_open.to_chain_template
+      node.dig("on_failure", failure_code.to_s)
     end
 
     def self.normalize_chain_template(nodes)

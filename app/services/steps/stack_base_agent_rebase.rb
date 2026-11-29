@@ -10,12 +10,17 @@ module Steps
   # pr_open after the validation loop finds the branch fresh. If the agent
   # cannot resolve the conflict, this step fails and the Workflow fails with
   # it.
+  #
+  # pr_open also hands over a clean replay whose combined tree failed
+  # post-rebase validation (Steps::PrOpen::StackBaseValidationFailed). The
+  # replay then applies without the agent, and the grade loop after this
+  # step repairs the tree with landing_fix.
   class StackBaseAgentRebase < Base
     def call
       workspace.setup
       git = streaming_git(env: { "GIT_TERMINAL_PROMPT" => "0", "GIT_EDITOR" => "true" })
-      conflict = workflow.artifact(PrOpen::StackBaseRebaseConflict::ARTIFACT)
-      unless conflict.is_a?(Hash) && conflict["parent_ref"].present?
+      conflict = recorded_stack_base_failure
+      unless conflict
         fail_with!(:stack_base_rebase_conflict, "stack_base_agent_rebase: no recorded stack-base conflict to resolve")
       end
 
@@ -46,6 +51,23 @@ module Steps
     end
 
     private
+
+    RECORDED_FAILURE_ARTIFACTS = [
+      PrOpen::StackBaseRebaseConflict::ARTIFACT,
+      PrOpen::StackBaseValidationFailed::ARTIFACT
+    ].freeze
+
+    # What pr_open recorded when it handed over: a conflicting replay, or a
+    # clean replay whose combined tree failed validation (pr_open restored
+    # the pre-replay head, so this replays it again and the grade loop that
+    # follows repairs the tree). The most recent record is the one this
+    # branch was expanded for.
+    def recorded_stack_base_failure
+      RECORDED_FAILURE_ARTIFACTS
+        .map { |key| workflow.artifact(key) }
+        .select { |record| record.is_a?(Hash) && record["parent_ref"].present? }
+        .max_by { |record| record["detected_at"].to_s }
+    end
 
     def live_ref(parent_ref) = "refs/remotes/origin/#{parent_ref}"
 

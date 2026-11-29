@@ -459,6 +459,18 @@ class AppSettingRegistry
       secret: false
     ),
     Definition.new(
+      key: :coworker_environment_policy,
+      type: :json,
+      default: nil,
+      min: nil,
+      max: nil,
+      category: "Instance operations",
+      operational_meaning: "Operator overrides for coworker environment builds, verification, base images, revocation, cache, and scratch space, merged over the built-in defaults. Edited through the dedicated environment policy admin endpoint.",
+      zero_means: nil,
+      admin_editable: false,
+      secret: false
+    ),
+    Definition.new(
       key: :workflow_admission_control_changed_at,
       type: :datetime,
       default: nil,

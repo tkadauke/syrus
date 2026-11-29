@@ -1,0 +1,64 @@
+name: solo landing rebase onto moved base regrades
+# A solo landing grades its PR on the base it saw, then another landing moves
+# the base before the merge. With trust_clean_rebase_grade on, auto_merge's
+# final clean rebase succeeds, but the rebased head on the new base is a tree
+# no grader has seen: the base's own changes can break it without a conflict.
+# The grade must not be carried onto it. auto_merge fails with
+# landing_base_moved_regrade, the Workflow's Try branch runs the landing grade
+# loop on the rebased head, and only the fresh auto_merge after it merges.
+repository:
+  owner: simulation
+  name: solo-landing-rebase-onto-moved-base-regrades
+  auto_merge_enabled: true
+  trust_clean_rebase_grade: true
+jobs:
+  solo:
+    title: Solo job graded on the old base
+    state: approved
+    branch_name: syrus/direct-solo
+    pr_number: 6901
+    approved_at: "2026-09-15 10:00:00"
+    mergeability_base_sha: base-before-other-landing
+    workflow:
+      kind: initial
+      state: succeeded
+      artifacts:
+        landing_validation:
+          required_graders_passed: true
+          head_sha: solo-graded-head
+          base_sha: base-before-other-landing
+          base_ref: main
+          grader_fingerprint: unchanged-grader-plan
+          changed_files_fingerprint: solo-changed-files
+          validation_source: graders
+      steps:
+        - key: collect
+          kind: grader_collect
+          state: succeeded
+          run:
+            state: succeeded
+outcomes:
+  default: success
+  steps:
+    auto_merge:
+      - status: success
+        base_moved_to: base-after-other-landing
+      - success
+expect:
+  jobs:
+    solo:
+      - closed
+  queues:
+    active_runs: empty
+    active_work_units: empty
+    landing: empty
+  events:
+    - auto_merge -> {"status" => "success", "base_moved_to" => "base-after-other-landing"}
+    - auto_merge -> success
+  events_ordered:
+    - grader_collect -> success
+    - auto_merge -> {"status" => "success", "base_moved_to" => "base-after-other-landing"}
+    - grader_fanout -> success
+    - grader_collect -> success
+    - push -> success
+    - auto_merge -> success

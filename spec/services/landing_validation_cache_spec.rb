@@ -451,6 +451,7 @@ RSpec.describe LandingValidationCache do
       decision = described_class.carry_forward_source_for(
         job: job,
         base_ref: "main",
+        base_sha: "old-base",
         grader_fingerprint: "fp",
         changed_files_fingerprint: changed_files_fingerprint
       )
@@ -474,6 +475,7 @@ RSpec.describe LandingValidationCache do
       decision = described_class.carry_forward_source_for(
         job: job,
         base_ref: "main",
+        base_sha: "old-base",
         grader_fingerprint: "fp",
         changed_files_fingerprint: changed_files_fingerprint
       )
@@ -496,6 +498,7 @@ RSpec.describe LandingValidationCache do
       decision = described_class.carry_forward_source_for(
         job: job,
         base_ref: "main",
+        base_sha: "old-base",
         grader_fingerprint: "new-fp",
         changed_files_fingerprint: changed_files_fingerprint
       )
@@ -504,7 +507,7 @@ RSpec.describe LandingValidationCache do
       expect(decision.reason).to eq("required grader configuration changed")
     end
 
-    it "allows carry-forward when the changed-file selection changed" do
+    it "rejects carry-forward when the changed-file selection changed" do
       job = make_job
       make_workflow(job, artifacts: { "landing_validation" => {
         "required_graders_passed" => true,
@@ -518,12 +521,13 @@ RSpec.describe LandingValidationCache do
       decision = described_class.carry_forward_source_for(
         job: job,
         base_ref: "main",
+        base_sha: "old-base",
         grader_fingerprint: "fp",
         changed_files_fingerprint: changed_files_fingerprint([ "app/new.rb" ])
       )
 
-      expect(decision).to be_reusable
-      expect(decision.reason).to eq("prior required-grader validation matches current grader configuration")
+      expect(decision).not_to be_reusable
+      expect(decision.reason).to eq("changed-file selection changed")
     end
 
     it "rejects carry-forward when the base ref changed" do
@@ -540,12 +544,91 @@ RSpec.describe LandingValidationCache do
       decision = described_class.carry_forward_source_for(
         job: job,
         base_ref: "main",
+        base_sha: "old-base",
         grader_fingerprint: "fp",
         changed_files_fingerprint: changed_files_fingerprint
       )
 
       expect(decision).not_to be_reusable
       expect(decision.reason).to eq("base ref changed from release to main")
+    end
+
+    # Regression: only the base ref *name* was compared, so a validation graded
+    # on one main commit carried onto a rebase over a later main commit -- a
+    # merged tree no grader had seen.
+    it "rejects carry-forward when the base SHA changed under the same ref" do
+      job = make_job
+      make_workflow(job, artifacts: { "landing_validation" => {
+        "required_graders_passed" => true,
+        "head_sha" => "old-head",
+        "base_sha" => "old-base",
+        "base_ref" => "main",
+        "grader_fingerprint" => "fp",
+        "changed_files_fingerprint" => changed_files_fingerprint,
+        "validation_source" => "graders"
+      } })
+
+      decision = described_class.carry_forward_source_for(
+        job: job,
+        base_ref: "main",
+        base_sha: "new-base",
+        grader_fingerprint: "fp",
+        changed_files_fingerprint: changed_files_fingerprint
+      )
+
+      expect(decision).not_to be_reusable
+      expect(decision.reason).to eq("base moved from old-bas to new-bas under main; the rebased tree has not been graded")
+    end
+
+    it "accepts a moved base only when the base tree is unchanged" do
+      job = make_job
+      make_workflow(job, artifacts: { "landing_validation" => {
+        "required_graders_passed" => true,
+        "head_sha" => "old-head",
+        "base_sha" => "old-base",
+        "base_tree_sha" => "base-tree",
+        "base_ref" => "main",
+        "grader_fingerprint" => "fp",
+        "validation_source" => "graders"
+      } })
+
+      decision = described_class.carry_forward_source_for(
+        job: job, base_ref: "main", base_sha: "new-base", base_tree_sha: "base-tree",
+        grader_fingerprint: "fp", changed_files_fingerprint: nil
+      )
+
+      expect(decision).to be_reusable
+    end
+
+    it "rejects carry-forward when the current base SHA is unknown" do
+      job = make_job
+      make_workflow(job, artifacts: { "landing_validation" => {
+        "required_graders_passed" => true, "head_sha" => "old-head", "base_sha" => "old-base",
+        "base_ref" => "main", "grader_fingerprint" => "fp", "validation_source" => "graders"
+      } })
+
+      decision = described_class.carry_forward_source_for(
+        job: job, base_ref: "main", base_sha: nil, grader_fingerprint: "fp", changed_files_fingerprint: nil
+      )
+
+      expect(decision).not_to be_reusable
+      expect(decision.reason).to eq("current base SHA could not be determined")
+    end
+
+    it "hands a caller that accounts for the base's changes the source graded on the old base" do
+      job = make_job
+      make_workflow(job, artifacts: { "landing_validation" => {
+        "required_graders_passed" => true, "head_sha" => "old-head", "base_sha" => "old-base",
+        "base_ref" => "main", "grader_fingerprint" => "fp", "validation_source" => "graders"
+      } })
+
+      decision = described_class.carry_forward_source_for(
+        job: job, base_ref: "main", base_sha: "new-base", grader_fingerprint: "fp",
+        changed_files_fingerprint: nil, allow_base_move: true
+      )
+
+      expect(decision).to be_reusable
+      expect(decision.artifact["base_sha"]).to eq("old-base")
     end
   end
   describe ".carry_forward_candidates" do

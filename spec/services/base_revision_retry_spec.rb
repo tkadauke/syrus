@@ -939,4 +939,172 @@ RSpec.describe BaseRevisionRetry do
       reason: "base_retry_failed_cases_match"
     )
   end
+
+  describe "results carried into the linked base checkout" do
+    let(:worker_step) do
+      Step.create!(
+        workflow: workflow,
+        kind: "grader",
+        position: 3,
+        state: "failed",
+        details: {
+          "name" => "rspec-ci",
+          "command" => "bundle exec parallel_rspec --exec-args bin/rspec-worker",
+          "junit_output" => ".syrus/grade-output/rspec-ci-junit.xml",
+          "base_retry" => { "strategy" => "plugin" }
+        }
+      )
+    end
+    let(:candidate_junit) do
+      <<~XML
+        <testsuite name="spec/models/widget_spec.rb">
+          <testcase classname="spec/models/widget_spec.rb" name="Widget fails">
+            <failure message="key not found: &quot;manual&quot;">KeyError</failure>
+          </testcase>
+        </testsuite>
+      XML
+    end
+
+    before do
+      # The candidate grader's own grade left its merged junit and its
+      # per-worker XML in the prepared checkout. The base checkout is a linked
+      # copy of that checkout, `.syrus` included.
+      %w[.syrus/grade-output/rspec-ci-junit.xml .syrus/rspec-junit/rspec-ci-junit-1.xml .syrus/rspec-junit/rspec-junit-1.xml].each do |relative|
+        path = @workspace_path.join(relative)
+        FileUtils.mkdir_p(path.dirname)
+        path.write(candidate_junit)
+      end
+      stub_focused_test_command("bin/rspec-worker spec/models/widget_spec.rb")
+    end
+
+    def worker_retry
+      described_class.new(
+        workflow: workflow,
+        grader_step: worker_step,
+        base_sha: "main123",
+        failed_cases: failed_cases,
+        log: ->(_message) { }
+      )
+    end
+
+    # Regression: the focused retry never writes the merged junit, so the
+    # parser found the candidate's copy first and compared the candidate with
+    # itself. Every failure read as "failing on base", including one raised by
+    # code the base revision did not have.
+    it "does not read the candidate's junit carried into the linked base checkout" do
+      retry_check = worker_retry
+      allow(retry_check).to receive(:run_command) do |_command, _chdir, output, **|
+        output << "....\n"
+        command_execution
+      end
+
+      result = retry_check.call
+
+      expect(result).to have_attributes(ran: false, inherited: false, reason: "base_retry_output_not_parseable")
+      expect(@workspace_path.join(".syrus/grade-output/rspec-ci-junit.xml")).to exist
+    end
+
+    it "parses only what the base run wrote into its own output directory" do
+      retry_check = worker_retry
+      allow(retry_check).to receive(:run_command) do |_command, chdir, output, extra_env: {}|
+        path = chdir.join(extra_env.fetch("RSPEC_JUNIT_DIR"), "rspec-junit-1.xml")
+        FileUtils.mkdir_p(path.dirname)
+        path.write(<<~XML)
+          <testsuite name="spec/models/widget_spec.rb">
+            <testcase classname="spec/models/widget_spec.rb" name="Widget fails" />
+          </testsuite>
+        XML
+        output << "1 example, 0 failures"
+        command_execution
+      end
+
+      result = retry_check.call
+
+      expect(result).to have_attributes(ran: true, inherited: false, reason: "base_retry_found_introduced_cases")
+      expect(result.introduced_failed_identities).to eq([ "spec/models/widget_spec.rb\0Widget fails" ])
+    end
+  end
+
+  # The candidate's evidence lists errored examples beside failed ones. An
+  # error is one of the identities the base has to reproduce; one inherited
+  # failure must not carry an introduced error through with it.
+  it "compares the candidate's errored examples instead of dropping them" do
+    errored = {
+      "suite_name" => "spec/models/widget_spec.rb",
+      "name" => "Widget loads the new schema",
+      "file_path" => "spec/models/widget_spec.rb",
+      "status" => "error",
+      "identity" => "spec/models/widget_spec.rb\0Widget loads the new schema"
+    }
+    stub_focused_test_command("bin/rspec-fast spec/models/widget_spec.rb")
+    retry_check = described_class.new(
+      workflow: workflow,
+      grader_step: grader_step,
+      base_sha: "main123",
+      failed_cases: failed_cases + [ errored ],
+      log: ->(_message) { }
+    )
+    allow(retry_check).to receive(:run_command) do |_command, chdir, output, **|
+      path = chdir.join(".syrus/grade-output/rspec-junit.xml")
+      FileUtils.mkdir_p(path.dirname)
+      path.write(<<~XML)
+        <testsuite name="spec/models/widget_spec.rb">
+          <testcase classname="spec/models/widget_spec.rb" name="Widget fails">
+            <failure message="same failure">same failure</failure>
+          </testcase>
+          <testcase classname="spec/models/widget_spec.rb" name="Widget loads the new schema" />
+        </testsuite>
+      XML
+      output << "2 examples, 1 failure"
+      command_execution
+    end
+
+    result = retry_check.call
+
+    expect(result).to have_attributes(ran: true, inherited: false, reason: "base_retry_found_introduced_cases")
+    expect(result.introduced_failed_identities).to eq([ "spec/models/widget_spec.rb\0Widget loads the new schema" ])
+  end
+
+  # Defence in depth: whatever a retry concluded, a conclusive record that the
+  # same grader passed on the same base commit says the base does not fail it.
+  it "declines an inherited verdict that a pass recorded at the base SHA contradicts" do
+    GraderConclusion.create!(
+      repository: job.repository,
+      commit_sha: "main123",
+      grader_fingerprint: "fingerprint",
+      grader_name: "rspec",
+      status: "passed",
+      checked_at: Time.current
+    )
+    stub_focused_test_command("bin/rspec-fast spec/models/widget_spec.rb")
+    retry_check = described_class.new(
+      workflow: workflow,
+      grader_step: grader_step,
+      base_sha: "main123",
+      failed_cases: failed_cases,
+      log: ->(_message) { }
+    )
+    allow(retry_check).to receive(:run_command) do |_command, chdir, output, **|
+      path = chdir.join(".syrus/grade-output/rspec-junit.xml")
+      FileUtils.mkdir_p(path.dirname)
+      path.write(<<~XML)
+        <testsuite name="spec/models/widget_spec.rb">
+          <testcase classname="spec/models/widget_spec.rb" name="Widget fails">
+            <failure message="same failure">same failure</failure>
+          </testcase>
+        </testsuite>
+      XML
+      output << "1 example, 1 failure"
+      command_execution
+    end
+
+    result = retry_check.call
+
+    expect(result).to have_attributes(
+      ran: true,
+      inherited: false,
+      reason: "base_retry_contradicted_by_base_pass",
+      introduced_failed_identities: []
+    )
+  end
 end

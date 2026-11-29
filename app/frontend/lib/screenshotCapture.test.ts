@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   captureFullPage,
+  captureViewport,
+  createDeferredTimeoutImageCache,
   MAX_FULL_PAGE_CAPTURE_ELEMENTS,
   SCROLL_ATTRIBUTE,
   UnsafeFullPageCaptureError,
@@ -190,5 +192,87 @@ describe("full-page resource policy", () => {
 
     expect(() => captureFullPage(html2canvas as never)).toThrow(UnsafeFullPageCaptureError)
     expect(html2canvas).not.toHaveBeenCalled()
+  })
+})
+
+describe("image cache", () => {
+  // jsdom never loads images, so loads are driven by hand.
+  class FakeImage {
+    static created: FakeImage[] = []
+    onload: (() => void) | null = null
+    onerror: ((error: unknown) => void) | null = null
+    crossOrigin: string | null = null
+    complete = false
+    src = ""
+    constructor() {
+      FakeImage.created.push(this)
+    }
+  }
+
+  function useFakeImages() {
+    FakeImage.created = []
+    vi.useFakeTimers()
+    vi.stubGlobal("Image", FakeImage)
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it("does not count time spent before rendering asks for an image against its timeout", async () => {
+    useFakeImages()
+    const svg = "data:image/svg+xml,%3Csvg%3E%3C/svg%3E"
+    const cache = createDeferredTimeoutImageCache(1_000)
+    await cache.addImage(svg)
+    // html2canvas's synchronous DOM pass: far longer than the timeout, with
+    // no chance for the load event to be delivered.
+    vi.advanceTimersByTime(5_000)
+    const match = cache.match(svg)
+    FakeImage.created[0].onload?.()
+
+    await expect(match).resolves.toBe(FakeImage.created[0])
+  })
+
+  it("still times out images that do not load once rendering waits for them", async () => {
+    useFakeImages()
+    const cache = createDeferredTimeoutImageCache(1_000)
+    await cache.addImage("/stalled.png")
+    await cache.addImage("/also-stalled.png")
+    const first = cache.match("/stalled.png")
+    vi.advanceTimersByTime(600)
+    // One shared clock: a later image does not get a fresh timeout.
+    const settled = Promise.allSettled([first, cache.match("/also-stalled.png")])
+    vi.advanceTimersByTime(400)
+
+    expect((await settled).map((result) => result.status)).toEqual(["rejected", "rejected"])
+    expect(cache.match("/missing.png")).toBeUndefined()
+  })
+
+  it("loads each source once, in CORS mode only where html2canvas would", async () => {
+    useFakeImages()
+    const cache = createDeferredTimeoutImageCache()
+    for (const src of ["/same-origin.png", "/same-origin.png", "https://avatars.example.com/u/1", "data:image/png;base64,AAAA", "data:image/svg+xml,%3Csvg%3E%3C/svg%3E"]) {
+      await cache.addImage(src)
+    }
+
+    expect(FakeImage.created.map((image) => [image.src, image.crossOrigin])).toEqual([
+      ["/same-origin.png", null],
+      ["https://avatars.example.com/u/1", "anonymous"],
+      ["data:image/png;base64,AAAA", "anonymous"],
+      ["data:image/svg+xml,%3Csvg%3E%3C/svg%3E", null]
+    ])
+    expect(cache.has("/same-origin.png")).toBe(true)
+    await expect(cache.keys()).resolves.toHaveLength(4)
+  })
+
+  it("is what viewport captures render with", async () => {
+    const html2canvas = vi.fn().mockResolvedValue(document.createElement("canvas"))
+
+    await captureViewport(html2canvas as never, { hollowOffscreen: false })
+
+    const cache = html2canvas.mock.calls[0][1].cache
+    await cache.addImage("/icon.png")
+    expect(cache.has("/icon.png")).toBe(true)
   })
 })

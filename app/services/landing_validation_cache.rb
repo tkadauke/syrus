@@ -115,8 +115,20 @@ class LandingValidationCache
     end
   end
 
-  def self.carry_forward_source_for(job:, base_ref:, grader_fingerprint:, changed_files_fingerprint:)
+  # A prior green validation graded one exact merged tree: its head on its
+  # base. A clean rebase onto a *moved* base produces a tree nobody graded --
+  # the base's own changes can break the candidate without a single conflict
+  # -- so the base SHA is part of the identity a carried grade must match.
+  # Comparing only the base ref name let every train that landed ahead of this
+  # one hand its stale grade to a tree that then landed ungraded.
+  #
+  # `allow_base_move:` is for a caller that accounts for the base's own
+  # changes itself (the agentic-rebase partition re-runs every grader whose
+  # scope a base-changed file reaches); it gets the source back with the base
+  # it was graded on, and must not carry anything it cannot prove unaffected.
+  def self.carry_forward_source_for(job:, base_ref:, base_sha:, grader_fingerprint:, changed_files_fingerprint:, base_tree_sha: nil, allow_base_move: false)
     return miss("current base ref could not be determined") if base_ref.blank?
+    return miss("current base SHA could not be determined") if base_sha.blank?
     return miss("current required grader configuration could not be fingerprinted") if grader_fingerprint.blank?
 
     artifacts = validation_artifacts(job)
@@ -130,7 +142,11 @@ class LandingValidationCache
       stale = carry_forward_stale_reason(
         artifact,
         base_ref: base_ref,
-        grader_fingerprint: grader_fingerprint
+        base_sha: base_sha,
+        base_tree_sha: base_tree_sha,
+        grader_fingerprint: grader_fingerprint,
+        changed_files_fingerprint: changed_files_fingerprint,
+        allow_base_move: allow_base_move
       )
       next if stale
 
@@ -161,6 +177,7 @@ class LandingValidationCache
         "workflow_id" => entry.fetch(:workflow)&.id,
         "grader_fingerprint" => artifact["grader_fingerprint"].to_s.first(12).presence,
         "base_ref" => artifact["base_ref"].to_s.presence,
+        "base_sha" => artifact["base_sha"].to_s.first(12).presence,
         "validation_source" => artifact["validation_source"].to_s.presence,
         "checked_at" => artifact["checked_at"].to_s.presence
       }.compact
@@ -231,12 +248,21 @@ class LandingValidationCache
   end
   private_class_method :stale_reason
 
-  def self.carry_forward_stale_reason(artifact, base_ref:, grader_fingerprint:)
+  def self.carry_forward_stale_reason(artifact, base_ref:, base_sha:, base_tree_sha:, grader_fingerprint:, changed_files_fingerprint:, allow_base_move:)
     return "cached validation is older than #{MAX_AGE.inspect}" if stale_checked_at?(artifact)
     return "cached validation is missing base ref" if artifact["base_ref"].blank?
     return "base ref changed from #{artifact["base_ref"]} to #{base_ref}" if artifact["base_ref"] != base_ref
+    return "cached validation is missing base SHA" if artifact["base_sha"].blank?
+    if !allow_base_move && artifact["base_sha"] != base_sha &&
+        !(base_tree_sha.present? && artifact["base_tree_sha"].present? && artifact["base_tree_sha"] == base_tree_sha)
+      return "base moved from #{short(artifact["base_sha"])} to #{short(base_sha)} under #{base_ref}; the rebased tree has not been graded"
+    end
     return "cached validation is missing required grader configuration" if artifact["grader_fingerprint"].blank?
     return "required grader configuration changed" if artifact["grader_fingerprint"] != grader_fingerprint
+    if changed_files_fingerprint.present? && artifact["changed_files_fingerprint"].present? &&
+        artifact["changed_files_fingerprint"] != changed_files_fingerprint
+      return "changed-file selection changed"
+    end
 
     nil
   end

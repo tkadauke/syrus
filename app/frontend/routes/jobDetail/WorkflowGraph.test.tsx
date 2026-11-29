@@ -166,7 +166,7 @@ describe("WorkflowsTab", () => {
 
   it("consolidates eligible mobile workflow commands and keeps disclosure compact", async () => {
     mockMobileViewport()
-    const detailed = workflowWithStepDetails({} as never)
+    const detailed = workflowWithDiffRun()
     const summary = structuredClone(detailed) as JobDetailPayload["workflows"][number]
     summary.state = "failed"
     summary.retry_available = true
@@ -229,12 +229,12 @@ describe("WorkflowsTab", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Retry failed step" }))
     expect(cmd.mutate).toHaveBeenCalledWith(expect.objectContaining({ method: "post", path: summary.app_retry_step_path }))
 
-    const disclosure = screen.getByRole("button", { name: "Show more" })
+    const disclosure = await screen.findByRole("button", { name: "Show less" })
     expect(disclosure).toHaveClass("h-11", "w-11")
     fireEvent.click(disclosure)
-    expect(await screen.findByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true")
-    fireEvent.click(screen.getByRole("button", { name: "Show less" }))
     expect(screen.getByRole("button", { name: "Show more" })).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }))
+    expect(await screen.findByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true")
   })
 
   it("omits the mobile actions trigger when every plugin action is unavailable", () => {
@@ -267,26 +267,48 @@ describe("WorkflowsTab", () => {
     expect(screen.queryByRole("button", { name: "Workflow actions" })).not.toBeInTheDocument()
   })
 
-  it("fetches step and run detail only when a collapsed workflow is expanded", async () => {
-    const detailed = workflowWithDiffRun()
-    const summary = structuredClone(detailed) as JobDetailPayload["workflows"][number]
-    summary.steps.forEach((step) => delete (step as Partial<typeof step>).runs)
+  it("opens the most recent workflow by default while keeping older workflows lazy", async () => {
+    const newestDetailed = workflowWithDiffRun()
+    const newestSummary = structuredClone(newestDetailed) as JobDetailPayload["workflows"][number]
+    newestSummary.steps.forEach((step) => delete (step as Partial<typeof step>).runs)
+    const olderSummary = structuredClone(newestSummary)
+    olderSummary.id -= 1
+    olderSummary.slug = `WF-${olderSummary.id}`
     const fetchSpy = vi
       .spyOn(window, "fetch")
-      .mockResolvedValue(new Response(JSON.stringify({ workflow: detailed }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValue(new Response(JSON.stringify({ workflow: newestDetailed }), { status: 200, headers: { "Content-Type": "application/json" } }))
 
     render(
       <MemoryRouter>
-        <WorkflowsTab command={command()} payload={payload({ workflows: [summary] })} prefix="" />
+        <WorkflowsTab command={command()} payload={payload({ workflows: [newestSummary, olderSummary] })} prefix="" />
       </MemoryRouter>
     )
 
-    expect(fetchSpy).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     await waitFor(() =>
-      expect(fetchSpy).toHaveBeenCalledWith(`/api/v1/app/workflows/${summary.id}/detail`, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+      expect(fetchSpy).toHaveBeenCalledWith(`/api/v1/app/workflows/${newestSummary.id}/detail`, expect.objectContaining({ signal: expect.any(AbortSignal) }))
     )
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "Show more" })).toHaveAttribute("aria-expanded", "false")
     expect(await screen.findByRole("button", { name: /Implement/ })).toBeInTheDocument()
+  })
+
+  it("keeps workflows collapsed by default on older pagination pages", () => {
+    const summary = workflowWithDiffRun()
+    summary.steps.forEach((step) => delete (step as Partial<typeof step>).runs)
+    const fetchSpy = vi.spyOn(window, "fetch")
+
+    render(
+      <MemoryRouter>
+        <WorkflowsTab
+          command={command()}
+          payload={payload({ workflows: [summary], workflows_pagination: { ...payload().workflows_pagination, page: 2 } })}
+          prefix=""
+        />
+      </MemoryRouter>
+    )
+
+    expect(screen.getByRole("button", { name: "Show more" })).toHaveAttribute("aria-expanded", "false")
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 
   it("shows the causal workspace-recovery step as failed, the unstarted tail as cancelled, and no in-place retry", () => {
