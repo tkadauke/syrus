@@ -190,6 +190,8 @@ type ComposerHistoryMode = {
 
 const CHAT_HISTORY_LIMIT = 50
 const CHAT_HISTORY_KEY_PREFIX = "syrus.chat.history."
+const SHELL_COMMAND_RUNNING_BANNER_CLASSNAME =
+  "flex min-w-0 items-center gap-2 rounded border border-warning-border bg-warning-surface px-3 py-1.5 text-xs text-warning-text shadow-sm"
 const STOP_BUTTON_CLASS =
   "inline-flex h-11 items-center justify-center rounded border border-danger-border bg-surface px-3 text-sm font-medium text-danger-text hover:bg-danger-surface disabled:text-text-muted"
 const COMPOSER_SHELL_CLASS =
@@ -4384,7 +4386,7 @@ function ShellCommandRunningBanner({
   const { t } = useT("chat")
   return (
     <div
-      className="flex min-w-0 items-center gap-2 rounded border border-warning-border bg-warning-surface px-3 py-1.5 text-xs text-warning-text shadow-sm"
+      className={SHELL_COMMAND_RUNNING_BANNER_CLASSNAME}
       data-testid="shell-command-running-banner"
     >
       <div className="min-w-0 flex-1">
@@ -4449,6 +4451,7 @@ function readComposerHistory(chatId: string) {
     const parsed = JSON.parse(window.localStorage.getItem(composerHistoryKey(chatId)) || "[]")
     return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : []
   } catch (_error) {
+    // handled-error-expected: local storage can be unavailable in hardened browser modes.
     return []
   }
 }
