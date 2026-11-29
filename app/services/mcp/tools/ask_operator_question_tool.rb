@@ -44,18 +44,9 @@ module Mcp::Tools
         )
         AgentQuestionTimeoutJob.set(wait_until: question.times_out_at).perform_later(question.id) if question.times_out_at
         Mcp::Tools.write_log(run, "[mcp] workflow question ##{question.id} recorded; awaiting operator answer")
-        OperationalLogging.ingest(
-          level: "info", source: "agent_questions",
-          message: "eligible implementation Run asked an operator question",
-          context: {
-            job_id: run.job_id, workflow_id: run.step.workflow_id, run_id: run.id,
-            step_kind: run.step.kind, question_eagerness: policy.eagerness,
-            question_eagerness_source: policy.eagerness_source,
-            answer_timeout_seconds: policy.timeout&.to_i,
-            answer_timeout_source: policy.timeout_source, asked_question: true,
-            question_count: normalized.length
-          }
-        ) if run.step.kind == "implement"
+        Steps.handler_for(run.step.kind).record_operator_question(
+          run:, resolution: policy, question_count: normalized.length
+        )
         Mcp::Tools.success(question_id: question.id, message: I18n.t("agent_questions.recorded"))
       rescue ActiveRecord::RecordInvalid => e
         Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)

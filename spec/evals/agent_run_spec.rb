@@ -9,6 +9,37 @@ RSpec.describe Evals::AgentRun, :ci_only do
   after { Evals::FixtureWorkspace.cleanup(workspace_path) }
 
   describe ".call" do
+    it "captures an agent-discovered ask_user_question call for the material-ambiguity contract scenario" do
+      scenario = Evals::Scenarios.load("implement_material_ambiguity_question")
+      RunJob.agent_runner = ->(prompt:, **_) {
+        expect(prompt).to include("Operator question policy", "Effective eagerness: collaborative")
+        transcript = {
+          type: "assistant",
+          message: { content: [ {
+            type: "tool_use", id: "question-1", name: "ask_user_question",
+            input: {
+              questions: [ { question: "Should API clients receive cents or decimal strings?" } ],
+              defaults: [ "Preserve decimal strings for compatibility" ]
+            }
+          } ] }
+        }.to_json
+        AgentInvocation::Result.new(
+          turns: 1, exit_status: 0, timed_out: false, is_error: false,
+          outcome: "success", final_text: nil, session_id: "question-session",
+          transcript_jsonl: transcript
+        )
+      }
+
+      result = described_class.call(scenario:, workspace_path:, user:, provider: "claude")
+
+      expect(result.transcript_text).to include(
+        "[tool_use] ask_user_question",
+        "Preserve decimal strings for compatibility"
+      )
+    ensure
+      RunJob.agent_runner = nil
+    end
+
     it "invokes the agent with the scenario's rendered prompt and captures diff/transcript/history_intact" do
       seen_prompt = nil
       RunJob.agent_runner = ->(prompt:, workspace_path:, **_) {
