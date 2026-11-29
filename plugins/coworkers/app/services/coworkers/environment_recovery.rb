@@ -18,7 +18,7 @@ module Coworkers
         activation.increment!(:launch_failure_count)
         activation.update!(last_launch_failed_at: now)
         audit("launch_failed", activation, code: reason)
-        if activation.launch_failure_count >= launch_failure_threshold
+        if launch_failure_threshold.positive? && activation.launch_failure_count >= launch_failure_threshold
           target = rollback_target(activation)
           activate!(target, failed_activation: activation, actor: "automatic_launch_recovery") if target
         end
@@ -69,11 +69,11 @@ module Coworkers
     attr_reader :environment, :now
 
     def launch_failure_threshold
-      AppSetting.current.coworker_environment_launch_failure_threshold || 3
+      Syrus::Host::Settings.coworker_environment_automatic_rollback_threshold
     end
 
     def rollback_retention_count
-      AppSetting.current.coworker_environment_rollback_retention_count || 2
+      Syrus::Host::Settings.coworker_environment_rollback_retention_count
     end
 
     def rollback_target(failed_activation)

@@ -125,6 +125,7 @@ The token-only operator API is missing these existing app-admin capabilities:
 - settings and secret clearing;
 - feature flags;
 - retention settings and archive downloads;
+- coworker environment policy;
 - invitations;
 - maintenance tasks;
 - macOS worker rollout controls;
