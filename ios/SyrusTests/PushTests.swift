@@ -168,6 +168,30 @@ final class PushTests: XCTestCase {
         XCTAssertNil(NotificationActionContract.decode(from: payload(), categoryIdentifier: "SYRUS_ACTIONS_V1_RETRY", selectedServerID: serverID))
     }
 
+    func testDefaultTapRoutesOnlyForTheSelectedServer() throws {
+        let defaults = UserDefaults(suiteName: #function)!
+        defaults.removePersistentDomain(forName: #function)
+        let coordinator = PushCoordinator(defaults: defaults)
+        let serverID = PushRegistrationService.serverIdentifier(for: server)
+        let otherServer = try ServerURL.parse("https://other.example.com")
+        let payload: [AnyHashable: Any] = ["syrus": [
+            "server_id": serverID,
+            "notification_id": 13,
+            "target_path": "/jobs/13",
+        ]]
+
+        XCTAssertNil(coordinator.notificationTapped(userInfo: payload, server: otherServer))
+        XCTAssertEqual(coordinator.notificationTapped(userInfo: payload, server: server), "/jobs/13")
+        XCTAssertEqual(
+            coordinator.notificationTapped(userInfo: ["syrus": ["target_path": "/legacy"]], server: otherServer),
+            "/legacy"
+        )
+        XCTAssertEqual(
+            PushCoordinator.openedNotification(from: payload),
+            .init(notificationID: 13, serverID: serverID)
+        )
+    }
+
     func testReconciliationCorrectsBadgeRemovesStaleAlertsAndMarksOpenedNotification() async {
         let manager = FakeDeliveredNotificationManager()
         let serverID = PushRegistrationService.serverIdentifier(for: server)
@@ -239,7 +263,10 @@ final class PushTests: XCTestCase {
 
         let foreground = Task { await model.reconcileNotifications(via: performer) }
         await requestStarted.wait()
-        await model.reconcileNotifications(openedNotificationID: 13, via: performer)
+        await model.reconcileNotifications(
+            openedNotification: .init(notificationID: 13, serverID: serverID),
+            via: performer
+        )
         responseGate.open()
         await foreground.value
 
@@ -291,6 +318,49 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(performer.requests[0].body["delivered_notification_ids"] as? [Int], [1])
         XCTAssertEqual(performer.requests[1].body["delivered_notification_ids"] as? [Int], [2])
         XCTAssertEqual(manager.badgeCounts, [2])
+    }
+
+    func testOpenedNotificationIsReconciledOnlyWithItsOriginServer() async throws {
+        let otherServer = try ServerURL.parse("https://other.example.com")
+        let originServerID = PushRegistrationService.serverIdentifier(for: server)
+        let selectedServerID = PushRegistrationService.serverIdentifier(for: otherServer)
+        let manager = FakeDeliveredNotificationManager()
+        manager.delivered = [
+            DeliveredNotification(requestIdentifier: "origin", userInfo: ["syrus": [
+                "server_id": originServerID,
+                "notification_id": 13,
+            ]])!,
+            DeliveredNotification(requestIdentifier: "selected", userInfo: ["syrus": [
+                "server_id": selectedServerID,
+                "notification_id": 13,
+            ]])!,
+        ]
+        let performer = FakePerformer()
+        performer.statuses = [200, 200]
+        performer.bodies = [
+            #"{"unread_count":1,"actionable_notification_ids":[13]}"#,
+            #"{"unread_count":0,"actionable_notification_ids":[]}"#,
+        ]
+        let defaults = UserDefaults(suiteName: #function)!
+        defaults.removePersistentDomain(forName: #function)
+        let servers = ServerStore(defaults: defaults)
+        servers.select(otherServer)
+        let model = AppModel(
+            servers: servers,
+            web: WebViewModel(monitorsNetwork: false),
+            push: PushCoordinator(defaults: defaults, reconciler: NotificationReconciler(manager: manager))
+        )
+
+        await model.reconcileNotifications(
+            openedNotification: .init(notificationID: 13, serverID: originServerID),
+            via: performer
+        )
+        servers.select(server)
+        await model.reconcileNotifications(via: performer)
+
+        XCTAssertNil(performer.requests[0].body["opened_notification_id"])
+        XCTAssertEqual(performer.requests[1].body["opened_notification_id"] as? Int, 13)
+        XCTAssertEqual(performer.requests.map { $0.body["delivered_notification_ids"] as? [Int] }, [[13], [13]])
     }
 
     // MARK: Diagnostics
