@@ -16,6 +16,7 @@ struct SyrusApp: App {
                     Task { await model.push.refreshAuthorization() }
                     model.web.resume()
                     model.syncPush()
+                    Task { await model.reconcileNotifications() }
                 }
         }
     }

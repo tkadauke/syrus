@@ -100,6 +100,14 @@ Older app builds continue to handle the same notifications as ordinary tap
 deep links, and devices from older builds receive that legacy payload until
 they register again.
 
+Pushes are grouped consistently by Job, chat, or repository. On foreground
+and after opening a notification, the app asks the selected authenticated
+server for its current unread count, corrects the badge, marks the opened
+notification read, and removes superseded or already-read delivered alerts.
+Alerts from other configured servers are left alone. If the server is offline,
+signed out, or the web session is not ready, reconciliation waits for later
+page activity instead of discarding local alerts.
+
 ## Versioning and release automation
 
 The marketing version is set in `ios/project.yml`; the build number defaults
