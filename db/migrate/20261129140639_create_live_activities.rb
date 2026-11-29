@@ -1,9 +1,9 @@
 class CreateLiveActivities < ActiveRecord::Migration[8.1]
   def change
-    create_table :live_activities do |t|
-      t.references :user, null: false, foreign_key: true
-      t.references :job, null: false, foreign_key: true
-      t.references :mobile_device, null: false, foreign_key: true
+    create_table :live_activities, if_not_exists: true do |t|
+      t.references :user, null: false, foreign_key: false
+      t.references :job, null: false, foreign_key: false
+      t.references :mobile_device, null: false, foreign_key: false
       t.string :activity_id, null: false
       t.string :push_token, null: false
       t.datetime :started_at, null: false
@@ -14,7 +14,7 @@ class CreateLiveActivities < ActiveRecord::Migration[8.1]
       t.timestamps
     end
 
-    add_index :live_activities, :activity_id, unique: true
-    add_index :live_activities, :expires_at
+    add_index :live_activities, :activity_id, unique: true unless index_exists?(:live_activities, :activity_id)
+    add_index :live_activities, :expires_at unless index_exists?(:live_activities, :expires_at)
   end
 end
