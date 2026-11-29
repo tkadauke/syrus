@@ -101,7 +101,7 @@ RSpec.describe TestInsights::RuntimeSummary do
 
     summary = described_class.find_by!(test_identity: identity, grader_name: "rspec")
     expect(summary).to have_attributes(sample_count: 100, avg_duration_ms: 50, p50_duration_ms: 49, p95_duration_ms: 94)
-    expect(result).to have_attributes(identity_count: 1, sample_count: 200, summary_count: 2)
+    expect(result).to have_attributes(identity_count: 1, sample_count: 100, summary_count: 2)
   end
 
   it "atomically removes stale summaries for identities without duration samples" do

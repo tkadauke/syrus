@@ -23,8 +23,7 @@ RSpec.describe RefreshTestRuntimeSummariesJob do
       )
     end
     allow(Syrus::Host::PerformanceLogging).to receive(:phase) do |name, metadata, &block|
-      phases << [ name, metadata ]
-      block.call
+      block.call.tap { phases << [ name, metadata.dup ] }
     end
 
     described_class.perform_now(ids, "rspec")
@@ -94,7 +93,8 @@ RSpec.describe RefreshTestRuntimeSummariesJob do
       summary!(stale, "rspec", 7.hours.ago)
       summary!(stale, all, 1.hour.ago)
       summary!(partial, all, 1.hour.ago)
-      allow(TestInsights::RuntimeSummary).to receive(:refresh_many!)
+      result = TestInsights::RuntimeSummary::RefreshResult.new(identity_count: 3, sample_count: 0, summary_count: 0)
+      allow(TestInsights::RuntimeSummary).to receive(:refresh_many!).and_return(result)
 
       described_class.perform_now([ fresh.id, stale.id, partial.id, unseen.id ], "rspec")
 

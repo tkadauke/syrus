@@ -27,14 +27,15 @@ class RefreshTestRuntimeSummariesJob < Syrus::Host::PluginJob
       ids.each_slice(BATCH_SIZE).with_index(1) do |batch, batch_number|
         batch_telemetry = { batch_number: batch_number, batch_size: batch.size }
         result = Syrus::Host::PerformanceLogging.phase("test_insights.runtime_summary_refresh.batch", batch_telemetry) do
-          TestInsights::RuntimeSummary.refresh_many!(batch, grader_names: [ grader_name ])
+          refresh_result = TestInsights::RuntimeSummary.refresh_many!(batch, grader_names: [ grader_name ])
+          batch_telemetry.merge!(
+            processed_identity_count: refresh_result.identity_count,
+            processed_sample_count: refresh_result.sample_count,
+            summary_count: refresh_result.summary_count
+          )
+          refresh_result
         end
 
-        batch_telemetry.merge!(
-          processed_identity_count: result.identity_count,
-          processed_sample_count: result.sample_count,
-          summary_count: result.summary_count
-        )
         telemetry[:processed_identity_count] += result.identity_count
         telemetry[:processed_sample_count] += result.sample_count
         telemetry[:summary_count] += result.summary_count
