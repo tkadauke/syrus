@@ -160,7 +160,10 @@ function CadenceSummary({ events, formatter }: { events: CalendarEvent[]; format
       <Section.Root className="mb-3 min-w-0" aria-label={t("cadence_bands")}>
         <button aria-expanded={open} className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen(true)} type="button">
           <Text className="shrink-0 font-medium">{t("cadence_summary", { count: events.length })}</Text>
-          <Text className="min-w-0 flex-1 truncate" variant="caption" tone="muted">
+          {/* A visual preview only: as part of the button's name it read every
+              cadence title aloud, the flood this summary exists to prevent.
+              The titles are in the dialog the button opens. */}
+          <Text aria-hidden="true" className="min-w-0 flex-1 truncate" variant="caption" tone="muted">
             {events.map((event) => event.title).join(" · ")}
           </Text>
           <Text className="shrink-0 text-brand" variant="caption">

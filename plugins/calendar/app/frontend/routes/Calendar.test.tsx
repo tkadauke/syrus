@@ -92,6 +92,10 @@ describe("CalendarRoute", () => {
     expect(cadenceBands).toContainElement(summary)
     expect(summary).toHaveClass("flex", "min-w-0")
     expect(screen.queryByRole("button", { name: "Queue cleanup" })).not.toBeInTheDocument()
+    // The summary's title preview is visual only: as part of its accessible
+    // name it read every cadence title aloud.
+    expect(summary).toHaveAccessibleName("1 system cadence View")
+    expect(screen.queryByRole("button", { name: /Queue cleanup/ })).not.toBeInTheDocument()
     expect(screen.getByTestId("week-time-grid")).toBeInTheDocument()
     fireEvent.click(summary)
 
