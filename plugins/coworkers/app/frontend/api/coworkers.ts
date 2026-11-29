@@ -74,6 +74,7 @@ export type CoworkerEnvironmentPayload = {
   feature_enabled: boolean
   source: { repository: string; branch: string; path: string }
   environment: null | {
+    environment_id: number
     state: string
     current_source_revision: null | { id: number; number: number; digest: string; state: string; captured_at: string }
     build_status: null | { request_id: number; state: string; attempts: number; error_code?: string; finished_at?: string }
@@ -102,6 +103,10 @@ export type CoworkerEnvironmentPayload = {
       rollback_eligible: boolean
       created_at: string
     }[]
+    administrator?: {
+      evidence: Record<string, Record<string, unknown>>
+      actions: string[]
+    }
   }
 }
 export type CoworkerConversation = {
@@ -319,6 +324,12 @@ export function fetchCoworkerWorkspace(id: string, search: string) {
 }
 export const retryCoworkerWorkspaceSave = (id: string, chatLinkId: number) => postJson(`/api/v1/app/coworkers/${id}/workspace/retry`, { chat_id: chatLinkId })
 export const fetchCoworkerEnvironment = (id: string) => getJson<CoworkerEnvironmentPayload>(`/api/v1/app/coworkers/${id}/environment`)
+export const invokeCoworkerEnvironmentAction = (coworkerId: string, actionKey: string, revisionId: number | undefined, reason: string) =>
+  postJson<{ ok: boolean; message: string }>(`/api/v1/app/coworkers/${coworkerId}/environment/actions`, {
+    action_key: actionKey,
+    reason,
+    payload: { revision_id: revisionId }
+  })
 export function fetchCoworkerActivity(id: string, search = "", cursors?: { jobs?: string | null; sideChats?: string | null }) {
   const query = new URLSearchParams(search)
   query.delete("tab")

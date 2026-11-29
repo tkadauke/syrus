@@ -34,6 +34,7 @@ import {
   fetchCoworkerTab,
   fetchCoworkerActivity,
   fetchCoworkerEnvironment,
+  invokeCoworkerEnvironmentAction,
   fetchCoworkerApprovals,
   fetchCoworkerWorkspace,
   fetchCoworkers,
@@ -638,6 +639,7 @@ function CoworkerEnvironment({ id }: { id: string }) {
 
       <EnvironmentStatus environment={environment} />
       <EnvironmentHistory environment={environment} />
+      {environment?.administrator ? <EnvironmentAdministratorControls coworkerId={id} environment={environment} onComplete={() => query.refetch()} /> : null}
 
       <Section.Root>
         <Section.Header>
@@ -653,6 +655,53 @@ function CoworkerEnvironment({ id }: { id: string }) {
         </Section.Body>
       </Section.Root>
     </Stack>
+  )
+}
+
+function EnvironmentAdministratorControls({ coworkerId, environment, onComplete }: {
+  coworkerId: string
+  environment: NonNullable<CoworkerEnvironmentPayload["environment"]>
+  onComplete: () => Promise<unknown>
+}) {
+  const { t } = useT("coworkers")
+  const actions = environment.administrator?.actions || []
+  const [action, setAction] = useState(actions[0] || "")
+  const [revisionId, setRevisionId] = useState(environment.candidate_revision?.id || environment.revisions[0]?.id)
+  const [reason, setReason] = useState("")
+  const mutation = useMutation({
+    mutationFn: () => invokeCoworkerEnvironmentAction(coworkerId, action, revisionId, reason.trim()),
+    onSuccess: async () => { setReason(""); await onComplete() }
+  })
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (reason.trim()) mutation.mutate()
+  }
+
+  return (
+    <Section.Root>
+      <Section.Header>
+        <Section.Title>{t("environment.admin_title")}</Section.Title>
+        <Section.Description>{t("environment.admin_description")}</Section.Description>
+      </Section.Header>
+      <Section.Body>
+        <form className="space-y-4" onSubmit={submit}>
+          <label className="block space-y-1"><Text>{t("environment.admin_action")}</Text><Select value={action} onChange={(event) => setAction(event.target.value)}>
+            {actions.map((key) => <option key={key} value={key}>{t(`environment.actions.${key}`)}</option>)}
+          </Select></label>
+          <label className="block space-y-1"><Text>{t("environment.admin_revision")}</Text><Select value={revisionId || ""} onChange={(event) => setRevisionId(Number(event.target.value))}>
+            {environment.revisions.map((revision) => <option key={revision.id} value={revision.id}>{t("environment.revision", { number: revision.number })} · {revision.state}</option>)}
+          </Select></label>
+          <label className="block space-y-1"><Text>{t("environment.admin_reason")}</Text><Textarea value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+          {revisionId && environment.administrator?.evidence[String(revisionId)] ? (
+            <CodeSurface code={JSON.stringify(environment.administrator.evidence[String(revisionId)], null, 2)} mode="multiline" />
+          ) : null}
+          {mutation.isError ? <Notice tone="danger">{mutation.error.message}</Notice> : null}
+          <button className={buttonClasses("danger", "sm")} disabled={!reason.trim() || mutation.isPending} type="submit">
+            {mutation.isPending ? t("environment.admin_running") : t("environment.admin_confirm")}
+          </button>
+        </form>
+      </Section.Body>
+    </Section.Root>
   )
 }
 

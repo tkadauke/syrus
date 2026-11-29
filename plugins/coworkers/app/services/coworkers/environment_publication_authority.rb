@@ -24,6 +24,14 @@ module Coworkers
         deltas: result.subject.risk_deltas,
         summary: result.risk_summary
       )
+      if result.role == :administrator
+        administrator = User.find_by(id: result.context[:administrator_user_id])
+        unless administrator&.admin? && Feature.coworker_custom_environments_enabled? &&
+            revision.candidate? && revision.runtime_image&.pullable?
+          raise EnvironmentRevision::InvalidTransition, "publication is no longer authorized"
+        end
+        return result
+      end
       current = new(owner:, coworker:, environment:, revision:, risk:,
         role: result.role, context: result.context, now:).call
       unless current.allow? && current.subject == result.subject
@@ -31,6 +39,15 @@ module Coworkers
       end
 
       current
+    end
+
+    def self.administrator_approval(user:, owner:, coworker:, environment:, revision:, risk:, reason:)
+      raise EnvironmentRevision::InvalidTransition, "administrator approval is required" unless user.admin?
+      result = new(owner:, coworker:, environment:, revision:, risk:, role: :administrator,
+        context: { administrator_user_id: user.id, reason: reason }).send(:permission_subject)
+      Result.new(decision: :allow, subject: result, risk_summary: risk.summary, action: :publish,
+                 lease: nil, expires_at: nil, inherited_from: nil, role: :administrator,
+                 context: { administrator_user_id: user.id, reason: reason }.freeze)
     end
 
     def initialize(owner:, coworker:, environment:, revision:, risk:, role: AgentRole::COWORKER,

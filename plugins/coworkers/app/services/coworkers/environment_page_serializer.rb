@@ -1,12 +1,13 @@
 class Coworkers::EnvironmentPageSerializer
-  def initialize(environment, coworker:)
+  def initialize(environment, coworker:, administrator: false)
     @environment = environment
     @coworker = coworker
+    @administrator = administrator
   end
 
   def as_json(*)
     snapshot = Coworkers::EnvironmentInspection.new(environment).call
-    Coworkers::EnvironmentInspectionSerializer.new(snapshot).as_json.merge(
+    payload = Coworkers::EnvironmentInspectionSerializer.new(snapshot).as_json.merge(
       "publication_state" => publication_state(snapshot),
       "verification_state" => snapshot.build_revision&.state,
       "current_base_digest" => snapshot.active_base&.digest,
@@ -14,11 +15,35 @@ class Coworkers::EnvironmentPageSerializer
       "revisions" => revisions(snapshot),
       "main_chat_path" => main_chat_path
     )
+    payload.merge!("administrator" => administrator_payload(snapshot)) if administrator
+    payload
   end
 
   private
 
-  attr_reader :environment, :coworker
+  attr_reader :environment, :coworker, :administrator
+
+  def administrator_payload(snapshot)
+    {
+      "evidence" => snapshot.revisions.to_h { |revision|
+        [ revision.id.to_s, revision.build_request&.result&.details.to_h.fetch("evidence", {}) ]
+      },
+      "actions" => administrator_actions(snapshot)
+    }
+  end
+
+  def administrator_actions(snapshot)
+    actions = []
+    actions += %w[approve_coworker_environment_publication deny_coworker_environment_publication] if snapshot.candidate_revision
+    actions << "rollback_coworker_environment" if snapshot.rollback_revisions.any?
+    actions << "revoke_coworker_environment" if snapshot.active_revision || snapshot.candidate_revision
+    actions << "reset_coworker_environment"
+    actions << "rebuild_coworker_environment" if snapshot.active_revision
+    actions << "reverify_coworker_environment" if snapshot.active_revision || snapshot.candidate_revision
+    actions << "terminate_coworker_environment_executions" if snapshot.active_revision
+    actions << "reconcile_coworker_environment"
+    actions
+  end
 
   def publication_state(snapshot)
     if snapshot.candidate_revision

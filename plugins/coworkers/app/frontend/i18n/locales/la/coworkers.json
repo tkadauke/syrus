@@ -416,7 +416,15 @@
     "recovery_title": "Actiones recuperationis",
     "recovery_description": "Constructionem, publicationem, vel regressionem in principali colloquio coworker pete. Regulae permissionis et auditūs valent.",
     "open_chat": "Aperi colloquium principale",
-    "no_recovery": "Colloquium principale non praesto est."
+    "no_recovery": "Colloquium principale non praesto est.",
+    "admin_title": "Instrumenta administratoris", "admin_description": "Evidentia restricta et emendationes auditae. Status iterum in executione probatur.",
+    "admin_action": "Actio", "admin_revision": "Revisio destinata", "admin_reason": "Causa auditūs brevis", "admin_confirm": "Actionem confirma", "admin_running": "Agitur…",
+    "actions": {
+      "approve_coworker_environment_publication": "Publicationem approba", "deny_coworker_environment_publication": "Publicationem nega",
+      "rollback_coworker_environment": "Regredere", "revoke_coworker_environment": "Revoca", "reset_coworker_environment": "Ad basim ordinariam restitue",
+      "rebuild_coworker_environment": "Reaedifica", "reverify_coworker_environment": "Iterum proba", "terminate_coworker_environment_executions": "Executiones termina",
+      "reconcile_coworker_environment": "Acta reconcilia"
+    }
   },
   "detail": {
     "new_side_chat": "Novum colloquium",
