@@ -702,6 +702,12 @@
     "clear_quarantine": "Re-enable after restart",
     "clearing_quarantine": "Clearing quarantine...",
     "heading": "Plugins",
+    "tabs_aria": "Plugin sections",
+    "tabs": {
+      "bundled": "Bundled",
+      "external": "External",
+      "convergence": "Convergence"
+    },
     "convergence_heading": "Fleet convergence",
     "convergence_aria": "Plugin fleet convergence",
     "convergence_loading": "Loading process reports...",

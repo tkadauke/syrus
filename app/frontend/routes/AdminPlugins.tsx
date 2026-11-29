@@ -38,11 +38,15 @@ import { Markdown } from "../lib/Markdown"
 import * as pageReload from "../lib/pageReload"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
 import { DataTable, Input, Page, Select, Surface } from "../components/ui"
+import { UnderlineTabs } from "../components/Tabs"
+
+type PluginsTab = "bundled" | "external" | "convergence"
 
 export function AdminPlugins() {
   const { t } = useT("admin")
   usePageTitle(t("page_title_plugins"))
   const location = useLocation()
+  const [activeTab, setActiveTab] = useState<PluginsTab>("bundled")
 
   const plugins = useQuery({
     queryKey: ["admin", "plugins", location.search],
@@ -61,38 +65,57 @@ export function AdminPlugins() {
         </Page.HeadingGroup>
       </Page.Header>
 
-      <PluginInstallerPanel />
+      <UnderlineTabs
+        activeKey={activeTab}
+        ariaLabel={t("plugins.tabs_aria")}
+        items={([
+          { key: "bundled", label: t("plugins.tabs.bundled") },
+          { key: "external", label: t("plugins.tabs.external") },
+          { key: "convergence", label: t("plugins.tabs.convergence") }
+        ] satisfies { key: PluginsTab; label: string }[])}
+        onSelect={setActiveTab}
+      />
 
-      <PluginConvergencePanel data={plugins.data?.convergence} loading={plugins.isPending} />
+      <div hidden={activeTab !== "external"}>
+        <PluginInstallerPanel />
+      </div>
 
-      {plugins.data?.recovery && (plugins.data.recovery.safe_mode || Object.keys(plugins.data.recovery.quarantines).length > 0) ? (
-        <Surface role="alert">
-          <SectionHeading>{t("plugins.recovery_active")}</SectionHeading>
-          <p className="mt-2 text-sm text-text-secondary">
-            {t("plugins.recovery_active_body", {
-              mode: plugins.data.recovery.safe_mode || t("plugins.none"),
-              count: Object.keys(plugins.data.recovery.quarantines).length
-            })}
-          </p>
-        </Surface>
-      ) : null}
+      <div hidden={activeTab !== "convergence"}>
+        <PluginConvergencePanel data={plugins.data?.convergence} loading={plugins.isPending} />
+      </div>
 
-      {plugins.isPending ? <PanelMessage>{t("plugins.loading")}</PanelMessage> : null}
-      {plugins.isError ? <PanelMessage tone="error">{errorMessage(plugins.error, t("plugins.error_load"))}</PanelMessage> : null}
-      {plugins.isSuccess ? (
-        <AdminFiltersLayout
-          filterBar={
-            <FilterBar
-              filter={plugins.data.filter}
-              filterSchema={plugins.data.controls?.filter_schema || []}
-              pathname={location.pathname}
-              search={location.search}
-            />
-          }
-        >
-          <PluginsView betaModeEnabled={plugins.data.beta_mode_enabled === true} isFiltered={isFiltered} plugins={plugins.data.plugins} />
-        </AdminFiltersLayout>
-      ) : null}
+      <div hidden={activeTab !== "bundled"}>
+        <div className="space-y-4">
+          {plugins.data?.recovery && (plugins.data.recovery.safe_mode || Object.keys(plugins.data.recovery.quarantines).length > 0) ? (
+            <Surface role="alert">
+              <SectionHeading>{t("plugins.recovery_active")}</SectionHeading>
+              <p className="mt-2 text-sm text-text-secondary">
+                {t("plugins.recovery_active_body", {
+                  mode: plugins.data.recovery.safe_mode || t("plugins.none"),
+                  count: Object.keys(plugins.data.recovery.quarantines).length
+                })}
+              </p>
+            </Surface>
+          ) : null}
+
+          {plugins.isPending ? <PanelMessage>{t("plugins.loading")}</PanelMessage> : null}
+          {plugins.isError ? <PanelMessage tone="error">{errorMessage(plugins.error, t("plugins.error_load"))}</PanelMessage> : null}
+          {plugins.isSuccess ? (
+            <AdminFiltersLayout
+              filterBar={
+                <FilterBar
+                  filter={plugins.data.filter}
+                  filterSchema={plugins.data.controls?.filter_schema || []}
+                  pathname={location.pathname}
+                  search={location.search}
+                />
+              }
+            >
+              <PluginsView betaModeEnabled={plugins.data.beta_mode_enabled === true} isFiltered={isFiltered} plugins={plugins.data.plugins} />
+            </AdminFiltersLayout>
+          ) : null}
+        </div>
+      </div>
     </Page.Root>
   )
 }
