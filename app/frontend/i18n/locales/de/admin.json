@@ -546,6 +546,12 @@
     "clearing_quarantine": "Quarantäne wird aufgehoben...",
     "suggested": "Für diese Instanz empfohlen:",
     "heading": "Plugins",
+    "tabs_aria": "Plugin-Bereiche",
+    "tabs": {
+      "bundled": "Gebündelt",
+      "external": "Extern",
+      "convergence": "Konvergenz"
+    },
     "convergence_heading": "Flotten-Konvergenz",
     "convergence_aria": "Konvergenz der Plugin-Flotte",
     "convergence_loading": "Prozessmeldungen werden geladen...",

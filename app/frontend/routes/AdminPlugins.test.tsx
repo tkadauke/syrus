@@ -102,6 +102,29 @@ describe("AdminPlugins", () => {
     await i18n.changeLanguage("en")
   })
 
+  it("separates bundled, external, and convergence plugin workspaces into tabs", async () => {
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse({
+        plugins: [],
+        convergence: { desired_revision: 1, divergence_threshold_seconds: 300, processes: [] }
+      })
+    )
+
+    renderRoute(<AdminPlugins />)
+
+    expect(await screen.findByText("No plugins registered")).toBeVisible()
+    expect(screen.getByLabelText("Plugin fleet convergence")).not.toBeVisible()
+    expect(screen.getByLabelText("External plugin installer")).not.toBeVisible()
+
+    fireEvent.click(screen.getByRole("button", { name: "External" }))
+    expect(screen.getByLabelText("External plugin installer")).toBeVisible()
+    expect(screen.getByText("No plugins registered")).not.toBeVisible()
+
+    fireEvent.click(screen.getByRole("button", { name: "Convergence" }))
+    expect(screen.getByLabelText("Plugin fleet convergence")).toBeVisible()
+    expect(screen.getByLabelText("External plugin installer")).not.toBeVisible()
+  })
+
   it("shows recovery state and clears one quarantined plugin", async () => {
     const fetchMock = vi.spyOn(window, "fetch").mockResolvedValue(
       jsonResponse({
@@ -1428,6 +1451,7 @@ describe("AdminPlugins", () => {
     })
 
     renderRoute(<AdminPlugins />)
+    fireEvent.click(screen.getByRole("button", { name: "External" }))
 
     expect(await screen.findByText("weather 2.0.0")).toBeInTheDocument()
     expect(screen.getByText("routes: +/weather / −/forecast")).toBeInTheDocument()
@@ -1495,6 +1519,7 @@ describe("AdminPlugins", () => {
       return Promise.resolve(jsonResponse({ plugins: [] }))
     })
     renderRoute(<AdminPlugins />)
+    fireEvent.click(screen.getByRole("button", { name: "External" }))
     expect(await screen.findByText("Canonical")).toBeInTheDocument()
     expect(screen.getByText("Environment-provided · read-only")).toBeInTheDocument()
     expect(screen.getByText("Cached data is stale.")).toBeInTheDocument()
@@ -1553,6 +1578,7 @@ describe("AdminPlugins", () => {
       return Promise.resolve(jsonResponse({ plugins: [] }))
     })
     renderRoute(<AdminPlugins />)
+    fireEvent.click(screen.getByRole("button", { name: "External" }))
     expect((await screen.findAllByText("weather")).length).toBe(2)
     expect(screen.getByText("broken: timeout")).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText("Registry"), { target: { value: "partners" } })
