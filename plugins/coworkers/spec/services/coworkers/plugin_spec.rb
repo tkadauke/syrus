@@ -83,6 +83,31 @@ RSpec.describe "Coworkers plugin" do
     )
   end
 
+  it "deletes coworker environment projections without deleting generic runtime image evidence" do
+    repository = Factories.repository(user: owner)
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Disposable", handle: "disposable",
+      workspace_repo: repository.remote_url)
+    environment = Coworkers::Environment.create!(coworker:, state: "active")
+    namespace = RuntimeImageNamespace.create!(name: "coworker-deletion", owner_kind: "coworker_environment",
+      owner_ref: coworker.id.to_s, provider_key: "test")
+    image = RuntimeImage.create!(runtime_image_namespace: namespace, digest: "sha256:#{'a' * 64}",
+      platform: "linux/amd64", source_kind: "coworker_environment", source_ref: "revision-1",
+      source_digest: "sha256:#{'b' * 64}", availability: "available", verification_state: "candidate",
+      provenance: { "builder" => "isolated", "recipe_digest" => "sha256:#{'c' * 64}" },
+      published_at: Time.current)
+    revision = environment.revisions.create!(number: 1, state: "active", source_digest: image.source_digest,
+      runtime_image: image)
+    environment.update!(active_revision: revision, active_runtime_image: image)
+
+    expect { coworker.destroy! }.to change(Coworkers::Environment, :count).by(-1)
+
+    expect(RuntimeImage.find(image.id)).to have_attributes(
+      digest: image.digest, source_digest: image.source_digest,
+      provenance: include("builder" => "isolated", "recipe_digest" => "sha256:#{'c' * 64}")
+    )
+    expect(RuntimeImageNamespace.find(namespace.id)).to be_present
+  end
+
   it "is experimental and disabled by default" do
     manifest = Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "coworkers" }
 
