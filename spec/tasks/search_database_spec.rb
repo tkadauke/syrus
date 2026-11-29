@@ -65,6 +65,14 @@ RSpec.describe "syrus:prepare_search" do
         tokenize = 'porter unicode61'
       )
     SQL
+    # A real pre-existing table holds current rows. Without one, the search
+    # below would take the freshness self-heal path (ensure_fresh! ->
+    # rebuild!) instead of reading the stale columns.
+    SearchRecord.connection.exec_insert(
+      "INSERT INTO operational_log_fts (message, context_text, operational_log_event_id, occurred_at, level, role, hostname, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "Stale row",
+      [ "grader failed", "", stale_event.id, stale_event.occurred_at.utc.iso8601(6), "error", "worker", "host-a", "spec" ]
+    )
 
     expect { OperationalLogIndex.search(since: 1.hour.ago) }
       .to raise_error(ActiveRecord::StatementInvalid, /no such column: context_json/)
