@@ -16,6 +16,7 @@ class MobileDevice < ApplicationRecord
   validates :token, presence: true, length: { maximum: 191 },
                     format: { with: /\A[0-9a-fA-F]+\z/, message: "must be a hex-encoded device token" }
   validates :bundle_id, presence: true
+  validates :server_identifier, length: { is: 64 }, format: { with: /\A[0-9a-f]+\z/ }, allow_nil: true
   validates :last_registered_at, presence: true
 
   scope :active, -> { where(disabled_at: nil) }

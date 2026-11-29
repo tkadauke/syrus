@@ -2890,6 +2890,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_132334) do
     t.datetime "last_delivered_at"
     t.datetime "disabled_at"
     t.string "disabled_reason"
+    t.string "server_identifier", limit: 64
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["platform", "token"], name: "index_mobile_devices_on_platform_and_token", unique: true

@@ -176,7 +176,9 @@ signed-in web view** (it reuses the session cookie and CSRF token, so the app
 stores no credentials):
 
 - `POST /api/v1/app/mobile_devices` — `token`, `bundle_id`, `apns_environment`
-  (`sandbox` for Debug, `production` for Release), `device_name`, `app_version`, `os_version`.
+  (`sandbox` for Debug, `production` for Release), `device_name`, `app_version`,
+  `os_version`, and the opaque `server_identifier` used to bind actions to the
+  selected server.
   Tokens are tied to the user and session; signing out deletes them, and a
   token re-registered by another user moves to that user.
 - `DELETE /api/v1/app/mobile_devices/unregister` — `token`.
@@ -184,6 +186,12 @@ stores no credentials):
 Whenever Syrus creates an in-app `Notification` for a user with registered
 devices, `MobilePushDeliveryJob` sends it via APNs (token auth, HTTP/2) with
 the unread count as badge and `syrus.target_path` for deep linking on tap.
+Current builds additionally accept a versioned, server-bound allowlist of
+notification actions. Open Job and View PR navigate directly; approve and
+retry only open the authenticated Job page for confirmation and never mutate
+from the notification handler. Older builds ignore these extra fields, while
+older registrations continue receiving the legacy deep-link-only payload until
+the app registers again.
 Devices APNs reports as invalid (`410`, `BadDeviceToken`, `Unregistered`) are disabled.
 
 ### Prerequisites (cannot be exercised in CI or on the simulator)

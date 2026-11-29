@@ -55,6 +55,22 @@ Job titles, diffs, search queries, secrets, credentials, or private attachment
 metadata or content. Signing out or removing a server deletes that server's
 entries, and stale Spotlight results cannot restore a removed server.
 
+## Notification actions
+
+Current iOS builds support a versioned, allowlisted action contract. Syrus
+computes the available actions at delivery time using the same Job visibility,
+write access, approval, and retry eligibility rules as the web UI. Navigation
+actions can open the Job or its pull request. Approval and retry actions never
+mutate from the notification: they open the signed-in Job page so the operator
+can review and confirm the action.
+
+Action payloads are bound to the server recorded when the device registered.
+The app rejects unknown versions, unknown actions, malformed targets, category
+mismatches, and actions originating from a different configured server. Older
+app versions ignore the extra payload fields and retain the normal notification
+tap deep link. Devices registered by older app versions receive the legacy
+deep-link-only payload until they register again with a current build.
+
 ## Diagnosing push setup
 
 `GET /api/v1/app/mobile_devices` returns the signed-in user's registered
