@@ -14,6 +14,7 @@ type NativeIntakeItem = {
 }
 
 export type NativeCaptureSource = "camera" | "photos" | "files" | "scan"
+export type NativeIntakeError = "policy" | "read"
 
 type NativeIntakeHandler = {
   postMessage: (request: { action: "list" | "read" | "acknowledge" | "capture"; id?: string; source?: NativeCaptureSource; chatPath?: string }) => Promise<unknown>
@@ -56,12 +57,27 @@ function belongsToCurrentChat(item: NativeIntakeItem): boolean {
   return window.location.pathname.replace(/\/$/, "") === expected
 }
 
+function fileBatchAllowed(items: NativeIntakeItem[], existingAttachments: ChatComposeAttachment[]): boolean {
+  const files = items.filter((item) => item.kind === "file" && belongsToCurrentChat(item) && !imported.has(item.id) && !importsInFlight.has(item.id))
+  if (existingAttachments.length + files.length > CHAT_ATTACHMENT_MAX_COUNT) return false
+
+  const existingBytes = existingAttachments.reduce((sum, attachment) => sum + attachment.size, 0)
+  const incomingBytes = files.reduce((sum, item) => sum + item.size, 0)
+  if (existingBytes + incomingBytes > CHAT_ATTACHMENT_TOTAL_MAX_BYTES) return false
+
+  return files.every((item) => {
+    const name = item.name || "attachment"
+    const mimeType = item.mimeType || "application/octet-stream"
+    return item.size <= CHAT_ATTACHMENT_MAX_BYTES && chatAttachmentTypeAllowed(name, mimeType)
+  })
+}
+
 export async function importNativeIntake(
   chatId: string,
   existingAttachments: ChatComposeAttachment[],
   onText: (value: string) => void,
   onAttachment: (attachment: ChatComposeAttachment) => void,
-  onError: () => void
+  onError: (error: NativeIntakeError) => void
 ): Promise<void> {
   const bridge = handler()
   if (!bridge) return
@@ -72,7 +88,12 @@ export async function importNativeIntake(
     items = Array.isArray(response) ? (response as NativeIntakeItem[]) : []
   } catch {
     // handled-error-expected: native bridge/storage failures are surfaced in the composer.
-    onError()
+    onError("read")
+    return
+  }
+
+  if (!fileBatchAllowed(items, existingAttachments)) {
+    onError("policy")
     return
   }
 
@@ -84,7 +105,7 @@ export async function importNativeIntake(
         await bridge.postMessage({ action: "acknowledge", id: item.id })
       } catch {
         // handled-error-expected: leave the native item staged and surface the retryable failure.
-        onError()
+        onError("read")
       }
       continue
     }
@@ -96,14 +117,6 @@ export async function importNativeIntake(
       } else {
         const name = item.name || "attachment"
         const mimeType = item.mimeType || "application/octet-stream"
-        const totalBytes = pendingAttachments.reduce((sum, attachment) => sum + attachment.size, 0) + item.size
-        if (
-          pendingAttachments.length >= CHAT_ATTACHMENT_MAX_COUNT ||
-          item.size > CHAT_ATTACHMENT_MAX_BYTES ||
-          totalBytes > CHAT_ATTACHMENT_TOTAL_MAX_BYTES ||
-          !chatAttachmentTypeAllowed(name, mimeType)
-        )
-          throw new Error("unsupported intake")
         const encoded = await bridge.postMessage({ action: "read", id: item.id })
         if (typeof encoded !== "string") throw new Error("missing intake data")
         const uploaded = await uploadChatAttachment(chatId, new File([decodeBase64(encoded)], name, { type: mimeType }))
@@ -119,7 +132,7 @@ export async function importNativeIntake(
       await bridge.postMessage({ action: "acknowledge", id: item.id })
     } catch {
       // handled-error-expected: uploads remain staged and the composer shows its attachment error.
-      onError()
+      onError("read")
     } finally {
       importsInFlight.delete(item.id)
     }
