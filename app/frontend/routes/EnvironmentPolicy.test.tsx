@@ -7,7 +7,17 @@ import { EnvironmentPolicy } from "./EnvironmentPolicy"
 
 const payload = {
   policy: {
-    builder: { max_concurrent_builds: 2, max_concurrent_per_namespace: 1, max_attempts: 3, cpus: 2, memory_bytes: 4096, storage_bytes: 8192, timeout_seconds: 1500, log_bytes: 1024, max_output_bytes: 8192 },
+    builder: {
+      max_concurrent_builds: 2,
+      max_concurrent_per_namespace: 1,
+      max_attempts: 3,
+      cpus: 2,
+      memory_bytes: 4096,
+      storage_bytes: 8192,
+      timeout_seconds: 1500,
+      log_bytes: 1024,
+      max_output_bytes: 8192
+    },
     verification: { blocked_severities: ["critical", "high"], prohibited_packages: [] },
     base: { supported_abi_min: 1, supported_abi_max: 1, automatic_rollback_threshold: 3 },
     revocation: { severe_running_turns: "terminate" as const },
@@ -20,16 +30,24 @@ const payload = {
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<MemoryRouter><QueryClientProvider client={client}><EnvironmentPolicy /></QueryClientProvider></MemoryRouter>)
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <EnvironmentPolicy />
+      </QueryClientProvider>
+    </MemoryRouter>
+  )
 }
 
 describe("EnvironmentPolicy", () => {
   afterEach(() => vi.restoreAllMocks())
 
   it("shows safe registry status and saves the edited policy", async () => {
-    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((_input, init) => Promise.resolve(
-      jsonResponse(init?.method === "PATCH" ? { ...payload, message: "Environment policy updated." } : payload)
-    ))
+    const fetchSpy = vi
+      .spyOn(window, "fetch")
+      .mockImplementation((_input, init) =>
+        Promise.resolve(jsonResponse(init?.method === "PATCH" ? { ...payload, message: "Environment policy updated." } : payload))
+      )
     renderPage()
 
     expect(await screen.findByText("https://registry.example/syrus")).toBeInTheDocument()
