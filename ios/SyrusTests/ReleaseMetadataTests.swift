@@ -51,12 +51,56 @@ final class ReleaseMetadataTests: XCTestCase {
         for name in expected { XCTAssertEqual(actions[name]?["openAppWhenRun"] as? Bool, true, name) }
     }
 
-    func testShortcutPhrasesAreBundledForEverySupportedLocalization() {
+    func testIntentMetadataAndShortcutPhrasesAreBundledForEverySupportedLocalization() throws {
+        let intentKeys = [
+            "Open Approvals",
+            "Open your Syrus approval inbox without approving anything.",
+            "Server",
+            "Open Running Jobs",
+            "Open the running Jobs view in Syrus.",
+            "Open Repository Health",
+            "Open Syrus repository health.",
+            "Open Job",
+            "Open a Syrus Job by its canonical ID.",
+            "Job ID",
+            "What is the canonical Job ID?",
+            "Which Syrus server contains this Job?",
+            "Open New Chat",
+            "Open a new Syrus chat.",
+            "Syrus Server",
+            "Approvals",
+            "Running Jobs",
+            "Repository Health",
+            "New Chat",
+        ]
+        let phraseKeys = [
+            "Open approvals in ${applicationName}",
+            "Show my ${applicationName} approvals",
+            "Open running Jobs in ${applicationName}",
+            "Show running ${applicationName} Jobs",
+            "Open repository health in ${applicationName}",
+            "Show ${applicationName} repository health",
+            "Open a Job in ${applicationName}",
+            "Show a Job in ${applicationName}",
+            "Start a new chat in ${applicationName}",
+            "Open a new ${applicationName} chat",
+        ]
+
         for localization in ["de", "la"] {
-            XCTAssertNotNil(
-                bundle.path(forResource: "AppShortcuts", ofType: "strings", inDirectory: nil, forLocalization: localization),
-                localization
-            )
+            let intents = try localizedStrings(named: "Localizable", localization: localization)
+            let phrases = try localizedStrings(named: "AppShortcuts", localization: localization)
+
+            for key in intentKeys { XCTAssertFalse(intents[key, default: ""].isEmpty, "\(localization): \(key)") }
+            for key in phraseKeys { XCTAssertFalse(phrases[key, default: ""].isEmpty, "\(localization): \(key)") }
         }
+    }
+
+    private func localizedStrings(named name: String, localization: String) throws -> [String: String] {
+        let path = try XCTUnwrap(
+            bundle.path(forResource: name, ofType: "strings", inDirectory: nil, forLocalization: localization),
+            localization
+        )
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        return try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String])
     }
 }
