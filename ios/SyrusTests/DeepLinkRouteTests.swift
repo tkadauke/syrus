@@ -12,6 +12,9 @@ final class DeepLinkRouteTests: XCTestCase {
             ("/epics/EPIC-3?tab=jobs", "/epics/EPIC-3?tab=jobs"),
             ("/workflows/12?token=secret", "/workflows/12"),
             ("/repositories/5?tab=delivery", "/repositories/5?tab=delivery"),
+            ("/repositories", "/repositories"),
+            ("/dashboard/jobs?state=running&token=secret", "/dashboard/jobs?state=running"),
+            ("/chats/new?token=secret", "/chats/new"),
             ("/permissions/inbox?page=2", "/permissions/inbox?page=2"),
             ("/notifications?page=3", "/notifications?page=3"),
         ]

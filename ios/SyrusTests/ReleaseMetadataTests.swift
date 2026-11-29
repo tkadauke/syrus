@@ -33,4 +33,30 @@ final class ReleaseMetadataTests: XCTestCase {
         XCTAssertTrue(text.contains("PRODUCT_BUNDLE_IDENTIFIER = $(SYRUS_IOS_BUNDLE_ID)"))
         XCTAssertNotNil(bundle.bundleIdentifier)
     }
+
+    func testAppIntentMetadataContainsTheReadOnlyEntryPoints() throws {
+        let metadata = try XCTUnwrap(bundle.resourceURL?.appendingPathComponent("Metadata.appintents/extract.actionsdata"))
+        let data = try Data(contentsOf: metadata)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let actions = try XCTUnwrap(payload["actions"] as? [String: [String: Any]])
+        let expected = [
+            "OpenApprovalsIntent",
+            "OpenRunningJobsIntent",
+            "OpenRepositoryHealthIntent",
+            "OpenJobIntent",
+            "OpenNewChatIntent",
+        ]
+
+        XCTAssertEqual(Set(actions.keys), Set(expected))
+        for name in expected { XCTAssertEqual(actions[name]?["openAppWhenRun"] as? Bool, true, name) }
+    }
+
+    func testShortcutPhrasesAreBundledForEverySupportedLocalization() {
+        for localization in ["de", "la"] {
+            XCTAssertNotNil(
+                bundle.path(forResource: "AppShortcuts", ofType: "strings", inDirectory: nil, forLocalization: localization),
+                localization
+            )
+        }
+    }
 }
