@@ -73,20 +73,27 @@ module Mcp::Tools
         context = McpToolContext.from_server_context(server_context)
         return unless context.role.in?([ AgentRole::COWORKER_CHAT, AgentRole::COWORKER ])
 
+        tool_name = McpToolRegistry.tool_name_for(tool)
+        execution_arguments = arguments
+        if context.agent_actor&.respond_to?(:permission_arguments_for)
+          arguments = context.agent_actor.permission_arguments_for(tool_name, arguments)
+        end
         server_context.delete(:coworker_job_autonomy_refusal)
         server_context.delete(:coworker_job_autonomy_shadow)
         descriptor = Mcp::CoworkerToolCatalog.resolve(tool, chat_session: context.chat_session)
         raise AuthorizationError, "tool is not available to coworkers" unless descriptor
-        return if context.agent_actor&.authorizes_own_chat_read?(McpToolRegistry.tool_name_for(tool), arguments)
+        return if context.agent_actor&.authorizes_own_chat_read?(tool_name, arguments)
         if autonomous_coworker_job_action?(tool, context, server_context, arguments)
           enforce_coworker_policy_without_generic_request(context:, server_context:, descriptor:, arguments:)
           return
         end
         if server_context[:coworker_job_autonomy_shadow]
-          return create_coworker_pending_action(context:, server_context:, descriptor:, arguments:, always_pending: true)
+          return create_coworker_pending_action(context:, server_context:, descriptor:, arguments:,
+            execution_arguments:, always_pending: true)
         end
         if server_context[:coworker_job_autonomy_refusal].present?
-          return create_coworker_pending_action(context:, server_context:, descriptor:, arguments:, always_pending: true)
+          return create_coworker_pending_action(context:, server_context:, descriptor:, arguments:,
+            execution_arguments:, always_pending: true)
         end
         if descriptor.ungated
           audit_essential!(context, coworker_capability_descriptor(descriptor), arguments)
@@ -100,7 +107,7 @@ module Mcp::Tools
 
         protected_path = protected_coworker_workspace_path?(context, descriptor, arguments)
         create_coworker_pending_action(context:, server_context:, descriptor:,
-          arguments:, always_pending: protected_path)
+          arguments:, execution_arguments:, always_pending: protected_path)
       end
 
       def autonomous_coworker_job_action?(tool, context, server_context, arguments)
@@ -309,7 +316,8 @@ module Mcp::Tools
         create_coworker_pending_action(context:, server_context:, descriptor:, arguments:, always_pending:, action:)
       end
 
-      def create_coworker_pending_action(context:, server_context:, descriptor:, arguments:, always_pending: false, action: "coworker_tool_call")
+      def create_coworker_pending_action(context:, server_context:, descriptor:, arguments:, execution_arguments: arguments,
+        always_pending: false, action: "coworker_tool_call")
         capability_descriptor = if descriptor.tool
           McpToolRegistry.entries(surface: :coworker).find { |entry| entry.tool == descriptor.tool }&.descriptor
         else
@@ -324,7 +332,7 @@ module Mcp::Tools
           action: action,
           payload: {
             "tool_name" => descriptor.tool_name,
-            "arguments" => arguments.stringify_keys,
+            "arguments" => execution_arguments.stringify_keys,
             "run_id" => context.run&.id,
             "origin_message_id" => server_context[:current_message]&.id,
             "approval_policy" => "queue",
