@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Keeps the Syrus server's `mobile_devices` registry in step with the APNs
@@ -65,6 +66,7 @@ final class PushRegistrationService {
             "device_name": info.deviceName,
             "app_version": info.appVersion,
             "os_version": info.osVersion,
+            "server_identifier": Self.serverIdentifier(for: server),
         ]
         guard let status = try? await performer.send(method: "POST", path: Self.registerPath, jsonBody: body) else {
             lastSync = .pageNotReady
@@ -77,6 +79,10 @@ final class PushRegistrationService {
         lastSyncedKey = key
         lastSync = .synced
         return true
+    }
+
+    static func serverIdentifier(for server: ServerURL) -> String {
+        SHA256.hash(data: Data(server.description.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Removes this token from `server` (used when leaving a server).

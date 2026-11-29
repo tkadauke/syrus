@@ -7,6 +7,10 @@ import UserNotifications
 /// `PushRegistrationService`.
 @MainActor
 final class PushCoordinator: ObservableObject {
+    enum ActionDestination: Equatable {
+        case path(String)
+        case externalURL(URL)
+    }
     static let tokenDefaultsKey = "syrus.push.deviceToken"
 
     @Published private(set) var authorization: UNAuthorizationStatus = .notDetermined
@@ -90,6 +94,20 @@ final class PushCoordinator: ObservableObject {
         events.deepLink(outcome)
         if case .path(let path) = outcome { return path }
         return nil
+    }
+
+    func notificationAction(identifier: String, categoryIdentifier: String, userInfo: [AnyHashable: Any], server: ServerURL?) -> ActionDestination? {
+        guard let server,
+              let contract = NotificationActionContract.decode(
+                  from: userInfo,
+                  categoryIdentifier: categoryIdentifier,
+                  selectedServerID: PushRegistrationService.serverIdentifier(for: server)
+              ),
+              let action = contract.action(for: identifier) else { return nil }
+
+        events.pushReceived(userInfo: userInfo, foreground: false)
+        if action.id == "view_pr", let url = URL(string: action.target) { return .externalURL(url) }
+        return .path(action.target)
     }
 
     /// Forgets per-server diagnostics state when the operator leaves a server.

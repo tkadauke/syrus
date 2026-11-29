@@ -25,11 +25,10 @@ module MobileDevices
 
       user = @notification.user
       unread = user.notifications.unread.count
-      payload = payload_for(unread)
       delivered = 0
 
       user.mobile_devices.active.find_each do |device|
-        result = @client.deliver(device: device, payload: payload, collapse_id: "notification-#{@notification.id}")
+        result = @client.deliver(device: device, payload: payload_for(unread, device: device), collapse_id: "notification-#{@notification.id}")
         if result.success?
           device.update_columns(last_delivered_at: Time.current)
           delivered += 1
@@ -44,8 +43,9 @@ module MobileDevices
       delivered
     end
 
-    def payload_for(unread_count)
-      {
+    def payload_for(unread_count, device: nil)
+      action_contract = NotificationActionContract.new(@notification).as_json if device&.server_identifier.present?
+      payload = {
         aps: {
           alert: { title: TITLE, body: @notification.body },
           badge: unread_count,
@@ -60,6 +60,12 @@ module MobileDevices
           target_path: @notification.target_path
         }.compact
       }
+      if action_contract
+        payload[:aps][:category] = action_contract.fetch(:category)
+        payload[:syrus][:server_id] = device.server_identifier
+        payload[:syrus][:action_contract] = action_contract.except(:category)
+      end
+      payload
     end
   end
 end
