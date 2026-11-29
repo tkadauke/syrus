@@ -48,7 +48,8 @@ app corrects its badge and removes only stale alerts belonging to the selected
 server. Up to 100 opened notification IDs are retained per server and marked
 read together after connectivity recovers. Offline, signed-out, and
 not-yet-loaded web states leave device state untouched and retry after later
-page activity.
+page activity. Older servers that acknowledge only one opened alert at a time
+are drained without discarding the remaining queued alerts.
 
 ## Diagnosing push setup
 
