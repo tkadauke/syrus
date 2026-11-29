@@ -80,6 +80,30 @@ events:
       approve: feature
 ```
 
+Failed-workflow scenarios can assert the current Job-page recovery answer. The
+expectation pins the decision kind, recommended action, target step kind, and
+whether the failure classification is declared eligible for automatic retry:
+
+```yaml
+expect:
+  recovery:
+    feature:
+      decision_kind: measured_failure
+      action: repair_with_guidance
+      target_step_kind: prepare
+      automatic: false
+```
+
+Use the `operator_recover` action to execute that recommendation through the
+same failed-step or implementation retry mode selected by the Job page:
+
+```yaml
+events:
+  - name: recover the failed attempt
+    when: { job: { id: feature, state: failed } }
+    do: { operator_recover: feature }
+```
+
 Provider usage can be exhausted and refreshed mid-scenario to reproduce a
 quota-outage pause and its automatic resume. `exhaust_provider_usage` records
 exhausted usage evidence so the real availability gate, circuit breaker, and
