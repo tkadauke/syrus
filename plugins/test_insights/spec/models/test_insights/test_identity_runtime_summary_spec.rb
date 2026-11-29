@@ -97,10 +97,31 @@ RSpec.describe TestInsights::RuntimeSummary do
       create_case!(test_run: rspec, grader_name: "rspec", duration_ms: index, created_at: index.minutes.ago)
     end
 
-    described_class.refresh_many!([ identity.id ], grader_names: [ "rspec" ])
+    result = described_class.refresh_many!([ identity.id ], grader_names: [ "rspec" ])
 
     summary = described_class.find_by!(test_identity: identity, grader_name: "rspec")
     expect(summary).to have_attributes(sample_count: 100, avg_duration_ms: 50, p50_duration_ms: 49, p95_duration_ms: 94)
+    expect(result).to have_attributes(identity_count: 1, sample_count: 200, summary_count: 2)
+  end
+
+  it "atomically removes stale summaries for identities without duration samples" do
+    described_class.create!(
+      repository: repository,
+      test_identity: identity,
+      grader_name: "rspec",
+      window: described_class::RECENT_100_WINDOW,
+      sample_count: 1,
+      avg_duration_ms: 100,
+      p50_duration_ms: 100,
+      p95_duration_ms: 100,
+      min_duration_ms: 100,
+      max_duration_ms: 100
+    )
+
+    result = described_class.refresh_many!([ identity.id ], grader_names: [ "rspec" ])
+
+    expect(result).to have_attributes(identity_count: 1, sample_count: 0, summary_count: 0)
+    expect(described_class.where(test_identity: identity)).to be_empty
   end
 
   it "keeps the all-graders row bounded to the latest 100 executions" do
