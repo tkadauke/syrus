@@ -70,7 +70,7 @@ module App
 
         volatile, cacheable = folders.partition { |folder| volatile_smart_folder_count?(folder) }
         cacheable = cacheable.select { |folder| smart_folder_count_needed?(folder) }
-        cached_counts = cacheable.empty? ? {} : Rails.cache.fetch(smart_folder_counts_cache_key(cacheable)) do
+        cached_counts = cacheable.empty? ? {} : Rails.cache.fetch(smart_folder_counts_cache_key(cacheable), expires_in: App::DashboardChromeCache::COUNTS_EXPIRES_IN) do
           PerformanceLogging.phase("dashboard_smart_folders.counts", subject: subject, count: cacheable.size) do
             cacheable.to_h do |folder|
               count = PerformanceLogging.phase("dashboard_smart_folders.count", subject: subject, folder_id: folder.id, builtin_key: folder.builtin_key) do

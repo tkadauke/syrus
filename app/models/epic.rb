@@ -1,5 +1,6 @@
 class Epic < ApplicationRecord
   include AASM
+  include TracksCommittedColumns
   include AutoApproveModes
   include HasProposer
 
@@ -71,7 +72,7 @@ class Epic < ApplicationRecord
   after_create :seed_parsed_epic_dependencies
   after_create :resolve_pending_epic_dependencies_targeting_self
   after_create_commit :broadcast_app_epic_created
-  after_commit -> { App::DashboardChromeCache.invalidate_counts!(repository_id, subjects: %w[job epic]) }
+  after_commit :invalidate_dashboard_counts
   after_update_commit :sync_job_epic_titles, if: :saved_change_to_title?
   after_update_commit :record_version, if: :title_or_description_changed?
   # One declaration for both -- see Job: Rails keeps only the last commit
@@ -551,6 +552,12 @@ class Epic < ApplicationRecord
   end
 
   private
+
+  def invalidate_dashboard_counts
+    return unless App::DashboardChromeCache.count_relevant_change?(committed_columns)
+
+    App::DashboardChromeCache.invalidate_counts!(repository_id, subjects: %w[job epic])
+  end
 
   def start_implementing_block_reason(actor)
     actor_user = epic_advancement_actor(actor)

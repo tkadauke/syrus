@@ -2250,7 +2250,12 @@ RSpec.describe App::DashboardPayload, :ci_only do
   describe "smart folder count caching" do
     before { SmartFolder.ensure_builtins_for_subject!("job") }
 
-    it "keeps stable sidebar counts cached beyond two minutes and recomputes volatile counts" do
+    # A TTL-aligned instant after the setup records' commits have settled; see
+    # spec/services/app/dashboard_counts_cache_spec.rb for the bucket contract.
+    let(:counts_t0) { Time.zone.at(((Time.current.to_i / App::DashboardChromeCache::COUNTS_TTL) + 2) * App::DashboardChromeCache::COUNTS_TTL) }
+    let(:revision_step) { (App::DashboardChromeCache::COUNT_REVISION_GRANULARITY * 2).seconds }
+
+    it "keeps stable sidebar counts cached within the counts TTL and recomputes volatile counts" do
       cache_store = ActiveSupport::Cache::MemoryStore.new
       fetch_keys = []
       computed_folder_ids = []
@@ -2266,8 +2271,8 @@ RSpec.describe App::DashboardPayload, :ci_only do
         method.call(folder)
       end
 
-      first = call(subject: "job", section: "chrome")
-      second = travel 3.minutes do
+      first = travel_to(counts_t0) { call(subject: "job", section: "chrome") }
+      second = travel_to(counts_t0 + (App::DashboardChromeCache::COUNTS_TTL - 1).seconds) do
         call(subject: "job", section: "chrome")
       end
       active_folder_id = first[:active_smart_folder_id]
@@ -2344,18 +2349,23 @@ RSpec.describe App::DashboardPayload, :ci_only do
         method.call(counted_folder)
       end
 
-      call(subject: "job", section: "chrome")
-      call(subject: "job", section: "chrome")
+      # Each mutation lands in its own revision bucket (same-bucket follow-ups
+      # are coalesced and surface a bucket later), all within one TTL bucket.
+      travel_to(counts_t0) { call(subject: "job", section: "chrome") }
+      travel_to(counts_t0 + 1.second) { call(subject: "job", section: "chrome") }
       expect(computed_folder_ids.count(folder.id)).to eq(1)
 
-      job.update!(priority: "high")
-      call(subject: "job", section: "chrome")
-      workflow.update!(state: "running")
-      call(subject: "job", section: "chrome")
-      epic.update!(title: "Updated epic")
-      call(subject: "job", section: "chrome")
-      folder.update!(name: "Renamed backlog work")
-      call(subject: "job", section: "chrome")
+      [
+        -> { job.update!(priority: "high") },
+        -> { workflow.update!(state: "running") },
+        -> { epic.update!(title: "Updated epic") },
+        -> { folder.update!(name: "Renamed backlog work") }
+      ].each.with_index(1) do |mutation, step|
+        travel_to(counts_t0 + revision_step * step) do
+          mutation.call
+          call(subject: "job", section: "chrome")
+        end
+      end
 
       expect(computed_folder_ids.count(folder.id)).to eq(5)
     end
@@ -2382,10 +2392,12 @@ RSpec.describe App::DashboardPayload, :ci_only do
         method.call(counted_folder)
       end
 
-      first = call(subject: "workflow", section: "chrome", ownership_scope: "mine")
-      cached = call(subject: "workflow", section: "chrome", ownership_scope: "mine")
-      job.update!(owner_user: other_user)
-      invalidated = call(subject: "workflow", section: "chrome", ownership_scope: "mine")
+      first = travel_to(counts_t0) { call(subject: "workflow", section: "chrome", ownership_scope: "mine") }
+      cached = travel_to(counts_t0 + 1.second) { call(subject: "workflow", section: "chrome", ownership_scope: "mine") }
+      invalidated = travel_to(counts_t0 + revision_step) do
+        job.update!(owner_user: other_user)
+        call(subject: "workflow", section: "chrome", ownership_scope: "mine")
+      end
 
       expect(first[:smart_folders].find { |item| item[:id] == folder.id }[:count]).to eq(1)
       expect(cached[:smart_folders].find { |item| item[:id] == folder.id }[:count]).to eq(1)

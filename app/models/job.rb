@@ -12,6 +12,7 @@ class Job < ApplicationRecord
   include AASM
   include RecordsStateTransitions
   include Revisionable
+  include TracksCommittedColumns
   include ValidatesAgentProvider
   include JobCodingMode
   include JobNeedsAttention
@@ -956,7 +957,7 @@ class Job < ApplicationRecord
   after_create :seed_parsed_dependencies
   after_create :resolve_pending_dependencies_targeting_self
   after_create_commit :broadcast_app_job_created
-  after_commit -> { App::DashboardChromeCache.invalidate_counts!(repository_id, subjects: %w[job epic workflow]) }
+  after_commit :invalidate_dashboard_counts
   # `after_save :refresh_epic_auto_state` used to fire on every save.
   # Keep it scoped to changes that actually affect the epic rollup:
   # state transitions, validity, epic membership, and closure metadata.
@@ -1700,6 +1701,18 @@ class Job < ApplicationRecord
   end
 
   private
+
+  # Touches and poll bookkeeping commit constantly without moving a count;
+  # see App::DashboardChromeCache.count_relevant_change?.
+  def invalidate_dashboard_counts
+    return unless App::DashboardChromeCache.count_relevant_change?(committed_columns)
+
+    repository_ids = [ repository_id ]
+    repository_ids << repository_id_previously_was if repository_id_previously_changed?
+    repository_ids.compact.uniq.each do |id|
+      App::DashboardChromeCache.invalidate_counts!(id, subjects: %w[job epic workflow])
+    end
+  end
 
   def repin_provider_paused_unstarted_workflows!(from:, to:)
     provider_account_id = user.default_provider_account(to)&.id

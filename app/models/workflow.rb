@@ -14,6 +14,7 @@ class Workflow < ApplicationRecord
   include AASM
   include RecordsStateTransitions
   include Revisionable
+  include TracksCommittedColumns
   include BroadcastsJobProgress
   include ValidatesAgentProvider
   include NormalizesPlannedExecutionRequirements
@@ -169,7 +170,7 @@ class Workflow < ApplicationRecord
   after_create_commit :record_workflow_activity_created!
   after_create_commit :link_as_replacement_in_cancellation_attribution
   after_update_commit :record_workflow_activity_state_change!, if: :saved_change_to_state?
-  after_commit -> { App::DashboardChromeCache.invalidate_counts!(job&.repository_id, subjects: %w[job workflow]) }
+  after_commit :invalidate_dashboard_counts
 
   def saved_change_to_state_to_failed?
     saved_change_to_state? && state == "failed"
@@ -1151,6 +1152,12 @@ class Workflow < ApplicationRecord
 
 
   private
+
+  def invalidate_dashboard_counts
+    return unless App::DashboardChromeCache.count_relevant_change?(committed_columns)
+
+    App::DashboardChromeCache.invalidate_counts!(job&.repository_id, subjects: %w[job workflow])
+  end
 
   def persist_assigned_external_artifacts
     return unless defined?(@assigned_external_artifacts) && @assigned_external_artifacts

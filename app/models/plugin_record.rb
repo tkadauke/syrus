@@ -1,5 +1,9 @@
 class PluginRecord < ApplicationRecord
-  after_commit -> { App::DashboardChromeCache.invalidate_all! }
+  include TracksCommittedColumns
+
+  # Every process boot re-upserts each plugin's record; only a commit that
+  # actually changed the row may rotate the global chrome revision.
+  after_commit -> { App::DashboardChromeCache.invalidate_all! }, if: :committed_columns
   # Stamped here rather than in the enable action so every path that turns a
   # plugin on -- admin UI, cascade of a dependency, console, seeds -- records
   # it. Never cleared: "has been enabled here" is a fact about the instance's

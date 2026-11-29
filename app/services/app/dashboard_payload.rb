@@ -511,14 +511,30 @@ module App
       end
     end
 
+    # Subject totals share the smart-folder count revisions (all three
+    # subjects) and their coarse TTL bucket; see App::DashboardChromeCache.
     def counts
       @counts ||= PerformanceLogging.phase("dashboard_counts") do
-        {
-          jobs: PerformanceLogging.phase("dashboard_counts.jobs") { jobs_base_scope.count },
-          epics: PerformanceLogging.phase("dashboard_counts.epics") { epics_base_scope.where.not(state: Epic::ARCHIVED_STATE).count },
-          workflows: PerformanceLogging.phase("dashboard_counts.workflows") { workflows_base_scope.count }
-        }
+        Rails.cache.fetch(subject_totals_cache_key, expires_in: ::App::DashboardChromeCache::COUNTS_EXPIRES_IN) do
+          {
+            jobs: PerformanceLogging.phase("dashboard_counts.jobs") { jobs_base_scope.count },
+            epics: PerformanceLogging.phase("dashboard_counts.epics") { epics_base_scope.where.not(state: Epic::ARCHIVED_STATE).count },
+            workflows: PerformanceLogging.phase("dashboard_counts.workflows") { workflows_base_scope.count }
+          }
+        end
       end
+    end
+
+    def subject_totals_cache_key
+      [
+        "dashboard_subject_totals",
+        user.id,
+        subject,
+        ownership_scope,
+        selected_owner_user&.id,
+        active_repo_ids,
+        ::App::DashboardChromeCache.count_revision_for(user: user, repository_ids: active_repo_ids, subject: SUBJECTS)
+      ]
     end
 
     def merge_chrome_and_rows_payload(chrome, rows, controls_payload)

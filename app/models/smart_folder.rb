@@ -1,7 +1,9 @@
 require "digest"
 
 class SmartFolder < ApplicationRecord
-  after_commit :invalidate_dashboard_chrome_cache
+  include TracksCommittedColumns
+
+  after_commit :invalidate_dashboard_chrome_cache, if: :committed_columns
   # `visibility` controls where each built-in renders in the sidebar:
   #   :always       — pinned to the top of the sidebar regardless of count.
   #   :when_present — shown only when the count is non-zero (unless it's

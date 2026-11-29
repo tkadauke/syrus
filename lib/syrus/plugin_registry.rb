@@ -947,7 +947,11 @@ module Syrus
         record.category = metadata[:category] if record.has_attribute?(:category)
         record.author = metadata[:author] if record.has_attribute?(:author)
         record.extension_points = extension_points_token_list(metadata[:extension_points]) if record.has_attribute?(:extension_points)
-        record.save!
+        # Every process boot re-registers every plugin; skip the write when
+        # the manifest mirror is already current (and PluginRecord's
+        # remember_enablement stamp has nothing to record).
+        unstamped = record.enabled? && record.has_attribute?(:ever_enabled) && !record.ever_enabled?
+        record.save! if record.new_record? || record.changed? || unstamped
       end
 
       def validate_experimental_default!(name, experimental, default_enabled)
