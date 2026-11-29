@@ -120,4 +120,23 @@ RSpec.describe RecoveryDecision do
       kind: "restart_from_base", recommended_action: "restart", mode: "restart"
     )
   end
+
+  it "offers a retry from the failed Step behind a retry Run its Workflow's failure cancelled before it started" do
+    job, workflow = failed_workflow
+    workflow.steps.create!(kind: "implement", position: 1, state: "succeeded")
+    review = workflow.steps.create!(kind: "visual_review", position: 2, state: "queued")
+    workflow.steps.create!(kind: "format", position: 3, state: "queued")
+    failed_run = review.runs.create!(job:, trigger_kind: workflow.trigger_kind, state: "failed", started_at: 10.minutes.ago)
+    failed_run.create_run_failure_classification!(
+      classification: "missing_required_tool_call", retryable: true, confidence: 1.0, classified_at: Time.current
+    )
+    review.runs.create!(job:, trigger_kind: workflow.trigger_kind, state: "cancelled", finished_at: Time.current)
+
+    decision = described_class.for(job:, workflow:)
+
+    expect(decision).to have_attributes(kind: "measured_failure", mode: "failed_step")
+    expect(decision.evidence).to include(
+      source_step_id: review.id, source_run_id: failed_run.id, failure_classification: "missing_required_tool_call"
+    )
+  end
 end

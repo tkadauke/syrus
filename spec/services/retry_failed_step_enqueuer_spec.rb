@@ -932,6 +932,61 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(result.run.step).to eq(respond)
   end
 
+  # A failed Workflow whose failing Step was reopened for a rerun and then
+  # failed in the same second: the Workflow's failure cancelled the fresh Run
+  # before it started and left the Step queued. Stored rows in that shape
+  # still resume from the failed Step.
+  def failed_workflow_with_unstarted_retry
+    job = Factories.job_record(state: "failed", pr_number: 808, branch_name: "syrus/issue-808")
+    workflow = Workflow.create!(job: job, trigger_kind: "initial")
+    workflow.update_columns(state: "failed", started_at: 50.minutes.ago, finished_at: 1.minute.ago)
+    implement = Step.create!(workflow: workflow, kind: "implement", position: 1)
+    review = Step.create!(workflow: workflow, kind: "visual_review", position: 2)
+    format = Step.create!(workflow: workflow, kind: "format", position: 3)
+    implement.update!(next_step_id: review.id)
+    review.update!(next_step_id: format.id)
+    implement.update_columns(state: "succeeded", started_at: 49.minutes.ago, finished_at: 20.minutes.ago)
+    failed_run = review.runs.create!(job: job, trigger_kind: "initial")
+    failed_run.update_columns(state: "failed", started_at: 15.minutes.ago, finished_at: 1.minute.ago)
+    failed_run.create_run_failure_classification!(
+      classification: "missing_required_tool_call", retryable: true, confidence: 1.0, classified_at: 1.minute.ago
+    )
+    cancelled_run = review.runs.create!(job: job, trigger_kind: "initial")
+    cancelled_run.update_columns(state: "cancelled", started_at: nil, finished_at: 1.minute.ago)
+    [ workflow, review, failed_run, cancelled_run, format ]
+  end
+
+  it "finds the failed Step behind a retry Run its Workflow's failure cancelled before it started" do
+    workflow, review, failed_run, = failed_workflow_with_unstarted_retry
+
+    expect(described_class.failed_step_for(workflow)).to eq(review)
+    expect(described_class.failure_evidence_run(review)).to eq(failed_run)
+    expect(described_class.fresh_workflow_required_for?(review)).to be(false)
+  end
+
+  it "retries from that Step without restarting the Workflow" do
+    workflow, review, failed_run, cancelled_run, format = failed_workflow_with_unstarted_retry
+
+    result = described_class.call(workflow: workflow)
+
+    expect(result).to be_success
+    expect(result.step).to eq(review)
+    expect(workflow.reload).to be_running
+    expect(review.reload).to be_queued
+    expect(result.run).to be_queued
+    expect(result.run).not_to eq(failed_run)
+    expect(result.run).not_to eq(cancelled_run)
+    expect(format.reload).to be_queued
+  end
+
+  it "does not treat a queued Step whose cancelled Run had started as an unstarted retry" do
+    workflow, review, _failed_run, cancelled_run, = failed_workflow_with_unstarted_retry
+    cancelled_run.update_columns(started_at: 2.minutes.ago)
+
+    expect(described_class.failed_step_for(workflow)).to be_nil
+    expect(described_class.failure_evidence_run(review)).to eq(cancelled_run)
+  end
+
   it "retries the first cancelled publication step after a recovered workflow lost its publication tail" do
     job = Factories.job_record(state: "failed", pr_number: nil, branch_name: "syrus/direct-134")
     workflow = Workflow.create!(job: job, trigger_kind: "initial")

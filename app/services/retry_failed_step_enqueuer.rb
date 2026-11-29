@@ -33,7 +33,7 @@ class RetryFailedStepEnqueuer
   def self.preflight(workflow:) = new(workflow: workflow).active_work_blocker
 
   def self.fresh_workflow_required_for?(step)
-    classification = step&.latest_run&.run_failure_classification&.classification
+    classification = failure_evidence_run(step)&.run_failure_classification&.classification
     return false if classification.blank?
 
     Problem::Kind.resolve(classification)&.default_remediation == :restart_workflow
@@ -45,6 +45,7 @@ class RetryFailedStepEnqueuer
 
     step = Workflows::StepPreloader.sorted(workflow.steps.where(state: "failed"), descending: true)
       .detect { |candidate| !candidate.retry_until_barrier_superseded? } ||
+      unstarted_retry_step_for(workflow) ||
       cancelled_publication_step_for(workflow)
     step = grade_loop_restart_step_for(step) if grade_loop_failure?(step)
     return unless step
@@ -52,6 +53,53 @@ class RetryFailedStepEnqueuer
 
     step
   end
+
+  # The Run that speaks for the Step's failure: its latest Run, unless that
+  # one is a retry cancelled before it started (see
+  # unstarted_retry_behind_failure?), which judged nothing -- then the failed
+  # Run before it.
+  def self.failure_evidence_run(step)
+    return unless step
+
+    latest, previous = step.runs.reorder(id: :desc).limit(2).to_a
+    unstarted_cancelled_retry?(latest) && previous&.failed? ? previous : latest
+  end
+
+  # A failed Workflow whose failing Step was reopened for a retry and then
+  # failed in the same breath: the Workflow's failure cancelled the fresh Run
+  # before it started and left the Step queued, so no Step reads as failed.
+  # Workflow#cancel_orphan_active_runs! now puts such a Step back to failed;
+  # this finds the ones already stored in that shape, so they resume from the
+  # failed Step instead of offering only a restart from base.
+  def self.unstarted_retry_step_for(workflow)
+    return unless workflow&.failed?
+
+    # Runs looked up by this Workflow's queued Step ids (runs.step_id is
+    # indexed), never by state across the whole runs table: this runs on every
+    # Job page load.
+    queued_ids = workflow.steps.where(state: "queued").pluck(:id)
+    return if queued_ids.empty?
+
+    candidate_ids = Run.where(step_id: queued_ids, state: "cancelled", started_at: nil).distinct.pluck(:step_id)
+    return if candidate_ids.empty?
+
+    candidates = workflow.steps.where(id: candidate_ids)
+    Workflows::StepPreloader.sorted(candidates, descending: true).detect do |candidate|
+      unstarted_retry_behind_failure?(candidate) && !candidate.retry_until_barrier_superseded?
+    end
+  end
+
+  def self.unstarted_retry_behind_failure?(step)
+    return false unless step&.queued?
+
+    latest, previous = step.runs.reorder(id: :desc).limit(2).to_a
+    unstarted_cancelled_retry?(latest) && previous&.failed? == true
+  end
+
+  def self.unstarted_cancelled_retry?(run)
+    run&.cancelled? == true && run.started_at.nil?
+  end
+  private_class_method :unstarted_cancelled_retry?
 
   def self.grade_loop_failure?(step)
     step&.loop_id.present? &&
@@ -262,7 +310,8 @@ class RetryFailedStepEnqueuer
 
   def targeted_failed_step
     return unless failed_step
-    return failed_step if failed_step.workflow_id == workflow.id && (failed_step.failed? || failed_step.cancelled?)
+    return failed_step if failed_step.workflow_id == workflow.id &&
+      (failed_step.failed? || failed_step.cancelled? || self.class.unstarted_retry_behind_failure?(failed_step))
 
     raise ArgumentError, "targeted retry Step must be a failed or cancelled Step in Workflow ##{workflow.id}"
   end
@@ -367,6 +416,9 @@ class RetryFailedStepEnqueuer
       step.save!
     elsif step.cancelled? && (step.runs.none? || retryable_cancelled_grade_loop_step?(step))
       revive_cancelled_step!(step)
+    elsif self.class.unstarted_retry_behind_failure?(step)
+      # Already queued: the retry that never started reopened it.
+      nil
     else
       raise Error, "Step #{step.id} cannot be reopened from #{step.state}"
     end

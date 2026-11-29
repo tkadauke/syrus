@@ -1473,6 +1473,18 @@ module WorkEngine
         run.fail!
         run.save!
         drain_run_failure!(run.reload)
+        record_simulated_run_failure!(run.reload)
+      end
+
+      # RunJob's failure accounting, after the failure has propagated: a
+      # counted failure can fail the Workflow at AppSetting.max_job_failures.
+      # Without it no scenario could reach a Workflow failed by the limit.
+      def record_simulated_run_failure!(run)
+        workflow = run.workflow
+        return unless workflow
+        return unless Runs::FailureAccounting.counts?(run)
+
+        workflow.record_run_failure!
       end
 
       # Gives the failed run the diagnostic a real handler would have

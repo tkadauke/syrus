@@ -1256,7 +1256,7 @@ class RunJob < ApplicationJob
     with_lifecycle_lock_retry("record_landing_failure", causal_exception: exception) do
       record_landing_failure!(exception)
     end
-    if @workflow && !workflow_controlled_failure? && !collector_judged_grader_failure? && !in_place_retry_scheduled?
+    if @workflow && !dispatcher_continued_workflow? && Runs::FailureAccounting.counts?(@run)
       with_lifecycle_lock_retry("record_failure", causal_exception: exception) do
         @workflow.record_run_failure!
       end
@@ -1338,15 +1338,6 @@ class RunJob < ApplicationJob
     )
   rescue StandardError => e
     Rails.logger.warn("[RunJob] could not record the lost database connection for Run ##{@run&.id}: #{e.class}: #{e.message}")
-  end
-
-  # The Run's failure scheduled an in-place retry of its Step
-  # (Runs::LifecyclePropagation#scheduled_in_place_step_retry?), so the Step is
-  # still running and the retry is the next thing to happen. Counting it toward
-  # the Workflow's failure limit failed the Workflow out from under that retry
-  # -- the same reason #handle_running_reentry does not count it.
-  def in_place_retry_scheduled?
-    @run.present? && AutoRetryAttempt.pending.where(run_id: @run.id).exists?
   end
 
   # A cancelled Workflow or Step kills its running processes; the handler
@@ -1434,21 +1425,8 @@ class RunJob < ApplicationJob
     loop_controlled_grade_failure? || dispatcher_continued_workflow?
   end
 
-  # A failed grader is evidence for its collect Step, not a failed Workflow:
-  # the collector decides whether the failure stands, and a main-repair
-  # preflight collector re-runs infrastructure failures on a fresh checkout.
-  # Counted toward max_job_failures, three failed graders in a 130-grader
-  # preflight failed the Workflow while 120 graders were still queued, so the
-  # collector -- and its infrastructure retries -- never ran.
-  COLLECTOR_JUDGED_GRADER_KINDS = %w[ grader preflight_grader ].freeze
-
-  def collector_judged_grader_failure?
-    COLLECTOR_JUDGED_GRADER_KINDS.include?(@step&.kind)
-  end
-
   def loop_controlled_grade_failure?
-    return false unless @step&.loop_id.present?
-    %w[ grade grader grader_collect ].include?(@step.kind)
+    Runs::FailureAccounting.loop_controlled?(@step)
   end
 
   def dispatcher_continued_workflow?
