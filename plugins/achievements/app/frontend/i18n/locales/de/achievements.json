@@ -41,14 +41,17 @@
   "example": {
     "first_job_landed": {
       "title": "Erster Job gelandet",
+      "inscription": "Das erste Werk vollendet",
       "description": "Einer deiner Jobs wurde geschlossen."
     },
     "first_epic_landed": {
       "title": "Erstes Epic gelandet",
+      "inscription": "Ordnung aus Planung",
       "description": "Das erste Epic dieser Installation hat einen Meilenstein erreicht."
     },
     "secret_milestone": {
-      "title": "Geheimer Meilenstein"
+      "title": "Geheimer Meilenstein",
+      "inscription": "Vereinte Kraft"
     }
   },
   "workbench": {

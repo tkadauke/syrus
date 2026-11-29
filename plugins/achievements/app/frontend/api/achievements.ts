@@ -5,6 +5,7 @@ export type AchievementScope = "instance" | "user"
 export type AchievementPresentation = {
   title_key?: string
   description_key?: string
+  inscription_key?: string
   teaser_key?: string
   glyph?: string
 }

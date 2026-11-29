@@ -43,6 +43,7 @@ RSpec.describe Achievements::Registry do
   end
 
   it "rejects incompatible presentation metadata" do
+    expect(problems_for(definition(presentation: { inscription_key: "achievements:t.one.inscription" }))).to be_empty
     expect(problems_for(definition(visibility: :hidden, presentation: { teaser_key: "x" })).join).to include("hidden achievements cannot carry a teaser_key")
     expect(problems_for(definition(presentation: { bogus: "x" })).join).to include("unknown presentation keys bogus")
     expect(problems_for(definition(presentation: { title_key: "a" * 201 })).join).to include("presentation values must be strings")

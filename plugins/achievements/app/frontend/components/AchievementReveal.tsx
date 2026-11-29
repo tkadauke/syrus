@@ -147,6 +147,7 @@ export function AchievementRevealContent({
   const { t } = useT("achievements")
   const title = unlock.presentation.title_key ? t(unlock.presentation.title_key) : unlock.key
   const description = unlock.presentation.description_key ? t(unlock.presentation.description_key) : null
+  const inscription = unlock.presentation.inscription_key ? t(unlock.presentation.inscription_key) : null
 
   return (
     <div className={`relative ${reducedMotion ? "achievement-reveal--reduced" : "achievement-reveal--full"}`} data-testid="achievement-reveal" data-reduced-motion={reducedMotion ? "true" : "false"}>
@@ -154,11 +155,10 @@ export function AchievementRevealContent({
       <div className="achievement-reveal__dust pointer-events-none absolute -inset-16 -z-10" />
       <Text as="p" tone="muted" variant="caption" className={CEREMONY_RULE_CLASSES}>{t("reveal_ceremony")}</Text>
       <div className="achievement-reveal__medal mx-auto my-5 w-fit"><AchievementBadge category={unlock.category} glyph={unlock.presentation.glyph} rarity={unlock.rarity} scope={unlock.scope} size="lg" className="!h-36 !w-36 sm:!h-44 sm:!w-44" /></div>
-      <Text as="p" tone="muted" variant="caption" className="achievement-reveal__inscription uppercase">
-        {t(unlock.scope === "instance" ? "reveal_instance" : "reveal_user")}</Text>
       <h2 className="achievement-reveal__title mt-1 font-serif text-3xl font-semibold text-text-primary sm:text-4xl" id={titleId}>
         {title}
       </h2>
+      {inscription ? <p className="achievement-reveal__inscription mt-1 font-serif text-sm italic text-brand">{inscription}</p> : null}
       {description ? (
         <p className="achievement-reveal__copy mx-auto mt-3 max-w-sm text-sm text-text-secondary" id={descriptionId}>
           {description}

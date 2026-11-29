@@ -2407,6 +2407,21 @@ enables its dependencies too. Disabling a plugin that other enabled plugins
 still depend on asks for confirmation first, listing exactly which plugins
 would also be disabled, before cascading the disable through all of them.
 
+### Achievements
+
+The optional Achievements plugin records instance milestones and personal
+accomplishments without changing workflow execution. Its collection uses Syrus
+Honors medallions with sixteen metadata-selected emblems and bronze, silver,
+gold, or imperial treatments. Names, descriptions, inscriptions, tier, and
+scope text are localized. Locked and hidden treatments remain distinguishable
+without color, and hidden honors do not expose their emblem artwork.
+
+New honors are presented in an accessible, silent ceremony that preserves
+deterministic ordering and acknowledges an honor only after it was actually
+shown. Full motion stages the medallion, title, inscription, and seal; reduced
+motion displays the stable final composition immediately. Collection controls
+retain evidence links and allow each user to acknowledge or replay reveals.
+
 ### Coworkers (experimental)
 
 The bundled Coworkers plugin is an experimental foundation for persistent,

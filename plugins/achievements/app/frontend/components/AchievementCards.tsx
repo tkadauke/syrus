@@ -12,6 +12,7 @@ export function useAchievementText() {
   return {
     t,
     title: (presentation: { title_key?: string }, fallback: string) => (presentation.title_key ? t(presentation.title_key) : fallback),
+    inscription: (presentation: { inscription_key?: string }) => (presentation.inscription_key ? t(presentation.inscription_key) : null),
     description: (presentation: { description_key?: string; teaser_key?: string }, locked = false) => {
       const key = locked ? (presentation.teaser_key ?? presentation.description_key) : presentation.description_key
       return key ? t(key) : null
@@ -30,7 +31,7 @@ export function UnlockedCard({
   onAcknowledge: () => void
   onReplay: () => void
 }) {
-  const { t, title, description } = useAchievementText()
+  const { t, title, description, inscription } = useAchievementText()
   const prefix = routePrefix(useLocation().pathname)
   const link = unlock.evidence_link
   const href = link ? withRoutePrefix(`/${link.kind === "job" ? "jobs" : "epics"}/${link.id}`, prefix) : null
@@ -46,6 +47,7 @@ export function UnlockedCard({
             {!unlock.acknowledged ? <Pill tone="info">{t("status_new")}</Pill> : null}
             {unlock.visibility === "hidden" ? <Pill>{t("status_hidden")}</Pill> : null}
           </div>
+          {inscription(unlock.presentation) ? <p className="mt-0.5 font-serif text-xs italic text-brand">{inscription(unlock.presentation)}</p> : null}
           {description(unlock.presentation) ? <p className="mt-1 text-sm text-text-secondary">{description(unlock.presentation)}</p> : null}
           <p className="mt-2 text-xs text-text-secondary">
             {t("earned")} <RelativeTimestamp value={unlock.unlocked_at} />
