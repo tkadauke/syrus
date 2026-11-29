@@ -8,6 +8,7 @@ final class AppModel: ObservableObject {
     let servers: ServerStore
     let web: WebViewModel
     let push: PushCoordinator
+    let spotlight: SpotlightStore
 
     /// Deep link from a tapped notification, consumed once the web view is ready.
     @Published var pendingPath: String?
@@ -15,14 +16,28 @@ final class AppModel: ObservableObject {
     @Published var showsServerSettings = false
     @Published var showsAppSettings = false
     @Published var deepLinkPrompt: DeepLinkPrompt?
+    @Published var showsSearch = false
 
-    init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil) {
+    init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil, spotlight: SpotlightStore? = nil) {
         let web = web ?? WebViewModel()
         self.servers = servers ?? ServerStore()
         self.web = web
         self.push = push ?? PushCoordinator()
+        self.spotlight = spotlight ?? SpotlightStore()
         web.onPageActivity = { [weak self] in self?.syncPush() }
         web.openAppSettings = { [weak self] in self?.openAppSettings() }
+        web.onPageVisited = { [weak self] server, path, title in
+            guard let self else { return }
+            Task { await self.spotlight.record(server: server, path: path, pageTitle: title) }
+        }
+        web.onSignedOut = { [weak self] server in
+            guard let self else { return }
+            Task { await self.spotlight.remove(server: server) }
+        }
+        self.servers.onForget = { [weak self] server in
+            guard let self else { return }
+            Task { await self.spotlight.remove(server: server) }
+        }
     }
 
     func connect() {
@@ -74,6 +89,14 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    /// Spotlight can briefly return an item after asynchronous deletion. Never
+    /// re-add a removed server from that stale system result.
+    @discardableResult
+    func openSpotlight(url: URL) -> Bool {
+        guard let route = DeepLinkRoute.parse(url), servers.recent.contains(route.server) else { return false }
+        return open(url: url)
+    }
+
     func confirmDeepLink() {
         guard let prompt = deepLinkPrompt else { return }
         deepLinkPrompt = nil
@@ -99,6 +122,11 @@ final class AppModel: ObservableObject {
         showsDiagnostics = false
         showsServerSettings = false
         showsAppSettings = true
+    }
+
+    func openSearch() {
+        showsAppSettings = false
+        showsSearch = true
     }
 
     /// Moves the shell to another server without carrying session or push state

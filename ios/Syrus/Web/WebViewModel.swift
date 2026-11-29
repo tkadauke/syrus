@@ -40,6 +40,8 @@ final class WebViewModel: NSObject, ObservableObject {
     /// Called after a main-frame load finishes or the URL changes, so push
     /// registration can retry once the user has signed in.
     var onPageActivity: (() -> Void)?
+    var onPageVisited: ((ServerURL, String, String?) -> Void)?
+    var onSignedOut: ((ServerURL) -> Void)?
     var openAppSettings: () -> Void = {}
 
     init(monitorsNetwork: Bool = true) {
@@ -168,7 +170,10 @@ final class WebViewModel: NSObject, ObservableObject {
     }
 
     func mainFrameResponded(statusCode: Int) {
-        if let failure = WebFailure.classify(statusCode: statusCode) { state = .failed(failure) }
+        if let failure = WebFailure.classify(statusCode: statusCode) {
+            state = .failed(failure)
+            if case .authExpired = failure.kind, let server { onSignedOut?(server) }
+        }
     }
 
     /// Drops cookies and storage for a server the operator is leaving, so the
@@ -251,6 +256,10 @@ extension WebViewModel: WKNavigationDelegate {
         consecutiveContentCrashes = 0
         state = .loaded
         onPageActivity?()
+        if let server, let url = webView.url {
+            if url.path == "/session/new" { onSignedOut?(server) }
+            else { onPageVisited?(server, url.path, webView.title) }
+        }
         intakeBridge.notifyPage(webView)
         if let server, let path = webView.url?.path {
             shareConfiguration.rememberChat(serverOrigin: server.description, path: path, title: webView.title ?? "Chat")

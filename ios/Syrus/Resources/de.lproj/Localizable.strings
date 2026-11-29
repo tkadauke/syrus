@@ -22,3 +22,10 @@
 "Running Jobs" = "Laufende Jobs";
 "Repository Health" = "Repository-Zustand";
 "New Chat" = "Neuer Chat";
+"Search" = "Suchen";
+"Search Syrus" = "Syrus durchsuchen";
+"Enter a Job, Epic, Workflow, or Chat ID, a pull request number, repository name, or search terms." = "Gib eine Job-, Epic-, Workflow- oder Chat-ID, eine Pull-Request-Nummer, einen Repository-Namen oder Suchbegriffe ein.";
+"Cancel" = "Abbrechen";
+"JOB-42, #123, repository, or text" = "JOB-42, #123, Repository oder Text";
+"Search for “%@”" = "Nach „%@“ suchen";
+"Search for pull request %@" = "Nach Pull Request %@ suchen";

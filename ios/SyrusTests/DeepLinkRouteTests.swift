@@ -17,6 +17,7 @@ final class DeepLinkRouteTests: XCTestCase {
             ("/chats/new?token=secret", "/chats/new"),
             ("/permissions/inbox?page=2", "/permissions/inbox?page=2"),
             ("/notifications?page=3", "/notifications?page=3"),
+            ("/search?query=JOB-42&token=secret", "/search?query=JOB-42"),
         ]
 
         for (input, expected) in examples {
@@ -56,7 +57,6 @@ final class DeepLinkRouteTests: XCTestCase {
         XCTAssertEqual(DeepLinkRouter.decide(url: url, selected: nil, knownServers: []), .offerServerAddition(DeepLinkRoute.parse(url)!))
     }
 }
-
 @MainActor
 final class DeepLinkLifecycleTests: XCTestCase {
     private var defaults: UserDefaults!

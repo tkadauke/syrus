@@ -28,6 +28,7 @@ final class ServerStore: ObservableObject {
 
     private let defaults: UserDefaults
     private let shareConfiguration: ShareConfiguration
+    var onForget: ((ServerURL) -> Void)?
 
     init(defaults: UserDefaults = .standard, shareConfiguration: ShareConfiguration = ShareConfiguration()) {
         self.defaults = defaults
@@ -61,6 +62,7 @@ final class ServerStore: ObservableObject {
         if selected == server { selected = nil }
         persistSelection()
         persistRecent()
+        onForget?(server)
     }
 
     private func remember(_ server: ServerURL) {

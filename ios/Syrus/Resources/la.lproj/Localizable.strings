@@ -22,3 +22,10 @@
 "Running Jobs" = "Opera currentia";
 "Repository Health" = "Salus repositorii";
 "New Chat" = "Colloquium novum";
+"Search" = "Quaere";
+"Search Syrus" = "Syrum quaere";
+"Enter a Job, Epic, Workflow, or Chat ID, a pull request number, repository name, or search terms." = "Indicem Operis, Epici, Processus, vel Colloquii, numerum petitionis, nomen repositorii, aut verba quaerenda insere.";
+"Cancel" = "Cede";
+"JOB-42, #123, repository, or text" = "JOB-42, #123, repositorium, vel verba";
+"Search for “%@”" = "Quaere “%@”";
+"Search for pull request %@" = "Quaere petitionem %@";
