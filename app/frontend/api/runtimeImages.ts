@@ -9,7 +9,14 @@ export type RuntimeImageHealth = {
   pulls: Record<string, number>
   pull_hit_ratio: number | null
   cache: Array<{ hostname: string; entries: number; bytes: number }>
-  scanner: { latest_scanned_at: string | null; scanner_name: string | null; scanner_version: string | null; database_version: string | null; age_seconds: number | null; running: number }
+  scanner: {
+    latest_scanned_at: string | null
+    scanner_name: string | null
+    scanner_version: string | null
+    database_version: string | null
+    age_seconds: number | null
+    running: number
+  }
   reconciliation: { failed: number; orphans: number; repaired: number; last_event_at: string | null }
   incompatible_environments: Array<{ image_id: number; digest: string; reasons: string[]; blocked: boolean }>
   revocations: { images: number; events_24h: number; failed_terminations_24h: number }
