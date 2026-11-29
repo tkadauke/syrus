@@ -150,6 +150,49 @@ final class WebViewModelStateTests: XCTestCase {
 
 @MainActor
 final class AppModelServerSettingsTests: XCTestCase {
+    func testIntakeDeepLinkSwitchesToItsConfiguredServerBeforeOpeningChat() async throws {
+        let suite = "syrus.intake-server-switch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let shareSuite = "syrus.intake-server-switch.share.\(UUID().uuidString)"
+        let shareDefaults = try XCTUnwrap(UserDefaults(suiteName: shareSuite))
+        defer { shareDefaults.removePersistentDomain(forName: shareSuite) }
+        let store = ServerStore(defaults: defaults, shareConfiguration: ShareConfiguration(defaults: shareDefaults))
+        let target = try ServerURL.parse("target.example.com")
+        let current = try ServerURL.parse("current.example.com")
+        store.select(target)
+        store.select(current)
+        let web = WebViewModel(monitorsNetwork: false)
+        let model = AppModel(servers: store, web: web, push: PushCoordinator(defaults: defaults))
+        let url = try XCTUnwrap(URL(string: "syrus://intake?server=https://target.example.com&path=/chats/42"))
+
+        await model.openIntakeURL(url)
+
+        XCTAssertEqual(store.selected, target)
+        XCTAssertEqual(web.server, target)
+        XCTAssertEqual(web.webView.url?.path, "/chats/42")
+    }
+
+    func testIntakeDeepLinkRejectsAnUnconfiguredServer() async throws {
+        let suite = "syrus.intake-unconfigured-server.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let shareSuite = "syrus.intake-unconfigured-server.share.\(UUID().uuidString)"
+        let shareDefaults = try XCTUnwrap(UserDefaults(suiteName: shareSuite))
+        defer { shareDefaults.removePersistentDomain(forName: shareSuite) }
+        let store = ServerStore(defaults: defaults, shareConfiguration: ShareConfiguration(defaults: shareDefaults))
+        let current = try ServerURL.parse("current.example.com")
+        store.select(current)
+        let web = WebViewModel(monitorsNetwork: false)
+        let model = AppModel(servers: store, web: web, push: PushCoordinator(defaults: defaults))
+        let url = try XCTUnwrap(URL(string: "syrus://intake?server=https://unknown.example&path=/chats/42"))
+
+        await model.openIntakeURL(url)
+
+        XCTAssertEqual(store.selected, current)
+        XCTAssertNil(web.server)
+    }
+
     func testOpenSettingsNavigatesDirectlyFromDiagnostics() {
         let suite = "syrus.settings-navigation.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

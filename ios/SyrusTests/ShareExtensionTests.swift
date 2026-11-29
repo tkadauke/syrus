@@ -43,7 +43,10 @@ final class ShareExtensionTests: XCTestCase {
         ], server: server, chat: chat)
 
         XCTAssertEqual(try store.items(forServerOrigin: server.description).count, 3)
-        XCTAssertEqual(ShareHandoff.deepLink(chat: chat).absoluteString, "syrus://intake?path=/chats/42")
+        XCTAssertEqual(
+            ShareHandoff.deepLink(server: server, chat: chat).absoluteString,
+            "syrus://intake?server=https://syrus.example&path=/chats/42"
+        )
     }
 
     func testCancellationLeavesTheHandoffEmpty() throws {

@@ -28,11 +28,14 @@ final class ShareHandoff {
         }
     }
 
-    static func deepLink(chat: RecentChat?) -> URL {
+    static func deepLink(server: ServerURL, chat: RecentChat?) -> URL {
         var components = URLComponents()
         components.scheme = "syrus"
         components.host = "intake"
-        if let chat { components.queryItems = [URLQueryItem(name: "path", value: chat.path)] }
+        components.queryItems = [URLQueryItem(name: "server", value: server.description)]
+        if let chat, chat.serverOrigin == server.description {
+            components.queryItems?.append(URLQueryItem(name: "path", value: chat.path))
+        }
         return components.url!
     }
 }

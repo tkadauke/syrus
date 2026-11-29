@@ -58,13 +58,13 @@ limited to 10 selected items, 5 MB per item, and 20 MB total; items expire after
 24 hours. The extension lets the operator choose a configured server and,
 optionally, a recently visited chat.
 
-Open `syrus://intake?path=/chats/<id>` after staging, or `syrus://intake` and
-select/create a chat in the app. The main app offers only items bound to the
-selected server origin once a composer is open. Files upload through the
-existing authenticated chat attachment API;
-the native bridge never exposes cookies. Items remain staged across interrupted
-uploads and are removed only after the web composer acknowledges a successful
-import.
+Open `syrus://intake?server=<origin>&path=/chats/<id>` after staging, or omit
+`path` to select/create a chat in the app. The main app accepts only configured
+server origins, switches through its normal isolated server-change path, and
+offers only items bound to the selected origin once a composer is open. Files
+upload through the existing authenticated chat attachment API; the native
+bridge never exposes cookies. Items remain staged across interrupted uploads
+and are removed only after the web composer acknowledges a successful import.
 
 Only server origins, recent chat paths, and display titles are copied into the
 App Group configuration. Cookies and other credentials remain in WebKit's main-
