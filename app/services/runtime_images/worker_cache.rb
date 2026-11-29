@@ -25,7 +25,8 @@ module RuntimeImages
 
     attr_reader :hostname
 
-    def initialize(engine:, service: Service.new, hostname: Socket.gethostname, max_concurrent_pulls: DEFAULT_MAX_PULLS,
+    def initialize(engine:, service: Service.new, hostname: Socket.gethostname, max_concurrent_pulls: nil, max_bytes: nil,
+                   prefetch_active: nil,
                    pull_timeout: DEFAULT_PULL_TIMEOUT, acquire_timeout: DEFAULT_ACQUIRE_TIMEOUT,
                    lease_seconds: DEFAULT_LEASE_SECONDS, claim_ttl: DEFAULT_CLAIM_TTL, clock: -> { Time.current }, sleeper: ->(seconds) { sleep(seconds) })
       @engine = engine
@@ -42,7 +43,10 @@ module RuntimeImages
       raise ArgumentError, "claim_ttl (#{claim_ttl}s) must exceed the engine remove timeout (#{bound}s)" if bound && claim_ttl <= bound
       @clock = clock
       @sleeper = sleeper
-      @slots = Concurrent::Semaphore.new(Integer(max_concurrent_pulls))
+      cache_policy = CoworkerEnvironmentPolicy.current.fetch("cache")
+      @max_bytes = Integer(max_bytes || cache_policy.fetch("max_bytes"))
+      @prefetch_active = prefetch_active.nil? ? cache_policy.fetch("prefetch_active") : prefetch_active
+      @slots = Concurrent::Semaphore.new(Integer(max_concurrent_pulls || cache_policy.fetch("max_concurrent_pulls")))
       @inflight = {}
       @inflight_mutex = Mutex.new
     end
@@ -87,6 +91,7 @@ module RuntimeImages
         raise NotPullable, "runtime image #{image.digest} is #{image.availability}"
       end
       entry, hit = lease_local(image, prefetch, admission, provider_pull)
+      evict(target_bytes: @max_bytes)
       begin
         validate_abi!(image, provider: provider, confinement_policy: confinement_policy) if validate_abi
         validate_launchable!(image, admission: admission, prefetch: prefetch)
@@ -120,19 +125,24 @@ module RuntimeImages
       nil
     end
 
-    # Warms the cache. Never raises, never evicts, and stands down when disk
-    # pressure is already high so speculation cannot starve real work.
+    # Warms the cache. Never raises and stands down when disk pressure is
+    # already high. Prefetched entries are unleased, so enforcing the
+    # administrator ceiling may immediately evict an oversized image or the
+    # least-recently-used speculative entry.
     def prefetch(images)
-      Array(images).map do |image|
+      results = Array(images).map do |image|
+        next PrefetchResult.new(image: image, outcome: "skipped_disabled", error: nil) unless @prefetch_active
         next PrefetchResult.new(image: image, outcome: "skipped_pressure", error: nil) if pressure[:level] != "ok"
         next PrefetchResult.new(image: image, outcome: "skipped_not_pullable", error: nil) unless image.reload.pullable?
         begin
           ensure_local(image, prefetch: true)
+          evict(target_bytes: @max_bytes)
           PrefetchResult.new(image: image, outcome: "ready", error: nil)
         rescue Error => e
           PrefetchResult.new(image: image, outcome: "failed", error: e)
         end
       end
+      reconcile_prefetch_results(results)
     end
 
     def inventory
@@ -186,6 +196,22 @@ module RuntimeImages
     end
 
     private
+
+    # A later image in the same batch may evict an earlier speculative entry.
+    # Report what remains ready when the complete batch returns, not the
+    # transient state immediately after each individual pull.
+    def reconcile_prefetch_results(results)
+      ready = results.select { |result| result.outcome == "ready" }
+      return results if ready.empty?
+
+      present_ids = RuntimeImageCacheEntry.for_host(hostname).present
+        .where(runtime_image_id: ready.map { |result| result.image.id }).pluck(:runtime_image_id).index_with(true)
+      results.map do |result|
+        next result unless result.outcome == "ready" && !present_ids.key?(result.image.id)
+
+        PrefetchResult.new(image: result.image, outcome: "evicted_size_limit", error: nil)
+      end
+    end
 
     def validate_abi!(image, provider:, confinement_policy:)
       RuntimeAbi.validate_for_launch!(image: image, labels: @engine.labels(reference_for(image)), provider: provider, confinement_policy: confinement_policy)
