@@ -1,0 +1,25 @@
+#!/usr/bin/env ruby
+# Checks or updates the golden inventory of today's recovery-policy answers.
+#
+#   bin/recovery-matrix            check the fixture (exit 1 when stale)
+#   bin/recovery-matrix --update   rewrite the fixture
+ENV["RAILS_ENV"] ||= "test"
+require_relative "../config/environment"
+
+fixture = Recovery::Matrix::FIXTURE_PATH
+generated = Recovery::Matrix.dump
+
+if ARGV.include?("--update")
+  fixture.dirname.mkpath
+  fixture.write(generated)
+  puts "updated #{fixture.relative_path_from(Rails.root)}"
+  exit 0
+end
+
+if fixture.exist? && fixture.read == generated
+  puts "Recovery matrix matches #{fixture.relative_path_from(Rails.root)}."
+  exit 0
+end
+
+warn "#{fixture.relative_path_from(Rails.root)} is stale; run bin/recovery-matrix --update."
+exit 1
