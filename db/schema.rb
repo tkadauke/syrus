@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_100432) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_140639) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -2869,6 +2869,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_100432) do
     t.index ["metric", "recorded_at"], name: "idx_metrics_dashboard_metric_recorded_at"
     t.index ["metric", "series_key", "recorded_at"], name: "idx_metrics_dashboard_series_minute", unique: true
     t.index ["recorded_at"], name: "index_metrics_dashboard_samples_on_recorded_at"
+  end
+
+  create_table "live_activities", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "job_id", null: false
+    t.integer "mobile_device_id", null: false
+    t.string "activity_id", null: false
+    t.string "push_token", null: false
+    t.datetime "started_at", null: false
+    t.datetime "expires_at", null: false
+    t.datetime "ended_at"
+    t.string "last_state"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["activity_id"], name: "index_live_activities_on_activity_id", unique: true
+    t.index ["expires_at"], name: "index_live_activities_on_expires_at"
+    t.index ["job_id"], name: "index_live_activities_on_job_id"
+    t.index ["mobile_device_id"], name: "index_live_activities_on_mobile_device_id"
+    t.index ["user_id"], name: "index_live_activities_on_user_id"
   end
 
   create_table "mobile_devices", force: :cascade do |t|

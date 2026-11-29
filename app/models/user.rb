@@ -1,4 +1,5 @@
 class User < ApplicationRecord
+  has_many :live_activities, dependent: :destroy
   include HasAgentQuestionPolicy
   # The User ranks first in the row-lock order (NY40); its dependents'
   # destroy cascades lock their subtrees, so the User row comes before them.
