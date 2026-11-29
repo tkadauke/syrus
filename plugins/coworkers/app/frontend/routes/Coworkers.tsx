@@ -56,6 +56,8 @@ import {
   type CoworkerSummary
 } from "../api/coworkers"
 
+const ENVIRONMENT_ACTION_REASON_MAX_LENGTH = 500
+
 export default function CoworkersRoute() {
   const { id } = useParams()
   const location = useLocation()
@@ -691,7 +693,7 @@ function EnvironmentAdministratorControls({ coworkerId, environment, onComplete 
           <label className="block space-y-1"><Text>{t("environment.admin_revision")}</Text><Select value={revisionId || ""} onChange={(event) => setRevisionId(Number(event.target.value))}>
             {environment.revisions.map((revision) => <option key={revision.id} value={revision.id}>{t("environment.revision", { number: revision.number })} · {revision.state}</option>)}
           </Select></label>
-          <label className="block space-y-1"><Text>{t("environment.admin_reason")}</Text><Textarea value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+          <label className="block space-y-1"><Text>{t("environment.admin_reason")}</Text><Textarea maxLength={ENVIRONMENT_ACTION_REASON_MAX_LENGTH} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
           {revisionId && environment.administrator?.evidence[String(revisionId)] ? (
             <CodeSurface code={JSON.stringify(environment.administrator.evidence[String(revisionId)], null, 2)} mode="multiline" />
           ) : null}

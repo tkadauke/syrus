@@ -1,10 +1,13 @@
 module PendingActions
   class CoworkerEnvironmentAction < Syrus::Host::PendingActionBase
+    REASON_MAX_LENGTH = 500
+
     admin_only!
 
     def validate_payload(errors)
       errors.add(:payload, "environment_id is required") if payload["environment_id"].blank?
       errors.add(:payload, "revision_id is required") if revision_required? && payload["revision_id"].blank?
+      errors.add(:reason, "is too long (maximum is #{REASON_MAX_LENGTH} characters)") if reason.length > REASON_MAX_LENGTH
     end
 
     def action_detail = "coworker environment: #{payload['environment_id']}, revision: #{payload['revision_id'] || 'current'}"
