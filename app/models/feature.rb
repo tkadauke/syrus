@@ -15,7 +15,7 @@ class Feature < ApplicationRecord
   validates :category, presence: true
   validates :name, presence: true
   validate :beta_mode_enabled_when_enabling_experimental
-  validate :coworker_custom_environments_ready_when_enabling
+  validate :feature_behavior_allows_enablement
 
   attr_accessor :name_i18n_key, :description_i18n_key
 
@@ -169,6 +169,10 @@ class Feature < ApplicationRecord
     enabled? && (AppSetting.beta_mode_enabled? || !experimental?)
   end
 
+  def behavior
+    @behavior ||= Feature::Behavior.for(self)
+  end
+
   private
 
   def beta_mode_enabled_when_enabling_experimental
@@ -180,14 +184,7 @@ class Feature < ApplicationRecord
     errors.add(:enabled, "requires beta mode for beta or experimental features")
   end
 
-  def coworker_custom_environments_ready_when_enabling
-    return unless slug == "coworker_custom_environments" && enabled? && will_save_change_to_enabled?
-
-    readiness = Features::CoworkerCustomEnvironmentsReadiness.call
-    return if readiness.fetch(:healthy)
-
-    errors.add(:enabled, :prerequisites_unhealthy, value: readiness)
-  end
+  def feature_behavior_allows_enablement = behavior.validate_enablement
 
   def clear_request_enabled_cache
     self.class.clear_enabled_cache!(slug)
