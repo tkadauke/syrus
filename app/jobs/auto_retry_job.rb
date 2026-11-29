@@ -59,6 +59,17 @@ class AutoRetryJob < ApplicationJob
     "retry_workflow"        => :retry_workflow,
     "preserved_merge_train" => :relaunch_preserved_merge_train
   }.freeze
+
+  def self.dispatch_action(retry_kind:, failure_classification:, fresh_workflow_required:)
+    preserved_merge_train = retry_kind == AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
+    return :retry_workflow if !preserved_merge_train && fresh_workflow_required
+    return :retry_workflow if !preserved_merge_train && failure_classification == ProviderAuthFailure::CLASSIFICATION
+    if !preserved_merge_train && failure_classification == ProviderContentRefusal::CLASSIFICATION
+      return :retry_failed_step_on_alternate_provider
+    end
+
+    RETRY_DISPATCH.fetch(retry_kind, :retry_workflow)
+  end
   ACTIVE_WORK_UNIT_RETRY_DELAY = 5.minutes
   FAILED_WORKER_RETRY_DELAY = 5.minutes
 
@@ -313,34 +324,13 @@ class AutoRetryJob < ApplicationJob
     # Problem remediation is restart_workflow -- landing_validation_unproven
     # among them -- took that branch and the relaunch was skipped as "already
     # approved for landing", leaving the train to be torn down.
-    if attempt.retry_kind != AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND && fresh_workflow_required?(attempt)
-      return retry_workflow(attempt)
-    end
-
-    # A provider-auth failure is retried as a whole workflow, never as a step
-    # inside the failed one: the failed workflow has the expired provider
-    # pinned to it, so resuming a step there would walk straight back into the
-    # same refusal. A fresh workflow resolves its provider again.
-    # A preserved merge train is the exception: a whole new workflow for the
-    # Job would leave the train active with nobody driving it, which is the
-    # state preservation exists to prevent. Its own dispatch tears the train
-    # down instead.
-    if provider_auth_failure?(attempt) && attempt.retry_kind != AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
-      return retry_workflow(attempt)
-    end
-
-    # A content refusal follows the provider's session: resuming it, or
-    # rerunning the step on the same provider, refuses again. Rerun just the
-    # failed step on another provider, in a fresh session.
-    if provider_content_refusal?(attempt) && attempt.retry_kind != AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
-      return retry_failed_step_on_alternate_provider(attempt)
-    end
-
-    send(RETRY_DISPATCH.fetch(attempt.retry_kind, :retry_workflow), attempt)
-  end
-
-  def provider_content_refusal?(attempt)
-    attempt.failure_classification == ProviderContentRefusal::CLASSIFICATION
+    action = self.class.dispatch_action(
+      retry_kind: attempt.retry_kind,
+      failure_classification: attempt.failure_classification,
+      fresh_workflow_required: attempt.retry_kind != AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND &&
+        fresh_workflow_required?(attempt)
+    )
+    send(action, attempt)
   end
 
   def retry_failed_step_on_alternate_provider(attempt)

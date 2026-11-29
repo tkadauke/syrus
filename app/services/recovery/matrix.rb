@@ -95,66 +95,73 @@ module Recovery
       # precede RETRY_DISPATCH there; other failures start with the retry kind
       # selected from the canonical problem's remediation.
       def auto_retry(step_entry, problem)
-        action =
-          if problem.default_remediation == :restart_workflow || problem.code == ProviderAuthFailure::CLASSIFICATION
-            "retry_workflow"
-          elsif problem.code == ProviderContentRefusal::CLASSIFICATION
-            "retry_failed_step_on_alternate_provider_fresh_session"
-          elsif problem.retryable
-            step_entry.agentic ? "resume_failed_step" : "retry_failed_step"
-          else
-            "none"
-          end
-        { "action" => action }
+        retry_kind = if problem.retryable
+          step_entry.agentic ? "resume_failed_step" : "failed_step"
+        else
+          "retry_workflow"
+        end
+        action = AutoRetryJob.dispatch_action(
+          retry_kind:,
+          failure_classification: problem.code,
+          fresh_workflow_required: problem.default_remediation == :restart_workflow
+        )
+        retry_eligible = problem.retryable || problem.default_remediation == :restart_workflow || problem.code.in?(
+          [ ProviderAuthFailure::CLASSIFICATION, ProviderContentRefusal::CLASSIFICATION ]
+        )
+        action = :none unless retry_eligible
+        action = :retry_failed_step_on_alternate_provider_fresh_session if action == :retry_failed_step_on_alternate_provider
+        { "action" => action.to_s }
       end
 
       # Synthetic RetryableRunFailure inputs: healthy workspace and budget,
       # with a captured provider session for agentic steps.
       def repair_plan(step_entry, problem)
-        action =
-          if %w[rate_limited provider_usage_limit].include?(problem.code)
-            "schedule_retry_after_rate_limit"
-          elsif problem.default_remediation == :rebuild_unit || step_entry.rebuild_repair?
-            "rebuild_merge_train"
-          elsif !problem.retryable
-            "operator_review_recovery"
-          elsif step_entry.agentic
-            "resume_failed_step"
-          elsif step_entry.deterministic_idempotent_repair? || step_entry.publication_repair?
-            "retry_failed_step"
-          else
-            "retry_workflow"
-          end
+        action = if problem.retryable
+          WorkEngine::RepairPlanner::Policies::RetryableRunFailure.action_for(
+            delayed_provider_retry: problem.code.in?([ "rate_limited", ProviderUsageLimit::CLASSIFICATION ]),
+            retry_budget_available: true,
+            rebuild_unit_retry: problem.default_remediation == :rebuild_unit || step_entry.rebuild_repair?,
+            branch_rewritten: false,
+            resumable_agentic_step: step_entry.agentic,
+            retryable_step: step_entry.deterministic_idempotent_repair? || step_entry.publication_repair?,
+            retryable_workflow: true
+          ).to_s
+            .sub("schedule_delayed_provider_retry", "schedule_retry_after_rate_limit")
+            .sub("rebuild_work_unit", "rebuild_merge_train")
+        else
+          "operator_review_recovery"
+        end
         { "action" => action, "automatic" => !action.start_with?("operator_") }
       end
 
       def lifecycle_retry(problem)
-        { "scheduled" => problem.retryable && AutoRetryAttempt::IN_PLACE_STEP_CLASSIFICATIONS.include?(problem.code) }
+        classification = AutoRetryFailureClassifier::Result.new(
+          classification: problem.code,
+          retryable: problem.retryable,
+          reason: "synthetic recovery matrix"
+        )
+        { "scheduled" => Runs::LifecyclePropagation.in_place_retry_classification?(classification) }
       end
 
       def classifier(problem)
-        retryable = problem.retryable
-        retryable = false if problem.code == ProviderAuthFailure::CLASSIFICATION
-        # The synthetic context declares a usable alternate provider.
-        retryable = true if problem.code == ProviderContentRefusal::CLASSIFICATION
-        { "classification" => problem.code, "retryable" => retryable }
+        result = AutoRetryFailureClassifier.declared_problem_result(
+          problem: Problem[problem.code],
+          alternate_provider_available: true
+        )
+        { "classification" => result.classification, "retryable" => result.retryable }
       end
 
       def landing_and_merge_train(step_entry, problem)
         landing = LandingFailureCode.from_problem(Problem[problem.code])
         {
           "landing_failure_code" => landing&.code,
-          "merge_train_rung" => merge_train_rung(problem),
+          "merge_train_rung" => MergeTrainFailurePolicy.resolve(
+            repository: nil,
+            attempt_number: 1,
+            retry_classification: problem.code
+          ).class.name,
           "step_repair_semantics" => step_entry.repair_semantics.to_s
         }
-      end
-
-      # The synthetic context pins the compatibility default, rather than
-      # reading mutable instance configuration into a repository fixture.
-      def merge_train_rung(problem)
-        return "restart" unless problem.retryable
-
-        "restart"
       end
     end
   end
