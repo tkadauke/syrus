@@ -810,6 +810,11 @@
     "save": "Praescriptum serva",
     "saving": "Servatur..."
   },
+  "environment_network_rules": {
+    "heading": "Regulae retis constructionis", "description": "Destinos constructionis declaratos tantum permitte et oecosystemata sarcinarum per specula interna requisita dirige.", "back": "Ad praescriptum ambitus redi", "loading": "Regulae retis constructionis onerantur...", "error_load": "Regulae retis constructionis onerari non potuerunt.",
+    "add_heading": "Destinum adde", "rules_heading": "Destina configurata", "empty": "Nulla destina retis constructionis configurata sunt.", "source_class": "Genus destini", "host": "Hospes", "port": "Porta", "path_prefix": "Praefixum viae", "ecosystem": "Oecosystema", "choose_ecosystem": "Oecosystema elige", "note": "Nota operatoris", "enabled": "Activum", "disabled": "Inactivum", "required_mirror": "Speculum requisitum", "add": "Regulam adde", "save": "Regulam serva", "saving": "Servatur...", "cancel": "Abroga", "edit": "Emenda", "delete": "Dele", "delete_confirm": "Hanc regulam retis constructionis delere?", "error_save": "Regula retis constructionis servari non potuit.", "error_delete": "Regula retis constructionis deleri non potuit.",
+    "source_classes": { "os_mirror": "Speculum sarcinarum OS", "language_registry": "Registrum sarcinarum linguae", "source_host": "Hospes fontis", "artifact_registry": "Registrum artificiorum", "exact_domain": "Dominium exactum", "repository_namespace": "Spatium repositorii", "internal_mirror": "Speculum internum" }
+  },
   "retention_settings": {
     "heading": "Praescripta retentionis",
     "loading": "Praescripta retentionis onerantur...",
@@ -1337,6 +1342,7 @@
   "aria_settings": "Optiones administratoris",
   "aria_retention_settings": "Praescripta retentionis administratoris",
   "aria_environment_policy": "Praescriptum ambitus collegae administratoris",
+  "aria_environment_network_rules": "Regulae retis constructionis administratoris",
   "aria_invitations": "Invitationes administratoris",
   "aria_installations": "Institutiones administratoris",
   "aria_features": "Facultates administratoris",
