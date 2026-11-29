@@ -8,6 +8,7 @@ module Api
           private
 
           def rule_actor = "user:#{Current.user.id}"
+          def rule_audit_user = Current.user
         end
       end
     end
