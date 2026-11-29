@@ -2471,10 +2471,19 @@ discarding either side. Worker-local checkouts are disposable and are
 re-cloned from the durable remote when lost.
 Renaming a coworker moves its home branch while no turn is running. Deleting
 one archives that branch under `coworkers/archived/` and releases the handle
-for reuse. Scheduled background work normally posts the agent's final Markdown result,
-duration, and cost into the coworker's main chat, collapsing long results and
-posting only one card when delivery is retried. The card reports whether its
-workspace merged, conflicted, or was unavailable. Before reporting success,
+for reuse. From any main or side coworker chat, `run_coworker_job` launches
+immediate one-off background work and returns a receipt naming its Job,
+Workflow, and destination chat. Its result card, workspace conflict state, and
+optional follow-up turn return only to the chat that launched it. A deleted,
+archived, or unrelated destination fails delivery explicitly and never falls
+back to the main chat. Use `manage_coworker_schedule` for persistent schedules,
+whose results continue to belong to the main chat; chat wakeups only schedule
+chat-local timing and do not run worker Jobs.
+
+Background work posts the agent's final Markdown result, duration, and cost,
+collapsing long results and posting only one card when delivery is retried. The
+card reports whether its workspace merged, conflicted, or was unavailable.
+Before reporting success,
 Syrus commits every tracked and untracked workspace change with the coworker's
 identity and merges it into the home branch; the background agent's shell and
 workspace file tools write to that same checkout, and agents do not commit or
@@ -2484,10 +2493,11 @@ of a false success.
 Conflicts preserve an immutable run ref and enter the same silent-first
 reconciliation path; while persistence is pending, no result card or follow-up
 turn is posted. Terminal conflicts and push failures produce one warning with
-recovery guidance in the main chat. By default, the
-coworker then wakes for a normal, unattended chat turn to comment on the
-result with its full chat grants; this follow-up waits when another turn is
-active and never fires another schedule. A schedule can instead use quiet
+recovery guidance in the run's destination chat. Scheduled work wakes the
+coworker in its main chat for a normal, unattended turn to comment on the
+result with its full chat grants; a one-off run can optionally request the same
+follow-up in its recorded origin chat. This follow-up waits when another turn
+is active and never fires another schedule. A run can instead use quiet
 delivery for the result card only. Its workspace uses the same home-branch
 merge and conflict reporting as chat turns; failed runs also count toward
 schedule auto-pause and close their internal Jobs. Coworker
