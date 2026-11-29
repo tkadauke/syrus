@@ -660,7 +660,11 @@ function CoworkerEnvironment({ id }: { id: string }) {
   )
 }
 
-function EnvironmentAdministratorControls({ coworkerId, environment, onComplete }: {
+function EnvironmentAdministratorControls({
+  coworkerId,
+  environment,
+  onComplete
+}: {
   coworkerId: string
   environment: NonNullable<CoworkerEnvironmentPayload["environment"]>
   onComplete: () => Promise<unknown>
@@ -672,7 +676,10 @@ function EnvironmentAdministratorControls({ coworkerId, environment, onComplete 
   const [reason, setReason] = useState("")
   const mutation = useMutation({
     mutationFn: () => invokeCoworkerEnvironmentAction(coworkerId, action, revisionId, reason.trim()),
-    onSuccess: async () => { setReason(""); await onComplete() }
+    onSuccess: async () => {
+      setReason("")
+      await onComplete()
+    }
   })
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -687,13 +694,30 @@ function EnvironmentAdministratorControls({ coworkerId, environment, onComplete 
       </Section.Header>
       <Section.Body>
         <form className="space-y-4" onSubmit={submit}>
-          <label className="block space-y-1"><Text>{t("environment.admin_action")}</Text><Select value={action} onChange={(event) => setAction(event.target.value)}>
-            {actions.map((key) => <option key={key} value={key}>{t(`environment.actions.${key}`)}</option>)}
-          </Select></label>
-          <label className="block space-y-1"><Text>{t("environment.admin_revision")}</Text><Select value={revisionId || ""} onChange={(event) => setRevisionId(Number(event.target.value))}>
-            {environment.revisions.map((revision) => <option key={revision.id} value={revision.id}>{t("environment.revision", { number: revision.number })} · {revision.state}</option>)}
-          </Select></label>
-          <label className="block space-y-1"><Text>{t("environment.admin_reason")}</Text><Textarea maxLength={ENVIRONMENT_ACTION_REASON_MAX_LENGTH} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+          <label className="block space-y-1">
+            <Text>{t("environment.admin_action")}</Text>
+            <Select value={action} onChange={(event) => setAction(event.target.value)}>
+              {actions.map((key) => (
+                <option key={key} value={key}>
+                  {t(`environment.actions.${key}`)}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="block space-y-1">
+            <Text>{t("environment.admin_revision")}</Text>
+            <Select value={revisionId || ""} onChange={(event) => setRevisionId(Number(event.target.value))}>
+              {environment.revisions.map((revision) => (
+                <option key={revision.id} value={revision.id}>
+                  {t("environment.revision", { number: revision.number })} · {revision.state}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="block space-y-1">
+            <Text>{t("environment.admin_reason")}</Text>
+            <Textarea maxLength={ENVIRONMENT_ACTION_REASON_MAX_LENGTH} value={reason} onChange={(event) => setReason(event.target.value)} />
+          </label>
           {revisionId && environment.administrator?.evidence[String(revisionId)] ? (
             <CodeSurface code={JSON.stringify(environment.administrator.evidence[String(revisionId)], null, 2)} mode="multiline" />
           ) : null}
