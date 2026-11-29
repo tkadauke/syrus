@@ -2,6 +2,7 @@ module Runs
   class LifecyclePropagation
     def self.cancelled!(run) = new(run).cancelled!
     def self.failed!(run) = new(run).failed!
+    def self.cascade_failure!(run) = new(run).cascade_failure!
     def self.succeeded!(run) = new(run).succeeded!
     def self.terminal!(run) = new(run).terminal!
     def self.state_changed!(run) = new(run).state_changed!
@@ -39,6 +40,12 @@ module Runs
       cascade_failure_to_step!
       record_provider_failure_evidence!
       broadcast_provider_availability_after_failure!
+    end
+
+    # The Step half of failed!, for a caller completing a cascade a lock wait
+    # interrupted after the Run's failure committed.
+    def cascade_failure!
+      cascade_failure_to_step!
     end
 
     def succeeded!

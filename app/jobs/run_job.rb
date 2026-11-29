@@ -1252,7 +1252,11 @@ class RunJob < ApplicationJob
     # grader's own result. Retried like every other lifecycle write.
     if @run&.may_fail?
       with_lifecycle_lock_retry("fail_run", causal_exception: exception) do
-        fail_run_tolerating_duplicate_diagnostic! if @run.may_fail?
+        if @run.may_fail?
+          fail_run_tolerating_duplicate_diagnostic!
+        else
+          complete_interrupted_failure_cascade!
+        end
       end
     end
 
@@ -1417,6 +1421,19 @@ class RunJob < ApplicationJob
       @run.restore_attributes
       retry
     end
+  end
+
+  # Failing the Run commits before its after-commit cascade fails the Step. A
+  # lock wait inside that cascade reaches with_lifecycle_lock_retry, whose
+  # retry reloads a Run that is already failed, so `fail!` is skipped. Without
+  # this the Step stayed running beside its failed Run until the reconciler
+  # repaired it (F168). An in-place retry the first pass scheduled keeps the
+  # Step active on purpose.
+  def complete_interrupted_failure_cascade!
+    return unless @run.failed? && @step&.reload&.may_fail?
+    return if AutoRetryAttempt.unskipped.where(run: @run).exists?
+
+    Runs::LifecyclePropagation.cascade_failure!(@run)
   end
 
   def record_landing_failure!(exception)

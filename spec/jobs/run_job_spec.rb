@@ -162,6 +162,35 @@ RSpec.describe RunJob, :ci_only do
       expect(attempts).to be >= 2
     end
 
+    # Failing the Run commits first; its after-commit cascade then fails the
+    # Step. A lock wait in that cascade escaped to the retry, which reloaded a
+    # Run already failed, skipped `fail!` (may_fail? is false) and reported the
+    # write recovered. The Step stayed running beside its failed Run until the
+    # reconciler repaired it a pass later (F168).
+    it "retries the Step cascade when a lock wait interrupts it after the Run failed" do
+      run = job.initial_run
+      run.update!(state: "running", started_at: Time.current)
+      run.step.update!(state: "running", started_at: Time.current)
+      run_job = RunJob.new
+      run_job.instance_variable_set(:@run, run)
+      run_job.instance_variable_set(:@step, run.step)
+      run_job.instance_variable_set(:@workflow, run.workflow)
+      run_job.instance_variable_set(:@job, job)
+      attempts = 0
+      allow_any_instance_of(Step).to receive(:fail!).and_wrap_original do |original, *args, **kwargs, &block|
+        attempts += 1
+        raise ActiveRecord::LockWaitTimeout, "lock wait timeout" if attempts == 1
+
+        original.call(*args, **kwargs, &block)
+      end
+
+      run_job.send(:handle_failure, Steps::Base::StepFailed.new("review failed"))
+
+      expect(run.reload).to be_failed
+      expect(run.step.reload).to be_failed
+      expect(attempts).to be >= 2
+    end
+
     # Regression: an auto-merge Run persisted its own failure successfully,
     # then lost the landing-state update to a MySQL deadlock. That secondary
     # write needs the same bounded retry as the surrounding lifecycle writes.

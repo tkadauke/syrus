@@ -5165,6 +5165,29 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F168. A lock wait in the failure cascade left the Step running beside its failed Run — fixed
+
+**Invariant.** When RunJob fails a Run, the Run's Step leaves `running` in the
+same RunJob (failed, or held for a scheduled in-place retry); the reconciler's
+`running_step_with_terminal_runs` repair is a backstop, not the path.
+
+**Counterexample.** `Run#fail!` commits, then its after-commit cascade
+(`Runs::LifecyclePropagation#failed!`) fails the Step. A lock wait in that
+cascade escaped to `with_lifecycle_lock_retry("fail_run")`, whose retry
+reloaded the Run, found it failed (`may_fail?` false), skipped the block and
+recorded the write as recovered. The Step stayed running until a reconciler
+pass repaired it. Production showed the shape: an adversarial-review Step
+still running 42 seconds after its only Run failed, repaired by the
+reconciler (cause on that worker not confirmed from its log).
+
+**Fix.** The retry completes the interrupted cascade when the Run is failed
+and the Step can still fail, unless the first pass already scheduled an
+in-place retry for the Run (`LifecyclePropagation.cascade_failure!`, the Step
+half of `failed!`). Spec first: "retries the Step cascade when a lock wait
+interrupts it after the Run failed" failed with the Step running. A Step
+failed whose `StepDispatcher.fail_from` was interrupted is still left to the
+`running_workflow_with_failed_step` repair.
+
 ## F167. Recovering a runtime session that only looked dead left two provider processes — fixed
 
 **Invariant.** A runtime session owns at most one provider process (the F147
