@@ -41,14 +41,17 @@
   "example": {
     "first_job_landed": {
       "title": "Primum Job perfectum",
+      "inscription": "Primum opus perfectum",
       "description": "Unum ex Jobs tuis clausum est."
     },
     "first_epic_landed": {
       "title": "Primum Epic perfectum",
+      "inscription": "Ordo ex consilio",
       "description": "Primum Epic huius instituti terminum attigit."
     },
     "secret_milestone": {
-      "title": "Terminus occultus"
+      "title": "Terminus occultus",
+      "inscription": "Vires coniunctae"
     }
   },
   "workbench": {

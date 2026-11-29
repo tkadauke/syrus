@@ -24,7 +24,7 @@ module Achievements
     RARITIES = %i[common uncommon rare epic legendary].freeze
     KEY_FORMAT = /\A[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*\z/
     IDENTITY_FORMAT = /\A[A-Za-z][A-Za-z0-9_.:]*\z/
-    PRESENTATION_KEYS = %w[title_key description_key glyph teaser_key].freeze
+    PRESENTATION_KEYS = %w[title_key description_key inscription_key glyph teaser_key].freeze
     MAX_PRESENTATION_VALUE = 200
 
     attr_reader :definitions
