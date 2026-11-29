@@ -566,7 +566,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::SpeechToTextUnavailable` (since 0.1.16) — Raised when a transcription backend is unavailable. Only the listed members are supported. Supported members: `message`, `new`.
 - `Syrus::Host::StateTransition` (since 0.1.16) — Queries state-transition audit records and scopes a block of work to a transition source. Supported members: `where`, `with_source`.
 - `Syrus::Host::Step` (since 0.1.16) — Queries workflow steps and reads the step-kind vocabulary (Kind.label_for, AGENTIC_KINDS); dispatch and transitions are not promised. Supported members: `AGENTIC_KINDS`, `Kind`, `joins`, `where`.
-- `Syrus::Host::StepBase` (since 0.1.16) — Bases plugin workflow steps; the step lifecycle beyond call is not promised. Only the listed members are supported.
+- `Syrus::Host::StepBase` (since 0.1.16) — Bases plugin workflow steps and exposes their pure-data recovery declarations; the step lifecycle beyond call is not promised. Only the listed members are supported. Supported members: `Declaration`, `RecoveryDeclarations`, `UNDECLARED`, `UNDECLARED_RECOVERY`, `recovers`, `recovers_scope`, `recovery_family`, `recovery_for`, `recovery_uses`.
 - `Syrus::Host::StepDispatcher` (since 0.1.16) — Main-branch health plugin access to a core workflow/landing internal; only the listed members are supported and everything else on it is internal. Only the listed members are supported. Supported members: `MAIN_HEALTH_BLOCK_REASON`, `MAIN_HEALTH_EXEMPT_TRIGGERS`, `START_BLOCKED_BACKOFF`, `main_health_blocking?`.
 - `Syrus::Host::StepFailed` (since 0.1.16) — Signals a deliberate, retry-classified step failure from a plugin-owned step. Only the listed members are supported. Supported members: `message`, `new`.
 - `Syrus::Host::StepHandlerBase` (since 0.1.16) — Base class for plugin-contributed step handlers; the dispatcher contract is not promised beyond subclassing. Supported members: `new`.
@@ -666,4 +666,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 151369 bytes (UTF-8, including this line).
+Size: 151596 bytes (UTF-8, including this line).
