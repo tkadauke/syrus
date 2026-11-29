@@ -15,6 +15,7 @@ module Api
         private
 
         def rule_actor = "user:#{current_api_user.id}"
+        def rule_audit_user = current_api_user
       end
     end
   end

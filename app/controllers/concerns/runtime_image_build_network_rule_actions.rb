@@ -13,24 +13,35 @@ module RuntimeImageBuildNetworkRuleActions
 
   def create
     rule = RuntimeImageBuildNetworkRule.new(rule_params.merge(actor: rule_actor))
-    save_rule(rule, status: :created)
+    RuntimeImageBuildNetworkRule.transaction do
+      save_rule(rule, status: :created, audit_action: :create_runtime_image_build_network_rule, before: nil)
+    end
   end
 
   def update
-    rule = RuntimeImageBuildNetworkRule.find(params[:id])
-    rule.assign_attributes(rule_params.merge(actor: rule_actor))
-    save_rule(rule, status: :ok)
+    RuntimeImageBuildNetworkRule.transaction do
+      rule = RuntimeImageBuildNetworkRule.lock.find(params[:id])
+      before = audit_attributes(rule)
+      rule.assign_attributes(rule_params.merge(actor: rule_actor))
+      save_rule(rule, status: :ok, audit_action: :update_runtime_image_build_network_rule, before: before)
+    end
   end
 
   def destroy
-    RuntimeImageBuildNetworkRule.find(params[:id]).destroy!
-    head :no_content
+    RuntimeImageBuildNetworkRule.transaction do
+      rule = RuntimeImageBuildNetworkRule.lock.find(params[:id])
+      before = audit_attributes(rule)
+      rule.destroy!
+      log_rule_audit!(:delete_runtime_image_build_network_rule, rule:, before:, after: nil)
+      head :no_content
+    end
   end
 
   private
 
-  def save_rule(rule, status:)
+  def save_rule(rule, status:, audit_action:, before:)
     if rule.save
+      log_rule_audit!(audit_action, rule:, before:, after: audit_attributes(rule))
       render json: serialize_rule(rule), status: status
     else
       render_error("validation_failed", rule.errors.full_messages.to_sentence, status: :unprocessable_content)
@@ -38,6 +49,15 @@ module RuntimeImageBuildNetworkRuleActions
   end
 
   def rule_params = params.permit(*PERMITTED_RULE_ATTRIBUTES).to_h.symbolize_keys
+
+  def audit_attributes(rule)
+    rule.attributes.slice("id", *PERMITTED_RULE_ATTRIBUTES.map(&:to_s), "actor")
+  end
+
+  def log_rule_audit!(action, rule:, before:, after:)
+    AdminAction.log!(user: rule_audit_user, action: action,
+                     params: { rule_id: rule.id, before: before, after: after })
+  end
 
   def serialize_rule(rule)
     rule.slice(*%w[id source_class host port path_prefix ecosystem required enabled note actor created_at updated_at])
