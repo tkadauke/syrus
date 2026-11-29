@@ -77,6 +77,24 @@ RSpec.describe Mcp::Tools::ListChatsTool do
     )
   end
 
+  it "defaults regular chats to global and resolves an explicit contributed named scope" do
+    coworker_chat = ChatSession.create!(user:, title: "Maya chat", updated_at: 1.minute.ago)
+    allow(ChatIdentityContributions).to receive(:group_ownership).with(user:).and_return([ {
+      "key" => "test-coworkers",
+      "chat_session_ids" => [ coworker_chat.id ],
+      "named_scopes" => [ { "name" => "Maya", "chat_session_ids" => [ coworker_chat.id ] } ]
+    } ])
+
+    global = response_payload(call_tool)
+    named = response_payload(call_tool(scope: "maya"))
+
+    expect(global).to include(scope: "global")
+    expect(global.fetch(:chats).pluck(:id)).to include(chat_session.id)
+    expect(global.fetch(:chats).pluck(:id)).not_to include(coworker_chat.id)
+    expect(named).to include(scope: "Maya")
+    expect(named.fetch(:chats).pluck(:id)).to eq([ coworker_chat.id ])
+  end
+
   it "includes chats where the current user is a participant but not the owner" do
     owner = Factories.user
     shared = ChatSession.create!(user: owner, title: "Shared operator room", updated_at: 1.minute.ago)

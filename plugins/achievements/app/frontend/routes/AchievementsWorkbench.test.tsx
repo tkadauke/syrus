@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import i18n from "@app/i18n"
 import { jsonResponse } from "@app/testSupport"
 import type { WorkbenchCatalog, WorkbenchDefinition } from "../api/workbench"
-import { AchievementBadge } from "../components/AchievementBadge"
+import { ACHIEVEMENT_GLYPHS, AchievementBadge } from "../components/AchievementBadge"
 import { LockedCard, UnlockedCard } from "../components/AchievementCards"
 import { AchievementReveal, AchievementRevealContent, AchievementRevealQueue } from "../components/AchievementReveal"
 import AchievementsWorkbench from "./AchievementsWorkbench"
@@ -34,7 +34,12 @@ function definition(overrides: Partial<WorkbenchDefinition>): WorkbenchDefinitio
     visibility: "visible",
     category: "landing",
     rarity: "common",
-    presentation: { title_key: "achievements:example.first_job_landed.title", description_key: "achievements:example.first_job_landed.description" },
+    presentation: {
+      title_key: "achievements:example.first_job_landed.title",
+      description_key: "achievements:example.first_job_landed.description",
+      inscription_key: "achievements:example.first_job_landed.inscription",
+      glyph: "torch"
+    },
     implementation_status: "implemented",
     ...overrides
   }
@@ -133,6 +138,20 @@ describe("AchievementsWorkbench", () => {
     expect(within(preview).getByTestId("achievement-card")).toHaveTextContent("First Job landed")
     expect(within(preview).getByTestId("achievement-reveal")).toBeInTheDocument()
     expect(within(preview).getByRole("heading", { name: "First Job landed", level: 2 })).toBeInTheDocument()
+    expect(within(preview).getAllByText("The first work completed")).toHaveLength(2)
+  })
+
+  it("renders every emblem, metal, scope, and badge state combination", async () => {
+    renderPage()
+    const catalog = await screen.findByTestId("workbench-emblem-catalog")
+    const combinationKey = (element: Element) => ["glyph", "rarity", "scope", "state"].map((name) => element.getAttribute(`data-${name}`)).join(":")
+    const actual = [...catalog.querySelectorAll(":scope > span")].map(combinationKey).sort()
+    const expected = ACHIEVEMENT_GLYPHS.flatMap((glyph) =>
+      ["bronze", "silver", "gold", "imperial"].flatMap((rarity) =>
+        ["instance", "user"].flatMap((scope) => ["unlocked", "locked", "hidden"].map((state) => `${glyph}:${rarity}:${scope}:${state}`))
+      )
+    ).sort()
+    expect(actual).toEqual(expected)
   })
 
   it("uses the same components production does (no parallel imitation)", () => {
@@ -168,7 +187,9 @@ describe("AchievementsWorkbench", () => {
 
   it("applies responsive viewport presets to the preview frame", async () => {
     renderPage("/admin/achievements_workbench?viewport=phone")
-    expect((await screen.findByTestId("workbench-preview")).style.width).toBe("390px")
+    const preview = await screen.findByTestId("workbench-preview")
+    expect(preview.style.width).toBe("390px")
+    expect(within(preview).getByTestId("achievement-reveal").parentElement).toHaveClass("overflow-hidden")
   })
 
   it("forces reduced or full motion regardless of the system setting", async () => {

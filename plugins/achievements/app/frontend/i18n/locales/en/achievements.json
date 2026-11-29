@@ -25,6 +25,14 @@
   "reset_mine": "Replay all reveals",
   "reveal_instance": "Instance milestone",
   "reveal_user": "Achievement unlocked",
+  "reveal_ceremony": "Honor bestowed",
+  "reveal_seal": "SYR",
+  "tier_bronze": "Bronze honor",
+  "tier_silver": "Silver honor",
+  "tier_gold": "Gold honor",
+  "tier_imperial": "Imperial honor",
+  "scope_instance": "Instance",
+  "scope_user": "Personal",
   "reveal_position": "{{position}} of {{total}}",
   "reveal_continue": "Continue",
   "reveal_next": "Next",
@@ -33,14 +41,17 @@
   "example": {
     "first_job_landed": {
       "title": "First Job landed",
+      "inscription": "The first work completed",
       "description": "One of your Jobs was closed."
     },
     "first_epic_landed": {
       "title": "First Epic landed",
+      "inscription": "Order born from design",
       "description": "The first Epic on this installation reached a milestone."
     },
     "secret_milestone": {
-      "title": "Secret milestone"
+      "title": "Secret milestone",
+      "inscription": "Strength joined"
     }
   },
   "workbench": {

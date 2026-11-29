@@ -105,9 +105,12 @@ RSpec.describe "consequence classification of every MCP tool" do
       chat_essentials = registrations.select { |entry| entry.surface == :chat && entry.descriptor&.essential? }.map(&:tool_name)
       coworker = registrations.select { |entry| entry.surface == :coworker }
 
-      coworker.select { |entry| chat_essentials.include?(entry.tool_name) }.each do |entry|
+      coworker.select { |entry| chat_essentials.include?(entry.tool_name) && entry.tool_name != "list_chats" }.each do |entry|
         expect(entry.descriptor).to be_essential, entry.tool_name
       end
+      expect(registered("list_chats", surface: :coworker).sole.descriptor).to have_attributes(
+        essential?: false, deniable_reason: :confidential_cross_boundary
+      )
       expect(registered("list_jobs", surface: :coworker).sole.descriptor).to be_essential
       expect(registered("read_repository_file", surface: :coworker).sole.descriptor).to be_essential
     end

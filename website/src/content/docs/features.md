@@ -1118,6 +1118,13 @@ chat's implicit coworker nor on its roster remain plain text and do not start a
 turn. The chat owner can remove a coworker from the roster, which also revokes
 the coworker's read access to that source chat.
 
+Chat agents can list conversations by explicit scope. Regular chats default to
+the global Syrus-chat scope, while a coworker defaults to its own named scope.
+A coworker needs explicit permission to discover another coworker's chats or
+read their transcripts; an operator can make that permission permanent, and
+the same grant covers transcripts discovered through the authorized scope.
+User and tenant access boundaries continue to apply to every scope.
+
 Coworker detail tabs load independently, so opening a coworker does not fetch
 remote profile content, chat rosters, permissions, schedules, and activity all
 at once. Activity initially shows the 50 newest Jobs and side chats and offers
@@ -2399,6 +2406,21 @@ what a plugin depends on, and what depends on it. Enabling a plugin silently
 enables its dependencies too. Disabling a plugin that other enabled plugins
 still depend on asks for confirmation first, listing exactly which plugins
 would also be disabled, before cascading the disable through all of them.
+
+### Achievements
+
+The optional Achievements plugin records instance milestones and personal
+accomplishments without changing workflow execution. Its collection uses Syrus
+Honors medallions with sixteen metadata-selected emblems and bronze, silver,
+gold, or imperial treatments. Names, descriptions, inscriptions, tier, and
+scope text are localized. Locked and hidden treatments remain distinguishable
+without color, and hidden honors do not expose their emblem artwork.
+
+New honors are presented in an accessible, silent ceremony that preserves
+deterministic ordering and acknowledges an honor only after it was actually
+shown. Full motion stages the medallion, title, inscription, and seal; reduced
+motion displays the stable final composition immediately. Collection controls
+retain evidence links and allow each user to acknowledge or replay reveals.
 
 ### Coworkers (experimental)
 

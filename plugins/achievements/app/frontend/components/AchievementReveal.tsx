@@ -8,6 +8,26 @@ import type { AchievementUnlock } from "../api/achievements"
 import { AchievementBadge } from "./AchievementBadge"
 
 export type AckStatus = "idle" | "saving" | "done" | "failed"
+const CEREMONY_MODAL_CLASSES =
+  "relative w-full max-w-xl overflow-hidden rounded-[var(--radius-panel)] border border-brand/40 bg-surface px-6 py-8 text-center shadow-[var(--shadow-panel)] sm:px-10"
+const CEREMONY_RULE_CLASSES =
+  "achievement-reveal__inscription flex items-center gap-3 uppercase tracking-[.24em] before:h-px before:flex-1 before:bg-brand/50 after:h-px after:flex-1 after:bg-brand/50"
+const CEREMONY_RAYS_CLASSES =
+  "achievement-reveal__rays pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[44rem] w-[44rem] -translate-x-1/2 -translate-y-1/2 opacity-50"
+const CEREMONY_SEAL_CLASSES =
+  "achievement-reveal__seal mx-auto mt-5 grid h-10 w-10 rotate-[-5deg] place-items-center rounded-[48%_52%_46%_54%] bg-brand font-serif text-[10px] font-bold text-on-brand shadow-md"
+const CEREMONY_PILL_CLASSES = "rounded-full border border-border bg-surface-raised px-2 py-1 text-[10px] font-bold uppercase tracking-wider"
+const METAL_KEYS: Record<string, string> = {
+  common: "bronze",
+  bronze: "bronze",
+  uncommon: "silver",
+  silver: "silver",
+  rare: "gold",
+  epic: "gold",
+  gold: "gold",
+  legendary: "imperial",
+  imperial: "imperial"
+}
 
 // Deterministic presentation order: oldest unlock first, id as the tie-break.
 export function sortReveals(reveals: AchievementUnlock[]): AchievementUnlock[] {
@@ -87,7 +107,7 @@ export function AchievementReveal({ unlock, position, total, ackStatus, onPresen
       onClose={() => onContinue(unlock)}
       labelledBy={titleId}
       initialFocusRef={continueRef}
-      className={`w-full max-w-md rounded-[var(--radius-panel)] bg-surface p-6 text-center shadow-[var(--shadow-panel)] ${revealMotionClasses(reducedMotion, entered)}`}
+      className={`${CEREMONY_MODAL_CLASSES} ${revealMotionClasses(reducedMotion, entered)}`}
     >
       <AchievementRevealContent
         ackStatus={ackStatus}
@@ -141,21 +161,43 @@ export function AchievementRevealContent({
   const { t } = useT("achievements")
   const title = unlock.presentation.title_key ? t(unlock.presentation.title_key) : unlock.key
   const description = unlock.presentation.description_key ? t(unlock.presentation.description_key) : null
+  const inscription = unlock.presentation.inscription_key ? t(unlock.presentation.inscription_key) : null
 
   return (
-    <div data-testid="achievement-reveal" data-reduced-motion={reducedMotion ? "true" : "false"}>
-      <AchievementBadge category={unlock.category} className="mx-auto mb-4" rarity={unlock.rarity} scope={unlock.scope} size="lg" />
-      <Text as="p" tone="muted" variant="caption" className="uppercase">
-        {t(unlock.scope === "instance" ? "reveal_instance" : "reveal_user")}
+    <div
+      className={`relative ${reducedMotion ? "achievement-reveal--reduced" : "achievement-reveal--full"}`}
+      data-testid="achievement-reveal"
+      data-reduced-motion={reducedMotion ? "true" : "false"}
+    >
+      <div className={CEREMONY_RAYS_CLASSES} />
+      <div className="achievement-reveal__dust pointer-events-none absolute -inset-16 -z-10" />
+      <Text as="p" tone="muted" variant="caption" className={CEREMONY_RULE_CLASSES}>
+        {t("reveal_ceremony")}
       </Text>
-      <h2 className="mt-1 text-lg font-semibold text-text-primary" id={titleId}>
+      <div className="achievement-reveal__medal mx-auto my-5 w-fit">
+        <AchievementBadge
+          category={unlock.category}
+          glyph={unlock.presentation.glyph}
+          rarity={unlock.rarity}
+          scope={unlock.scope}
+          size="lg"
+          className="!h-36 !w-36 sm:!h-44 sm:!w-44"
+        />
+      </div>
+      <h2 className="achievement-reveal__title mt-1 font-serif text-3xl font-semibold text-text-primary sm:text-4xl" id={titleId}>
         {title}
       </h2>
+      {inscription ? <p className="achievement-reveal__inscription mt-1 font-serif text-sm italic text-brand">{inscription}</p> : null}
       {description ? (
-        <p className="mt-2 text-sm text-text-secondary" id={descriptionId}>
+        <p className="achievement-reveal__copy mx-auto mt-3 max-w-sm text-sm text-text-secondary" id={descriptionId}>
           {description}
         </p>
       ) : null}
+      <div className="achievement-reveal__copy mt-4 flex justify-center gap-2">
+        <span className={CEREMONY_PILL_CLASSES}>{t(`tier_${METAL_KEYS[unlock.rarity] ?? "bronze"}`)}</span>
+        <span className={CEREMONY_PILL_CLASSES}>{t(unlock.scope === "instance" ? "scope_instance" : "scope_user")}</span>
+      </div>
+      <div className={CEREMONY_SEAL_CLASSES}>{t("reveal_seal")}</div>
       <div aria-live="polite" className="mt-3 min-h-5 text-xs text-text-secondary" role="status">
         {total > 1 ? <span>{t("reveal_position", { position, total })}</span> : null}
       </div>

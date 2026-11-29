@@ -17,7 +17,7 @@ integer `version`, and:
 | `subject_kinds` | What the unlock may point at: `job`, `epic`, `repository`, `workflow`, `user`, `installation` |
 | `visibility` | `visible` or `hidden` |
 | `category`, `rarity` | Closed vocabularies for grouping and presentation tiers |
-| `presentation` | Fixture metadata only: `title_key`, `description_key`, `glyph`, `teaser_key` (strings up to 200 characters) |
+| `presentation` | Fixture metadata only: `title_key`, `description_key`, `inscription_key`, `glyph`, `teaser_key` (strings up to 200 characters) |
 
 The registry validates the whole set: duplicate keys, unknown vocabulary,
 empty or duplicate subject kinds, `instance` scope with a `user` subject,
@@ -102,7 +102,13 @@ reveal about that Job. Reveals appear oldest first, one at a time, and are
 acknowledged only after being presented (visible tab). If saving fails, a retry
 button is offered and the reveal stays pending. Reveals honor
 `prefers-reduced-motion`, trap focus in an accessible dialog, and play no sound.
-The placeholder artwork is deliberately neutral.
+Badges use the Syrus Honors medallion system: stable glyph metadata selects one
+of sixteen struck-metal emblems, while rarity selects bronze, silver, gold, or
+imperial treatment. Localized inscriptions appear with achievement names and
+descriptions. Locked badges add a non-color lock treatment; hidden badges omit
+their emblem metadata and artwork entirely. Full-motion reveals stage the
+medallion, title, inscription, and seal in sequence, while reduced motion shows
+the completed composition immediately.
 
 Replay and reset change acknowledgments only. They never delete or recreate an
 unlock or alter its `unlocked_at` or evidence. While the plugin is disabled the
@@ -136,6 +142,8 @@ Controls cover replaying the animation phases, a stack of reveals, phone, tablet
 and desktop widths, system, reduced, or full motion, and an opt-in sound toggle
 that is disabled until reveals have sound. The whole view (filters, definition,
 state, viewport, motion, audio) is in the URL for sharing.
+An emblem matrix renders every glyph in every metal, scope, and badge state so
+visual review does not depend on whichever example definitions are registered.
 
 **Discuss with an agent** captures a screenshot of the preview (which can be
 annotated; if capture fails the discussion still starts, noting that no
@@ -143,9 +151,9 @@ screenshot is attached), your prompt, and a structured context block with the
 definition, fixture state, viewport, motion and audio settings, and a deep link,
 then opens a new chat.
 
-### Adding badge designs and animation variants
+### Reviewing badge designs and animation variants
 
-The later badge-design round works through the workbench:
+Honors design review works through the workbench:
 
 1. Add or edit definitions in `Achievements::Catalog` (keep `example.*` fixtures
    until real names exist) with their `presentation` copy keys in the

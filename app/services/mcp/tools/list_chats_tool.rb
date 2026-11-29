@@ -6,10 +6,11 @@ module Mcp::Tools
     singleton_class.prepend(AuthorizationSupport::ToolDispatch)
     tool_name "list_chats"
 
-    description "List the current operator's recent Syrus chat sessions, optionally filtering by chat mode or attached Jobs."
+    description "List recent chat sessions in the global Syrus scope or a named coworker scope, optionally filtering by chat mode or attached Jobs."
 
     input_schema(
       properties: {
+        scope: { type: "string", description: "Optional chat scope. Use global for regular Syrus chats or a coworker name for that coworker's chats. Defaults to global in regular chats and the current coworker in coworker chats." },
         mode: { type: "string", enum: ChatSession::MODES, description: "Optional chat mode filter: planning, coding, or local. Planning includes chats with no stored mode." },
         job_id: { type: "integer", description: "Optional attached Syrus Job id filter." },
         has_attached_jobs: { type: "boolean", description: "Optional filter for chats that do or do not have attached Jobs." },
@@ -21,23 +22,27 @@ module Mcp::Tools
     class << self
       include ChatDiscoveryPayload
 
-      def call(server_context:, page: 1, per_page: 20, mode: nil, job_id: nil, has_attached_jobs: nil)
+      def call(server_context:, page: 1, per_page: 20, mode: nil, job_id: nil, has_attached_jobs: nil, scope: nil)
         page = Mcp::Pagination.normalize_page(page)
         per_page = normalize_per_page(per_page)
-        scope = accessible_chat_sessions_scope
+        chat_scope = resolve_listing_scope(scope)
+        return chat_scope if chat_scope.is_a?(MCP::Tool::Response)
+
+        relation = accessible_chat_sessions_scope(include_authorized_coworker_chats: true)
           .where(chat_participants: { hidden_at: nil })
           .active
+          .where(id: chat_scope.fetch(:chat_session_ids))
           .distinct
           .order(updated_at: :desc)
-        scope = apply_mode_filter(scope, mode)
-        return scope if scope.is_a?(MCP::Tool::Response)
-        scope = apply_attached_job_filter(scope, job_id)
-        return scope if scope.is_a?(MCP::Tool::Response)
-        scope = apply_has_attached_jobs_filter(scope, has_attached_jobs)
-        return scope if scope.is_a?(MCP::Tool::Response)
+        relation = apply_mode_filter(relation, mode)
+        return relation if relation.is_a?(MCP::Tool::Response)
+        relation = apply_attached_job_filter(relation, job_id)
+        return relation if relation.is_a?(MCP::Tool::Response)
+        relation = apply_has_attached_jobs_filter(relation, has_attached_jobs)
+        return relation if relation.is_a?(MCP::Tool::Response)
 
-        total_count = scope.count
-        sessions = scope
+        total_count = relation.count
+        sessions = relation
           .preload(:attached_repositories, attached_jobs: :repository)
           .offset((page - 1) * per_page)
           .limit(per_page)
@@ -52,11 +57,36 @@ module Mcp::Tools
             total_count: total_count,
             total_pages: (total_count.to_f / per_page).ceil,
             has_next_page: page * per_page < total_count
-          }
+          },
+          scope: chat_scope.fetch(:name)
         )
       end
 
       private
+
+      def resolve_listing_scope(value)
+        actor = mcp_context&.agent_actor
+        requested = value.to_s.strip.presence || actor&.chat_listing_default_scope || "global"
+        if requested.casecmp?("global")
+          coworker_ids = ChatIdentityContributions.group_ownership(user: current_user)
+            .flat_map { |group| Array(group["chat_session_ids"]) }
+          return { name: "global", chat_session_ids: current_user.accessible_chat_sessions.active.where.not(id: coworker_ids).select(:id) }
+        end
+
+        resolved = actor&.resolve_chat_listing_scope(requested) || contributed_listing_scope(requested)
+        return resolved.symbolize_keys if resolved
+
+        Mcp::Tools.invalid("scope must be global or the name of an accessible coworker")
+      end
+
+      def contributed_listing_scope(requested)
+        matches = ChatIdentityContributions.group_ownership(user: current_user).flat_map do |group|
+          Array(group["named_scopes"])
+        end.select { |scope| scope["name"].to_s.casecmp?(requested) }
+        return unless matches.one?
+
+        { name: matches.first.fetch("name"), chat_session_ids: Array(matches.first["chat_session_ids"]) }
+      end
 
       def normalize_per_page(value)
         value.to_i.clamp(1, 100)

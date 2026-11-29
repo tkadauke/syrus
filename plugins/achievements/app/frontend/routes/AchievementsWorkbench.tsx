@@ -8,7 +8,7 @@ import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
 import { ApiError } from "@app/api/client"
 import { fetchWorkbenchCatalog, workbenchQueryKey, type WorkbenchDefinition } from "../api/workbench"
-import { AchievementBadge } from "../components/AchievementBadge"
+import { ACHIEVEMENT_GLYPHS, AchievementBadge, type AchievementBadgeState } from "../components/AchievementBadge"
 import { LockedCard, UnlockedCard } from "../components/AchievementCards"
 import {
   AchievementRevealContent,
@@ -32,10 +32,13 @@ import {
 import { achievementSoundSupport } from "../workbench/soundSupport"
 
 const STACK_SIZE = 3
+const HONOR_METALS = ["bronze", "silver", "gold", "imperial"] as const
+const HONOR_SCOPES = ["instance", "user"] as const
+const HONOR_STATES: AchievementBadgeState[] = ["unlocked", "locked", "hidden"]
 const CHOICE_BASE = "rounded-[var(--radius-control)] border px-2 py-1 text-xs font-medium"
 const CHOICE_ACTIVE = `${CHOICE_BASE} border-brand bg-brand text-on-brand`
 const CHOICE_IDLE = `${CHOICE_BASE} border-border bg-surface text-text-secondary hover:bg-surface-raised`
-const REVEAL_FRAME = "mx-auto w-full max-w-md rounded-[var(--radius-panel)] bg-surface p-6 text-center shadow-[var(--shadow-panel)]"
+const REVEAL_FRAME = "mx-auto w-full max-w-md overflow-hidden rounded-[var(--radius-panel)] bg-surface p-6 text-center shadow-[var(--shadow-panel)]"
 
 function ChoiceLinks<T extends string>({
   label,
@@ -336,6 +339,7 @@ export default function AchievementsWorkbench() {
                         {(["sm", "md", "lg"] as const).map((size) => (
                           <AchievementBadge
                             category={selected.category}
+                            glyph={selected.presentation.glyph}
                             key={size}
                             rarity={selected.rarity}
                             scope={selected.scope}
@@ -343,6 +347,25 @@ export default function AchievementsWorkbench() {
                             state={selection.state === "locked" ? (selected.visibility === "hidden" ? "hidden" : "locked") : "unlocked"}
                           />
                         ))}
+                      </div>
+                      <div className="grid grid-cols-4 gap-2 sm:grid-cols-8" data-testid="workbench-emblem-catalog">
+                        {ACHIEVEMENT_GLYPHS.flatMap((glyph) =>
+                          HONOR_METALS.flatMap((rarity) =>
+                            HONOR_SCOPES.flatMap((scope) =>
+                              HONOR_STATES.map((state) => (
+                                <span
+                                  data-glyph={glyph}
+                                  data-rarity={rarity}
+                                  data-scope={scope}
+                                  data-state={state}
+                                  key={`${glyph}-${rarity}-${scope}-${state}`}
+                                >
+                                  <AchievementBadge glyph={glyph} rarity={rarity} scope={scope} size="sm" state={state} />
+                                </span>
+                              ))
+                            )
+                          )
+                        )}
                       </div>
                       <ul className="grid gap-3">
                         {(() => {

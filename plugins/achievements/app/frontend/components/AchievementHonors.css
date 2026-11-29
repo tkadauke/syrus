@@ -1,0 +1,115 @@
+.achievement-honor {
+  filter: drop-shadow(0 4px 3px rgb(49 29 8 / 0.24));
+}
+.achievement-honor__incised {
+  fill: none;
+  stroke: rgb(50 27 6 / 0.58);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.achievement-honor__glare {
+  opacity: 0;
+  animation: achievement-honor-glare 7.2s cubic-bezier(0.35, 0, 0.3, 1) infinite;
+}
+[data-state="locked"].achievement-honor {
+  filter: grayscale(0.7) contrast(0.8);
+  opacity: 0.72;
+}
+[data-state="hidden"].achievement-honor {
+  filter: grayscale(1) contrast(0.7);
+  opacity: 0.62;
+}
+@keyframes achievement-honor-glare {
+  0%,
+  62% {
+    opacity: 0;
+    transform: translateX(-72px);
+  }
+  68% {
+    opacity: 0.08;
+  }
+  82% {
+    opacity: 0.14;
+  }
+  94% {
+    opacity: 0.06;
+    transform: translateX(78px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(78px);
+  }
+}
+@keyframes achievement-honor-rays {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes achievement-honor-strike {
+  0% {
+    opacity: 0;
+    transform: scale(2.4) rotate(-20deg);
+    filter: blur(12px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.92) rotate(2deg);
+    filter: none;
+  }
+  78% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes achievement-honor-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes achievement-honor-seal {
+  from {
+    opacity: 0;
+    transform: scale(3) rotate(-20deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(-5deg);
+  }
+}
+.achievement-reveal__rays {
+  background: repeating-conic-gradient(from 0deg, transparent 0 9deg, color-mix(in srgb, var(--color-brand) 13%, transparent) 10deg 11deg);
+  animation: achievement-honor-rays 20s linear infinite;
+}
+.achievement-reveal__dust {
+  background: radial-gradient(circle, color-mix(in srgb, var(--color-brand) 65%, transparent) 0 1px, transparent 2px) 0 0/47px 43px;
+  opacity: 0.2;
+}
+.achievement-reveal--full .achievement-reveal__medal {
+  animation: achievement-honor-strike 0.9s 0.08s cubic-bezier(0.18, 0.9, 0.25, 1) both;
+}
+.achievement-reveal--full .achievement-reveal__title {
+  animation: achievement-honor-rise 0.45s 0.45s both;
+}
+.achievement-reveal--full .achievement-reveal__inscription {
+  animation: achievement-honor-rise 0.45s 0.53s both;
+}
+.achievement-reveal--full .achievement-reveal__copy {
+  animation: achievement-honor-rise 0.45s 0.6s both;
+}
+.achievement-reveal--full .achievement-reveal__seal {
+  animation: achievement-honor-seal 0.4s 0.82s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .achievement-honor__glare,
+  .achievement-reveal__rays {
+    animation: none;
+  }
+}

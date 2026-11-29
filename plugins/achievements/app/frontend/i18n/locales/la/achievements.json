@@ -25,6 +25,14 @@
   "reset_mine": "Omnia itera",
   "reveal_instance": "Terminus instituti",
   "reveal_user": "Factum apertum",
+  "reveal_ceremony": "Palma parta",
+  "reveal_seal": "SYR",
+  "tier_bronze": "Honor aeneus",
+  "tier_silver": "Honor argenteus",
+  "tier_gold": "Honor aureus",
+  "tier_imperial": "Honor imperialis",
+  "scope_instance": "Institutum",
+  "scope_user": "Personale",
   "reveal_position": "{{position}} de {{total}}",
   "reveal_continue": "Perge",
   "reveal_next": "Proximum",
@@ -33,14 +41,17 @@
   "example": {
     "first_job_landed": {
       "title": "Primum Job perfectum",
+      "inscription": "Primum opus perfectum",
       "description": "Unum ex Jobs tuis clausum est."
     },
     "first_epic_landed": {
       "title": "Primum Epic perfectum",
+      "inscription": "Ordo ex consilio",
       "description": "Primum Epic huius instituti terminum attigit."
     },
     "secret_milestone": {
-      "title": "Terminus occultus"
+      "title": "Terminus occultus",
+      "inscription": "Vires coniunctae"
     }
   },
   "workbench": {

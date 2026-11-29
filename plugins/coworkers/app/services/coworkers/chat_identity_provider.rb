@@ -52,11 +52,15 @@ module Coworkers
             side_chat_action_path: "/api/v1/app/coworkers/#{link.coworker_id}/chats"
           ) }
         end.transform_keys(&:chat_session_id)
+        named_scopes = links.reject(&:mention?).group_by(&:coworker).map do |coworker, coworker_links|
+          { name: coworker.name, chat_session_ids: coworker_links.map(&:chat_session_id) }
+        end
         {
           key: "coworkers",
           label: I18n.t("api.coworkers.chat_group"),
           chat_session_ids: metadata.keys,
-          metadata_by_chat_session_id: metadata
+          metadata_by_chat_session_id: metadata,
+          named_scopes:
         }
       end
 

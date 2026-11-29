@@ -19,7 +19,7 @@ module Mcp::Tools
 
     class << self
       def call(server_context:, chat_session_id:, page: 1)
-        chat_session = find_chat_session!(chat_session_id)
+        chat_session = find_chat_session!(chat_session_id, include_authorized_coworker_chats: true)
 
         page = Mcp::Pagination.normalize_page(page)
         messages, has_more = page_messages(chat_session, page)
