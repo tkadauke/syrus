@@ -166,10 +166,28 @@ class WorkerHostHealthSampler
     end
 
     def memory_metrics
-      parse_meminfo(File.read("/proc/meminfo"))
+      host = parse_meminfo(File.read("/proc/meminfo"))
+      container_memory_metrics(host) || host
     rescue StandardError => e
       Rails.logger.debug { "[WorkerHostHealthSampler] memory sample failed: #{e.class}: #{e.message}" }
       {}
+    end
+
+    # /proc/meminfo is namespace-blind: inside a pod it reports the whole
+    # node. A worker limited to 16 GiB on a 40 GiB node read 62% "used" while
+    # its own cgroup was at the limit, so the memory health dimension never
+    # warned, the concurrency target never halved, and the container was
+    # OOM-killed with every Run on it. When the cgroup limit is the binding
+    # ceiling, report against it, with the same reclaimable-cache-excluding
+    # working set admission uses.
+    def container_memory_metrics(host)
+      limit = RunProcessParallelism.effective_memory_limit_bytes
+      used = RunProcessParallelism.current_memory_bytes
+      return unless limit&.positive? && used
+      return if host[:total_bytes] && limit >= host[:total_bytes]
+
+      used = [ used, limit ].min
+      { total_bytes: limit, available_bytes: limit - used, used_percent: percent(used, limit) }
     end
 
     def data_root_metrics

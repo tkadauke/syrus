@@ -27,6 +27,69 @@ RSpec.describe WorkerHostHealthSampler do
     end
   end
 
+  describe ".memory_metrics" do
+    let(:node_meminfo) do
+      <<~MEMINFO
+        MemTotal:       41068372 kB
+        MemFree:        10000000 kB
+        MemAvailable:   15600000 kB
+      MEMINFO
+    end
+
+    before do
+      allow(File).to receive(:read).and_call_original
+      allow(File).to receive(:read).with("/proc/meminfo").and_return(node_meminfo)
+    end
+
+    # Regression: a 16 GiB worker pod on a ~40 GiB node read ~62% from
+    # /proc/meminfo while its own cgroup was at the limit, so the memory
+    # health dimension never warned before the container was OOM-killed.
+    it "reports against the container's cgroup limit when it is below the node's memory" do
+      allow(RunProcessParallelism).to receive_messages(
+        effective_memory_limit_bytes: 16.gigabytes,
+        current_memory_bytes: 15.gigabytes
+      )
+
+      metrics = described_class.send(:memory_metrics)
+
+      expect(metrics).to eq(
+        total_bytes: 16.gigabytes,
+        available_bytes: 1.gigabyte,
+        used_percent: 93.75
+      )
+      expect(WorkerHealthSampleAnalysis.health_for(
+        WorkerHostHealthSample.new(memory_used_percent: metrics[:used_percent], observed_at: Time.current)
+      )[:level]).not_to eq("ok")
+    end
+
+    it "clamps a working set above the limit to fully used" do
+      allow(RunProcessParallelism).to receive_messages(
+        effective_memory_limit_bytes: 16.gigabytes,
+        current_memory_bytes: 17.gigabytes
+      )
+
+      expect(described_class.send(:memory_metrics)).to include(available_bytes: 0, used_percent: 100.0)
+    end
+
+    it "keeps the node figures when no cgroup limit binds below them" do
+      allow(RunProcessParallelism).to receive_messages(
+        effective_memory_limit_bytes: 41_068_372.kilobytes,
+        current_memory_bytes: 2.gigabytes
+      )
+
+      expect(described_class.send(:memory_metrics)).to eq(described_class.parse_meminfo(node_meminfo))
+    end
+
+    it "keeps the node figures when the cgroup working set is unreadable" do
+      allow(RunProcessParallelism).to receive_messages(
+        effective_memory_limit_bytes: 16.gigabytes,
+        current_memory_bytes: nil
+      )
+
+      expect(described_class.send(:memory_metrics)).to eq(described_class.parse_meminfo(node_meminfo))
+    end
+  end
+
   describe ".parse_pressure" do
     it "extracts avg10 pressure values for some and full" do
       metrics = described_class.parse_pressure(<<~PRESSURE)
