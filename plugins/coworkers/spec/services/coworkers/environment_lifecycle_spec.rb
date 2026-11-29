@@ -153,7 +153,9 @@ RSpec.describe Coworkers::EnvironmentLifecycle do
       authority_kind: "permission", actor: "operator", activated_at: Time.current)
     environment.update!(state: "active", active_revision: current_revision,
                         active_runtime_image: image, active_activation: current)
-    AppSetting.current.update!(coworker_environment_launch_failure_threshold: 2)
+    AppSetting.current.update!(coworker_environment_policy: CoworkerEnvironmentPolicy.current.deep_merge(
+      "base" => { "automatic_rollback_threshold" => 2 }
+    ))
 
     recovery = Coworkers::EnvironmentRecovery.new(environment)
     recovery.record_launch_failure!(current.id, reason: "container_start_failed")
@@ -319,7 +321,7 @@ RSpec.describe Coworkers::EnvironmentLifecycle do
     expect(revision.reload).to be_rejected
     expect(environment.reload.last_error_code).to eq(described_class::INCOMPATIBLE)
     expect(Syrus::Events).to have_received(:publish).with(
-      "coworker_environment.rejected", hash_including(revision_id: revision.id)
+      "coworker_environment.incompatible", hash_including(revision_id: revision.id)
     )
   end
 

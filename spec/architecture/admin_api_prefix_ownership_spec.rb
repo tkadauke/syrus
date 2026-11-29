@@ -99,6 +99,16 @@ RSpec.describe "admin API prefix ownership" do
     POST /api/v1/app/admin/settings/clear_secret api/v1/app/admin/settings#clear_secret
     GET /api/v1/app/admin/retention_settings api/v1/app/admin/retention_settings#show
     PATCH /api/v1/app/admin/retention_settings api/v1/app/admin/retention_settings#update
+    GET /api/v1/app/admin/environment_policy api/v1/app/admin/environment_policy#show
+    PATCH /api/v1/app/admin/environment_policy api/v1/app/admin/environment_policy#update
+    GET /api/v1/app/admin/runtime_images api/v1/app/admin/runtime_images#show
+    POST /api/v1/app/admin/runtime_images/reconcile api/v1/app/admin/runtime_images#reconcile
+    GET /api/v1/app/admin/runtime_images/audit.csv api/v1/app/admin/runtime_images#audit
+    GET /api/v1/app/admin/runtime_image_build_network_rules api/v1/app/admin/runtime_image_build_network_rules#index
+    POST /api/v1/app/admin/runtime_image_build_network_rules api/v1/app/admin/runtime_image_build_network_rules#create
+    PATCH /api/v1/app/admin/runtime_image_build_network_rules/:id api/v1/app/admin/runtime_image_build_network_rules#update
+    PUT /api/v1/app/admin/runtime_image_build_network_rules/:id api/v1/app/admin/runtime_image_build_network_rules#update
+    DELETE /api/v1/app/admin/runtime_image_build_network_rules/:id api/v1/app/admin/runtime_image_build_network_rules#destroy
     GET /api/v1/app/admin/retention_archives/:id/download api/v1/app/admin/retention_archives#download
     GET /api/v1/app/admin/retention_archives api/v1/app/admin/retention_archives#index
     POST /api/v1/app/admin/platform_polling/start api/v1/app/admin/platform_polling#start

@@ -18,7 +18,7 @@ module Coworkers
         activation.increment!(:launch_failure_count)
         activation.update!(last_launch_failed_at: now)
         audit("launch_failed", activation, code: reason)
-        if activation.launch_failure_count >= launch_failure_threshold
+        if launch_failure_threshold.positive? && activation.launch_failure_count >= launch_failure_threshold
           target = rollback_target(activation)
           activate!(target, failed_activation: activation, actor: "automatic_launch_recovery") if target
         end
@@ -26,7 +26,7 @@ module Coworkers
       end
     end
 
-    def rollback!(failed_activation:, actor:)
+    def rollback!(failed_activation:, actor:, target_revision: nil)
       environment.with_lock do
         failed_activation.reload(lock: true)
         unless environment.active_activation_id == failed_activation.id
@@ -37,9 +37,18 @@ module Coworkers
 
         target = rollback_target(failed_activation)
         raise EnvironmentRevision::InvalidTransition, "no compatible verified rollback image is available" unless target
+        if target_revision && target.environment_revision_id != target_revision.id
+          raise EnvironmentRevision::InvalidTransition, "requested revision is not the next eligible rollback target"
+        end
 
         activate!(target, failed_activation:, actor:)
       end
+    end
+
+    def eligible_rollback_revision(failed_activation: environment.active_activation)
+      return unless failed_activation
+
+      rollback_target(failed_activation)&.revision
     end
 
     def refresh_retention!(actor: "system")
@@ -60,11 +69,11 @@ module Coworkers
     attr_reader :environment, :now
 
     def launch_failure_threshold
-      AppSetting.current.coworker_environment_launch_failure_threshold || 3
+      Syrus::Host::Settings.coworker_environment_automatic_rollback_threshold
     end
 
     def rollback_retention_count
-      AppSetting.current.coworker_environment_rollback_retention_count || 2
+      Syrus::Host::Settings.coworker_environment_rollback_retention_count
     end
 
     def rollback_target(failed_activation)
@@ -107,6 +116,9 @@ module Coworkers
                           active_runtime_image: target.runtime_image, active_activation: activation,
                           last_error_code: nil, last_audit_event: event)
       refresh_retention!(actor:)
+      inspection = EnvironmentInspectionSerializer.new(EnvironmentInspection.new(environment).call).as_json
+      Syrus::Events.publish("coworker_environment.rolled_back", coworker_id: environment.coworker_id,
+        environment_id: environment.id, revision_id: target.environment_revision_id, inspection:)
       activation
     end
 

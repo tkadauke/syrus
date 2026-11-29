@@ -22,6 +22,12 @@ module Metrics
               comment: "Active build attempts past their lease or runtime ceiling that recovery has not reaped (GLOBAL -- aggregate with max by, never sum)"
         gauge :runtime_image_pulls_24h, tags: %i[outcome],
               comment: "Worker image cache lookups and pulls in the last 24 hours by outcome (GLOBAL -- aggregate with max by, never sum)"
+        gauge :runtime_image_scanner_age_seconds,
+              comment: "Age of the latest runtime image scan evidence (GLOBAL -- aggregate with max by, never sum)"
+        gauge :runtime_image_reconciliation_findings, tags: %i[kind],
+              comment: "Unresolved runtime image reconciliation findings in the last 24 hours (GLOBAL -- aggregate with max by, never sum)"
+        gauge :runtime_image_revoked,
+              comment: "Revoked runtime images (GLOBAL -- aggregate with max by, never sum)"
       end
     end
     declare_metrics!
@@ -37,7 +43,13 @@ module Metrics
         pulls: guard("pulls", {}) { RuntimeImagePullEvent.since(24.hours.ago).group(:outcome).count },
         builds: guard("builds", {}) { build_counts },
         build_oldest_queued: guard("build queue age", 0) { RuntimeImages::Builds::Health.new.oldest_queued_seconds.to_i },
-        build_stale: guard("stale attempts", 0) { RuntimeImages::Builds::Health.new.stale_attempts.count }
+        build_stale: guard("stale attempts", 0) { RuntimeImages::Builds::Health.new.stale_attempts.count },
+        scanner_age: guard("scanner currency", 7.days.to_i) do
+          latest = RuntimeImageScanEvidence.maximum(:scanned_at)
+          latest ? (Time.current - latest).to_i : 7.days.to_i
+        end,
+        reconciliation: guard("reconciliation findings", {}) { reconciliation_counts },
+        revoked: guard("revoked images", 0) { RuntimeImage.where(availability: "revoked").count }
       }
       Rails.cache.write(CACHE_KEY, payload, expires_in: CACHE_TTL)
       payload
@@ -47,7 +59,9 @@ module Metrics
       payload = Rails.cache.read(CACHE_KEY)
       if payload.blank?
         %i[syrus_runtime_images syrus_runtime_image_cache_bytes syrus_runtime_image_pulls_24h syrus_runtime_image_build_requests].each { |metric| clear(metric) }
-        %i[syrus_runtime_image_build_oldest_queued_seconds syrus_runtime_image_build_stale_attempts].each { |metric| clear(metric) }
+        %i[syrus_runtime_image_build_oldest_queued_seconds syrus_runtime_image_build_stale_attempts
+           syrus_runtime_image_scanner_age_seconds syrus_runtime_image_reconciliation_findings
+           syrus_runtime_image_revoked].each { |metric| clear(metric) }
         return false
       end
       replace(:syrus_runtime_images, payload[:images], :state)
@@ -56,6 +70,9 @@ module Metrics
       replace(:syrus_runtime_image_build_requests, payload[:builds], :state)
       Syrus::Metrics.gauge(:syrus_runtime_image_build_oldest_queued_seconds).set(payload[:build_oldest_queued].to_i)
       Syrus::Metrics.gauge(:syrus_runtime_image_build_stale_attempts).set(payload[:build_stale].to_i)
+      Syrus::Metrics.gauge(:syrus_runtime_image_scanner_age_seconds).set(payload[:scanner_age].to_i)
+      replace(:syrus_runtime_image_reconciliation_findings, payload[:reconciliation], :kind)
+      Syrus::Metrics.gauge(:syrus_runtime_image_revoked).set(payload[:revoked].to_i)
       true
     end
 
@@ -72,6 +89,12 @@ module Metrics
     def build_counts
       counts = RuntimeImageBuildRequest.group(:state).count
       RuntimeImageBuildRequest::STATES.index_with { |state| counts.fetch(state, 0) }
+    end
+
+    def reconciliation_counts
+      events = RuntimeImageAuditEvent.since(24.hours.ago).where("event_type LIKE ?", "reconcile.%")
+      { "failed" => events.where(outcome: "failed").count,
+        "orphan" => events.where(event_type: "reconcile.orphan_digest", outcome: %w[detected failed]).count }
     end
 
     def replace(metric, values, tag)

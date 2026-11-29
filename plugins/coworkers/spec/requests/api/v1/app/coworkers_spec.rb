@@ -1,9 +1,124 @@
 require "rails_helper"
 
 RSpec.describe "API: coworkers", type: :request do
-  let(:owner) { Factories.user }
+  let(:owner) do
+    Factories.user(admin: true) unless User.exists?
+    Factories.user(admin: false)
+  end
 
   before { PluginRecord.find_by!(name: "coworkers").update!(enabled: true) }
+
+  it "shows only the owner's safe coworker environment history and gate fallback" do
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-environment-ui", workspace_repo: "https://github.com/acme/workspace.git")
+    chat = ChatSession.create!(user: owner, title: "Maya")
+    Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
+    environment = Coworkers::Environment.create!(coworker:, state: "draft")
+    environment.revisions.create!(number: 1, source_digest: "sha256:#{'a' * 64}")
+    sign_in_as(owner)
+
+    get "/api/v1/app/coworkers/#{coworker.id}/environment"
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include(
+      "feature_enabled" => false,
+      "source" => { "repository" => coworker.workspace_repo, "branch" => "coworkers/#{coworker.handle}", "path" => "environment/" }
+    )
+    expect(response.parsed_body.dig("environment", "revisions", 0)).to include(
+      "number" => 1, "source_digest" => "sha256:#{'a' * 64}", "rollback_eligible" => false
+    )
+    expect(response.parsed_body.dig("environment", "main_chat_path")).to eq("/chats/#{chat.id}")
+    expect(response.parsed_body.dig("environment")).not_to have_key("administrator")
+
+    admin = Factories.user(admin: true)
+    sign_in_as(admin)
+    get "/api/v1/app/coworkers/#{coworker.id}/environment"
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.dig("environment", "administrator", "actions")).to include(
+      "reset_coworker_environment", "reconcile_coworker_environment"
+    )
+    expect(response.parsed_body.dig("environment", "administrator", "evidence")).to eq("#{environment.revisions.sole.id}" => {})
+
+    sign_in_as(Factories.user)
+    get "/api/v1/app/coworkers/#{coworker.id}/environment"
+    expect(response).to have_http_status(:not_found)
+  end
+
+  it "returns an empty environment for an owned coworker that has not configured one" do
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "New", handle: "new-environment-ui",
+                                            workspace_repo: "https://github.com/acme/new-workspace.git")
+    sign_in_as(owner)
+
+    get "/api/v1/app/coworkers/#{coworker.id}/environment"
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include(
+      "environment" => nil,
+      "source" => { "repository" => coworker.workspace_repo, "branch" => "coworkers/#{coworker.handle}",
+                    "path" => "environment/" }
+    )
+  end
+
+  it "restricts environment actions to administrators and executes them with a reason" do
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Repair", handle: "admin-environment-action",
+                                            workspace_repo: "https://github.com/acme/repair.git")
+    environment = Coworkers::Environment.create!(coworker:, state: "active")
+    revision = environment.revisions.create!(number: 1, state: "active", source_digest: "sha256:#{'d' * 64}")
+    environment.update!(active_revision: revision)
+    params = { action_key: "reset_coworker_environment", reason: "return to the standard base", payload: {} }
+
+    sign_in_as(owner)
+    post "/api/v1/app/coworkers/#{coworker.id}/environment/actions", params: params
+    expect(response).to have_http_status(:forbidden)
+
+    admin = User.admin.first || Factories.user(admin: true)
+    sign_in_as(admin)
+    post "/api/v1/app/coworkers/#{coworker.id}/environment/actions", params: params
+
+    expect(response).to have_http_status(:ok)
+    expect(environment.reload).to have_attributes(state: "draft", active_revision_id: nil)
+    expect(AdminAction.where(user: admin).last.params).to include("reason" => "return to the standard base")
+  end
+
+  it "rejects unrelated and unknown pending actions before global dispatch" do
+    admin = Factories.user(admin: true)
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Scoped repairs", handle: "scoped-environment-actions",
+                                            workspace_repo: "https://github.com/acme/repair.git")
+    Coworkers::Environment.create!(coworker:, state: "draft")
+    AppSetting.current.update!(polling_paused: false)
+    sign_in_as(admin)
+
+    %w[admin_pause_polling unknown_environment_action].each do |action_key|
+      post "/api/v1/app/coworkers/#{coworker.id}/environment/actions",
+        params: { action_key:, reason: "must stay scoped", payload: {} }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body.dig("error", "code")).to eq("invalid_environment_action")
+      expect(response.parsed_body.dig("error", "message")).to eq("unsupported coworker environment action")
+    end
+
+    expect(AppSetting.polling_paused?).to be(false)
+    expect(AdminAction.where(user: admin, action: "pending_action_admin_pause_polling")).to be_empty
+  end
+
+  it "bounds environment history while retaining an older eligible rollback revision" do
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "History", handle: "bounded-environment-ui",
+                                            workspace_repo: "https://github.com/acme/history.git")
+    environment = Coworkers::Environment.create!(coworker:, state: "draft")
+    revisions = 51.times.map do |index|
+      environment.revisions.create!(number: index + 1,
+                                    source_digest: "sha256:#{(index + 1).to_s(16).rjust(64, '0')}")
+    end
+    allow_any_instance_of(Coworkers::EnvironmentRecovery).to receive(:eligible_rollback_revision)
+      .and_return(revisions.first)
+    sign_in_as(owner)
+
+    get "/api/v1/app/coworkers/#{coworker.id}/environment"
+
+    revisions = response.parsed_body.dig("environment", "revisions")
+    expect(revisions.size).to eq(Coworkers::EnvironmentInspection::HISTORY_LIMIT)
+    expect(revisions.pluck("number")).to eq((3..51).to_a.reverse + [ 1 ])
+    expect(revisions.last).to include("number" => 1, "rollback_eligible" => true)
+  end
 
   it "keeps coworker provenance out of slim navigation rows" do
     chat = ChatSession.create!(

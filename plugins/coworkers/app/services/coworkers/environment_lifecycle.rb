@@ -113,9 +113,36 @@ class Coworkers::EnvironmentLifecycle
     result
   end
 
-  def rollback!(failed_activation: @environment.active_activation, actor: "system")
+  def rollback!(failed_activation: @environment.active_activation, actor: "system", target_revision: nil)
     Coworkers::EnvironmentRecovery.new(@environment, now: @now)
-      .rollback!(failed_activation:, actor:)
+      .rollback!(failed_activation:, actor:, target_revision:)
+  end
+
+  def reset!(reason:, actor: "system")
+    @environment.with_lock do
+      @environment.reload(lock: true)
+      active = @environment.active_revision&.reload(lock: true)
+      candidate = @environment.candidate_revision&.reload(lock: true)
+      active.transition_to!(:retired) if active&.active?
+      candidate.transition_to!(:retired) if candidate&.candidate?
+      event = audit("reset", active || candidate, actor:, code: reason)
+      @environment.update!(state: "draft", active_revision: nil, active_runtime_image: nil,
+                           active_activation: nil, candidate_revision: nil, candidate_runtime_image: nil,
+                           last_error_code: nil, last_audit_event: event)
+    end
+    @environment
+  end
+
+  def terminate_executions!(revision, reason:, actor: "system")
+    @environment.with_lock do
+      revision.reload(lock: true)
+      unless @environment.active_revision_id == revision.id
+        raise Coworkers::EnvironmentRevision::InvalidTransition, "only the active revision can have executions terminated"
+      end
+    end
+    terminate_affected_turns!(revision, reason:)
+    audit("turns_terminated_by_administrator", revision, actor:, code: reason)
+    revision
   end
 
   # Pausing a coworker blocks its work at the coworker state boundary. Keep
@@ -216,7 +243,7 @@ class Coworkers::EnvironmentLifecycle
     transition_revision!(revision, revision.active? ? :retired : :rejected)
     clear_candidate!(revision, state: :failed, code: INCOMPATIBLE,
                      event: audit("incompatible", revision, code: INCOMPATIBLE), clear_active: was_active)
-    publish_event("rejected", revision)
+    publish_event("incompatible", revision)
   end
 
   def compatible_now?(revision)

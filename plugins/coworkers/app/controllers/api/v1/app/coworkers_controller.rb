@@ -71,6 +71,42 @@ module Api
           render json: { schedules: schedules_json(coworker) }
         end
 
+        def environment
+          coworker = environment_coworker
+          record = coworker.environment
+          render json: {
+            environment: record && Coworkers::EnvironmentPageSerializer.new(
+              record, coworker:, administrator: Syrus::Host::Current.user.admin?
+            ).as_json,
+            feature_enabled: Feature.coworker_custom_environments_enabled?,
+            source: {
+              repository: coworker.workspace_repo,
+              branch: "coworkers/#{coworker.handle}",
+              path: "environment/"
+            }
+          }
+        end
+
+        def environment_action
+          return head :forbidden unless Syrus::Host::Current.user.admin?
+
+          coworker = environment_coworker
+          environment = coworker.environment || raise(ActiveRecord::RecordNotFound)
+          PendingActions::CoworkerEnvironmentAction # Load the plugin-owned action family before registry lookup.
+          action_key = params.require(:action_key).to_s
+          unless PendingActions::CoworkerEnvironmentAction.supports_action?(action_key)
+            raise ArgumentError, "unsupported coworker environment action"
+          end
+          invocation = Syrus::Host::PendingActionApiInvocation.new(
+            action_key:, reason: params[:reason], user: Syrus::Host::Current.user,
+            payload: params.fetch(:payload, {}).permit!.to_h.merge("environment_id" => environment.id)
+          )
+          invocation.call
+          render json: { ok: true, message: I18n.t("api.coworkers.environment_action_completed") }
+        rescue ActiveRecord::RecordInvalid, ArgumentError => error
+          render_error("invalid_environment_action", error.message, status: :unprocessable_content)
+        end
+
         def review_context
           coworker = Coworkers::Coworker.find(params[:id])
           unless Syrus::Host::Current.user.admin? || coworker.owner_user_id == Syrus::Host::Current.user.id
@@ -377,6 +413,12 @@ module Api
         end
 
         private
+
+        def environment_coworker
+          return Coworkers::Coworker.includes(coworker_chats: :chat_session).find(params[:id]) if Syrus::Host::Current.user.admin?
+
+          authorized_coworker
+        end
 
         def authorized_review_coworker
           coworker = Coworkers::Coworker.find(params[:id])

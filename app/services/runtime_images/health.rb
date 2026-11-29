@@ -15,7 +15,8 @@ module RuntimeImages
     end
 
     def checks
-      [ provider_check, pending_check, cleanup_check, corruption_check, auth_check, storage_check, retention_check, base_check ] + builds.checks
+      [ provider_check, pending_check, cleanup_check, corruption_check, auth_check, storage_check,
+        scanner_check, reconciliation_check, retention_check, base_check ] + builds.checks
     end
 
     def ok? = checks.none? { |check| check.status == :fail }
@@ -31,6 +32,10 @@ module RuntimeImages
         pulls: RuntimeImagePullEvent.since(@now - WINDOW).group(:outcome).count,
         pull_hit_ratio: RuntimeImagePullEvent.hit_ratio(RuntimeImagePullEvent.since(@now - WINDOW)),
         cache: cache_summary,
+        scanner: scanner_summary,
+        reconciliation: reconciliation_summary,
+        incompatible_environments: incompatible_environments,
+        revocations: revocation_summary,
         coworker_base: base_snapshot,
         recent_audit: RuntimeImageAuditEvent.recent_first.limit(25).map do |event|
           { id: event.id, event_type: event.event_type, outcome: event.outcome, digest: event.digest,
@@ -64,6 +69,38 @@ module RuntimeImages
     def cache_summary
       entries = RuntimeImageCacheEntry.group(:hostname).pluck(:hostname, Arel.sql("COUNT(*)"), Arel.sql("COALESCE(SUM(size_bytes), 0)"))
       entries.map { |host, count, bytes| { hostname: host, entries: count.to_i, bytes: bytes.to_i } }
+    end
+
+    def scanner_summary
+      latest = RuntimeImageScanEvidence.order(scanned_at: :desc).first
+      {
+        latest_scanned_at: latest&.scanned_at,
+        scanner_name: latest&.scanner_name,
+        scanner_version: latest&.scanner_version,
+        database_version: latest&.database_version,
+        age_seconds: latest ? [ @now - latest.scanned_at, 0 ].max.to_i : nil,
+        running: RuntimeImageVerificationAttempt.where(state: "running").count
+      }
+    end
+
+    def reconciliation_summary
+      events = RuntimeImageAuditEvent.since(@now - WINDOW).where("event_type LIKE ?", "reconcile.%")
+      {
+        failed: events.where(outcome: "failed").count,
+        orphans: events.where(event_type: "reconcile.orphan_digest", outcome: %w[detected failed]).count,
+        repaired: events.where(outcome: "repaired").count,
+        last_event_at: events.maximum(:occurred_at)
+      }
+    end
+
+    def incompatible_environments
+      base_compatibility.summary.fetch(:environments)
+    end
+
+    def revocation_summary
+      events = RuntimeImageAuditEvent.since(@now - WINDOW).where(event_type: [ "revoke", "revoke.termination" ])
+      { images: RuntimeImage.where(availability: "revoked").count,
+        events_24h: events.count, failed_terminations_24h: events.where(outcome: "failed").count }
     end
 
     # Promotion state of the standard coworker base: what is active and
@@ -162,6 +199,25 @@ module RuntimeImages
       expiring = RuntimeImage.where(retention_state: "retained", retain_until: ..@now).where.not(availability: "deleted").count
       return Check.new("retention", :ok, "no lapsed holds") if expiring.zero?
       Check.new("retention", :warn, "#{expiring} lapsed hold(s) awaiting the next retention pass")
+    end
+
+    def scanner_check
+      latest = RuntimeImageScanEvidence.maximum(:scanned_at)
+      unless latest
+        return Check.new("scanner currency", :warn, "verification attempts exist without completed image scan evidence") if RuntimeImageVerificationAttempt.exists?
+        return Check.new("scanner currency", :ok, "no image verification attempts")
+      end
+      return Check.new("scanner currency", :warn, "latest image scan is over 24 hours old") if latest < @now - WINDOW
+
+      Check.new("scanner currency", :ok, "latest image scan is current")
+    end
+
+    def reconciliation_check
+      summary = reconciliation_summary
+      return Check.new("reconciliation", :fail, "#{summary[:failed]} failed reconciliation event(s) in 24h") if summary[:failed].positive?
+      return Check.new("reconciliation", :warn, "#{summary[:orphans]} unresolved registry orphan(s) in 24h") if summary[:orphans].positive?
+
+      Check.new("reconciliation", :ok, "no failed reconciliation or unresolved orphans in 24h")
     end
 
     def recent_pulls = RuntimeImagePullEvent.since(@now - WINDOW)

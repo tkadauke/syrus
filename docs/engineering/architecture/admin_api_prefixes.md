@@ -108,6 +108,8 @@ without a deliberate migration choice:
 - provider-routing hold release
 - queue introspection and stale-run reaping
 - reconciler activity
+- runtime-image health and safe reconciliation (the in-app surface additionally
+  offers a session-authenticated CSV audit download)
 - restart
 - run transcripts, including lazy full-event reads for oversized event bodies
 - users
@@ -125,6 +127,7 @@ The token-only operator API is missing these existing app-admin capabilities:
 - settings and secret clearing;
 - feature flags;
 - retention settings and archive downloads;
+- coworker environment policy;
 - invitations;
 - maintenance tasks;
 - macOS worker rollout controls;

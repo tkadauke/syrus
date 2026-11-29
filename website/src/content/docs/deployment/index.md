@@ -59,6 +59,13 @@ operations, not because it looks more official.
 
 Each runtime image build attempt records provenance evidence: source digest, resolved base image digests (including `ARG`-parameterized `FROM` lines), the build-network policy digest, builder version, reached destinations, layer digests, measured resource usage, and the terminal result. Build logs are sanitized and size-bounded before storage; output past the cap is counted, not kept. Administrators can read the full evidence at `GET /api/v1/admin/runtime_image_build_requests/:id/evidence`; other surfaces only see a safe summary without log text or addresses.
 
+The admin **Environment Operations** page summarizes build queues, registry
+availability, worker caches, scanner currency, compatibility, revocation,
+retention, and reconciliation. It can queue a safe reconciliation pass and
+export bounded lifecycle audit data. Detailed build logs, network destinations,
+SBOMs, and scanner findings stay on restricted evidence endpoints and are not
+included in dashboard payloads or metric labels.
+
 Before an image becomes a candidate, Syrus retains a digest-bound CycloneDX SBOM and package-and-layer vulnerability report. The default policy rejects Critical and High vulnerabilities plus configured prohibited packages; scanner or database unavailability blocks verification. Configure instance-wide severities, prohibited package names, and exact reasoned time-bounded exemptions with the JSON `SYRUS_RUNTIME_IMAGE_VERIFICATION_POLICY` setting. The scanner version, database version, effective exemptions, report hashes, and decision evidence remain attached to the verification attempt.
 
 For isolated builds, candidate verification also scans the captured source, image layers, complete image history, OCI metadata, and bounded sanitized build log for secrets; replays recorded destinations against the build's administrator allowlist snapshot; and enforces image byte, layer, non-root identity, startup, and forbidden-capability limits. Ordinary views expose only safe counts and policy codes. Exact secret locations and scanner output remain hash-bound restricted evidence for authorized administrator remediation.
@@ -72,6 +79,12 @@ Builds retry after a lost worker, an attempt that runs too long, registry unavai
 A published, conformance-verified coworker base starts as a candidate. Administrators promote it to be the active base for its platform (one active base per platform), which retires the previous base and keeps it pullable for 90 days so it can be rolled back to. Use `POST /api/v1/admin/coworker_base_releases/:id/promote`, `POST .../rollback` (`platform`, optional `release_id` of a retired base for that platform), `POST .../:id/support` (`supported_until`, or null to clear), and `POST .../:id/revoke` (`reason`, `severity` of `standard` or `severe`). `GET /api/v1/admin/coworker_base_releases` lists releases, each platform's launch state, and the environments that need a rebuild.
 
 Published coworker-specific environments keep the active image plus two verified rollback images by default. Admin Retention Settings controls that count and the repeated startup-failure threshold. Reaching the threshold atomically returns to the immediately previous compatible verified digest under its recorded publication authority. Revoked digests cannot start new turns; severe revocation also terminates live turns pinned to that digest.
+
+Coworkers inspect safe environment status and explicitly request candidate builds, publication, or rollback through permission-governed lifecycle tools. These operations return structured remediation when blocked and post lifecycle events to the coworker's chat; exact build logs and scanner evidence remain restricted.
+
+Each coworker page has an Environment tab showing the durable source location, current base and active digests, separate build, verification, and publication status, safe findings, compatibility, retained rollback history, and links into the permission-governed recovery flows.
+
+Administrators additionally see restricted verification evidence and reason-required controls on that tab for approving or denying publication, rollback, revocation, reset, rebuild, re-verification, execution termination, and record reconciliation. Syrus checks the live environment, revision, image, feature gate, and administrator authority again when an action executes. Reset, revocation, execution termination, and reconciliation remain available when custom environments are disabled so administrators can repair preserved state without re-enabling launches.
 
 At the start of each coworker turn, Syrus records one immutable execution-image digest together with the active revision, runtime ABI, feature-gate value, and revocation state. That digest remains pinned for the turn even if an administrator publishes or activates a replacement concurrently. When the `coworker_custom_environments` Labs flag is disabled, new turns use the active standard Syrus base without deleting or changing the coworker's custom environment; re-enabling the flag makes a compatible active custom revision eligible again. If the selected base or custom image is unavailable, revoked, expired, or ABI-incompatible, the turn is blocked instead of silently falling back to another image.
 

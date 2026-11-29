@@ -13,8 +13,9 @@ class Coworkers::EnvironmentReconciler
     @findings = []
   end
 
-  def call
-    Coworkers::Environment.includes(revisions: [ :build_request, :runtime_image ]).find_each do |environment|
+  def call(environment: nil)
+    scope = environment ? Coworkers::Environment.where(id: environment.id) : Coworkers::Environment.all
+    scope.includes(revisions: [ :build_request, :runtime_image ]).find_each do |environment|
       reconcile_environment(environment)
     rescue StandardError => e
       add(environment, nil, :failed, "#{e.class.name}: #{e.message}")

@@ -151,6 +151,7 @@ module Syrus
         PermissionAuthorizationRequest: "Permissions::AuthorizationRequest",
         PermissionAuthorizationDecision: "Permissions::AuthorizationDecision",
         PendingActionBase: "PendingActions::Base",
+        PendingActionApiInvocation: "PendingActions::ApiInvocation",
         PendingActionAuthorizedToolCall: "PendingActions::AuthorizedToolCall",
         PendingActionPermissionManagement: "PendingActions::PermissionManagement",
         Memory: "Syrus::Memory",
@@ -563,6 +564,7 @@ module Syrus
         PermissionAuthorizationRequest: [ "Bases plugin authorization requests evaluated by the permission engine; evaluation is not promised.", %w[new] ],
         PermissionAuthorizationDecision: [ "Bases plugin authorization decisions returned by the permission engine; persistence is not promised.", %w[new] ],
         PendingActionBase: [ "Bases plugin pending-action handlers confirmed by an operator; queueing is not promised.", %w[new] ],
+        PendingActionApiInvocation: [ "Invokes a registered pending action from a plugin-owned authenticated API surface with validation, authorization, and audit logging; persistence and confirmation internals are not promised.", %w[new call] ],
         PendingActionAuthorizedToolCall: [ "Bases pending actions that replay an authorized tool call; replay internals are not promised.", %w[new] ],
         PendingActionPermissionManagement: [ "Bases pending actions that change durable permissions; permission storage is not promised.", %w[new] ],
         McpTools: [ "Provides database-connection and MCP response helpers; core tool implementations are not promised.", %w[with_database_connection success invalid not_authorized unauthorized truncate_text run_from_context utf8 write_log] ],
@@ -858,7 +860,7 @@ module Syrus
       SERVICE_CONTRACTS = {
         ChatTitles: [ "Queues automatic title generation for a chat; job implementation and queue details are not promised.", %w[enqueue] ],
         DiskUsage: [ "Reads filesystem capacity snapshots for plugin-managed storage; caching and host health policy are not promised.", %w[read] ],
-        RuntimeImages: [ "Publishes and builds immutable images through the Runtime Image Service, resolves the active standard base and current verification evidence, manages image lifecycle and audit events, and leases images on the calling worker; provider, builder, and cache internals are not promised.", %w[available? find publish_local acquire active_base base_for_rebuild base_launch current_launch_contract? request_build current_verification_attestation retain revoke revocation_details worker_health delete audit] ],
+        RuntimeImages: [ "Publishes and builds immutable images through the Runtime Image Service, resolves the active standard base and current verification evidence, manages image lifecycle and audit events, and leases images on the calling worker; provider, builder, and cache internals are not promised.", %w[available? find publish_local acquire active_base base_for_rebuild base_launch current_launch_contract? request_build current_verification_attestation reverify retain revoke revocation_details worker_health delete audit] ],
         SystemAlert: [ "Builds a host-compatible system alert value; aggregation, persistence, and delivery are not promised.", %w[build] ],
         Invariants: [ "Builds the system alert summarizing open invariant violations recorded by the invariant monitor, or nil when none are open; detection, persistence, and thresholds are not promised.", %w[open_violations_alert] ],
         Epic: [ "Reads and queries epics through find and scoped lookups, plus the closure-reason and archived-state vocabularies; transitions and unlisted associations are not promised.", %w[find find_by where order count exists? maximum accessible_to find_or_create_by! ARCHIVED_STATE MERGED_JOB_CLOSURE_REASONS SUCCESSFUL_JOB_CLOSURE_REASONS] ],
@@ -975,7 +977,7 @@ module Syrus
         PluginRecords: [ "Finds or creates one plugin's persisted settings record by name; columns beyond those the plugin declares are not promised.", %w[find_by_name ensure!] ],
         ChatSearch: [ "Matches chat messages by text; index storage and ranking are not promised.", %w[matching_chat_session_page top_matches_by_chat_session] ],
         InstanceWorkers: [ "Reports the worker processes the instance has recently heard from; version bookkeeping is not promised.", %w[fresh] ],
-        Settings: [ "Reads instance-wide operator settings; setting storage is not promised.", %w[ui_engagement_telemetry_enabled?] ],
+        Settings: [ "Reads instance-wide operator settings; setting storage is not promised.", %w[ui_engagement_telemetry_enabled? coworker_environment_policy coworker_environment_automatic_rollback_threshold coworker_environment_rollback_retention_count] ],
         RepositoryAccess: [ "Answers whether a user may write to a repository; policy evaluation details are not promised.", %w[write?] ]
       }.freeze
 

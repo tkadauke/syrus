@@ -38,6 +38,20 @@ module Syrus
         attempt.attestation if attempt.attestation&.valid_at?(now)
       end
 
+      # Starts a fresh verification attempt from the latest retained build
+      # evidence. The verifier re-checks image state and supersession while
+      # claiming the attempt, so administrator repair cannot revive a revoked
+      # or stale result.
+      def self.reverify(image:, build_request:, now: Time.current)
+        attestation = image&.runtime_image_verification_attestations&.order(created_at: :desc)&.first
+        raise ArgumentError, "image has no verification attestation" unless attestation
+
+        policy = ::RuntimeImages::Verifications::Policy.current
+        ::RuntimeImages::Verifications::Reevaluator.new.call(
+          attestation, policy:, now:, build_result: build_request&.result
+        )
+      end
+
       def self.retain(image, **) = ::RuntimeImages::Service.new.retain(image, **)
 
       def self.revoke(image, **) = ::RuntimeImages::Service.new.revoke(image, **)

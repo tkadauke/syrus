@@ -1,0 +1,85 @@
+require "rails_helper"
+
+RSpec.describe PendingActions::CoworkerEnvironmentAction do
+  let(:admin) { Factories.user(admin: true) }
+  let(:owner) { Factories.user }
+  let(:coworker) do
+    Coworkers::Coworker.create!(owner_user: owner, name: "Repair", handle: "environment-repair-actions",
+                                workspace_repo: "https://github.com/acme/repair.git")
+  end
+  let(:environment) { Coworkers::Environment.create!(coworker:, state: "active") }
+  let!(:revision) do
+    environment.revisions.create!(number: 1, state: "active", source_digest: "sha256:#{'a' * 64}").tap do |record|
+      environment.update!(active_revision: record)
+    end
+  end
+
+  before { PluginRecord.find_by!(name: "coworkers").update!(enabled: true) }
+
+  def invocation(key, revision_id: revision.id, reason: "repair inconsistent pointers")
+    PendingActions::ApiInvocation.new(action_key: key, user: admin, reason:,
+      payload: { environment_id: environment.id, revision_id: })
+  end
+
+  it "requires an audit reason" do
+    expect { invocation("reset_coworker_environment", revision_id: nil, reason: "").call }
+      .to raise_error(ActiveRecord::RecordInvalid)
+  end
+
+  it "bounds audit reasons before recording or executing an action" do
+    oversized = invocation("reset_coworker_environment", revision_id: nil,
+      reason: "x" * (described_class::REASON_MAX_LENGTH + 1))
+    expect { oversized.call }.to raise_error(ActiveRecord::RecordInvalid)
+
+    expect(oversized.errors[:reason]).to include("is too long (maximum is 500 characters)")
+    expect(environment.reload).to have_attributes(state: "active", active_revision_id: revision.id)
+    expect(AdminAction.where(user: admin)).to be_empty
+  end
+
+  it "keeps reset and reconciliation available while the feature gate is disabled" do
+    expect { invocation("reset_coworker_environment", revision_id: nil).call }
+      .to change { environment.reload.state }.from("active").to("draft")
+
+    expect { invocation("reconcile_coworker_environment", revision_id: nil).call }.not_to raise_error
+    expect(AdminAction.where(user: admin).pluck(:action)).to include(
+      "pending_action_reset_coworker_environment", "pending_action_reconcile_coworker_environment"
+    )
+  end
+
+  it "revalidates the target revision when execution starts" do
+    other = environment.revisions.create!(number: 2, source_digest: "sha256:#{'b' * 64}")
+    expect { invocation("terminate_coworker_environment_executions", revision_id: other.id).call }
+      .to raise_error(ArgumentError, /active revision/)
+  end
+
+  it "approves publication through administrator authority" do
+    risk = instance_double(Coworkers::EnvironmentPublicationRisk::Result)
+    authority = instance_double(Coworkers::EnvironmentPublicationAuthority::Result)
+    lifecycle = instance_double(Coworkers::EnvironmentLifecycle)
+    revision.update!(state: "candidate")
+    environment.update!(state: "candidate", active_revision: nil, candidate_revision: revision)
+    allow(Feature).to receive(:coworker_custom_environments_enabled?).and_return(true)
+    allow(Coworkers::EnvironmentTools::RequestPublication).to receive(:publication_risk).with(environment, revision).and_return(risk)
+    allow(Coworkers::EnvironmentPublicationAuthority).to receive(:administrator_approval)
+      .with(user: admin, owner:, coworker:, environment:, revision:, risk:, reason: "approve verified candidate")
+      .and_return(authority)
+    allow(Coworkers::EnvironmentLifecycle).to receive(:new).with(environment).and_return(lifecycle)
+    allow(lifecycle).to receive(:publish!).with(revision, actor: "administrator:#{admin.id}", authority:).and_return(revision)
+
+    expect { invocation("approve_coworker_environment_publication", reason: "approve verified candidate").call }
+      .to change { AdminAction.where(user: admin).count }.by(1)
+  end
+
+  it "denies only a live candidate revision" do
+    revision.update!(state: "candidate")
+    environment.update!(state: "candidate", active_revision: nil, candidate_revision: revision)
+    allow(Feature).to receive(:coworker_custom_environments_enabled?).and_return(true)
+
+    expect { invocation("deny_coworker_environment_publication", reason: "candidate violates policy").call }
+      .to change { revision.reload.state }.from("candidate").to("rejected")
+
+    expect {
+      invocation("deny_coworker_environment_publication", reason: "deny stale candidate").call
+    }.to raise_error(ArgumentError, /only a candidate/)
+  end
+end
