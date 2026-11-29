@@ -205,6 +205,15 @@ module Steps
     end
 
     class << self
+      # Recovery families override this to resolve a declaration's symbolic
+      # target without teaching callers the concrete kinds in that family.
+      def recovery_target_for(step, target:)
+        step
+      end
+
+      def recovery_loop_role = nil
+      def recovery_loop_family = nil
+
       # Step handlers opt into implementation-question observability through
       # this polymorphic hook. Generic MCP tooling never dispatches on kind.
       def record_operator_question(run:, resolution:, question_count:)

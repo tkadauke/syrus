@@ -17,6 +17,7 @@ module Steps
   # ecosystem leaves no pr_comment_body, so nothing gets posted: silent by
   # design.
   class DependencyAudit < Base
+    include GradeLoopMember
     PER_COMMAND_TIMEOUT = 5.minutes.to_i
     OUTPUT_TAIL_BYTES = 8.kilobytes
 

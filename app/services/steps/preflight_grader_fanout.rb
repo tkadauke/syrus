@@ -17,6 +17,9 @@ module Steps
   #   - Materializes Steps with kind "preflight_grader" to avoid collisions
   #     with the main grade loop's "grader" steps
   class PreflightGraderFanout < Base
+    include PreflightLoopMember
+
+    def self.recovery_loop_role = :start
     MATERIALIZATION_LOCK_ERRORS = [
       ActiveRecord::Deadlocked,
       ActiveRecord::LockWaitTimeout
