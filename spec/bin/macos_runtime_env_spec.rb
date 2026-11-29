@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "digest"
+require "zip"
 require "open3"
 require "tmpdir"
 require "spec_helper"
@@ -142,8 +143,15 @@ RSpec.describe "macOS worker browser tools" do
     write_executable(File.join(staging, "xcodegen", "bin", "xcodegen"), "#!/usr/bin/env bash\necho Version: 9.9.9\n")
     FileUtils.mkdir_p(File.join(staging, "xcodegen", "share", "xcodegen", "SettingPresets"))
     archive = File.join(dir, "xcodegen.zip")
-    _out, err, status = Open3.capture3("zip", "-qr", archive, "xcodegen", chdir: staging)
-    raise err unless status.success?
+    # Built in Ruby: the Linux grader image has unzip (which the installer
+    # uses) but no zip. rubyzip keeps each file's mode, so the binary stays
+    # executable after unzip.
+    Zip::File.open(archive, create: true) do |zip|
+      Dir.glob("xcodegen/**/*", base: staging).sort.each do |relative|
+        source = File.join(staging, relative)
+        File.directory?(source) ? zip.mkdir(relative) : zip.add(relative, source)
+      end
+    end
     archive
   end
 
