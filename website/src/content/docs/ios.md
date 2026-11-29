@@ -91,6 +91,15 @@ the old server's local web session and push registration, reconnects the web
 view, and repeats registration after you sign in. Credentials and all other
 Syrus settings remain in the web application.
 
+Notifications can offer **Open Job** and **View PR** when those destinations
+are available. When the signed-in operator is currently allowed to approve or
+retry a Job, the notification can also open that Job's confirmation surface;
+the notification itself never performs the consequential action. Actions are
+validated against the selected server and current server-side eligibility.
+Older app builds continue to handle the same notifications as ordinary tap
+deep links, and devices from older builds receive that legacy payload until
+they register again.
+
 ## Versioning and release automation
 
 The marketing version is set in `ios/project.yml`; the build number defaults
