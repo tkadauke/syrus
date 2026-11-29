@@ -9,6 +9,7 @@ class RecoveryDecision
     RecoveryDecision::Policies::NoProgress
     RecoveryDecision::Policies::WorkspaceUnavailable
     RecoveryDecision::Policies::FreshImplementation
+    RecoveryDecision::Policies::PublicationRecovery
     RecoveryDecision::Policies::InfrastructureOnly
     RecoveryDecision::Policies::InterruptedResumable
     RecoveryDecision::Policies::MeasuredFailure
@@ -110,6 +111,15 @@ class RecoveryDecision
         result(kind: "infrastructure_only", outcome: "no_verdict", headline: copy("infrastructure_only", "headline"),
           action: "rerun_unchanged", mode: "failed_step",
           explanation: copy("infrastructure_only", "explanation"))
+      end
+    end
+
+    class PublicationRecovery < Base
+      def match? = context.classification == "pr_open_validated_head_lost"
+      def decision
+        result(kind: "publication_recovery", outcome: "no_verdict", headline: copy("publication_recovery", "headline"),
+          action: "retry_pr_publication", mode: "failed_step",
+          explanation: copy("publication_recovery", "explanation"))
       end
     end
 

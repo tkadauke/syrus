@@ -186,6 +186,9 @@ en:
       infrastructure_only:
         headline: "Infrastructure produced no verdict"
         explanation: "Execution ended without a trustworthy implementation or test verdict."
+      publication_recovery:
+        headline: "Retry PR publication"
+        explanation: "Implementation and validation succeeded, but publication lost the validated implementation head. Retry PR publication to restore and replay the validated checkpoint."
       interrupted_resumable:
         headline: "Interrupted work can resume"
         explanation: "The work was interrupted and retains resumable execution state."
