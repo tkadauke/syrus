@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_192324) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_132334) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -949,6 +949,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_192324) do
     t.date "daily_cost_date"
     t.bigint "entity_revision", default: 0, null: false
     t.bigint "current_turn_message_id"
+    t.string "coding_relay_refresh_status"
+    t.integer "coding_relay_refresh_attempt", default: 0, null: false
+    t.datetime "coding_relay_refresh_started_at"
+    t.datetime "coding_relay_refresh_finished_at"
+    t.text "coding_relay_refresh_failure"
     t.index ["cumulative_cost_usd"], name: "idx_chat_sessions_spending_cost"
     t.index ["deleted_at"], name: "index_chat_sessions_on_deleted_at"
     t.index ["deleted_by_user_id"], name: "index_chat_sessions_on_deleted_by_user_id"

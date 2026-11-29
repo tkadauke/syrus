@@ -751,6 +751,7 @@ la:
         emergency_land_pending: "Confirmatio emergency land iam pro hoc Job pendet."
         coding_handoff_failed: "Coding handoff mitti non potuit: %{error}"
         coding_checkout_unavailable: "Coding checkout praesto non est."
+        coding_relay_reconnecting: "Conexus ad coding checkout restituitur."
         coding_checkout_inactive: "Nullus coding checkout activus huic Chat est."
         path_required: "Parameter path requiritur."
         coding_file_not_found: "Fasciculus in coding checkout inventus non est."

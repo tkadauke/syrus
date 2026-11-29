@@ -392,6 +392,7 @@ Rails.application.routes.draw do
         post "chats/:id/coding_handoff", to: "chats#create_coding_handoff", constraints: { id: /\d+/ }
         delete "chats/:id/coding_checkout", to: "chats#cancel_coding_checkout", constraints: { id: /\d+/ }
         get "chats/:id/coding_files", to: "chats#coding_files", constraints: { id: /\d+/ }
+        post "chats/:id/coding_relay_refresh", to: "chats#coding_relay_refresh", constraints: { id: /\d+/ }
         get "chats/:id/coding_commits", to: "chats#coding_commits", constraints: { id: /\d+/ }
         get "chats/:id/coding_file", to: "chats#coding_file", constraints: { id: /\d+/ }
         get "chats/:id/coding_file_preview", to: "chats#coding_file_preview", constraints: { id: /\d+/ }

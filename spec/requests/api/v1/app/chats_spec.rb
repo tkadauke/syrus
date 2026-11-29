@@ -3647,6 +3647,24 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       expect(chat.coding_relay_token).to be_nil
     end
 
+    it "recovers a stale relay identity instead of treating it as a missing checkout" do
+      sign_in_as(user)
+      chat = ChatSession.create!(user: user, repository: repository, coding_checkout_branch: "syrus-chat-42",
+        coding_relay_address: "127.0.0.1:9283", coding_relay_token: "stale-token")
+      enable_coding_mode!
+      stub_request(:get, "http://127.0.0.1:9283/workspace/files")
+        .with(query: hash_including("session_id" => chat.id.to_s))
+        .to_return(status: 401, body: { error: "unauthorized" }.to_json)
+
+      expect { get "/api/v1/app/chats/#{chat.id}/coding_files" }
+        .to have_enqueued_job(ChatCodingRelayRefreshJob).with(chat.id).once
+
+      expect(response).to have_http_status(:service_unavailable)
+      expect(parse_body.dig("error", "code")).to eq("relay_unavailable")
+      expect(chat.reload.coding_relay_address).to be_nil
+      expect(chat.coding_relay_token).to be_nil
+    end
+
     it "returns 503 without clearing relay credentials when a live relay times out while responding" do
       sign_in_as(user)
       chat = ChatSession.create!(user: user, repository: repository, coding_checkout_branch: "syrus-chat-42",
@@ -3689,6 +3707,34 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
       expect(response).to have_http_status(:service_unavailable)
       expect(parse_body.dig("error", "retry_after")).to eq(30)
+    end
+
+    it "does not enqueue another automatic attempt after bounded recovery fails" do
+      sign_in_as(user)
+      chat = ChatSession.create!(user: user, repository: repository,
+        coding_relay_refresh_status: "failed", coding_relay_refresh_attempt: 1,
+        coding_relay_refresh_failure: "connection refused")
+      enable_coding_mode!
+
+      expect { get "/api/v1/app/chats/#{chat.id}/coding_files" }.not_to have_enqueued_job(ChatCodingRelayRefreshJob)
+
+      expect(response).to have_http_status(:service_unavailable)
+      expect(parse_body.dig("error", "recovery")).to include("status" => "failed", "attempt" => 1, "failed" => true)
+    end
+
+    it "allows an explicit retry after bounded recovery fails" do
+      sign_in_as(user)
+      chat = ChatSession.create!(user: user, repository: repository,
+        coding_relay_refresh_status: "failed", coding_relay_refresh_attempt: 1,
+        coding_relay_refresh_failure: "connection refused")
+      enable_coding_mode!
+
+      expect { post "/api/v1/app/chats/#{chat.id}/coding_relay_refresh" }
+        .to have_enqueued_job(ChatCodingRelayRefreshJob).with(chat.id).once
+
+      expect(response).to have_http_status(:accepted)
+      expect(chat.reload.coding_relay_refresh_status).to eq("queued")
+      expect(chat.coding_relay_refresh_failure).to be_nil
     end
   end
 

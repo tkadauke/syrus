@@ -1112,6 +1112,7 @@ export type ChatPayload = {
     app_scratchpad_reorder_path: string
     app_cancel_coding_checkout_path?: string
     app_coding_files_path?: string
+    app_coding_relay_refresh_path?: string
     app_coding_commits_path?: string
     app_coding_file_path?: string
     app_coding_file_preview_path?: string
@@ -1315,6 +1316,7 @@ export function chatPaths(chatId: string | number): ChatPayload["paths"] {
     app_whiteboard_path: `${base}/whiteboard`,
     app_cancel_coding_checkout_path: `${base}/coding_checkout`,
     app_coding_files_path: `${base}/coding_files`,
+    app_coding_relay_refresh_path: `${base}/coding_relay_refresh`,
     app_coding_commits_path: `${base}/coding_commits`,
     app_coding_file_path: `${base}/coding_file`,
     app_coding_file_preview_path: `${base}/coding_file_preview`,
@@ -1924,6 +1926,10 @@ export function fetchCodingFileTree(path: string, ref?: string | null) {
   if (ref) params.set("ref", ref)
   const query = params.toString()
   return getJson<CodingFilesPayload>(query ? `${path}?${query}` : path)
+}
+
+export function refreshCodingRelay(path: string) {
+  return postJson<{ status: "queued"; attempt: number }>(path)
 }
 
 export function fetchCodingCommits(path: string) {

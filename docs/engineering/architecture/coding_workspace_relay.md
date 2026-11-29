@@ -132,6 +132,15 @@ the one recorded in `workspace_storage_key` (should not happen given the
 routing above, but is not treated as proof of loss) logs a warning and leaves
 the session untouched.
 
+Each outage gets one automatically queued refresh attempt per chat checkout.
+The job records queued, running, succeeded, or failed state and only marks the
+attempt successful after an authenticated file-tree read-back proves the new
+relay identity is serving that checkout. While that bounded attempt runs, the
+workspace panel presents recovery as expected control flow rather than a
+browser API error. A terminal failure preserves its timing and diagnostic
+message on the chat session and requires an explicit panel retry; retrying does
+not replace, reset, or re-clone the checkout.
+
 ## Pre-turn checkout and prep visibility
 
 `ChatTurnJob` calls `ChatWorkspace.ensure_coding_checkout!` before building the

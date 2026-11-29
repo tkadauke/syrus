@@ -59,6 +59,7 @@ export function isReportableHandledError(error: unknown, context?: Pick<HandledE
   if (isCancelledError(error)) return false
   if (error instanceof DOMException && error.name === "AbortError") return false
   if (error instanceof Error && error.name === "AbortError") return false
+  if (error instanceof ApiError && error.code === "relay_unavailable") return false
   if (error instanceof ApiError && [401, 403, 422].includes(error.status)) return false
   return true
 }

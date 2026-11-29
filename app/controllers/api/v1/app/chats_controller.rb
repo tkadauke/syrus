@@ -1437,6 +1437,17 @@ module Api
           render_relay_json(result, max_bytes: CODING_TREE_MAX_BYTES)
         end
 
+        def coding_relay_refresh
+          chat_session = find_chat_session
+          unless chat_session.repository
+            render_error("not_found", t("api.chats.errors.repository_not_attached"), status: :not_found)
+            return
+          end
+
+          schedule_coding_relay_refresh!(chat_session, force: true)
+          render json: { status: "queued", attempt: chat_session.reload.coding_relay_refresh_attempt.to_i + 1 }, status: :accepted
+        end
+
         def coding_commits
           chat_session = find_chat_session
           unless Feature.coding_mode_enabled?
@@ -1862,6 +1873,10 @@ module Api
 
           response = http.request(request)
           body = JSON.parse(response.body)
+          if response.code.to_i == 401
+            clear_stale_coding_relay!(chat_session)
+            return nil
+          end
           [ response.code.to_i, body ]
         rescue Net::OpenTimeout, Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH, SocketError, EOFError, JSON::ParserError
           clear_stale_coding_relay!(chat_session)
@@ -1877,12 +1892,21 @@ module Api
           chat_session.update_columns(coding_relay_address: nil, coding_relay_token: nil)
         end
 
-        def schedule_coding_relay_refresh!(chat_session)
+        def schedule_coding_relay_refresh!(chat_session, force: false)
           return if chat_session.repository_id.blank?
+          return if !force && %w[queued running failed].include?(chat_session.coding_relay_refresh_status)
 
           cache_key = "chat-coding-relay-refresh/#{chat_session.id}"
+          Rails.cache.delete(cache_key) if force
           enqueued = Rails.cache.write(cache_key, true, unless_exist: true, expires_in: 15.seconds)
           return unless enqueued
+
+          chat_session.update_columns(
+            coding_relay_refresh_status: "queued",
+            coding_relay_refresh_failure: nil,
+            coding_relay_refresh_finished_at: nil,
+            updated_at: Time.current
+          )
 
           storage_key = chat_session.workspace_storage_key
           if storage_key.present?
@@ -1901,8 +1925,13 @@ module Api
           render json: {
             error: {
               code: "relay_unavailable",
-              message: "Coding checkout relay is unavailable; refresh is queued.",
-              retry_after: CODING_RELAY_RETRY_AFTER_SECONDS
+              message: t("api.chats.errors.coding_relay_reconnecting"),
+              retry_after: CODING_RELAY_RETRY_AFTER_SECONDS,
+              recovery: {
+                status: chat_session.reload.coding_relay_refresh_status || "queued",
+                attempt: chat_session.coding_relay_refresh_attempt.to_i,
+                failed: chat_session.coding_relay_refresh_status == "failed"
+              }
             }
           }, status: :service_unavailable
         end
