@@ -157,6 +157,7 @@ import { AcceptSuggestionIcon, PencilIcon, UploadIcon } from "./icons"
 import { isAgentActive } from "./messageDisplay"
 import { storeWorkspacePreference } from "./workspaceTabs"
 import { JobEpicPickerPopup } from "./JobEpicPickerPopup"
+import { importNativeIntake } from "./nativeIntake"
 import { ScheduleMessageModal } from "./ScheduleMessageModal"
 import { PendingActionCard, PendingActionGroupCard } from "./ProposalCards"
 
@@ -580,6 +581,20 @@ export function Compose({
   useEffect(() => {
     setDraftAttachments(chatId, attachments)
   }, [chatId, attachments])
+
+  useEffect(() => {
+    const importItems = () => {
+      void importNativeIntake(
+        chatId,
+        (value) => setText((current) => (current ? `${current}\n${value}` : value)),
+        (attachment) => setAttachments((current) => (current.some((entry) => entry.id === attachment.id) ? current : [...current, attachment])),
+        () => setAttachmentError(t("attachment_read_error"))
+      )
+    }
+    window.addEventListener("syrus:native-intake-ready", importItems)
+    importItems()
+    return () => window.removeEventListener("syrus:native-intake-ready", importItems)
+  }, [chatId, t])
 
   // Unblocks the composer once ChatShellCommandJob's completion message shows
   // up in the transcript (it always posts one, on success, failure, or
