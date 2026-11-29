@@ -27,11 +27,11 @@ final class AppModel: ObservableObject {
         web.onPageActivity = { [weak self] in self?.syncPush() }
         web.openAppSettings = { [weak self] in self?.openAppSettings() }
         web.onPageVisited = { [weak self] server, path, title in
-            guard let self else { return }
+            guard let self, self.servers.recent.contains(server) else { return }
             Task { await self.spotlight.record(server: server, path: path, pageTitle: title) }
         }
         web.onConfiguredRepositories = { [weak self] server, repositories in
-            guard let self else { return }
+            guard let self, self.servers.recent.contains(server) else { return }
             Task { await self.spotlight.syncRepositories(server: server, repositories: repositories) }
         }
         web.onSignedOut = { [weak self] server in
@@ -40,6 +40,7 @@ final class AppModel: ObservableObject {
         }
         self.servers.onForget = { [weak self] server in
             guard let self else { return }
+            self.web.invalidateConfiguredRepositorySync(for: server)
             Task { await self.spotlight.remove(server: server) }
         }
     }

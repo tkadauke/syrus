@@ -119,6 +119,27 @@ final class WebViewModelStateTests: XCTestCase {
         XCTAssertEqual(model.state, .loading)
     }
 
+    func testAuthExpiryRejectsRepositorySyncThatFinishesAfterCleanup() async {
+        let model = makeModel()
+        var continuation: CheckedContinuation<String?, Never>?
+        let started = expectation(description: "repository sync started")
+        var received: [SpotlightRepository] = []
+        model.onConfiguredRepositories = { _, repositories in received = repositories }
+        let task = model.startConfiguredRepositorySync(for: server) {
+            await withCheckedContinuation { pending in
+                continuation = pending
+                started.fulfill()
+            }
+        }
+        await fulfillment(of: [started])
+
+        model.mainFrameResponded(statusCode: 401)
+        continuation?.resume(returning: #"[{"id":9,"slug":"private/widgets"}]"#)
+        await task?.value
+
+        XCTAssertTrue(received.isEmpty)
+    }
+
     func testRepeatedContentCrashSurfacesAppFailure() {
         let model = makeModel()
         model.contentProcessTerminated()
