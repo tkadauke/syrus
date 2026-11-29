@@ -124,7 +124,7 @@ class RecoveryDecision
     end
 
     class InterruptedResumable < Base
-      INTERRUPTED_CLASSIFICATIONS = %w[agent_interrupted agent_resume_unavailable].freeze
+      INTERRUPTED_CLASSIFICATIONS = %w[agent_resume_unavailable].freeze
       def match? = INTERRUPTED_CLASSIFICATIONS.include?(context.classification)
       def decision
         result(kind: "interrupted_resumable", outcome: "interrupted", headline: copy("interrupted_resumable", "headline"),
