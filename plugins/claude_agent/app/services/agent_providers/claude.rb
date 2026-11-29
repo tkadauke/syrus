@@ -189,16 +189,21 @@ module AgentProviders
       end
     end
 
-    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:)
-      ClaudeInvocation.new(
-        workspace_path,
-        prompt: prompt,
-        oauth_token: user.claude_oauth_token,
-        log_sink: log_sink,
-        runner: runner,
-        timeout: timeout,
-        max_turns: max_turns
-      ).run
+    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil)
+      Tempfile.create([ "syrus-one-shot-mcp", ".json" ]) do |config|
+        config.write(JSON.generate(mcpServers: mcp_servers))
+        config.flush
+        ClaudeInvocation.new(
+          workspace_path,
+          prompt: prompt,
+          oauth_token: user.claude_oauth_token,
+          log_sink: log_sink,
+          runner: runner,
+          timeout: timeout,
+          max_turns: max_turns,
+          mcp_config: (config.path if mcp_servers.present?)
+        ).run
+      end
     ensure
       ClaudeUsageProbe.refresh_for(user: user) if user.claude_oauth_token.present?
     end

@@ -87,7 +87,7 @@ module Evals
       log_sink = @options[:verbose] ? ->(chunk, **) { print chunk } : ->(*, **) { }
 
       run_result = AgentRun.call(scenario: scenario, workspace_path: workspace_path, user: user, provider: provider, log_sink: log_sink)
-      agent_error = agent_error_for(run_result)
+      agent_error = agent_error_for(run_result, scenario:)
       verdict = Verifier.call(scenario: scenario, run_result: run_result, user: user, provider: provider)
 
       result = ScenarioResult.new(
@@ -99,6 +99,7 @@ module Evals
         rationale: verdict.rationale,
         verifier_error: verdict.error,
         history_intact: run_result.history_intact,
+        asked_question: run_result.question_call.present?,
         agent_error: agent_error,
         cost_usd: run_result.cost_usd,
         turns: run_result.turns,
@@ -122,9 +123,10 @@ module Evals
       puts "    workspace kept at #{workspace_path}" if @options[:keep_workspace] && workspace_path
     end
 
-    def agent_error_for(run_result)
+    def agent_error_for(run_result, scenario:)
       return "timed out" if run_result.timed_out
       return "agent reported #{run_result.outcome || 'error'}" if run_result.is_error
+      return "agent did not invoke ask_user_question" if scenario.question_policy && run_result.question_call.blank?
       nil
     end
 
