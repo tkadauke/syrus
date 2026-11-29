@@ -151,7 +151,8 @@ notification read, and removes superseded or already-read delivered alerts.
 Alerts from other configured servers are left alone. If the server is offline,
 signed out, or the web session is not ready, reconciliation waits for later
 page activity instead of discarding local alerts. Up to 100 opened alerts per
-server are retained and marked read together when reconciliation recovers.
+server are retained and marked read together when reconciliation recovers;
+older servers safely drain the queue one opened alert at a time.
 
 ## Versioning and release automation
 
