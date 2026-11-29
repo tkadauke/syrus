@@ -19,8 +19,9 @@ module Evals
       base_ref = scenario.history_ancestor_ref.presence || FixtureWorkspace.head_sha(workspace_path)
 
       klass = AgentProviders.for(provider)
-      capture_path = File.join(workspace_path, ".syrus-eval-question-call.json")
-      mcp_servers = scenario.question_policy ? question_mcp_servers(capture_path) : nil
+      capture = scenario.question_policy ? Tempfile.new("syrus-eval-question-call") : nil
+      capture_stat = capture&.stat
+      mcp_servers = capture ? question_mcp_servers(capture.path, capture_stat) : nil
       result = klass.invoke_one_shot(
         workspace_path: workspace_path,
         user: user,
@@ -44,22 +45,33 @@ module Evals
         turns: result.turns,
         diff: FixtureWorkspace.diff(workspace_path, base_ref),
         history_intact: FixtureWorkspace.history_intact?(workspace_path, base_ref),
-        question_call: read_question_call(capture_path)
+        question_call: read_question_call(capture)
       )
+    ensure
+      capture&.close!
     end
 
-    def self.question_mcp_servers(capture_path)
+    def self.question_mcp_servers(capture_path, capture_stat)
       {
         "syrus-eval-question" => {
           command: Rails.root.join("bin/eval-question-sidecar").to_s,
-          args: [ "--capture", capture_path ], required: true
+          args: [
+            "--capture", capture_path,
+            "--capture-device", capture_stat.dev.to_s,
+            "--capture-inode", capture_stat.ino.to_s
+          ],
+          required: true
         }
       }
     end
     private_class_method :question_mcp_servers
 
-    def self.read_question_call(path)
-      JSON.parse(File.read(path)) if File.exist?(path)
+    def self.read_question_call(capture)
+      return unless capture
+
+      capture.rewind
+      contents = capture.read
+      JSON.parse(contents) if contents.present?
     end
     private_class_method :read_question_call
   end
