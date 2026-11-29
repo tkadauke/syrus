@@ -23,9 +23,11 @@ module Metrics
         gauge :runtime_image_pulls_24h, tags: %i[outcome],
               comment: "Worker image cache lookups and pulls in the last 24 hours by outcome (GLOBAL -- aggregate with max by, never sum)"
         gauge :runtime_image_scanner_age_seconds,
-              comment: "Age of the latest runtime image scan evidence (GLOBAL -- aggregate with max by, never sum)"
+              comment: "Age of the latest runtime-image scan evidence, using a bounded stale sentinel when no scan exists " \
+                       "(GLOBAL -- aggregate with max by, never sum)"
         gauge :runtime_image_reconciliation_findings, tags: %i[kind],
-              comment: "Unresolved runtime image reconciliation findings in the last 24 hours (GLOBAL -- aggregate with max by, never sum)"
+              comment: "Failed or orphan runtime-image reconciliation findings in the last 24 hours; `kind` is a fixed vocabulary " \
+                       "(GLOBAL -- aggregate with max by, never sum)"
         gauge :runtime_image_revoked,
               comment: "Revoked runtime images (GLOBAL -- aggregate with max by, never sum)"
       end
