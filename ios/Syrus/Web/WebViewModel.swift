@@ -37,6 +37,7 @@ final class WebViewModel: NSObject, ObservableObject {
     /// Called after a main-frame load finishes or the URL changes, so push
     /// registration can retry once the user has signed in.
     var onPageActivity: (() -> Void)?
+    var openAppSettings: () -> Void = {}
 
     init(monitorsNetwork: Bool = true) {
         network = monitorsNetwork ? NetworkMonitor() : nil

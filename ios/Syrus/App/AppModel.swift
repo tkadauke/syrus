@@ -13,6 +13,7 @@ final class AppModel: ObservableObject {
     @Published var pendingPath: String?
     @Published var showsDiagnostics = false
     @Published var showsServerSettings = false
+    @Published var showsAppSettings = false
 
     init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil) {
         let web = web ?? WebViewModel()
@@ -20,6 +21,7 @@ final class AppModel: ObservableObject {
         self.web = web
         self.push = push ?? PushCoordinator()
         web.onPageActivity = { [weak self] in self?.syncPush() }
+        web.openAppSettings = { [weak self] in self?.openAppSettings() }
     }
 
     func connect() {
@@ -41,7 +43,12 @@ final class AppModel: ObservableObject {
 
     func openServerSettings() {
         showsDiagnostics = false
+        showsAppSettings = false
         showsServerSettings = true
+    }
+
+    func openAppSettings() {
+        showsAppSettings = true
     }
 
     /// Moves the shell to another server without carrying session or push state
