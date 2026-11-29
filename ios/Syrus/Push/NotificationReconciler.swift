@@ -52,6 +52,13 @@ final class SystemDeliveredNotificationManager: DeliveredNotificationManaging {
 /// foreground/page-activity retry.
 @MainActor
 final class NotificationReconciler {
+    enum Outcome: Equatable {
+        case applied
+        case unavailable
+        case busy
+        case stale
+    }
+
     static let path = "/api/v1/app/notifications/reconcile"
 
     private let manager: DeliveredNotificationManaging
@@ -62,8 +69,14 @@ final class NotificationReconciler {
     }
 
     @discardableResult
-    func reconcile(server: ServerURL?, openedNotificationID: Int? = nil, via performer: WebRequestPerforming) async -> Bool {
-        guard !isReconciling, let server else { return false }
+    func reconcile(
+        server: ServerURL?,
+        openedNotificationID: Int? = nil,
+        via performer: WebRequestPerforming,
+        remainsSelected: () -> Bool = { true }
+    ) async -> Outcome {
+        guard !isReconciling else { return .busy }
+        guard let server else { return .unavailable }
         isReconciling = true
         defer { isReconciling = false }
 
@@ -77,12 +90,14 @@ final class NotificationReconciler {
               let json = response.json,
               let unreadCount = (json["unread_count"] as? NSNumber)?.intValue,
               let actionable = json["actionable_notification_ids"] as? [NSNumber]
-        else { return false }
+        else { return .unavailable }
+
+        guard remainsSelected() else { return .stale }
 
         let actionableIDs = Set(actionable.map(\.intValue))
         let staleRequestIDs = delivered.filter { !actionableIDs.contains($0.notificationID) }.map(\.requestIdentifier)
         if !staleRequestIDs.isEmpty { manager.removeDeliveredNotifications(withIdentifiers: staleRequestIDs) }
         try? await manager.setBadgeCount(unreadCount)
-        return true
+        return .applied
     }
 }

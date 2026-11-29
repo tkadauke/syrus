@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
     @Published var showsDiagnostics = false
     @Published var showsServerSettings = false
     private var pendingOpenedNotificationID: Int?
+    private var reconcileAgain = false
 
     init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil) {
         let web = web ?? WebViewModel()
@@ -65,14 +66,24 @@ final class AppModel: ObservableObject {
 
     func reconcileNotifications(openedNotificationID: Int? = nil, via performer: WebRequestPerforming? = nil) async {
         if let openedNotificationID { pendingOpenedNotificationID = openedNotificationID }
+        let submittedServer = servers.selected
         let submittedOpenedNotificationID = pendingOpenedNotificationID
-        let reconciled = await push.reconciler.reconcile(
-            server: servers.selected,
+        let outcome = await push.reconciler.reconcile(
+            server: submittedServer,
             openedNotificationID: submittedOpenedNotificationID,
-            via: performer ?? web
+            via: performer ?? web,
+            remainsSelected: { [weak self] in self?.servers.selected == submittedServer }
         )
-        if reconciled, pendingOpenedNotificationID == submittedOpenedNotificationID {
+        if outcome == .busy {
+            reconcileAgain = true
+            return
+        }
+        if outcome == .applied, pendingOpenedNotificationID == submittedOpenedNotificationID {
             pendingOpenedNotificationID = nil
+        }
+        if reconcileAgain {
+            reconcileAgain = false
+            await reconcileNotifications(via: performer)
         }
     }
 
@@ -96,6 +107,7 @@ final class AppModel: ObservableObject {
             await web.resetWebsiteData(for: previous)
         }
         pendingOpenedNotificationID = nil
+        reconcileAgain = false
         servers.select(server)
         showsServerSettings = false
     }
