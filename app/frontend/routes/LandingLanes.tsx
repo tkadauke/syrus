@@ -4,6 +4,7 @@ import { fetchLandingLanes, landingLaneSections, type LandingLane, type LandingL
 import { readInitialBootstrap, type BootstrapPayload } from "../api/bootstrap"
 import { PageHeading } from "../components/Heading"
 import { Notice, Page, PageHeading as UiPageHeading, Section, Surface, Text } from "../components/ui"
+import { classes } from "../components/ui/classes"
 import { usePageTitle } from "../hooks/usePageTitle"
 import { useT } from "../hooks/useT"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
@@ -282,7 +283,7 @@ function EnabledLandingLanesStrip({ prefix = "" }: { prefix?: string }) {
   if (activeRepositories.length === 0) return null
 
   return (
-    <Surface className="px-3 py-3">
+    <Surface className="px-3 py-3 [container-type:inline-size]">
       <div className="mb-2 flex items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-default">{t("landing_lanes.title")}</h2>
         <Link className="text-xs font-semibold text-link hover:underline" to={withRoutePrefix("/landing_lanes", prefix)}>
@@ -293,20 +294,31 @@ function EnabledLandingLanesStrip({ prefix = "" }: { prefix?: string }) {
         {activeRepositories.map(({ repository, sections }) => (
           <div key={repository.id}>
             <div className="mb-1 text-xs font-semibold text-muted">{repository.slug}</div>
-            <div className="space-y-2">
+            <div className="max-w-3xl space-y-2">
               {sections.map((section) => (
                 <div className="space-y-1" key={section.branch ?? ""}>
                   {section.branch ? <div className="text-xs text-muted">{t("landing_lanes.branch", { branch: section.branch })}</div> : null}
                   {section.lanes.map((lane) => (
                     <div
-                      className="grid grid-cols-[4rem_minmax(6rem,1fr)_minmax(5rem,auto)_minmax(5rem,1fr)_auto] items-center gap-2 text-xs"
+                      className={classes(
+                        "grid grid-cols-[auto_minmax(0,1fr)] items-center text-xs",
+                        "gap-x-3 gap-y-1 @[40rem]:gap-2",
+                        "@[40rem]:grid-cols-[4rem_minmax(6rem,10rem)_minmax(6rem,9rem)_minmax(8rem,14rem)_auto]"
+                      )}
                       key={lane.number}
                     >
-                      <span>{t("landing_lanes.lane", { number: lane.number })}</span>
-                      <span className="truncate font-medium">{lane.anchor_job ? <JobLink job={lane.anchor_job} /> : null}</span>
-                      <span className="truncate text-muted">{phaseLabel(lane, t)}</span>
-                      <LaneProgress lane={lane} repositorySlug={section.branch ? `${repository.slug} ${section.branch}` : repository.slug} />
-                      <span className="whitespace-nowrap text-muted">
+                      <span className="whitespace-nowrap">{t("landing_lanes.lane", { number: lane.number })}</span>
+                      <span className="min-w-0 break-words font-medium">{lane.anchor_job ? <JobLink job={lane.anchor_job} /> : null}</span>
+                      <span className="min-w-0 break-words text-muted @[40rem]:col-auto @[40rem]:row-auto">{phaseLabel(lane, t)}</span>
+                      <div className="col-span-2 min-w-0 @[40rem]:col-span-1">
+                        <ProgressBar
+                          label={t("landing_lanes.progress", {
+                            context: `${section.branch ? `${repository.slug} ${section.branch}` : repository.slug} ${t("landing_lanes.lane", { number: lane.number })}`
+                          })}
+                          progress={lane.progress ?? 0}
+                        />
+                      </div>
+                      <span className="col-start-2 row-start-2 whitespace-nowrap text-right text-muted @[40rem]:col-auto @[40rem]:row-auto @[40rem]:text-left">
                         {t("landing_lanes.best_case", { minutes: bestCaseMinutes(lane.best_case_remaining_seconds) })}
                       </span>
                     </div>
