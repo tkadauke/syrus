@@ -14,6 +14,9 @@ module Steps
   # can evolve over the workflow's lifetime without re-interpreting
   # historical Steps.
   class Grader < Base
+    include GradeLoopMember
+
+    def self.recovery_loop_role = :fanout_member
     include PrepareTargetExecution
 
     TIMEOUT_EXIT_CODE = 124

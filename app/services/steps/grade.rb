@@ -1,5 +1,6 @@
 module Steps
   class Grade < Base
+    include GradeLoopMember
     TIMEOUT_EXIT_CODE = 124
     SKIPPED_REASON = "earlier required grader failed".freeze
     OUTPUT_INLINE_BYTES = 16 * 1024

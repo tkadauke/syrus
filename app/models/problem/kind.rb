@@ -37,7 +37,8 @@ class Problem
     # The closed action set from primitive B. Recorded, not yet dispatched on.
     REMEDIATIONS = %i[
       retry_step resume_step repair_with insert branch skip advance
-      restart_workflow rebuild_unit defer preempt escalate fail
+      restart_workflow restart_grade_loop rerun_iteration rebuild_unit
+      defer preempt escalate fail
     ].freeze
 
     Entry = Data.define(:code, :scope, :retryable, :default_remediation, :origin,
