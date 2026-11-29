@@ -5361,6 +5361,16 @@ queued-without-claim repair noticed. The same shape was in
 successor back when the worker stops between deciding and running" failed
 before the change.
 
+## M91. Renaming a closure reason changes no stored Job's verdict — proved (F170)
+
+`ClosureRename.lean` models the old and new closure-reason names,
+`ClosureReason.normalize`, and a success verdict over the new names. Reading
+through `normalize` gives a stored legacy name the verdict of the name it was
+renamed to; the one-off backfill (rewriting each row to `normalize` of its
+reason) changes no verdict (`backfill_preserves_verdict`), and once a row is
+rewritten the raw and normalized readers agree. The raw reader read a stored
+`no_changes` success as unsuccessful (`raw_reader_broke_no_changes`).
+
 ## M90. A stack-base replay that failed validation is never published — proved, no bug
 
 Main's `0d4d9ad2e0` restores the pre-rebase head whenever post-rebase

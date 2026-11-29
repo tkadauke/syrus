@@ -413,3 +413,13 @@ models:
     owner: StackBaseFreshness
     method: validate_or_restore!
     sha: 85097b23a18fb413
+- model: ClosureRename.lean
+  mirrors:
+  - path: app/models/job.rb
+    owner: Job
+    method: normalized_closure_reason
+    sha: 0f5511e9a4dd97f0
+  - path: app/models/job_dependency/satisfaction_modes/landed.rb
+    owner: Landed
+    method: dependency_succeeded?
+    sha: 64af8c5bb32cce0e
