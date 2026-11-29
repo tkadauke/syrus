@@ -46,6 +46,7 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(performer.requests[0].body["token"] as? String, "abcd")
         XCTAssertEqual(performer.requests[0].body["apns_environment"] as? String, "sandbox")
         XCTAssertEqual(performer.requests[0].body["bundle_id"] as? String, "app.syrus.ios")
+        XCTAssertEqual(performer.requests[0].body["server_identifier"] as? String, PushRegistrationService.serverIdentifier(for: server))
     }
 
     func testRetriesWhenSignedOutOrPageNotReady() async {
@@ -97,6 +98,42 @@ final class PushTests: XCTestCase {
         XCTAssertNil(NotificationRoute.targetPath(from: payload("https://evil.example.com")))
         XCTAssertNil(NotificationRoute.targetPath(from: payload(42)))
         XCTAssertNil(NotificationRoute.targetPath(from: ["aps": [:]]))
+    }
+
+    func testActionContractDecodesAllowlistedActionsForSelectedServer() {
+        let serverID = PushRegistrationService.serverIdentifier(for: server)
+        let payload: [AnyHashable: Any] = ["syrus": [
+            "server_id": serverID,
+            "action_contract": [
+                "version": 1,
+                "actions": [
+                    ["id": "open_job", "entity_id": "12", "target": "/jobs/12"],
+                    ["id": "approve", "entity_id": "12"],
+                ],
+            ],
+        ]]
+
+        let contract = NotificationActionContract.decode(
+            from: payload,
+            categoryIdentifier: "SYRUS_ACTIONS_V1_OPEN_JOB_APPROVE",
+            selectedServerID: serverID
+        )
+        XCTAssertEqual(contract?.action(for: "approve")?.target, "/jobs/12?notification_action=approve")
+    }
+
+    func testActionContractRejectsMalformedUnknownAndCrossServerData() throws {
+        let serverID = PushRegistrationService.serverIdentifier(for: server)
+        func payload(actionID: String = "approve", entityID: String = "12", origin: String = serverID) -> [AnyHashable: Any] {
+            ["syrus": ["server_id": origin, "action_contract": [
+                "version": 1,
+                "actions": [["id": actionID, "entity_id": entityID]],
+            ]]]
+        }
+
+        XCTAssertNil(NotificationActionContract.decode(from: payload(origin: "0"), categoryIdentifier: "SYRUS_ACTIONS_V1_APPROVE", selectedServerID: serverID))
+        XCTAssertNil(NotificationActionContract.decode(from: payload(actionID: "delete_job"), categoryIdentifier: "SYRUS_ACTIONS_V1_DELETE_JOB", selectedServerID: serverID))
+        XCTAssertNil(NotificationActionContract.decode(from: payload(entityID: "../12"), categoryIdentifier: "SYRUS_ACTIONS_V1_APPROVE", selectedServerID: serverID))
+        XCTAssertNil(NotificationActionContract.decode(from: payload(), categoryIdentifier: "SYRUS_ACTIONS_V1_RETRY", selectedServerID: serverID))
     }
 
     // MARK: Diagnostics
