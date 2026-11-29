@@ -20,10 +20,11 @@ RSpec.describe "Built-in plugin host surface", :ci_only do
   end
 
   it "allows built-in plugins to use only public APIs or explicit exceptions" do
-    findings = Admin::PluginHostSurfaceAudit.new.findings
+    inventory = Admin::PluginHostSurfaceInventory.new
+    findings = Admin::PluginHostSurfaceAudit.new(inventory: inventory).findings
 
     expect(findings).to eq([]), findings.join("\n")
-    expect(Admin::PluginHostSurfaceInventory.new.results.map(&:tier).uniq).to all(be_in(%w[public allowlisted]))
+    expect(inventory.results.map(&:tier).uniq).to all(be_in(%w[public allowlisted]))
   end
 
   it "keeps every public contract documented and resolvable" do
