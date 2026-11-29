@@ -24,6 +24,7 @@ RSpec.describe Coworkers::ChatToolSet do
     expect(definitions).to include(
       include(name: "message_coworker", coworker_safe: true, capability: "coworker.message", mutation: true),
       include(name: "reply_in_chat_thread", coworker_safe: true, capability: "chat.reply_owner_thread", ungated: true, mutation: true),
+      include(name: "run_coworker_job", coworker_safe: true, capability: "coworker.run_job", mutation: true),
       include(name: "manage_coworker_schedule", coworker_safe: true, capability: "schedule.manage_self", mutation: true),
       include(name: "write_coworker_file", coworker_safe: true, capability: "workspace.files", ungated: false, mutation: true),
       include(name: "edit_coworker_file", coworker_safe: true, capability: "workspace.files", mutation: true),
