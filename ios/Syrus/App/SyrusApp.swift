@@ -10,6 +10,7 @@ struct SyrusApp: App {
         WindowGroup {
             RootView(model: model)
                 .task { await model.push.refreshAuthorization() }
+                .onOpenURL { url in Task { await model.openIntakeURL(url) } }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
                     Task { await model.push.refreshAuthorization() }

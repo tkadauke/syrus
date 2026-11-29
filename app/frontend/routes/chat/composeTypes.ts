@@ -19,6 +19,7 @@ export type WalkthroughDraft = {
   percent: number
   id?: number
   error?: string
+  nativeIntakeId?: string
 }
 
 export type PendingSlashCommandConfirmation = {

@@ -8,6 +8,13 @@ final class ReleaseMetadataTests: XCTestCase {
         let url = try XCTUnwrap(bundle.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let plist = try XCTUnwrap(NSDictionary(contentsOf: url))
         XCTAssertEqual(plist["NSPrivacyTracking"] as? Bool, false)
+        let types = try XCTUnwrap(plist["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        XCTAssertTrue(types.contains { $0["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypeAudioData" })
+    }
+
+    func testScreencastUsageDescriptionsAreBundled() {
+        XCTAssertNotNil(bundle.object(forInfoDictionaryKey: "NSScreenCaptureUsageDescription") as? String)
+        XCTAssertNotNil(bundle.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String)
     }
 
     func testExportComplianceDeclared() {
@@ -22,7 +29,8 @@ final class ReleaseMetadataTests: XCTestCase {
         let shared = tests.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Config/Shared.xcconfig")
         let text = try String(contentsOf: shared, encoding: .utf8)
-        XCTAssertTrue(text.contains("PRODUCT_BUNDLE_IDENTIFIER = app.syrus.ios"))
+        XCTAssertTrue(text.contains("SYRUS_IOS_BUNDLE_ID = app.syrus.ios"))
+        XCTAssertTrue(text.contains("PRODUCT_BUNDLE_IDENTIFIER = $(SYRUS_IOS_BUNDLE_ID)"))
         XCTAssertNotNil(bundle.bundleIdentifier)
     }
 }

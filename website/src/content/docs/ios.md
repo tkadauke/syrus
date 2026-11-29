@@ -6,8 +6,40 @@ description: Build, sign, and ship the Syrus iOS shell to TestFlight with signin
 # iOS App
 
 The Syrus iOS app is a native shell that loads your Syrus instance in a web
-view and receives push notifications. The project lives under `ios/` in the
-Syrus repository and is generated from `ios/project.yml` with XcodeGen.
+view, receives push notifications, and includes a Share extension. The project
+lives under `ios/` in the Syrus repository and is generated from
+`ios/project.yml` with XcodeGen.
+
+## Sharing into a chat
+
+Choose **Syrus** in another app's share sheet to send selected text, web links,
+screenshots and images, documents, or supported log/source files. Pick a server
+configured in the main app and optionally a recently visited chat. Syrus stages
+at most 10 items (5 MB each and 20 MB total) in its App Group, opens the main
+app, and lets you finish composing in the existing web chat composer.
+
+The extension does not receive cookies, make network requests, or upload in the
+background. Only server origins and recent chat display metadata are shared;
+authentication and uploads remain in the main app. Staged items expire after
+24 hours and are removed after the composer confirms import.
+
+Inside the iOS app, the chat composer’s attachment menu also offers **Take
+photo**, **Choose photos**, **Scan document**, and **Choose from Files**.
+Photos are re-encoded without source metadata, and a multi-page document scan
+is normalized into one PDF. The same attachment type, 10-item, 5 MB-per-file,
+and 20 MB-total limits are enforced before upload. Uploaded draft references
+survive a temporary web-view reload without uploading the staged bytes twice.
+If camera access is denied, the composer explains how to enable it in iOS
+Settings; cancelling a system picker leaves the draft unchanged.
+
+When the `video_walkthroughs` plugin is enabled, the attachment menu also
+offers **Record this iPhone or iPad**. Choose screen-only recording or include
+microphone narration explicitly; iOS keeps its system recording indicator
+visible during capture. After stopping, preview or trim the QuickTime movie in
+the native editor, then use it to create the normal walkthrough draft. The
+existing walkthrough rules still apply: one video per message, a 15-minute and
+500 MB limit, visible upload and analysis progress, retry support, and temporary
+raw-video retention. Cancelling or discarding removes the temporary recording.
 
 ## Simulator builds
 
@@ -25,9 +57,10 @@ No signing material is committed to the repository. The bundle identifier
 defaults to `app.syrus.ios`; your Apple team, an optional bundle-id override,
 and an App Store Connect API key come from your own environment.
 
-1. Create an App ID with the Push Notifications capability and an App Store
-   Connect API key (App Manager access). Create the app record in App Store
-   Connect.
+1. Create a main App ID with Push Notifications and App Groups, a second
+   `<base bundle id>.share` App ID for the extension, and the
+   `group.app.syrus.ios` App Group assigned to both. Create an App Store Connect
+   API key (App Manager access) and the app record.
 2. Export your settings:
 
    ```sh
@@ -42,9 +75,11 @@ and an App Store Connect API key come from your own environment.
    an `.ipa`, or `make upload` to send the build to TestFlight.
 
 Debug builds use the APNs sandbox environment and Release builds use
-production. The app bundles a privacy manifest declaring no tracking. For
-configuring the server side of push delivery (APNs key and team), see
-`ios/README.md` in the repository.
+production. Automatic signing provisions both the app and embedded extension;
+the release archive fails if either target cannot use the shared App Group. The
+app bundles a privacy manifest declaring no tracking. For configuring the
+server side of push delivery (APNs key and team), see `ios/README.md` in the
+repository.
 
 The native **Server settings** screen shows the exact origin currently in use
 and lets you select or enter another Syrus server. Switching origins removes
