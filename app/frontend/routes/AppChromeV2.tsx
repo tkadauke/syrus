@@ -2150,6 +2150,7 @@ function SettingsPopup({
   const [open, setOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const menuRef = useDismissiblePopup<HTMLDivElement>(open, () => setOpen(false))
+  const appSettingsBridge = window.webkit?.messageHandlers?.syrusAppSettings
 
   async function handleSignOut() {
     setSigningOut(true)
@@ -2193,6 +2194,19 @@ function SettingsPopup({
           <Link className={popupLinkClass()} onClick={onCloseDrawer} to={`${prefix}/profile`}>
             {t("nav:settings")}
           </Link>
+          {appSettingsBridge ? (
+            <button
+              className={popupButtonClass()}
+              onClick={() => {
+                appSettingsBridge.postMessage(null)
+                setOpen(false)
+                onCloseDrawer()
+              }}
+              type="button"
+            >
+              {t("nav:app_settings")}
+            </button>
+          ) : null}
           {user.admin ? (
             <Link
               className="block px-4 py-2 font-medium text-brand hover:bg-gray-50 dark:hover:bg-gray-800"

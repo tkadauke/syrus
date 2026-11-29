@@ -51,7 +51,31 @@ describe("AppChromeV2", () => {
   beforeEach(() => {
     window.localStorage.clear()
     delete window.syrusShell
+    delete window.webkit
     vi.restoreAllMocks()
+  })
+
+  it("shows App settings only for the iOS bridge and invokes it without navigating", () => {
+    const postMessage = vi.fn()
+    window.webkit = { messageHandlers: { syrusAppSettings: { postMessage } } }
+    renderAppChrome(<LocationProbe />, { initialEntries: ["/dashboard"], routeWrapper: true })
+
+    const accountNav = screen.getByRole("navigation", { name: "Account" })
+    fireEvent.click(within(accountNav).getByRole("button", { name: "Operator" }))
+    fireEvent.click(within(accountNav).getByRole("button", { name: "App settings" }))
+
+    expect(postMessage).toHaveBeenCalledWith(null)
+    expect(screen.getByTestId("location")).toHaveTextContent("/dashboard")
+  })
+
+  it("does not show App settings in browsers or the desktop shell", () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 Electron/39.8.10 SyrusDesktop/0.1.5")
+    renderAppChrome()
+
+    const accountNav = screen.getByRole("navigation", { name: "Account" })
+    fireEvent.click(within(accountNav).getByRole("button", { name: "Operator" }))
+
+    expect(within(accountNav).queryByRole("button", { name: "App settings" })).toBeNull()
   })
 
   it("keeps stable-channel desktop and mobile brand lockups free of test branding", () => {

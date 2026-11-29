@@ -46,7 +46,11 @@ production. The app bundles a privacy manifest declaring no tracking. For
 configuring the server side of push delivery (APNs key and team), see
 `ios/README.md` in the repository.
 
-The native **Server settings** screen shows the exact origin currently in use
+After the web app loads, **App settings** in the navigation drawer's account
+menu opens the native controls for reload, notifications, diagnostics, current
+server information, and server switching. During loading or connection
+failure, the native **⋯** menu keeps those recovery controls available without
+depending on the web page. The native **Server settings** screen shows the exact origin currently in use
 and lets you select or enter another Syrus server. Switching origins removes
 the old server's local web session and push registration, reconnects the web
 view, and repeats registration after you sign in. Credentials and all other

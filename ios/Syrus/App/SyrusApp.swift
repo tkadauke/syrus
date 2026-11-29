@@ -35,6 +35,22 @@ struct RootView: View {
             )
             .task(id: server) { model.connect() }
             .sheet(isPresented: $model.showsDiagnostics) { DiagnosticsView(model: model) }
+            .sheet(isPresented: $model.showsAppSettings) {
+                AppSettingsView(
+                    server: server,
+                    notificationsStatus: model.push.statusLabel,
+                    onReload: {
+                        model.showsAppSettings = false
+                        model.web.reload()
+                    },
+                    onEnableNotifications: { Task { await model.push.enableNotifications() } },
+                    onShowDiagnostics: {
+                        model.showsAppSettings = false
+                        model.showsDiagnostics = true
+                    },
+                    onOpenServerSettings: model.openServerSettings
+                )
+            }
             .sheet(isPresented: $model.showsServerSettings) {
                 ServerSettingsView(
                     store: model.servers,
@@ -44,5 +60,38 @@ struct RootView: View {
         } else {
             ConnectionView(store: model.servers)
         }
+    }
+}
+
+private struct AppSettingsView: View {
+    let server: ServerURL
+    let notificationsStatus: String
+    let onReload: () -> Void
+    let onEnableNotifications: () -> Void
+    let onShowDiagnostics: () -> Void
+    let onOpenServerSettings: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("App") {
+                    Button("Reload", systemImage: "arrow.clockwise", action: onReload)
+                    Button(notificationsStatus, systemImage: "bell", action: onEnableNotifications)
+                    Button("Diagnostics", systemImage: "stethoscope", action: onShowDiagnostics)
+                }
+                Section("Server") {
+                    Text(server.description).font(.body.monospaced()).textSelection(.enabled)
+                    Button("Server settings", systemImage: "server.rack", action: onOpenServerSettings)
+                }
+            }
+            .navigationTitle("App Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .accessibilityIdentifier("app-settings")
     }
 }
