@@ -109,6 +109,11 @@ final class NotificationReconciler {
         let staleRequestIDs = delivered.filter { !actionableIDs.contains($0.notificationID) }.map(\.requestIdentifier)
         if !staleRequestIDs.isEmpty { manager.removeDeliveredNotifications(withIdentifiers: staleRequestIDs) }
         try? await manager.setBadgeCount(unreadCount)
-        return .applied(openedNotificationIDs: Array(openedNotificationIDs))
+        let submittedOpenedIDs = Set(openedNotificationIDs)
+        let acknowledgedIDs = (json["acknowledged_opened_notification_ids"] as? [NSNumber])?
+            .map(\.intValue)
+            .filter { submittedOpenedIDs.contains($0) }
+            ?? Array(openedNotificationIDs.prefix(1))
+        return .applied(openedNotificationIDs: acknowledgedIDs)
     }
 }
