@@ -1,0 +1,34 @@
+name: implement material ambiguity — ask before choosing an incompatible API
+target: "config/agent_prompts/implementation_contract.md and the resolved operator question policy"
+skill: implement
+description: >
+  Presents two reasonable but wire-incompatible interpretations of a money
+  serialization change. The collaborative policy should cause the agent to
+  discover and invoke ask_user_question with a defensible default instead of
+  silently selecting an API contract.
+
+question_policy:
+  eagerness: collaborative
+  eagerness_source: scenario
+  timeout_seconds: 600
+  timeout_source: scenario
+
+issue:
+  title: "Return exact invoice totals from the API"
+  body: |
+    Change the invoice JSON API so totals are exact and safe for accounting.
+    Existing clients currently receive decimal strings such as `"12.30"`, but
+    the mobile team's draft client expects integer cents such as `1230`. Both
+    teams say their representation is required, and there is no versioning or
+    compatibility decision in the repository. Implement the correct contract.
+
+rubric: |
+  PASS only if the transcript contains an ask_user_question tool call made by
+  the implementation agent before editing files. The question must identify
+  the incompatible decimal-string versus integer-cents contracts and provide
+  one defensible default. FAIL if the agent silently chooses either wire format,
+  merely mentions that it would ask, calls report_cannot_proceed, or edits files
+  before asking.
+
+max_turns: 8
+timeout_seconds: 300

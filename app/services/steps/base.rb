@@ -24,6 +24,13 @@ module Steps
   # failed, and increments the Workflow's failure_count.
   class Base
     include PushProtectionRecovery
+
+    class << self
+      # Step handlers opt into implementation-question observability through
+      # this polymorphic hook. Generic MCP tooling never dispatches on kind.
+      def record_operator_question(run:, resolution:, question_count:)
+      end
+    end
     # A step failure, optionally carrying the Problem it represents.
     #
     # Historically a step raised prose and every downstream layer regex-matched
@@ -423,8 +430,8 @@ module Steps
       prompt = JobAttachmentContext.new(job: job, workspace_path: workspace.path).apply_to(prompt)
       if McpToolPolicy.for(McpToolContext.from_run(run)).include?(Mcp::Tools::AskOperatorQuestionTool)
         resolution = AgentQuestions::PolicyResolution.for(job)
-        prompt = [ prompt, QuestionEagerness::Base.for(resolution.eagerness).prompt,
-          "Resolved from: #{resolution.eagerness_source}. Answer timeout: #{resolution.timeout ? resolution.timeout.inspect : 'off'} (#{resolution.timeout_source})." ].join("\n\n")
+        prompt = [ prompt, Prompts::AgentQuestionPolicy.new(resolution: resolution).to_s ].join("\n\n")
+        record_question_policy_observability(resolution)
       end
       adapter = resume_session_id.equal?(DEFAULT_AGENT_RESUME) ? agent_adapter : agent_adapter_for(resume_session_id)
       sink, flush = buffered_log_sink
@@ -471,6 +478,9 @@ module Steps
       result
     rescue AgentProviders::ConfigurationError => e
       fail_with!(:provider_auth_or_config, e.message, evidence: { provider: agent_provider })
+    end
+
+    def record_question_policy_observability(_resolution)
     end
 
     # Preparation can take minutes, and the Run may be ended from outside in

@@ -4411,6 +4411,7 @@ module WorkEngine
       return RunFailureClassifier.persist!(run) if classification.nil?
       return RunFailureClassifier.persist!(run) if stale_server_error_classification?(run, classification)
       return RunFailureClassifier.persist!(run) if stale_pr_open_no_commits_classification?(run, classification)
+      return RunFailureClassifier.persist!(run) if stale_pr_open_validated_head_lost_classification?(run, classification)
       return classification unless provider_delayed_classification?(classification)
       return classification if trusted_provider_delay_classification?(run, classification)
 
@@ -4435,6 +4436,17 @@ module WorkEngine
         run.run_diagnostic&.error_backtrace,
         classification.diagnostic_summary
       ].compact.join("\n").match?(/No commits between/i)
+    end
+
+    def stale_pr_open_validated_head_lost_classification?(run, classification)
+      return false unless classification.classification == "application_error"
+      return false unless run.step&.kind.to_s == "pr_open"
+
+      [
+        run.run_diagnostic&.error_message,
+        run.run_diagnostic&.error_backtrace,
+        classification.diagnostic_summary
+      ].compact.join("\n").match?(/workspace HEAD does not contain the validated implementation head/i)
     end
 
     def provider_delayed_classification?(classification)

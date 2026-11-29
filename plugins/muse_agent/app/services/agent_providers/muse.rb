@@ -20,7 +20,7 @@ module AgentProviders
       "mcp__#{normalized_server}__#{tool_name}"
     end
 
-    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:)
+    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil)
       MuseInvocation.new(
         workspace_path,
         prompt: prompt,
@@ -29,7 +29,8 @@ module AgentProviders
         runner: runner,
         timeout: timeout,
         max_model_steps: max_turns,
-        muse_home: File.join(Syrus::Host::WorkflowWorkspace.data_root, "agent_homes", scope, user.id.to_s, "muse")
+        muse_home: File.join(Syrus::Host::WorkflowWorkspace.data_root, "agent_homes", scope, user.id.to_s, "muse"),
+        mcp_server: mcp_servers
       ).run
     end
 

@@ -1,7 +1,7 @@
 module Steps
-  # First step of Initial / Retry workflows. Spawns claude with
-  # Prompts::Implement (issue title + body + issue comments + the
-  # standard safety block + a "don't call submit_summary here" nudge).
+  # First step of Initial / Retry workflows. Spawns the configured provider
+  # with origin-specific task context and the canonical implementation
+  # contract.
   # Agent reads the codebase, makes file changes; this handler commits them
   # locally; verifies HEAD shares ancestry with the default branch
   # (orphan-branch defense); records the diff for downstream pages
@@ -11,6 +11,10 @@ module Steps
   class Implement < Base
     MAIN_DIFF_TRIGGER_KINDS = %w[initial retry].freeze
     MAX_MAIN_DIFF_BYTES = 16 * 1024
+
+    def self.record_operator_question(run:, resolution:, question_count:)
+      AgentQuestions::ImplementationObservability.asked(run:, resolution:, question_count:)
+    end
 
     def call
       # Issue Jobs don't have `issue_title` populated until
@@ -30,6 +34,12 @@ module Steps
     end
 
     private
+
+    def record_question_policy_observability(resolution)
+      AgentQuestions::ImplementationObservability.started(
+        run:, resolution:, log: ->(message) { log(message, kind: "system") }
+      )
+    end
 
     def parent_session_id
       return nil if agent_resume_disabled?

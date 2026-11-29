@@ -108,6 +108,22 @@ RSpec.describe App::JobRetryActions do
     end
   end
 
+  it "labels legacy validated-head recovery as Retry PR publication through the failed-step path" do
+    job = Factories.job_record(user: user, repository: repo, state: "failed")
+    workflow, step = build_failed_workflow(job, failed_step_kind: "pr_open")
+    classify_failure(step, classification: "pr_open_validated_head_lost", retryable: true)
+
+    actions = actions_for(job)
+
+    expect(actions[:failed_step]).to include(
+      key: "retry_failed_step",
+      label: "Retry PR publication",
+      workflow_id: workflow.id,
+      step_kind: "pr_open"
+    )
+    expect(actions[:implementation]).to be_nil
+  end
+
   describe "when a post-implementation step fails with no failure classification recorded" do
     it "keeps today's behavior: no implementation retry, retry-in-place is offered" do
       job = Factories.job_record(user: user, repository: repo, state: "failed")

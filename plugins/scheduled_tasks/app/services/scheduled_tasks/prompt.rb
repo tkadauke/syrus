@@ -40,7 +40,8 @@ module ScheduledTasks
     end
 
     def to_s
-      [ preamble, interpolated_user_prompt, footer, memory_context, Syrus::Host::AgentPrompts.git_safety_text, Syrus::Host::AgentPrompts.submit_summary_instructions_text ].compact_blank.join("\n\n")
+      task_context = [ preamble, interpolated_user_prompt, footer, memory_context ].compact_blank.join("\n\n")
+      Syrus::Host::AgentPrompts.implementation_contract(task_context: task_context)
     end
 
     # The operator's own instruction, interpolated with template
@@ -68,9 +69,8 @@ module ScheduledTasks
         worth changing. Survey the relevant area first; if the codebase
         is already in good shape with respect to this instruction,
         DO NOT manufacture changes to justify a run. Instead, run
-        the available `submit_summary` MCP tool name with a one-line note
-        explaining what you checked and that you found nothing to do, then
-        exit without committing anything. Syrus will record the no-op run
+        exit without committing anything after explaining what you checked.
+        Syrus will record the no-op run
         for the operator's audit trail.
       TXT
     end

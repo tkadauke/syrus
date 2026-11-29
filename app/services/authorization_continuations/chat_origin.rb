@@ -10,7 +10,7 @@ module AuthorizationContinuations
       origin.chat_queued_messages.create!(
         content: {
           "text" => payload["outcome"] == "approved" ? "Permission granted. Continuing..." : "Permission denied. Continuing...",
-          "internal_prompt" => Prompts::AuthorizationContinuation.new(payload).to_s,
+          "internal_prompt" => Prompts::ChatAuthorizationContinuation.new(payload).to_s,
           "requested_by" => "authorization",
           "source" => "authorization_continuation",
           "authorization_continuation" => true

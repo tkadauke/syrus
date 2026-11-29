@@ -129,7 +129,7 @@ module AgentProviders
       CodexUsageProbe.refresh_for(**options)
     end
 
-    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:)
+    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil)
       codex_home = File.join(Syrus::Host::WorkflowWorkspace.data_root, "agent_homes", scope, user.id.to_s, "codex")
       codex_auth = CodexAuth.new(user: user, codex_home: codex_home)
       auth = CodexAuth.with_refresh_lock(user: user) { codex_auth.prepare! }
@@ -141,7 +141,8 @@ module AgentProviders
           log_sink: log_sink,
           runner: runner,
           timeout: timeout,
-          codex_home: codex_home
+          codex_home: codex_home,
+          mcp_servers:
         ).run
       ensure
         codex_auth.persist_updated_auth_json

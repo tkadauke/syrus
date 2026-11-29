@@ -156,6 +156,9 @@ la:
       infrastructure_only:
         headline: "Infrastructura nullum iudicium dedit"
         explanation: "Exsecutio sine certo iudicio exsecutionis aut probationis finita est."
+      publication_recovery:
+        headline: "Publicationem PR iterum tenta"
+        explanation: "Implementatio et validatio successerunt, sed publicatio caput implementationis validatum amisit. Publicationem PR iterum tenta ut punctum validatum restituatur et repetatur."
       interrupted_resumable:
         headline: "Opus interruptum resumi potest"
         explanation: "Opus interruptum est et statum exsecutionis resumendum servat."
