@@ -5,9 +5,13 @@ RSpec.describe Problem::Kind do
     def emitted_classifications
       classifier_source = Rails.root.join("app/services/run_failure_classifier.rb").read
       repair_executor_source = Rails.root.join("app/services/work_engine/repair_executor.rb").read
-      step_sources = Dir[Rails.root.join("app/services/steps/**/*.rb")] +
-        Dir[Rails.root.join("plugins/*/app/services/steps/**/*.rb")] +
-        Dir[Rails.root.join("plugins/*/lib/**/steps/**/*.rb")]
+      step_sources = Step::Kind.entries.flat_map do |entry|
+        entry.handler_class.ancestors.take_while { |ancestor| ancestor != Object }.flat_map do |ancestor|
+          methods = ancestor.public_instance_methods(false) + ancestor.protected_instance_methods(false) +
+            ancestor.private_instance_methods(false)
+          methods.filter_map { |method| ancestor.instance_method(method).source_location&.first }
+        end
+      end.uniq
 
       classifier_constants = classifier_source.scan(/result\(\s*([A-Z][A-Z0-9_]*)/).flatten.filter_map do |name|
         classifier_source[/\b#{Regexp.escape(name)}\s*=\s*"([a-z_]+)"/, 1]
@@ -17,6 +21,7 @@ RSpec.describe Problem::Kind do
         repair_executor_source.scan(/classification:\s*"([a-z_]+)"/).flatten +
         step_sources.flat_map { |path| File.read(path).scan(/(?:fail_with!\(|problem_code )[:\s]*:([a-z0-9_]+)/).flatten } +
         Dir[Rails.root.join("app/services/failure_problems/**/*.rb")].flat_map { |path| File.read(path).scan(/declare\(:([a-z0-9_]+)/).flatten } +
+        described_class.entries.select { |entry| entry.origin == :workflow }.map(&:code) +
         [ RunFailureClassifier::UNCLASSIFIED, ProviderUsageLimit::CLASSIFICATION, ProviderModelUnsupported::CLASSIFICATION,
           ProviderContentRefusal::CLASSIFICATION ]
     end
@@ -88,11 +93,12 @@ RSpec.describe Problem::Kind do
   end
 
   describe "entries" do
-    it "declares a known scope and remediation for every code" do
+    it "declares a known scope, remediation, and origin for every core and plugin code" do
       described_class.entries.each do |entry|
         expect(described_class::SCOPES).to include(entry.scope), "#{entry.code} has scope #{entry.scope.inspect}"
         expect(described_class::REMEDIATIONS).to include(entry.default_remediation),
           "#{entry.code} has remediation #{entry.default_remediation.inspect}"
+        expect(described_class::ORIGINS).to include(entry.origin), "#{entry.code} has origin #{entry.origin.inspect}"
       end
     end
 
@@ -105,14 +111,20 @@ RSpec.describe Problem::Kind do
 
     it "rejects an unknown scope" do
       expect {
-        described_class::Entry.new(code: "x", scope: :galaxy, retryable: false, default_remediation: :fail)
+        described_class::Entry.new(code: "x", scope: :galaxy, retryable: false, default_remediation: :fail, origin: :declared_only)
       }.to raise_error(ArgumentError, /unknown problem scope/)
     end
 
     it "rejects a remediation outside the closed action set" do
       expect {
-        described_class::Entry.new(code: "x", scope: :run, retryable: false, default_remediation: :improvise)
+        described_class::Entry.new(code: "x", scope: :run, retryable: false, default_remediation: :improvise, origin: :declared_only)
       }.to raise_error(ArgumentError, /unknown remediation/)
+    end
+
+    it "rejects an origin outside the closed origin set" do
+      expect {
+        described_class::Entry.new(code: "x", scope: :run, retryable: false, default_remediation: :fail, origin: :guess)
+      }.to raise_error(ArgumentError, /unknown problem origin/)
     end
   end
 end

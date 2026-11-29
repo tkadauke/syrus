@@ -81,12 +81,12 @@ RSpec.describe RecoveryDecision do
     )
   end
 
-  it "recommends resuming interrupted work" do
+  it "does not special-case the dead agent_interrupted classification" do
     job, workflow = failed_workflow
     add_failed_step(workflow, classification: "agent_interrupted")
 
     expect(described_class.for(job:, workflow:)).to have_attributes(
-      kind: "interrupted_resumable", recommended_action: "resume", mode: "failed_step"
+      kind: "measured_failure", recommended_action: "repair_with_guidance", mode: "failed_step"
     )
   end
 

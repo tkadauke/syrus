@@ -523,7 +523,9 @@ RSpec.describe "Coworker background runs" do
     )
     stub_written(handler, [ "SOUL.md" ])
 
-    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed, /claimed to write memory\/daily\/today\.md/)
+    expect { handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed, /claimed to write memory\/daily\/today\.md/) { |error|
+      expect(error.problem.code).to eq("coworker_memory_persistence_failed")
+    }
     expect(run.reload.agent_summary).to include("marked failed instead of reporting a false success")
     expect(workflow.reload.artifact(Coworkers::PostToChat::MERGE_ARTIFACT)).to eq("failed")
 
