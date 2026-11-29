@@ -64,6 +64,15 @@ devices, `MobilePushDeliveryJob` sends it via APNs (token auth, HTTP/2) with
 the unread count as badge and `syrus.target_path` for deep linking on tap.
 Devices APNs reports as invalid (`410`, `BadDeviceToken`, `Unregistered`) are disabled.
 
+Pushes may also carry the versioned `syrus.action_contract`. The server only
+includes actions allowed by the recipient's current permissions and Job state.
+**Open Job** and **View PR** navigate directly. **Approve…** and **Retry…**
+only open the signed-in Job page for confirmation; notification code never
+performs those mutations. The app rejects unknown versions, malformed action
+records, category mismatches, and contracts issued by a server other than the
+currently selected one. Older app versions ignore the extra payload and keep
+using `syrus.target_path`, so servers can roll out the contract independently.
+
 ### Prerequisites (cannot be exercised in CI or on the simulator)
 
 1. Apple Developer Program membership and an App ID with the **Push

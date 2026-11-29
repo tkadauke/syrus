@@ -46,6 +46,13 @@ production. The app bundles a privacy manifest declaring no tracking. For
 configuring the server side of push delivery (APNs key and team), see
 `ios/README.md` in the repository.
 
+Supported Job notifications expose only actions the signed-in recipient may
+currently perform. Open Job and View PR navigate directly; Approve and Retry
+open the Job in Syrus for authenticated confirmation instead of changing state
+from the notification. Action payloads are versioned and tied to the selected
+server. Older app versions safely ignore them and continue to use the normal
+notification deep link.
+
 The native **Server settings** screen shows the exact origin currently in use
 and lets you select or enter another Syrus server. Switching origins removes
 the old server's local web session and push registration, reconnects the web

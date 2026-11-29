@@ -99,6 +99,41 @@ final class PushTests: XCTestCase {
         XCTAssertNil(NotificationRoute.targetPath(from: ["aps": [:]]))
     }
 
+    func testActionContractDecodesNavigationAndConfirmationDestinations() {
+        let payload: [AnyHashable: Any] = ["syrus": ["action_contract": [
+            "version": 1,
+            "server_origin": "https://syrus.example.com",
+            "category": "SYRUS_ACTIONS_V1_OPEN_JOB_VIEW_PR_APPROVE_RETRY",
+            "actions": [
+                ["id": "open_job", "kind": "navigation", "entity": "job", "entity_id": "12", "path": "/jobs/12"],
+                ["id": "view_pr", "kind": "navigation", "entity": "pull_request", "entity_id": "7", "url": "https://github.com/acme/widgets/pull/7"],
+                ["id": "approve", "kind": "confirmation", "entity": "job", "entity_id": "12"],
+                ["id": "retry", "kind": "confirmation", "entity": "job", "entity_id": "12"],
+            ],
+        ]]]
+
+        XCTAssertEqual(NotificationActionContract.destination(for: "open_job", userInfo: payload, selectedServer: server), .path("/jobs/12"))
+        XCTAssertEqual(NotificationActionContract.destination(for: "view_pr", userInfo: payload, selectedServer: server), .externalURL(URL(string: "https://github.com/acme/widgets/pull/7")!))
+        XCTAssertEqual(NotificationActionContract.destination(for: "approve", userInfo: payload, selectedServer: server), .path("/jobs/12?notification_action=approve"))
+        XCTAssertEqual(NotificationActionContract.destination(for: "retry", userInfo: payload, selectedServer: server), .path("/jobs/12?notification_action=retry"))
+    }
+
+    func testActionContractRejectsMalformedAndCrossServerPayloads() {
+        func payload(origin: String, category: String = "SYRUS_ACTIONS_V1_APPROVE", entityID: Any = "12") -> [AnyHashable: Any] {
+            ["syrus": ["action_contract": [
+                "version": 1, "server_origin": origin, "category": category,
+                "actions": [["id": "approve", "kind": "confirmation", "entity": "job", "entity_id": entityID]],
+            ]]]
+        }
+
+        XCTAssertNil(NotificationActionContract.destination(for: "approve", userInfo: payload(origin: "https://other.example.com"), selectedServer: server))
+        XCTAssertNil(NotificationActionContract.destination(for: "approve", userInfo: payload(origin: server.description, category: "SYRUS_ACTIONS_V1_RETRY"), selectedServer: server))
+        XCTAssertNil(NotificationActionContract.destination(for: "approve", userInfo: payload(origin: server.description, entityID: 12), selectedServer: server))
+        XCTAssertNil(NotificationActionContract.destination(for: "approve", userInfo: payload(origin: server.description, entityID: "12/other"), selectedServer: server))
+        XCTAssertNil(NotificationActionContract.destination(for: "delete", userInfo: payload(origin: server.description), selectedServer: server))
+        XCTAssertNil(NotificationActionContract.destination(for: "approve", userInfo: payload(origin: server.description), selectedServer: server, notificationCategory: "SYRUS_ACTIONS_V1_RETRY"))
+    }
+
     // MARK: Diagnostics
 
     func testSyncOutcomesDistinguishFailureStates() async {

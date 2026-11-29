@@ -45,19 +45,22 @@ module MobileDevices
     end
 
     def payload_for(unread_count)
+      action_contract = NotificationActions.new(@notification).as_json
       {
         aps: {
           alert: { title: TITLE, body: @notification.body },
           badge: unread_count,
           sound: "default",
           "thread-id": (@notification.job_id ? "job-#{@notification.job_id}" : "syrus"),
-          "mutable-content": 1
-        },
+          "mutable-content": 1,
+          category: action_contract&.fetch(:category, nil)
+        }.compact,
         syrus: {
           notification_id: @notification.id,
           kind: @notification.kind,
           job_id: @notification.job_id,
-          target_path: @notification.target_path
+          target_path: @notification.target_path || (@notification.job_id && "/jobs/#{@notification.job_id}"),
+          action_contract: action_contract
         }.compact
       }
     end

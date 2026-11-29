@@ -4,6 +4,7 @@ import UserNotifications
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        NotificationActionContract.registerCategories(on: .current())
         return true
     }
 
@@ -28,7 +29,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let userInfo = response.notification.request.content.userInfo
         await MainActor.run {
-            if let path = AppModel.shared.push.notificationTapped(userInfo: userInfo) { AppModel.shared.open(path: path) }
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                if let path = AppModel.shared.push.notificationTapped(userInfo: userInfo) { AppModel.shared.open(path: path) }
+            } else if let destination = NotificationActionContract.destination(
+                for: response.actionIdentifier,
+                userInfo: userInfo,
+                selectedServer: AppModel.shared.servers.selected,
+                notificationCategory: response.notification.request.content.categoryIdentifier
+            ) {
+                switch destination {
+                case .path(let path): AppModel.shared.open(path: path)
+                case .externalURL(let url): UIApplication.shared.open(url)
+                }
+            }
         }
     }
 }

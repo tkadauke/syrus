@@ -24,6 +24,19 @@ Team ID, key ID, and one of the key variables are required. When they are
 missing, push delivery is skipped silently; device registration still works.
 Debug builds register against the APNs sandbox, release builds against production.
 
+## Notification actions and compatibility
+
+Job notifications can advertise actions that are valid for the recipient at
+delivery time. Open Job and View PR navigate immediately. Approve and Retry
+open the authenticated Job page for explicit confirmation; the notification
+itself never changes Job state. Syrus omits actions that the recipient cannot
+perform or that the current Job state no longer permits.
+
+The native action payload is versioned and allowlisted. The iOS app rejects
+unknown, malformed, category-mismatched, or wrong-server contracts. App
+versions that predate actions ignore the additional payload and continue to
+open `syrus.target_path` when the notification is tapped.
+
 ## Diagnosing push setup
 
 `GET /api/v1/app/mobile_devices` returns the signed-in user's registered
