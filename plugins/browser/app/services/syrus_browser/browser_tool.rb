@@ -55,8 +55,11 @@ module SyrusBrowser
       # itself require a pre-acquired lease), and the rest are observational
       # or session-lifecycle actions, not "input" in DOC-17's capability
       # sense. Enforcement only applies when the call targets an actual
-      # RuntimeSession (a Coding Mode chat) -- the workflow Run path
-      # (visual_review) has no lease concept and is unaffected.
+      # RuntimeSession. A workflow Run reaching the browser Runtime Session it
+      # started itself (a visual review's own preview) is that session's
+      # controller and is granted the lease on demand -- its tool surface has
+      # no runtime_acquire_control for browser sessions -- unless an operator
+      # or another agent holds input control, which still blocks it.
       def requires_input_lease!
         @requires_input_lease = true
       end
@@ -109,6 +112,8 @@ module SyrusBrowser
         owner = owner.to_s == "user" ? "user" : "agent"
         lease = if owner == "user"
           runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first
+        elsif context.run
+          Syrus::Host::RuntimeControlLease.ensure_run_input_control!(runtime_session: runtime_session, run: context.run)
         else
           runtime_session.active_agent_input_lease
         end

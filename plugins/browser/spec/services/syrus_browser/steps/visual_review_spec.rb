@@ -425,6 +425,58 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
     expect(workflow.reload.workflow_warnings.sole.title).to include("blocked evidence")
   end
 
+  describe "a skip after the runtime refused the reviewer's input" do
+    let(:runtime_session) do
+      RuntimeSession.create!(repository: job.repository, job: job, workflow: workflow, run: run,
+        workspace_ref: "/tmp/workspace", provider_key: "browser", display_name: "Browser UI", state: "running")
+    end
+
+    def skip_with(critique)
+      allow(handler).to receive(:run_agent) do
+        workflow.set_artifact!("visual_review_iterations", [
+          { "iteration" => review_step.iteration, "step_id" => review_step.id, "run_id" => run.id,
+            "critique" => critique, "verdict" => "skipped", "artifacts" => [] }
+        ])
+      end
+      allow(handler).to receive(:discard_reviewer_workspace_changes)
+    end
+
+    # Regression: every browser input was refused, the reviewer skipped, and
+    # the step succeeded -- the change landed with no visual review at all.
+    it "fails the step as a retryable infrastructure failure instead of succeeding" do
+      RuntimeControlLease.audit_input_rejected!(runtime_session: runtime_session, event: { tool: "browser_fill" })
+      skip_with("Visual review was blocked by the runtime tooling: every input was rejected with lease_required.")
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /refused the reviewer's input/) { |error|
+        expect(error.problem.code).to eq("review_evidence_capture_failed")
+        expect(Problem::Kind.retryable?(error.problem.code)).to be(true)
+      }
+      expect(workflow.reload.artifact("visual_review_iterations").last).to include(
+        "verdict" => "skipped", "not_reviewed" => true, "not_reviewed_reason" => "runtime_input_rejected"
+      )
+    end
+
+    it "keeps a legitimate skip with no refused input a successful skip" do
+      runtime_session
+      skip_with("The change isn't visually observable: it only touches an internal helper.")
+
+      expect { handler.call }.not_to raise_error
+      expect(workflow.reload.artifact("visual_review_iterations").last).not_to have_key("not_reviewed")
+    end
+
+    it "does not fail an approved review whose earlier input was refused and then retried" do
+      RuntimeControlLease.audit_input_rejected!(runtime_session: runtime_session, event: { tool: "browser_click" })
+      allow(handler).to receive(:run_agent) do
+        workflow.set_artifact!("visual_review_iterations", [
+          { "iteration" => review_step.iteration, "run_id" => run.id, "critique" => "Looks correct.", "verdict" => "approved" }
+        ])
+      end
+      allow(handler).to receive(:discard_reviewer_workspace_changes)
+
+      expect { handler.call }.not_to raise_error
+    end
+  end
+
   it "records a structured infrastructure skip and warning without invoking the reviewer when preview preparation fails" do
     failure = PreviewPreparation::Error.new(
       "preview seed failed (timed out): bin/seed",

@@ -306,16 +306,17 @@ module SyrusBrowser::Prompts
         #{targets.join("\n")}
 
         Use only tools supported by each target's advertised capabilities.
-        Browser targets use Runtime Session lifecycle/lease tools and the
+        This review holds input control of the Runtime Sessions it started;
+        you do not need to acquire a lease. If an operator takes control, your
+        input is refused until they hand it back. Browser targets use the
         Playwright-backed semantic browser interactions; `runtime_input` is a
         compatibility adapter onto those same interactions. For cli_tui targets:
-        acquire input control, inspect the semantic screen state, and use
+        inspect the semantic screen state, and use
         runtime_wait with a later generation or expected visible text instead
         of fixed sleeps. Drive meaningful states with runtime_input text, key,
         chord, mouse, and resize events as supported. Re-inspect after every
         interaction, capture labeled full-color screenshots with
-        runtime_capture_artifact at the configured checkpoints, then release
-        control. Your final submit_visual_review critique must identify the
+        runtime_capture_artifact at the configured checkpoints. Your final submit_visual_review critique must identify the
         exercised states and evidence labels.
       TEXT
     end
@@ -428,7 +429,7 @@ module SyrusBrowser::Prompts
 
         1. Decide whether the changed behavior is observable in one of the configured runtime targets. If it is not, call `submit_visual_review` with verdict `skipped` and explain why.
         2. Inspect the target with `runtime_inspect`. Use `runtime_wait` for startup, changed-screen, visible-text, and quiet-period synchronization instead of arbitrary sleeps.
-        3. Before consequential interaction, call `runtime_acquire_control` with mode `input`. For browser targets, inspect stable refs and use the semantic click/fill/hover/keyboard/drag/drop/upload tools; `runtime_input` is only a compatibility alias and requires the same refs. For other providers, use `runtime_input` with an advertised event type. Renew the short lease when necessary, and call `runtime_release_control` when interaction is complete.
+        3. Interact with the target. This review already holds input control of the sessions it started, so do not acquire or release a lease. For browser targets, inspect stable refs and use the semantic click/fill/hover/keyboard/drag/drop/upload tools; `runtime_input` is only a compatibility alias and requires the same refs. For other providers, use `runtime_input` with an advertised event type.
         4. At each configured capture expectation, call `runtime_capture_artifact` with a concise `checkpoint_label`. Use `runtime_snapshot` for intermediate views that do not need to become labeled review evidence.
         5. Review every relevant target and configured dimension. Report concrete visible defects with verdict `needs_work`, or call `submit_visual_review` with verdict `approved` after the expected evidence has been captured. Use `skipped` only when the behavior cannot be exercised or the runtime is genuinely blocked.
 

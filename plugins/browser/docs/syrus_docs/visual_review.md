@@ -46,6 +46,16 @@ Syrus expects evidence for the actual changed route, screen, or component state.
 - `needs_work` — findings are actionable and enter the repair loop.
 - `skipped` — the change is not visually testable or an external environment blocker prevents review.
 
+The reviewer holds input control of the runtime sessions its review started,
+so it can click, type, and evaluate in its own preview without acquiring a
+control lease. Input control still serializes controllers: while an operator
+(or another agent) has taken control of the session, the reviewer's input is
+refused until control is handed back. A review that submits `skipped` after
+the runtime refused its input was not performed, so it is not recorded as a
+successful skip: the step fails with `review_evidence_capture_failed`, a
+retry-in-place infrastructure failure, and the skipped iteration is kept as
+history marked not reviewed.
+
 Every requested review opinion receives one repair reaction when it returns `needs_work`, including the final configured round. Findings from prior iterations remain available to later review and repair turns. The reviewer must submit a verdict explicitly.
 Because visual review is optional, an exhausted final repair proceeds without
 turning the visual verdict into required approval of the new HEAD. Any required

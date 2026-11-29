@@ -53,6 +53,7 @@ module SyrusBrowser
         end
 
         record_blocked_evidence_warning!(review_iterations.last)
+        fail_unperformed_review!(review_iterations.last)
 
         Syrus::Host::VisualDiffSubmission.enqueue_deferred_for_visual_review(workflow)
       ensure
@@ -65,6 +66,31 @@ module SyrusBrowser
     end
 
     private
+
+    # A reviewer that skipped after the runtime refused its input never
+    # exercised the preview: the skip is about Syrus's tooling, not the
+    # change. Recorded as a succeeded review it let unreviewed UI land, so it
+    # fails as a retry-in-place infrastructure failure instead, the same way
+    # a runtime that would not start does. The iteration stays as history,
+    # marked not reviewed. Skips with no refused input -- a change with no
+    # visible surface -- are unaffected.
+    def fail_unperformed_review!(iteration)
+      return unless iteration.is_a?(Hash) && iteration["verdict"] == "skipped"
+      return unless Syrus::Host::RuntimeControlLease.input_rejected_for_run?(run)
+
+      reason = "runtime_input_rejected"
+      iterations = review_iterations
+      if (latest = iterations.rindex { |entry| entry.is_a?(Hash) && entry["run_id"] == run.id })
+        iterations[latest] = iterations[latest].merge("not_reviewed" => true, "not_reviewed_reason" => reason)
+        workflow.set_artifact!("visual_review_iterations", iterations)
+      end
+      log("[visual_review] the review was not performed: the runtime refused the reviewer's input; retrying")
+      fail_with!(
+        :review_evidence_capture_failed,
+        "visual_review review could not execute: the runtime refused the reviewer's input, so the preview was not exercised",
+        evidence: { "review_kind" => "visual_review", "reason" => reason }
+      )
+    end
 
     def record_blocked_evidence_warning!(iteration)
       reason = iteration["blocked_evidence_reason"].presence || Syrus::Host::VisualReviewEvidenceGuard.blocked_evidence_reason(

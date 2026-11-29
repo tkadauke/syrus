@@ -22,7 +22,10 @@ module SyrusBrowser
   class SessionContext
     NoActiveSessionError = Class.new(StandardError)
 
-    Result = Struct.new(:session_key, :artifact_sink, :owner, keyword_init: true)
+    # `run` is the workflow Run the call came from, when it came from one. A
+    # Run that started the browser Runtime Session it resolves to controls
+    # that session (RuntimeControlLease.ensure_run_input_control!).
+    Result = Struct.new(:session_key, :artifact_sink, :owner, :run, keyword_init: true)
 
     class << self
       def resolve(server_context)
@@ -42,9 +45,9 @@ module SyrusBrowser
           ArtifactSinks::Null.new
         end
         runtime_session = active_browser_session_for_run(run)
-        return Result.new(session_key: "run:#{run.id}", artifact_sink: sink, owner: run) unless runtime_session
+        return Result.new(session_key: "run:#{run.id}", artifact_sink: sink, owner: run, run: run) unless runtime_session
 
-        Result.new(session_key: "runtime_session:#{runtime_session.id}", artifact_sink: sink, owner: runtime_session)
+        Result.new(session_key: "runtime_session:#{runtime_session.id}", artifact_sink: sink, owner: runtime_session, run: run)
       end
 
       def for_runtime_session(runtime_session)

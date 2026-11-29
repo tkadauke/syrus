@@ -445,4 +445,84 @@ RSpec.describe RuntimeControlLease, type: :model do
       expect(JobLog.count).to eq(0)
     end
   end
+
+  describe ".ensure_run_input_control!" do
+    let(:job) { Factories.job(repository: repository) }
+    let(:run) { job.initial_run }
+    let(:session) { build_session(job: job, workflow: run.workflow, run: run) }
+
+    it "grants the Run that started the session an agent input lease without asking" do
+      lease = described_class.ensure_run_input_control!(runtime_session: session, run: run)
+
+      expect(lease).to be_active
+      expect(lease).to have_attributes(owner: "agent", mode: "input", owner_ref: "visual_review_run:#{run.id}")
+      expect(session.reload.active_agent_input_lease).to eq(lease)
+    end
+
+    it "reuses the Run's held lease and renews it before it lapses" do
+      held = described_class.ensure_run_input_control!(runtime_session: session, run: run)
+
+      travel 20.seconds do
+        again = described_class.ensure_run_input_control!(runtime_session: session, run: run)
+
+        expect(again).to eq(held)
+        expect(again.reload.expires_at).to be > described_class::RUN_RENEW_WITHIN.from_now
+        expect(session.runtime_control_leases.count).to eq(1)
+      end
+    end
+
+    it "re-acquires control once the previous lease lapsed" do
+      described_class.ensure_run_input_control!(runtime_session: session, run: run)
+
+      travel 2.minutes do
+        lease = described_class.ensure_run_input_control!(runtime_session: session, run: run)
+
+        expect(lease).to be_active
+        expect(session.runtime_control_leases.in_state("expired").count).to eq(1)
+      end
+    end
+
+    it "still blocks while an operator holds input control, and yields once they release it" do
+      operator = described_class.acquire!(runtime_session: session, owner: "user", owner_ref: "operator:1", mode: "input")
+
+      expect(described_class.ensure_run_input_control!(runtime_session: session, run: run)).to be_nil
+      expect(session.runtime_control_leases.active.held_by("agent")).to be_empty
+
+      operator.release!
+
+      expect(described_class.ensure_run_input_control!(runtime_session: session, run: run)).to be_active
+    end
+
+    it "reuses a lease the Run acquired explicitly instead of racing a second one" do
+      explicit = described_class.acquire!(runtime_session: session, owner: "agent",
+        owner_ref: described_class.run_owner_ref(run), mode: "input", reason: "runtime_acquire_control")
+
+      expect(described_class.ensure_run_input_control!(runtime_session: session, run: run)).to eq(explicit)
+      expect(session.runtime_control_leases.count).to eq(1)
+    end
+
+    it "grants nothing to a Run that does not own the session" do
+      other_run = Factories.job(repository: repository).initial_run
+
+      expect(described_class.ensure_run_input_control!(runtime_session: session, run: other_run)).to be_nil
+      expect(described_class.ensure_run_input_control!(runtime_session: build_session, run: run)).to be_nil
+      expect(described_class.count).to eq(0)
+    end
+  end
+
+  describe ".input_rejected_for_run?" do
+    let(:job) { Factories.job(repository: repository) }
+    let(:run) { job.initial_run }
+
+    it "reports refused input on the Run's own sessions only" do
+      session = build_session(job: job, workflow: run.workflow, run: run)
+
+      expect(described_class.input_rejected_for_run?(run)).to be false
+
+      described_class.audit_input_rejected!(runtime_session: session, event: { tool: "browser_fill" })
+
+      expect(described_class.input_rejected_for_run?(run)).to be true
+      expect(described_class.input_rejected_for_run?(Factories.job(repository: repository).initial_run)).to be false
+    end
+  end
 end

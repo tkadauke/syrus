@@ -128,6 +128,53 @@ class RuntimeControlLease < ApplicationRecord
     end
   end
 
+  # A workflow Run (a visual review) that started a Runtime Session for
+  # itself is that session's controller. It holds input control without
+  # having to ask for it: its tool surface never offers runtime_acquire_control
+  # for browser sessions, and before this every browser input it sent was
+  # refused, so reviewers skipped and their steps passed unreviewed.
+  #
+  # The lease still serializes controllers. An operator who took control
+  # wins: this returns nil and the input is rejected as before, until they
+  # release it or let it lapse and the Run's next input re-acquires control.
+  # An agent lease already on the session is the Run's own -- only the Run
+  # that started a session reaches it as an agent, including through an
+  # explicit runtime_acquire_control -- so it is reused, and renewed in place
+  # while the Run keeps sending input, never raced with a second lease.
+  RUN_RENEW_WITHIN = 15.seconds
+
+  def self.run_owner_ref(run) = "visual_review_run:#{run.id}"
+
+  def self.ensure_run_input_control!(runtime_session:, run:)
+    return unless run && runtime_session && runtime_session.run_id == run.id
+
+    transaction do
+      runtime_session.lock!
+      holders = runtime_session.runtime_control_leases.active.for_mode("input").to_a
+      return if holders.any? { |lease| lease.owner != "agent" }
+
+      held = holders.first
+      if held
+        held.renew! if held.expires_at.present? && held.expires_at <= RUN_RENEW_WITHIN.from_now
+        return held
+      end
+
+      acquire!(runtime_session: runtime_session, owner: "agent", owner_ref: run_owner_ref(run), mode: "input",
+               reason: "visual review controls the runtime session it started")
+    end
+  rescue Conflict, NotRenewable
+    nil
+  end
+
+  # Whether any agent input on a Runtime Session belonging to this Run was
+  # refused for lack of control. A review whose input was refused did not
+  # exercise the preview, whatever verdict it then submitted.
+  def self.input_rejected_for_run?(run)
+    return false unless run
+
+    JobLog.where(run_id: run.id, kind: AUDIT_KIND).where("chunk LIKE ?", "% action=input_rejected%").exists?
+  end
+
   # Audits an input event rejected for lack of an active lease — there is no
   # lease row to attach it to, so this writes directly against the session.
   def self.audit_input_rejected!(runtime_session:, event:, sensitive: false)

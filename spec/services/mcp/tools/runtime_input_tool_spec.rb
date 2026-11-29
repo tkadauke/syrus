@@ -39,6 +39,31 @@ RSpec.describe Mcp::Tools::RuntimeInputTool, full_chat_access: :all do
     expect(body).to eq(delivered: { type: "click" })
   end
 
+  context "from a visual review Run that started the session" do
+    let(:job) { Factories.job(repository: repository, user: user) }
+    let(:run) { job.initial_run.tap { |value| value.step.update_column(:kind, "visual_review") } }
+    let(:run_session) do
+      RuntimeSession.create!(repository: repository, job: job, workflow: run.workflow, run: run, workspace_ref: "b",
+        provider_key: "stub", display_name: "Stub", state: "running", primary: true)
+    end
+    let(:run_context) { { run_id: run.id } }
+
+    before { allow(Mcp::Tools).to receive(:run_from_context).with(run_context).and_return(run) }
+
+    it "is delivered without the reviewer acquiring a lease first" do
+      run_session
+
+      expect(payload(call(server_context: run_context, event: { type: "click" }))).to eq(delivered: { type: "click" })
+      expect(run_session.reload.active_agent_input_lease).to have_attributes(owner_ref: "visual_review_run:#{run.id}")
+    end
+
+    it "is still rejected while an operator controls the session" do
+      RuntimeControlLease.acquire!(runtime_session: run_session, owner: "user", owner_ref: "operator:#{user.id}", mode: "input")
+
+      expect(payload(call(server_context: run_context, event: { type: "click" }))).to eq(error: "lease_required")
+    end
+  end
+
   it "rejects a non-object event" do
     session
     response = call(event: "click")

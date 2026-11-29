@@ -47,7 +47,8 @@ RSpec.describe SyrusBrowser::Prompts::VisualReview do
     it "provides the target contract and a deterministic TUI review protocol" do
       expect(prompt).to include("session_id=41", "provider=cli_tui", 'launch={"command":"bin/queue"}')
       expect(prompt).to include('capabilities={"input":["keyboard","stdin","pointer","resize"]')
-      expect(prompt).to include("acquire input control", "semantic screen state", "expected visible text")
+      expect(prompt).to include("holds input control of the Runtime Sessions it started", "semantic screen state", "expected visible text")
+      expect(prompt).not_to include("runtime_acquire_control", "runtime_release_control")
       expect(prompt).to match(/text, key,\s+chord, mouse, and resize events/)
       expect(prompt).to include("labeled full-color screenshots", "submit_visual_review")
     end

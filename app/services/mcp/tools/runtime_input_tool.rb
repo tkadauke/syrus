@@ -11,7 +11,9 @@ module Mcp::Tools
       Runtime Session's target (DOC-17). The provider enforces DOC-17's
       shared-control lease: this fails with `lease_required` unless the
       agent currently holds an active "input" mode runtime_acquire_control
-      lease on this session. Defaults to the chat's primary active session
+      lease on this session. A visual review holds input control of the
+      sessions it started automatically, unless an operator or another
+      agent has taken control. Defaults to the chat's primary active session
       when `session_id` is omitted.
     DESC
 
@@ -39,6 +41,10 @@ module Mcp::Tools
 
         session, error = resolve_runtime_session(owner, session_id)
         return error if error
+
+        # A visual review's Run controls the sessions it started; it is granted
+        # input control here unless an operator or another agent holds it.
+        RuntimeControlLease.ensure_run_input_control!(runtime_session: session, run: owner) if owner.is_a?(Run)
 
         with_provider_call(session) { |provider| provider.input(session.id, event.merge("_runtime_control_owner" => "agent")) }
       end

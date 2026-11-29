@@ -91,7 +91,7 @@ module Mcp::Tools
     end
 
     def runtime_owner_ref(owner)
-      owner.is_a?(Run) ? "visual_review_run:#{owner.id}" : "coding_mode_chat:#{owner.id}"
+      owner.is_a?(Run) ? RuntimeControlLease.run_owner_ref(owner) : "coding_mode_chat:#{owner.id}"
     end
 
     def provider_instance_for(runtime_session)
