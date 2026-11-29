@@ -4,7 +4,13 @@ import { ACHIEVEMENT_GLYPHS, AchievementBadge } from "./AchievementBadge"
 
 describe("AchievementBadge", () => {
   it("selects every approved emblem from stable glyph metadata", () => {
-    render(<>{ACHIEVEMENT_GLYPHS.map((glyph) => <AchievementBadge glyph={glyph} key={glyph} />)}</>)
+    render(
+      <>
+        {ACHIEVEMENT_GLYPHS.map((glyph) => (
+          <AchievementBadge glyph={glyph} key={glyph} />
+        ))}
+      </>
+    )
     expect(screen.getAllByTestId("achievement-badge").map((badge) => badge.dataset.glyph)).toEqual(ACHIEVEMENT_GLYPHS)
   })
 
@@ -17,14 +23,25 @@ describe("AchievementBadge", () => {
   })
 
   it("uses unique SVG definition ids for every rendered badge", () => {
-    const { container } = render(<><AchievementBadge glyph="torch" /><AchievementBadge glyph="torch" /></>)
+    const { container } = render(
+      <>
+        <AchievementBadge glyph="torch" />
+        <AchievementBadge glyph="torch" />
+      </>
+    )
     const ids = [...container.querySelectorAll("defs [id]")].map((definition) => definition.id)
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids).toHaveLength(10)
   })
 
   it("supports all metal tiers and a non-color locked treatment", () => {
-    render(<>{["bronze", "silver", "gold", "imperial"].map((rarity) => <AchievementBadge glyph="eye" key={rarity} rarity={rarity} state="locked" />)}</>)
+    render(
+      <>
+        {["bronze", "silver", "gold", "imperial"].map((rarity) => (
+          <AchievementBadge glyph="eye" key={rarity} rarity={rarity} state="locked" />
+        ))}
+      </>
+    )
     for (const badge of screen.getAllByTestId("achievement-badge")) {
       expect(badge).toHaveAttribute("data-state", "locked")
       expect(badge.querySelector('path[d^="M35 51"]')).toBeInTheDocument()
