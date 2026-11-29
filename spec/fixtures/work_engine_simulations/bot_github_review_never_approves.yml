@@ -1,0 +1,49 @@
+name: a bot's approving GitHub review never approves a Job
+# A bot account (here with write access, as an installed App can have)
+# approves the PR on GitHub. Bot reviews never count as approval: the real
+# merge-state poll does not approve the Job, nothing lands, and the Job waits
+# in implemented for a human.
+repository:
+  owner: simulation
+  name: bot-github-review-never-approves
+  auto_merge_enabled: true
+git:
+  commits:
+    base: {}
+  branches:
+    main: base
+jobs:
+  feature:
+    title: Feature a bot approved
+    workflow:
+      template: true
+      kind: initial
+outcomes:
+  default: success
+max_ticks: 40
+events:
+  - name: a bot approves the PR on GitHub
+    once: true
+    when:
+      job:
+        id: feature
+        state: implemented
+    do:
+      github_review:
+        job: feature
+        state: APPROVED
+        login: review-helper[bot]
+        association: MEMBER
+        bot: true
+success_states:
+  feature:
+    - implemented
+expect:
+  jobs:
+    feature:
+      - implemented
+  events_ordered:
+    - event a bot approves the PR on GitHub
+    - review-helper[bot] reviewed PR #
+  absent_events:
+    - landing_queue dispatched

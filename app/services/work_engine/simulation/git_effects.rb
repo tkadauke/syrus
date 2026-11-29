@@ -137,6 +137,22 @@ module WorkEngine
         events << "#{pr.base_branch} gained a change overlapping #{job.slug} PR ##{pr.number}"
       end
 
+      # A GitHub review of the Job's PR at its current head: `state` is
+      # APPROVED, CHANGES_REQUESTED or DISMISSED (the reviewer dismissing
+      # their approval); `bot: true` makes the reviewer a bot account.
+      def github_review!(value)
+        attrs = value.to_h
+        job = Job.find(attrs.fetch("job"))
+        pr = pull_request_for!(job)
+        state = attrs.fetch("state", "APPROVED").to_s.upcase
+        login = attrs.fetch("login", "reviewer").to_s
+        world.review_pull_request!(
+          pr.number, state: state, login: login,
+          association: attrs.fetch("association", "MEMBER"), bot: attrs.fetch("bot", false)
+        )
+        events << "#{login} reviewed PR ##{pr.number}: #{state} at #{short(world.head_sha(pr))}"
+      end
+
       def pr_mergeability_unknown!(value)
         attrs = value.is_a?(Hash) ? value : { "job" => value }
         pr = pull_request_for!(Job.find(attrs.fetch("job")))
@@ -460,6 +476,15 @@ module WorkEngine
         job = run.job
         pr = world.pull_request(job.pr_number)
         return nil unless pr&.open?
+
+        # The real merge step re-checks approval through AutoMergeGate just
+        # before merging; a PR whose approval no longer holds fails the
+        # landing the way production's does.
+        client = GitWorld::GithubClient.new(world, repository: job.repository)
+        live_pr = client.pull_request(job.repository.slug, pr.number)
+        unless AutoMergeGate.new(job: job, client: client, pr: live_pr).approved?(live_pr)
+          return Failure.new(failure_code: nil, problem_code: nil, error_message: "auto_merge: PR is not approved")
+        end
 
         merged = world.merge_pull_request!(pr.number)
         job.update_columns(landed_sha: merged)

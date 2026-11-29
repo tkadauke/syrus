@@ -371,7 +371,11 @@ With a git world:
   the real `RebaseTarget` / `StackRebasePlan` recorded (a conflict falls
   through to the agent step, a missing branch fails like the fetch would);
   `agent_rebase` / `stack_agent_rebase` resolve conflicts; push steps
-  publish; `auto_merge` and merge trains merge the PRs.
+  publish; `auto_merge` and merge trains merge the PRs. `auto_merge` first
+  asks the real `AutoMergeGate` whether the PR is still approved, and fails
+  "PR is not approved" when it is not.
+- PRs carry GitHub reviews, which `pr_reviews` returns to the poll and the
+  gate.
 - GitHub calls the model does not cover raise a `StandardError` and are
   named in the event log.
 
@@ -381,7 +385,10 @@ Events: `advance_branch: { branch:, paths:, label:, patch: }`;
 `rewrite_branch: { branch: | job:, onto:, patch_equivalent: true }`
 (rebased and force-pushed; `patch_equivalent: false` also edits its
 patches); `force_push_branch: { branch: | job:, to: <ref> }`;
-`delete_branch: { branch: | job: }`. `advance_main`, `merge_pr`,
+`delete_branch: { branch: | job: }`;
+`github_review: { job:, state: APPROVED | CHANGES_REQUESTED | DISMISSED, login:, association: MEMBER, bot: false }`
+(a review of the PR's current head; `DISMISSED` dismisses that reviewer's
+approving reviews). `advance_main`, `merge_pr`,
 `set_pr_checks` and `rewrite_stack_parent` act on the model too. Conditions
 accept `pull_request: { job:, state:, base:, mergeable_state: }`, and
 `expect.git` asserts the final topology:

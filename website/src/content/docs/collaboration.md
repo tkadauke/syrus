@@ -111,7 +111,7 @@ The `confirm` policy is useful when comments from multiple reviewers arrive in b
 Syrus recognizes three approval signals for team repositories:
 
 - **Syrus UI** — click Approve on the Job page.
-- **GitHub review approval** — submit an Approving review on the pull request. Syrus records this as `github_review` approval and moves an implemented Job forward when the review policy is satisfied. Active workflows and pull-request checks do not disable approval; they remain landing safety gates. Confirmed actionable feedback withdraws approval and preempts an active landing attempt before follow-up work starts.
+- **GitHub review approval** — submit an Approving review on the pull request. Syrus records this as `github_review` approval and moves an implemented Job forward when the review policy is satisfied. Active workflows and pull-request checks do not disable approval; they remain landing safety gates. Confirmed actionable feedback withdraws approval and preempts an active landing attempt before follow-up work starts. Once recorded, the approval survives rebases and force-pushes of the same change, so a PR Syrus rebases after your review still lands without a fresh review. Dismissing your review, or any reviewer requesting changes, withdraws it. Reviews from bot accounts never count as approval.
 - **Retrying a failed Job** withdraws any approval it still carried. The retried work returns to implemented and must be approved again before it lands.
 - **GitHub PR merge** — if the PR is merged directly on GitHub outside of Syrus, the Job closes as `external_pr_merged`.
 

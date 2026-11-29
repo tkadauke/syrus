@@ -438,6 +438,7 @@ module WorkEngine
           when "advance_branch" then git_effects!(key).advance_branch!(value)
           when "pr_becomes_dirty" then git_effects!(key).pr_becomes_dirty!(value)
           when "pr_mergeability_unknown" then git_effects!(key).pr_mergeability_unknown!(value)
+          when "github_review" then git_effects!(key).github_review!(value)
           when "rewrite_branch" then git_effects!(key).rewrite_branch!(value)
           when "force_push_branch" then git_effects!(key).force_push_branch!(value)
           when "delete_branch" then git_effects!(key).delete_branch!(value)

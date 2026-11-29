@@ -1,0 +1,92 @@
+name: a GitHub-review approval survives a rebase and the change lands
+# A human with write access approves the PR on GitHub. The real merge-state
+# poll reads the approving review of the current head and approves the Job as
+# `github_review`. Main then gains an overlapping change: the poll sees
+# `dirty`, a rebase resolves it, and the force-push moves the PR's head past
+# the commit the review approved.
+#
+# The approval used to be re-checked against the PR's current head at
+# landing, so the rebase withdrew it in effect and the landing failed "PR is
+# not approved". A recorded GitHub-review approval now holds across rebases of
+# the same change while its review stands, as a Syrus-side approval does, and
+# the change lands.
+repository:
+  owner: simulation
+  name: github-review-approval-survives-rebase
+  auto_merge_enabled: true
+git:
+  commits:
+    base: {}
+  branches:
+    main: base
+jobs:
+  feature:
+    title: Feature approved by a GitHub review
+    workflow:
+      template: true
+      kind: initial
+outcomes:
+  default: success
+max_ticks: 80
+events:
+  - name: a maintainer approves the PR on GitHub
+    once: true
+    when:
+      job:
+        id: feature
+        state: implemented
+    do:
+      github_review:
+        job: feature
+        state: APPROVED
+        login: maintainer
+        association: MEMBER
+  - name: main gains an overlapping change
+    once: true
+    when:
+      job:
+        id: feature
+        state: approved
+    # Main's new commit re-runs CI, so the landing queue holds the approved
+    # Job until the checks pass again.
+    do:
+      pr_becomes_dirty: feature
+      set_pr_checks:
+        job: feature
+        state: pending
+  - name: observe the conflict
+    when:
+      pull_request:
+        job: feature
+        mergeable_state: dirty
+    do:
+      wake: all
+  - name: CI passes on the rebased head
+    once: true
+    when:
+      workflow:
+        job: feature
+        kind: rebase
+        state: succeeded
+    do:
+      set_pr_checks:
+        job: feature
+        state: passing
+expect:
+  jobs:
+    feature:
+      - closed
+  git:
+    pull_requests:
+      feature: merged
+  events_ordered:
+    - event a maintainer approves the PR on GitHub
+    - maintainer reviewed PR #
+    - event main gains an overlapping change
+    - "-> dirty"
+    - agent_rebase resolved
+    - event CI passes on the rebased head
+    - "-> clean"
+    - merged PR #
+  absent_events:
+    - PR is not approved

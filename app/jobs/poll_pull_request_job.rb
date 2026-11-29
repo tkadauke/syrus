@@ -130,10 +130,15 @@ class PollPullRequestJob < ApplicationJob
   # ----- upstream PR review state --------------------------------------------
 
   def react_to_pr_reviews
-    reviews = @client.pr_reviews(@slug, @job.pr_number)
+    reviews = Array(@client.pr_reviews(@slug, @job.pr_number))
     react_to_review_state(reviews)
+    return if withdraw_unstanding_github_review_approval!(reviews)
 
-    approvals = reviews.select { |review| review.state == "APPROVED" }
+    # Only a standing approval is recorded: a reviewer's latest verdict, from
+    # a human, while nobody requests changes. Recording an older APPROVED
+    # review of a reviewer who has since requested changes would approve a
+    # Job the next poll has to withdraw again.
+    approvals = GithubReviewApprovals.standing_approvals(reviews, write_access: false)
     return if approvals.empty?
 
     if fork_review_upstream_job? && multi_person_review_policy?
@@ -141,6 +146,29 @@ class PollPullRequestJob < ApplicationJob
     else
       react_to_pr_reviews_single(approvals)
     end
+  end
+
+  # A `github_review` approval survives rebases and force-pushes of the same
+  # change (AutoMergeGate.recorded_github_review_approval?), so it has to be
+  # withdrawn here once the review behind it no longer stands: the reviewer
+  # dismissed it, a reviewer requested changes, or only a bot still
+  # approves. Syrus-side approvals are not affected -- a review requesting
+  # changes holds them in the landing queue instead.
+  def withdraw_unstanding_github_review_approval!(reviews)
+    return false unless AutoMergeGate.recorded_github_review_approval?(@job)
+    return false if GithubReviewApprovals.standing_approvals(reviews, write_access: false).any?
+
+    reason = GithubReviewApprovals.changes_requested?(reviews) ? "a reviewer requested changes" : "the approving review no longer stands"
+    Rails.logger.info("[PollPullRequestJob] #{@job.slug}: withdrawing github_review approval; #{reason}")
+    run = @job.current_run
+    JobLog.append!(run: run, kind: "system", chunk: "landing_queue: withdrew GitHub review approval of PR ##{@job.pr_number}: #{reason}") if run
+    # GitHub already shows the reviewers' verdicts, so unlike
+    # clear_stale_approval! this dismisses no review: another reviewer's
+    # approval stays on the PR for when the requested changes are resolved.
+    @job.stop_landing! if @job.landing?
+    @job.reload
+    @job.unapprove! if @job.may_unapprove?
+    true
   end
 
   def react_to_review_state(reviews)

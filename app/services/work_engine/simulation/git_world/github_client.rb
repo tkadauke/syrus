@@ -63,7 +63,20 @@ module WorkEngine
           end
         end
 
-        def pr_reviews(_repo_slug, _number) = []
+        def pr_reviews(_repo_slug, number)
+          pr = world.pull_request(number) || raise(Octokit::NotFound)
+          Array(pr.reviews).map do |review|
+            OpenStruct.new(
+              id: review.id,
+              state: review.state,
+              commit_id: review.commit_id,
+              author_association: review.association,
+              submitted_at: nil,
+              user: OpenStruct.new(login: review.login, type: review.bot ? "Bot" : "User")
+            )
+          end
+        end
+
         def pr_issue_comments(_repo_slug, _number, since: nil) = []
         def add_issue_comment(_repo_slug, _number, _body, on_behalf_of: nil) = nil
         def clear_api_blocked! = nil

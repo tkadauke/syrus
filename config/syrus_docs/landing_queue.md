@@ -51,6 +51,14 @@ rebuild) do not count.
 
 Approval moves a Job into the landing queue. Ready work starts the appropriate landing workflow; blocked work remains approved with an operator-visible reason. Candidates are ordered by priority and FIFO approval time, while dependencies remain before dependents and Epic members remain one atomic unit.
 
+An approval belongs to the change, not to one commit. Rebases, force-pushes of the rebased branch, and CI repairs keep it, whether it was given in Syrus (an operator, a bulk approval, or an auto-approval rule) or as an approving GitHub review. A GitHub review approval is recorded from a human reviewer's approving review; it no longer needs to be a review of the PR's current head commit when the change lands. Syrus withdraws a GitHub review approval, returning the Job to `implemented`, when:
+
+- the reviewer dismisses their approving review (or GitHub dismisses it under a branch rule that dismisses stale approvals on push),
+- any reviewer's latest review requests changes, or
+- new actionable feedback arrives, which withdraws any approval before the follow-up work starts.
+
+A review requesting changes holds a Syrus-side approval in the landing queue instead of withdrawing it. Reviews from bot accounts, including the repository App's own mirrored approvals, never count as approval, although a bot requesting changes still withdraws a GitHub review approval. Approval is separate from the required review gates: a repair that advances the implementation HEAD still needs every required review to approve the new commit before landing work may run.
+
 When approval propagation is enabled, Syrus mirrors an eligible approval as a GitHub review. It uses the approving operator's connected GitHub identity when possible and falls back to the repository App for a true same-identity self-review. Propagation is skipped only when neither credential is available.
 
 Jobs wait when another unit is landing, Epic siblings are not ready, a dependency or upstream Epic is incomplete, or strict broken-main policy pauses the repository. Inconclusive main health warns but does not block by itself.

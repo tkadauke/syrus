@@ -33,12 +33,12 @@ RSpec.describe AutoMergeGate do
     )
   end
 
-  def review(state:, commit_id: "abc", association: "MEMBER", login: "reviewer")
+  def review(state:, commit_id: "abc", association: "MEMBER", login: "reviewer", type: "User")
     OpenStruct.new(
       state: state,
       commit_id: commit_id,
       author_association: association,
-      user: OpenStruct.new(login: login)
+      user: OpenStruct.new(login: login, type: type)
     )
   end
 
@@ -177,15 +177,91 @@ RSpec.describe AutoMergeGate do
   end
 
   it "ignores github_review approvals as a Syrus-side gate bypass" do
-    # github_review approvals are already counted via pr_reviews — they
-    # shouldn't be double-counted through the local-DB path. With no
-    # APPROVED review on the GitHub side, the gate should block.
+    # A recorded github_review approval holds only while a review stands
+    # behind it. With no APPROVED review on the GitHub side, the gate blocks.
     job.update_columns(state: "approved", approved_at: Time.current, approved_via: "github_review")
 
     result = described_class.new(job: job.reload, client: client).evaluate
 
     expect(result).not_to be_merge_ready
     expect(result.reason).to include("not approved")
+  end
+
+  describe "a recorded GitHub-review approval" do
+    before do
+      allow(client).to receive(:pull_request).and_return(pr(head_sha: "rebased-head"))
+    end
+
+    it "survives a rebase: the approving review of the pre-rebase head still approves the landing" do
+      job.update_columns(state: "landing", approved_at: 1.hour.ago, approved_via: "github_review")
+      allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED", commit_id: "pre-rebase-head") ])
+
+      result = described_class.new(job: job.reload, client: client).evaluate
+
+      expect(described_class.recorded_github_review_approval?(job)).to be(true)
+      expect(result).to be_merge_ready
+      expect(result).to be_approved
+    end
+
+    it "does not approve an implemented Job from a review of an earlier head" do
+      job.update_columns(state: "implemented", approved_at: 1.hour.ago, approved_via: "github_review")
+      allow(client).to receive(:pr_reviews).and_return([ review(state: "APPROVED", commit_id: "pre-rebase-head") ])
+
+      result = described_class.new(job: job.reload, client: client).evaluate
+
+      expect(result).not_to be_approved
+      expect(result.reason).to include("not approved")
+    end
+
+    it "is withdrawn once the reviewer dismisses the review" do
+      job.update_columns(state: "landing", approved_at: 1.hour.ago, approved_via: "github_review")
+      allow(client).to receive(:pr_reviews).and_return([
+        review(state: "APPROVED", commit_id: "pre-rebase-head"),
+        review(state: "DISMISSED", commit_id: "pre-rebase-head")
+      ])
+
+      result = described_class.new(job: job.reload, client: client).evaluate
+
+      expect(result).not_to be_approved
+      expect(result.reason).to include("not approved")
+    end
+
+    it "is withdrawn while another reviewer requests changes" do
+      job.update_columns(state: "landing", approved_at: 1.hour.ago, approved_via: "github_review")
+      allow(client).to receive(:pr_reviews).and_return([
+        review(state: "APPROVED", commit_id: "pre-rebase-head"),
+        review(state: "CHANGES_REQUESTED", commit_id: "rebased-head", login: "second-reviewer")
+      ])
+
+      result = described_class.new(job: job.reload, client: client).evaluate
+
+      expect(result).not_to be_approved
+    end
+
+    it "never rests on a bot's approving review" do
+      job.update_columns(state: "landing", approved_at: 1.hour.ago, approved_via: "github_review")
+      [
+        review(state: "APPROVED", commit_id: "rebased-head", login: "syrus-app[bot]", type: "Bot"),
+        review(state: "APPROVED", commit_id: "rebased-head", login: "renovate[bot]", type: "User"),
+        review(state: "APPROVED", commit_id: "pre-rebase-head", login: "ci-helper", type: "Bot")
+      ].each do |bot_review|
+        allow(client).to receive(:pr_reviews).and_return([ bot_review ])
+
+        result = described_class.new(job: job.reload, client: client).evaluate
+
+        expect(result).not_to be_approved, "expected #{bot_review.user.login}'s review not to approve"
+      end
+    end
+  end
+
+  it "does not count a bot's approving review of the current head" do
+    allow(client).to receive(:pr_reviews).and_return([
+      review(state: "APPROVED", login: "syrus-app[bot]", type: "Bot")
+    ])
+
+    result = described_class.new(job: job, client: client).evaluate
+
+    expect(result).not_to be_approved
   end
 
   it "ignores operator approval that has been cleared by fail_landing" do

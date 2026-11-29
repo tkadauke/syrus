@@ -1,14 +1,16 @@
 class AutoMergeGate
   OPT_OUT_LABEL = "syrus-no-automerge".freeze
-  WRITE_ASSOCIATIONS = %w[OWNER MEMBER COLLABORATOR].freeze
+  WRITE_ASSOCIATIONS = GithubReviewApprovals::WRITE_ASSOCIATIONS
   TRANSIENT_MERGEABLE_STATES = %w[unknown has_hooks].freeze
 
   # Approval vias the operator deliberately set via Syrus UI or
-  # configuration — distinct from `github_review`, which is the
-  # PR-review-mirror path (and already counted via formal_approval?).
-  # New approval mechanisms in Syrus should add their via here so the
-  # gate honors them without a separate code change.
+  # configuration — distinct from `github_review`, which is recorded from a
+  # GitHub PR review and holds only while that review stands
+  # (recorded_github_review_approval?). New approval mechanisms in Syrus
+  # should add their via here so the gate honors them without a separate
+  # code change.
   SYRUS_SIDE_APPROVAL_VIAS = %w[operator bulk auto_rule].freeze
+  GITHUB_REVIEW_VIA = "github_review".freeze
 
   Result = Struct.new(:outcome, :approved, :reason, :pr, keyword_init: true) do
     def merge_ready? = outcome == :ready
@@ -30,6 +32,17 @@ class AutoMergeGate
     return false unless job.approved? || job.landing?
 
     SYRUS_SIDE_APPROVAL_VIAS.include?(job.approved_via.to_s) && job.approved_at.present?
+  end
+
+  # An approval recorded from a GitHub PR review, held by an approved or
+  # landing Job. Like a Syrus-side approval it describes the change, not one
+  # commit: a rebase or force-push of the same change keeps it. Whether the
+  # review behind it still stands is a live question the gate asks
+  # (github_review_approval_stands?).
+  def self.recorded_github_review_approval?(job)
+    return false unless job.approved? || job.landing?
+
+    job.approved_via.to_s == GITHUB_REVIEW_VIA && job.approved_at.present?
   end
 
   def initialize(job:, client: GithubClient.for(repository: job.repository, user: job.user), bypass_cache: false, pr: nil)
@@ -90,17 +103,24 @@ class AutoMergeGate
     pr.respond_to?(:mergeable_state) ? pr.mergeable_state : nil
   end
 
+  public
+
+  # Whether the PR is approved for landing: a Syrus-side approval, a recorded
+  # GitHub-review approval whose review still stands, an approving review of
+  # the current HEAD, or a fresh `/approve` slash command.
   def approved?(pr)
-    syrus_side_approval? || formal_approval?(pr) || slash_approval?(pr)
+    syrus_side_approval? || github_review_approval_stands? || formal_approval?(pr) || slash_approval?(pr)
   end
+
+  private
 
   # The operator deliberately approved this Job via Syrus — single-
   # job Approve button (`via: "operator"`), bulk approve from the
   # dashboard (`via: "bulk"`), or an auto-approval rule the operator
   # configured (`via: "auto_rule"`). All three express the same
   # human intent and should pass the gate without re-checking
-  # GitHub. The github_review via is intentionally excluded; the
-  # GitHub side already passes via formal_approval?.
+  # GitHub. The github_review via is intentionally excluded: it holds
+  # only while its review stands (github_review_approval_stands?).
   #
   # The persistent metadata columns (approved_via + approved_at) are the
   # source of truth for who approved, but only while the Job is :approved or
@@ -112,26 +132,30 @@ class AutoMergeGate
     self.class.syrus_side_approval?(@job)
   end
 
+  # A GitHub-review approval survives rebases and force-pushes of the same
+  # change: the review need not be of the current HEAD. It is withdrawn once
+  # it no longer stands -- the reviewer dismissed it (or GitHub did, under a
+  # "dismiss stale approvals" branch rule), a reviewer requested changes, or
+  # the only approving review left is a bot's. Actionable feedback withdraws
+  # it separately, by unapproving the Job before follow-up work starts.
+  def github_review_approval_stands?
+    return false unless self.class.recorded_github_review_approval?(@job)
+
+    GithubReviewApprovals.standing_approvals(pr_reviews).any?
+  end
+
+  # An approving review of exactly the current HEAD, by a human with write
+  # access, while no reviewer requests changes. This is how an implemented
+  # Job is first approved from GitHub (PollMergeStateJob).
   def formal_approval?(pr)
     head_sha = pr.head&.sha.to_s
     return false if head_sha.blank?
 
-    latest_reviews_by_author.values.any? do |review|
-      review.state == "APPROVED" &&
-        WRITE_ASSOCIATIONS.include?(review.author_association.to_s) &&
-        review.commit_id.to_s == head_sha
-    end
+    GithubReviewApprovals.standing_approvals(pr_reviews, commit_sha: head_sha).any?
   end
 
-  def latest_reviews_by_author
-    @client.pr_reviews(@repository.slug, @job.pr_number).each_with_object({}) do |review, latest|
-      next if review.state == "COMMENTED"
-
-      author = review.user&.login.to_s.downcase
-      next if author.blank?
-
-      latest[author] = review
-    end
+  def pr_reviews
+    @pr_reviews ||= Array(@client.pr_reviews(@repository.slug, @job.pr_number))
   end
 
   def slash_approval?(pr)

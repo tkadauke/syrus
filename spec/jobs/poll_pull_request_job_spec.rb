@@ -2607,6 +2607,117 @@ RSpec.describe PollPullRequestJob, :ci_only do
     end
   end
 
+  describe "a recorded GitHub-review approval" do
+    let(:review_url) { "https://github.com/acme/widgets/pull/7#pullrequestreview-1" }
+
+    def approve_from_github_review!
+      job.update!(state: "implemented") unless job.implemented?
+      job.approve!(via: "github_review", evidence: { "github_review_url" => review_url })
+    end
+
+    before do
+      stub_issue_comments([])
+      stub_review_comments([])
+    end
+
+    it "survives a rebase: a review of the pre-rebase head keeps the Job approved" do
+      approve_from_github_review!
+      stub_pr(head_sha: "rebased00000000000000000000000000000000")
+      stub_check_runs("rebased00000000000000000000000000000000", [])
+      stub_reviews([
+        { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601, commit_id: "deadbeef0000000000000000000000000000beef",
+          author_association: "MEMBER", html_url: review_url, user: { login: "reviewer", type: "User" } }
+      ])
+
+      described_class.perform_now(job.id)
+
+      expect(job.reload).to be_approved
+      expect(job.approved_via).to eq("github_review")
+    end
+
+    it "is withdrawn when the reviewer dismisses the review, without dismissing anything on GitHub" do
+      approve_from_github_review!
+      stub_pr
+      stub_check_runs("deadbeef0000000000000000000000000000beef", [])
+      stub_reviews([
+        { id: 1, state: "DISMISSED", submitted_at: 1.hour.ago.iso8601, html_url: review_url, user: { login: "reviewer" } }
+      ])
+      dismissals = stub_request(:put, %r{/pulls/7/reviews/\d+/dismissals})
+
+      described_class.perform_now(job.id)
+
+      expect(job.reload).to be_implemented
+      expect(job.approved_via).to be_nil
+      expect(job.approval_withdrawn_at).to be_present
+      expect(dismissals).not_to have_been_requested
+    end
+
+    it "is withdrawn when another reviewer requests changes, and is not re-approved from the older approval" do
+      approve_from_github_review!
+      stub_pr
+      stub_check_runs("deadbeef0000000000000000000000000000beef", [])
+      stub_reviews([
+        { id: 1, state: "APPROVED", submitted_at: 2.hours.ago.iso8601, html_url: review_url, user: { login: "reviewer" } },
+        { id: 2, state: "CHANGES_REQUESTED", submitted_at: 1.hour.ago.iso8601, html_url: nil, user: { login: "second-reviewer" } }
+      ])
+
+      described_class.perform_now(job.id)
+      expect(job.reload).to be_implemented
+
+      described_class.perform_now(job.id)
+      expect(job.reload).to be_implemented
+      expect(job.needs_attention_reason).to eq("upstream_pr_changes_requested")
+    end
+
+    it "stops an active landing when its approval is withdrawn" do
+      approve_from_github_review!
+      job.start_landing!
+      landing = WorkUnits::Launcher.instantiate(kind: "auto_merge", job: job)
+      landing.update_columns(state: "running", started_at: 1.minute.ago)
+      landing.work_unit.update_columns(state: "running")
+      stub_pr
+      stub_check_runs("deadbeef0000000000000000000000000000beef", [])
+      stub_reviews([
+        { id: 1, state: "DISMISSED", submitted_at: 1.hour.ago.iso8601, html_url: review_url, user: { login: "reviewer" } }
+      ])
+
+      described_class.perform_now(job.id)
+
+      expect(job.reload).to be_implemented
+      expect(landing.reload).to be_cancelled
+    end
+
+    it "keeps an operator approval when a reviewer requests changes (the landing queue holds it instead)" do
+      job.update!(state: "implemented")
+      job.approve!(via: "operator")
+      stub_pr
+      stub_check_runs("deadbeef0000000000000000000000000000beef", [])
+      stub_reviews([
+        { id: 1, state: "CHANGES_REQUESTED", submitted_at: 1.hour.ago.iso8601, html_url: nil, user: { login: "reviewer" } }
+      ])
+
+      described_class.perform_now(job.id)
+
+      expect(job.reload).to be_approved
+      expect(job.approved_via).to eq("operator")
+    end
+
+    it "never approves an implemented Job from a bot's review" do
+      job.update!(state: "implemented")
+      stub_pr
+      stub_check_runs("deadbeef0000000000000000000000000000beef", [])
+      stub_reviews([
+        { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601, html_url: review_url,
+          user: { login: "syrus-app[bot]", type: "Bot" } }
+      ])
+
+      described_class.perform_now(job.id)
+
+      expect(job.reload).to be_implemented
+      expect(job.job_approvals).to be_empty
+    end
+  end
+
   describe "CHANGES_REQUESTED reviews" do
     it "sets needs_attention when reviewer's latest review is CHANGES_REQUESTED" do
       stub_pr

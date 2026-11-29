@@ -43,7 +43,7 @@ module WorkEngine
 
       PullRequest = Struct.new(
         :number, :job_key, :head_branch, :base_branch, :state, :merged, :merge_commit_sha,
-        :synced_base_sha, :head_sha_at_close, :checks, :unknown_reads, :blocked, :body,
+        :synced_base_sha, :head_sha_at_close, :checks, :unknown_reads, :blocked, :body, :reviews,
         keyword_init: true
       ) do
         def open? = state == "open"
@@ -265,7 +265,26 @@ module WorkEngine
         @pull_requests[number.to_i] = PullRequest.new(
           number: number.to_i, job_key: job_key&.to_s, head_branch: head_branch.to_s, base_branch: base_branch.to_s,
           state: "open", merged: false, merge_commit_sha: nil, synced_base_sha: resolve(base_branch),
-          head_sha_at_close: nil, checks: checks.to_s, unknown_reads: 0, blocked: false
+          head_sha_at_close: nil, checks: checks.to_s, unknown_reads: 0, blocked: false, reviews: []
+        )
+      end
+
+      # A review submitted on the PR's current head, as GitHub records one.
+      # Dismissing rewrites the reviewer's approving reviews to DISMISSED, the
+      # way GitHub does, rather than adding a review of its own.
+      Review = Data.define(:id, :state, :login, :association, :bot, :commit_id)
+
+      def review_pull_request!(number, state:, login:, association: "MEMBER", bot: false)
+        pr = pull_request(number) || raise(Error, "unknown simulated PR ##{number}")
+        pr.reviews ||= []
+        if state.to_s == "DISMISSED"
+          pr.reviews.map! { |review| review.login == login.to_s && review.state == "APPROVED" ? review.with(state: "DISMISSED") : review }
+          return
+        end
+
+        pr.reviews << Review.new(
+          id: next_sequence, state: state.to_s, login: login.to_s, association: association.to_s,
+          bot: bot ? true : false, commit_id: head_sha(pr)
         )
       end
 
@@ -377,7 +396,7 @@ module WorkEngine
       def fingerprint
         [
           @branches.sort,
-          @pull_requests.values.map { |pr| [ pr.number, pr.state, pr.base_branch, pr.checks, pr.blocked, pr.unknown_reads ] }.sort
+          @pull_requests.values.map { |pr| [ pr.number, pr.state, pr.base_branch, pr.checks, pr.blocked, pr.unknown_reads, Array(pr.reviews).map(&:to_h) ] }.sort
         ].hash
       end
 
