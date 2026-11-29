@@ -38,7 +38,7 @@ const HONOR_STATES: AchievementBadgeState[] = ["unlocked", "locked", "hidden"]
 const CHOICE_BASE = "rounded-[var(--radius-control)] border px-2 py-1 text-xs font-medium"
 const CHOICE_ACTIVE = `${CHOICE_BASE} border-brand bg-brand text-on-brand`
 const CHOICE_IDLE = `${CHOICE_BASE} border-border bg-surface text-text-secondary hover:bg-surface-raised`
-const REVEAL_FRAME = "mx-auto w-full max-w-md rounded-[var(--radius-panel)] bg-surface p-6 text-center shadow-[var(--shadow-panel)]"
+const REVEAL_FRAME = "mx-auto w-full max-w-md overflow-hidden rounded-[var(--radius-panel)] bg-surface p-6 text-center shadow-[var(--shadow-panel)]"
 
 function ChoiceLinks<T extends string>({
   label,
