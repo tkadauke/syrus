@@ -108,6 +108,8 @@ without a deliberate migration choice:
 - provider-routing hold release
 - queue introspection and stale-run reaping
 - reconciler activity
+- runtime-image health and safe reconciliation (the in-app surface additionally
+  offers a session-authenticated CSV audit download)
 - restart
 - run transcripts, including lazy full-event reads for oversized event bodies
 - users

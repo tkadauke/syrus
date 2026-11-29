@@ -72,6 +72,7 @@ export const routeChunks = {
   retentionSettings: warmableChunk("route:RetentionSettings", () => import("./RetentionSettings"), admin),
   environmentPolicy: warmableChunk("route:EnvironmentPolicy", () => import("./EnvironmentPolicy"), admin),
   environmentNetworkRules: warmableChunk("route:EnvironmentNetworkRules", () => import("./EnvironmentNetworkRules"), admin),
+  runtimeImageOperations: warmableChunk("route:RuntimeImageOperations", () => import("./RuntimeImageOperations"), admin),
   adminInvitations: warmableChunk("route:AdminInvitations", () => import("./AdminInvitations"), admin),
   adminSettings: warmableChunk("route:AdminSettings", () => import("./AdminSettings"), admin)
 }

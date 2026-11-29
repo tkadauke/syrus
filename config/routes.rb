@@ -586,6 +586,9 @@ Rails.application.routes.draw do
           patch "retention_settings", to: "retention_settings#update"
           get "environment_policy", to: "environment_policy#show"
           patch "environment_policy", to: "environment_policy#update"
+          get "runtime_images", to: "runtime_images#show"
+          post "runtime_images/reconcile", to: "runtime_images#reconcile"
+          get "runtime_images/audit.csv", to: "runtime_images#audit", defaults: { format: :csv }
           resources :runtime_image_build_network_rules, only: %i[index create update destroy]
           resources :retention_archives, only: %i[ index ] do
             member do

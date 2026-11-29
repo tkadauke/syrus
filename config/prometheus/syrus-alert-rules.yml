@@ -132,3 +132,39 @@ groups:
         annotations:
           summary: "A runtime image build has been queued for over 30 minutes"
           description: "Check the runtime_image_builds queue, the build executor registration, and the concurrency caps."
+
+      - alert: SyrusRuntimeImageRegistryUnavailable
+        expr: max(syrus_runtime_image_pulls_24h{outcome=~"registry_unavailable|timeout"}) > 0
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "The runtime image registry is unavailable"
+          description: "Uncached environment turns cannot pull their immutable image. Check registry reachability and scoped worker credentials."
+
+      - alert: SyrusRuntimeImageScannerStale
+        expr: max(syrus_runtime_image_scanner_age_seconds) > 86400
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Runtime image scanner evidence is stale"
+          description: "No runtime image scan has completed in the last 24 hours. Check scanner database updates and verification workers."
+
+      - alert: SyrusRuntimeImageReconciliationFailed
+        expr: max(syrus_runtime_image_reconciliation_findings{kind="failed"}) > 0
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "Runtime image reconciliation is failing"
+          description: "Inspect Environment Operations and repair registry drift before deleting any orphaned digest."
+
+      - alert: SyrusRuntimeImageRegistryOrphans
+        expr: max(syrus_runtime_image_reconciliation_findings{kind="orphan"}) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The runtime image registry has unrecorded digests"
+          description: "Inspect reconciliation evidence. Orphan deletion remains an explicit operator action."
