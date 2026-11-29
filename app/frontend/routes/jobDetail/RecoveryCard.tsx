@@ -8,6 +8,7 @@ import { RetryFeedbackDialog } from "./JobHeader"
 
 const ACTION_KEYS: Record<JobRecoveryDecision["recommended_action"], string> = {
   rerun_unchanged: "recovery_action_rerun",
+  retry_pr_publication: "recovery_action_retry_pr_publication",
   resume: "recovery_action_resume",
   repair_with_guidance: "recovery_action_repair",
   fresh_implementation: "recovery_action_restart_implementation",

@@ -2,6 +2,7 @@ module App
   class JobRetryActions
     RECOVERY_ACTION_LABELS = {
       "rerun_unchanged" => "Rerun check",
+      "retry_pr_publication" => "Retry PR publication",
       "resume" => "Resume execution",
       "repair_with_guidance" => "Repair with guidance",
       "fresh_implementation" => "Restart implementation",
@@ -104,6 +105,7 @@ module App
     end
 
     def failed_step_label
+      return recovery_action_label if recovery_decision.recommended_action == "retry_pr_publication"
       return recovery_action_label if failed_step&.kind == "grader_fanout" && failed_step.loop_id.present?
       return "Retry merge train now" if latest_workflow&.trigger_kind == "merge_train"
 
