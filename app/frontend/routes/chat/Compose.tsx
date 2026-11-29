@@ -158,7 +158,14 @@ import { AcceptSuggestionIcon, PencilIcon, UploadIcon } from "./icons"
 import { isAgentActive } from "./messageDisplay"
 import { storeWorkspacePreference } from "./workspaceTabs"
 import { JobEpicPickerPopup } from "./JobEpicPickerPopup"
-import { acknowledgeNativeIntake, finishNativeScreencast, importNativeIntake, nativeCaptureAvailable, requestNativeCapture, type NativeCaptureSource } from "./nativeIntake"
+import {
+  acknowledgeNativeIntake,
+  finishNativeScreencast,
+  importNativeIntake,
+  nativeCaptureAvailable,
+  requestNativeCapture,
+  type NativeCaptureSource
+} from "./nativeIntake"
 import { ScheduleMessageModal } from "./ScheduleMessageModal"
 import { PendingActionCard, PendingActionGroupCard } from "./ProposalCards"
 
@@ -1525,7 +1532,15 @@ export function Compose({
 
     setAttachmentError(null)
     walkthroughKeyRef.current += 1
-    setWalkthrough({ key: walkthroughKeyRef.current, file, filename: file.name || "walkthrough.webm", durationSeconds, status: "ready", percent: 0, nativeIntakeId: options.nativeIntakeId })
+    setWalkthrough({
+      key: walkthroughKeyRef.current,
+      file,
+      filename: file.name || "walkthrough.webm",
+      durationSeconds,
+      status: "ready",
+      percent: 0,
+      nativeIntakeId: options.nativeIntakeId
+    })
     return "accepted" as const
   }
 
@@ -1890,7 +1905,13 @@ export function Compose({
       if (result === "selected") window.dispatchEvent(new CustomEvent("syrus:native-intake-ready"))
     } catch (error) {
       const code = String(error)
-      setAttachmentError(code.includes("permission_denied") ? t("native_capture_permission_error") : code.includes("policy_rejected") ? t("native_capture_policy_error") : t("native_capture_error"))
+      setAttachmentError(
+        code.includes("permission_denied")
+          ? t("native_capture_permission_error")
+          : code.includes("policy_rejected")
+            ? t("native_capture_policy_error")
+            : t("native_capture_error")
+      )
     }
   }
 
@@ -2604,11 +2625,18 @@ export function Compose({
             </div>
           ) : null}
           {nativeScreencastRecording ? (
-            <div className="mb-2 flex items-center gap-2 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200" role="status">
+            <div
+              className="mb-2 flex items-center gap-2 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+              role="status"
+            >
               <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
               <span className="min-w-0 flex-1">{t("ios_screencast_recording")}</span>
-              <button className="font-medium underline" onClick={() => void finishNativeScreencast()} type="button">{t("walkthrough_stop")}</button>
-              <button className="font-medium underline" onClick={() => void finishNativeScreencast(true)} type="button">{t("walkthrough_discard")}</button>
+              <button className="font-medium underline" onClick={() => void finishNativeScreencast()} type="button">
+                {t("walkthrough_stop")}
+              </button>
+              <button className="font-medium underline" onClick={() => void finishNativeScreencast(true)} type="button">
+                {t("walkthrough_discard")}
+              </button>
             </div>
           ) : null}
           {walkthrough ? (

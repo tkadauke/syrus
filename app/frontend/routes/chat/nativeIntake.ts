@@ -18,7 +18,14 @@ export type NativeIntakeError = "policy" | "read"
 export type NativeWalkthroughIntakeResult = "accepted" | "retry" | "rejected"
 
 type NativeIntakeHandler = {
-  postMessage: (request: { action: "list" | "read" | "readChunk" | "acknowledge" | "capture" | "stopScreencast" | "cancelScreencast"; id?: string; source?: NativeCaptureSource; chatPath?: string; offset?: number; length?: number }) => Promise<unknown>
+  postMessage: (request: {
+    action: "list" | "read" | "readChunk" | "acknowledge" | "capture" | "stopScreencast" | "cancelScreencast"
+    id?: string
+    source?: NativeCaptureSource
+    chatPath?: string
+    offset?: number
+    length?: number
+  }) => Promise<unknown>
 }
 
 declare global {
