@@ -12,14 +12,11 @@ RSpec.describe Prompts::DirectJob do
       expect(out).to start_with("some prompt")
     end
 
-    it "appends the git safety block" do
+    it "includes the canonical implementation contract" do
       out = described_class.new(prompt: "Do something.").to_s
       expect(out).to include(Prompts::GitSafety::TEXT)
-    end
-
-    it "appends the submit-summary instructions" do
-      out = described_class.new(prompt: "Do something.").to_s
-      expect(out).to include(Prompts::SubmitSummaryInstructions::TEXT)
+      expect(out).to include("# Syrus implementation contract")
+      expect(out).to include("DO NOT call `submit_summary`")
     end
 
     it "places the prompt before the git safety block" do
@@ -27,13 +24,6 @@ RSpec.describe Prompts::DirectJob do
       prompt_pos = out.index("My task.")
       safety_pos = out.index(Prompts::GitSafety::TEXT)
       expect(prompt_pos).to be < safety_pos
-    end
-
-    it "places the git safety block before submit-summary instructions" do
-      out = described_class.new(prompt: "My task.").to_s
-      safety_pos  = out.index(Prompts::GitSafety::TEXT)
-      summary_pos = out.index(Prompts::SubmitSummaryInstructions::TEXT)
-      expect(safety_pos).to be < summary_pos
     end
 
     it "includes Epic context between the operator prompt and git safety when present" do
@@ -81,10 +71,10 @@ RSpec.describe Prompts::DirectJob do
         expect(out).to start_with("/configure-syrus-prep")
       end
 
-      it "still appends git safety and submit-summary so the agent commits and summarizes" do
+      it "still appends the canonical contract without changing the invocation" do
         out = described_class.new(prompt: "/configure-syrus-prep").to_s
         expect(out).to include(Prompts::GitSafety::TEXT)
-        expect(out).to include(Prompts::SubmitSummaryInstructions::TEXT)
+        expect(out).to include("# Syrus implementation contract")
       end
     end
   end

@@ -1,7 +1,7 @@
 module Steps
-  # First step of Initial / Retry workflows. Spawns claude with
-  # Prompts::Implement (issue title + body + issue comments + the
-  # standard safety block + a "don't call submit_summary here" nudge).
+  # First step of Initial / Retry workflows. Spawns the configured provider
+  # with origin-specific task context and the canonical implementation
+  # contract.
   # Agent reads the codebase, makes file changes; this handler commits them
   # locally; verifies HEAD shares ancestry with the default branch
   # (orphan-branch defense); records the diff for downstream pages
