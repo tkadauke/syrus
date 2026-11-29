@@ -9315,7 +9315,11 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   dispatched SHA, checked as 40 lowercase hex characters and an ancestor of
   main), and the downloaded manifest must name that commit, tag and platform.
 
-Checked through main `c4bb38f33d`. Each loop iteration continues from there:
+- Main through `0ce6594382` (test-insights runtime summary refresh in
+  bounded batches): derived statistics recomputed idempotently per batch, no
+  engine invariant.
+
+Checked through main `0ce6594382`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
