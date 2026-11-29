@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_160733) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_28_192324) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -1363,6 +1363,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_160733) do
     t.index ["coworker_id"], name: "index_coworker_grants_on_coworker_id"
   end
 
+  create_table "coworker_job_autonomy_shadow_decisions", force: :cascade do |t|
+    t.integer "coworker_id", null: false
+    t.integer "permission_rule_id", null: false
+    t.integer "repository_id", null: false
+    t.integer "job_id"
+    t.integer "chat_pending_action_id", null: false
+    t.string "action", null: false
+    t.string "predicted_decision", null: false
+    t.json "evidence"
+    t.json "guardrail_outcomes"
+    t.string "operator_decision"
+    t.datetime "operator_decided_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["action"], name: "index_coworker_job_autonomy_shadow_decisions_on_action"
+    t.index ["chat_pending_action_id"], name: "idx_on_chat_pending_action_id_d261f608a1"
+    t.index ["coworker_id"], name: "index_coworker_job_autonomy_shadow_decisions_on_coworker_id"
+    t.index ["job_id"], name: "index_coworker_job_autonomy_shadow_decisions_on_job_id"
+    t.index ["operator_decision"], name: "idx_on_operator_decision_e754d70a99"
+    t.index ["repository_id"], name: "index_coworker_job_autonomy_shadow_decisions_on_repository_id"
+  end
+
   create_table "coworker_provisioning_attempts", force: :cascade do |t|
     t.integer "owner_user_id", null: false
     t.integer "coworker_id"
@@ -2350,6 +2372,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_160733) do
     t.integer "question_answer_timeout_seconds"
     t.text "question_eagerness_reason"
     t.json "external_pr_bot_recovery"
+    t.integer "filed_by_coworker_id"
+    t.boolean "bug_fix", default: false, null: false
     t.index ["approved_by_user_id"], name: "index_jobs_on_approved_by_user_id"
     t.index ["canonical_job_id"], name: "index_jobs_on_canonical_job_id"
     t.index ["chat_goal_id", "created_at"], name: "index_jobs_on_chat_goal_id_and_created_at"
@@ -2363,6 +2387,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_160733) do
     t.index ["emergency_landed_by_user_id"], name: "index_jobs_on_emergency_landed_by_user_id"
     t.index ["epic_id"], name: "index_jobs_on_epic_id"
     t.index ["external_pr_number"], name: "index_jobs_on_external_pr_number"
+    t.index ["filed_by_coworker_id"], name: "index_jobs_on_filed_by_coworker_id"
     t.index ["grace_period_expires_at"], name: "index_jobs_on_grace_period_expires_at"
     t.index ["input_source_id"], name: "index_jobs_on_input_source_id"
     t.index ["landing_blocker_override_key"], name: "index_jobs_on_landing_blocker_override_key"

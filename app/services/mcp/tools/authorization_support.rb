@@ -73,8 +73,20 @@ module Mcp::Tools
         context = McpToolContext.from_server_context(server_context)
         return unless context.role.in?([ AgentRole::COWORKER_CHAT, AgentRole::COWORKER ])
 
+        server_context.delete(:coworker_job_autonomy_refusal)
+        server_context.delete(:coworker_job_autonomy_shadow)
         descriptor = Mcp::CoworkerToolCatalog.resolve(tool, chat_session: context.chat_session)
         raise AuthorizationError, "tool is not available to coworkers" unless descriptor
+        if autonomous_coworker_job_action?(tool, context, server_context, arguments)
+          enforce_coworker_policy_without_generic_request(context:, server_context:, descriptor:, arguments:)
+          return
+        end
+        if server_context[:coworker_job_autonomy_shadow]
+          return create_coworker_pending_action(context:, server_context:, descriptor:, arguments:, always_pending: true)
+        end
+        if server_context[:coworker_job_autonomy_refusal].present?
+          return create_coworker_pending_action(context:, server_context:, descriptor:, arguments:, always_pending: true)
+        end
         if descriptor.ungated
           audit_essential!(context, coworker_capability_descriptor(descriptor), arguments)
           return
@@ -88,6 +100,57 @@ module Mcp::Tools
         protected_path = protected_coworker_workspace_path?(context, descriptor, arguments)
         create_coworker_pending_action(context:, server_context:, descriptor:,
           arguments:, always_pending: protected_path)
+      end
+
+      def autonomous_coworker_job_action?(tool, context, server_context, arguments)
+        actor = context.agent_actor
+        return false unless actor&.respond_to?(:job_autonomy)
+
+        tool_name = McpToolRegistry.tool_name_for(tool)
+        job_id = arguments[:job_id]
+        job = Job.visible_to(context.user).find_by(id: job_id) if job_id.present?
+        return false if job_id.present? && !job
+        repository = job&.repository || context.chat_session&.repository
+        return false unless repository
+
+        decision = actor.job_autonomy.authorize(tool_name:, repository:, job:)
+        if decision.shadow?
+          server_context[:coworker_job_autonomy_shadow] = {
+            "tool_name" => tool_name, "rule_id" => decision.rule.id, "coworker_id" => actor.id,
+            "job_id" => job&.id, "repository_id" => repository.id,
+            "predicted_decision" => decision.predicted_decision,
+            "evidence" => decision.evidence, "guardrail_outcomes" => decision.guardrail_outcomes
+          }.compact.freeze
+          server_context[:coworker_job_autonomy_refusal] = decision.reason if decision.reason.present?
+          return false
+        end
+        unless decision.allowed?
+          if decision.rule.present? && decision.reason.present?
+            server_context[:coworker_job_autonomy_refusal] = decision.reason
+          end
+          return false
+        end
+
+        server_context[:coworker_job_autonomy] = {
+          "tool_name" => tool_name, "rule_id" => decision.rule.id,
+          "coworker_id" => actor.id, "job_id" => job&.id, "repository_id" => repository.id,
+          "evidence" => decision.evidence, "guardrail_outcomes" => decision.guardrail_outcomes
+        }.compact.freeze
+        true
+      end
+
+      def coworker_job_autonomy_context(server_context)
+        server_context[:coworker_job_autonomy]
+      end
+
+      def complete_autonomous_pending_action!(pending_action, server_context, job:)
+        authorization = coworker_job_autonomy_context(server_context)
+        return false unless authorization
+
+        pending_action.confirm!(user: server_context.fetch(:chat_session).user)
+        actor = McpToolContext.from_server_context(server_context).agent_actor
+        actor.record_job_autonomy!(authorization:, job:) if actor&.respond_to?(:record_job_autonomy!)
+        true
       end
 
       def pending_actor_approval(tool, server_context, arguments)
@@ -257,6 +320,7 @@ module Mcp::Tools
             "origin_message_id" => server_context[:current_message]&.id,
             "approval_policy" => "queue",
             "approval_inbox" => true,
+            "autonomy_refusal_reason" => server_context[:coworker_job_autonomy_refusal],
             "actor" => approval_actor(context.agent_actor)
           }.compact
         ).call
@@ -266,6 +330,9 @@ module Mcp::Tools
         return unless result.request
 
         action = result.request
+        shadow = server_context.delete(:coworker_job_autonomy_shadow)
+        context.agent_actor.record_job_autonomy_shadow!(authorization: shadow, pending_action: action) if
+          shadow && context.agent_actor&.respond_to?(:record_job_autonomy_shadow!)
         server_context[:current_message]&.update_columns(pending_action_id: action.id)
         Mcp::Tools.success(
           pending_action_id: action.id,

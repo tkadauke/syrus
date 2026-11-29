@@ -366,6 +366,22 @@ the coworker, originating chat, and provider separately in Job history before
 starting the normal feedback workflow. Workflow review verdict tools remain
 limited to their corresponding review steps.
 
+Owners may separately grant five repository-scoped autonomy capabilities:
+filing a Job, approving it, submitting feedback, cancelling it, and retrying
+it. Each capability is off by default and has no effect until a repository is
+selected. Except for filing, it applies only to Jobs filed by that same
+coworker. Every newly granted capability starts in `shadow` mode. It evaluates
+the normal budgets and guardrails but does not execute; the ordinary pending
+action continues to the operator. The recorded would-file, would-approve,
+would-send-feedback, would-cancel, or would-retry decision includes its evidence
+and each guardrail outcome. Ordinary chats cannot use these coworker grants.
+Autonomous actions retain the normal state, review, landing, and retry checks
+and record the coworker, permission rule, Job, repository, and action in the
+audit trail. The Capabilities tab pairs completed shadow decisions with the
+operator's later approval or rejection and shows agreement totals and
+disagreement cases per action. Switching an action to `enabled` requires
+confirmation; switching back to `shadow` takes effect directly.
+
 Grant approval policies are enforced at invocation: `auto` executes directly,
 while `confirm` and `queue` create the standard pending-action card for owner
 approval. The card and the coworker's Approvals inbox identify the coworker,
@@ -671,6 +687,39 @@ become persistence targets. This blocks ordinary native-shell writes and Git
 persistence. Until the agent sandbox supplies a true read-only mount, a hostile
 process running as the checkout owner could restore its own mode bits; that
 remaining gap belongs to sandbox enforcement.
+
+## Job autonomy guardrails
+
+Repository-scoped coworker permissions can allow a coworker to file Jobs and
+act on Jobs it filed itself. The five separately configurable actions are file
+a Job, approve a Job for landing, submit feedback, cancel, and retry. They are
+off by default, are opted in per coworker and per repository, and never grant
+ordinary chats durable autonomy. The permission editor configures maximum open
+self-filed Jobs, self-approvals per day, and feedback rounds per Job. Reaching
+a limit never discards the action: it creates an operator-confirmation request
+whose evidence names the exceeded limit.
+
+Self-approval excludes sensitive diffs by default. A deterministic classifier
+recognizes migrations and the schema dump, permission or security code,
+default-setting changes, grader configuration in `.syrus.yml`, and top-level
+JSON API version changes. Owners may explicitly disable this carve-out for a
+coworker's repository permission. Required reviews must still approve the
+current implementation HEAD.
+
+Jobs explicitly filed as bug fixes have an additional regression-proof gate.
+A newly added regression spec must pass in the implemented branch and fail
+when rerun at the base revision. The proof is cached against the exact base and
+implementation HEAD; advancing the implementation invalidates it.
+
+Each action starts in shadow mode, where Syrus records what the coworker would
+have done but still asks the operator. The Capabilities tab compares shadow
+predictions with operator decisions before the owner enables real execution.
+Enabled actions appear in the coworker's **Autonomy inbox** with their named
+permission rule, exact evidence, and every guardrail outcome. Its daily digest
+counts actions from the last 24 hours. **Hold Job** uses the normal manual Job
+pause, so a self-approved Job cannot land until an authorized operator resumes
+it. **Disable all autonomy** is the coworker kill switch: it revokes every one
+of the five autonomy permissions at once without changing unrelated grants.
 
 ## Coworker page payload limits
 

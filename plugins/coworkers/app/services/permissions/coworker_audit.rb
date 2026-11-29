@@ -14,6 +14,8 @@ module Permissions
       coworker_permission_revocation_requested
       coworker_permission_revoked
       coworker_syrus_chat_spawned
+      coworker_job_autonomy_action
+      coworker_job_autonomy_disabled
     ].freeze
 
     def self.record!(event, owner:, coworker:, **details)
@@ -25,8 +27,10 @@ module Permissions
       )
     end
 
-    def self.events_for(coworker)
-      Syrus::Host::AdminActions.where(action: EVENTS).order(:id).select do |action|
+    def self.events_for(coworker, since: nil)
+      scope = Syrus::Host::AdminActions.where(action: EVENTS)
+      scope = scope.where(performed_at: since..) if since
+      scope.order(:id).select do |action|
         action.params.is_a?(Hash) && action.params["coworker_id"] == coworker.id
       end
     end

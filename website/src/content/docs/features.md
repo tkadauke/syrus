@@ -2516,6 +2516,26 @@ keeping the execution provider separate, then links the resulting feedback
 workflow. Review-step verdict tools remain unavailable outside their matching
 review context.
 
+An owner can opt a coworker into five independent autonomy capabilities for a
+selected repository: file a Job, approve it, submit feedback, cancel it, or
+retry it. The capabilities are off by default and do nothing without a
+repository scope. Lifecycle capabilities apply only to Jobs filed by that same
+coworker, never to ordinary chats, and every autonomous action records the
+coworker, matching permission rule, Job, repository, and action. Normal Job
+eligibility, review evidence, landing queue, and retry safeguards still apply.
+Maximum open Jobs, daily self-approvals, and feedback rounds bound each
+coworker/repository grant. Sensitive changes are excluded from self-approval
+by default, and bug fixes need a regression spec that fails at the base revision
+and passes at the implementation HEAD.
+
+Each action begins in shadow mode so owners can compare the predicted action
+with their own decision before enabling it. Once enabled, the coworker's
+**Autonomy inbox** shows each independent action with its rule, evidence, and
+guardrail outcomes, plus a digest covering the last 24 hours. A one-click hold
+manually pauses a self-approved Job before landing. A per-coworker kill switch
+revokes all five autonomy capabilities together while leaving unrelated
+permissions intact.
+
 When provider routing selects a named coworker for repository review, Syrus
 freezes a protected context containing only that identity, applicable
 repository criteria, and the published repository memories actually shown to
@@ -2547,6 +2567,24 @@ different coworker. Requests follow the grant's approval policy; live
 confirmation becomes a queued approval during unattended work. The defaults
 allow three requests per turn or background run and ten per calendar day, and
 owners can lower or raise both positive limits in the grant constraints.
+
+Repository-scoped coworker Job grants can let a coworker file a Job, approve
+its own implementation, submit feedback, cancel, or retry without a separate
+operator confirmation. New grants start in shadow mode: the coworker records
+what it would do, including guardrail evidence, while the operator's normal
+confirmation flow remains in control. The coworker page pairs those predictions
+with later operator decisions and reports agreement and disagreement per action.
+Owners can switch each repository-scoped action between shadow and enabled.
+Owners configure limits for open self-filed Jobs,
+daily self-approvals, and feedback rounds on each Job. Reaching a limit sends
+the action to the operator for confirmation with the reason instead of dropping
+it. Self-approval still requires every required review to approve the exact
+implementation revision. By default, migrations and schema changes,
+permission or security code, default-setting changes, grader configuration,
+and top-level JSON API version changes require operator approval. Owners may
+change that carve-out explicitly. A Job filed as a bug fix also needs a new
+regression spec that passes on the implementation revision and fails when the
+same spec is run against the base revision.
 
 Side chats are deliberately different from ordinary Syrus planner chats. With
 the repository-scoped `syrus.spawn_chat` grant, a coworker can ask the owner to

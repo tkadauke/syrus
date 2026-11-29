@@ -40,6 +40,9 @@ import {
   retryProvisioningCleanup,
   acknowledgeProvisioningCleanup,
   decideCoworkerApproval,
+  disableCoworkerAutonomy,
+  fetchCoworkerAutonomy,
+  holdAutonomousJob,
   testCoworkerRemote,
   updateCoworker,
   updateCoworkerGrant,
@@ -495,15 +498,103 @@ function CoworkerPage({ id }: { id: string }) {
           </Link>
         </div>
       </Page.Header>
-      <Tabs active={tab} setActive={setTab} labels={["chat", "capabilities", "approvals", "schedule", "workspace", "activity"]} />
+      <Tabs active={tab} setActive={setTab} labels={["chat", "capabilities", "autonomy", "approvals", "schedule", "workspace", "activity"]} />
       {tab === "chat" ? <CoworkerConversationIndex id={id} create={sideChat} legacyChats={coworker.chats} prefix={prefix} /> : null}
       {tab === "capabilities" ? <CoworkerCapabilities coworker={coworker} onChanged={() => void tabQuery.refetch()} /> : null}
+      {tab === "autonomy" ? <CoworkerAutonomy id={id} /> : null}
       {tab === "approvals" ? <CoworkerApprovals id={id} /> : null}
       {tab === "schedule" ? <CoworkerSchedules coworker={coworker} onChanged={() => void tabQuery.refetch()} /> : null}
       {tab === "workspace" ? <CoworkerWorkspace id={id} remote={coworker.workspace_repo} /> : null}
       {tab === "activity" ? <CoworkerActivity id={id} /> : null}
-      {!["chat", "capabilities", "approvals", "schedule", "workspace", "activity"].includes(tab) ? <PanelMessage>{t("coming_later")}</PanelMessage> : null}
+      {!["chat", "capabilities", "autonomy", "approvals", "schedule", "workspace", "activity"].includes(tab) ? (
+        <PanelMessage>{t("coming_later")}</PanelMessage>
+      ) : null}
     </Page.Root>
+  )
+}
+
+function CoworkerAutonomy({ id }: { id: string }) {
+  const { t } = useT("coworkers")
+  const queryClient = useQueryClient()
+  const query = useQuery({ queryKey: ["coworkers", id, "autonomy"], queryFn: () => fetchCoworkerAutonomy(id) })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["coworkers", id, "autonomy"] })
+  const disable = useMutation({ mutationFn: () => disableCoworkerAutonomy(id), onSuccess: refresh })
+  const hold = useMutation({ mutationFn: holdAutonomousJob, onSuccess: refresh })
+  if (query.isPending) return <PanelMessage>{t("autonomy.loading")}</PanelMessage>
+  if (query.isError || !query.data) return <PanelMessage>{t("autonomy.error")}</PanelMessage>
+  return (
+    <section className="space-y-5" aria-label={t("autonomy.title")}>
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded border border-border bg-surface p-4">
+        <div>
+          <h2 className="font-semibold">{t("autonomy.title")}</h2>
+          <p className="text-sm text-text-secondary">{t("autonomy.description")}</p>
+        </div>
+        <button
+          className="rounded border border-danger px-3 py-2 text-sm text-danger disabled:opacity-50"
+          disabled={!query.data.autonomy_enabled || disable.isPending}
+          onClick={() => window.confirm(t("autonomy.kill_confirm")) && disable.mutate()}
+        >
+          {t("autonomy.kill_switch")}
+        </button>
+      </div>
+      <div className="rounded border border-border bg-surface p-4">
+        <h3 className="font-medium">{t("autonomy.digest_title")}</h3>
+        <p className="mt-1 text-sm text-text-secondary">{t("autonomy.digest_description")}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {Object.entries(query.data.digest).map(([action, count]) => (
+            <span className="rounded bg-surface-subtle px-2 py-1 text-sm" key={action}>
+              {t(`capabilities.actions.${action}`)}: {count}
+            </span>
+          ))}
+          {!Object.keys(query.data.digest).length ? <span className="text-sm text-text-muted">{t("autonomy.empty_digest")}</span> : null}
+        </div>
+      </div>
+      <div className="space-y-3">
+        {query.data.actions.map((item) => (
+          <article className="rounded border border-border bg-surface p-4" key={item.id}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="font-medium">
+                  {t("autonomy.action_summary", { action: t(`capabilities.actions.${item.action}`), job: item.job?.slug || "–", rule: item.rule_id })}
+                </h3>
+                <RelativeTimestamp value={item.occurred_at} />
+              </div>
+              {item.hold_available && item.job ? (
+                <button
+                  className="rounded bg-warning px-3 py-2 text-sm font-medium text-warning-text"
+                  disabled={hold.isPending}
+                  onClick={() => hold.mutate(item.job!.id)}
+                >
+                  {t("autonomy.hold")}
+                </button>
+              ) : item.job?.held ? (
+                <span className="rounded bg-warning-surface px-2 py-1 text-xs">{t("autonomy.held")}</span>
+              ) : null}
+            </div>
+            {item.job ? (
+              <Link className="mt-2 block text-sm text-brand" to={item.job.path}>
+                {item.job.title}
+              </Link>
+            ) : null}
+            <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+              {Object.entries(item.guardrail_outcomes).map(([name, outcome]) => (
+                <div className="rounded bg-surface-subtle p-2" key={name}>
+                  <dt className="font-medium">{t(`autonomy.guardrails.${name}`, { defaultValue: name.replaceAll("_", " ") })}</dt>
+                  <dd className={outcome.passed ? "text-success" : "text-danger"}>
+                    {outcome.passed ? t("autonomy.passed") : outcome.reason || t("autonomy.failed")}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer font-medium">{t("autonomy.evidence")}</summary>
+              <pre className="mt-2 overflow-auto rounded bg-surface-subtle p-2 text-xs">{JSON.stringify(item.evidence, null, 2)}</pre>
+            </details>
+          </article>
+        ))}
+        {!query.data.actions.length ? <PanelMessage>{t("autonomy.empty")}</PanelMessage> : null}
+      </div>
+    </section>
   )
 }
 
@@ -795,6 +886,21 @@ function CoworkerApprovals({ id }: { id: string }) {
 const POLICY_RANK = { off: 0, queue: 1, confirm: 2, auto: 3 } as const
 const SPAWN_CAPABILITIES = new Set(["coworker.spawn_chat", "syrus.spawn_chat"])
 const DEFAULT_SPAWN_CAPS = { max_spawns_per_run: 3, max_spawns_per_day: 10 }
+const JOB_CAPABILITIES = new Set(["coworker.jobs.propose", "coworker.jobs.approve", "coworker.jobs.feedback", "coworker.jobs.cancel", "coworker.jobs.retry"])
+type JobAutonomyLimits = {
+  max_open_jobs: number
+  max_self_approvals_per_day: number
+  max_feedback_rounds_per_job: number
+  allow_sensitive_changes: boolean
+  mode: "shadow" | "enabled"
+}
+const DEFAULT_JOB_LIMITS: JobAutonomyLimits = {
+  max_open_jobs: 3,
+  max_self_approvals_per_day: 5,
+  max_feedback_rounds_per_job: 3,
+  allow_sensitive_changes: false,
+  mode: "shadow"
+}
 
 function CoworkerCapabilities({ coworker, onChanged }: { coworker: CoworkerDetail; onChanged: () => void }) {
   const { t } = useT("coworkers")
@@ -810,6 +916,13 @@ function CoworkerCapabilities({ coworker, onChanged }: { coworker: CoworkerDetai
             max_spawns_per_day: grant.constraints.max_spawns_per_day || DEFAULT_SPAWN_CAPS.max_spawns_per_day
           }
         ])
+    )
+  )
+  const [jobLimits, setJobLimits] = useState<Record<string, JobAutonomyLimits>>(() =>
+    Object.fromEntries(
+      coworker.grants
+        .filter((grant) => JOB_CAPABILITIES.has(grant.capability))
+        .map((grant) => [grant.capability, { ...DEFAULT_JOB_LIMITS, ...grant.constraints }])
     )
   )
   const [scopes, setScopes] = useState<Record<string, unknown>>(() => Object.fromEntries(coworker.grants.map((grant) => [grant.capability, grant.scope])))
@@ -828,7 +941,9 @@ function CoworkerCapabilities({ coworker, onChanged }: { coworker: CoworkerDetai
             }
           : SPAWN_CAPABILITIES.has(capability)
             ? spawnCaps[capability] || DEFAULT_SPAWN_CAPS
-            : {},
+            : JOB_CAPABILITIES.has(capability)
+              ? jobLimits[capability] || DEFAULT_JOB_LIMITS
+              : {},
         confirmed,
         scope
       ),
@@ -870,6 +985,19 @@ function CoworkerCapabilities({ coworker, onChanged }: { coworker: CoworkerDetai
     const escalation =
       next.max_spawns_per_run > (grant.constraints.max_spawns_per_run ?? DEFAULT_SPAWN_CAPS.max_spawns_per_run) ||
       next.max_spawns_per_day > (grant.constraints.max_spawns_per_day ?? DEFAULT_SPAWN_CAPS.max_spawns_per_day)
+    if (escalation && !window.confirm(t("capabilities.confirm_escalation"))) return
+    mutation.mutate({ capability: grant.capability, policy: grant.approval_policy, confirmed: escalation })
+  }
+
+  function saveJobLimits(grant: CoworkerDetail["grants"][number]) {
+    const next = jobLimits[grant.capability] || DEFAULT_JOB_LIMITS
+    const current = { ...DEFAULT_JOB_LIMITS, ...grant.constraints }
+    const escalation =
+      next.max_open_jobs > current.max_open_jobs ||
+      next.max_self_approvals_per_day > current.max_self_approvals_per_day ||
+      next.max_feedback_rounds_per_job > current.max_feedback_rounds_per_job ||
+      (next.allow_sensitive_changes && !current.allow_sensitive_changes) ||
+      (next.mode === "enabled" && current.mode !== "enabled")
     if (escalation && !window.confirm(t("capabilities.confirm_escalation"))) return
     mutation.mutate({ capability: grant.capability, policy: grant.approval_policy, confirmed: escalation })
   }
@@ -946,6 +1074,72 @@ function CoworkerCapabilities({ coworker, onChanged }: { coworker: CoworkerDetai
                     </button>
                   </div>
                 ) : null}
+                {JOB_CAPABILITIES.has(capability) ? (
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <label className="block text-xs text-text-secondary sm:col-span-3">
+                      {t("capabilities.autonomy_mode")}
+                      <Select
+                        className="mt-1"
+                        aria-label={t("capabilities.autonomy_mode")}
+                        value={(jobLimits[capability] || DEFAULT_JOB_LIMITS).mode}
+                        onChange={(event) =>
+                          setJobLimits((current) => ({
+                            ...current,
+                            [capability]: { ...(current[capability] || DEFAULT_JOB_LIMITS), mode: event.target.value as "shadow" | "enabled" }
+                          }))
+                        }
+                      >
+                        <option value="shadow">{t("capabilities.modes.shadow")}</option>
+                        <option value="enabled">{t("capabilities.modes.enabled")}</option>
+                      </Select>
+                    </label>
+                    {(["max_open_jobs", "max_self_approvals_per_day", "max_feedback_rounds_per_job"] as const).map((key) => (
+                      <label className="block text-xs text-text-secondary" key={key}>
+                        {t(`capabilities.${key}`)}
+                        <Input
+                          className="mt-1"
+                          min={1}
+                          type="number"
+                          value={(jobLimits[capability] || DEFAULT_JOB_LIMITS)[key]}
+                          onChange={(event) =>
+                            setJobLimits((current) => ({
+                              ...current,
+                              [capability]: {
+                                ...(current[capability] || DEFAULT_JOB_LIMITS),
+                                [key]: Math.max(1, Number.parseInt(event.target.value, 10) || 1)
+                              }
+                            }))
+                          }
+                        />
+                      </label>
+                    ))}
+                    {capability === "coworker.jobs.approve" ? (
+                      <div className="sm:col-span-3">
+                        <Checkbox
+                          checked={(jobLimits[capability] || DEFAULT_JOB_LIMITS).allow_sensitive_changes}
+                          label={t("capabilities.allow_sensitive_changes")}
+                          onChange={(event) =>
+                            setJobLimits((current) => ({
+                              ...current,
+                              [capability]: {
+                                ...(current[capability] || DEFAULT_JOB_LIMITS),
+                                allow_sensitive_changes: event.target.checked
+                              }
+                            }))
+                          }
+                        />
+                      </div>
+                    ) : null}
+                    <button
+                      className="rounded border border-border px-2 py-1 text-xs disabled:opacity-50 sm:col-span-3"
+                      disabled={!grant || mutation.isPending}
+                      onClick={() => grant && saveJobLimits(grant)}
+                      type="button"
+                    >
+                      {t("capabilities.save_job_limits")}
+                    </button>
+                  </div>
+                ) : null}
                 {descriptor.scopeable && descriptor.scope_options?.length ? (
                   <label className="mt-2 block text-xs text-text-secondary">
                     {t("capabilities.scope_for", { capability: descriptor.label })}
@@ -982,6 +1176,33 @@ function CoworkerCapabilities({ coworker, onChanged }: { coworker: CoworkerDetai
           )
         })}
       </div>
+      {coworker.job_autonomy_comparison ? (
+        <section className="rounded border border-border bg-surface p-4">
+          <h3 className="font-medium">{t("capabilities.shadow_agreement")}</h3>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {Object.entries(coworker.job_autonomy_comparison.actions).map(([action, result]) => (
+              <div className="rounded border border-border p-3 text-sm" key={action}>
+                <div className="font-medium">{t(`capabilities.actions.${action}`)}</div>
+                <div className="text-text-secondary">
+                  {result.paired
+                    ? t("capabilities.agreement_result", { agreed: result.agreed, paired: result.paired, rate: Math.round((result.agreement_rate || 0) * 100) })
+                    : t("capabilities.no_paired_decisions", { count: result.shadow_decisions })}
+                </div>
+              </div>
+            ))}
+          </div>
+          {coworker.job_autonomy_comparison.disagreements.length ? (
+            <div className="mt-4">
+              <h4 className="text-sm font-medium">{t("capabilities.disagreements")}</h4>
+              <ul className="mt-2 space-y-1 text-sm text-text-secondary">
+                {coworker.job_autonomy_comparison.disagreements.map((item) => (
+                  <li key={item.id}>{t("capabilities.disagreement", { action: t(`capabilities.actions.${item.action}`), job: item.job_id || "–" })}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
       {mutation.isError ? <PanelMessage>{mutation.error.message}</PanelMessage> : null}
       <div className="grid gap-3 sm:grid-cols-2">
         {(["gmail", "calendar"] as const).map((integration) => (

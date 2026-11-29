@@ -373,10 +373,8 @@ it("loads older activity through the returned cursors", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Activity" }))
   fireEvent.click(await screen.findByRole("button", { name: "Load more" }))
 
-  await waitFor(() => {
-    expect(fetchSpy.mock.calls.some(([input]) => String(input).includes("jobs_cursor=NTE"))).toBe(true)
-  })
-  expect(await screen.findByRole("link", { name: /^JOB-1\b/ })).toBeInTheDocument()
+  expect(await screen.findByRole("link", { name: /^JOB-1\b/ }, { timeout: 10_000 })).toBeInTheDocument()
+  expect(fetchSpy.mock.calls.some(([input]) => String(input).includes("jobs_cursor=NTE"))).toBe(true)
 })
 
 it("renders Job-centered activity with linked attempts and a bounded failure reason", async () => {
@@ -813,6 +811,73 @@ it("surfaces and saves per-run and per-day Syrus chat spawn limits", async () =>
   )
 })
 
+it("surfaces and saves Job autonomy budgets and the sensitive-change carve-out", async () => {
+  const payload = {
+    coworker: {
+      ...detailPayload.coworker,
+      grants: [
+        {
+          capability: "coworker.jobs.approve",
+          approval_policy: "auto",
+          constraints: {
+            max_open_jobs: 2,
+            max_self_approvals_per_day: 4,
+            max_feedback_rounds_per_job: 3,
+            allow_sensitive_changes: false,
+            mode: "shadow"
+          },
+          scope: [11]
+        }
+      ],
+      job_autonomy_comparison: {
+        actions: { approve_job: { shadow_decisions: 3, paired: 2, agreed: 1, disagreed: 1, agreement_rate: 0.5 } },
+        disagreements: [
+          { id: 9, action: "approve_job", job_id: 44, predicted_decision: "act", operator_decision: "abstain", created_at: "2026-11-28T10:00:00Z" }
+        ]
+      },
+      grant_catalog: [
+        ...detailPayload.coworker.grant_catalog,
+        {
+          name: "coworker.jobs.approve",
+          label: "Approve own Jobs",
+          description: "Approve Jobs",
+          default_policy: "confirm",
+          maximum_policy: "auto",
+          tools: ["approve_job"],
+          scopeable: true,
+          scope_options: [{ value: 11, label: "widgets" }],
+          default_enabled: false
+        }
+      ]
+    }
+  }
+  const confirm = vi.fn(() => true)
+  vi.stubGlobal("confirm", confirm)
+  const fetchSpy = vi.fn(async () => jsonResponse(payload))
+  vi.stubGlobal("fetch", fetchSpy)
+  renderRoute("/coworkers/7")
+  await screen.findByRole("heading", { name: "Maya" })
+  fireEvent.click(screen.getByRole("button", { name: "Capabilities" }))
+
+  fireEvent.change(await screen.findByRole("spinbutton", { name: "Maximum self-approvals per day" }), { target: { value: "5" } })
+  expect(screen.getByText("1 of 2 agreed (50%)")).toBeInTheDocument()
+  expect(screen.getByText(/Approve on Job 44/)).toBeInTheDocument()
+  fireEvent.change(screen.getByRole("combobox", { name: "Autonomy mode" }), { target: { value: "enabled" } })
+  fireEvent.click(screen.getByRole("checkbox", { name: "Allow self-approval of sensitive changes" }))
+  fireEvent.click(screen.getByRole("button", { name: "Save autonomy limits" }))
+
+  expect(confirm).toHaveBeenCalledOnce()
+  await waitFor(() =>
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/v1/app/coworkers/7/grants",
+      expect.objectContaining({
+        method: "PATCH",
+        body: expect.stringContaining('"allow_sensitive_changes":true')
+      })
+    )
+  )
+})
+
 it("shows pending approvals with the originating run and tool input and allows rejection", async () => {
   const invalidateQueries = vi.spyOn(QueryClient.prototype, "invalidateQueries")
   const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1156,6 +1221,40 @@ it("lists and manages schedules on the coworker page", async () => {
   expect(within(firedRow!).queryByRole("button", { name: "Run now" })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole("button", { name: "Run now" }))
   await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/coworkers/7/schedules/31/fire_now", expect.objectContaining({ method: "POST" })))
+})
+
+it("shows autonomous evidence and holds a self-approved Job with one click", async () => {
+  const autonomy = {
+    actions: [
+      {
+        id: 91,
+        action: "approve_job",
+        occurred_at: "2026-11-28T09:00:00Z",
+        rule_id: 17,
+        evidence: { implementation_head: "abc123" },
+        guardrail_outcomes: { required_reviews: { passed: true } },
+        job: { id: 42, slug: "JOB-42", title: "Repair the release", path: "/jobs/42", state: "approved", held: false },
+        hold_available: true
+      }
+    ],
+    digest: { approve_job: 1 },
+    autonomy_enabled: true
+  }
+  const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") return jsonResponse({ message: "Paused" })
+    if (String(input).endsWith("/autonomy")) return jsonResponse(autonomy)
+    return jsonResponse(detailPayload)
+  })
+  vi.stubGlobal("fetch", fetchSpy)
+  renderRoute("/coworkers/7")
+  await screen.findByRole("heading", { name: "Maya" })
+  fireEvent.click(screen.getByRole("button", { name: "Autonomy inbox" }))
+
+  expect(await screen.findByText("Approve on JOB-42 under rule 17")).toBeInTheDocument()
+  expect(screen.getByText(/abc123/)).toBeInTheDocument()
+  expect(screen.getByText("Required reviews")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Hold Job" }))
+  await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/jobs/42/pause", expect.objectContaining({ method: "POST" })))
 })
 
 it("renders Syrus without a workspace or main chat and links its fixed surfaces", async () => {

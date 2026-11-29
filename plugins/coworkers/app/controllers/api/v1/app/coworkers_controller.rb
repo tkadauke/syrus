@@ -49,8 +49,21 @@ module Api
           coworker = authorized_coworker
           render json: {
             grants: coworker.permission_rules.entries.reject { |entry| entry[:approval_policy] == "off" },
-            grant_catalog: grant_catalog_json
+            grant_catalog: grant_catalog_json,
+            job_autonomy_comparison: Coworkers::JobAutonomyComparison.call(coworker:)
           }
+        end
+
+        def autonomy
+          coworker = authorized_coworker
+          render json: Coworkers::AutonomyInbox.new(coworker:, user: Syrus::Host::Current.user).call
+        end
+
+        def disable_autonomy
+          coworker = find_coworker
+          authorize coworker, :manage_grants?, policy_class: CoworkerPolicy
+          revoked = Coworkers::AutonomyKillSwitch.call(coworker:, actor: Syrus::Host::Current.user)
+          render json: { revoked: }
         end
 
         def schedules
@@ -423,7 +436,9 @@ module Api
         end
 
         def grant_constraints
-          params.permit(constraints: [ :max_spawns_per_run, :max_spawns_per_day, { confirm_paths: [] } ])[:constraints]&.to_h || {}
+          params.permit(constraints: [ :max_spawns_per_run, :max_spawns_per_day, :max_open_jobs,
+            :max_self_approvals_per_day, :max_feedback_rounds_per_job, :allow_sensitive_changes, :mode,
+            { confirm_paths: [] } ])[:constraints]&.to_h || {}
         end
 
         def grant_scope_argument
