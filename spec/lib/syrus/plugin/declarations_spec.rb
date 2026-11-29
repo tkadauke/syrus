@@ -111,7 +111,10 @@ RSpec.describe Syrus::Plugin::Declarations do
   end
 
   describe "problem_provider" do
-    let(:kind) { { code: "acme.stale", scope: "run", retryable: true, default_remediation: "restart_workflow" } }
+    let(:kind) do
+      { code: "acme.stale", scope: "run", retryable: true,
+        default_remediation: "restart_workflow", origin: "declared_only" }
+    end
 
     it "accepts namespaced kinds" do
       expect(normalize(:problem_provider, namespace: "acme", kinds: [ kind ])[:kinds].first).to include(code: "acme.stale")
@@ -349,7 +352,7 @@ RSpec.describe Syrus::Plugin::Declarations do
       with_registry do
         Syrus::PluginRegistry.register(default_enabled: true, disableable: false, experimental: false, requires_syrus: nil, name: "acme_problems", declarations: {
           problem_provider: [ { namespace: "acme_problems", kinds: [
-            { code: "acme_problems.stale", scope: "run", retryable: true, default_remediation: "restart_workflow" }
+            { code: "acme_problems.stale", scope: "run", retryable: true, default_remediation: "restart_workflow", origin: "declared_only" }
           ] } ]
         })
         expect(PluginRecord.find_by!(name: "acme_problems")).to be_enabled
