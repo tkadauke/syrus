@@ -67,12 +67,15 @@ module Coworkers
     end
 
     def self.finalize_once!(chat:, workflow:, source_run:, path: nil)
-      recorded = workflow.reload.artifact(MERGE_ARTIFACT).presence
-      return recorded.to_sym if recorded
+      workflow.class.transaction do
+        locked = workflow.class.lock.find(workflow.id)
+        recorded = locked.artifact(MERGE_ARTIFACT).presence
+        next recorded.to_sym if recorded
 
-      merge = finalize_workspace!(chat:, workflow:, source_run:, path:)
-      workflow.set_artifact!(MERGE_ARTIFACT, merge.to_s)
-      merge
+        merge = finalize_workspace!(chat:, workflow: locked, source_run:, path:)
+        locked.set_artifact!(MERGE_ARTIFACT, merge.to_s)
+        merge
+      end
     end
 
     def self.finalize_workspace!(chat:, workflow:, source_run:, path: nil)
