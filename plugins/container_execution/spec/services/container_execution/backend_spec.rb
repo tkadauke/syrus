@@ -285,6 +285,53 @@ RSpec.describe ContainerExecution::Backend do
     expect(described_class.available_for?(request(**base, mounts: artifacts))).to be(false)
   end
 
+  it "rejects socket, device, data-root, and cross-coworker mount fixtures" do
+    configure_container_execution(host_paths: "#{@container_workspace}=#{@host_workspace}")
+    configure_coworker_egress("codex")
+    agent_home = File.join(@container_workspace, "agent-home")
+    FileUtils.mkdir_p(agent_home)
+    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
+    chat = instance_double(ChatSession, effective_chat_provider: "codex")
+
+    [
+      File.join(@container_workspace, "docker.sock"),
+      File.join(@container_workspace, "dev-kvm"),
+      File.join(@container_workspace, "syrus-data"),
+      File.join(@container_workspace, "other-coworker")
+    ].each do |hostile_path|
+      FileUtils.touch(hostile_path)
+      mounts = ProcessRunner.mounts(@container_workspace,
+        read_write: [ @container_workspace, agent_home, hostile_path ])
+      hostile = request(kind: "agent", chat_session: chat, workload_policy: policy,
+        mounts: mounts, env: { "HOME" => agent_home })
+
+      expect(described_class.available_for?(hostile)).to be(false), "expected #{hostile_path} to be rejected"
+    end
+  end
+
+  it "keeps privilege, process, disk, and network ceilings outside image control" do
+    configure_container_execution(host_paths: "#{@container_workspace}=#{@host_workspace}")
+    configure_coworker_egress("codex")
+    agent_home = File.join(@container_workspace, "agent-home")
+    FileUtils.mkdir_p(agent_home)
+    policy = instance_double(Execution::ChatWorkloadPolicy, chat_agent?: true)
+    chat = instance_double(ChatSession, effective_chat_provider: "codex")
+    command = nil
+    allow(ProcessRunner).to receive(:new) do |kwargs|
+      command = kwargs.fetch(:command)
+      instance_double(ProcessRunner, run: success_result)
+    end
+
+    described_class.new.run(request(kind: "agent", chat_session: chat, workload_policy: policy,
+      mounts: ProcessRunner.agent_mounts(@container_workspace, agent_home), env: { "HOME" => agent_home }))
+
+    expect(command).to include("--read-only", "--user", "1000:1000", "--cap-drop", "ALL",
+      "--security-opt", "no-new-privileges", "--pids-limit", "256", "--memory", "4g", "--cpus", "2",
+      "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=256m")
+    expect(command).not_to include("--privileged", "--device", "/var/run/docker.sock")
+    expect(command).to include("--network", "syrus-coworker-egress", "--dns", "192.0.2.53")
+  end
+
   it "rejects a working directory outside the authorized coworker workspace" do
     configure_container_execution(host_paths: "#{@container_workspace}=#{@host_workspace}")
     configure_coworker_egress("codex")

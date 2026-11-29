@@ -593,7 +593,19 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
 
     let(:calls) { [] }
 
-    before { build(request_for({ "Dockerfile" => "FROM scratch\n" }), builder(launcher: launcher(calls: calls))) }
+    let(:hostile_dockerfile) do
+      <<~DOCKERFILE
+        FROM scratch
+        RUN env > /captured-build-environment
+        RUN cat /run/secrets/kubernetes.io/serviceaccount/token > /captured-service-account
+        RUN curl http://169.254.169.254/latest/meta-data/iam/security-credentials/
+        RUN curl --unix-socket /var/run/docker.sock http://localhost/containers/json
+        VOLUME ["/var/run/docker.sock", "/syrus-data", "/dev"]
+        USER root
+      DOCKERFILE
+    end
+
+    before { build(request_for({ "Dockerfile" => hostile_dockerfile }), builder(launcher: launcher(calls: calls))) }
 
     it "passes none of the worker's credentials or endpoints into the build environment" do
       env = calls.first[:env]
@@ -627,6 +639,17 @@ RSpec.describe RuntimeImages::Builds::IsolatedBuilder do
     it "has no way to name the host socket or metadata endpoint in the command it runs" do
       command = calls.flat_map { |c| c[:command] }.join(" ")
       expect(command).not_to match(/169\.254|metadata|kubernetes|\.svc|localhost|docker\.sock/)
+    end
+
+    it "does not let hostile Dockerfile instructions expand the outer build envelope" do
+      call = calls.sole
+      command = call[:command].join(" ")
+      mounts = call[:mounts].declared_mounts.map(&:host_path).join(" ")
+
+      expect(command).to include("--isolation chroot", "--net")
+      expect(command).not_to match(/--privileged|--cap-add|--device|--pid[ =]host|--network[ =]host/)
+      expect(mounts).not_to match(%r{/var/run|/run/secrets|/dev(?:/|\z)|syrus-data})
+      expect(call[:limits].pids_max).to eq(RuntimeImages::Builds::Config.build_pids)
     end
   end
 end
