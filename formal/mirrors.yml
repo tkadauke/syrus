@@ -46,15 +46,15 @@ models:
   - path: app/services/steps/pr_open.rb
     owner: PrOpen
     method: ensure_stack_base_fresh!
-    sha: bb5f24a535d0070a
+    sha: b3ffee4272e9985e
   - path: app/services/workflows/base.rb
     owner: Base
     method: self.stack_aware_pr_open
-    sha: 1e462262925b415a
+    sha: 31ce037993d62950
   - path: app/services/steps/stack_base_agent_rebase.rb
     owner: StackBaseAgentRebase
     method: call
-    sha: 1d4229aec30ceb95
+    sha: f5e255c84b117e75
 - model: ApprovalEffectBacking.lean
   mirrors:
   - path: app/services/mcp/tools/authorization_support.rb

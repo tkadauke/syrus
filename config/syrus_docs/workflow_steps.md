@@ -1000,11 +1000,15 @@ the parent was rebased meanwhile. If that replay conflicts, `pr_open` fails with
 `stack_base_rebase_conflict` and expands a recovery branch:
 `stack_base_agent_rebase -> grade loop repaired by landing_fix -> pr_open`. A
 second conflict in that last `pr_open` fails the Workflow instead of resolving
-again. A parent that keeps moving, or a replay that fails validation, still
-ends as `awaiting_stable_base`, which is retried. A replay that fails
-validation is undone before the step fails, so every retry replays onto the
-live parent and validates again; a rebased tree that failed validation is
-never published.
+again. A replay that applies cleanly but whose combined tree fails the
+required review-phase graders fails with `stack_base_validation_failed` and
+expands the same branch: the work is replayed again and `landing_fix` repairs
+the combined tree before the last `pr_open`. The failed replay is undone
+before the step fails, so a rebased tree that failed validation is never
+published. A parent that keeps moving ends as `awaiting_stable_base`, which is
+retried, and the Job is re-driven when its parent is amended or lands; a
+stacked Job that never got its PR is not left failed with nothing to pick it
+up again.
 
 Publication always starts from the validated implementation head: the head of
 the latest successful `implement`, `run_skill` or `coding_handoff_fix` Run.
@@ -1124,6 +1128,8 @@ unpublished work onto its restacked parent. It fetches the parent's current
 head, starts the replay again (skipping the agent if it now applies cleanly),
 and requires a completed rebase, a clean working tree, and a HEAD that
 descends from the parent. It fails if the agent leaves the conflict unresolved.
+After a replay that failed validation it replays the work again without the
+agent, and the grade loop that follows repairs the combined tree.
 
 ### auto_rebase
 

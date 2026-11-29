@@ -64,6 +64,40 @@ RSpec.describe StackRebaseCoordinator do
     end
   end
 
+  # Regression: a child whose pr_open failed on the stack base barrier has no
+  # PR, and the cascade returned early for it, so the parent moving or
+  # landing -- the change the child was waiting for -- never re-drove it.
+  describe "a child whose finished work never reached a PR" do
+    let(:workflow) { child.workflows.create!(trigger_kind: "initial", agent_provider: "claude", state: "failed") }
+    let!(:pr_open_step) { Step.create!(workflow: workflow, kind: "pr_open", position: 0, state: "failed") }
+
+    before do
+      child.update!(pr_number: nil, branch_name: nil, state: "failed")
+      workflow.set_artifact!(StackBaseFreshness::AWAITING_ARTIFACT, {
+        "parent_ref" => parent.branch_name, "reason" => "awaiting_stable_base"
+      })
+      run = Run.create!(job: child, step: pr_open_step, trigger_kind: "initial", agent_provider: "claude",
+                        state: "failed", finished_at: 1.hour.ago)
+      RunFailureClassification.find_or_initialize_by(run: run).update!(classification: "awaiting_stable_base", retryable: true,
+                                        confidence: 1.0, reason: "seeded", classified_at: 1.hour.ago)
+    end
+
+    it "re-drives its pr_open when the parent is amended" do
+      expect {
+        described_class.parent_amended(parent)
+      }.to change { pr_open_step.reload.runs.count }.by(1)
+      expect(pr_open_step.state).to eq("queued")
+      expect(child.reload.workflows.where(trigger_kind: "stack_rebase")).to be_empty
+    end
+
+    it "re-drives its pr_open when the parent lands" do
+      expect {
+        described_class.parent_merged(parent)
+      }.to change { pr_open_step.reload.runs.count }.by(1)
+      expect(child.reload.parent_job).to be_nil
+    end
+  end
+
   it "enqueues a stack_rebase workflow for leaf children when the parent is amended" do
     expect {
       described_class.parent_amended(parent)

@@ -116,6 +116,30 @@ RSpec.describe Steps::StackBaseAgentRebase, :ci_only do
     expect(workflow.reload.artifact(StackBaseFreshness::PREPARED_ARTIFACT)).to include("sha" => newest)
   end
 
+  # pr_open hands over a clean replay whose combined tree failed validation,
+  # after restoring the pre-replay head. The step replays the work again
+  # (no agent needed) so the grade loop after it can repair the tree.
+  it "replays a validation-failed handover onto the live parent without the agent" do
+    sh(parent_clone, "checkout", "-q", "main")
+    commit(parent_clone, "other.txt", "main edit\n")
+    sh(parent_clone, "push", "-q", "origin", "main")
+    sh(parent_clone, "checkout", "-q", "parent")
+    sh(parent_clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "rebase", "main")
+    sh(parent_clone, "push", "-q", "--force", "origin", "HEAD:refs/heads/#{parent_ref}")
+    live = sh(parent_clone, "rev-parse", "HEAD")
+    workflow.set_artifact!(Steps::PrOpen::StackBaseValidationFailed::ARTIFACT, {
+      "parent_ref" => parent_ref, "prepared_sha" => @prepared, "live_sha" => live,
+      "message" => "post-rebase validation failed", "detected_at" => Time.current.iso8601
+    })
+    expect(handler).not_to receive(:run_agent)
+
+    handler.call
+
+    expect(sh(child, "merge-base", "--is-ancestor", live, "HEAD")).to eq("")
+    expect(File.read(child.join("shared.txt"))).to eq("child edit\n")
+    expect(workflow.reload.artifact(StackBaseFreshness::PREPARED_ARTIFACT)).to include("ref" => parent_ref, "sha" => live)
+  end
+
   it "refuses to run without a recorded conflict" do
     expect { handler.call }.to raise_error(Steps::Base::StepFailed, /no recorded stack-base conflict/)
   end

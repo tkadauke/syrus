@@ -54,5 +54,50 @@ theorem after_resolved_publishes : after ⟨true, true, false⟩ = (.published, 
 
 theorem after_terminates : ∀ w ∈ worlds, (after w).2 ≤ 2 ∧ (after w).1 ≠ .budgetExhausted := by decide
 
+/-!
+## A clean replay whose combined tree fails validation
+
+The replay can also apply cleanly while the combined tree fails post-rebase
+validation: the child's work is incompatible with the parent's new commits.
+That was reported as `awaiting_stable_base` too, and every retry replayed the
+same clean rebase onto the same parent head and failed the same grader
+(`validation_before_never_publishes`). The Job was left failed without a PR.
+
+Now pr_open fails with `stack_base_validation_failed` and takes the same
+branch: `stack_base_agent_rebase` replays the work (no agent needed when it
+applies), the grade loop's `landing_fix` repairs the combined tree, and one
+plain `pr_open` publishes. `repairs` is the grade loop's outcome. A repaired
+tree publishes (`validation_after_repaired_publishes`), and every path ends
+within two pr_open attempts, never as an exhausted retry budget
+(`validation_after_terminates`).
+-/
+
+structure ValidationWorld where
+  repairs : Bool
+  parentMovesAgain : Bool
+  deriving DecidableEq, Repr
+
+/-- Before: each retry replays the same clean rebase and fails validation. -/
+def validationBefore (retries : Nat) : Outcome × Nat :=
+  (.budgetExhausted, retries + 1)
+
+/-- After: the replay applies, the grade loop repairs or exhausts, then one
+plain pr_open. -/
+def validationAfter (w : ValidationWorld) : Outcome × Nat :=
+  if !w.repairs then (.failedFinal, 1)
+  else if w.parentMovesAgain then (.failedFinal, 2)
+  else (.published, 2)
+
+def validationWorlds : List ValidationWorld :=
+  [true, false].flatMap fun r => [true, false].map fun p => ⟨r, p⟩
+
+theorem validation_before_never_publishes :
+    ∀ r ∈ [0, 1, 2, 3, 5, 10], (validationBefore r).1 ≠ .published := by decide
+
+theorem validation_after_repaired_publishes : validationAfter ⟨true, false⟩ = (.published, 2) := by decide
+
+theorem validation_after_terminates :
+    ∀ w ∈ validationWorlds, (validationAfter w).2 ≤ 2 ∧ (validationAfter w).1 ≠ .budgetExhausted := by decide
+
 end StackConflictRecovery
 end SyrusModel

@@ -343,6 +343,7 @@ module WorkEngine
       issues.concat(classify_resumable_sessions)
       issues.concat(classify_branch_divergence)
       issues.concat(classify_repeated_failure_circuits)
+      issues.concat(classify_stranded_stacked_publications)
       issues.concat(classify_retryable_failures)
       issues.concat(classify_nonretryable_failures)
       issues.concat(classify_cleanup_blockers)
@@ -3265,9 +3266,56 @@ module WorkEngine
       end
     end
 
+    # A stacked Job whose pr_open failed on the stack base barrier has no PR,
+    # so no PR-driven path will touch it again. When the combined tree failed
+    # validation without the repair branch, or the parent it was waiting for
+    # has since moved or landed, re-drive its pr_open (StackedPublicationRedrive).
+    # Each re-drive leaves a newer Run, so a re-drive that fails again is
+    # judged afresh rather than re-driven in a loop.
+    def classify_stranded_stacked_publications
+      runs.select(&:failed?).filter_map do |run|
+        candidate = stranded_stacked_publication_for(run)
+        next unless candidate
+        next if repeated_failure_circuit_open?(run)
+
+        issue(
+          kind: :stranded_stacked_publication,
+          severity: :warning,
+          affected_ids: ids_for(run),
+          safe_to_auto_repair: true,
+          recommended_repair_action: "redrive_stacked_publication",
+          evidence: run_evidence(run).merge(
+            reason: candidate.reason.to_s,
+            classification: run.run_failure_classification&.classification,
+            error_class: run.run_diagnostic&.error_class,
+            parent_job_id: run.job&.parent_job_id,
+            effective_base_branch: run.job&.effective_base_branch
+          ),
+          explanation: "#{job_label(run.job)} has no PR and its pr_open failed on the stack base barrier " \
+                       "(#{candidate.reason.to_s.humanize(capitalize: false)}); nothing else will re-drive it."
+        )
+      end
+    end
+
+    def stranded_stacked_publication_for(run)
+      @stranded_stacked_publications ||= {}
+      return @stranded_stacked_publications[run.id] if @stranded_stacked_publications.key?(run.id)
+
+      @stranded_stacked_publications[run.id] =
+        if run.failed? && run.step&.kind == "pr_open" && run.job&.open? &&
+           latest_workflow_run?(run) && failed_run_still_controls_step?(run) &&
+           !step_needs_terminal_run_reconciliation?(run.step)
+          candidate = StackedPublicationRedrive.candidate(run.job)
+          candidate if candidate&.run&.id == run.id
+        end
+    end
+
     def classify_retryable_failures
       runs.select(&:failed?).filter_map do |run|
         next if run.job&.closed?
+        # Re-driven as a stranded stacked publication instead; the retry
+        # ladder would only replay the same failure.
+        next if stranded_stacked_publication_for(run)
         # Every retry this issue can plan refuses an active Workflow, so while
         # the Workflow is still queued or running (e.g. a grade loop handling
         # its own failed graders) the plan could only ever be skipped.
@@ -3414,6 +3462,7 @@ module WorkEngine
     def classify_nonretryable_failures
       runs.select(&:failed?).filter_map do |run|
         next if run.job&.closed?
+        next if stranded_stacked_publication_for(run)
         next unless latest_workflow_run?(run)
         next if step_needs_terminal_run_reconciliation?(run.step)
         next if run.step&.superseded_retry_until_failure?

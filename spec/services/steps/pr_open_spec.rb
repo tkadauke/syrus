@@ -1818,13 +1818,32 @@ RSpec.describe Steps::PrOpen, :ci_only do
         expect(workflow.artifact("awaiting_stable_base")).to be_nil
       end
 
-      it "surfaces post-rebase validation failure as awaiting-stable-base" do
+      # Regression: a clean replay onto a parent that held still, whose
+      # combined tree failed a review-phase grader, was reported as
+      # awaiting_stable_base. The retry ladder replayed the same rebase onto
+      # the same parent head and failed the same grader until its budget ran
+      # out, leaving the Job failed with no PR. The parent is not what is
+      # wrong, so the failure hands the tree to the repair branch instead.
+      it "hands a replay that fails post-rebase validation to the repair branch instead of awaiting a stable base" do
         barrier = instance_double(StackBaseFreshness)
-        allow(barrier).to receive(:ensure_fresh!).and_raise(StackBaseFreshness::ValidationFailed.new("graders red"))
+        allow(barrier).to receive(:ensure_fresh!).and_raise(
+          StackBaseFreshness::ValidationFailed.new(
+            "post-rebase validation failed after rebasing onto #{parent.branch_name} (cccccccc)",
+            evidence: { "parent_ref" => parent.branch_name, "prepared_sha" => "a" * 40, "live_sha" => "c" * 40 }
+          )
+        )
         allow(StackBaseFreshness).to receive(:new).and_return(barrier)
 
-        expect { handler.send(:ensure_stack_base_fresh!) }.to raise_error(described_class::AwaitingStableBase, "graders red")
-        expect(workflow.reload.artifact("awaiting_stable_base")["reason"]).to eq("validation_failed")
+        expect { handler.send(:ensure_stack_base_fresh!) }
+          .to raise_error(described_class::StackBaseValidationFailed, /post-rebase validation failed/) { |e|
+            expect(e.problem.code).to eq("stack_base_validation_failed")
+            expect(e.problem).not_to be_retryable
+          }
+        expect(pr_open_step.reload.details).to include("failure_code" => "stack_base_validation_failed")
+        expect(workflow.reload.artifact("stack_base_validation_failed")).to include(
+          "parent_ref" => parent.branch_name, "prepared_sha" => "a" * 40, "live_sha" => "c" * 40
+        )
+        expect(workflow.artifact("awaiting_stable_base")).to be_nil
       end
 
       it "does not release dependents when the published head no longer descends from the live parent" do

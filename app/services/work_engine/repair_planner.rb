@@ -1043,6 +1043,24 @@ module WorkEngine
         end
       end
 
+      class StrandedStackedPublication < Base
+        def plan
+          automatic_plan(
+            "redrive_stacked_publication",
+            primary_run,
+            "The stacked Job has no PR and its pr_open failed on the stack base barrier; re-drive pr_open so the " \
+            "replay onto the parent runs again and a failed validation takes the repair branch.",
+            execution_steps: [ "StackedPublicationRedrive.call", "RetryFailedStepEnqueuer.call" ],
+            preconditions: {
+              run_state: "failed",
+              step_kind: "pr_open",
+              pr_number: nil,
+              reason: issue.evidence["reason"] || issue.evidence[:reason]
+            }
+          )
+        end
+      end
+
       class NonretryableSemanticGitFailure < Base
         def plan
           return rebuild_work_unit if rebuild_unit_retry?

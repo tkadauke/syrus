@@ -2495,6 +2495,21 @@ module WorkEngine
         end
       end
 
+      class RedriveStackedPublication < Base
+        def perform
+          run = target_run
+          return skipped("Run no longer exists") unless run
+
+          job = run.job
+          candidate = StackedPublicationRedrive.candidate(job)
+          return skipped("#{job_label(job)} is no longer a stranded stacked publication") unless candidate
+          return skipped("#{run_label(run)} no longer controls #{job_label(job)}'s pr_open") unless candidate.run.id == run.id
+
+          redrive = StackedPublicationRedrive.call(candidate)
+          redrive.started? ? success("#{redrive.message} with #{run_label(redrive.run)}") : skipped(redrive.message)
+        end
+      end
+
       class RebuildMergeTrain < Base
         def perform
           workflow = target_workflow

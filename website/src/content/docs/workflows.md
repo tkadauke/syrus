@@ -79,7 +79,11 @@ A Job stacked on another Job's branch may finish after its parent was rebased.
 publishing. If the replay conflicts, it expands a recovery branch,
 `stack_base_agent_rebase -> grade loop repaired by landing_fix -> pr_open`, so
 an agent resolves the conflict in the same workspace instead of the Job
-failing. A second conflict fails the Job with a clear reason.
+failing. A second conflict fails the Job with a clear reason. A replay that
+applies cleanly but whose combined result fails the review graders takes the
+same branch, so `landing_fix` repairs the combined tree rather than the same
+replay being retried. A stacked Job that is waiting for its parent to settle
+is picked up again when the parent changes or lands.
 
 `pr_open` always publishes the implementation the reviews and graders
 validated. When the replay leaves nothing to publish, Syrus compares the
