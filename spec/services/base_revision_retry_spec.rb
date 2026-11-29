@@ -778,7 +778,10 @@ RSpec.describe BaseRevisionRetry do
     elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
 
     expect(result).to have_attributes(ran: false, reason: "base_retry_timed_out")
-    expect(elapsed).to be < 2.5
+    # The child sleeps 5s: finishing well before that proves the timeout killed
+    # it. A tighter bound measured the kill grace under parallel-suite load and
+    # failed intermittently.
+    expect(elapsed).to be < 4
     expect(SpawnedProcess.order(:id).last).to have_attributes(
       kind: "grader",
       run: grader_run,
