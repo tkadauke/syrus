@@ -14,6 +14,12 @@ module Prompts
       TEXT
     end
 
+    # The security review covers the whole change since the Job's base, not
+    # only the latest repair (Steps::SecurityReview#review_base_ref).
+    def change_manifest_heading
+      "Changed files in the whole change, from where this branch leaves its base:"
+    end
+
     def prior_review_context
       return "Prior security review findings: none." if @prior_findings.empty?
 

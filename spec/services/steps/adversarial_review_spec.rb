@@ -101,7 +101,8 @@ RSpec.describe Steps::AdversarialReview do
 
       handler.send(:capture_review_evidence!)
 
-      expect(workspace).to have_received(:ensure_commits_present!).with([ base_sha, reviewed_head_sha ]).ordered
+      expect(workspace).to have_received(:ensure_commits_present!).with([ reviewed_head_sha ]).ordered
+      expect(workspace).to have_received(:ensure_commits_present!).with([ base_sha ]).ordered
       expect(ReviewEvidence::Capture).to have_received(:call).with(hash_including(base_ref: base_sha)).ordered
     end
 

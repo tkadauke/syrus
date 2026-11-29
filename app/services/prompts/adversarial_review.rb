@@ -118,8 +118,12 @@ module Prompts
       ].join("\n")
     end
 
-    def change_manifest
+    def change_manifest_heading
       agentic_label = feedback_workflow? ? "respond" : "implement"
+      "Changed files from the latest succeeded #{agentic_label} step:"
+    end
+
+    def change_manifest
       files = changed_files
       file_lines =
         if files.empty?
@@ -135,7 +139,7 @@ module Prompts
         end
 
       [
-        "Changed files from the latest succeeded #{agentic_label} step:",
+        change_manifest_heading,
         *file_lines,
         "",
         "Do not rely on this manifest alone. Inspect the workspace directly before deciding:",

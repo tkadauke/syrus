@@ -17,6 +17,8 @@ Admins can change the instance default in Admin Settings. A repository's detail
 page shows its default-branch `.syrus.yml` security review rounds and criteria
 alongside the other repository review configuration.
 
+Every security review round covers the whole change: the diff from where the Job's branch leaves its base (the merge base with the target branch, or with the stack parent's branch for a stacked Job) to the reviewed HEAD. It does not review only the latest repair, so code written in earlier adversarial-review iterations is always part of the security review. On feedback workflows it likewise reviews the whole pull request, not only the response to the feedback. The frozen evidence records that same base and HEAD.
+
 The reviewer is read-only. A `needs_work` verdict feeds its critique to the next repair step; `approved` ends the loop. Every requested opinion receives a repair reaction, including the final configured round. If that final repair changes HEAD, the old evidence becomes stale, a pending warning identifies the repaired HEAD as not re-reviewed because the budget was exhausted, and the workflow continues instead of failing. Provider routing rules can select a provider with the `security_review` step-kind trigger. Review rules may also name an installation-local coworker reviewer separately from the provider/model that executes the review. Only active coworkers owned by the Job owner and granted `code.read` for the repository are selectable. The rule stores an opaque target reference plus a safe display snapshot; coworker identities never belong in `.syrus.yml`.
 Every new security reviewer Run records the same immutable, SHA-bound evidence
 as adversarial review. Verdict submission rejects a changed head or canonical

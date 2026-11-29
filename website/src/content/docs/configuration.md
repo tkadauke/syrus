@@ -985,6 +985,12 @@ that round count with `rounds`, require reviewer availability with
 shows the configured rounds and criteria alongside the other `.syrus.yml`
 review settings. Routing rules can select a provider for the
 `security_review` step kind.
+
+Each security review round reads the whole change, from where the Job's branch
+leaves its target branch (or its stack parent, for a stacked Job) to the
+reviewed commit, rather than only the latest repair. Code written in earlier
+adversarial-review rounds is always security-reviewed.
+
 ## Plugin configuration
 
 Plugins can extend `.syrus.yml` without adding plugin-specific fields to the

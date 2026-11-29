@@ -26,6 +26,8 @@ module Workflows
   # adversarial review loop, that's the top-level `implement`; each later
   # review gate reviews whatever the preceding technical or organizational
   # gate last produced (the original implementation or its last repair).
+  # The security review is the exception: every round reviews the whole
+  # change from the Job's merge base (Steps::SecurityReview#review_base_ref).
   # On a `needs_work` verdict, a repair `implement` is always inserted,
   # unconditionally, regardless of remaining budget; if review budget
   # remains, another review follows it, repeating the same decision. Once

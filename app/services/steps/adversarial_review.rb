@@ -222,9 +222,17 @@ module Steps
     # still cannot be obtained is an infrastructure failure of this Run -- the
     # capture below fails with a retry-the-step problem, never one that sends
     # the implementation back to be redone.
+    #
+    # The reviewed head comes first: a review whose base is derived from the
+    # head (SecurityReview's merge base with the Job's base branch) can only
+    # compute it once the head is in the checkout.
     def ensure_reviewed_commits_present!
-      wanted = [ review_base_ref, step.details.to_h["reviewed_head_sha"] ]
-        .map(&:to_s).select { |ref| ref.match?(/\A\h{40}\z/) }
+      ensure_review_commits_present!(step.details.to_h["reviewed_head_sha"])
+      ensure_review_commits_present!(review_base_ref)
+    end
+
+    def ensure_review_commits_present!(*refs)
+      wanted = refs.map(&:to_s).select { |ref| ref.match?(/\A\h{40}\z/) }
       return if wanted.empty? || !workspace.respond_to?(:ensure_commits_present!)
 
       missing = workspace.ensure_commits_present!(wanted)
