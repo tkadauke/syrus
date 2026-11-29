@@ -178,7 +178,9 @@ describe("AchievementsWorkbench", () => {
 
   it("applies responsive viewport presets to the preview frame", async () => {
     renderPage("/admin/achievements_workbench?viewport=phone")
-    expect((await screen.findByTestId("workbench-preview")).style.width).toBe("390px")
+    const preview = await screen.findByTestId("workbench-preview")
+    expect(preview.style.width).toBe("390px")
+    expect(within(preview).getByTestId("achievement-reveal").parentElement).toHaveClass("overflow-hidden")
   })
 
   it("forces reduced or full motion regardless of the system setting", async () => {
