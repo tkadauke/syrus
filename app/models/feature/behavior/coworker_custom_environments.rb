@@ -2,19 +2,24 @@ class Feature
   class Behavior
     class CoworkerCustomEnvironments < Behavior
       def validate_enablement
+        @validated_readiness = nil
         return unless feature.enabled? && feature.will_save_change_to_enabled?
-        return if readiness.fetch(:healthy)
 
-        feature.errors.add(:enabled, :prerequisites_unhealthy, value: readiness)
+        @validated_readiness = current_readiness
+        return if @validated_readiness.fetch(:healthy)
+
+        feature.errors.add(:enabled, :prerequisites_unhealthy, value: @validated_readiness)
       end
 
-      def payload = { readiness: readiness }
+      def payload
+        readiness = @validated_readiness || current_readiness
+        @validated_readiness = nil
+        { readiness: readiness }
+      end
 
       private
 
-      def readiness
-        @readiness ||= Features::CoworkerCustomEnvironmentsReadiness.call
-      end
+      def current_readiness = Features::CoworkerCustomEnvironmentsReadiness.call
     end
   end
 end

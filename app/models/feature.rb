@@ -170,7 +170,10 @@ class Feature < ApplicationRecord
   end
 
   def behavior
-    @behavior ||= Feature::Behavior.for(self)
+    return @behavior if defined?(@behavior_slug) && @behavior_slug == slug
+
+    @behavior_slug = slug
+    @behavior = Feature::Behavior.for(self)
   end
 
   private

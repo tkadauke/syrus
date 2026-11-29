@@ -70,12 +70,15 @@ RSpec.describe Features::CoworkerCustomEnvironmentsReadiness do
   it "checks plugin, registry, namespace, builder, egress, scanner, queue, and retention inputs" do
     plugin_scope = instance_double(ActiveRecord::Relation, pluck: described_class::REQUIRED_PLUGINS)
     allow(PluginRecord).to receive(:where).and_return(plugin_scope)
+    plugin_health = instance_double(Syrus::PluginHealth, healthy?: true)
+    allow(Syrus::PluginRegistry).to receive(:health).and_return(plugin_health)
     configuration = instance_double(RuntimeImages::OciRegistry::Configuration, credential?: true)
     allow(RuntimeImages::OciRegistry::Configuration).to receive(:from_env).and_return(configuration)
     allow(RuntimeImageNamespace).to receive(:where).and_return(instance_double(ActiveRecord::Relation, exists?: true))
     allow(RuntimeImages::Builds).to receive(:builder_available?).and_return(true)
     allow(RuntimeImages::Builds::Config).to receive(:worker_confined?).and_return(true)
-    allow(RuntimeImageBuildNetworkRule).to receive(:exists?).and_return(true)
+    allow(RuntimeImageBuildNetworkRule).to receive(:enabled)
+      .and_return(instance_double(ActiveRecord::Relation, exists?: true))
     allow(RuntimeImageScanEvidence).to receive(:maximum).with(:scanned_at).and_return(Time.current)
     allow(InstanceVersion).to receive(:worker_queue_live?).and_return(true)
     retention = instance_double(RetentionPolicySetting, retention_seconds: 1.day.to_i)
@@ -83,6 +86,26 @@ RSpec.describe Features::CoworkerCustomEnvironmentsReadiness do
 
     expect(%i[plugins registry namespaces builder egress scanner queues retention].map { |name| readiness.send(name).healthy })
       .to all(be(true))
+  end
+
+  it "rejects an enabled required plugin that is unhealthy" do
+    plugin_scope = instance_double(ActiveRecord::Relation, pluck: described_class::REQUIRED_PLUGINS)
+    allow(PluginRecord).to receive(:where).and_return(plugin_scope)
+    plugin_health = instance_double(Syrus::PluginHealth)
+    allow(plugin_health).to receive(:healthy?) { |name| name != "container_execution" }
+    allow(Syrus::PluginRegistry).to receive(:health).and_return(plugin_health)
+
+    expect(readiness.send(:plugins)).to have_attributes(key: "plugins", healthy: false)
+  end
+
+  it "requires at least one enabled build egress rule" do
+    RuntimeImageBuildNetworkRule.create!(source_class: "source_host", host: "github.com", enabled: false)
+
+    expect(readiness.send(:egress)).to have_attributes(key: "egress", healthy: false)
+
+    RuntimeImageBuildNetworkRule.first!.update!(enabled: true)
+
+    expect(readiness.send(:egress)).to have_attributes(key: "egress", healthy: true)
   end
 
   it "requires a valid definition and an active standard base for every platform" do
