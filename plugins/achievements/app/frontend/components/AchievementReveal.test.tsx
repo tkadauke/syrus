@@ -121,7 +121,22 @@ describe("AchievementRevealQueue", () => {
   })
 
   it("renders the full ceremonial phases and metadata-selected emblem", async () => {
-    render(<AchievementRevealQueue acknowledge={vi.fn().mockResolvedValue(undefined)} motion="full" reveals={[unlock(1, { rarity: "imperial", presentation: { title_key: "achievements:example.first_job_landed.title", inscription_key: "achievements:example.first_job_landed.inscription", glyph: "phoenix" } })]} />)
+    render(
+      <AchievementRevealQueue
+        acknowledge={vi.fn().mockResolvedValue(undefined)}
+        motion="full"
+        reveals={[
+          unlock(1, {
+            rarity: "imperial",
+            presentation: {
+              title_key: "achievements:example.first_job_landed.title",
+              inscription_key: "achievements:example.first_job_landed.inscription",
+              glyph: "phoenix"
+            }
+          })
+        ]}
+      />
+    )
     const reveal = await screen.findByTestId("achievement-reveal")
     expect(reveal).toHaveClass("achievement-reveal--full")
     expect(reveal.querySelector(".achievement-reveal__rays")).toBeInTheDocument()
