@@ -68,6 +68,72 @@ RSpec.describe MaintenanceTasks::Definitions::JobClosureReasonBackfill do
     expect(job.reload.closure_reason).to eq("obsolete")
   end
 
+  it "marks a canonical cancelled Job without better evidence as examined so the task converges" do
+    job = Factories.job_record(user:, repository:, state: "implemented")
+    StateTransition.with_source("operator", user:) do
+      job.update!(closure_reason: "cancelled")
+      job.close!
+    end
+    expect(definition.estimate_total_units).to eq(1)
+
+    first = definition.perform_batch(task)
+
+    expect(first.processed).to eq(1)
+    expect(job.reload.closure_reason).to eq("cancelled")
+    expect(StateTransition.for_subject(job).where(to_state: "closed").recent.first.metadata)
+      .to include("closure_reason_backfill" => "kept")
+    expect(definition.estimate_total_units).to eq(0)
+    expect(definition).not_to be_pending
+
+    rerun = definition.perform_batch(OpenStruct.new(checkpoint: {}, current_step_key: nil, current_step_title: nil))
+
+    expect(rerun.processed).to eq(0)
+    expect(StateTransition.for_subject(job).where(event_name: "closure_reason_backfill")).to be_empty
+  end
+
+  it "records a backfill marker when a kept cancelled Job has no closing transition" do
+    job = Factories.job_record(user:, repository:, state: "closed", closure_reason: "cancelled")
+    StateTransition.for_subject(job).delete_all
+
+    definition.perform_batch(task)
+
+    expect(job.reload.closure_reason).to eq("cancelled")
+    expect(StateTransition.for_subject(job).sole).to have_attributes(event_name: "closure_reason_backfill")
+    expect(definition.estimate_total_units).to eq(0)
+  end
+
+  it "still refines a cancelled Job with a canonical Job into a duplicate" do
+    canonical = Factories.job_record(user:, repository:)
+    duplicate = Factories.job_record(user:, repository:, state: "closed", closure_reason: "cancelled", canonical_job: canonical)
+
+    definition.perform_batch(task)
+
+    expect(duplicate.reload.closure_reason).to eq("duplicate")
+    expect(StateTransition.for_subject(duplicate).where(to_state: "closed").recent.first.metadata).to include(
+      "closure_reason_backfill" => "normalized",
+      "closure_references" => [ { "type" => "job", "id" => canonical.id } ]
+    )
+    expect(definition.estimate_total_units).to eq(0)
+  end
+
+  it "maps a missing reason on a non-main-grader Job only from recorded evidence" do
+    landed = Factories.job_record(user:, repository:, state: "closed", closure_reason: nil, landed_sha: "abc")
+    recorded = Factories.job_record(user:, repository:, state: "implemented")
+    StateTransition.with_source("operator", user:, reason: "obsolete") { recorded.close! }
+    recorded.update_columns(closure_reason: nil)
+    unknown = Factories.job_record(user:, repository:, state: "closed", closure_reason: nil)
+    expect(definition.estimate_total_units).to eq(3)
+
+    definition.perform_batch(task)
+
+    expect(landed.reload.closure_reason).to eq("pr_merged")
+    expect(recorded.reload.closure_reason).to eq("obsolete")
+    expect(unknown.reload.closure_reason).to be_nil
+    expect(StateTransition.for_subject(unknown).where(to_state: "closed").recent.first.metadata)
+      .to include("closure_reason_backfill" => "kept")
+    expect(definition.estimate_total_units).to eq(0)
+  end
+
   it "is idempotent after its checkpoint reaches the end" do
     job = Factories.job_record(user:, repository:, state: "closed", closure_reason: "no_changes")
 
