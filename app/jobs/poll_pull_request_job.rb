@@ -64,7 +64,7 @@ class PollPullRequestJob < ApplicationJob
         return
       end
 
-      return close_with("syrus_stop") if has_label?(@pr, "syrus-stop")
+      return close_with("cancelled") if has_label?(@pr, "syrus-stop")
 
       react_to_pr_reviews
       react_to_pr_comments

@@ -1415,14 +1415,14 @@ RSpec.describe Epic, :ci_only do
     end
   end
 
-  it "treats no_changes child Jobs as complete" do
+  it "treats not_needed child Jobs as complete" do
     epic = described_class.create!(user: user, repository: repository, title: "Already shipped", state: "in_progress")
-    child_job(epic: epic, number: 32, closure_reason: "no_changes")
+    child_job(epic: epic, number: 32, closure_reason: "not_needed")
 
     expect(epic).to be_complete
   end
 
-  it "auto-completes in-progress Epics with mixed merged and no_changes child Jobs" do
+  it "auto-completes in-progress Epics with mixed merged and not_needed child Jobs" do
     epic = described_class.create!(user: user, repository: repository, title: "Mixed landing", state: "in_progress")
     merged_job = child_job(epic: epic, number: 33)
     no_changes_job = child_job(epic: epic, number: 34)
@@ -1432,7 +1432,7 @@ RSpec.describe Epic, :ci_only do
       merged_job.close!
 
       expect {
-        no_changes_job.update!(closure_reason: "no_changes")
+        no_changes_job.update!(closure_reason: "not_needed")
         no_changes_job.close!
       }.to change { epic.reload.state }.from("in_progress").to("done")
       expect(epic.done_at).to eq(Time.current)

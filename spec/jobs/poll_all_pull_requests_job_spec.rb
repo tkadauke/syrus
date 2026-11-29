@@ -11,7 +11,7 @@ RSpec.describe PollAllPullRequestsJob do
     Factories.job(repository: repo, issue_number: 2)  # open, no PR
     closed_with_pr = Factories.job(repository: repo, issue_number: 3).tap do |j|
       j.update!(pr_number: 3)
-      j.close_with_reason!("manual")
+      j.close_with_reason!("cancelled")
     end
 
     expect {
@@ -178,7 +178,7 @@ RSpec.describe PollAllPullRequestsJob do
     # Closed — must NOT be polled
     closed_fork = Factories.job(repository: repo, issue_number: 9, target_repository: upstream).tap do |j|
       j.update!(fork_review_pr_number: 23)
-      j.close_with_reason!("manual")
+      j.close_with_reason!("cancelled")
     end
 
     expect {

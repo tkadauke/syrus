@@ -763,9 +763,9 @@ RSpec.describe Job, :ci_only do
 
     it "stores closure_reason via close_with_reason!" do
       job = Factories.job
-      job.close_with_reason!("manual")
+      job.close_with_reason!("cancelled")
       expect(job).to be_closed
-      expect(job.closure_reason).to eq("manual")
+      expect(job.closure_reason).to eq("cancelled")
     end
 
     it "closes main_grader jobs instead of leaving them implemented" do
@@ -3947,7 +3947,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
 
         job.cancel_new_coding_job!(reason: "replaced")
 
-        expect(job.reload.closure_reason).to eq("replaced")
+        expect(job.reload.closure_reason).to eq("superseded")
       end
 
       it "returns false when job is not in coding state" do

@@ -146,19 +146,19 @@ RSpec.describe PollPullRequestJob, :ci_only do
       expect(reloaded.grace_period_expires_at).to be_present
     end
 
-    it "closes the Job with reason=no_changes when a closed PR has no unique patches left" do
-      allow(ClosedPullRequestResolution).to receive(:reason).and_return("no_changes")
+    it "closes the Job with reason=not_needed when a closed PR has no unique patches left" do
+      allow(ClosedPullRequestResolution).to receive(:reason).and_return("not_needed")
       stub_pr(state: "closed", merged: false)
 
       described_class.perform_now(job.id)
 
-      expect(job.reload.closure_reason).to eq("no_changes")
+      expect(job.reload.closure_reason).to eq("not_needed")
     end
 
-    it "closes the Job with reason=syrus_stop when the PR carries the syrus-stop label" do
+    it "closes the Job with reason=cancelled when the PR carries the syrus-stop label" do
       stub_pr(labels: %w[syrus-stop])
       described_class.perform_now(job.id)
-      expect(job.reload.closure_reason).to eq("syrus_stop")
+      expect(job.reload.closure_reason).to eq("cancelled")
     end
 
     it "leaves the Job open on a new APPROVED review when auto-merge is enabled" do
@@ -2054,7 +2054,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
   describe "guards" do
     it "no-ops when the Job is already closed" do
       stub_pr  # Need it because before block doesn't always run for guards
-      job.close_with_reason!("manual")
+      job.close_with_reason!("cancelled")
       expect {
         described_class.perform_now(job.id)
       }.not_to change { job.runs.count }
@@ -2224,8 +2224,8 @@ RSpec.describe PollPullRequestJob, :ci_only do
       expect(fork_job.branch_deleted_at).to be_nil
     end
 
-    it "deletes the fork branch when the upstream PR closes with no_changes" do
-      allow(ClosedPullRequestResolution).to receive(:reason).and_return("no_changes")
+    it "deletes the fork branch when the upstream PR closes with not_needed" do
+      allow(ClosedPullRequestResolution).to receive(:reason).and_return("not_needed")
       stub_request(:get, upstream_pr_url).with(query: hash_including({})).to_return(
         status: 200, headers: { "Content-Type" => "application/json" },
         body: { number: 20, state: "closed", merged: false, labels: [],
