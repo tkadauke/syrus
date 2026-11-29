@@ -291,6 +291,11 @@ RSpec.configure do |config|
     # The memoized coworker tool surface depends on plugin enablement; don't
     # let one example's plugin state leak into the next.
     McpToolRegistry.reset_coworker_surface! if defined?(McpToolRegistry)
+    # Chat tool parity memoizes its participants from the installed plugin
+    # set. An example that stubs or resets the registry and happens to be the
+    # first to ask fixes that set for the rest of the process -- a later
+    # coworker chat then lists no coworker tools.
+    Mcp::ChatToolParity.reset! if defined?(Mcp::ChatToolParity)
     # Families plugins define at load time (mail, personal_calendar) are not
     # built-ins, so an example that resets the registry to built-ins dropped
     # them for the rest of the process and the generated plugin docs came out

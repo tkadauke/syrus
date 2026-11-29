@@ -131,6 +131,21 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
     end
   end
 
+  # Defined order on purpose: the second example checks what the first one
+  # leaves behind for the next example in the process.
+  describe "chat tool parity participants between examples", order: :defined do
+    it "memoizes whatever plugin set the registry reports when first asked" do
+      Mcp::ChatToolParity.reset!
+      allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([])
+
+      expect(Mcp::ChatToolParity.participants).to eq([])
+    end
+
+    it "does not carry an earlier example's participants into the next one" do
+      expect(Mcp::ChatToolParity.participants.map(&:context)).to include(:coworker)
+    end
+  end
+
   describe ".with_default_beta_mode" do
     it "does not rewrite the suite default for ordinary core and plugin examples" do
       AppSetting.current.update!(beta_mode_enabled: true)
