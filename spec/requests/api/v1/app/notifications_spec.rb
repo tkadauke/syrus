@@ -204,15 +204,29 @@ RSpec.describe "API: /api/v1/app/notifications", type: :request do
 
     post "/api/v1/app/notifications/reconcile", params: {
       delivered_notification_ids: [ older.id, newer.id, unrelated.id, foreign.id ],
-      opened_notification_id: newer.id
+      opened_notification_ids: [ newer.id, unrelated.id, foreign.id ]
     }, as: :json
 
     expect(response).to have_http_status(:ok)
     expect(newer.reload.read_at).to be_present
+    expect(unrelated.reload.read_at).to be_present
     expect(older.reload.read_at).to be_nil
-    expect(parse_body["actionable_notification_ids"]).to contain_exactly(older.id, unrelated.id)
-    expect(parse_body["unread_count"]).to eq(2)
+    expect(parse_body["actionable_notification_ids"]).to contain_exactly(older.id)
+    expect(parse_body["unread_count"]).to eq(1)
     expect(foreign.reload.read_at).to be_nil
+  end
+
+  it "accepts the legacy scalar opened notification ID" do
+    sign_in_as(user)
+    notification = notification_for(user)
+
+    post "/api/v1/app/notifications/reconcile", params: {
+      delivered_notification_ids: [ notification.id ],
+      opened_notification_id: notification.id
+    }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(notification.reload.read_at).to be_present
   end
 
   it "bounds delivered notification reconciliation" do
@@ -220,6 +234,18 @@ RSpec.describe "API: /api/v1/app/notifications", type: :request do
 
     post "/api/v1/app/notifications/reconcile", params: {
       delivered_notification_ids: (1..(Api::V1::App::NotificationsController::RECONCILE_LIMIT + 1)).to_a
+    }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "code")).to eq("too_many_notification_ids")
+  end
+
+  it "bounds opened notification reconciliation" do
+    sign_in_as(user)
+
+    post "/api/v1/app/notifications/reconcile", params: {
+      delivered_notification_ids: [],
+      opened_notification_ids: (1..(Api::V1::App::NotificationsController::RECONCILE_LIMIT + 1)).to_a
     }, as: :json
 
     expect(response).to have_http_status(:unprocessable_content)

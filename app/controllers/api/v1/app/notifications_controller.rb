@@ -25,8 +25,10 @@ module Api
         # delivered. Read alerts and older alerts for the same subject are no
         # longer actionable and can be removed locally.
         def reconcile
-          delivered_ids = Array(params[:delivered_notification_ids]).filter_map { |value| Integer(value, exception: false) }.uniq
-          if delivered_ids.length > RECONCILE_LIMIT
+          delivered_ids = parsed_notification_ids(params[:delivered_notification_ids])
+          opened_ids = parsed_notification_ids(params[:opened_notification_ids])
+          opened_ids |= parsed_notification_ids(params[:opened_notification_id])
+          if delivered_ids.length > RECONCILE_LIMIT || opened_ids.length > RECONCILE_LIMIT
             return render_error(
               "too_many_notification_ids",
               I18n.t("mobile_devices.reconcile.too_many_ids", limit: RECONCILE_LIMIT),
@@ -34,7 +36,7 @@ module Api
             )
           end
 
-          mark_opened_notification_read(delivered_ids)
+          mark_opened_notifications_read(delivered_ids, opened_ids)
           candidates = Current.user.notifications.where(id: delivered_ids, read_at: nil).order(created_at: :desc, id: :desc)
           actionable_ids = candidates.to_a.uniq(&:mobile_grouping_identifier).map(&:id)
 
@@ -56,15 +58,18 @@ module Api
 
         private
 
-        def mark_opened_notification_read(delivered_ids)
-          opened_id = Integer(params[:opened_notification_id], exception: false)
-          return unless opened_id && delivered_ids.include?(opened_id)
+        def parsed_notification_ids(value)
+          Array(value).filter_map { |item| Integer(item, exception: false) }.uniq
+        end
 
-          notification = Current.user.notifications.find_by(id: opened_id, read_at: nil)
-          return unless notification
+        def mark_opened_notifications_read(delivered_ids, opened_ids)
+          notification_ids = opened_ids & delivered_ids
+          notification_ids = Current.user.notifications.where(id: notification_ids, read_at: nil).pluck(:id)
+          return if notification_ids.empty?
 
-          notification.update!(read_at: Time.current)
-          broadcast_read_update(notification_ids: [ notification.id ], read_at: notification.read_at)
+          read_at = Time.current
+          Current.user.notifications.where(id: notification_ids).update_all(read_at: read_at)
+          broadcast_read_update(notification_ids: notification_ids, read_at: read_at)
         end
 
         def notifications_payload(relation)

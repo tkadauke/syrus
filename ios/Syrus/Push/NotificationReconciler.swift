@@ -52,8 +52,10 @@ final class SystemDeliveredNotificationManager: DeliveredNotificationManaging {
 /// foreground/page-activity retry.
 @MainActor
 final class NotificationReconciler {
+    static let limit = 100
+
     enum Outcome: Equatable {
-        case applied
+        case applied(openedNotificationIDs: [Int])
         case unavailable
         case busy
         case stale
@@ -71,7 +73,7 @@ final class NotificationReconciler {
     @discardableResult
     func reconcile(
         server: ServerURL?,
-        openedNotificationID: Int? = nil,
+        openedNotificationIDs: [Int] = [],
         via performer: WebRequestPerforming,
         remainsSelected: () -> Bool = { true }
     ) async -> Outcome {
@@ -81,9 +83,18 @@ final class NotificationReconciler {
         defer { isReconciling = false }
 
         let selectedServerID = PushRegistrationService.serverIdentifier(for: server)
-        let delivered = await manager.deliveredNotifications().filter { $0.serverID == selectedServerID }
+        let allDelivered = await manager.deliveredNotifications().filter { $0.serverID == selectedServerID }
+        let requestedOpenedIDs = Set(openedNotificationIDs.prefix(Self.limit))
+        let openedDelivered = allDelivered.filter { requestedOpenedIDs.contains($0.notificationID) }
+        let otherDelivered = allDelivered.filter { !requestedOpenedIDs.contains($0.notificationID) }
+        let delivered = Array((openedDelivered + otherDelivered).prefix(Self.limit))
+        let deliveredIDs = Set(delivered.map(\.notificationID))
+        let openedNotificationIDs = openedNotificationIDs.filter { deliveredIDs.contains($0) }.prefix(Self.limit)
         var body: [String: Any] = ["delivered_notification_ids": delivered.map(\.notificationID)]
-        if let openedNotificationID { body["opened_notification_id"] = openedNotificationID }
+        if !openedNotificationIDs.isEmpty {
+            body["opened_notification_ids"] = Array(openedNotificationIDs)
+            body["opened_notification_id"] = openedNotificationIDs[0]
+        }
 
         guard let response = try? await performer.perform(method: "POST", path: Self.path, jsonBody: body),
               response.status == 200,
@@ -98,6 +109,6 @@ final class NotificationReconciler {
         let staleRequestIDs = delivered.filter { !actionableIDs.contains($0.notificationID) }.map(\.requestIdentifier)
         if !staleRequestIDs.isEmpty { manager.removeDeliveredNotifications(withIdentifiers: staleRequestIDs) }
         try? await manager.setBadgeCount(unreadCount)
-        return .applied
+        return .applied(openedNotificationIDs: Array(openedNotificationIDs))
     }
 }
