@@ -1,8 +1,16 @@
 module PendingActions
   class CoworkerEnvironmentAction < Syrus::Host::PendingActionBase
+    ACTION_KEYS = []
     REASON_MAX_LENGTH = 500
 
     admin_only!
+
+    def self.environment_action_key(key)
+      ACTION_KEYS << key.to_s
+      action_key(key)
+    end
+
+    def self.supports_action?(key) = ACTION_KEYS.include?(key.to_s)
 
     def validate_payload(errors)
       errors.add(:payload, "environment_id is required") if payload["environment_id"].blank?
@@ -39,7 +47,7 @@ module PendingActions
   end
 
   class ApproveCoworkerEnvironmentPublication < CoworkerEnvironmentAction
-    action_key "approve_coworker_environment_publication"
+    environment_action_key "approve_coworker_environment_publication"
     def perform
       require_feature!
       risk = Coworkers::EnvironmentTools::RequestPublication.publication_risk(environment, revision)
@@ -52,7 +60,7 @@ module PendingActions
   end
 
   class DenyCoworkerEnvironmentPublication < CoworkerEnvironmentAction
-    action_key "deny_coworker_environment_publication"
+    environment_action_key "deny_coworker_environment_publication"
     def perform
       require_feature!
       raise Coworkers::EnvironmentRevision::InvalidTransition, "only a candidate can be denied" unless revision.candidate?
@@ -61,7 +69,7 @@ module PendingActions
   end
 
   class RollbackCoworkerEnvironment < CoworkerEnvironmentAction
-    action_key "rollback_coworker_environment"
+    environment_action_key "rollback_coworker_environment"
     def perform
       require_feature!
       lifecycle.rollback!(actor:, target_revision: revision)
@@ -69,19 +77,19 @@ module PendingActions
   end
 
   class RevokeCoworkerEnvironment < CoworkerEnvironmentAction
-    action_key "revoke_coworker_environment"
+    environment_action_key "revoke_coworker_environment"
     def perform = lifecycle.revoke!(revision, reason:, actor:, severity: payload["severity"])
   end
 
   class ResetCoworkerEnvironment < CoworkerEnvironmentAction
-    action_key "reset_coworker_environment"
+    environment_action_key "reset_coworker_environment"
     def perform = lifecycle.reset!(reason:, actor:)
     private
     def revision_required? = false
   end
 
   class RebuildCoworkerEnvironment < CoworkerEnvironmentAction
-    action_key "rebuild_coworker_environment"
+    environment_action_key "rebuild_coworker_environment"
     def perform
       require_feature!
       source = revision
@@ -92,7 +100,7 @@ module PendingActions
   end
 
   class ReverifyCoworkerEnvironment < CoworkerEnvironmentAction
-    action_key "reverify_coworker_environment"
+    environment_action_key "reverify_coworker_environment"
     def perform
       require_feature!
       record = revision
@@ -101,12 +109,12 @@ module PendingActions
   end
 
   class TerminateCoworkerEnvironmentExecutions < CoworkerEnvironmentAction
-    action_key "terminate_coworker_environment_executions"
+    environment_action_key "terminate_coworker_environment_executions"
     def perform = lifecycle.terminate_executions!(revision, reason:, actor:)
   end
 
   class ReconcileCoworkerEnvironment < CoworkerEnvironmentAction
-    action_key "reconcile_coworker_environment"
+    environment_action_key "reconcile_coworker_environment"
     def perform
       Coworkers::EnvironmentReconciler.new.call(environment:)
       environment.reload
@@ -114,4 +122,6 @@ module PendingActions
     private
     def revision_required? = false
   end
+
+  CoworkerEnvironmentAction::ACTION_KEYS.freeze
 end
