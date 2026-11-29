@@ -788,10 +788,30 @@
     "show_work_unit_debug_help": "Wenn deaktiviert, bleiben WorkIntent- und WorkUnit-Interna auf normalen Job-Seiten verborgen. Admin Work Units bleibt für Diagnosen verfügbar."
   },
   "runtime_image_operations": {
-    "heading": "Umgebungsbetrieb", "description": "Zustand von Builds, Registry, Worker-Caches, Scanner, Kompatibilität, Widerrufen, Aufbewahrung und Abgleich.",
-    "loading": "Umgebungszustand wird geladen...", "error": "Umgebungszustand konnte nicht geladen werden.", "reconcile": "Abgleich starten", "reconcile_error": "Abgleich konnte nicht eingeplant werden.", "export": "Audit-CSV exportieren",
-    "summary": "Zusammenfassung des Umgebungsbetriebs", "health": "Zustandsprüfungen", "workers": "Worker-Caches", "audit": "Letzte Audit-Ereignisse", "host": "Worker", "entries": "Images", "bytes": "Cache-Größe",
-    "cards": { "queued": "Builds in Warteschlange", "registry": "Registry-Fehler (24 Std.)", "cache": "Worker-Cache", "incompatible": "Inkompatible Umgebungen", "revoked": "Widerrufene Images", "orphans": "Verwaiste Registry-Daten", "retained": "Aufbewahrte Images", "failed": "Fehlgeschlagener Abgleich (24 Std.)" }
+    "heading": "Umgebungsbetrieb",
+    "description": "Zustand von Builds, Registry, Worker-Caches, Scanner, Kompatibilität, Widerrufen, Aufbewahrung und Abgleich.",
+    "loading": "Umgebungszustand wird geladen...",
+    "error": "Umgebungszustand konnte nicht geladen werden.",
+    "reconcile": "Abgleich starten",
+    "reconcile_error": "Abgleich konnte nicht eingeplant werden.",
+    "export": "Audit-CSV exportieren",
+    "summary": "Zusammenfassung des Umgebungsbetriebs",
+    "health": "Zustandsprüfungen",
+    "workers": "Worker-Caches",
+    "audit": "Letzte Audit-Ereignisse",
+    "host": "Worker",
+    "entries": "Images",
+    "bytes": "Cache-Größe",
+    "cards": {
+      "queued": "Builds in Warteschlange",
+      "registry": "Registry-Fehler (24 Std.)",
+      "cache": "Worker-Cache",
+      "incompatible": "Inkompatible Umgebungen",
+      "revoked": "Widerrufene Images",
+      "orphans": "Verwaiste Registry-Daten",
+      "retained": "Aufbewahrte Images",
+      "failed": "Fehlgeschlagener Abgleich (24 Std.)"
+    }
   },
   "environment_policy": {
     "heading": "Richtlinie für Coworker-Umgebungen",

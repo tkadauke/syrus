@@ -945,10 +945,30 @@
     "polling_error": "Unable to start {{platform}} polling."
   },
   "runtime_image_operations": {
-    "heading": "Environment operations", "description": "Build, registry, worker-cache, scanner, compatibility, revocation, retention, and reconciliation health.",
-    "loading": "Loading environment health...", "error": "Unable to load environment health.", "reconcile": "Run reconciliation", "reconcile_error": "Unable to queue reconciliation.", "export": "Export audit CSV",
-    "summary": "Environment operations summary", "health": "Health checks", "workers": "Worker caches", "audit": "Recent audit events", "host": "Worker", "entries": "Images", "bytes": "Cache size",
-    "cards": { "queued": "Queued builds", "registry": "Registry failures (24h)", "cache": "Worker cache", "incompatible": "Incompatible environments", "revoked": "Revoked images", "orphans": "Registry orphans", "retained": "Retained images", "failed": "Failed reconciliation (24h)" }
+    "heading": "Environment operations",
+    "description": "Build, registry, worker-cache, scanner, compatibility, revocation, retention, and reconciliation health.",
+    "loading": "Loading environment health...",
+    "error": "Unable to load environment health.",
+    "reconcile": "Run reconciliation",
+    "reconcile_error": "Unable to queue reconciliation.",
+    "export": "Export audit CSV",
+    "summary": "Environment operations summary",
+    "health": "Health checks",
+    "workers": "Worker caches",
+    "audit": "Recent audit events",
+    "host": "Worker",
+    "entries": "Images",
+    "bytes": "Cache size",
+    "cards": {
+      "queued": "Queued builds",
+      "registry": "Registry failures (24h)",
+      "cache": "Worker cache",
+      "incompatible": "Incompatible environments",
+      "revoked": "Revoked images",
+      "orphans": "Registry orphans",
+      "retained": "Retained images",
+      "failed": "Failed reconciliation (24h)"
+    }
   },
   "environment_policy": {
     "heading": "Coworker environment policy",
