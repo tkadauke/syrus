@@ -36,7 +36,12 @@ private struct WidgetShell<Content: View>: View {
                     content(snapshot)
                     Spacer(minLength: 0)
                     if Date().timeIntervalSince(snapshot.generatedAt) > 3600 {
-                        Label("Last updated (snapshot.generatedAt, style: .relative) ago", systemImage: "wifi.slash").font(.caption2).foregroundStyle(.secondary)
+                        Label {
+                            Text("Last updated \(snapshot.generatedAt, style: .relative)")
+                        } icon: {
+                            Image(systemName: "wifi.slash")
+                        }
+                        .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             } else {
@@ -59,11 +64,10 @@ private struct JobsWidgetView: View {
             let items = snapshot.running.isEmpty ? snapshot.recent : snapshot.running
             Text(snapshot.running.isEmpty ? "Recent Jobs" : "Running Jobs").font(.caption).foregroundStyle(.secondary)
             ForEach(items.prefix(family == .systemSmall ? 1 : 3)) { item in
-                Link(destination: snapshot.deepLink(for: item.path)!) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("JOB-\(item.id) · \(item.state.replacingOccurrences(of: "_", with: " "))").font(.caption2).foregroundStyle(.secondary)
-                        Text(item.title).font(.caption).fontWeight(.medium).lineLimit(1)
-                    }
+                if let destination = snapshot.deepLink(for: item.path) {
+                    Link(destination: destination) { JobWidgetRow(item: item) }
+                } else {
+                    JobWidgetRow(item: item)
                 }
             }
         }
@@ -80,14 +84,35 @@ private struct AttentionWidgetView: View {
                 Label("All clear", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.subheadline)
             } else {
                 ForEach(snapshot.attention.prefix(family == .systemSmall ? 1 : 3)) { item in
-                    Link(destination: snapshot.deepLink(for: item.path)!) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(item.kind.replacingOccurrences(of: "_", with: " ").capitalized).font(.caption2).foregroundStyle(.orange)
-                            Text(item.title).font(.caption).fontWeight(.medium).lineLimit(1)
-                        }
+                    if let destination = snapshot.deepLink(for: item.path) {
+                        Link(destination: destination) { AttentionWidgetRow(item: item) }
+                    } else {
+                        AttentionWidgetRow(item: item)
                     }
                 }
             }
+        }
+    }
+}
+
+private struct JobWidgetRow: View {
+    let item: SyrusWidgetSnapshot.JobItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("JOB-\(item.id) · \(item.state.replacingOccurrences(of: "_", with: " "))").font(.caption2).foregroundStyle(.secondary)
+            Text(item.title).font(.caption).fontWeight(.medium).lineLimit(1)
+        }
+    }
+}
+
+private struct AttentionWidgetRow: View {
+    let item: SyrusWidgetSnapshot.AttentionItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(item.kind.replacingOccurrences(of: "_", with: " ").capitalized).font(.caption2).foregroundStyle(.orange)
+            Text(item.title).font(.caption).fontWeight(.medium).lineLimit(1)
         }
     }
 }
