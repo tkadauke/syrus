@@ -788,10 +788,30 @@
     "show_work_unit_debug_help": "Cum clausum est, interna WorkIntent et WorkUnit a paginis operum ordinariis celantur. Admin Work Units ad diagnosin manet."
   },
   "runtime_image_operations": {
-    "heading": "Operationes ambituum", "description": "Salus constructionum, registri, thesaurorum operariorum, exploratoris, congruentiae, revocationis, retentionis, et reconciliationis.",
-    "loading": "Salus ambituum oneratur...", "error": "Salus ambituum onerari non potuit.", "reconcile": "Reconciliationem exsequi", "reconcile_error": "Reconciliatio ordinari non potuit.", "export": "CSV auditorii exportare",
-    "summary": "Summarium operationum ambituum", "health": "Probationes salutis", "workers": "Thesauri operariorum", "audit": "Eventa auditorii recentia", "host": "Operator", "entries": "Imagines", "bytes": "Magnitudo thesauri",
-    "cards": { "queued": "Constructiones exspectantes", "registry": "Vitii registri (24h)", "cache": "Thesaurus operariorum", "incompatible": "Ambitus incongrui", "revoked": "Imagines revocatae", "orphans": "Orbae registri", "retained": "Imagines retentae", "failed": "Reconciliatio defecta (24h)" }
+    "heading": "Operationes ambituum",
+    "description": "Salus constructionum, registri, thesaurorum operariorum, exploratoris, congruentiae, revocationis, retentionis, et reconciliationis.",
+    "loading": "Salus ambituum oneratur...",
+    "error": "Salus ambituum onerari non potuit.",
+    "reconcile": "Reconciliationem exsequi",
+    "reconcile_error": "Reconciliatio ordinari non potuit.",
+    "export": "CSV auditorii exportare",
+    "summary": "Summarium operationum ambituum",
+    "health": "Probationes salutis",
+    "workers": "Thesauri operariorum",
+    "audit": "Eventa auditorii recentia",
+    "host": "Operator",
+    "entries": "Imagines",
+    "bytes": "Magnitudo thesauri",
+    "cards": {
+      "queued": "Constructiones exspectantes",
+      "registry": "Vitii registri (24h)",
+      "cache": "Thesaurus operariorum",
+      "incompatible": "Ambitus incongrui",
+      "revoked": "Imagines revocatae",
+      "orphans": "Orbae registri",
+      "retained": "Imagines retentae",
+      "failed": "Reconciliatio defecta (24h)"
+    }
   },
   "environment_policy": {
     "heading": "Praescriptum ambitus collegae",

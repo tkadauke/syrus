@@ -16,12 +16,33 @@ export function RuntimeImageOperations() {
   return (
     <main aria-label={t("aria_runtime_image_operations")} className="mx-auto max-w-7xl space-y-6 p-6">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-        <div><PageHeading>{t("runtime_image_operations.heading")}</PageHeading><p className="mt-1 text-sm text-text-secondary">{t("runtime_image_operations.description")}</p></div>
-        <div className="flex gap-2"><Button disabled={reconcile.isPending} onClick={() => reconcile.mutate()} variant="secondary">{t("runtime_image_operations.reconcile")}</Button><a className="rounded border border-border px-3 py-2 text-sm font-medium text-text-primary hover:bg-surface-secondary" href={runtimeImageAuditExportPath}>{t("runtime_image_operations.export")}</a></div>
+        <div>
+          <PageHeading>{t("runtime_image_operations.heading")}</PageHeading>
+          <p className="mt-1 text-sm text-text-secondary">{t("runtime_image_operations.description")}</p>
+        </div>
+        <div className="flex gap-2">
+          <Button disabled={reconcile.isPending} onClick={() => reconcile.mutate()} variant="secondary">
+            {t("runtime_image_operations.reconcile")}
+          </Button>
+          <a
+            className="rounded border border-border px-3 py-2 text-sm font-medium text-text-primary hover:bg-surface-secondary"
+            href={runtimeImageAuditExportPath}
+          >
+            {t("runtime_image_operations.export")}
+          </a>
+        </div>
       </header>
       {query.isPending ? <p>{t("runtime_image_operations.loading")}</p> : null}
-      {query.isError ? <p role="alert" className="text-danger">{errorMessage(query.error, t("runtime_image_operations.error"))}</p> : null}
-      {reconcile.isError ? <p role="alert" className="text-danger">{t("runtime_image_operations.reconcile_error")}</p> : null}
+      {query.isError ? (
+        <p role="alert" className="text-danger">
+          {errorMessage(query.error, t("runtime_image_operations.error"))}
+        </p>
+      ) : null}
+      {reconcile.isError ? (
+        <p role="alert" className="text-danger">
+          {t("runtime_image_operations.reconcile_error")}
+        </p>
+      ) : null}
       {query.data ? <Operations data={query.data} /> : null}
     </main>
   )
@@ -30,25 +51,90 @@ export function RuntimeImageOperations() {
 function Operations({ data }: { data: Awaited<ReturnType<typeof fetchRuntimeImageHealth>> }) {
   const { t } = useT("admin")
   const totals = [
-    ["queued", data.builds.requests.queued || 0], ["registry", data.pulls.registry_unavailable || 0],
-    ["cache", data.cache.reduce((sum, row) => sum + row.bytes, 0)], ["incompatible", data.incompatible_environments.length],
-    ["revoked", data.revocations.images], ["orphans", data.reconciliation.orphans], ["retained", data.retained.count], ["failed", data.reconciliation.failed]
+    ["queued", data.builds.requests.queued || 0],
+    ["registry", data.pulls.registry_unavailable || 0],
+    ["cache", data.cache.reduce((sum, row) => sum + row.bytes, 0)],
+    ["incompatible", data.incompatible_environments.length],
+    ["revoked", data.revocations.images],
+    ["orphans", data.reconciliation.orphans],
+    ["retained", data.retained.count],
+    ["failed", data.reconciliation.failed]
   ] as const
-  return <>
-    <section aria-label={t("runtime_image_operations.summary")} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {totals.map(([key, value]) => <article className="rounded border border-border bg-surface p-4" key={key}><p className="text-sm text-text-secondary">{t(`runtime_image_operations.cards.${key}`)}</p><p className="mt-1 text-2xl font-semibold text-text-primary">{key === "cache" ? formatBytes(value) : value}</p></article>)}
-    </section>
-    <section><SectionHeading>{t("runtime_image_operations.health")}</SectionHeading><div className="mt-3 grid gap-3 md:grid-cols-2">{data.checks.map((check) => <CheckCard check={check} key={check.name} />)}</div></section>
-    <section className="grid gap-6 lg:grid-cols-2">
-      <div><SectionHeading>{t("runtime_image_operations.workers")}</SectionHeading><div className="mt-3 overflow-x-auto rounded border border-border"><table className="w-full text-left text-sm"><thead><tr><th className="p-3">{t("runtime_image_operations.host")}</th><th>{t("runtime_image_operations.entries")}</th><th>{t("runtime_image_operations.bytes")}</th></tr></thead><tbody>{data.cache.map((row) => <tr className="border-t border-border" key={row.hostname}><td className="p-3">{row.hostname}</td><td>{row.entries}</td><td>{formatBytes(row.bytes)}</td></tr>)}</tbody></table></div></div>
-      <div><SectionHeading>{t("runtime_image_operations.audit")}</SectionHeading><ol className="mt-3 space-y-2">{data.recent_audit.map((event) => <li className="rounded border border-border bg-surface p-3 text-sm" key={event.id}><span className="font-medium">{event.event_type}</span> · {event.outcome}<time className="block text-xs text-text-secondary" dateTime={event.occurred_at}>{new Date(event.occurred_at).toLocaleString()}</time></li>)}</ol></div>
-    </section>
-  </>
+  return (
+    <>
+      <section aria-label={t("runtime_image_operations.summary")} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {totals.map(([key, value]) => (
+          <article className="rounded border border-border bg-surface p-4" key={key}>
+            <p className="text-sm text-text-secondary">{t(`runtime_image_operations.cards.${key}`)}</p>
+            <p className="mt-1 text-2xl font-semibold text-text-primary">{key === "cache" ? formatBytes(value) : value}</p>
+          </article>
+        ))}
+      </section>
+      <section>
+        <SectionHeading>{t("runtime_image_operations.health")}</SectionHeading>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          {data.checks.map((check) => (
+            <CheckCard check={check} key={check.name} />
+          ))}
+        </div>
+      </section>
+      <section className="grid gap-6 lg:grid-cols-2">
+        <div>
+          <SectionHeading>{t("runtime_image_operations.workers")}</SectionHeading>
+          <div className="mt-3 overflow-x-auto rounded border border-border">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr>
+                  <th className="p-3">{t("runtime_image_operations.host")}</th>
+                  <th>{t("runtime_image_operations.entries")}</th>
+                  <th>{t("runtime_image_operations.bytes")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.cache.map((row) => (
+                  <tr className="border-t border-border" key={row.hostname}>
+                    <td className="p-3">{row.hostname}</td>
+                    <td>{row.entries}</td>
+                    <td>{formatBytes(row.bytes)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <SectionHeading>{t("runtime_image_operations.audit")}</SectionHeading>
+          <ol className="mt-3 space-y-2">
+            {data.recent_audit.map((event) => (
+              <li className="rounded border border-border bg-surface p-3 text-sm" key={event.id}>
+                <span className="font-medium">{event.event_type}</span> · {event.outcome}
+                <time className="block text-xs text-text-secondary" dateTime={event.occurred_at}>
+                  {new Date(event.occurred_at).toLocaleString()}
+                </time>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+    </>
+  )
 }
 
 function CheckCard({ check }: { check: HealthCheck }) {
   const tone = check.status === "fail" ? "border-danger bg-danger/5" : check.status === "warn" ? "border-warning bg-warning/5" : "border-border bg-surface"
-  return <article className={`rounded border p-4 ${tone}`}><div className="flex items-center justify-between gap-2"><h3 className="font-medium text-text-primary">{check.name}</h3><span className="rounded-full border border-current px-2 py-0.5 text-xs uppercase">{check.status}</span></div><p className="mt-1 text-sm text-text-secondary">{check.detail}</p></article>
+  return (
+    <article className={`rounded border p-4 ${tone}`}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-medium text-text-primary">{check.name}</h3>
+        <span className="rounded-full border border-current px-2 py-0.5 text-xs uppercase">{check.status}</span>
+      </div>
+      <p className="mt-1 text-sm text-text-secondary">{check.detail}</p>
+    </article>
+  )
 }
 
-function formatBytes(value: number) { return new Intl.NumberFormat(undefined, { style: "unit", unit: value >= 1_000_000_000 ? "gigabyte" : "megabyte", maximumFractionDigits: 1 }).format(value / (value >= 1_000_000_000 ? 1_000_000_000 : 1_000_000)) }
+function formatBytes(value: number) {
+  return new Intl.NumberFormat(undefined, { style: "unit", unit: value >= 1_000_000_000 ? "gigabyte" : "megabyte", maximumFractionDigits: 1 }).format(
+    value / (value >= 1_000_000_000 ? 1_000_000_000 : 1_000_000)
+  )
+}
