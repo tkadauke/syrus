@@ -115,6 +115,37 @@ RSpec.describe "Coworker background runs" do
     expect(Coworkers::TurnAvailabilityGate.call(unit, step: step)).to be_pass
   end
 
+  it "defers a one-off run against its recorded side chat, not the main chat" do
+    side_chat = ChatSession.create!(user: owner, repository:, title: "Maya side")
+    Coworkers::Chat.create!(coworker:, chat_session: side_chat, role: "side")
+    workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
+      Coworkers::BackgroundRunDestination::ARTIFACT => side_chat.id
+    })
+    unit = instance_double(WorkUnit, workflow:, member_jobs: [ job ])
+    step = workflow.steps.find_by!(kind: "coworker_run")
+    side_chat.update!(turn_in_flight: true)
+
+    blocked = Coworkers::TurnAvailabilityGate.call(unit, step:)
+
+    expect(blocked).to be_blocked
+    expect(blocked.details).to include("chat_session_id" => side_chat.id)
+    expect(main_chat.reload).not_to be_turn_in_flight
+  end
+
+  it "blocks a one-off run explicitly when its recorded destination is invalid" do
+    workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
+      Coworkers::BackgroundRunDestination::ARTIFACT => main_chat.id
+    })
+    unit = instance_double(WorkUnit, workflow:, member_jobs: [ job ])
+    main_chat.soft_delete_by!(owner)
+
+    blocked = Coworkers::TurnAvailabilityGate.call(unit, step: workflow.steps.find_by!(kind: "coworker_run"))
+
+    expect(blocked).to be_blocked
+    expect(blocked.reason).to eq("coworker_destination_invalid")
+    expect(blocked.details).to include("message" => "the destination chat no longer exists")
+  end
+
   it "gives the run eligible coworker tools, queues live confirmations, and omits interactive tools" do
     coworker.permission_rules.update!(capability: "syrus.read_jobs", approval_policy: "confirm", actor: owner)
     coworker.permission_rules.update!(capability: "chat.message_owner", approval_policy: "auto", actor: owner)

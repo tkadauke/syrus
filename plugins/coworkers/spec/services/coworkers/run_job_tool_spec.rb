@@ -73,4 +73,41 @@ RSpec.describe Coworkers::RunJobTool do
     expect(workflow.reload.artifact("coworker_delivery_error")).to eq("the destination chat no longer exists")
     expect(main_chat.messages).to be_empty
   end
+
+  it "queues at most one wake in the recorded side chat" do
+    job = Job.create!(user: owner, repository:, kind: "coworker_task", priority: "low", origin: "coworkers",
+      origin_id: coworker.id.to_s, issue_title: "One off", issue_body: "Do it")
+    workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
+      Coworkers::BackgroundRunDestination::ARTIFACT => side_chat.id,
+      "coworker_one_off_after_run" => "wake"
+    })
+    source_run = Run.create!(job:, user: owner, step: workflow.steps.find_by!(kind: "coworker_run"),
+      trigger_kind: "coworker_run", agent_provider: "codex")
+    source_run.update_columns(state: "succeeded", agent_summary: "Finished.", finished_at: Time.current)
+    post_run = Run.new(job:, user: owner, step: workflow.steps.find_by!(kind: "post_to_chat"), trigger_kind: "coworker_run")
+    allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).with(side_chat)
+      .and_return(instance_double(Coworkers::ChatWorkspaceLifecycle, finalize_background!: :merged))
+    allow(Syrus::Host::ChatDelivery).to receive(:deliver_next_if_idle!)
+
+    2.times { Coworkers::PostToChat.new(post_run).call }
+
+    expect(side_chat.chat_queued_messages.count).to eq(1)
+    expect(side_chat.chat_queued_messages.sole.content).to include("background_run_id" => source_run.id)
+    expect(main_chat.chat_queued_messages).to be_empty
+    expect(Syrus::Host::ChatDelivery).to have_received(:deliver_next_if_idle!).with(side_chat).once
+  end
+
+  it "posts a one-off failure to the recorded chat before an agent Run exists" do
+    job = Job.create!(user: owner, repository:, kind: "coworker_task", priority: "low", origin: "coworkers",
+      origin_id: coworker.id.to_s, issue_title: "One off", issue_body: "Do it")
+    workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
+      Coworkers::BackgroundRunDestination::ARTIFACT => side_chat.id
+    })
+
+    Coworkers::Workflow.after_fail(workflow)
+
+    card = side_chat.messages.where(role: "assistant").sole.content.fetch("background_run")
+    expect(card).to include("state" => "failed", "run_id" => nil, "summary" => "Background task failed.")
+    expect(main_chat.messages).to be_empty
+  end
 end
