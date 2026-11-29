@@ -9285,7 +9285,14 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   the destination chat at launch and again at delivery, and the tool defaults
   to confirmation.
 
-Checked through main `7328a00531`. Each loop iteration continues from there:
+- Main through `c4bb38f33d` (deploy images built on demand on a self-hosted
+  runner; coworker shadow-decision table ownership, which main also fixed with
+  F166's purge-spec change; an i18n spec). The deploy still uses only an image
+  built for the exact commit: the run is found by its run name (the full
+  dispatched SHA, checked as 40 lowercase hex characters and an ancestor of
+  main), and the downloaded manifest must name that commit, tag and platform.
+
+Checked through main `c4bb38f33d`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
