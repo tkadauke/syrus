@@ -98,7 +98,7 @@ module Coworkers
     def fail_persistence!(message)
       workflow.set_artifact!(Coworkers::PostToChat::MERGE_ARTIFACT, "failed")
       run.update!(agent_summary: message)
-      raise PersistenceFailed, message
+      raise PersistenceFailed.new(message, problem_code: :coworker_memory_persistence_failed)
     end
 
     def prompt
