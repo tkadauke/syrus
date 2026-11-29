@@ -30,10 +30,15 @@ RSpec.describe "API: /api/v1/admin/runtime_image_build_network_rules", type: :re
     delete "#{path}/#{created['id']}", headers: auth
     expect(response).to have_http_status(:no_content)
     expect(RuntimeImageBuildNetworkRule.count).to eq(0)
+    expect(AdminAction.where(user: admin).order(:id).last(3).map(&:action)).to eq(
+      %w[create_runtime_image_build_network_rule update_runtime_image_build_network_rule delete_runtime_image_build_network_rule]
+    )
   end
 
   it "rejects invalid rules with a machine-readable code" do
-    post path, params: { source_class: "exact_domain", host: "169.254.169.254" }, headers: auth
+    expect {
+      post path, params: { source_class: "exact_domain", host: "169.254.169.254" }, headers: auth
+    }.not_to change(AdminAction, :count)
     expect(response).to have_http_status(:unprocessable_content)
     expect(JSON.parse(response.body).dig("error", "code") || JSON.parse(response.body)["code"]).to eq("validation_failed")
   end
