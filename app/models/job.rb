@@ -1,4 +1,14 @@
 class Job < ApplicationRecord
+  has_many :live_activities, dependent: :destroy
+  after_update_commit :enqueue_live_activity_update, if: :live_activity_state_changed?
+
+  private def enqueue_live_activity_update
+    LiveActivityUpdateJob.perform_later(id) if live_activities.active.exists?
+  end
+
+  private def live_activity_state_changed?
+    saved_change_to_state? || saved_change_to_start_blocked_reason?
+  end
   include HasAgentQuestionPolicy
   # Before the dependent: :destroy cascades below run (prepend): lock the
   # subtree top down, so the cascade's child-first deletes stay in the

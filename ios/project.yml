@@ -24,6 +24,9 @@ targets:
       - path: ../config/chat_attachment_policy.json
         type: file
         buildPhase: resources
+      - path: Shared
+    dependencies:
+      - target: SyrusLiveActivity
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -62,6 +65,7 @@ targets:
         NSMicrophoneUsageDescription: Include your narration when you choose microphone audio for a screen recording.
         NSScreenCaptureUsageDescription: Record an in-app video walkthrough to attach to the current Syrus chat.
         SyrusAPNSEnvironment: $(SYRUS_APNS_ENVIRONMENT)
+        NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLName: app.syrus.ios.intake
             CFBundleURLSchemes:
@@ -97,6 +101,20 @@ targets:
               NSExtensionActivationSupportsImageWithMaxCount: 10
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsWebURLWithMaxCount: 10
+  SyrusLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SyrusLiveActivity
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.syrus.ios.liveactivity
+        SKIP_INSTALL: YES
+    info:
+      path: SyrusLiveActivity/Info.plist
+    dependencies:
+      - sdk: ActivityKit.framework
   SyrusTests:
     type: bundle.unit-test
     platform: iOS

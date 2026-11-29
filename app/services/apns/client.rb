@@ -54,6 +54,21 @@ module Apns
       Result.new(status: status, reason: reason, apns_id: apns_id)
     end
 
+    def deliver_live_activity(activity:, payload:)
+      device = activity.mobile_device
+      headers = {
+        "authorization" => "bearer #{provider_token}",
+        "apns-topic" => "#{device.bundle_id}.push-type.liveactivity",
+        "apns-push-type" => "liveactivity",
+        "apns-priority" => "10",
+        "content-type" => "application/json"
+      }
+      url = "#{@configuration.host_for(device.apns_environment)}/3/device/#{activity.push_token}"
+      status, body, apns_id = @transport.call(url: url, headers: headers, body: JSON.generate(payload))
+      reason = (JSON.parse(body.to_s)["reason"] rescue nil) unless status == 200
+      Result.new(status: status, reason: reason, apns_id: apns_id)
+    end
+
     private
 
     def provider_token

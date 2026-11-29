@@ -90,6 +90,7 @@ import {
 import { DeliveryPanel, deliveryPanelRelevant } from "./jobDetail/Delivery"
 import { MergeablePill } from "../components/MergeablePill"
 import { canSubmitFeedbackDirectly, ChatBubbleIcon, HeaderActions, JobFeedbackPanel } from "./jobDetail/JobHeader"
+import { startLiveActivity, supportsLiveActivities } from "../lib/liveActivities"
 import { PreviewPanel, PreviewStopModal } from "../components/PreviewPanel"
 import {
   diffRefsFromLocation,
@@ -615,6 +616,11 @@ export function JobDetailView({
               onToggleFeedbackPanel={() => withPreviewStop(() => setFeedbackPanelOpen((current) => !current))}
               payload={payload}
             />
+            {supportsLiveActivities() ? (
+              <Button onClick={() => startLiveActivity(payload.job.id)} variant="secondary">
+                {t("live_activity_start")}
+              </Button>
+            ) : null}
             {(payload.actions.can_unland ?? (payload.actions.can_write && payload.job.unland?.state === "landed")) ? (
               <Button disabled={unland.isPending} onClick={() => unland.mutate()} variant="danger">
                 {unland.isPending ? t("unlanding") : t("unland")}
