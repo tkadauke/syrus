@@ -9553,6 +9553,32 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
   end
 
+  it "refreshes persisted application errors for legacy lost validated-head publication failures" do
+    step.update_columns(kind: "pr_open", state: "failed", finished_at: Time.current)
+    workflow.update_columns(state: "failed", finished_at: Time.current)
+    run.update_columns(state: "failed", finished_at: Time.current)
+    run.create_run_diagnostic!(
+      error_class: "Steps::Base::StepFailed",
+      error_message: "publication branch has no changes against its parent, but workspace HEAD does not contain the validated implementation head; validated_head=abc, publication_head=def"
+    )
+    replace_failure_classification!(
+      run,
+      classification: "application_error",
+      retryable: false,
+      confidence: 0.4,
+      reason: "old unclassified application error",
+      classified_at: 1.hour.ago
+    )
+
+    result = reconcile(run_id: run.id)
+
+    expect(kind(result, :retryable_run_failure)).to be_present
+    expect(run.reload.run_failure_classification).to have_attributes(
+      classification: "pr_open_validated_head_lost",
+      retryable: true
+    )
+  end
+
   it "does not escalate stale pr_open divergence after a newer workflow published the same branch" do
     job.update!(pr_number: 77, branch_name: "syrus/direct-#{job.id}")
     step.update_columns(kind: "pr_open", state: "failed", finished_at: Time.current)

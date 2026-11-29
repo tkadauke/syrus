@@ -102,6 +102,28 @@ describe("RecoveryCard", () => {
     expect(screen.getByRole("button", { name: "Rerun check" })).toBeEnabled()
   })
 
+  it("explains lost validated-head publication and offers a publication retry", () => {
+    render(
+      <RecoveryCard
+        command={command()}
+        payload={payload({
+          recovery_decision: {
+            kind: "publication_recovery",
+            recommended_action: "retry_pr_publication",
+            mode: "failed_step",
+            explanation: "Implementation and validation succeeded, but publication lost the validated implementation head.",
+            evidence: { failure_classification: "pr_open_validated_head_lost" }
+          },
+          retry_failed_step_action: { key: "retry_failed_step", label: "Retry PR publication", path: "/retry" }
+        })}
+      />
+    )
+
+    expect(screen.getByRole("heading", { name: "Retry PR publication" })).toBeVisible()
+    expect(screen.getByText(/Implementation and validation succeeded/)).toBeVisible()
+    expect(screen.getByRole("button", { name: "Retry PR publication" })).toBeEnabled()
+  })
+
   it("shows provenance and disables actions without permission", () => {
     render(
       <RecoveryCard

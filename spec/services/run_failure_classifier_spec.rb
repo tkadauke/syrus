@@ -1683,6 +1683,31 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(true)
   end
 
+  it "classifies the legacy lost validated-head PR publication failure as retryable" do
+    run.step.update!(kind: "pr_open")
+    run.update!(state: "failed")
+    diagnostic(
+      "Steps::Base::StepFailed",
+      "publication branch syrus/direct-100 has no changes against syrus/direct-99, but workspace HEAD does not contain the validated implementation head; validated_head=abc123, publication_head=def456"
+    )
+
+    expect(classification).to have_attributes(
+      classification: "pr_open_validated_head_lost",
+      retryable: true
+    )
+  end
+
+  it "does not classify the currently unrecoverable validated-head diagnostic as publication recovery" do
+    run.step.update!(kind: "pr_open")
+    run.update!(state: "failed")
+    diagnostic(
+      "Steps::Base::StepFailed",
+      "the validated implementation head is not available to publish from"
+    )
+
+    expect(classification.classification).to eq("application_error")
+  end
+
   it "classifies unmatched application exceptions as application errors" do
     run.update!(state: "failed")
     diagnostic("NoMethodError", "undefined method `call' for nil")

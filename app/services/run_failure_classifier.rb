@@ -199,6 +199,13 @@ class RunFailureClassifier
         true,
         "GitHub rejected PR creation because the pushed branch had no commits against base; retry from the last mutation checkpoint before PR publication."
       )
+    when pr_open_validated_head_lost?
+      result(
+        "pr_open_validated_head_lost",
+        0.95,
+        true,
+        "Implementation and validation succeeded, but PR publication lost the validated implementation head; retry publication so the checkpoint can be restored and replayed."
+      )
     when validation_or_user_error?
       result("validation_or_user_error", 0.75, false, "The run failed on validation or user-supplied input.")
     when provider_transient?
@@ -680,6 +687,11 @@ class RunFailureClassifier
     run.step&.kind.to_s == "pr_open" &&
       diagnostic&.error_class.to_s.match?(/Octokit::UnprocessableEntity/) &&
       text_match?(/No commits between/i)
+  end
+
+  def pr_open_validated_head_lost?
+    run.step&.kind.to_s == "pr_open" &&
+      text_match?(/workspace HEAD does not contain the validated implementation head/i)
   end
 
   def provider_transient?
