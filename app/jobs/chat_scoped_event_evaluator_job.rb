@@ -14,5 +14,13 @@ class ChatScopedEventEvaluatorJob < ApplicationJob
 
     result = ChatEventEvaluator.new(event: event, chat_session: event.chat_session).call
     ChatScopedEventWakeup.new(event: event.reload, evaluator_result: result).call
+  rescue ChatProviders::ConfigurationError => error
+    provider = event&.chat_session&.chat_provider
+    event&.record_terminal_provider_failure!(provider: provider, error: error)
+    Rails.logger.error(
+      "[ChatScopedEventEvaluatorJob] terminal provider configuration failure " \
+      "chat_session_id=#{event&.chat_session_id.inspect} chat_scoped_event_id=#{event&.id.inspect} " \
+      "provider=#{provider.inspect}: #{error.class}: #{error.message}"
+    )
   end
 end

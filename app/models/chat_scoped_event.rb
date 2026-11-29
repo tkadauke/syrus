@@ -69,6 +69,21 @@ class ChatScopedEvent < ApplicationRecord
     )
   end
 
+  def record_terminal_provider_failure!(provider:, error:)
+    record_evaluator_result!(
+      "decision" => "no_op",
+      "reason" => "Scoped event evaluation stopped because the configured chat provider is unavailable.",
+      "submitted_via" => "provider_configuration_failure",
+      "failure" => {
+        "error" => "#{error.class}: #{error.message}",
+        "provider" => provider,
+        "chat_session_id" => chat_session_id,
+        "chat_scoped_event_id" => id,
+        "terminal" => true
+      }
+    )
+  end
+
   def retry_evaluator!
     return false unless pending? && evaluator_failed? && evaluator_retryable?
 
