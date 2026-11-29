@@ -327,7 +327,7 @@ module Syrus
       #                  work_definitions: [ "Briefing::WorkDefinition" ]
       #   job_origin key: "nightly", provider: "Nightly::JobOrigin"
       #   slug_type prefix: "DOC", display_label: "Design Doc", resolver: "Docs::SlugResolver", client_path: "/docs/:id"
-      #   problem_provider namespace: "briefing", kinds: [ { code: "briefing.stale", scope: "run", retryable: true, default_remediation: "restart_workflow" } ]
+      #   problem_provider namespace: "briefing", kinds: [ { code: "briefing.stale", scope: "run", retryable: true, default_remediation: "restart_workflow", origin: "declared_only" } ]
       #   repository_configuration key: "briefing.review", provider: "Briefing::RepositoryConfiguration", legacy_keys: [ "briefing" ]
       #   step_environment forwarded_env_keys: %w[BRIEFING_BUCKET], extra_env: "Briefing::RuntimeEnv"
       #   worker_capability_probe dimension: "runtime", token: "briefing_vm", probe: "Briefing::CapabilityProbe"
