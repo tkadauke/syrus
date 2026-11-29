@@ -154,7 +154,13 @@ RSpec.describe "desktop test-build pipeline" do
     expect(build_yaml.dig("jobs", "build-backend", "strategy", "matrix", "arch")).to eq("${{ fromJSON(inputs.backend_arches) }}")
     expect(build_yaml.dig(true, "workflow_call", "inputs", "backend_arches", "default")).to eq('["amd64","arm64"]')
     expect(workflow.dig("jobs", "build", "with")).not_to have_key("backend_arches")
-    expect(build_yaml.dig("jobs", "build-backend", "runs-on")).to eq("${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}")
+    # A test build passes no backend_runner, so each leg's hosted runner still
+    # follows from its arch.
+    expect(workflow.dig("jobs", "build", "with")).not_to have_key("backend_runner")
+    expect(build_yaml.dig("jobs", "build-backend", "runs-on")).to eq(
+      "${{ inputs.backend_runner != '' && fromJSON(inputs.backend_runner) || " \
+      "(matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest') }}"
+    )
     # The build goes through bin/publish-image --no-push (integration gate
     # included; run_integration_tests=false maps to its --skip-tests flag).
     expect(build_text).to match(/args=\("\$VERSION" --no-push\)/)

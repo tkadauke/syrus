@@ -142,6 +142,29 @@ RSpec.describe Deploy::CiImages do
     expect(shell.commands.grep(/imagetools create/)).to be_empty
   end
 
+  # A hosted runner's disk cannot hold the build cache and the pulled worker
+  # image at once; the dedicated self-hosted runner keeps its cache warm.
+  describe "the local build cache before the smoke check" do
+    def prunes = shell.commands.grep(/\Adocker buildx prune/)
+
+    it "is dropped entirely by default" do
+      ci_images.call
+
+      expect(prunes).to eq([ "docker buildx prune --all --force" ])
+      expect(index_of(/\Adocker buildx prune/)).to be < index_of(/\Adocker pull /)
+    end
+
+    it "keeps all but its week-old entries when asked to" do
+      kept = described_class.new(config: Deploy::Config.new(env: {}), repo: repo, shell: shell, reporter: reporter,
+        release_cache_prefix: "ghcr.io/tkadauke/syrus-backend:buildcache", keep_build_cache: true)
+
+      kept.call
+
+      expect(prunes).to eq([ "docker buildx prune --force --filter until=168h" ])
+      expect(shell.commands).to include(a_string_matching(/\Asyrus_worker_native_build_smoke /))
+    end
+  end
+
   it "never moves :latest -- that is the deploy's to move" do
     ci_images.call
 

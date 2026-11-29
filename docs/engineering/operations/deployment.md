@@ -17,8 +17,9 @@ per environment; never copy a private hostname into repository documentation.
 
 The deploy command builds or selects the application image, publishes it,
 applies required database migrations, updates services, and waits for rollout
-health. `bin/deploy --from-github` takes the images GitHub built for the commit
-instead of building them locally; see
+health. `bin/deploy --from-github` takes the images GitHub Actions built for the
+commit on the dedicated self-hosted runner, dispatching that build when the
+commit has none, instead of building them locally; see
 [Building the images on GitHub](deploying-syrus.md#building-the-images-on-github---from-github).
 Database compatibility must span the rollout window: migrations are
 idempotent, do not depend on every process switching versions simultaneously,

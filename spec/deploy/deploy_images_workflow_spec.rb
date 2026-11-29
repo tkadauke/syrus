@@ -16,25 +16,91 @@ RSpec.describe "the deploy-images workflow" do
   let(:build) { workflow.dig("jobs", "build") }
   let(:backend_steps) { spine.dig("jobs", "build-backend", "steps") }
 
-  it "builds every push to main, and any commit on demand" do
+  # bin/deploy --from-github dispatches the build of the commit it deploys;
+  # nothing else starts one, so commits nobody deploys are never built.
+  it "builds only on dispatch, for a full sha of a commit on main" do
     triggers = workflow[true]
 
-    expect(triggers.keys).to contain_exactly("push", "workflow_dispatch")
-    expect(triggers.dig("push", "branches")).to eq([ "main" ])
+    expect(triggers.keys).to eq([ "workflow_dispatch" ])
+    sha = triggers.dig("workflow_dispatch", "inputs", "sha")
     expect(triggers.dig("workflow_dispatch", "inputs").keys).to eq([ "sha" ])
+    expect(sha).to include("required" => true, "type" => "string")
+    expect(sha).not_to have_key("default")
     expect(workflow.dig("jobs", "resolve", "if")).to eq("github.ref == 'refs/heads/main'")
     resolve = workflow.dig("jobs", "resolve", "steps").map { |step| step["run"].to_s }.join("\n")
     expect(resolve).to include("^[0-9a-f]{40}$", "git merge-base --is-ancestor")
+    expect(resolve).not_to include("GITHUB_SHA")
   end
 
   it "names each run after the full commit, which is how bin/deploy finds it" do
-    expect(workflow["run-name"]).to eq("#{Deploy::GithubImages::RUN_TITLE_PREFIX}${{ inputs.sha || github.sha }}")
+    expect(workflow["run-name"]).to eq("#{Deploy::GithubImages::RUN_TITLE_PREFIX}${{ inputs.sha }}")
     expect(Deploy::Config.new(env: {}).github_images_workflow).to eq("deploy-images.yml")
   end
 
-  it "never cancels a commit's build for a newer push" do
-    expect(workflow.dig("concurrency", "group")).to eq("deploy-images-${{ inputs.sha || github.sha }}")
+  # One group per commit, never cancelled: a second dispatch of a commit waits
+  # for the first rather than building beside it; other commits queue.
+  it "never builds one commit twice at once, and never cancels a build" do
+    expect(workflow.dig("concurrency", "group")).to eq("deploy-images-${{ inputs.sha }}")
     expect(workflow.dig("concurrency", "cancel-in-progress")).to be(false)
+  end
+
+  describe "the dedicated self-hosted runner" do
+    let(:labels) { %w[self-hosted linux x64 syrus-deploy-images] }
+
+    it "runs both jobs there, so a deploy never waits for a hosted runner" do
+      expect(workflow.dig("jobs", "resolve", "runs-on")).to eq(labels)
+      expect(JSON.parse(build.dig("with", "backend_runner"))).to eq(labels)
+    end
+
+    it "keeps the spine's matrix and arch logic, overriding only the runner" do
+      backend = spine.dig("jobs", "build-backend")
+      expect(backend.dig("strategy", "matrix", "arch")).to eq("${{ fromJSON(inputs.backend_arches) }}")
+      expect(backend["runs-on"]).to eq(
+        "${{ inputs.backend_runner != '' && fromJSON(inputs.backend_runner) || " \
+        "(matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest') }}"
+      )
+      expect(spine.dig(true, "workflow_call", "inputs", "backend_runner", "default")).to eq("")
+    end
+
+    # Release and test builds pass no runner, so they stay on hosted runners.
+    it "is never asked for by the release or test-build callers" do
+      %w[release.yml test-build.yml].each do |file|
+        caller_workflow = YAML.safe_load(File.read(File.join(root, ".github/workflows", file)))
+        expect(caller_workflow.dig("jobs", "build", "with")).not_to have_key("backend_runner")
+      end
+      label_users = Dir[File.join(root, ".github/workflows/*.yml")].select { |f| File.read(f).include?("syrus-deploy-images") }
+      expect(label_users.map { |f| File.basename(f) }).to eq([ "deploy-images.yml" ])
+    end
+
+    it "skips the hosted-runner disk reclaim, which would wipe the warm Docker cache" do
+      reclaim = backend_steps.find { |s| s["name"] == "Free disk space" }
+      expect(reclaim["if"]).to eq("runner.environment == 'github-hosted'")
+
+      tidy = backend_steps.find { |s| s["name"] == "Tidy the self-hosted Docker cache" }
+      expect(tidy["if"]).to eq("runner.environment == 'self-hosted'")
+      expect(tidy["run"]).to include("docker image prune", "docker buildx rm --keep-state syrus-persistent")
+      expect(tidy["run"]).not_to include("volume prune", "system prune")
+    end
+
+    it "keeps a persistent buildx builder there, and a throwaway one on hosted runners" do
+      buildx = backend_steps.find { |s| s["uses"].to_s.start_with?("docker/setup-buildx-action") }
+      expect(buildx["with"]).to eq(
+        "name" => "${{ runner.environment == 'self-hosted' && 'syrus-persistent' || '' }}",
+        "keep-state" => "${{ runner.environment == 'self-hosted' }}"
+      )
+      step = backend_steps.find { |s| s["id"] == "deploy-images" }
+      expect(step.dig("env", "KEEP_BUILD_CACHE")).to eq("${{ runner.environment == 'self-hosted' }}")
+      expect(step["run"]).to include("--keep-build-cache")
+      expect(File.read(File.join(root, "bin/build-deploy-images"))).to include('when "--keep-build-cache"')
+    end
+
+    it "installs the Ruby bin/build-deploy-images needs when the runner has none" do
+      names = backend_steps.map { |s| s["name"] }
+      ruby = backend_steps.find { |s| s["name"] == "Ensure Ruby for bin/build-deploy-images" }
+      expect(ruby["if"]).to eq("inputs.image_set == 'deploy'")
+      expect(ruby["run"]).to include('Gem::Version.new("3.1")', "apt-get install", "ruby")
+      expect(names.index(ruby["name"])).to be < names.index("Build + push the bin/deploy image set (native ${{ matrix.arch }})")
+    end
   end
 
   it "can push packages and nothing else" do

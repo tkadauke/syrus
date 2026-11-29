@@ -8,6 +8,11 @@
 #
 # Usage:
 #   bin/build-deploy-images [--arch amd64] [--release-cache-prefix REF] [--manifest PATH]
+#                           [--keep-build-cache]
+#
+# --keep-build-cache keeps BuildKit's local cache (dropping only stale
+# entries) instead of pruning all of it before the smoke check: for the
+# dedicated self-hosted runner, whose cache outlives the run.
 #
 # Expects docker buildx and a GHCR login with packages:write already in place.
 # Writes `manifest=<json>` to $GITHUB_OUTPUT when that is set.
@@ -32,6 +37,7 @@ require_relative "../lib/deploy/ci_images"
 arch = "amd64"
 release_cache_prefix = nil
 manifest_path = Deploy::GithubImages::MANIFEST_FILE
+keep_build_cache = false
 
 args = ARGV.dup
 until args.empty?
@@ -39,6 +45,7 @@ until args.empty?
   when "--arch" then arch = args.shift
   when "--release-cache-prefix" then release_cache_prefix = args.shift
   when "--manifest" then manifest_path = args.shift
+  when "--keep-build-cache" then keep_build_cache = true
   when "-h", "--help"
     puts File.read(__FILE__)[/^# Build.*?(?=\n\n)/m].gsub(/^# ?/, "")
     exit 0
@@ -58,7 +65,7 @@ repo = Deploy::Repo.new(shell: shell, reporter: reporter, revision: "HEAD")
 begin
   manifest = Deploy::CiImages.new(
     config: config, repo: repo, shell: shell, reporter: reporter,
-    arch: arch, release_cache_prefix: release_cache_prefix
+    arch: arch, release_cache_prefix: release_cache_prefix, keep_build_cache: keep_build_cache
   ).call
 rescue Deploy::Failure => e
   reporter.error(e.message)

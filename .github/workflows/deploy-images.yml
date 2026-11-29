@@ -1,11 +1,23 @@
-# DEPLOY IMAGES: build the images `bin/deploy` rolls out, on GitHub, for every
-# push to main -- so a deploy from the operator's machine only does the cluster
-# half (`bin/deploy --from-github`).
+# DEPLOY IMAGES: build the images `bin/deploy` rolls out, on demand, on the
+# dedicated self-hosted amd64 runner -- so a deploy from the operator's machine
+# only does the cluster half (`bin/deploy --from-github`).
 #
-# A local `bin/deploy` build is linux/amd64 under Rosetta emulation on a Mac,
-# then many gigabytes pushed up a home uplink. Here the same image set is built
-# natively on an amd64 runner, with a registry build cache, and pushed from
-# inside GitHub's network.
+# A local `bin/deploy` build is linux/amd64 under Rosetta emulation on a Mac.
+# Here the same image set is built natively on amd64, with a warm local build
+# cache and a registry build cache.
+#
+# On demand only: workflow_dispatch with the full sha of a commit on main.
+# `bin/deploy --from-github` dispatches it when the commit it deploys has no
+# run yet, so only commits that are deployed are built. It used to run on every
+# push to main on GitHub-hosted runners, where it queued behind Syrus's own PR
+# CI and built every commit whether or not it was ever deployed.
+#
+# The runner: `runs-on: [self-hosted, linux, x64, syrus-deploy-images]`, a
+# long-lived runner registered on this repository only (its definition lives in
+# the homelab infrastructure repo). Only this workflow names that label. Both
+# jobs run there -- resolve as well, so a deploy never waits for a hosted
+# runner at all. The spine's steps check for what a hosted runner has
+# preinstalled (Ruby) and keep the runner's Docker cache instead of wiping it.
 #
 # This is a THIN caller of the shared `_build-app.yml` spine, the one release.yml
 # and test-build.yml use, so there is still exactly one build definition. It
@@ -17,6 +29,7 @@
 #                           bin/build-deploy-images from lib/deploy's own naming,
 #                           tagged with the commit's first 10 hex digits
 #   backend_arches: amd64   the cluster is amd64; no arm64 leg
+#   backend_runner          the self-hosted runner's labels, for every leg
 #   build_apps: false       no CLI, no macOS desktop app, no Mac worker tarball,
 #                           and so no signing and no signing secrets
 #   cache_ref_prefix        the RELEASE cache, read-only here; the deploy build
@@ -30,38 +43,37 @@
 # tagged it -- to check the registry against before pinning anything.
 #
 # Nothing here moves :latest or touches a cluster. Each commit gets its own
-# concurrency group and is never cancelled by a newer push: an operator may
-# deploy any commit, and a cancelled build would be a build to redo.
+# concurrency group and is never cancelled: a second dispatch of the same
+# commit waits for the first instead of building beside it, and builds of
+# different commits queue for the one runner.
 name: Deploy images
-run-name: Deploy images ${{ inputs.sha || github.sha }}
+run-name: Deploy images ${{ inputs.sha }}
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       sha:
-        description: "Full 40-character SHA of a commit on main to build (empty: the head of main)"
+        description: "Full 40-character SHA of a commit on main to build"
         type: string
-        default: ""
+        required: true
 
 permissions:
   contents: read # checkout only
   packages: write # push the deploy images and their build cache to GHCR
 
 concurrency:
-  group: deploy-images-${{ inputs.sha || github.sha }}
+  group: deploy-images-${{ inputs.sha }}
   cancel-in-progress: false
 
 jobs:
   # ---------------------------------------------------------------------------
-  # The commit to build: the pushed head, or the dispatched sha -- which must be
-  # a full SHA (the run name is matched on it) and already on main, so only
-  # reviewed source is ever built into a deployable image.
+  # The commit to build: the dispatched sha, which must be a full SHA (the run
+  # name is matched on it) and already on main, so only reviewed source is ever
+  # built into a deployable image.
   # ---------------------------------------------------------------------------
   resolve:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, syrus-deploy-images]
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
@@ -75,7 +87,7 @@ jobs:
           REQUESTED: ${{ inputs.sha }}
         run: |
           set -euo pipefail
-          sha="${REQUESTED:-$GITHUB_SHA}"
+          sha="$REQUESTED"
           if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::sha must be a full 40-character lowercase commit SHA, got '$sha'"; exit 1
           fi
@@ -95,6 +107,7 @@ jobs:
       image_set: deploy
       ref: ${{ needs.resolve.outputs.sha }}
       backend_arches: '["amd64"]'
+      backend_runner: '["self-hosted","linux","x64","syrus-deploy-images"]'
       build_apps: false
       cache_ref_prefix: ghcr.io/tkadauke/syrus-backend:buildcache
       push_image: true

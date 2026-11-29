@@ -32,7 +32,8 @@
 # image_set: deploy, backend_arches: ["amd64"] and build_apps: false, so
 # build-backend builds bin/deploy's image set (syrus, syrus-worker-dev, the
 # toolchain image and the plugin service images, via bin/build-deploy-images)
-# instead of the distribution image, and nothing is signed. It reads the
+# instead of the distribution image, and nothing is signed. Its backend_runner
+# puts that one leg on the dedicated self-hosted runner. It reads the
 # release cache_ref_prefix and writes its own cache refs, so it can never
 # evict the cache the next release depends on.
 #
@@ -53,6 +54,10 @@ on:
         description: "JSON list of architectures build-backend builds natively, one runner each (amd64 on ubuntu-latest, arm64 on ubuntu-24.04-arm)."
         type: string
         default: '["amd64","arm64"]'
+      backend_runner:
+        description: "JSON list of runner labels every build-backend leg runs on, e.g. the deploy-images self-hosted runner's. Empty (the default): each leg's GitHub-hosted runner follows from its arch (ubuntu-latest for amd64, ubuntu-24.04-arm for arm64), so release and test builds are unchanged."
+        type: string
+        default: ""
       build_apps:
         description: "Build the CLI, the macOS desktop app and the native macOS worker artifact. False builds the backend job only (deploy images)."
         type: boolean
@@ -159,6 +164,13 @@ jobs:
   # its arch rather than listed in a matrix `include`: an include entry whose
   # arch is not in the matrix is ADDED as a new leg instead of being dropped,
   # so an amd64-only caller (deploy-images) would still get an arm64 leg.
+  # backend_runner overrides the runner for every leg: deploy-images puts its
+  # one amd64 leg on the dedicated self-hosted runner. A self-hosted runner is
+  # long-lived and has nothing preinstalled beyond Docker, git and jq, so the
+  # steps below branch on runner.environment: the hosted-runner disk reclaim
+  # is skipped (and would wipe the warm Docker cache), Ruby is installed if
+  # missing, the buildx builder keeps its BuildKit state between runs, and
+  # bin/build-deploy-images keeps its local cache instead of pruning it.
   #
   # image_set: deploy swaps the distribution-image steps for
   # bin/build-deploy-images, which builds bin/deploy's own image set; the
@@ -169,7 +181,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: ${{ fromJSON(inputs.backend_arches) }}
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.backend_runner != '' && fromJSON(inputs.backend_runner) || (matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest') }}
     outputs:
       deploy_manifest: ${{ steps.deploy-images.outputs.manifest }}
     # A hang detector, not a budget. At 45 it stopped being the former: the
@@ -198,6 +210,7 @@ jobs:
       # builds need far less than the old QEMU multi-arch fat build, but keep
       # the reclaim as headroom.
       - name: Free disk space
+        if: runner.environment == 'github-hosted'
         run: |
           set -euo pipefail
           echo "before:"; df -h / | tail -1
@@ -210,8 +223,29 @@ jobs:
           sudo docker image prune -af >/dev/null 2>&1 || true
           echo "after:"; df -h / | tail -1
 
-      # No QEMU emulation here — each arch builds on its own native CPU.
+      # A self-hosted runner keeps its Docker daemon between runs, so it keeps
+      # what the last builds pulled -- except what is a week old: images of
+      # commits long deployed. The persistent builder's state volume is not
+      # touched (volumes are never pruned here).
+      - name: Tidy the self-hosted Docker cache
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          docker system df || true
+          docker container prune --force
+          docker image prune --all --force --filter until=168h
+          # A run that died before its post step leaves the persistent builder
+          # registered, and setup-buildx refuses to create one by that name.
+          # --keep-state removes the builder, never its BuildKit state.
+          docker buildx rm --keep-state syrus-persistent 2>/dev/null || true
+
+      # No QEMU emulation here — each arch builds on its own native CPU. On a
+      # self-hosted runner the builder has a fixed name and keeps its BuildKit
+      # state volume when the job ends, so the next build starts warm.
       - uses: docker/setup-buildx-action@v4
+        with:
+          name: ${{ runner.environment == 'self-hosted' && 'syrus-persistent' || '' }}
+          keep-state: ${{ runner.environment == 'self-hosted' }}
 
       # Log in so BuildKit's registry cache can read/write and the by-digest
       # push authenticates (via the ambient docker config, even though
@@ -337,17 +371,37 @@ jobs:
       # moves it. The runner's system Ruby is enough: lib/deploy loads no gems.
       # No integration gate, exactly as a local deploy build has none; the
       # images are what ci.yml already tested as source.
+      # lib/deploy needs Ruby >= 3.1 and nothing else. Hosted Ubuntu images
+      # ship one; the self-hosted runner image does not (its pod installs one
+      # at start, and this installs it if that did not happen).
+      - name: Ensure Ruby for bin/build-deploy-images
+        if: inputs.image_set == 'deploy'
+        run: |
+          set -euo pipefail
+          ruby_ok() { command -v ruby >/dev/null 2>&1 && ruby -e 'exit(Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("3.1") ? 0 : 1)'; }
+          if ! ruby_ok; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ruby
+          fi
+          ruby_ok || { echo "::error::bin/build-deploy-images needs Ruby >= 3.1 on the runner"; exit 1; }
+          ruby --version
+
       - name: Build + push the bin/deploy image set (native ${{ matrix.arch }})
         id: deploy-images
         if: inputs.image_set == 'deploy'
         env:
           ARCH: ${{ matrix.arch }}
           RELEASE_CACHE_PREFIX: ${{ inputs.cache_ref_prefix }}
+          # A hosted runner's disk cannot hold the build cache and the pulled
+          # worker image at once; a self-hosted runner's cache is the point.
+          KEEP_BUILD_CACHE: ${{ runner.environment == 'self-hosted' }}
         run: |
           set -euo pipefail
-          ruby --version
-          bin/build-deploy-images --arch "$ARCH" --release-cache-prefix "$RELEASE_CACHE_PREFIX" \
-            --manifest "$RUNNER_TEMP/deploy-images.json"
+          args=(--arch "$ARCH" --release-cache-prefix "$RELEASE_CACHE_PREFIX" --manifest "$RUNNER_TEMP/deploy-images.json")
+          if [ "$KEEP_BUILD_CACHE" = "true" ]; then
+            args+=(--keep-build-cache)
+          fi
+          bin/build-deploy-images "${args[@]}"
 
       # The record bin/deploy --from-github checks the registry against: the
       # digest every <registry>:<sha> resolved to right after this run tagged it.

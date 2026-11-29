@@ -165,6 +165,31 @@ RSpec.describe Deploy::CLI, "--from-github" do
   it "keeps building locally by default" do
     expect(parse.from_github).to be(false)
     expect(parse.github_revision).to be_nil
+    expect(parse("--build-locally").from_github).to be(false)
+  end
+
+  it "makes --from-github the default for HEAD when the operator flips SYRUS_DEPLOY_FROM_GITHUB" do
+    env = { "SYRUS_DEPLOY_FROM_GITHUB" => "1" }
+
+    config = parse("--production", env: env)
+    expect(config.from_github).to be(true)
+    expect(config.github_revision).to eq("HEAD")
+    expect(parse("--from-github", "abc1234567", env: env).github_revision).to eq("abc1234567")
+    expect(parse("--dry-run", env: env).from_github).to be(true)
+    expect(parse(env: { "SYRUS_DEPLOY_FROM_GITHUB" => "0" }).from_github).to be(false)
+  end
+
+  it "keeps the local build as the fallback once GitHub is the default" do
+    env = { "SYRUS_DEPLOY_FROM_GITHUB" => "1" }
+
+    expect(parse("--build-locally", env: env).from_github).to be(false)
+    expect(parse("--skip-build", env: env).from_github).to be(false)
+    expect(parse("--build-only", env: env).from_github).to be(false)
+    expect(described_class::USAGE).to include("--build-locally", "SYRUS_DEPLOY_FROM_GITHUB=1")
+  end
+
+  it "refuses --build-locally together with --from-github" do
+    expect { parse("--build-locally", "--from-github") }.to raise_error(Deploy::UsageError, /--build-locally are exclusive/)
   end
 end
 

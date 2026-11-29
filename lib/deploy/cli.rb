@@ -24,6 +24,9 @@ module Deploy
                                    Deploy images run for SHA (default HEAD,
                                    which must be pushed), verify the digests
                                    it recorded, then roll out as usual
+        bin/deploy --build-locally build the images on this machine even when
+                                   SYRUS_DEPLOY_FROM_GITHUB=1 makes
+                                   --from-github the default
         bin/deploy --dry-run       change nothing; print the command stream
                                    this deploy would run (implies --skip-build)
 
@@ -54,17 +57,21 @@ module Deploy
 
       Images built on GitHub (--from-github):
         .github/workflows/deploy-images.yml builds this deploy's image set
-        natively for every push to main (or on dispatch, with a sha input).
+        natively on the dedicated self-hosted runner, on dispatch only.
         --from-github needs the gh CLI logged in to GitHub. It finds the
-        newest run for the commit, fails at once with the run's link if it
-        failed, and otherwise waits for it:
+        newest run for the commit and reuses it if it succeeded; dispatches
+        one (gh workflow run) if the commit has none; fails at once with the
+        run's link and the rerun command if it failed, never retriggering it;
+        and otherwise waits for it:
         GITHUB_IMAGES_TIMEOUT          waiting for the GitHub build      (60m)
         GITHUB_IMAGES_POLL_INTERVAL    how often to ask                  (20s)
         SYRUS_GITHUB_REPOSITORY        owner/repo              (tkadauke/syrus)
         These images are tagged with the commit's first 10 hex digits. Before
         anything is pinned, every <registry>:<sha> must resolve to exactly the
         digest the GitHub run recorded; :latest is then retagged to it in the
-        registry (no layer upload). Building locally stays the default.
+        registry (no layer upload). Building locally stays the default;
+        SYRUS_DEPLOY_FROM_GITHUB=1 makes --from-github the default (for HEAD)
+        unless --build-locally, --skip-build or --build-only is given.
 
       DRY_RUN_STREAM=path captures the dry run's command stream to a file for
       diffing. The previous bash implementation is kept as bin/deploy-legacy
@@ -88,6 +95,7 @@ module Deploy
         build_only = false
         dry_run = false
         from_github = false
+        build_locally = false
         github_revision = nil
 
         args = argv.dup
@@ -99,6 +107,7 @@ module Deploy
           when "--build-only"  then build_only = true
           when "--skip-build"  then skip_build = true
           when "--dry-run"     then dry_run = true
+          when "--build-locally" then build_locally = true
           when "--from-github"
             from_github = true
             # The SHA is optional: it is whatever follows, unless that is
@@ -110,6 +119,18 @@ module Deploy
           when "-h", "--help"  then return :help
           else raise UsageError.new("unknown argument: #{arg}", detail: "see bin/deploy --help")
           end
+        end
+
+        if build_locally && from_github
+          raise UsageError.new("--from-github and --build-locally are exclusive")
+        end
+
+        # The operator's switch for the default image source. Every flag that
+        # names a local source (--build-locally, or the --skip-build and
+        # --build-only modes, which only make sense locally) wins over it.
+        if !from_github && !build_locally && !skip_build && !build_only &&
+            %w[1 true yes on].include?(env["SYRUS_DEPLOY_FROM_GITHUB"].to_s.strip.downcase)
+          from_github = true
         end
 
         Config.new(

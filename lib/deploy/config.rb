@@ -90,8 +90,9 @@ module Deploy
 
     # --- images built on GitHub (--from-github) --------------------------
     # .github/workflows/deploy-images.yml builds this deploy's exact image set
-    # on a native runner for every push to main; --from-github waits for that
-    # run instead of building on this machine (Deploy::GithubImages).
+    # on the dedicated self-hosted runner when dispatched; --from-github
+    # dispatches that run (when the commit has none) and waits for it instead
+    # of building on this machine (Deploy::GithubImages).
 
     def github_repository = fetch("SYRUS_GITHUB_REPOSITORY", "tkadauke/syrus")
     def github_images_workflow = fetch("SYRUS_GITHUB_IMAGES_WORKFLOW", "deploy-images.yml")
@@ -288,7 +289,7 @@ module Deploy
       return unless from_github
 
       raise UsageError.new("--from-github and --skip-build are exclusive") if skip_build
-      raise UsageError.new("--from-github and --build-only are exclusive (GitHub already builds every push to main)") if build_only
+      raise UsageError.new("--from-github and --build-only are exclusive (--from-github has GitHub build the images)") if build_only
     end
 
     # Touch every duration and integer once, here, so a malformed one is

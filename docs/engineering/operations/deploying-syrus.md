@@ -97,17 +97,29 @@ Two things keep a routine code deploy from rebuilding and re-shipping it:
 
 A plain `bin/deploy` builds every image on the operator's machine: linux/amd64
 under Rosetta emulation on a Mac, then many gigabytes pushed to GHCR over a
-home uplink. `bin/deploy --from-github [SHA]` leaves that to GitHub and does
-only the cluster half here.
+home uplink. `bin/deploy --from-github [SHA]` leaves the build to GitHub
+Actions and does only the cluster half here.
 
-`.github/workflows/deploy-images.yml` runs on every push to `main` (and on
-`workflow_dispatch` with a full `sha` input for any other commit already on
-`main`). It is a thin caller of the release spine `_build-app.yml` — the same
+### The workflow and its runner
+
+`.github/workflows/deploy-images.yml` runs **on dispatch only**:
+`workflow_dispatch` with a required `sha` input, the full SHA of a commit
+already on `main`. Nothing builds on push; `bin/deploy --from-github` dispatches
+the build of the commit it deploys, so only deployed commits are built. Both of
+its jobs run on a dedicated self-hosted runner,
+`runs-on: [self-hosted, linux, x64, syrus-deploy-images]`, so a deploy never
+queues behind the repository's PR CI on GitHub-hosted runners. Only this
+workflow names that label.
+
+The workflow is a thin caller of the release spine `_build-app.yml` — the same
 build definition releases and test builds use — asking for its backend job
 only: `image_set: deploy`, `backend_arches: ["amd64"]`, `build_apps: false`
-(no CLI, no desktop app, no Mac worker tarball, no signing). On one native
-amd64 runner, `bin/build-deploy-images` builds exactly the image set
-`bin/deploy` builds, named by the same code in `lib/deploy`:
+(no CLI, no desktop app, no Mac worker tarball, no signing), and
+`backend_runner` set to the self-hosted runner's labels. `backend_runner` is
+empty for releases and test builds, whose legs keep their hosted runners
+(`ubuntu-latest` for amd64, `ubuntu-24.04-arm` for arm64). On the runner,
+`bin/build-deploy-images` builds exactly the image set `bin/deploy` builds,
+named by the same code in `lib/deploy`:
 
 - `ghcr.io/tkadauke/syrus:<sha>` (Dockerfile target `app`)
 - `ghcr.io/tkadauke/syrus-worker-dev:<sha>` (target `worker-dev`, `FROM` the
@@ -129,15 +141,52 @@ tag resolves to is recorded in the `deploy-images` run artifact
 summary. The release path builds with `--provenance=false` and attests
 nothing, so there is no provenance attestation to check here either.
 
-`bin/deploy --from-github` then:
+The self-hosted runner is a long-lived runner with a real Docker daemon
+(Docker-in-Docker; the smoke check pulls and runs the worker image) and a
+persistent disk. The spine's steps branch on `runner.environment` for it:
+
+- the hosted-runner disk reclaim (`Free disk space`) is skipped; instead
+  `Tidy the self-hosted Docker cache` removes stopped containers and images
+  older than a week, and clears a buildx builder a crashed run left behind;
+- the buildx builder has a fixed name (`syrus-persistent`) and keeps its
+  BuildKit state volume between runs (`keep-state`), so the next build starts
+  warm;
+- `bin/build-deploy-images --keep-build-cache` drops only week-old BuildKit
+  cache before the smoke check, instead of all of it as on a hosted runner;
+- `Ensure Ruby for bin/build-deploy-images` installs Ruby (>= 3.1, stdlib
+  only) when the runner has none.
+
+The login (`GITHUB_TOKEN` under `packages: write`) and the registry caches are
+the same as on a hosted runner.
+
+Each commit has its own concurrency group and is never cancelled: a second
+dispatch of a commit waits for the first instead of building beside it, and
+builds of different commits queue for the one runner.
+
+The runner itself is defined in the homelab infrastructure repository (a
+single-replica Deployment in production: the official
+`ghcr.io/actions/actions-runner` image plus a `docker:dind` sidecar, with the
+Docker data root and the runner's work directory on the node's local NVMe),
+registered on `tkadauke/syrus` only. Its one-time setup is below.
+
+### What `bin/deploy --from-github` does
 
 1. checks the tree is clean and the commit is on GitHub (an unpushed commit
    has no build);
-2. finds the newest Deploy images run named after that commit and waits for
-   it, printing its link and state (`GITHUB_IMAGES_TIMEOUT`, default 60m;
-   `GITHUB_IMAGES_POLL_INTERVAL`, default 20s). A failed or cancelled run stops
-   the deploy at once with the run's link; no run at all times out with the
-   `gh workflow run` command that starts one;
+2. finds the newest Deploy images run named after that commit:
+   - **none:** dispatches one —
+     `gh workflow run deploy-images.yml --repo tkadauke/syrus --ref main -f sha=<full sha>`
+     — exactly once, then waits for GitHub to list it;
+   - **succeeded:** reuses it at once, without building anything;
+   - **queued or in progress:** waits for it, printing its link and state;
+   - **failed or cancelled:** stops the deploy at once with the run's link and
+     `gh run rerun <id> --repo tkadauke/syrus --failed`. It never retriggers a
+     failed build itself; once a rerun or a new dispatch exists, the next
+     deploy waits for that one, since the newest run wins.
+
+   The wait is bounded by `GITHUB_IMAGES_TIMEOUT` (default 60m) and polls
+   every `GITHUB_IMAGES_POLL_INTERVAL` (default 20s); a run that never appears
+   times out with the dispatch command;
 3. downloads the run's manifest and requires it to name this commit, this tag,
    linux/amd64 and exactly the image set this checkout deploys;
 4. asks the registry what every `<registry>:<sha>` resolves to and requires
@@ -154,33 +203,73 @@ inside the checkout (the manifest is downloaded to a temporary directory), so
 it is safe from the dedicated deploy worktree. The eager-load probe still
 runs when the deployed commit is the checkout's HEAD and is skipped when an
 explicit SHA names another commit. `--dry-run` with `--from-github` asks
-GitHub and the registry once, does not wait, and records the `:latest` retags
-in the command stream. `--from-github` cannot be combined with `--skip-build`
-or `--build-only`.
+GitHub and the registry once, does not wait, and records the dispatch (when
+the commit has no run) and the `:latest` retags in the command stream.
+`--from-github` cannot be combined with `--skip-build`, `--build-only` or
+`--build-locally`.
 
-**Building locally stays the default.** `--from-github` is opt-in until the
-workflow has carried real deploys and the package permissions below are in
-place; a deploy that cannot wait for GitHub (an outage, a broken runner) must
-still work with no flag. Once it has proven itself the default can flip, with
-the local build kept as the fallback.
+### Making it the default
 
-**Expected timings** (estimates; the first runs will tell): with the toolchain
-image unchanged and a warm cache, the GitHub build is roughly 10–20 minutes;
-a toolchain change or a cold cache is closer to the release spine's ~35-minute
-amd64 leg. Because it starts on push, it has usually finished by the time a
-deploy is started, so `--from-github` waits a few seconds; the cluster half
-takes as long as it always has.
+**Building locally stays the default.** Once the runner has carried real
+deploys, the operator flips the default by setting `SYRUS_DEPLOY_FROM_GITHUB=1`
+in the deploy machine's environment (for example in the shell profile the
+deploy runs from). A plain `bin/deploy` then deploys HEAD's GitHub-built
+images, exactly as `bin/deploy --from-github` does; an explicit
+`--from-github SHA` still names another commit. The local build remains the
+fallback for a GitHub outage or a broken runner: `bin/deploy --build-locally`
+builds here whatever the switch says, and `--skip-build` and `--build-only`
+are local modes too. Unset the variable (or set it to `0`) to go back.
+`bin/deploy-legacy` knows neither the switch nor `--build-locally`.
 
-**One-time GitHub setup.** The workflow needs no repository secrets: it
-pushes with `GITHUB_TOKEN` under `packages: write`. That token can only push to
-a package that grants this repository write access, and the deploy packages
-were first created from a Mac with a personal token. For each of
-`syrus`, `syrus-worker-dev` and `syrus-worker-deps` (and any
-`syrus-plugin-*` package not already written by the test-build workflow),
-open the package's settings on GitHub, **Manage Actions access**, add
-`tkadauke/syrus`, and give it the **Write** role. On the deploy machine, `gh`
-must be installed and logged in (`gh auth status`) with access to the
-repository's runs and artifacts, and the GHCR token `bin/deploy` already reads
+### Expected timings
+
+Estimates; the first runs will tell. The dispatch is picked up by the idle
+runner within seconds — no hosted-runner queue. With the toolchain image
+unchanged and a warm local cache, the build is roughly 5–10 minutes of native
+amd64 work plus the layer upload to GHCR from the homelab uplink (only the
+layers that changed; the toolchain image is reused). A toolchain change, a
+cold cache (a new runner node or a wiped cache directory) or the first build
+after setup is closer to 25–35 minutes. A commit that was already built is
+reused in seconds. The cluster half takes as long as it always has.
+
+### One-time setup
+
+**The runner.** It needs a registration credential the infrastructure
+repository does not hold: a **fine-grained personal access token** with
+resource owner `tkadauke`, repository access *Only select repositories:
+`tkadauke/syrus`*, and the single repository permission
+**Administration: Read and write** (the minimum GitHub accepts for minting
+repository runner registration tokens; *Metadata: Read* is added
+automatically). The runner exchanges it for a one-hour registration token on
+every start and unsets it before any job runs. Store it as:
+
+```sh
+KUBECONFIG=~/.kube/config-production kubectl create secret generic \
+  syrus-deploy-runner-github -n syrus-deploy-runner-production \
+  --from-literal=token=<the PAT>
+```
+
+(the namespace exists once Flux has applied the runner). Then check
+**Settings → Actions → Runners** on `tkadauke/syrus`: the runner
+`syrus-deploy-runner` appears idle with the label `syrus-deploy-images`.
+Repository-level self-hosted runners need no further switch on a personal
+repository; if **Settings → Actions → General** limits which actions may run,
+`actions/*` and `docker/*` must stay allowed.
+
+**Package access.** The workflow needs no repository secrets: it pushes with
+`GITHUB_TOKEN` under `packages: write`. That token can only push to a package
+that grants this repository write access, and the deploy packages were first
+created from a Mac with a personal token. For each of `syrus`,
+`syrus-worker-dev` and `syrus-worker-deps` (and any `syrus-plugin-*` package
+not already written by the test-build workflow), open the package's settings
+on GitHub, **Manage Actions access**, add `tkadauke/syrus`, and give it the
+**Write** role.
+
+**The deploy machine.** `gh` must be installed and logged in
+(`gh auth status`) with access to the repository's runs and artifacts, and
+with permission to run workflows (`gh auth login`'s default `repo` scope
+covers it; a fine-grained token needs *Actions: Read and write*) — the deploy
+dispatches the build. The GHCR token `bin/deploy` already reads
 (`~/.config/syrus/ghcr-token`) is still used to read digests and move
 `:latest`.
 

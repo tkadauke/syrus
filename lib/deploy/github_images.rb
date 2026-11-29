@@ -7,19 +7,23 @@ module Deploy
   # `bin/deploy --from-github`: take the images GitHub built for a commit
   # instead of building them here.
   #
-  # A local build is linux/amd64 under emulation on the operator's Mac, then
-  # many gigabytes up a home uplink. .github/workflows/deploy-images.yml builds
-  # the same image set natively on a GitHub runner for every push to main, with
-  # a registry cache, and pushes it from inside GitHub's network. What is left
+  # A local build is linux/amd64 under emulation on the operator's Mac.
+  # .github/workflows/deploy-images.yml builds the same image set natively, on
+  # the dedicated self-hosted amd64 runner with a warm build cache, when it is
+  # dispatched for a commit -- which this class does on demand. What is left
   # for this machine is the cluster half, which is all it ever needed to do.
   #
   # Nothing here builds or uploads an image. In order:
   #
   #   1. The commit must be on GitHub -- an unpushed commit has no build.
-  #   2. Wait for that commit's Deploy images run. A failed or cancelled run
-  #      stops the deploy at once with a link to it; a run still in progress is
-  #      reported while it is waited for; no run within the budget is a timeout
-  #      that says how to start one.
+  #   2. Find that commit's Deploy images run, dispatching one if the commit
+  #      has none yet, and wait for it. A succeeded run is reused as it is. A
+  #      failed or cancelled run stops the deploy at once with a link to it and
+  #      the rerun command; it is never retriggered behind the operator's back,
+  #      since a second attempt at a broken build is usually the same failure a
+  #      build later. A run still in progress is reported while it is waited
+  #      for; a run that never appears within the budget is a timeout that says
+  #      how to start one.
   #   3. Read the run's image manifest -- the digest GitHub tagged for every
   #      registry -- and check it names this commit and this deploy's image set.
   #   4. Ask the registry what each `<registry>:<tag>` resolves to now and
@@ -48,6 +52,7 @@ module Deploy
       @waiter = waiter
       @images = images
       @announced_run = nil
+      @dispatched = false
     end
 
     def ensure_available!
@@ -104,7 +109,10 @@ module Deploy
 
     def build_verdict
       run = latest_run
-      return Waiter.pending(no_run_note) if run.nil?
+      if run.nil?
+        dispatch! unless @dispatched
+        return Waiter.pending(no_run_note)
+      end
 
       announce(run)
       return Waiter.pending("#{run["url"]} is #{run["status"].to_s.tr("_", " ")}") unless run["status"] == "completed"
@@ -112,7 +120,9 @@ module Deploy
       unless run["conclusion"] == "success"
         return Waiter.failed(
           "the GitHub build for #{sha} #{conclusion_phrase(run["conclusion"])}: #{run["url"]}",
-          detail: "Fix the build, or re-run it: gh run rerun #{run["databaseId"]} --repo #{gh_repo} --failed"
+          detail: "Fix the build, or re-run it: gh run rerun #{run["databaseId"]} --repo #{gh_repo} --failed\n" \
+            "bin/deploy --from-github never retriggers a failed build itself; once a newer run for " \
+            "#{commit} exists, the next deploy waits for that one instead."
         )
       end
 
@@ -134,8 +144,36 @@ module Deploy
     end
 
     def no_run_note
-      "no #{config.github_images_workflow} run for #{commit} yet -- pushes to main start one; " \
-        "for any other commit: gh workflow run #{config.github_images_workflow} --repo #{gh_repo} -f sha=#{commit}"
+      if @dispatched
+        "dispatched #{config.github_images_workflow} for #{commit}, but GitHub lists no run for it yet " \
+          "-- to start one by hand: #{dispatch_command.join(" ")}"
+      else
+        "no #{config.github_images_workflow} run for #{commit} yet -- start one: #{dispatch_command.join(" ")}"
+      end
+    end
+
+    # The workflow builds only on dispatch, so a commit nobody has asked for
+    # has no run. Ask exactly once per deploy: GitHub takes a few seconds to
+    # list a dispatched run, and asking again in that window would queue a
+    # second build of the same commit. A dry run records the dispatch instead
+    # of making it.
+    def dispatch!
+      @dispatched = true
+      reporter.step("no GitHub build for #{commit} yet; dispatching #{config.github_images_workflow}")
+      result = shell.write(dispatch_command, label: "gh")
+      return if result.success?
+
+      raise Failure.new(
+        "could not dispatch #{config.github_images_workflow} for #{commit}",
+        detail: [ result.stderr.to_s.strip, "gh must be logged in with permission to run workflows (actions: write)." ]
+          .reject(&:empty?).join("\n")
+      )
+    end
+
+    # --ref main: the workflow builds only commits on main, and refuses a run
+    # dispatched from any other branch.
+    def dispatch_command
+      [ "gh", "workflow", "run", config.github_images_workflow, "--repo", gh_repo, "--ref", "main", "-f", "sha=#{commit}" ]
     end
 
     # The newest run for this commit: a re-run or a later dispatch supersedes

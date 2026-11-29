@@ -27,7 +27,7 @@ RSpec.describe Deploy::GithubImages do
   # was built or uploaded.
   class DeploySpec::FakeGithubShell
     attr_reader :calls
-    attr_accessor :runs, :manifest, :tags, :pushed_commit, :dry_run
+    attr_accessor :runs, :manifest, :tags, :pushed_commit, :dry_run, :dispatch_error
 
     def initialize(commit:)
       @calls = []
@@ -35,6 +35,7 @@ RSpec.describe Deploy::GithubImages do
       @tags = {}
       @pushed_commit = commit
       @dry_run = false
+      @dispatch_error = nil
     end
 
     def dry_run? = dry_run
@@ -60,7 +61,13 @@ RSpec.describe Deploy::GithubImages do
       end
     end
 
-    def write(argv, **) = record(argv)
+    def write(argv, **)
+      record(argv)
+      return failed(dispatch_error) if dispatch_error && argv.first(3) == %w[gh workflow run]
+
+      ok("")
+    end
+
     def stream_write(argv, **) = record(argv)
     def docker_lib(*args, **) = record([ "docker_lib", *args ])
 
@@ -134,12 +141,89 @@ RSpec.describe Deploy::GithubImages do
       no_image_built_or_pushed!
     end
 
-    it "honours GITHUB_IMAGES_TIMEOUT and says how to start a run when there is none" do
+    it "honours GITHUB_IMAGES_TIMEOUT and says how to start a run when none ever appears" do
       env["GITHUB_IMAGES_TIMEOUT"] = "2m"
       shell.runs = [ [] ]
 
       expect { github_images.ensure_available! }
-        .to raise_error(Deploy::Failure, /not finished after 2m.*gh workflow run deploy-images\.yml --repo tkadauke\/syrus -f sha=#{commit}/)
+        .to raise_error(Deploy::Failure, /not finished after 2m.*gh workflow run deploy-images\.yml --repo tkadauke\/syrus --ref main -f sha=#{commit}/)
+    end
+  end
+
+  # The workflow builds only on dispatch, so the deploy asks for the build it
+  # needs -- once -- and never for one GitHub already has an answer for.
+  describe "dispatching the build on demand" do
+    let(:dispatch) { "gh workflow run deploy-images.yml --repo tkadauke/syrus --ref main -f sha=#{commit}" }
+
+    def dispatches = shell.commands.grep(/\Agh workflow run\b/)
+
+    it "dispatches a build for a commit with no run, then waits for that run" do
+      shell.runs = [
+        [],
+        [], # GitHub lists a dispatched run a few seconds late
+        [ run_record(status: "queued") ],
+        [ run_record(status: "completed", conclusion: "success") ]
+      ]
+      shell.manifest = built_manifest
+      tag_everything!
+
+      github_images.ensure_available!
+
+      expect(dispatches).to eq([ dispatch ])
+      expect(out.string).to include("no GitHub build for #{commit} yet; dispatching deploy-images.yml")
+      expect(out.string).to include("3 image digests for #{sha} match GitHub's build")
+      no_image_built_or_pushed!
+    end
+
+    it "dispatches only once, however long GitHub takes to list the run" do
+      env["GITHUB_IMAGES_TIMEOUT"] = "2m"
+      shell.runs = [ [] ]
+
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /dispatched deploy-images\.yml for #{commit}/)
+      expect(dispatches.size).to eq(1)
+      expect(shell.commands.grep(/\Agh run list/).size).to be > 1
+    end
+
+    it "reuses a run that already succeeded without dispatching another" do
+      shell.runs = [ [ run_record(status: "completed", conclusion: "success") ] ]
+      shell.manifest = built_manifest
+      tag_everything!
+
+      github_images.ensure_available!
+
+      expect(dispatches).to be_empty
+      expect(clock.slept).to be_empty
+    end
+
+    it "waits for a run already in progress without dispatching another" do
+      shell.runs = [ [ run_record(status: "in_progress") ], [ run_record(status: "completed", conclusion: "success") ] ]
+      shell.manifest = built_manifest
+      tag_everything!
+
+      github_images.ensure_available!
+
+      expect(dispatches).to be_empty
+    end
+
+    it "does not retrigger a failed build, and says how to rerun it" do
+      shell.runs = [ [ run_record(status: "completed", conclusion: "failure") ] ]
+
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
+        expect(error.detail).to include("gh run rerun 42 --repo tkadauke/syrus --failed")
+        expect(error.detail).to include("never retriggers a failed build")
+      }
+      expect(dispatches).to be_empty
+    end
+
+    it "fails with gh's answer when the dispatch is refused" do
+      shell.runs = [ [] ]
+      shell.dispatch_error = "HTTP 403: Resource not accessible by personal access token"
+
+      expect { github_images.ensure_available! }.to raise_error(Deploy::Failure) { |error|
+        expect(error.message).to eq("could not dispatch deploy-images.yml for #{commit}")
+        expect(error.detail).to include("HTTP 403", "actions: write")
+      }
+      expect(clock.slept).to be_empty
     end
 
     it "uses the newest run for the commit, so a re-dispatch supersedes an earlier failure" do
@@ -255,6 +339,16 @@ RSpec.describe Deploy::GithubImages do
 
       github_images.ensure_available!
 
+      expect(clock.slept).to be_empty
+      expect(err.string).to include("dry run: GitHub images for #{sha} are not ready")
+    end
+
+    it "records the dispatch a commit with no run would get, and does not wait" do
+      shell.runs = [ [] ]
+
+      github_images.ensure_available!
+
+      expect(shell.commands).to include("gh workflow run deploy-images.yml --repo tkadauke/syrus --ref main -f sha=#{commit}")
       expect(clock.slept).to be_empty
       expect(err.string).to include("dry run: GitHub images for #{sha} are not ready")
     end

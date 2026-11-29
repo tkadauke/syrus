@@ -21,19 +21,29 @@ module Deploy
   # touched: it keeps meaning "what was last deployed", and --from-github moves
   # it when it deploys (Deploy::GithubImages).
   class CiImages
-    attr_reader :config, :repo, :shell, :reporter, :arch, :release_cache_prefix
+    attr_reader :config, :repo, :shell, :reporter, :arch, :release_cache_prefix, :keep_build_cache
+
+    # Build cache entries a kept cache still drops: older than a week, they
+    # belong to commits long since deployed.
+    KEPT_CACHE_MAX_AGE = "168h"
 
     # +release_cache_prefix+ is the release spine's registry cache (the
     # backend legs write `<prefix>-<arch>`). It is read, never written: the
     # deploy build writes its own cache refs, so a deploy can never evict the
     # warm cache the next release depends on.
-    def initialize(config:, repo:, shell:, reporter:, arch: "amd64", release_cache_prefix: nil)
+    #
+    # +keep_build_cache+ is for the dedicated self-hosted runner, whose
+    # BuildKit state outlives the run and whose disk has room for it and the
+    # pulled worker image at once: the smoke check then drops only stale
+    # cache instead of all of it.
+    def initialize(config:, repo:, shell:, reporter:, arch: "amd64", release_cache_prefix: nil, keep_build_cache: false)
       @config = config
       @repo = repo
       @shell = shell
       @reporter = reporter
       @arch = arch
       @release_cache_prefix = release_cache_prefix.to_s.empty? ? nil : release_cache_prefix
+      @keep_build_cache = keep_build_cache
     end
 
     def platform = "linux/#{arch}"
@@ -148,11 +158,17 @@ module Deploy
     # survived and the image can still compile a native extension.
     #
     # Last among the builds, after BuildKit's local cache is dropped: the
-    # cache is already exported to the registry, and the runner's disk has to
-    # hold the pulled worker image (~12GB) on its own.
+    # cache is already exported to the registry, and a hosted runner's disk
+    # has to hold the pulled worker image (~12GB) on its own. A kept cache
+    # (the self-hosted runner) loses only its stale entries.
     def smoke!(registry, digest)
       ref = "#{registry}@#{digest}"
-      shell.stream_write([ "docker", "buildx", "prune", "--all", "--force" ])
+      prune = if keep_build_cache
+        [ "docker", "buildx", "prune", "--force", "--filter", "until=#{KEPT_CACHE_MAX_AGE}" ]
+      else
+        [ "docker", "buildx", "prune", "--all", "--force" ]
+      end
+      shell.stream_write(prune)
       pull = shell.stream_write([ "docker", "pull", "--platform", platform, ref ])
       raise Failure.new("#{ref} could not be pulled for the smoke check") unless pull.success?
 
