@@ -3736,6 +3736,23 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       expect(chat.reload.coding_relay_refresh_status).to eq("queued")
       expect(chat.coding_relay_refresh_failure).to be_nil
     end
+
+    it "deduplicates repeated explicit retries from multiple clients" do
+      sign_in_as(user)
+      chat = ChatSession.create!(user: user, repository: repository,
+        coding_relay_refresh_status: "failed", coding_relay_refresh_attempt: 1,
+        coding_relay_refresh_failure: "connection refused")
+      enable_coding_mode!
+      cache_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(cache_store)
+
+      expect {
+        2.times { post "/api/v1/app/chats/#{chat.id}/coding_relay_refresh" }
+      }.to have_enqueued_job(ChatCodingRelayRefreshJob).with(chat.id).once
+
+      expect(response).to have_http_status(:accepted)
+      expect(chat.reload.coding_relay_refresh_status).to eq("queued")
+    end
   end
 
   describe "GET /api/v1/app/chats/:id/coding_file" do

@@ -1894,10 +1894,10 @@ module Api
 
         def schedule_coding_relay_refresh!(chat_session, force: false)
           return if chat_session.repository_id.blank?
-          return if !force && %w[queued running failed].include?(chat_session.coding_relay_refresh_status)
+          return if %w[queued running].include?(chat_session.coding_relay_refresh_status)
+          return if !force && chat_session.coding_relay_refresh_status == "failed"
 
-          cache_key = "chat-coding-relay-refresh/#{chat_session.id}"
-          Rails.cache.delete(cache_key) if force
+          cache_key = ChatCodingRelayRefreshJob.refresh_lock_key(chat_session.id)
           enqueued = Rails.cache.write(cache_key, true, unless_exist: true, expires_in: 15.seconds)
           return unless enqueued
 
