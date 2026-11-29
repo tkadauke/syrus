@@ -839,6 +839,11 @@ the grader's final action. The grader therefore finishes with its conclusive
 outcome immediately: inherited or known-flaky failures become a warning, while
 newly introduced failures remain failed. The collector consumes that recorded
 outcome; it does not launch a separate retry after the grader has finished.
+The base comparison reads only results the base run itself wrote; when it
+writes none, the comparison is unavailable and the failure stands. A failure is
+never treated as inherited when the latest conclusive record for that base
+commit (that grader's own result, or main-branch health) shows the grader
+passing there.
 Without `base_retry`, `allow_inherited` uses cached base evidence and normalized
 output fingerprints only. Use `strict` for catastrophic or invariant checks
 where a failure should never be ignored, such as eager-load or production boot

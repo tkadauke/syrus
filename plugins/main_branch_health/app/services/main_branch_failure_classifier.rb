@@ -168,7 +168,7 @@ class MainBranchFailureClassifier
     return result unless base_failed
 
     if (base_retry = details["base_retry_result"].presence)
-      return classify_recorded_base_retry(result, base_retry)
+      return classify_recorded_base_retry(result, base_retry, evidence.fetch("sha"))
     end
 
     return classify_test_cases(result, grader_step, base_run) if comparable_test_case_evidence_present?(grader_step, base_run, name)
@@ -306,15 +306,50 @@ class MainBranchFailureClassifier
     base_step&.runs&.max_by(&:created_at)
   end
 
-  def classify_recorded_base_retry(result, retry_result)
+  def classify_recorded_base_retry(result, retry_result, base_sha)
     retry_result = retry_result.to_h.stringify_keys
+    inherited = retry_result["ran"] && retry_result["inherited"]
+    if inherited && (contradiction = base_pass_contradiction(result.fetch("name"), base_sha))
+      return result.merge(
+        "inherited" => false,
+        "reason" => "base_retry_contradicted_by_base_pass",
+        "base_retry_reason" => retry_result["reason"],
+        "base_retry_command" => retry_result["command"],
+        "base_pass_evidence" => contradiction
+      )
+    end
+
     result.merge(
-      "inherited" => retry_result["ran"] && retry_result["inherited"],
+      "inherited" => inherited,
       "reason" => retry_result["reason"],
       "base_retry_command" => retry_result["command"],
       "base_retry_failed_case_count" => Array(retry_result["base_failed_identities"]).size,
       "introduced_failed_cases" => Array(retry_result["introduced_failed_identities"]).first(20)
     )
+  end
+
+  # A recorded base retry is only as good as the base checkout it ran in. When
+  # the latest conclusive record for that same base commit says the grader
+  # passed there -- its own conclusion, or a health check that graded the
+  # commit healthy -- an "inherited" verdict is contradicted, and the
+  # candidate's failure stands. A genuinely inherited failure has no such
+  # record: the commit is either unrecorded or recorded broken.
+  def base_pass_contradiction(grader_name, base_sha)
+    conclusion = Syrus::Host::GraderConclusion
+      .where(repository: @repository, commit_sha: base_sha, grader_name: grader_name, status: %w[passed failed])
+      .latest_first
+      .first
+    return { "source" => "grader_conclusion", "grader_conclusion_id" => conclusion.id } if conclusion&.status == "passed"
+    return nil if conclusion
+
+    check = MainBranchHealth::HealthCheck
+      .where(repository: @repository, sha: base_sha, grader_health: MainBranchHealth::HealthCheck::CONCLUSIVE_GRADER_HEALTH)
+      .where(branch: @workflow.job.effective_base_branch)
+      .recent
+      .first
+    return nil unless check&.grader_health == "healthy"
+
+    { "source" => "main_branch_health", "health_check_id" => check.id, "checked_at" => check.checked_at&.iso8601 }
   end
 
   def classify_binary_contextual(result, details, base_conclusion)

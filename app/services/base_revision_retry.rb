@@ -1,4 +1,5 @@
 require "digest"
+require "set"
 require "fileutils"
 require "shellwords"
 require "tempfile"
@@ -19,6 +20,14 @@ class BaseRevisionRetry
     ".syrus/rspec-junit/**/*.xml",
     ".syrus/grade-output/**/*.{xml,junit}"
   ].freeze
+  # Where this retry asks a focused command to write its own results. The base
+  # checkout is linked from the candidate grader's prepared checkout, and
+  # `.syrus` is copied into it whole -- so without a fresh, retry-owned
+  # directory the candidate's merged junit and per-worker XML sit in the base
+  # checkout looking exactly like base results. Parsing them compared the
+  # candidate with itself, and every failure read as inherited.
+  FRESH_OUTPUT_DIR = ".syrus/base-retry-output".freeze
+  STALE_ARTIFACT_DIRS = %w[.syrus/rspec-json].freeze
 
   Result = Data.define(:ran, :inherited, :reason, :command, :base_failed_identities, :introduced_failed_identities, :output, :method)
   CommandExecution = Data.define(:result, :skip_reason) do
@@ -67,9 +76,11 @@ class BaseRevisionRetry
       checkout_path = Pathname.new(dir).join("base")
       materialization = materialize_base_checkout!(checkout_path)
       begin
+        clear_parse_artifacts!(checkout_path)
+        preexisting = parse_artifact_paths(checkout_path)
         @log.call("[brr:#{grader_name}] running failed tests at base #{@base_sha.first(9)} in a #{materialization} checkout: #{redacted_command(command)}")
-        execution = run_command(command, checkout_path, output)
-        parsed = parse_result(output, checkout_path) unless execution.interrupted?
+        execution = run_command(command, checkout_path, output, extra_env: fresh_output_env)
+        parsed = parse_result(output, checkout_path, ignore: preexisting) unless execution.interrupted?
       ensure
         release_base_checkout!(checkout_path, materialization)
       end
@@ -84,12 +95,20 @@ class BaseRevisionRetry
     # carries identities but no normalized status or failure signature, so an
     # error with the same identity is not enough to prove the PR failure was
     # inherited.
+    #
+    # Errors are compared, not dropped: a candidate error is one of the
+    # candidate identities, and it reads as inherited only when the base
+    # *failed* the same example. A base error never excuses it.
     base = parsed.cases.select { |test_case| test_case.status == "failed" }
                  .filter_map { |test_case| TestCaseIdentity.for(test_case) }
                  .uniq
                  .sort
     introduced = introduced_identities(candidate, base)
     inherited = candidate.any? && introduced.empty?
+    if inherited && (contradiction = base_passed_evidence)
+      return contradicted(contradiction, command: command, base: base, output: output, method: "focused_files")
+    end
+
     Result.new(
       ran: true,
       inherited: inherited,
@@ -172,7 +191,7 @@ class BaseRevisionRetry
       materialization = materialize_base_checkout!(checkout_path)
       begin
         overlay_candidate_files!(checkout_path)
-        clear_parse_artifacts!(checkout_path) if @require_failed_test_evidence
+        clear_parse_artifacts!(checkout_path)
         @log.call("[brr:#{grader_name}] running full grader at base #{@base_sha.first(9)} in a #{materialization} checkout: #{redacted_command(command)}")
         execution = run_command(command, checkout_path, output)
         parsed = parse_result(output, checkout_path) if @require_failed_test_evidence && !execution.interrupted?
@@ -201,6 +220,10 @@ class BaseRevisionRetry
     # fingerprint match is still recorded (see full_command_reason) so the
     # UI can distinguish "same failure" from "also fails, differently."
     inherited = !execution.success?
+    if inherited && (contradiction = base_passed_evidence)
+      return contradicted(contradiction, command: command, base: [], output: output, method: "full_command")
+    end
+
     Result.new(
       ran: true,
       inherited: inherited,
@@ -267,15 +290,82 @@ class BaseRevisionRetry
     end
   end
 
+  # Every path that reads results out of the base checkout runs this first.
+  # The checkout is the candidate grader's prepared tree moved to the base
+  # revision, so whatever result files the candidate's own grade wrote are
+  # still in it until they are removed here.
   def clear_parse_artifacts!(checkout_path)
     junit_path = @grader_step.details.to_h["junit_output"].to_s.strip.presence
     FileUtils.rm_f(confined_checkout_path(checkout_path, junit_path)) if junit_path
-    JUNIT_SEARCH_GLOBS.each do |glob|
+    [ *JUNIT_SEARCH_GLOBS, *STALE_ARTIFACT_DIRS.map { |dir| "#{dir}/**/*" }, "#{FRESH_OUTPUT_DIR}/**/*" ].each do |glob|
       Dir.glob(checkout_path.join(glob).to_s).each do |path|
+        next unless File.file?(path) || File.symlink?(path)
+
         relative = Pathname.new(path).relative_path_from(checkout_path)
         FileUtils.rm_f(confined_checkout_path(checkout_path, relative))
       end
     end
+  end
+
+  # What is left after clearing. Anything a retry parses must not be in this
+  # set: a result file that survived the clear predates the base run and says
+  # nothing about the base revision.
+  def parse_artifact_paths(checkout_path)
+    candidates = [ *JUNIT_SEARCH_GLOBS, "#{FRESH_OUTPUT_DIR}/**/*.{xml,junit}" ].flat_map do |glob|
+      Dir.glob(checkout_path.join(glob).to_s)
+    end
+    junit_path = @grader_step.details.to_h["junit_output"].to_s.strip.presence
+    candidates << checkout_path.join(junit_path).to_s if junit_path && checkout_path.join(junit_path).file?
+    candidates.map { |path| File.expand_path(path) }.to_set
+  end
+
+  # Relative, so it resolves inside the base checkout under any execution
+  # backend that mounts only the checkout. `bin/rspec-worker` honours both.
+  def fresh_output_env
+    {
+      "RSPEC_JUNIT_DIR" => "#{FRESH_OUTPUT_DIR}/junit",
+      "RSPEC_JSON_DIR" => "#{FRESH_OUTPUT_DIR}/json"
+    }
+  end
+
+  # Defence in depth. "The base fails this too" is contradicted when the
+  # latest conclusive record for the very same base commit says the grader
+  # passed there: its own conclusion, or base-branch health that graded that
+  # commit healthy. A real inherited failure has no such record, so declining
+  # here can only cost a dismissal, never let a failure through.
+  def base_passed_evidence
+    repository = @workflow.job.repository
+    conclusion = GraderConclusion
+      .where(repository: repository, commit_sha: @base_sha, grader_name: grader_name, status: %w[passed failed])
+      .latest_first
+      .first
+    return { "source" => "grader_conclusion", "grader_conclusion_id" => conclusion.id } if conclusion&.status == "passed"
+    return if conclusion
+
+    check = BaseBranchHealth.checks
+      .where(repository: repository, sha: @base_sha, grader_health: %w[healthy broken])
+      .recent
+      .first
+    return unless check && check.grader_health.to_s == "healthy"
+
+    { "source" => "base_branch_health", "health_check_id" => check.id }
+  rescue StandardError => e
+    @log.call("[brr:#{grader_name}] could not read base-revision pass evidence: #{e.class}: #{e.message}")
+    nil
+  end
+
+  def contradicted(evidence, command:, base:, output:, method:)
+    @log.call("[brr:#{grader_name}] base retry read the failure as inherited, but #{evidence["source"]} records #{grader_name} passing at #{@base_sha.first(9)}; the failure stands")
+    Result.new(
+      ran: true,
+      inherited: false,
+      reason: "base_retry_contradicted_by_base_pass",
+      command: command && redacted_command(command),
+      base_failed_identities: base,
+      introduced_failed_identities: [],
+      output: output && output_tail(output),
+      method: method
+    )
   end
 
   def confined_checkout_path(checkout_path, path)
@@ -382,9 +472,9 @@ class BaseRevisionRetry
     "#{@grader_step.details.to_h['command']} #{Shellwords.join(files)}"
   end
 
-  def run_command(command, chdir, output)
+  def run_command(command, chdir, output, extra_env: {})
     result = ProcessRunner.new(
-      env: env,
+      env: env.merge(extra_env),
       command: [ "bash", "-c", command ],
       mounts: ProcessRunner.mounts(chdir),
       network: "grader",
@@ -412,14 +502,17 @@ class BaseRevisionRetry
     CommandExecution.new(result: result, skip_reason: nil)
   end
 
-  def parse_result(output, checkout_path)
+  def parse_result(output, checkout_path, ignore: Set.new)
+    fresh = ->(path) { !ignore.include?(File.expand_path(path.to_s)) }
     junit_path = @grader_step.details.to_h["junit_output"].to_s.strip.presence
     if junit_path
       path = checkout_path.join(junit_path)
-      return JunitXmlParser.parse(path.read) if path.file?
+      return JunitXmlParser.parse(path.read) if path.file? && fresh.call(path)
     end
-    JUNIT_SEARCH_GLOBS.each do |glob|
+    [ "#{FRESH_OUTPUT_DIR}/**/*.{xml,junit}", *JUNIT_SEARCH_GLOBS ].each do |glob|
       Dir.glob(checkout_path.join(glob).to_s).sort.each do |path|
+        next unless fresh.call(path)
+
         return JunitXmlParser.parse(File.read(path))
       rescue JunitXmlParser::ParseError
         next
