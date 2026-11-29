@@ -68,6 +68,7 @@ module MobileDevices
       }
       if action_contract
         payload[:aps][:category] = action_contract.fetch(:category)
+        payload[:syrus][:server_id] = device.server_identifier
         payload[:syrus][:action_contract] = action_contract.except(:category)
       end
       payload
