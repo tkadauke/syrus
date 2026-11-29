@@ -203,6 +203,27 @@ RSpec.describe "Coworker chat surface" do
     )
   end
 
+  # The autonomy gate authorized filing against the chat's repository, but
+  # propose_job files into its repo: argument -- any repository the owner can
+  # write to. A rule scoped to one repository let the coworker file into
+  # another without confirmation, charged to the first one's budget (F164).
+  it "does not file autonomously into a repository outside the rule's scope" do
+    other = Factories.repository(user: owner, name: "elsewhere-#{SecureRandom.hex(3)}")
+    coworker.permission_rules.update!(
+      capability: "coworker.jobs.propose", approval_policy: "auto", scope: repository.id, actor: owner, constraints: { "mode" => "enabled" }
+    )
+
+    coworker_tool("propose_job").call(
+      repo: other.slug,
+      title: "File elsewhere autonomously",
+      description: "This repository is outside the autonomy rule.",
+      planned_execution: { capabilities: { os: [ "linux" ] } },
+      server_context: { chat_session: chat }
+    )
+
+    expect(Job.where(issue_title: "File elsewhere autonomously")).to be_empty
+  end
+
   it "rolls back autonomous Job filing when coworker ownership cannot be recorded" do
     coworker.permission_rules.update!(
       capability: "coworker.jobs.propose", approval_policy: "auto", scope: repository.id, actor: owner, constraints: { "mode" => "enabled" }

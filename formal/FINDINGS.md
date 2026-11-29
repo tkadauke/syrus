@@ -5165,6 +5165,79 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F166. Self-filed Jobs behind an Epic never reached the coworker's open-Job budget — fixed
+
+**Invariant.** A coworker filing Jobs autonomously stays within
+`max_open_jobs` unfinished self-filed Jobs in a repository.
+
+**Counterexample.** `Coworkers::JobAutonomy` counted a fixed list of "open"
+states that left out `blocked_by_epic`, `needs_triage` and `failed`. A Job
+filed into an Epic behind a dependency waits in `blocked_by_epic`, so filing
+that way never reached the budget, and a failed Job freed its slot.
+
+**Fix.** Every self-filed Job that is not closed counts. Spec first: "counts
+every unfinished self-filed Job against the open budget" failed before the
+change.
+
+## F165. Confirming a held coworker Job action did nothing — fixed
+
+**Invariant.** An operator's confirmation of a held request performs the
+requested tool call.
+
+**Counterexample.** Main's coworker autonomy Epic (#584) holds a coworker
+Job action for confirmation when autonomy is in shadow mode (the default) or
+its guardrail refuses. Confirming replays the tool through the same gate
+(`PendingActions::AuthorizedToolCall`), and the gate evaluated autonomy again
+before it looked at the claimed invocation: still shadow or still refused, so
+the replay found or made another held request, the confirmation reported
+success, and the Job stayed as it was. Each replay also recorded another
+shadow decision, inflating the agreement statistics.
+
+**Fix.** A call carrying a confirmed invocation skips the autonomy evaluation;
+the claimed invocation is still verified (and raises on a mismatch) further
+down the same gate. Spec first: "performs the action when the operator
+confirms a shadow request" failed with a second held request and no
+cancellation confirmation.
+
+## F164. A coworker could file Jobs autonomously into a repository outside its rule — fixed
+
+**Invariant.** A repository-scoped autonomy rule authorizes actions in that
+repository only.
+
+**Counterexample.** The autonomy gate authorized a Job-less tool call against
+the chat's repository, but `propose_job` files into its `repo:` argument, any
+repository the owner can write to. With "File own Jobs" scoped to one
+repository, `propose_job(repo: other)` filed into the other without
+confirmation, charged to the first repository's budget.
+
+**Fix.** The gate resolves the `repo:` argument with the proposal tools' own
+resolver (`ProposalToolSupport.resolve_repository`) and authorizes that
+repository; an argument it cannot resolve gives no autonomy. Spec first: "does
+not file autonomously into a repository outside the rule's scope" failed with
+the Job filed.
+
+Lead L25 (coworker autonomy, not fixed):
+- budgets are counted and then acted on without a lock or unique key, so two
+  concurrent coworker turns can both pass with one slot left; `retry_job` and
+  `cancel_job` have no budget;
+- shadow mode is not side-effect free: guardrails run first, so a bug-fix
+  approval runs the regression proof (`BaseRevisionRetry`) for real, inside
+  the MCP call, and writes its artifact;
+- a decision is frozen into the server context, so disabling autonomy (or a
+  HEAD advancing) while the regression proof runs does not stop the approval;
+- `required_reviews_satisfied?` passes with no review contributions and the
+  sensitive-change classifier passes with no diff-review version, and the
+  autonomous approval is recorded as `via: "operator"` by the owner, so every
+  downstream gate reads it as a human approval;
+- agreement tracking maps lapsed or withdrawn requests to an operator
+  "abstain" and a still-confirming one to "act";
+- the regression proof copies every added file under a `spec/`, `test/` or
+  `__tests__/` directory (support files included) into the base checkout, and
+  the base checkout is hard-linked from the branch's prepared tree, so branch
+  code and dependencies can influence the "base" result.
+The plugin's purge spec also missed the Epic's new
+`coworker_job_autonomy_shadow_decisions` table (main red); fixed with these.
+
 ## F163. A deterministic "server has gone away" redelivered a Run forever — fixed
 
 **Invariant.** Every Run either makes progress or fails; nothing retries
@@ -9139,7 +9212,13 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 
 - Main through `36e11f777d`: randomized RSpec order and spec isolation only.
 
-Checked through main `36e11f777d`. Each loop iteration continues from there:
+- Main through `94c760037c` (Epic #584, coworker Job autonomy; queued
+  stack-rebase plan refresh). Fixed: F164, F165, F166; leads L25. The plan
+  refresh holds for what it checks (members whose locks are held elsewhere and
+  recorded heads that moved are rejected); its live-topology reads after the
+  lock are plain reads, covered here only by the unique lock index.
+
+Checked through main `94c760037c`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 

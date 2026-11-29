@@ -64,6 +64,23 @@ RSpec.describe Coworkers::JobAutonomy do
     expect(decision.reason).to include("Open self-filed Job budget reached")
   end
 
+  # The open-Job budget counted a fixed list of states that left out
+  # blocked_by_epic, needs_triage and failed. A Job filed into an Epic behind
+  # a dependency waits in blocked_by_epic, so filing that way never reached
+  # the budget, and a failed Job freed its slot (F166). Every Job not closed
+  # counts.
+  it "counts every unfinished self-filed Job against the open budget" do
+    grant!("propose_job", constraints: { "max_open_jobs" => 3, "mode" => "enabled" })
+    %w[blocked_by_epic needs_triage failed].each_with_index do |state, index|
+      Factories.job_record(user: owner, repository:, filed_by_coworker_id: coworker.id, state:, issue_number: 900 + index)
+    end
+
+    decision = described_class.new(coworker).authorize(tool_name: "propose_job", repository:)
+
+    expect(decision).not_to be_allowed
+    expect(decision.guardrail_outcomes.fetch("open_job_budget")).to include("passed" => false, "count" => 3)
+  end
+
   it "refuses at the feedback-round budget boundary" do
     grant!("submit_chat_feedback", constraints: { "max_feedback_rounds_per_job" => 1 })
     Workflow.create!(job: own_job, trigger_kind: "chat_feedback")

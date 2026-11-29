@@ -224,6 +224,33 @@ RSpec.describe "coworker Job lifecycle tools" do
     )
   end
 
+  # Confirming the held request replays the tool through the same gate. The
+  # shadow (or refused) autonomy branch ran before the gate looked at the
+  # claimed invocation, so the replay just found or made another request: the
+  # operator's confirmation reported success and the Job stayed as it was
+  # (F165).
+  it "performs the action when the operator confirms a shadow request" do
+    job = Factories.job_record(user: owner, repository:, state: "implemented", filed_by_coworker_id: coworker.id)
+    coworker.permission_rules.update!(
+      capability: "coworker.jobs.cancel", approval_policy: "auto", scope: repository.id, actor: owner
+    )
+    Mcp::Tools::CancelJobTool.call(job_id: job.id, reason: "Obsolete.", server_context:)
+    held = chat.pending_actions.last
+    # The confirmed replay, as PendingActions::AuthorizedToolCall makes it:
+    # the tool runs again carrying the claimed invocation the operator approved.
+    allow(Mcp::Tools::AuthorizationSupport).to receive(:claimed_invocation_authorizes?).and_return(true)
+    replay_context = server_context.merge(pending_action_id: held.id, authorized_invocation_id: 1,
+                                          authorized_invocation_claim_key: "claim")
+
+    Mcp::Tools::CancelJobTool.call(job_id: job.id, reason: "Obsolete.", server_context: replay_context)
+
+    # The tool body ran: cancellation reaches its own mandatory confirmation,
+    # as for a coworker without autonomy, instead of a second held request.
+    expect(chat.pending_actions.where(action: "cancel_job")).to exist
+    expect(chat.pending_actions.where(action: "coworker_tool_call").count).to eq(1)
+    expect(coworker.job_autonomy_shadow_decisions.count).to eq(1)
+  end
+
   it "does not give a regular chat a coworker's matching autonomy rule" do
     job = Factories.job_record(user: owner, repository:, state: "implemented", filed_by_coworker_id: coworker.id)
     regular_chat = ChatSession.create!(user: owner, repository:, title: "Operator chat")

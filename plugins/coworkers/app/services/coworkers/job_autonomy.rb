@@ -13,7 +13,11 @@ module Coworkers
     DEFAULTS = { "max_open_jobs" => 3, "max_self_approvals_per_day" => 5,
       "max_feedback_rounds_per_job" => 3, "allow_sensitive_changes" => false, "mode" => "shadow" }.freeze
     MODES = %w[shadow enabled].freeze
-    OPEN_STATES = %w[triaging backlog queued running implemented approved landing].freeze
+    # Every Job that is not finished counts against the open-Job budget. A
+    # fixed list of "open" states left out blocked_by_epic, needs_triage and
+    # failed, so filing behind an Epic dependency never reached the budget and
+    # a failed Job freed its slot (F166).
+    FINISHED_STATES = %w[closed no_change_needed].freeze
 
     Decision = Data.define(:allowed, :rule, :reason, :mode, :predicted_decision, :guardrail_outcomes, :evidence) do
       def allowed? = allowed
@@ -57,7 +61,8 @@ module Coworkers
         "own_job" => { "passed" => job.nil? || job.filed_by_coworker_id == coworker.id }
       }
       if name == "propose_job"
-        count = Syrus::Host::Jobs.where(filed_by_coworker_id: coworker.id, repository_id: repository.id, state: OPEN_STATES).count
+        count = Syrus::Host::Jobs.where(filed_by_coworker_id: coworker.id, repository_id: repository.id)
+                                 .where.not(state: FINISHED_STATES).count
         add_outcome(outcomes, "open_job_budget", count < limits.fetch("max_open_jobs"),
           "Open self-filed Job budget reached (#{limits.fetch('max_open_jobs')}).", count:, limit: limits.fetch("max_open_jobs"))
       elsif name == "approve_job"

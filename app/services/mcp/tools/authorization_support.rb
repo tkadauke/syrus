@@ -87,17 +87,23 @@ module Mcp::Tools
         descriptor = Mcp::CoworkerToolCatalog.resolve(tool, chat_session: context.chat_session)
         raise AuthorizationError, "tool is not available to coworkers" unless descriptor
         return if context.agent_actor&.authorizes_own_chat_read?(tool_name, arguments)
-        if autonomous_coworker_job_action?(tool, context, server_context, arguments)
-          enforce_coworker_policy_without_generic_request(context:, server_context:, descriptor:, arguments:)
-          return
-        end
-        if server_context[:coworker_job_autonomy_shadow]
-          return create_coworker_pending_action(context:, server_context:, descriptor:, arguments:,
-            execution_arguments:, always_pending: true)
-        end
-        if server_context[:coworker_job_autonomy_refusal].present?
-          return create_coworker_pending_action(context:, server_context:, descriptor:, arguments:,
-            execution_arguments:, always_pending: true)
+        # A confirmed replay (PendingActions::AuthorizedToolCall) carries the
+        # invocation the operator approved; autonomy already decided to ask,
+        # and asking again turned the confirmation into a no-op that opened
+        # another request (F165). The claim itself is verified below.
+        unless server_context[:authorized_invocation_id].present?
+          if autonomous_coworker_job_action?(tool, context, server_context, arguments)
+            enforce_coworker_policy_without_generic_request(context:, server_context:, descriptor:, arguments:)
+            return
+          end
+          if server_context[:coworker_job_autonomy_shadow]
+            return create_coworker_pending_action(context:, server_context:, descriptor:, arguments:,
+              execution_arguments:, always_pending: true)
+          end
+          if server_context[:coworker_job_autonomy_refusal].present?
+            return create_coworker_pending_action(context:, server_context:, descriptor:, arguments:,
+              execution_arguments:, always_pending: true)
+          end
         end
         if descriptor.ungated
           audit_essential!(context, coworker_capability_descriptor(descriptor), arguments)
@@ -122,7 +128,14 @@ module Mcp::Tools
         job_id = arguments[:job_id]
         job = Job.visible_to(context.user).find_by(id: job_id) if job_id.present?
         return false if job_id.present? && !job
-        repository = job&.repository || context.chat_session&.repository
+        # A tool that names its target repository (propose_job's repo:) is
+        # authorized against that repository, not the chat's: a rule scoped to
+        # one repository let the coworker file into another (F164).
+        repository = job&.repository || if arguments.key?(:repo) && context.chat_session
+          ProposalToolSupport.resolve_repository(context.chat_session, arguments[:repo])
+        else
+          context.chat_session&.repository
+        end
         return false unless repository
 
         decision = actor.job_autonomy.authorize(tool_name:, repository:, job:)

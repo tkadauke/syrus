@@ -60,6 +60,13 @@ module Mcp::Tools
     end
 
     def repository_for(chat_session, repo)
+      ProposalToolSupport.resolve_repository(chat_session, repo)
+    end
+
+    # The repository a proposal's repo: argument names, as the proposal tools
+    # resolve it. Shared with the coworker autonomy gate, which must authorize
+    # the repository the Job is filed into, not the chat's (F164).
+    def self.resolve_repository(chat_session, repo)
       token = repo.to_s.strip
       if token.blank?
         repository = chat_session.repository
