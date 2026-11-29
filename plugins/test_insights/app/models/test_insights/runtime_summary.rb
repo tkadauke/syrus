@@ -7,6 +7,7 @@ module TestInsights
     WINDOW_SIZE = 100
     RUNTIME_QUERY_BATCH_SIZE = 100
     REFRESH_INTERVAL = 6.hours
+    RefreshResult = Data.define(:identity_count, :sample_count, :summary_count)
 
     belongs_to :repository
     belongs_to :test_identity
@@ -19,15 +20,18 @@ module TestInsights
     class << self
       def refresh_many!(identity_ids, grader_names: nil)
         identity_ids = Array(identity_ids).compact.uniq
-        return if identity_ids.empty?
+        return RefreshResult.new(identity_count: 0, sample_count: 0, summary_count: 0) if identity_ids.empty?
 
         identities = TestIdentity.where(id: identity_ids).pluck(:id, :repository_id).to_h
-        return if identities.empty?
+        return RefreshResult.new(identity_count: 0, sample_count: 0, summary_count: 0) if identities.empty?
 
         refreshed_grader_names = summary_grader_names(identities.keys, grader_names: grader_names)
-        delete_stale_summaries!(identities.keys, refreshed_grader_names)
-        rows = summary_rows(identities, refreshed_grader_names)
-        upsert_all(rows, **summary_upsert_options) if rows.any?
+        transaction do
+          delete_stale_summaries!(identities.keys, refreshed_grader_names)
+          rows, sample_count = summary_rows(identities, refreshed_grader_names)
+          upsert_all(rows, **summary_upsert_options) if rows.any?
+          RefreshResult.new(identity_count: identities.size, sample_count: sample_count, summary_count: rows.size)
+        end
       end
 
       # The identities whose recent-100 summaries for this grader (and for all
@@ -83,7 +87,7 @@ module TestInsights
         now = Time.current
         rows_by_scope = bounded_duration_rows_by_scope(identities.keys, grader_names)
 
-        identities.flat_map do |identity_id, repository_id|
+        rows = identities.flat_map do |identity_id, repository_id|
           grader_names.filter_map do |grader_name|
             rows = rows_by_scope.fetch([ identity_id, grader_name ], [])
             summary_row(
@@ -95,6 +99,7 @@ module TestInsights
             )
           end
         end
+        [ rows, rows_by_scope.sum { |_scope, duration_rows| duration_rows.size } ]
       end
 
       def summary_row(repository_id:, test_identity_id:, grader_name:, rows:, now:)
