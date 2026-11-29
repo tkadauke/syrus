@@ -29,6 +29,7 @@ module WorkEngine
           auto_retry_failed_jobs: world.runner.fetch("auto_retry_failed_jobs", true),
           phase_admission_jobs: world.runner.fetch("phase_admission_jobs", true),
           global_reconcile: world.runner.fetch("global_reconcile", false),
+          adjudicate_grader_collect: world.runner.fetch("adjudicate_grader_collect", false),
           max_ticks: tick_limit,
           tick_observer: tick_observer,
           invariant_assertions: invariant_assertions_for(world, enabled: invariants),

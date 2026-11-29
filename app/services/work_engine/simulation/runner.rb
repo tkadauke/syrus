@@ -76,6 +76,12 @@ module WorkEngine
             runner.send(:simulate_stack_auto_rebase!, run, outcome)
           end
         end
+
+        class MergeTrainRebase < Base
+          def apply(run, outcome = nil)
+            runner.send(:simulate_merge_train_rebase!, run, outcome)
+          end
+        end
       end
 
       SIDE_EFFECTS_BY_STEP_KIND = {
@@ -88,7 +94,8 @@ module WorkEngine
         "auto_merge" => SideEffects::AutoMerge,
         "merge_train_land" => SideEffects::MergeTrainLand,
         "merge_train_land_after_rebase" => SideEffects::MergeTrainLand,
-        "stack_auto_rebase" => SideEffects::StackAutoRebase
+        "stack_auto_rebase" => SideEffects::StackAutoRebase,
+        "merge_train_rebase" => SideEffects::MergeTrainRebase
       }.freeze
 
       def self.call(...) = new(...).call
@@ -109,6 +116,7 @@ module WorkEngine
         auto_retry_failed_jobs: true,
         phase_admission_jobs: true,
         global_reconcile: false,
+        adjudicate_grader_collect: false,
         max_ticks: DEFAULT_MAX_TICKS,
         ignored_reconciler_issue_kinds: DEFAULT_IGNORED_RECONCILER_ISSUE_KINDS,
         tick_observer: nil,
@@ -128,6 +136,11 @@ module WorkEngine
         @phase_admission_jobs = phase_admission_jobs
         @pending_phase_admissions = []
         @global_reconcile = global_reconcile
+        # Opt-in (`runner: { adjudicate_grader_collect: true }`): a
+        # grader_collect with no scripted outcome asks the real rung-0
+        # inherited-failure adjudicator about its failed required graders
+        # instead of passing unconditionally.
+        @adjudicate_grader_collect = adjudicate_grader_collect
         @max_ticks = max_ticks.to_i.positive? ? max_ticks.to_i : DEFAULT_MAX_TICKS
         @ignored_reconciler_issue_kinds = Array(ignored_reconciler_issue_kinds).map(&:to_s)
         # Called with the tick number at the start of each tick, before the
@@ -1398,6 +1411,7 @@ module WorkEngine
 
         run_attempts[run_signature(run)] += 1
         outcome = outcome_for(run)
+        outcome = adjudicated_grader_collect_outcome(run, outcome)
         events << "tick #{tick}: #{run.slug} #{run.step&.kind} -> #{outcome_label(outcome)}"
 
         start_run!(run, outcome)
@@ -1606,6 +1620,41 @@ module WorkEngine
         skip_next_step!(run.step, "stack auto-rebase already succeeded")
       end
 
+      # A clean merge-train rebase onto the moved base, as far as the landing
+      # validation is concerned: the base artifact advances to a new SHA, the
+      # integration head is rewritten, and the step's real carry-forward
+      # decision (Steps::MergeTrainRebase#apply_landing_validation_carry_forward!)
+      # runs with the grader configuration and changed-file selection of the
+      # prior validation -- the most permissive inputs, so only the base move
+      # itself can decline it. Only repositories that trust clean rebases have
+      # anything to decide, so every other scenario keeps its plain success.
+      def simulate_merge_train_rebase!(run, outcome)
+        workflow = run.workflow
+        return unless workflow.job.repository.trust_clean_rebase_grade?
+
+        train = MergeTrain.find_by(id: workflow.artifact("merge_train_id"))
+        return unless train
+
+        old_base_sha = workflow.artifact(Steps::MergeTrainLand::BASE_SHA_ARTIFACT).to_s.presence
+        new_base_sha = simulated_outcome_field(outcome, "new_base_sha").presence || simulated_sha_for("merge-train-rebase-base", run.id)
+        head_sha = simulated_sha_for("merge-train-rebase-head", run.id)
+        prior = run.job.workflows.reorder(id: :desc).filter_map { |candidate| candidate.artifact(LandingValidationCache::ARTIFACT_KEY) }
+          .find { |artifact| artifact.is_a?(Hash) && artifact["required_graders_passed"] == true }.to_h
+
+        workflow.set_artifact!(Steps::MergeTrainLand::BASE_SHA_ARTIFACT, new_base_sha)
+        train.update!(integration_sha: head_sha)
+        Steps::MergeTrainRebase.new(run).apply_landing_validation_carry_forward!(
+          train,
+          head_sha: head_sha,
+          tree_sha: simulated_sha_for("merge-train-rebase-tree", run.id),
+          base_sha: new_base_sha,
+          old_base_sha: old_base_sha,
+          grader_fingerprint: prior["grader_fingerprint"],
+          changed_files_fingerprint: prior["changed_files_fingerprint"]
+        )
+        nil
+      end
+
       def stack_rebase_results_for(run, outcome)
         entries = Array(run.workflow.artifact(StackRebasePlan::STACK_ARTIFACT))
         configured = outcome.is_a?(Hash) ? outcome.fetch("stack_results", {}) : {}
@@ -1705,6 +1754,38 @@ module WorkEngine
           outcomes.fetch("steps", {})[named_kind_key] ||
           outcomes.fetch("steps", {})[run.step&.kind.to_s]
         sequence_outcome(scripted, run) || outcomes.fetch("default", "success")
+      end
+
+      # What the real Steps::GraderCollect decides about an iteration whose
+      # required graders failed, through the same rung-0 adjudicator: a
+      # dismissed (inherited) failure passes, anything else fails the collect
+      # with the grader_failure problem the real step raises. Only replaces
+      # the default outcome; a scripted one always wins.
+      def adjudicated_grader_collect_outcome(run, outcome)
+        return outcome unless @adjudicate_grader_collect && run.step&.kind == "grader_collect"
+        return outcome unless outcome == outcomes.fetch("default", "success") && outcome_status(outcome) == "success"
+
+        step = run.step
+        graders = step.workflow.steps.where(kind: "grader").select do |grader|
+          (step.loop_id.blank? || (grader.loop_id == step.loop_id && grader.iteration == step.iteration)) &&
+            grader.details.to_h["required"] && grader.state == "failed"
+        end
+        return outcome if graders.empty?
+
+        names = graders.map { |grader| grader.details.to_h["name"] }
+        verdict = Adjudicators::InheritedGraderFailure.adjudicate(
+          problem: Problem[:grader_failure, evidence: { grader_names: names }],
+          workflow: step.workflow,
+          step: graders
+        )
+        return outcome if verdict.dismiss?
+
+        {
+          "status" => "failure",
+          "failure_code" => "grader_failure",
+          "problem_code" => "grader_failure",
+          "error_message" => "required graders failed: #{names.join(', ')} (#{verdict.reason.presence || 'not dismissed'})"
+        }
       end
 
       def take_outcome_override(run)

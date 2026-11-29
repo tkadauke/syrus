@@ -1,6 +1,7 @@
 name: merge train inherited grader failure full base retry
 runner:
   auto_retry_failed_jobs: false
+  adjudicate_grader_collect: true
 repository:
   owner: simulation
   name: merge-train-inherited-grader-failure-full-base-retry

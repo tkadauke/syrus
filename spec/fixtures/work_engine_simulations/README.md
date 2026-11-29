@@ -151,6 +151,20 @@ runner:
   global_reconcile: true
 ```
 
+Steps are simulated, so a `grader_collect` normally passes whatever its
+graders did. A scenario about whether a failed required grader may be
+dismissed as inherited opts into the real rung-0 decision: with
+`runner: { adjudicate_grader_collect: true }`, a collect with no scripted
+outcome asks `Adjudicators::InheritedGraderFailure` about the failed required
+graders of its iteration, passes when it dismisses them, and otherwise fails
+with `grader_failure`.
+
+With `repository.trust_clean_rebase_grade: true`, a successful
+`merge_train_rebase` advances the train's base SHA (the outcome's
+`new_base_sha`, or a simulated one) and runs the step's real carry-forward
+decision against the Job's prior landing validation, so a carried grade skips
+the following grade loop exactly as production would.
+
 Distributed runtime can be modeled with a top-level `runtime:` block. `workers`
 round-robins active Runs across simulated hosts; `step_workers` pins a specific
 step kind or named grader (`grader:rspec`) to a host; and
@@ -431,6 +445,11 @@ invariants:
       required: true                 # fail if it never appears
       reason: the scenario models a failed dependency holding its dependent
 ```
+
+Beside the registry, every scenario asserts `graded_train_landing`: a merge
+train that rebased onto a moved base must pass a grade loop after that rebase
+before a land step succeeds. It has no production monitor (a violation is a
+landing that already happened) and fails the scenario on the tick it is seen.
 
 ## Row-lock order
 
