@@ -717,7 +717,7 @@ RSpec.describe Prompts::ChatSystem do
     it "distinguishes repository schedules, chat wakeups, and coworker schedules" do
       prompt = coworker_prompt("workspace.files" => "auto").gsub(/\s+/, " ")
 
-      expect(prompt).to include("Keep three scheduling mechanisms distinct")
+      expect(prompt).to include("Keep immediate work and the three scheduling mechanisms distinct")
       expect(prompt).to include("Repository schedules (`schedule_recurring`)")
       expect(prompt).to include("create unattended background Jobs and Workflows")
       expect(prompt).to include("one-shot and chat-local")
