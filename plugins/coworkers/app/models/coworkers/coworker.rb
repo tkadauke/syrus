@@ -78,11 +78,13 @@ class Coworkers::Coworker < Syrus::Host::Record
     return unless targets.one?
 
     target = targets.first
+    chat_session_ids = target.coworker_chats.where.not(role: "mention").pluck(:chat_session_id)
+    # A coworker's own scope also holds the chats its owner explicitly shared
+    # with it. Another coworker's scope never does: a grant for that scope
+    # must not reach the owner's chats shared there.
+    chat_session_ids |= received_chat_shares.pluck(:chat_session_id) if target == self
 
-    {
-      name: target.name,
-      chat_session_ids: target.coworker_chats.where.not(role: "mention").select(:chat_session_id)
-    }
+    { name: target.name, chat_session_ids: }
   end
 
   # The generic permission gate runs before the tool. Own-chat reads need no
@@ -152,7 +154,7 @@ class Coworkers::Coworker < Syrus::Host::Record
       },
       "read_chat_messages" => ->(arguments) {
         chat_session_id = arguments[:chat_session_id] || arguments["chat_session_id"]
-        coworker_chats.exists?(chat_session_id:)
+        coworker_chats.exists?(chat_session_id:) || received_chat_shares.exists?(chat_session_id:)
       }
     }
   end

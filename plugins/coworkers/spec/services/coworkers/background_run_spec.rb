@@ -199,7 +199,10 @@ RSpec.describe "Coworker background runs" do
 
     expect(Mcp::Tools::ReadChatMessagesTool.call(server_context: context, chat_session_id: main_chat.id)).not_to be_error
     expect(Mcp::Tools::ReadChatMessagesTool.call(server_context: context, chat_session_id: shared_chat.id)).not_to be_error
-    expect(Mcp::Tools::ReadChatMessagesTool.call(server_context: context, chat_session_id: owner_chat.id)).to be_error
+    # An unshared owner chat is outside this coworker's scope; unscoped allow
+    # rules do not cover the scoped chat grant, so the read waits for the owner.
+    owner_read = Mcp::Tools::ReadChatMessagesTool.call(server_context: context, chat_session_id: owner_chat.id)
+    expect(JSON.parse(owner_read.content.first[:text])).to include("approval_policy" => "queue").and(satisfy { |payload| !payload.key?("messages") })
     expect(Mcp::Tools::ReadChatMessagesTool.call(server_context: context, chat_session_id: inaccessible_chat.id)).to be_error
   end
 
