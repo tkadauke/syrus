@@ -125,4 +125,33 @@ final class SearchTests: XCTestCase {
         XCTAssertNil(model.deepLinkPrompt)
         XCTAssertNil(servers.selected)
     }
+
+    func testForgottenServerRejectsRepositorySyncThatFinishesAfterCleanup() async {
+        let servers = ServerStore(defaults: defaults)
+        servers.select(server)
+        let web = WebViewModel(monitorsNetwork: false)
+        let spotlight = SpotlightStore(defaults: defaults, index: index)
+        let model = AppModel(servers: servers, web: web, spotlight: spotlight)
+        web.load(server: server)
+        var continuation: CheckedContinuation<String?, Never>?
+        let started = expectation(description: "repository sync started")
+        let task = web.startConfiguredRepositorySync(for: server) {
+            await withCheckedContinuation { pending in
+                continuation = pending
+                started.fulfill()
+            }
+        }
+        await fulfillment(of: [started])
+
+        servers.forget(server)
+        continuation?.resume(returning: #"[{"id":9,"slug":"private/widgets"}]"#)
+        await task?.value
+        web.onPageVisited?(server, "/jobs/JOB-9", "Private title")
+        web.onConfiguredRepositories?(server, [SpotlightRepository(id: 9, slug: "private/widgets")])
+        await Task.yield()
+
+        XCTAssertTrue(spotlight.entities.isEmpty)
+        XCTAssertNil(defaults.data(forKey: SpotlightStore.storageKey))
+        _ = model
+    }
 }
