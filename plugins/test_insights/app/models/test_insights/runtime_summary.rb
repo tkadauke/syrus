@@ -99,7 +99,11 @@ module TestInsights
             )
           end
         end
-        [ rows, rows_by_scope.sum { |_scope, duration_rows| duration_rows.size } ]
+        processed_sample_count = rows_by_scope.each_value
+          .flat_map { |duration_rows| duration_rows.map { |row| row.fetch(:id) } }
+          .uniq
+          .size
+        [ rows, processed_sample_count ]
       end
 
       def summary_row(repository_id:, test_identity_id:, grader_name:, rows:, now:)
@@ -139,8 +143,8 @@ module TestInsights
             slice.map { |identity_id| all_grader_duration_sql(identity_id) }.join(" UNION ALL ")
           )
         end
-          .each do |identity_id, duration_ms, created_at|
-            result[[ identity_id, ALL_GRADERS ]] << { duration_ms: duration_ms, created_at: created_at }
+          .each do |id, identity_id, duration_ms, created_at|
+            result[[ identity_id, ALL_GRADERS ]] << { id: id, duration_ms: duration_ms, created_at: created_at }
           end
       end
 
@@ -155,8 +159,8 @@ module TestInsights
             ].join(" UNION ALL ")
           )
         end
-          .each do |identity_id, grader_name, duration_ms, created_at|
-            result[[ identity_id, grader_name ]] << { duration_ms: duration_ms, created_at: created_at }
+          .each do |id, identity_id, grader_name, duration_ms, created_at|
+            result[[ identity_id, grader_name ]] << { id: id, duration_ms: duration_ms, created_at: created_at }
           end
       end
 
@@ -169,6 +173,7 @@ module TestInsights
       def all_grader_duration_sql(identity_id)
         scope = bounded_duration_scope(identity_id)
           .select(
+            "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:id)}",
             "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:test_identity_id)}",
             "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:duration_ms)}",
             "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:created_at)}"
@@ -181,6 +186,7 @@ module TestInsights
         scope = bounded_duration_scope(identity_id, named_grader: true)
           .where(grader_name: grader_name)
           .select(
+            "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:id)}",
             "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:test_identity_id)}",
             "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:grader_name)}",
             "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:duration_ms)}",
@@ -195,6 +201,7 @@ module TestInsights
           .joins(:test_run)
           .where(test_insight_runs: { grader_name: grader_name })
           .select(
+            "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:id)}",
             "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:test_identity_id)}",
             "#{TestInsights::TestRun.quoted_table_name}.#{TestInsights::TestRun.connection.quote_column_name(:grader_name)}",
             "#{TestCase.quoted_table_name}.#{TestCase.connection.quote_column_name(:duration_ms)}",
