@@ -663,7 +663,7 @@ RSpec.describe Syrus::PluginLoader do
       "workflow_kinds" => [ %(workflow_kinds trigger_kinds: [ { kind: "Bad Kind", template: "T", label: "L", style: "s" } ]), "trigger_kinds entry kind" ],
       "job_origin" => [ %(job_origin key: "Not A Key"), "job_origin key" ],
       "slug_type" => [ %(slug_type prefix: "lower", display_label: "X", resolver: "X::Y"), "slug_type prefix" ],
-      "problem_provider" => [ %(problem_provider namespace: "ns", kinds: [ { code: "other.code", scope: "run", retryable: true, default_remediation: "escalate" } ]), "must start with its namespace" ],
+      "problem_provider" => [ %(problem_provider namespace: "ns", kinds: [ { code: "other.code", scope: "run", retryable: true, default_remediation: "escalate", origin: "declared_only" } ]), "must start with its namespace" ],
       "repository_configuration" => [ %(repository_configuration key: "someone_else.review", provider: "X::Y"), "owner namespace" ],
       "step_environment" => [ %(step_environment forwarded_env_keys: %w[lower_case]), "forwarded_env_keys" ],
       "worker_capability_probe" => [ %(worker_capability_probe dimension: "runtime", token: "ok", probe: "not a constant"), "probe must be a constant name" ],
