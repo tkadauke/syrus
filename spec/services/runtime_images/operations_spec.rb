@@ -149,8 +149,15 @@ RSpec.describe "Runtime Image Service audit, health, and diagnostics" do
       expect(Syrus::Metrics.gauge(:syrus_runtime_image_revoked).samples.sole.last).to eq(0)
     end
 
-    it "reports no sample when the cache is empty" do
+    it "clears previously exported gauges when the cache is empty" do
+      described_class.sample!
+      expect(described_class.refresh_gauges!).to be(true)
+      Rails.cache.delete(described_class::CACHE_KEY)
+
       expect(described_class.refresh_gauges!).to be(false)
+      expect(Syrus::Metrics.gauge(:syrus_runtime_image_scanner_age_seconds).samples).to be_empty
+      expect(Syrus::Metrics.gauge(:syrus_runtime_image_reconciliation_findings).samples).to be_empty
+      expect(Syrus::Metrics.gauge(:syrus_runtime_image_revoked).samples).to be_empty
     end
   end
 
