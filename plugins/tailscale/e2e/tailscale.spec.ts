@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test"
 import { signInAsDemo } from "../../../e2e/support/auth"
+import { waitForPluginEnabled } from "../../../e2e/support/plugins"
 
 // Enabling a plugin reloads the page, and a cold dev-mode re-render can take
 // most of a minute -- which is why the post-enable assertion below asks for 60s.
@@ -28,7 +29,7 @@ test("Tailscale admin page reports the unconfigured state when no tailnet is ava
     // does not reload the list. So the card locator above cannot resolve any
     // more -- assert on the page we actually land on. `pluginCard` is not used
     // past this block.
-    await expect(page.getByRole("button", { name: "Disable" }).first()).toBeVisible({ timeout: 60_000 })
+    await waitForPluginEnabled(page, "tailscale")
   }
 
   // No real tailscaled daemon and no TS_AUTHKEY are available in this dev

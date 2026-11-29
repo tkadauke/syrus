@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test"
 import { signInAsDemo } from "../../../e2e/support/auth"
+import { waitForPluginEnabled } from "../../../e2e/support/plugins"
 import { expectNativePluginSurface } from "../../../e2e/support/pluginNativeUi"
 
 // The post-enable assertion below asks for 60s, which the default 30s *test*
@@ -190,7 +191,7 @@ test("K8s Cluster Viewer registers a cluster and browses it read-only, with no w
     // does not reload the list. So the card locator above cannot resolve any
     // more -- assert on the page we actually land on. `pluginCard` is not used
     // past this block.
-    await expect(page.getByRole("button", { name: "Disable" }).first()).toBeVisible({ timeout: 60_000 })
+    await waitForPluginEnabled(page, "k8s_cluster")
   }
 
   await page.goto("/k8s_clusters")
