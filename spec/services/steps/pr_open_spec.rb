@@ -640,6 +640,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     )
     allow(handler).to receive(:push_branch).and_return(:pushed)
     allow(handler).to receive(:close_empty_new_publication_branch!).and_return(true)
+    allow(handler).to receive(:recover_validated_head_dropped_from_publication!)
     # The hop leaves a fresh clone with nothing of its own; that is the state
     # this restore exists for.
     allow(handler).to receive(:workflow_branch_has_commits_ahead_of_base?).and_return(false)
@@ -721,12 +722,17 @@ RSpec.describe Steps::PrOpen, :ci_only do
     )
     allow(handler).to receive(:push_branch).and_return(:pushed)
     allow(handler).to receive(:close_empty_new_publication_branch!).and_return(true)
+    allow(handler).to receive(:recover_validated_head_dropped_from_publication!)
     allow(handler).to receive(:restore_run_checkpoint_if_needed!).and_raise(Errno::ENOENT, "/tmp/syrus-pr-open-spec")
 
     expect { handler.call }.not_to raise_error
   end
 
-  it "fails with the validated and publication heads when an empty branch no longer contains the implementation head" do
+  # Every recoverable "empty branch without the validated head" case is
+  # repaired before the push (spec/services/steps/pr_open_validated_head_spec.rb).
+  # Only a validated head that no checkpoint, branch or snapshot still holds
+  # is left, and that names both heads instead of publishing or closing.
+  it "fails with the validated and publication heads when the validated head is no longer available" do
     job.update_columns(issue_title: "Retry task")
     job.update!(state: "running", kind: "direct", issue_number: nil, pr_number: nil)
     Run.create!(
@@ -766,13 +772,17 @@ RSpec.describe Steps::PrOpen, :ci_only do
     allow(git).to receive(:run)
       .with("merge-base", "--is-ancestor", "validated-sha", "HEAD", chdir: path.to_s)
       .and_raise(GitRunner::GitError.new([ "merge-base" ], 1, "not ancestor"))
+    allow(workspace).to receive(:ensure_commits_present!).with([ "validated-sha" ]).and_return([ "validated-sha" ])
+    allow(git).to receive(:run)
+      .with("cat-file", "-e", "validated-sha^{commit}", chdir: path.to_s)
+      .and_raise(GitRunner::GitError.new([ "cat-file" ], 128, "not a valid object"))
     expect(PullRequestOpener).not_to receive(:new)
 
     expect {
       handler.call
     }.to raise_error(
       Steps::Base::StepFailed,
-      /validated_head=validated-sha, publication_head=publication-sha/
+      /validated implementation head is not available to publish from; validated_head=validated-sha, publication_head=publication-sha/
     )
     expect(workflow.reload.artifact("no_pr_reason")).to be_nil
     expect(job.reload).not_to be_closed

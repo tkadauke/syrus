@@ -22,6 +22,7 @@ class StackBaseFreshness
   PREPARED_ARTIFACT = "stack_base_prepared".freeze
   AWAITING_ARTIFACT = "awaiting_stable_base".freeze
   MAX_REBASES = 3
+  MAX_SUPERSEDED_BASES = 10
 
   Result = Data.define(:status, :parent_ref, :prepared_sha, :live_sha, :rebases) do
     def rebased? = rebases.positive?
@@ -108,13 +109,26 @@ class StackBaseFreshness
 
   # True when HEAD contains the given commit.
   def descends_from?(sha)
-    @git.run("merge-base", "--is-ancestor", sha, "HEAD", chdir: @path)
+    contains?(sha, "HEAD")
+  end
+
+  # The nearest parent head any of this Job's workflows recorded that `sha`
+  # descends from: where that commit's own work begins. pr_open uses it to
+  # tell a validated head whose changes are already in the parent from one a
+  # replay lost, and to replay exactly those changes again.
+  def own_base_of(sha)
+    recorded_bases.select { |base| commit_available?(base) && contains?(base, sha) }
+      .min_by { |base| @git.run("rev-list", "--count", "#{base}..#{sha}", chdir: @path).to_i }
+  end
+
+  private
+
+  def contains?(ancestor, descendant)
+    @git.run("merge-base", "--is-ancestor", ancestor, descendant, chdir: @path)
     true
   rescue GitRunner::GitError
     false
   end
-
-  private
 
   def prepared_sha
     artifact = @workflow.artifact(PREPARED_ARTIFACT)
@@ -122,8 +136,16 @@ class StackBaseFreshness
     sha.presence || @workflow.artifact("stack_parent_head_sha").to_s.presence
   end
 
+  # Keeps the parent heads this record replaced: once the work has been
+  # replayed onto a new parent head, the old one is the only record of where
+  # the validated commits' own changes begin (own_base_of).
   def record_prepared!(sha)
-    @workflow.set_artifact!(PREPARED_ARTIFACT, { "ref" => @parent_ref, "sha" => sha, "recorded_at" => Time.current.iso8601 })
+    previous = @workflow.artifact(PREPARED_ARTIFACT)
+    superseded = previous.is_a?(Hash) ? [ previous["sha"], *Array(previous["superseded_shas"]) ] : []
+    superseded = (superseded.compact_blank - [ sha ]).uniq.first(MAX_SUPERSEDED_BASES)
+    @workflow.set_artifact!(PREPARED_ARTIFACT, {
+      "ref" => @parent_ref, "sha" => sha, "superseded_shas" => superseded.presence, "recorded_at" => Time.current.iso8601
+    }.compact)
   end
 
   # Replays only the child's own commits (prepared..HEAD) so commits of the
@@ -189,6 +211,7 @@ class StackBaseFreshness
       conflict = workflow.artifact(CONFLICT_ARTIFACT)
       [
         prepared.is_a?(Hash) ? prepared["sha"] : nil,
+        *(prepared.is_a?(Hash) ? Array(prepared["superseded_shas"]) : []),
         conflict.is_a?(Hash) ? conflict["prepared_sha"] : nil,
         workflow.artifact("stack_parent_head_sha")
       ]

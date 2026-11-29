@@ -157,6 +157,22 @@ RSpec.describe StackBaseFreshness, :ci_only do
     expect(File.read(child.join("parent.txt"))).to eq("parent, revised during the stack rebase")
   end
 
+  # pr_open must tell a validated head whose changes the parent already has
+  # from one a replay lost. Both need the parent head the validated commit was
+  # built on, and the replay used to overwrite the only record of it.
+  it "remembers the parent head a replay superseded, so the validated head's own base stays known" do
+    validated = sh(child, "rev-parse", "HEAD")
+    live = force_rebase_parent!
+
+    barrier.ensure_fresh!
+
+    expect(workflow.reload.artifact(described_class::PREPARED_ARTIFACT)).to include(
+      "sha" => live, "superseded_shas" => [ @prepared ]
+    )
+    expect(barrier.own_base_of(validated)).to eq(@prepared)
+    expect(barrier.own_base_of(sh(child, "rev-parse", "HEAD"))).to eq(live)
+  end
+
   it "re-checks after a rebase and rebases again when the parent moves during validation" do
     force_rebase_parent!
     moved = nil

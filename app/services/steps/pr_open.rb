@@ -53,6 +53,7 @@ module Steps
       workflow.set_artifact!("publication_branch", workspace.branch_name)
       log("pr_open: checking PR open preconditions (#{workflow.slug})")
       ensure_stack_base_fresh!
+      recover_validated_head_dropped_from_publication!
 
       log("pr_open: pushing branch and opening PR (#{workflow.slug})")
       return if push_branch == :superseded
@@ -110,6 +111,81 @@ module Steps
       raise_stack_base_rebase_conflict!(e)
     rescue StackBaseFreshness::Error => e
       raise_awaiting_stable_base!(e)
+    end
+
+    VALIDATED_HEAD_RESTORED_ARTIFACT = "validated_head_restored".freeze
+    # The steps whose latest successful Run head is the validated
+    # implementation head every review and grader judged.
+    VALIDATED_IMPLEMENTATION_STEP_KINDS = %w[implement run_skill coding_handoff_fix].freeze
+
+    # Publishing starts from the validated implementation head. A new
+    # publication branch with nothing against its base is a real "no changes"
+    # outcome only when the validated changes are already in the base -- git
+    # drops them from a stack-base replay as "patch contents already
+    # upstream", and close_empty_new_publication_branch! files the Job as
+    # no_changes. When they are not, the publication lost them: a replay that
+    # started from the wrong commit, or a checkout rebuilt without them. That
+    # used to fail the Job with "workspace HEAD does not contain the validated
+    # implementation head" after a fully validated run. Instead, check the
+    # validated head out again and replay it onto the live parent from its own
+    # base, in this Run. If even that replay cannot carry the changes, the
+    # agent resolves it like any other stack-base rebase conflict.
+    def recover_validated_head_dropped_from_publication!
+      return if workflow.trigger_kind == "coding_handoff" || published_review_branch?
+
+      validated = expected_publication_head_sha
+      return if validated.blank?
+
+      git = streaming_git(env: { "GIT_TERMINAL_PROMPT" => "0" })
+      return if current_head_sha(git) == validated
+
+      verdict = validated_publication_verdict(git, validated)
+      @validated_publication_verdict = verdict
+      if verdict.status == :already_in_base
+        log("pr_open: every change of the validated implementation head #{validated.first(12)} is already in #{verdict.base_ref}; nothing is left to publish")
+      end
+      return unless verdict.status == :lost
+
+      restore_validated_head!(git, verdict)
+      return unless StackBaseFreshness.applicable?(job, pr_base_branch)
+
+      # Replay exactly the validated head's own commits: from the base it was
+      # built on, not from whatever the lost publication was last rebased to.
+      recorded = workflow.artifact(StackBaseFreshness::PREPARED_ARTIFACT)
+      workflow.set_artifact!(StackBaseFreshness::PREPARED_ARTIFACT, (recorded.is_a?(Hash) ? recorded : {}).merge(
+        "ref" => pr_base_branch, "sha" => verdict.own_base, "recorded_at" => Time.current.iso8601
+      ).compact)
+      ensure_stack_base_fresh!
+      replayed = validated_publication_verdict(git, validated)
+      @validated_publication_verdict = replayed
+      return unless replayed.status == :lost
+
+      checkout_workflow_branch_at!(validated)
+      raise_stack_base_rebase_conflict!(StackBaseFreshness::RebaseConflict.new(
+        "replaying the validated head #{validated.first(12)} onto #{pr_base_branch} did not preserve its changes",
+        evidence: replayed.to_h.merge(
+          "parent_ref" => pr_base_branch, "prepared_sha" => verdict.own_base,
+          "live_sha" => git.run("rev-parse", replayed.base_ref, chdir: workspace.path.to_s).strip
+        ).compact
+      ))
+    end
+
+    def validated_publication_verdict(git, validated)
+      base = pr_base_branch
+      base_ref = fetch_pr_base_ref!(git, base)
+      workspace.ensure_commits_present!([ validated ]) if workspace.respond_to?(:ensure_commits_present!)
+      own_base = stack_base_freshness(git, base).own_base_of(validated) if StackBaseFreshness.applicable?(job, base)
+      ValidatedPublication.classify(git: git, path: workspace.path, validated_head: validated, base_ref: base_ref, own_base: own_base)
+    end
+
+    def restore_validated_head!(git, verdict)
+      lost_head = current_head_sha(git)
+      checkout_workflow_branch_at!(verdict.validated_head)
+      workflow.set_artifact!(VALIDATED_HEAD_RESTORED_ARTIFACT, verdict.to_h.merge(
+        "branch" => workspace.branch_name, "lost_publication_head" => lost_head, "restored_at" => Time.current.iso8601
+      ))
+      log("pr_open: #{workspace.branch_name} at #{lost_head.first(12)} dropped the validated implementation head " \
+          "#{verdict.validated_head.first(12)}, whose changes are not in #{verdict.base_ref}; restored it to publish from there")
     end
 
     def raise_stack_base_rebase_conflict!(error)
@@ -612,10 +688,15 @@ module Steps
       diff = git.run("diff", "--name-only", "#{base_ref}...HEAD", chdir: workspace.path.to_s).strip
       return false if diff.present?
 
-      if expected_head.present? && publication_head != expected_head && !ancestor?(git, expected_head, "HEAD")
+      already_in_base = @validated_publication_verdict&.status == :already_in_base
+      # Reached only when recover_validated_head_dropped_from_publication!
+      # could not even read the validated head: no checkpoint, branch or
+      # snapshot still holds it. Every recoverable case was repaired before the
+      # push.
+      if expected_head.present? && publication_head != expected_head && !already_in_base && !ancestor?(git, expected_head, "HEAD")
         raise StepFailed,
           "pr_open: publication branch #{workspace.branch_name} has no changes against #{base_branch}, " \
-          "but workspace HEAD does not contain the validated implementation head; " \
+          "and the validated implementation head is not available to publish from; " \
           "validated_head=#{expected_head}, publication_head=#{publication_head}"
       end
 
@@ -627,6 +708,9 @@ module Steps
         "branch" => workspace.branch_name,
         "publication_head" => publication_head,
         "validated_head" => expected_head,
+        "validated_changes" => (already_in_base ? "already_in_base" : nil),
+        "validated_own_base" => (already_in_base ? @validated_publication_verdict.own_base : nil),
+        "validated_paths" => (already_in_base ? @validated_publication_verdict.paths : nil),
         "detected_at" => Time.current.iso8601
       }.compact
       workflow.set_artifact!("no_pr_reason", reason)
@@ -725,7 +809,7 @@ module Steps
     end
 
     def validated_implementation_step_kinds
-      %w[implement run_skill coding_handoff_fix]
+      VALIDATED_IMPLEMENTATION_STEP_KINDS
     end
 
     def verify_latest_coding_handoff_fix!

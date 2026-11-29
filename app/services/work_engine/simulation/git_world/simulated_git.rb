@@ -129,12 +129,26 @@ module WorkEngine
           ""
         end
 
+        # `--diff-filter=U` lists the conflicted paths; `--name-only A B` and
+        # `--name-only A...B` list the paths whose content differs (see
+        # GitWorld#changed_paths).
         def diff(args)
-          unless args.include?("--diff-filter=U")
-            unsupported!(%w[diff] + args)
-          end
+          return Array(checkout.operation&.conflicts).map { |path| "#{path}\n" }.join if args.include?("--diff-filter=U")
 
-          Array(checkout.operation&.conflicts).map { |path| "#{path}\n" }.join
+          options, refs = args.partition { |arg| arg.start_with?("-") }
+          unsupported!(%w[diff] + args) unless options.include?("--name-only") && (options - %w[--name-only --no-renames]).empty?
+
+          from, to =
+            if refs.one? && refs.first.include?("...")
+              left, right = refs.first.split("...", 2)
+              right = resolve!(right.presence || "HEAD")
+              [ world.merge_base(resolve!(left), right), right ]
+            elsif refs.size == 2
+              refs.map { |ref| resolve!(ref) }
+            else
+              unsupported!(%w[diff] + args)
+            end
+          world.changed_paths(from, to).map { |path| "#{path}\n" }.join
         end
 
         def apply!(result, kind, command)

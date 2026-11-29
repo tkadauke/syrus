@@ -180,6 +180,20 @@ RSpec.describe WorkEngine::Simulation::GitWorld do
       expect(git.run("rev-parse", "HEAD").strip).to eq(checkout.head)
     end
 
+    # ValidatedPublication reads these to tell a validated change the parent
+    # already holds from one a replay lost.
+    it "diffs paths by content, so a patch-equivalent rewrite or an absorbed change reads the same" do
+      world.commit!(label: "fix", parents: [ "parent_1" ], paths: [ "lib/parent.rb" ], patch: "drop-duplicate")
+      rewritten = world.rewrite_branch!("syrus/parent", onto: "main")
+      absorbed = world.advance_branch!("syrus/parent", paths: [ "lib/parent.rb" ], patch: "drop-duplicate")
+
+      expect(git.run("diff", "--name-only", "#{world.sha_for('parent_1')}...HEAD")).to eq("lib/child.rb\n")
+      expect(git.run("diff", "--name-only", "--no-renames", "parent_1", "fix")).to eq("lib/parent.rb\n")
+      expect(git.run("diff", "--name-only", rewritten, "parent_1")).to eq("lib/main.rb\n")
+      expect(git.run("diff", "--name-only", absorbed, "fix")).to eq("lib/main.rb\n")
+      expect { git.run("diff", "--stat", "parent_1", "fix") }.to raise_error(NotImplementedError)
+    end
+
     it "refuses commands it does not model" do
       expect { git.run("gc") }.to raise_error(NotImplementedError, /git gc/)
     end

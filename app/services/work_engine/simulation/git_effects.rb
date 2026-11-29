@@ -245,6 +245,10 @@ module WorkEngine
         if StackBaseFreshness.applicable?(job, base)
           failure = ensure_stack_base_fresh!(workflow, job, checkout, base)
           return failure if failure
+
+          outcome = reconcile_validated_head!(workflow, job, checkout, base)
+          return outcome if outcome.is_a?(Failure)
+          return nil if outcome == :no_changes
         end
 
         unless world.branch?(base)
@@ -270,16 +274,71 @@ module WorkEngine
         nil
       end
 
-      def ensure_stack_base_fresh!(workflow, job, checkout, base)
-        result = StackBaseFreshness.new(
+      # Mirrors PrOpen#recover_validated_head_dropped_from_publication! and
+      # the no_changes branch of close_empty_new_publication_branch!, deciding
+      # with the real ValidatedPublication and StackBaseFreshness over the
+      # simulated checkout: a validated head the replay lost is checked out
+      # again and replayed from its own base; one whose changes the parent
+      # already holds files the Job as no_changes.
+      def reconcile_validated_head!(workflow, job, checkout, base)
+        return if job.pr_number.present?
+
+        validated = workflow.steps.where(kind: Steps::PrOpen::VALIDATED_IMPLEMENTATION_STEP_KINDS)
+          .flat_map { |step| step.runs.select(&:succeeded?) }.max_by(&:created_at)&.head_sha.presence
+        return if validated.blank? || validated == checkout.head
+
+        verdict = validated_publication_verdict(workflow, checkout, base, validated)
+        case verdict.status
+        when :already_in_base
+          push!(checkout.branch, checkout.head)
+          workflow.set_artifact!("no_pr_reason", {
+            "reason" => "empty_publication_branch", "validated_head" => validated,
+            "validated_changes" => "already_in_base", "validated_own_base" => verdict.own_base
+          }.compact)
+          StateTransition.with_source("system") { workflow.request_job_closure!(job, "no_changes") if job.may_close? }
+          events << "validated head #{short(validated)} of #{job.slug} is already in #{base}; closing as no_changes"
+          :no_changes
+        when :lost
+          lost = checkout.head
+          checkout.head = validated
+          workflow.set_artifact!(Steps::PrOpen::VALIDATED_HEAD_RESTORED_ARTIFACT, verdict.to_h.merge("lost_publication_head" => lost))
+          events << "restored validated head #{short(validated)} of #{job.slug} dropped at #{short(lost)}; replaying it onto #{base}"
+          recorded = workflow.artifact(StackBaseFreshness::PREPARED_ARTIFACT)
+          workflow.set_artifact!(StackBaseFreshness::PREPARED_ARTIFACT, (recorded.is_a?(Hash) ? recorded : {}).merge(
+            "ref" => base, "sha" => verdict.own_base
+          ).compact)
+          failure = ensure_stack_base_fresh!(workflow, job, checkout, base)
+          return failure if failure
+          return unless validated_publication_verdict(workflow, checkout, base, validated).status == :lost
+
+          checkout.head = validated
+          message = "replaying the validated head #{short(validated)} onto #{base} did not preserve its changes"
+          workflow.set_artifact!(Steps::PrOpen::StackBaseRebaseConflict::ARTIFACT, { "parent_ref" => base, "prepared_sha" => verdict.own_base, "message" => message }.compact)
+          Failure.new(failure_code: Steps::PrOpen::StackBaseRebaseConflict::FAILURE_CODE, problem_code: "stack_base_rebase_conflict", error_message: message)
+        end
+      end
+
+      def validated_publication_verdict(workflow, checkout, base, validated)
+        git = GitWorld::SimulatedGit.new(world, checkout)
+        path = simulated_path(workflow.job)
+        own_base = stack_base_freshness(workflow, checkout, base).own_base_of(validated)
+        ValidatedPublication.classify(git: git, path: path, validated_head: validated, base_ref: base, own_base: own_base)
+      end
+
+      def stack_base_freshness(workflow, checkout, base)
+        StackBaseFreshness.new(
           workflow: workflow,
           git: GitWorld::SimulatedGit.new(world, checkout),
-          path: simulated_path(job),
+          path: simulated_path(workflow.job),
           parent_ref: base,
           fetch_live: -> { world.resolve(base) },
           validator: -> { true },
           log: ->(message) { events << message }
-        ).ensure_fresh!
+        )
+      end
+
+      def ensure_stack_base_fresh!(workflow, job, checkout, base)
+        result = stack_base_freshness(workflow, checkout, base).ensure_fresh!
         workflow.set_artifact!("stack_base_freshness", {
           "status" => result.status.to_s, "parent_ref" => result.parent_ref,
           "prepared_sha" => result.prepared_sha, "live_sha" => result.live_sha,

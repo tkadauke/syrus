@@ -154,6 +154,23 @@ module WorkEngine
         common.max_by { |sha| [ generation(sha), sha ] }
       end
 
+      # The paths whose content differs between two commits -- `git diff
+      # --name-only a b`. A path's content at a commit is the set of patches
+      # in its history that touched it, so a patch-equivalent rewrite reads
+      # the same, and a commit a rebase dropped as already applied changes
+      # nothing.
+      def changed_paths(a, b)
+        left = path_contents(a)
+        right = path_contents(b)
+        (left.keys | right.keys).reject { |path| left[path] == right[path] }.sort
+      end
+
+      def path_contents(sha)
+        range(sha).reject(&:merge?).each_with_object({}) do |commit, contents|
+          commit.paths.each { |path| (contents[path] ||= Set.new) << commit.patch }
+        end
+      end
+
       # Replays `commits` (oldest first) onto `onto`, the way `git rebase` or
       # `git cherry-pick` does. Merge commits are skipped. A commit whose
       # patch the target side already holds is dropped; one whose paths the

@@ -77,6 +77,15 @@ publishing. If the replay conflicts, it expands a recovery branch,
 an agent resolves the conflict in the same workspace instead of the Job
 failing. A second conflict fails the Job with a clear reason.
 
+`pr_open` always publishes the implementation the reviews and graders
+validated. When the replay leaves nothing to publish, Syrus compares the
+validated changes with the parent: if the parent already makes all of them,
+the Job closes as `no_changes`; otherwise the validated implementation is
+checked out again and replayed onto the parent in the same step, without
+implementing it again. A Workflow that moves to a worker without its
+workspace rebuilds the unpublished branch from the latest implementation
+checkpoint, never from the bare base branch.
+
 ### PrFeedback
 
 Trigger: new review feedback or PR comments on an existing Syrus PR. Steps:

@@ -241,6 +241,21 @@ class WorkflowWorkspaceRecovery
     candidates
   end
 
+  # True once any of the Workflow's mutation Runs succeeded with a head.
+  def mutated? = latest_mutation_head.present?
+
+  # The newest durable ref holding exactly the Workflow's latest successful
+  # mutation, for a checkout rebuilt outside this state machine
+  # (WorkflowWorkspace#setup on a worker that never had the workspace). nil
+  # before any mutation, and never the base branch: once a mutation
+  # succeeded, the base is categorically the wrong answer.
+  def mutation_recovery_point
+    return nil unless mutated?
+
+    durable_candidates.reject { |candidate| candidate.source == "base_branch" }
+      .max_by { |candidate| [ candidate.published_at, candidate.id ] }
+  end
+
   private
 
   # Between a successful prepare and the first mutation, a workflow has no

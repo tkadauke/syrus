@@ -1006,6 +1006,23 @@ validation is undone before the step fails, so every retry replays onto the
 live parent and validates again; a rebased tree that failed validation is
 never published.
 
+Publication always starts from the validated implementation head: the head of
+the latest successful `implement`, `run_skill` or `coding_handoff_fix` Run.
+When the replay (or a rebuilt workspace) leaves a new publication branch with
+nothing against its base, `pr_open` compares the validated head's own changes
+with the parent. If the parent already makes every one of them, the Job closes
+as `no_changes` (`no_pr_reason.validated_changes` is `already_in_base`).
+Otherwise the validated head is checked out again and replayed onto the live
+parent in the same Run, recorded in `validated_head_restored`; if even that
+replay cannot carry the changes, it is handled as a `stack_base_rebase_conflict`
+for the agent to resolve. Only a validated head that no checkpoint, branch or
+snapshot still holds fails the step.
+
+A Run placed on a worker without the workflow workspace rebuilds an
+unpublished branch from the durable checkpoint of the Workflow's latest
+successful mutation. If no checkpoint or snapshot holds it, the step fails
+rather than recreating the branch from the base tip without the work.
+
 ### post_implementation_review
 
 Agentic and advisory. Enabled review-note providers inspect the already-published

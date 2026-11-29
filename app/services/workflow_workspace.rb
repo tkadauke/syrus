@@ -66,6 +66,11 @@ class WorkflowWorkspace
   # operating on the wrong tree.
   class RequiredBranchUnavailable < StandardError; end
 
+  # Raised when a fresh checkout of a Workflow that already produced work can
+  # be rebuilt neither from its branch nor from a durable checkpoint. Creating
+  # the branch off the base instead would silently drop the work.
+  class WorkflowProgressUnavailable < StandardError; end
+
   attr_reader :path, :branch_name
 
   def self.data_root
@@ -667,6 +672,8 @@ class WorkflowWorkspace
       raise RequiredBranchUnavailable,
             "Workflow ##{@workflow.id} requires branch '#{@required_branch}', " \
             "which is not on #{@repository.slug}"
+    elsif restore_durable_workflow_progress!
+      return
     elsif base_on_upstream_default?
       # New branch based on the upstream's default tip, not the fork's default.
       @git.run("checkout", "-b", @branch_name, base_ref, chdir: path.to_s)
@@ -675,6 +682,36 @@ class WorkflowWorkspace
     end
 
     checkout_main_sha!
+  end
+
+  # Until pr_open pushes it, a new Job branch exists only in the workspace and
+  # in the checkpoints this Workflow's own mutation Runs published. A Run
+  # placed on a worker without the workspace lands here with no remote branch,
+  # and creating the branch off the base tip looked like a fresh start to
+  # every later Step: a production retry lost four implement rounds that way
+  # when a visual review hopped workers, re-implemented a one-commit repair on
+  # the bare parent, validated that, and pr_open found nothing to publish.
+  #
+  # Once a mutation has succeeded, rebuild from the durable ref holding its
+  # head, or refuse to guess.
+  def restore_durable_workflow_progress!
+    recovery = WorkflowWorkspaceRecovery.new(workflow: @workflow, workspace: self, git: @git)
+    return false unless recovery.mutated?
+
+    point = recovery.mutation_recovery_point
+    unless point
+      raise WorkflowProgressUnavailable,
+            "Workflow ##{@workflow.id} already produced work, but '#{@branch_name}' is not on #{@repository.slug} " \
+            "and no published checkpoint or source snapshot holds its latest head; refusing to rebuild the " \
+            "workspace from the base tip"
+    end
+
+    authenticated_git("git_workflow_fetch_progress") do |url|
+      @git.run("fetch", "--no-tags", url, point.ref, chdir: path.to_s, env: @env)
+    end
+    @git.run("switch", "-C", @branch_name, "FETCH_HEAD", chdir: path.to_s)
+    notify("rebuilt #{@branch_name} from #{point.ref} at #{point.sha.first(12)} (#{point.source}); the branch is not published yet")
+    true
   end
 
   # Pins the exact parent head a stacked Job's workspace was prepared from, so

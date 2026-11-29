@@ -1,0 +1,128 @@
+name: stacked child publication keeps or settles its validated head
+# Regression: a stacked child finished a fully validated run while its parent
+# was stack-rebased. pr_open replayed the child onto the rewritten parent and
+# the replay left the publication branch at the parent tip, without the
+# validated head. pr_open failed the Job with "workspace HEAD does not contain
+# the validated implementation head" -- after every review and grader passed.
+#
+# Two children reach that same empty publication for opposite reasons:
+#
+# - `absorbed`: its validated head only dropped a duplicate migration the
+#   parent itself introduced, and the rewritten parent drops it too. The
+#   replay drops the commit as already applied; that is a real no-change
+#   outcome, so the Job closes as no_changes.
+# - `lost`: its workspace was rebuilt from the old parent tip without the
+#   implementation (the validated head is only in its checkpoint). Its
+#   changes are in neither the publication nor the parent, so pr_open checks
+#   the validated head out again, replays it onto the live parent from the
+#   base it was built on, and opens the PR -- in the same Run, without
+#   implementing again.
+repository:
+  owner: simulation
+  name: stack-child-publication-keeps-validated-head
+git:
+  commits:
+    base: {}
+    parent_old: { parents: [ base ], paths: [ lib/parent.rb, db/duplicate_migration.rb ] }
+    lost_work: { parents: [ parent_old ], paths: [ lib/lost_feature.rb ] }
+    absorbed_fix: { parents: [ parent_old ], paths: [ db/duplicate_migration.rb ], patch: drop-duplicate-migration }
+    main_1: { parents: [ base ], paths: [ lib/other.rb ] }
+    # The stack rebase: the parent's own commit replayed onto main, then the
+    # parent's own removal of its duplicate migration.
+    parent_rebased: { parents: [ main_1 ], paths: [ lib/parent.rb, db/duplicate_migration.rb ], patch: parent_old }
+    parent_new: { parents: [ parent_rebased ], paths: [ db/duplicate_migration.rb ], patch: drop-duplicate-migration }
+  branches:
+    main: main_1
+    syrus/parent: parent_new
+  checkouts:
+    lost: parent_old
+    absorbed: absorbed_fix
+jobs:
+  parent:
+    title: Parent restacked while its children finished
+    state: implemented
+    branch_name: syrus/parent
+    pr_number: 911
+    pr_checks_state: passing
+  absorbed:
+    title: Child whose only change the parent also made
+    kind: direct
+    issue_number: null
+    state: running
+    parent_job: parent
+    branch_name: syrus/direct-absorbed
+    workflow:
+      kind: retry
+      state: running
+      artifacts:
+        stack_base_prepared:
+          ref: syrus/parent
+          sha: git:parent_old
+      work_unit:
+        state: running
+      steps:
+        - kind: implement
+          state: succeeded
+          run:
+            state: succeeded
+            base_sha: git:parent_old
+            head_sha: git:absorbed_fix
+        - kind: pr_open
+          state: queued
+          run:
+            state: queued
+  lost:
+    title: Child whose workspace lost its validated head
+    kind: direct
+    issue_number: null
+    state: running
+    parent_job: parent
+    branch_name: syrus/direct-lost
+    workflow:
+      kind: retry
+      state: running
+      artifacts:
+        stack_base_prepared:
+          ref: syrus/parent
+          sha: git:parent_old
+      work_unit:
+        state: running
+      steps:
+        - kind: implement
+          state: succeeded
+          run:
+            state: succeeded
+            base_sha: git:parent_old
+            head_sha: git:lost_work
+        - kind: pr_open
+          state: queued
+          run:
+            state: queued
+runner:
+  auto_retry_failed_jobs: false
+outcomes:
+  default: success
+max_ticks: 40
+expect:
+  jobs:
+    absorbed:
+      - closed
+    lost:
+      - implemented
+    parent:
+      - implemented
+  git:
+    pull_requests:
+      lost: { state: open, base: syrus/parent }
+    branches:
+      syrus/direct-lost:
+        descends_from: [ syrus/parent ]
+        contains_patches: [ lost_work ]
+      syrus/direct-absorbed:
+        descends_from: [ syrus/parent ]
+  events:
+    - restored validated head
+    - is already in syrus/parent; closing as no_changes
+  absent_events:
+    - stack base rebase conflict
+    - stack_base_agent_rebase

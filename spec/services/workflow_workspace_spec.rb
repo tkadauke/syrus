@@ -660,6 +660,51 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         expect(ws.path.join("checkpoint.rb")).to exist
       end
 
+      # Regression: a production retry's visual review was placed on a worker
+      # without the workspace. Its branch was not published yet, so setup
+      # created it off the parent tip, and four implement rounds vanished:
+      # the repair implement re-did one fix on the bare parent, graders
+      # validated that, and pr_open found nothing to publish.
+      describe "after this Workflow's own mutation succeeded" do
+        def succeeded_implement!(head_sha)
+          step = workflow.steps.create!(kind: "implement", position: 1, state: "succeeded")
+          step.runs.create!(job: job, user: user, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider,
+                            state: "succeeded", head_sha: head_sha, finished_at: Time.current)
+        end
+
+        it "rebuilds the unpublished branch from the latest mutation's checkpoint instead of the base tip" do
+          checkpoint_ref = "refs/syrus/checkpoints/runs/#{SecureRandom.hex(4)}"
+          implemented = nil
+          Dir.mktmpdir("syrus-wfws-progress") do |work|
+            sh("git clone -q #{bare_remote_dir} #{work}")
+            File.write(File.join(work, "feature.rb"), "implemented\n")
+            sh("git -C #{work} add feature.rb && git -C #{work} -c user.email=t@e -c user.name=t commit -q -m 'implement'")
+            implemented = sh("git -C #{work} rev-parse HEAD").strip
+            sh("git -C #{work} push -q origin HEAD:#{checkpoint_ref}")
+          end
+          run = succeeded_implement!(implemented)
+          RunCheckpoint.create!(
+            run: run, workflow: workflow, step: run.step, job: job, repository: repository, user: user,
+            step_kind: "implement", commit_sha: implemented, remote_ref: checkpoint_ref,
+            status: "published", published_at: Time.current
+          )
+
+          ws = described_class.new(workflow)
+          ws.setup
+
+          expect(sh("git -C #{ws.path} rev-parse HEAD").strip).to eq(implemented)
+          expect(sh("git -C #{ws.path} rev-parse --abbrev-ref HEAD").strip).to eq("syrus/issue-7-#{job.id}")
+          expect(ws.path.join("feature.rb")).to exist
+        end
+
+        it "refuses to rebuild from the base tip when no durable ref holds the latest mutation" do
+          succeeded_implement!("0123456789abcdef0123456789abcdef01234567")
+
+          expect { described_class.new(workflow).setup }
+            .to raise_error(described_class::WorkflowProgressUnavailable, /refusing to rebuild the workspace from the base tip/)
+        end
+      end
+
       it "checks out landed_sha directly for a closed deploy Job, not the current default-branch tip" do
         worktree = Pathname.new(@data_root).join("workflows", "_landed")
         sh("git clone -q file://#{bare_remote_dir} #{worktree}")
