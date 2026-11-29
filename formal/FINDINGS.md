@@ -9608,7 +9608,9 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   (`Runs::FailureAccounting`); a stacked child whose rebased tree fails
   validation goes to the stack-base repair branch instead of the retry ladder.
 
-Checked through main `0058fa5ee8`. Each loop iteration continues from there:
+- Main through `d6055fffb7` (iOS settings in the account menu): client only.
+
+Checked through main `d6055fffb7`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
