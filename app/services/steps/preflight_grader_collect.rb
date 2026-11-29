@@ -43,6 +43,9 @@ module Steps
   # inside a retry_until loop and a grader failure here means "proceed to
   # implement", not "fail the workflow".
   class PreflightGraderCollect < Base
+    include PreflightLoopMember
+
+    def self.recovery_loop_role = :collector
     def call
       all_steps = preflight_grader_steps
 
