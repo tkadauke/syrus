@@ -8,7 +8,7 @@ import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
 import { ApiError } from "@app/api/client"
 import { fetchWorkbenchCatalog, workbenchQueryKey, type WorkbenchDefinition } from "../api/workbench"
-import { AchievementBadge } from "../components/AchievementBadge"
+import { ACHIEVEMENT_GLYPHS, AchievementBadge } from "../components/AchievementBadge"
 import { LockedCard, UnlockedCard } from "../components/AchievementCards"
 import {
   AchievementRevealContent,
@@ -336,12 +336,18 @@ export default function AchievementsWorkbench() {
                         {(["sm", "md", "lg"] as const).map((size) => (
                           <AchievementBadge
                             category={selected.category}
+                            glyph={selected.presentation.glyph}
                             key={size}
                             rarity={selected.rarity}
                             scope={selected.scope}
                             size={size}
                             state={selection.state === "locked" ? (selected.visibility === "hidden" ? "hidden" : "locked") : "unlocked"}
                           />
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-4 gap-2 sm:grid-cols-8" data-testid="workbench-emblem-catalog">
+                        {ACHIEVEMENT_GLYPHS.map((glyph, index) => (
+                          <AchievementBadge glyph={glyph} key={glyph} rarity={["bronze", "silver", "gold", "imperial"][index % 4]} scope={index % 2 ? "user" : "instance"} size="sm" state={selection.state === "locked" ? "locked" : "unlocked"} />
                         ))}
                       </div>
                       <ul className="grid gap-3">
