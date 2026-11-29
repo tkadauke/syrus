@@ -5180,8 +5180,16 @@ item; the probe's own deep reads are the three 500s recorded at 14:11 Eastern.
 **Fix.** A deferred join: the sort and offset run over ids only, and the
 page's rows are loaded by id afterwards in the same order. Spec first: "pages
 through ids before loading the rows they name" failed with `SELECT ... .* ...
-OFFSET`. Other admin lists that offset over JSON rows may share the shape;
-not surveyed.
+OFFSET`. Survey: in 985 production backend exceptions since 2026-11-28, the
+only "Out of sort memory" errors are these three probes; no other admin list
+has hit it, though several (event log, workflow activity, queue, admin Jobs)
+still offset over full rows.
+
+Production note (2026-11-29): main's closure-reason rename is deployed
+(`0058fa5ee8`) without F170, and the one-off `job_closure_reason_backfill`
+maintenance task is still pending with 241 closed Jobs to normalize. Until it
+runs (or F170 lands), a Job closed as `no_changes` fails its landed and success
+dependents' checks and keeps its Epic from completing.
 
 ## F176. A held queued Workflow got a refused start every reconciler pass — fixed
 
