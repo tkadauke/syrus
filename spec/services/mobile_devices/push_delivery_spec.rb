@@ -22,6 +22,26 @@ RSpec.describe MobileDevices::PushDelivery do
     expect(client).to have_received(:deliver).twice.with(hash_including(payload: hash_including(aps: hash_including(badge: 1, alert: hash_including(body: "Job failed")), syrus: hash_including(target_path: "/jobs/1", kind: "job_failed"))))
   end
 
+  it "groups and collapses alerts by Job, chat, or repository" do
+    device = register("dd" * 32)
+    device.update!(server_identifier: "ab" * 32)
+    allow(client).to receive(:deliver).and_return(Apns::Client::Result.new(status: 200))
+
+    job = Factories.job_record(user: user)
+    grouped = Notification.create!(user: user, job: job, kind: "job_failed", body: "Failed", target_path: "/jobs/#{job.id}")
+    described_class.new(grouped, client: client).call
+
+    expect(client).to have_received(:deliver).with(hash_including(
+      collapse_id: "job-#{job.id}",
+      payload: hash_including(
+        aps: hash_including("thread-id": "job-#{job.id}"),
+        syrus: hash_including(server_id: "ab" * 32, grouping_identifier: "job-#{job.id}")
+      )
+    ))
+    expect(Notification.new(target_path: "/chats/42#message-7").mobile_grouping_identifier).to eq("chat-42")
+    expect(Notification.new(repository_id: 9).mobile_grouping_identifier).to eq("repository-9")
+  end
+
   it "does nothing when APNs is not configured" do
     register("aa" * 32)
     allow(client).to receive(:configured?).and_return(false)

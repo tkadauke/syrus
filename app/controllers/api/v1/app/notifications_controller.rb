@@ -5,6 +5,7 @@ module Api
         include Paginatable
 
         PER_PAGE = 20
+        RECONCILE_LIMIT = 100
 
         def index
           relation = filtered_notifications
@@ -18,6 +19,26 @@ module Api
           broadcast_read_update(all_read: true, read_at: read_at)
 
           render json: { unread_count: 0 }
+        end
+
+        # Reconciles only the bounded set the selected installation reports as
+        # delivered. Read alerts and older alerts for the same subject are no
+        # longer actionable and can be removed locally.
+        def reconcile
+          delivered_ids = Array(params[:delivered_notification_ids]).filter_map { |value| Integer(value, exception: false) }.uniq
+          if delivered_ids.length > RECONCILE_LIMIT
+            return render_error(
+              "too_many_notification_ids",
+              I18n.t("mobile_devices.reconcile.too_many_ids", limit: RECONCILE_LIMIT),
+              status: :unprocessable_content
+            )
+          end
+
+          mark_opened_notification_read(delivered_ids)
+          candidates = Current.user.notifications.where(id: delivered_ids, read_at: nil).order(created_at: :desc, id: :desc)
+          actionable_ids = candidates.to_a.uniq(&:mobile_grouping_identifier).map(&:id)
+
+          render json: { unread_count: unread_count, actionable_notification_ids: actionable_ids }
         end
 
         def mark_read
@@ -34,6 +55,17 @@ module Api
         end
 
         private
+
+        def mark_opened_notification_read(delivered_ids)
+          opened_id = Integer(params[:opened_notification_id], exception: false)
+          return unless opened_id && delivered_ids.include?(opened_id)
+
+          notification = Current.user.notifications.find_by(id: opened_id, read_at: nil)
+          return unless notification
+
+          notification.update!(read_at: Time.current)
+          broadcast_read_update(notification_ids: [ notification.id ], read_at: notification.read_at)
+        end
 
         def notifications_payload(relation)
           page = page_param

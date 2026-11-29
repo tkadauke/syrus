@@ -18,6 +18,17 @@ private final class FakePerformer: WebRequestPerforming {
 }
 
 @MainActor
+private final class FakeDeliveredNotificationManager: DeliveredNotificationManaging {
+    var delivered: [DeliveredNotification] = []
+    private(set) var removed: [String] = []
+    private(set) var badgeCounts: [Int] = []
+
+    func deliveredNotifications() async -> [DeliveredNotification] { delivered }
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) { removed.append(contentsOf: identifiers) }
+    func setBadgeCount(_ count: Int) async throws { badgeCounts.append(count) }
+}
+
+@MainActor
 final class PushTests: XCTestCase {
     private let server = try! ServerURL.parse("https://syrus.example.com")
     private func makeService(token: String? = "abcd") -> PushRegistrationService {
@@ -134,6 +145,50 @@ final class PushTests: XCTestCase {
         XCTAssertNil(NotificationActionContract.decode(from: payload(actionID: "delete_job"), categoryIdentifier: "SYRUS_ACTIONS_V1_DELETE_JOB", selectedServerID: serverID))
         XCTAssertNil(NotificationActionContract.decode(from: payload(entityID: "../12"), categoryIdentifier: "SYRUS_ACTIONS_V1_APPROVE", selectedServerID: serverID))
         XCTAssertNil(NotificationActionContract.decode(from: payload(), categoryIdentifier: "SYRUS_ACTIONS_V1_RETRY", selectedServerID: serverID))
+    }
+
+    func testReconciliationCorrectsBadgeRemovesStaleAlertsAndMarksOpenedNotification() async {
+        let manager = FakeDeliveredNotificationManager()
+        let serverID = PushRegistrationService.serverIdentifier(for: server)
+        manager.delivered = [
+            DeliveredNotification(requestIdentifier: "current", userInfo: ["syrus": ["server_id": serverID, "notification_id": 12]])!,
+            DeliveredNotification(requestIdentifier: "stale", userInfo: ["syrus": ["server_id": serverID, "notification_id": 13]])!,
+        ]
+        let performer = FakePerformer()
+        performer.statuses = [200]
+        performer.bodies = [#"{"unread_count":4,"actionable_notification_ids":[12]}"#]
+
+        await NotificationReconciler(manager: manager).reconcile(server: server, openedNotificationID: 13, via: performer)
+
+        XCTAssertEqual(performer.requests.first?.path, NotificationReconciler.path)
+        XCTAssertEqual(performer.requests.first?.body["delivered_notification_ids"] as? [Int], [12, 13])
+        XCTAssertEqual(performer.requests.first?.body["opened_notification_id"] as? Int, 13)
+        XCTAssertEqual(manager.removed, ["stale"])
+        XCTAssertEqual(manager.badgeCounts, [4])
+    }
+
+    func testReconciliationIsIsolatedToSelectedServerAndSurvivesOffline() async throws {
+        let manager = FakeDeliveredNotificationManager()
+        let selectedID = PushRegistrationService.serverIdentifier(for: server)
+        manager.delivered = [
+            DeliveredNotification(requestIdentifier: "selected", userInfo: ["syrus": ["server_id": selectedID, "notification_id": 1]])!,
+            DeliveredNotification(requestIdentifier: "other", userInfo: ["syrus": ["server_id": "other", "notification_id": 2]])!,
+        ]
+        let performer = FakePerformer()
+        performer.statuses = [nil, 200]
+        performer.bodies = ["", #"{"unread_count":1,"actionable_notification_ids":[1]}"#]
+
+        await NotificationReconciler(manager: manager).reconcile(server: server, via: performer)
+
+        XCTAssertEqual(performer.requests.first?.body["delivered_notification_ids"] as? [Int], [1])
+        XCTAssertTrue(manager.removed.isEmpty)
+        XCTAssertTrue(manager.badgeCounts.isEmpty)
+
+        // A later foreground/page-activity pass recovers once the authenticated
+        // web request becomes available, without ever touching another server.
+        await NotificationReconciler(manager: manager).reconcile(server: server, via: performer)
+        XCTAssertEqual(manager.badgeCounts, [1])
+        XCTAssertFalse(manager.removed.contains("other"))
     }
 
     // MARK: Diagnostics

@@ -20,10 +20,15 @@ final class PushCoordinator: ObservableObject {
     @Published private(set) var isBusy = false
 
     let service: PushRegistrationService
+    let reconciler: NotificationReconciler
     private let defaults: UserDefaults
     private let center: UNUserNotificationCenter
 
-    init(defaults: UserDefaults = .standard, center: UNUserNotificationCenter = .current()) {
+    init(
+        defaults: UserDefaults = .standard,
+        center: UNUserNotificationCenter = .current(),
+        reconciler: NotificationReconciler? = nil
+    ) {
         self.defaults = defaults
         self.center = center
         let bundle = Bundle.main
@@ -35,6 +40,7 @@ final class PushCoordinator: ObservableObject {
             osVersion: UIDevice.current.systemVersion
         )
         service = PushRegistrationService(info: info, token: defaults.string(forKey: Self.tokenDefaultsKey))
+        self.reconciler = reconciler ?? NotificationReconciler(manager: SystemDeliveredNotificationManager(center: center))
     }
 
     var statusLabel: String {
@@ -108,6 +114,11 @@ final class PushCoordinator: ObservableObject {
         events.pushReceived(userInfo: userInfo, foreground: false)
         if action.id == "view_pr", let url = URL(string: action.target) { return .externalURL(url) }
         return .path(action.target)
+    }
+
+    static func notificationID(from userInfo: [AnyHashable: Any]) -> Int? {
+        guard let syrus = userInfo["syrus"] as? [String: Any] else { return nil }
+        return (syrus["notification_id"] as? NSNumber)?.intValue
     }
 
     /// Forgets per-server diagnostics state when the operator leaves a server.

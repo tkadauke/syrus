@@ -79,6 +79,7 @@ Rails.application.routes.draw do
         end
         resources :smart_folders, only: %i[ create update destroy ]
         get "notifications", to: "notifications#index"
+        post "notifications/reconcile", to: "notifications#reconcile"
         post "notifications/mark_all_read", to: "notifications#mark_all_read"
         patch "notifications/:id/mark_read", to: "notifications#mark_read", constraints: { id: /\d+/ }
         get "notification_preferences", to: "notification_preferences#show"
