@@ -47,7 +47,7 @@ class RetryFailedStepEnqueuer
       .detect { |candidate| !candidate.retry_until_barrier_superseded? } ||
       unstarted_retry_step_for(workflow) ||
       cancelled_publication_step_for(workflow)
-    step = grade_loop_restart_step_for(step) if grade_loop_failure?(step)
+    step = recovery_target_for(step, target: :iteration) if grade_loop_failure?(step)
     return unless step
     return if crosses_uncleared_retry_until_barrier?(step)
 
@@ -102,16 +102,11 @@ class RetryFailedStepEnqueuer
   private_class_method :unstarted_cancelled_retry?
 
   def self.grade_loop_failure?(step)
-    step&.loop_id.present? &&
-      step.workflow.steps.where(loop_id: step.loop_id, kind: "grader_collect").exists?
+    step&.loop_id.present? && Step::Kind.handler_for(step.kind).recovery_loop_family == :grade
   end
 
-  def self.grade_loop_restart_step_for(step)
-    return step if step.kind == "grader_fanout"
-
-    Workflows::StepPreloader.sorted(
-      step.workflow.steps.where(kind: "grader_fanout", loop_id: step.loop_id, iteration: step.iteration)
-    ).first || step
+  def self.recovery_target_for(step, target:)
+    Step::Kind.handler_for(step.kind).recovery_target_for(step, target: target)
   end
 
   def self.cancelled_grade_loop_restart_step_for(workflow)
@@ -119,7 +114,8 @@ class RetryFailedStepEnqueuer
     # cannot use an index and MySQL would filesort whole rows; this runs on
     # every Job page load. Sort in Ruby (Workflows::StepPreloader.sorted).
     collectors = Workflows::StepPreloader.sorted(
-      workflow.steps.where(kind: "grader_collect").where.not(loop_id: nil), descending: true
+      workflow.steps.where(kind: recovery_loop_kinds(Steps::GradeLoopMember, role: :collector)).where.not(loop_id: nil),
+      descending: true
     )
     inspected_loop_ids = {}
 
@@ -135,17 +131,19 @@ class RetryFailedStepEnqueuer
       next unless iteration_steps.any? { |candidate| candidate.runs.any? || candidate.failed? || candidate.succeeded? }
 
       cancelled_required = iteration_steps.any? do |candidate|
-        candidate.cancelled? && (candidate.kind != "grader" || candidate.details.to_h.fetch("required", true))
+        candidate.cancelled? &&
+          (Step::Kind.handler_for(candidate.kind).recovery_loop_role != :fanout_member ||
+            candidate.details.to_h.fetch("required", true))
       end
       next unless cancelled_required
 
-      fanout = iteration_steps.find { |candidate| candidate.kind == "grader_fanout" }
+      fanout = recovery_target_for(collector, target: :iteration)
       return fanout if fanout
     end
 
     nil
   end
-  private_class_method :grade_loop_failure?, :grade_loop_restart_step_for, :cancelled_grade_loop_restart_step_for
+  private_class_method :grade_loop_failure?, :recovery_target_for, :cancelled_grade_loop_restart_step_for
 
   # grader_collect fails "due to infrastructure" (TRANSIENT_ONLY_FAILURE) when
   # every failing required grader failed for a transient reason. Re-running the
@@ -172,13 +170,21 @@ class RetryFailedStepEnqueuer
   # finished -- a dead-end retry. Every other "grader" Step sharing this
   # one's loop_id/iteration and still failed needs the same reopen + Run.
   def self.failed_grader_siblings(step)
-    return [] unless step&.kind == "grader"
+    return [] unless step && Step::Kind.handler_for(step.kind).recovery_loop_role == :fanout_member
 
     Workflows::StepPreloader.sorted(
       step.workflow.steps
-        .where(kind: "grader", state: "failed", loop_id: step.loop_id, iteration: step.iteration)
+        .where(kind: recovery_loop_kinds(Steps::GradeLoopMember, role: :fanout_member), state: "failed",
+          loop_id: step.loop_id, iteration: step.iteration)
         .where.not(id: step.id)
     )
+  end
+
+  def self.recovery_loop_kinds(family, role:)
+    Step::Kind.entries.filter_map do |entry|
+      handler = entry.handler_class
+      entry.kind if handler.recovery_loop_family == family.recovery_loop_family && handler.recovery_loop_role == role
+    end
   end
 
   def self.crosses_uncleared_retry_until_barrier?(step)
@@ -465,7 +471,8 @@ class RetryFailedStepEnqueuer
     reopen_step!(fanout)
     workflow.steps
       .where(loop_id: fanout.loop_id, iteration: fanout.iteration, state: "cancelled")
-      .where(kind: %w[grader grader_collect])
+      .where(kind: self.class.recovery_loop_kinds(Steps::GradeLoopMember, role: :fanout_member) +
+        self.class.recovery_loop_kinds(Steps::GradeLoopMember, role: :collector))
       .find_each do |step|
         revive_cancelled_step!(step)
       end
@@ -518,7 +525,10 @@ class RetryFailedStepEnqueuer
     dispatcher = StepDispatcher.new(workflow, advancing_from: step)
     loop_node = dispatcher.send(:loop_node_for, step)
     return unless loop_node&.fetch("type", nil) == "retry_until"
-    return unless Array(loop_node["check"]).map(&:to_s).include?("grader_collect")
+    return unless Array(loop_node["check"]).map(&:to_s).any? do |kind|
+      handler = Step::Kind.handler_for(kind)
+      handler.recovery_loop_family == :grade && handler.recovery_loop_role == :collector
+    end
 
     loop_node
   end
@@ -711,21 +721,21 @@ class RetryFailedStepEnqueuer
   # Looking the collect step up directly by loop_id/iteration is correct
   # under either topology.
   def downstream_start_after(failed_step)
-    return failed_step.next_step unless failed_step.kind == "grader"
+    return failed_step.next_step unless Step::Kind.handler_for(failed_step.kind).recovery_loop_role == :fanout_member
 
     collect_step_for(failed_step)&.next_step
   end
 
   def collect_step_for(failed_step)
     workflow.steps.find_by(
-      kind: "grader_collect",
+      kind: self.class.recovery_loop_kinds(Steps::GradeLoopMember, role: :collector),
       loop_id: failed_step.loop_id,
       iteration: failed_step.iteration
     )
   end
 
   def reopen_collect_barrier_after_grader!(failed_step)
-    return unless failed_step.kind == "grader"
+    return unless Step::Kind.handler_for(failed_step.kind).recovery_loop_role == :fanout_member
 
     collect = collect_step_for(failed_step)
     return unless collect&.failed? || (collect&.cancelled? && collect.runs.none?)

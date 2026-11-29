@@ -22,6 +22,7 @@ module Steps
   # to guess) — so this step simply no-ops when `generated:` isn't
   # configured. `generated: false` (or `off`) explicitly opts out.
   class Generate < Base
+    include GradeLoopMember
     include DiffScopedAutofix
 
     def call
