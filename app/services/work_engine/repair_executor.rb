@@ -527,6 +527,13 @@ module WorkEngine
           return skipped("Run no longer exists") unless run
           return skipped("Run is #{run.state}, not running") unless run.running?
           return skipped("Run cannot transition to failed") unless run.may_fail?
+          # The plan judged the worker dead from the heartbeat it read. Under
+          # READ COMMITTED a pass can read it just before the worker beats
+          # again, and a paused worker can resume before this runs; failing
+          # the Run then retried it beside a worker still executing it (F178).
+          if (beat = heartbeat_since_plan(run))
+            return skipped("Run heartbeated at #{beat.iso8601} after the plan observed it stale")
+          end
 
           existing_run_ids = run.step&.runs&.pluck(:id) || []
           with_transition_reason do
@@ -540,6 +547,14 @@ module WorkEngine
           end
 
           success("marked #{run_label(run)} worker_died; no automatic retry was scheduled, leaving follow-up to terminal-state reconciliation or operator review")
+        end
+
+        def heartbeat_since_plan(run)
+          observed = plan.preconditions.to_h.stringify_keys["observed_heartbeat_at"].presence
+          return nil unless observed
+
+          current = Run.where(id: run.id).pick(:last_heartbeat_at)
+          current if current && current > Time.zone.parse(observed.to_s)
         end
 
         def orphan_running_spawned_processes_for!(run)

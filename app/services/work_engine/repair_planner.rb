@@ -701,6 +701,12 @@ module WorkEngine
 
         private
 
+        # The heartbeat this plan judged stale. MarkWorkerDied skips once the
+        # Run has heartbeated past it (F178).
+        def observed_heartbeat_at
+          primary_run&.last_heartbeat_at&.iso8601(6)
+        end
+
         def fail_worker_died_without_retry
           automatic_plan(
             "mark_worker_died",
@@ -710,6 +716,7 @@ module WorkEngine
             execution_steps: [ "Run#fail!(agent_outcome: worker_died)" ],
             preconditions: {
               run_state: "running",
+              observed_heartbeat_at: observed_heartbeat_at,
               no_retry_path_available: true,
               retry_budget_available: retry_budget_available?
             }
@@ -724,7 +731,7 @@ module WorkEngine
             primary_run,
             "The worker is stale and the agent session was captured, so resuming the same failed step is the narrowest repair.",
             execution_steps: [ "Run#fail!(agent_outcome: worker_died)", "ResumeWorkflowEnqueuer.call" ],
-            preconditions: { run_state: "running", step_agentic: true, session_available: true, retry_budget_available: true }
+            preconditions: { run_state: "running", observed_heartbeat_at: observed_heartbeat_at, step_agentic: true, session_available: true, retry_budget_available: true }
           )
         end
 
@@ -737,7 +744,7 @@ module WorkEngine
             "The worker is stale and the workflow workspace is still available, " \
               "so retrying the failed step is narrower than starting over.",
             execution_steps: [ "Run#fail!(agent_outcome: worker_died)", "RetryFailedStepEnqueuer.call" ],
-            preconditions: { run_state: "running", workspace_available: true, retry_budget_available: true }
+            preconditions: { run_state: "running", observed_heartbeat_at: observed_heartbeat_at, workspace_available: true, retry_budget_available: true }
           )
         end
 
@@ -749,7 +756,7 @@ module WorkEngine
             primary_run,
             "The worker is stale and the workflow can safely be recreated because the same-workspace retry path is unavailable.",
             execution_steps: [ "Run#fail!(agent_outcome: worker_died)", "RetryWorkflowEnqueuer.call" ],
-            preconditions: { run_state: "running", retry_workflow_safe: true, retry_budget_available: true }
+            preconditions: { run_state: "running", observed_heartbeat_at: observed_heartbeat_at, retry_workflow_safe: true, retry_budget_available: true }
           )
         end
       end

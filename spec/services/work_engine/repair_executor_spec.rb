@@ -6,6 +6,20 @@ RSpec.describe WorkEngine::RepairExecutor do
   let(:job) { Factories.job }
   let(:workflow) { job.latest_workflow }
 
+  def worker_died_plan(run, observed_heartbeat_at:)
+    WorkEngine::RepairPlanner::Plan.new(
+      issue_kind: "running_run_without_live_worker_evidence",
+      action: "mark_worker_died",
+      auto_executable: true,
+      target_type: "Run",
+      target_id: run.id,
+      affected_ids: {},
+      execution_steps: [],
+      preconditions: { "run_state" => "running", "observed_heartbeat_at" => observed_heartbeat_at&.iso8601(6) },
+      reason: "test"
+    )
+  end
+
   def repair_plan(action:, target:)
     WorkEngine::RepairPlanner::Plan.new(
       issue_kind: "running_workflow_without_active_descendants",
@@ -855,4 +869,38 @@ RSpec.describe WorkEngine::RepairExecutor do
       expect(execution).to have_attributes(status: "skipped", message: "source workflow was already superseded; nothing left to retry")
     end
   end
+
+  # The plan judged the Run's worker dead from a heartbeat it read; under READ
+  # COMMITTED a pass can read it a moment before the worker beats again, and
+  # a paused worker can resume between the plan and its execution. Failing the
+  # Run then retried it beside a worker still executing it. The repair skips
+  # once the Run has heartbeated since the plan's observation (F178).
+  describe "mark_worker_died" do
+    let(:stale_run) do
+      run = Factories.job.initial_run
+      run.update_columns(state: "running", started_at: 30.minutes.ago, last_heartbeat_at: 20.minutes.ago)
+      run.reload
+    end
+
+    it "skips a Run that heartbeated after the plan observed it stale" do
+      observed = stale_run.last_heartbeat_at
+      stale_run.update_columns(last_heartbeat_at: Time.current)
+
+      execution = described_class.call(result: RepairResult.new([ worker_died_plan(stale_run, observed_heartbeat_at: observed) ])).sole
+
+      expect(execution.status).to eq("skipped")
+      expect(execution.message).to include("heartbeated")
+      expect(stale_run.reload).to be_running
+    end
+
+    it "still fails a Run whose heartbeat has not moved since the plan" do
+      observed = stale_run.last_heartbeat_at
+
+      execution = described_class.call(result: RepairResult.new([ worker_died_plan(stale_run, observed_heartbeat_at: observed) ])).sole
+
+      expect(execution.status).to eq("applied")
+      expect(stale_run.reload).to be_failed
+    end
+  end
+
 end

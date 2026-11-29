@@ -5165,6 +5165,28 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F178. The worker-died repair could fail a Run whose worker had just heartbeated — fixed
+
+**Invariant.** A repair acts only on the state it was planned from: it
+rechecks the evidence that justified it under its own read. Under READ
+COMMITTED (NY45) this matters more, because one reconciler pass reads rows in
+separate statements and can see a torn state (a torn
+`active_run_on_terminal_step` detection was observed in production).
+
+**Counterexample.** `running_run_without_live_worker_evidence` plans
+`mark_worker_died` (and its resume/retry variants) from a heartbeat it judged
+stale. `MarkWorkerDied#mark_worker_died!` rechecked only that the Run was still
+running. A worker that resumed (a paused process, a lock wait) and heartbeated
+between the plan and its execution had its live Run failed, and the retry
+started beside a worker still executing it, until the execution fence stopped
+the original.
+
+**Fix.** Each worker-died plan records the heartbeat it observed
+(`observed_heartbeat_at`), and the executor skips when the Run has heartbeated
+since. Specs first: "skips a Run that heartbeated after the plan observed it
+stale" failed with the Run failed; "still fails a Run whose heartbeat has not
+moved since the plan" passes both before and after.
+
 ## L27. Job-state drift still repaired a few times a day — lead, not fixed
 
 A production sample (1,500 reconciler events, about six hours) has six applied
