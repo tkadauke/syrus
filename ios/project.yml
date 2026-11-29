@@ -27,6 +27,7 @@ targets:
       - path: Shared
     dependencies:
       - target: SyrusLiveActivity
+      - target: SyrusWidgets
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -45,6 +46,7 @@ targets:
       path: Syrus/Resources/Info.plist
       properties:
         CFBundleDisplayName: Syrus
+        SyrusAppGroupIdentifier: $(SYRUS_APP_GROUP_IDENTIFIER)
         UILaunchScreen:
           UIColorName: LaunchBackground
         ITSAppUsesNonExemptEncryption: false
@@ -109,7 +111,7 @@ targets:
       - path: Shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.syrus.ios.liveactivity
+        PRODUCT_BUNDLE_IDENTIFIER: $(SYRUS_APP_BUNDLE_IDENTIFIER).liveactivity
         SKIP_INSTALL: YES
     info:
       path: SyrusLiveActivity/Info.plist
@@ -118,6 +120,26 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     dependencies:
       - sdk: ActivityKit.framework
+  SyrusWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SyrusWidgets
+      - path: Shared/SyrusWidgetSnapshot.swift
+      - path: Syrus/Resources/PrivacyInfo.xcprivacy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SYRUS_APP_BUNDLE_IDENTIFIER).widgets
+        CODE_SIGN_ENTITLEMENTS: SyrusWidgets/SyrusWidgets.entitlements
+        SKIP_INSTALL: YES
+    info:
+      path: SyrusWidgets/Info.plist
+      properties:
+        SyrusAppGroupIdentifier: $(SYRUS_APP_GROUP_IDENTIFIER)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    dependencies:
+      - sdk: WidgetKit.framework
   SyrusTests:
     type: bundle.unit-test
     platform: iOS
@@ -134,6 +156,7 @@ schemes:
     build:
       targets:
         Syrus: all
+        SyrusWidgets: all
     test:
       targets:
         - SyrusTests
