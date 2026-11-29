@@ -30,17 +30,21 @@ RSpec.describe "Coworker one-off background delivery concurrency", :ci_only do
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 
-  it "posts exactly one result card when callbacks arrive concurrently" do
+  it "finalizes once and posts one result card when callbacks arrive concurrently" do
+    lifecycle = instance_double(Coworkers::ChatWorkspaceLifecycle, finalize_background!: :merged)
+    allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).and_return(lifecycle)
+    allow(Syrus::Host::ChatDelivery).to receive(:deliver_next_if_idle!)
+
     concurrently do
       workflow = Workflow.find(@workflow.id)
-      chat = ChatSession.find(@chat.id)
-      Coworkers::PostToChat.post_once!(workflow:, chat:, merge: :merged, content: {
-        "text" => "Finished.", "background_run" => { "run_id" => @source_run.id }
-      })
+      post_run = Run.new(job: Job.find(@job.id), user: @owner,
+        step: workflow.steps.find_by!(kind: "post_to_chat"), trigger_kind: "coworker_run")
+      Coworkers::PostToChat.new(post_run).call
     end
 
     expect(@chat.messages.where(role: "assistant").count).to eq(1)
     expect(@workflow.reload.artifact(Coworkers::PostToChat::MESSAGE_ARTIFACT)).to eq(@chat.messages.sole.id)
+    expect(lifecycle).to have_received(:finalize_background!).once
   end
 
   it "queues and dispatches exactly one wake when callbacks arrive concurrently" do
@@ -55,6 +59,28 @@ RSpec.describe "Coworker one-off background delivery concurrency", :ci_only do
     expect(@chat.chat_queued_messages.count).to eq(1)
     expect(@chat.chat_queued_messages.sole.content).to include("background_run_id" => @source_run.id)
     expect(Syrus::Host::ChatDelivery).to have_received(:deliver_next_if_idle!).once
+  end
+
+  it "allows a later callback to retry when the finalization claimant fails" do
+    attempts = 0
+    lifecycle = instance_double(Coworkers::ChatWorkspaceLifecycle)
+    allow(lifecycle).to receive(:finalize_background!) do
+      attempts += 1
+      raise "finalization interrupted" if attempts == 1
+
+      :merged
+    end
+    allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).and_return(lifecycle)
+    allow(Syrus::Host::ChatDelivery).to receive(:deliver_next_if_idle!)
+    post_run = Run.new(job: @job, user: @owner,
+      step: @workflow.steps.find_by!(kind: "post_to_chat"), trigger_kind: "coworker_run")
+
+    expect { Coworkers::PostToChat.new(post_run).call }.to raise_error("finalization interrupted")
+    expect(@workflow.reload.artifact(Coworkers::PostToChat::MERGE_ARTIFACT)).to be_nil
+
+    expect { Coworkers::PostToChat.new(post_run).call }.to change(@chat.messages, :count).by(1)
+    expect(@workflow.reload.artifact(Coworkers::PostToChat::MERGE_ARTIFACT)).to eq("merged")
+    expect(lifecycle).to have_received(:finalize_background!).twice
   end
 
   def concurrently(&block)
