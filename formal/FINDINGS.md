@@ -5165,6 +5165,24 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F177. Deep pages of the reconciler activity log failed with "Out of sort memory" — fixed
+
+**Invariant.** Every page the activity endpoint advertises (`total_pages`)
+can be read.
+
+**Counterexample.** `Admin::ReconcilerActivityPayload` sorted the full rows
+(the JSON `details` column included) and applied `OFFSET` to them. On
+production MySQL, with about 54,000 events, every page from 43 on failed with
+`Mysql2::Error: Out of sort memory` (HTTP 500), for the admin page and the
+admin API alike. Found while sampling the log for the review-loop coverage
+item; the probe's own deep reads are the three 500s recorded at 14:11 Eastern.
+
+**Fix.** A deferred join: the sort and offset run over ids only, and the
+page's rows are loaded by id afterwards in the same order. Spec first: "pages
+through ids before loading the rows they name" failed with `SELECT ... .* ...
+OFFSET`. Other admin lists that offset over JSON rows may share the shape;
+not surveyed.
+
 ## F176. A held queued Workflow got a refused start every reconciler pass — fixed
 
 **Invariant.** The reconciler plans `start_workflow` only for a Workflow the
