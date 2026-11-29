@@ -1968,7 +1968,11 @@ function CodingFilesPanel({
           {treeSplitter.collapsed ? null : (
             <div className="shrink-0 overflow-y-auto py-1" style={{ width: `${treeSplitter.width}px` }}>
               {fileTree.isPending || fileTreeNotReady ? (
-                fileTreeNotReady ? relayRecoveryMessage(fileTree.error, t("coding_checkout_not_ready")) : <p className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">{t("files_loading")}</p>
+                fileTreeNotReady ? (
+                  relayRecoveryMessage(fileTree.error, t("coding_checkout_not_ready"))
+                ) : (
+                  <p className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">{t("files_loading")}</p>
+                )
               ) : fileTree.isError ? (
                 <p className="px-3 py-2 text-xs text-red-600 dark:text-red-400">{t("files_error")}</p>
               ) : treeNodes.length === 0 ? (
@@ -2000,7 +2004,11 @@ function CodingFilesPanel({
             {!selectedFile ? (
               <p className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{t("file_content_empty")}</p>
             ) : fileContent.isPending || fileContentNotReady ? (
-              fileContentNotReady ? relayRecoveryMessage(fileContent.error, t("coding_checkout_not_ready")) : <p className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{t("file_content_loading")}</p>
+              fileContentNotReady ? (
+                relayRecoveryMessage(fileContent.error, t("coding_checkout_not_ready"))
+              ) : (
+                <p className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{t("file_content_loading")}</p>
+              )
             ) : fileContent.isError ? (
               <p className="px-4 py-3 text-xs text-red-600 dark:text-red-400">{t("file_content_error")}</p>
             ) : fileContent.data?.too_large ? (
@@ -2058,7 +2066,11 @@ function CodingFilesPanel({
       ) : (
         <div className="min-h-0 flex-1">
           {diffResult.isPending || diffResultNotReady ? (
-            diffResultNotReady ? relayRecoveryMessage(diffResult.error, t("coding_checkout_not_ready")) : <p className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{t("diff_loading")}</p>
+            diffResultNotReady ? (
+              relayRecoveryMessage(diffResult.error, t("coding_checkout_not_ready"))
+            ) : (
+              <p className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{t("diff_loading")}</p>
+            )
           ) : diffResult.isError ? (
             <p className="px-4 py-3 text-xs text-red-600 dark:text-red-400">{t("diff_error")}</p>
           ) : !diffResult.data?.diff ? (
