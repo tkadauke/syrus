@@ -75,6 +75,7 @@ vi.mock("@app/routes/jobDetail/ReviewWorkspace", () => ({
 }))
 
 afterEach(() => {
+  Reflect.deleteProperty(window, "webkit")
   window.localStorage.clear()
   window.sessionStorage.clear()
   resetReviewSessionStoreForTests()
@@ -413,6 +414,40 @@ describe("ReviewWorkspaceRoute", () => {
     expect(card.style.transform).toBe("")
     expect(await screen.findByText("Approve JOB-42 for landing?")).toBeInTheDocument()
     expect(jobApi.postJobCommand).not.toHaveBeenCalled()
+  })
+
+  it("forwards only direct horizontal drag progress and commits to the native haptics bridge", async () => {
+    const postMessage = vi.fn()
+    Object.assign(window, { webkit: { messageHandlers: { syrusHaptics: { postMessage } } } })
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    )
+    renderRoute("/review/JOB-42")
+    await screen.findByTestId("mobile-review-summary")
+    const card = screen.getByTestId("mobile-review-card")
+
+    fireEvent.pointerDown(card, { clientX: 100, clientY: 200, pointerId: 81, pointerType: "touch" })
+    fireEvent.pointerMove(card, { clientX: 130, clientY: 201, pointerId: 81, pointerType: "touch" })
+    fireEvent.pointerMove(card, { clientX: 80, clientY: 201, pointerId: 81, pointerType: "touch" })
+    fireEvent.pointerMove(card, { clientX: 180, clientY: 201, pointerId: 81, pointerType: "touch" })
+    fireEvent.pointerUp(card, { clientX: 180, clientY: 201, pointerId: 81, pointerType: "touch" })
+
+    const messages = postMessage.mock.calls.map(([message]) => message)
+    expect(messages[0]).toMatchObject({ type: "begin", increment: 24 })
+    expect(messages.filter(({ type }) => type === "move").map(({ distance }) => distance)).toEqual([30, -20, 80])
+    expect(messages.at(-1)).toMatchObject({ type: "commit" })
+
+    postMessage.mockClear()
+    fireEvent.pointerDown(card, { clientX: 100, clientY: 200, pointerId: 82, pointerType: "touch" })
+    fireEvent.pointerMove(card, { clientX: 102, clientY: 120, pointerId: 82, pointerType: "touch" })
+    fireEvent.pointerCancel(card, { pointerId: 82, pointerType: "touch" })
+    expect(postMessage.mock.calls.map(([message]) => message.type)).toEqual(["begin", "cancel"])
+
+    postMessage.mockClear()
+    fireEvent.pointerDown(card, { clientX: 100, clientY: 200, pointerId: 83, pointerType: "touch" })
+    fireEvent.pointerMove(card, { clientX: 130, clientY: 201, pointerId: 83, pointerType: "touch" })
+    fireEvent.pointerUp(card, { clientX: 130, clientY: 201, pointerId: 83, pointerType: "touch" })
+    expect(postMessage.mock.calls.map(([message]) => message.type)).toEqual(["begin", "move", "cancel"])
   })
 
   it("keeps ambiguous touch motion pending, then locks and arms one horizontal action", async () => {

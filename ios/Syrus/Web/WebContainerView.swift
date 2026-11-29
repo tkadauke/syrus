@@ -6,7 +6,7 @@ import WebKit
 struct WebContainerView: View {
     let server: ServerURL
     @ObservedObject var model: WebViewModel
-    let onSwitchServer: () -> Void
+    let onOpenSettings: () -> Void
     let onEnableNotifications: () -> Void
     let onShowDiagnostics: () -> Void
     let notificationsStatus: String
@@ -31,7 +31,7 @@ struct WebContainerView: View {
             }
 
             if case .failed(let failure) = model.state {
-                ErrorOverlay(server: server, failure: failure, retry: model.reload, switchServer: onSwitchServer)
+                ErrorOverlay(server: server, failure: failure, retry: model.reload, openSettings: onOpenSettings)
             }
         }
         .overlay(alignment: .topTrailing) { menu }
@@ -65,9 +65,9 @@ struct WebContainerView: View {
             Button("Reload", systemImage: "arrow.clockwise", action: model.reload)
             Button(notificationsStatus, systemImage: "bell", action: onEnableNotifications)
             Button("Diagnostics", systemImage: "stethoscope", action: onShowDiagnostics)
+            Button("Server settings", systemImage: "server.rack", action: onOpenSettings)
             Divider()
             Text(server.description)
-            Button("Switch server", systemImage: "server.rack", role: .destructive, action: onSwitchServer)
         } label: {
             Image(systemName: "ellipsis.circle.fill")
                 .font(.title2)
@@ -99,7 +99,7 @@ private struct ErrorOverlay: View {
     let server: ServerURL
     let failure: WebFailure
     let retry: () -> Void
-    let switchServer: () -> Void
+    let openSettings: () -> Void
 
     @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 44
 
@@ -124,9 +124,9 @@ private struct ErrorOverlay: View {
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("web-error-retry")
                     }
-                    Button("Change server", action: switchServer)
+                    Button("Open Settings", action: openSettings)
                         .buttonStyle(.bordered)
-                        .accessibilityIdentifier("web-error-change-server")
+                        .accessibilityIdentifier("web-error-open-settings")
                 }
             }
             .padding(32)
@@ -159,7 +159,12 @@ private struct WebViewRepresentable: UIViewRepresentable {
             refresh.addTarget(context.coordinator, action: #selector(Coordinator.refresh(_:)), for: .valueChanged)
             webView.scrollView.refreshControl = refresh
         }
+        // The model owns and may reuse this WKWebView across SwiftUI view
+        // lifetimes, so replace any prior shell handler before registering.
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: HapticsBridge.messageName)
+        webView.configuration.userContentController.add(context.coordinator.hapticsBridge, name: HapticsBridge.messageName)
         context.coordinator.webView = webView
+        context.coordinator.installChatDrawerGesture(on: webView)
         return webView
     }
 
@@ -170,8 +175,28 @@ private struct WebViewRepresentable: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: HapticsBridge.messageName)
+        coordinator.removeChatDrawerGesture(from: uiView)
+    }
+
     final class Coordinator: NSObject {
         weak var webView: WKWebView?
+        let hapticsBridge = HapticsBridge()
+        private var chatDrawerEdgeSwipe: ChatDrawerEdgeSwipe?
+
+        func installChatDrawerGesture(on webView: WKWebView) {
+            guard chatDrawerEdgeSwipe == nil else { return }
+            let edgeSwipe = ChatDrawerEdgeSwipe(webView: webView)
+            webView.addGestureRecognizer(edgeSwipe.recognizer)
+            chatDrawerEdgeSwipe = edgeSwipe
+        }
+
+        func removeChatDrawerGesture(from webView: WKWebView) {
+            guard let chatDrawerEdgeSwipe else { return }
+            webView.removeGestureRecognizer(chatDrawerEdgeSwipe.recognizer)
+            self.chatDrawerEdgeSwipe = nil
+        }
 
         @objc func refresh(_ control: UIRefreshControl) {
             webView?.reload()
