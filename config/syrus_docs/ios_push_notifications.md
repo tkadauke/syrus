@@ -76,8 +76,10 @@ repository. When the app foregrounds or opens an alert, it sends at most 100
 delivered notification IDs to the authenticated server. The server returns the
 authoritative unread count and the newest unread alert for each subject; the
 app corrects its badge and removes only stale alerts belonging to the selected
-server. Offline, signed-out, and not-yet-loaded web states leave device state
-untouched and retry after later page activity.
+server. Up to 100 opened notification IDs are retained per server and marked
+read together after connectivity recovers. Offline, signed-out, and
+not-yet-loaded web states leave device state untouched and retry after later
+page activity.
 
 ## Diagnosing push setup
 

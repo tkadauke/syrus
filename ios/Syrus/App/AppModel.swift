@@ -17,7 +17,7 @@ final class AppModel: ObservableObject {
     @Published var showsAppSettings = false
     @Published var deepLinkPrompt: DeepLinkPrompt?
     @Published var showsSearch = false
-    private var pendingOpenedNotificationIDs: [String: Int] = [:]
+    private var pendingOpenedNotificationIDs: [String: [Int]] = [:]
     private var reconcileAgain = false
 
     init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil, spotlight: SpotlightStore? = nil) {
@@ -134,14 +134,19 @@ final class AppModel: ObservableObject {
 
     func reconcileNotifications(openedNotification: PushCoordinator.OpenedNotification? = nil, via performer: WebRequestPerforming? = nil) async {
         if let openedNotification {
-            pendingOpenedNotificationIDs[openedNotification.serverID] = openedNotification.notificationID
+            var pending = pendingOpenedNotificationIDs[openedNotification.serverID, default: []]
+            if !pending.contains(openedNotification.notificationID) {
+                pending.append(openedNotification.notificationID)
+                if pending.count > NotificationReconciler.limit { pending.removeFirst() }
+                pendingOpenedNotificationIDs[openedNotification.serverID] = pending
+            }
         }
         let submittedServer = servers.selected
         let submittedServerID = submittedServer.map { PushRegistrationService.serverIdentifier(for: $0) }
-        let submittedOpenedNotificationID = submittedServerID.flatMap { pendingOpenedNotificationIDs[$0] }
+        let submittedOpenedNotificationIDs = submittedServerID.flatMap { pendingOpenedNotificationIDs[$0] } ?? []
         let outcome = await push.reconciler.reconcile(
             server: submittedServer,
-            openedNotificationID: submittedOpenedNotificationID,
+            openedNotificationIDs: submittedOpenedNotificationIDs,
             via: performer ?? web,
             remainsSelected: { [weak self] in self?.servers.selected == submittedServer }
         )
@@ -149,10 +154,13 @@ final class AppModel: ObservableObject {
             reconcileAgain = true
             return
         }
-        if outcome == .applied,
-           let submittedServerID,
-           pendingOpenedNotificationIDs[submittedServerID] == submittedOpenedNotificationID {
-            pendingOpenedNotificationIDs.removeValue(forKey: submittedServerID)
+        if case .applied(let openedNotificationIDs) = outcome,
+           let submittedServerID {
+            let acknowledgedIDs = Set(openedNotificationIDs)
+            pendingOpenedNotificationIDs[submittedServerID]?.removeAll { acknowledgedIDs.contains($0) }
+            if pendingOpenedNotificationIDs[submittedServerID]?.isEmpty == true {
+                pendingOpenedNotificationIDs.removeValue(forKey: submittedServerID)
+            }
         }
         if reconcileAgain {
             reconcileAgain = false
