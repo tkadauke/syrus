@@ -510,8 +510,8 @@ it("loads older activity through the returned cursors", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Activity" }))
   fireEvent.click(await screen.findByRole("button", { name: "Load more" }))
 
+  await waitFor(() => expect(fetchSpy.mock.calls.some(([input]) => String(input).includes("jobs_cursor=NTE"))).toBe(true))
   expect(await screen.findByRole("link", { name: /^JOB-1\b/ }, { timeout: 10_000 })).toBeInTheDocument()
-  expect(fetchSpy.mock.calls.some(([input]) => String(input).includes("jobs_cursor=NTE"))).toBe(true)
 })
 
 it("renders Job-centered activity with linked attempts and a bounded failure reason", async () => {
