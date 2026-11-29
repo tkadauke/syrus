@@ -7,13 +7,34 @@ private final class FakePerformer: WebRequestPerforming {
     var statuses: [Int?] = []
     /// Bodies returned alongside statuses, in order; missing entries mean "".
     var bodies: [String] = []
+    var requestStarted: AsyncGate?
+    var responseGate: AsyncGate?
     private(set) var requests: [(method: String, path: String, body: [String: Any])] = []
 
     func perform(method: String, path: String, jsonBody: [String: Any]) async throws -> WebResponse? {
         requests.append((method, path, jsonBody))
+        requestStarted?.open()
+        if let responseGate { await responseGate.wait() }
         let status = statuses.isEmpty ? 201 : statuses.removeFirst()
         let body = bodies.isEmpty ? "" : bodies.removeFirst()
         return status.map { WebResponse(status: $0, body: body) }
+    }
+}
+
+@MainActor
+private final class AsyncGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters.removeAll()
     }
 }
 
@@ -189,6 +210,43 @@ final class PushTests: XCTestCase {
         await NotificationReconciler(manager: manager).reconcile(server: server, via: performer)
         XCTAssertEqual(manager.badgeCounts, [1])
         XCTAssertFalse(manager.removed.contains("other"))
+    }
+
+    func testOpenedNotificationQueuedDuringForegroundReconciliationIsRetried() async {
+        let manager = FakeDeliveredNotificationManager()
+        let serverID = PushRegistrationService.serverIdentifier(for: server)
+        manager.delivered = [
+            DeliveredNotification(requestIdentifier: "opened", userInfo: ["syrus": ["server_id": serverID, "notification_id": 13]])!,
+        ]
+        let performer = FakePerformer()
+        performer.statuses = [200, 200]
+        performer.bodies = [
+            #"{"unread_count":1,"actionable_notification_ids":[13]}"#,
+            #"{"unread_count":0,"actionable_notification_ids":[]}"#,
+        ]
+        let requestStarted = AsyncGate()
+        let responseGate = AsyncGate()
+        performer.requestStarted = requestStarted
+        performer.responseGate = responseGate
+
+        let defaults = UserDefaults(suiteName: #function)!
+        defaults.removePersistentDomain(forName: #function)
+        let servers = ServerStore(defaults: defaults)
+        servers.select(server)
+        let reconciler = NotificationReconciler(manager: manager)
+        let push = PushCoordinator(defaults: defaults, reconciler: reconciler)
+        let model = AppModel(servers: servers, web: WebViewModel(monitorsNetwork: false), push: push)
+
+        let foreground = Task { await model.reconcileNotifications(via: performer) }
+        await requestStarted.wait()
+        await model.reconcileNotifications(openedNotificationID: 13, via: performer)
+        responseGate.open()
+        await foreground.value
+        await model.reconcileNotifications(via: performer)
+
+        XCTAssertEqual(performer.requests.count, 2)
+        XCTAssertNil(performer.requests[0].body["opened_notification_id"])
+        XCTAssertEqual(performer.requests[1].body["opened_notification_id"] as? Int, 13)
     }
 
     // MARK: Diagnostics
