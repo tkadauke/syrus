@@ -78,6 +78,19 @@ RSpec.describe Deploy::WorkloadStatus do
       expect(status("daemonset/syrus-worker-compute", daemonset)).to be_converged
     end
 
+    # Regression: with every eligible node cordoned for maintenance the
+    # DaemonSet schedules nothing, and the deploy waited out its rollout
+    # timeout and failed although nothing was left to roll.
+    it "is converged when no node is eligible and no pod remains" do
+      expect(status("daemonset/syrus-worker-compute", daemonset(desired: 0, updated: 0, available: 0, current: 0)))
+        .to be_converged
+    end
+
+    it "is not converged when no node is eligible but an old pod is still up" do
+      expect(status("daemonset/syrus-worker-compute", daemonset(desired: 0, updated: 0, available: 1, current: 1)))
+        .not_to be_converged
+    end
+
     it "is not converged while a node still runs the previous revision" do
       expect(status("daemonset/syrus-worker-compute", daemonset(updated: 4, available: 5)))
         .not_to be_converged

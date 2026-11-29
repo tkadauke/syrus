@@ -74,8 +74,20 @@ module Deploy
     end
 
     def converged?
+      return observed? && vacant_daemonset? if kind == "daemonset" && desired.zero?
+
       observed? && desired.positive? && updated == desired &&
         available == desired && !surplus? && revisions_settled?
+    end
+
+    # A DaemonSet whose every eligible node is cordoned or down schedules
+    # nothing, so no pod can run the previous revision either. Waiting for it
+    # would only run out the rollout timeout and fail a deploy that replaced
+    # everything it could -- the usual state during host maintenance. A
+    # Deployment scaled to zero stays unconverged: that is a configuration
+    # mistake, not a node outage.
+    def vacant_daemonset?
+      updated.zero? && available.zero? && !surplus?
     end
 
     # A Deployment whose ReplicaSet never made progress inside its own
