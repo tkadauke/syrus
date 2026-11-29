@@ -9,6 +9,9 @@ module Steps
   # mutable state, and the files it created are removed however the grader
   # ends.
   class PreflightGrader < Grader
+    include PreflightLoopMember
+
+    def self.recovery_loop_role = :fanout_member
     def call
       super
     ensure

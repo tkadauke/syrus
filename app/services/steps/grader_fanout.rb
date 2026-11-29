@@ -17,6 +17,9 @@ module Steps
   # is snapshotted onto its Step#details — immutable for that Step,
   # immune to `.syrus.yml` evolution.
   class GraderFanout < Base
+    include GradeLoopMember
+
+    def self.recovery_loop_role = :start
     CarryForwardResult = Data.define(:reason, :fingerprints, :record_refs)
     ChangedFilesResult = Data.define(:files, :determined?)
     # Written every fanout call (including early-return paths) so
