@@ -165,7 +165,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       repository.update!(auto_merge_enabled: true)
       stub_pr
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: Time.current.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1", user: { login: "reviewer" } }
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: Time.current.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1", user: { login: "reviewer" } }
       ])
       stub_issue_comments([])
       stub_review_comments([])
@@ -189,7 +189,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       )
       stub_pr
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: Time.current.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1", user: { login: "reviewer" } }
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: Time.current.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1", user: { login: "reviewer" } }
       ])
       stub_issue_comments([
         { id: 1, body: "please address this before manual merge",
@@ -289,7 +289,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       # they're separate concerns.
       stub_pr
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: Time.current.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1", user: { login: "reviewer" } }
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: Time.current.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1", user: { login: "reviewer" } }
       ])
       stub_issue_comments([])
       stub_review_comments([])
@@ -309,7 +309,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       user.update!(github_handle: "reviewer")
       stub_pr
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1", user: { login: "reviewer" } }
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1", user: { login: "reviewer" } }
       ])
       stub_issue_comments([])
       stub_review_comments([])
@@ -326,7 +326,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
     it "creates a JobApproval for the job owner when the reviewer has no Syrus account" do
       stub_pr
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1", user: { login: "external-approver" } }
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1", user: { login: "external-approver" } }
       ])
       stub_issue_comments([])
       stub_review_comments([])
@@ -2284,7 +2284,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
         )
         stub_request(:get, upstream_reviews_url).with(query: hash_including({})).to_return(
           status: 200, headers: { "Content-Type" => "application/json" },
-          body: [ { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601,
+          body: [ { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601,
                     user: { login: "alice-dev" } } ].to_json
         )
         stub_request(:get, upstream_issue_comments_url).with(query: hash_including({})).to_return(
@@ -2318,7 +2318,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
         )
         stub_request(:get, upstream_reviews_url).with(query: hash_including({})).to_return(
           status: 200, headers: { "Content-Type" => "application/json" },
-          body: [ { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601,
+          body: [ { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601,
                     user: { login: "alice-dev" } } ].to_json
         )
         stub_request(:get, upstream_issue_comments_url).with(query: hash_including({})).to_return(
@@ -2352,7 +2352,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
         )
         stub_request(:get, upstream_reviews_url).with(query: hash_including({})).to_return(
           status: 200, headers: { "Content-Type" => "application/json" },
-          body: [ { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601,
+          body: [ { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601,
                     user: { login: "alice-dev" } } ].to_json
         )
         stub_request(:get, upstream_issue_comments_url).with(query: hash_including({})).to_return(
@@ -2380,7 +2380,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
         )
         stub_request(:get, upstream_reviews_url).with(query: hash_including({})).to_return(
           status: 200, headers: { "Content-Type" => "application/json" },
-          body: [ { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601,
+          body: [ { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601,
                     user: { login: "unknown-ghuser" } } ].to_json
         )
         stub_request(:get, upstream_issue_comments_url).with(query: hash_including({})).to_return(
@@ -2414,7 +2414,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       reviewer = Factories.user(github_handle: "reviewer")
       submitted = 1.hour.ago
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: submitted.iso8601,
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: submitted.iso8601,
           html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1",
           user: { login: "reviewer" } }
       ])
@@ -2432,10 +2432,10 @@ RSpec.describe PollPullRequestJob, :ci_only do
       alice = Factories.user(github_handle: "alice")
       bob   = Factories.user(github_handle: "bob")
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: 2.hours.ago.iso8601,
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 2.hours.ago.iso8601,
           html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1",
           user: { login: "alice" } },
-        { id: 2, state: "APPROVED", submitted_at: 1.hour.ago.iso8601,
+        { id: 2, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601,
           html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-2",
           user: { login: "bob" } }
       ])
@@ -2449,7 +2449,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       reviewer = Factories.user(github_handle: "reviewer")
       job.job_approvals.create!(user: reviewer, approved_at: 2.hours.ago)
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601,
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601,
           html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1",
           user: { login: "reviewer" } }
       ])
@@ -2461,7 +2461,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
 
     it "falls back to the job owner for a reviewer with no Syrus account" do
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601,
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601,
           html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1",
           user: { login: "outsider" } }
       ])
@@ -2492,7 +2492,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       workflow = Workflow.create!(job: job, trigger_kind: "chat_feedback", state: "running")
       attach_work_unit(workflow, state: "running")
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601,
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601,
           html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-1",
           user: { login: "reviewer" } }
       ])
@@ -2625,7 +2625,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       stub_pr(head_sha: "rebased00000000000000000000000000000000")
       stub_check_runs("rebased00000000000000000000000000000000", [])
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601, commit_id: "deadbeef0000000000000000000000000000beef",
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601, commit_id: "deadbeef0000000000000000000000000000beef",
           author_association: "MEMBER", html_url: review_url, user: { login: "reviewer", type: "User" } }
       ])
 
@@ -2633,6 +2633,41 @@ RSpec.describe PollPullRequestJob, :ci_only do
 
       expect(job.reload).to be_approved
       expect(job.approved_via).to eq("github_review")
+    end
+
+    # Recording and keeping a github_review approval read any human's
+    # approval, but landing (AutoMergeGate) honours only a reviewer with
+    # write access. An approval from someone without it approved the Job,
+    # every landing failed "PR is not approved", and the next poll approved
+    # it again (F169). All three readers now ask for write access.
+    it "is not recorded from a reviewer without write access" do
+      job.update!(state: "implemented")
+      stub_pr
+      stub_check_runs("deadbeef0000000000000000000000000000beef", [])
+      stub_reviews([
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601, commit_id: "deadbeef0000000000000000000000000000beef",
+          author_association: "CONTRIBUTOR", html_url: review_url, user: { login: "drive-by", type: "User" } }
+      ])
+
+      described_class.perform_now(job.id)
+
+      expect(job.reload).to be_implemented
+      expect(job.approved_via).to be_nil
+    end
+
+    it "is withdrawn once only a reviewer without write access still approves" do
+      approve_from_github_review!
+      stub_pr
+      stub_check_runs("deadbeef0000000000000000000000000000beef", [])
+      stub_reviews([
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601, commit_id: "deadbeef0000000000000000000000000000beef",
+          author_association: "NONE", html_url: review_url, user: { login: "drive-by", type: "User" } }
+      ])
+
+      described_class.perform_now(job.id)
+
+      expect(job.reload).to be_implemented
+      expect(AutoMergeGate.recorded_github_review_approval?(job)).to be(false)
     end
 
     it "is withdrawn when the reviewer dismisses the review, without dismissing anything on GitHub" do
@@ -2657,7 +2692,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       stub_pr
       stub_check_runs("deadbeef0000000000000000000000000000beef", [])
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: 2.hours.ago.iso8601, html_url: review_url, user: { login: "reviewer" } },
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 2.hours.ago.iso8601, html_url: review_url, user: { login: "reviewer" } },
         { id: 2, state: "CHANGES_REQUESTED", submitted_at: 1.hour.ago.iso8601, html_url: nil, user: { login: "second-reviewer" } }
       ])
 
@@ -2707,7 +2742,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       stub_pr
       stub_check_runs("deadbeef0000000000000000000000000000beef", [])
       stub_reviews([
-        { id: 1, state: "APPROVED", submitted_at: 1.hour.ago.iso8601, html_url: review_url,
+        { id: 1, state: "APPROVED", author_association: "MEMBER", submitted_at: 1.hour.ago.iso8601, html_url: review_url,
           user: { login: "syrus-app[bot]", type: "Bot" } }
       ])
 
@@ -2742,7 +2777,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
       )
       stub_pr
       stub_reviews([
-        { state: "APPROVED", submitted_at: 30.minutes.ago.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-99", user: { login: "reviewer1" } }
+        { state: "APPROVED", author_association: "MEMBER", submitted_at: 30.minutes.ago.iso8601, html_url: "https://github.com/acme/widgets/pull/7#pullrequestreview-99", user: { login: "reviewer1" } }
       ])
       stub_issue_comments([])
       stub_review_comments([])

@@ -137,8 +137,11 @@ class PollPullRequestJob < ApplicationJob
     # Only a standing approval is recorded: a reviewer's latest verdict, from
     # a human, while nobody requests changes. Recording an older APPROVED
     # review of a reviewer who has since requested changes would approve a
-    # Job the next poll has to withdraw again.
-    approvals = GithubReviewApprovals.standing_approvals(reviews, write_access: false)
+    # Job the next poll has to withdraw again. Write access as at landing
+    # (AutoMergeGate): an approval the gate will not honour approved the Job,
+    # every landing failed "PR is not approved", and the next poll approved
+    # it again (F169).
+    approvals = GithubReviewApprovals.standing_approvals(reviews)
     return if approvals.empty?
 
     if fork_review_upstream_job? && multi_person_review_policy?
@@ -156,7 +159,7 @@ class PollPullRequestJob < ApplicationJob
   # changes holds them in the landing queue instead.
   def withdraw_unstanding_github_review_approval!(reviews)
     return false unless AutoMergeGate.recorded_github_review_approval?(@job)
-    return false if GithubReviewApprovals.standing_approvals(reviews, write_access: false).any?
+    return false if GithubReviewApprovals.standing_approvals(reviews).any?
 
     reason = GithubReviewApprovals.changes_requested?(reviews) ? "a reviewer requested changes" : "the approving review no longer stands"
     Rails.logger.info("[PollPullRequestJob] #{@job.slug}: withdrawing github_review approval; #{reason}")

@@ -5165,6 +5165,27 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F169. A GitHub approval the landing gate refuses kept re-approving the Job — fixed
+
+**Invariant.** Recording a `github_review` approval, keeping it, and
+honouring it at landing read the same verdict (the stated contract of
+main's `GithubReviewApprovals`, `b0aeb6fff6`).
+
+**Counterexample.** `PollPullRequestJob` recorded and kept the approval with
+`standing_approvals(reviews, write_access: false)` -- any human's approval --
+while `AutoMergeGate#github_review_approval_stands?` asks for a reviewer with
+write access (OWNER, MEMBER or COLLABORATOR). An approval from a reviewer
+without it (author association CONTRIBUTOR or NONE, as on a public
+repository) approved the Job, every landing failed "PR is not approved", and
+the next poll approved it again.
+
+**Fix.** Both poll readers use the gate's reading (write access required).
+The cross-fork two-person path goes through the same gate, so it needs a
+writer too. Spec first: "is not recorded from a reviewer without write
+access" and "is withdrawn once only a reviewer without write access still
+approves" failed with the Job approved; 21 approval fixtures in the poll spec
+gained the `author_association` GitHub always sends.
+
 ## F168. A lock wait in the failure cascade left the Step running beside its failed Run — fixed
 
 **Invariant.** When RunJob fails a Run, the Run's Step leaves `running` in the
@@ -9319,7 +9340,16 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   bounded batches): derived statistics recomputed idempotently per batch, no
   engine invariant.
 
-Checked through main `0ce6594382`. Each loop iteration continues from there:
+- Main through `fd89216f16` (GitHub-review approvals across rebases;
+  security review from the Job's merge base; multi-core grader placement;
+  dashboard count caches; E2E and spec-isolation fixes). Fixed: F169. The
+  security review now freezes evidence over the whole change, while the
+  immutable-HEAD barrier still keys on the reviewed HEAD. Grader placement:
+  a bounded grader's booking is capped at the host's capacity, so an idle host
+  always admits it, and it waits at most `CPU_MIN_PATIENCE` before starting
+  where it is.
+
+Checked through main `fd89216f16`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
