@@ -5,7 +5,7 @@ module PendingActions
 
     def execute
       job = repair_action_job
-      definition = Job::ClosureReason.fetch(payload.fetch("closure_reason"))
+      definition = Job::ClosureReason.fetch(Job::ClosureReason.normalize(payload.fetch("closure_reason")))
       references = Array(payload["references"])
       note = payload["note"].to_s.strip.presence
       validate_requirements!(definition, references, note)
@@ -31,7 +31,8 @@ module PendingActions
 
     def validate_payload(errors)
       errors.add(:payload, "job_id is required") unless payload["job_id"].present?
-      definition = Job::ClosureReason.find(payload["closure_reason"])
+      # A request stored before a rename keeps the legacy name (F175, as F170).
+      definition = payload["closure_reason"].present? && Job::ClosureReason.find(Job::ClosureReason.normalize(payload["closure_reason"]))
       errors.add(:payload, "closure_reason is invalid") unless definition
       validate_requirements!(definition, Array(payload["references"]), payload["note"], errors:) if definition
     end

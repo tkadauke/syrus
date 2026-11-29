@@ -16,6 +16,19 @@ RSpec.describe PendingActions::CoworkerEnvironmentAction do
 
   before { PluginRecord.find_by!(name: "coworkers").update!(enabled: true) }
 
+  # One class per file, autoloaded from its key: every supported key must name
+  # an administrator environment action registered under that key, so the
+  # endpoint's supports_action? and the registry cannot drift apart.
+  it "resolves every supported action key to its administrator environment action" do
+    described_class::ACTION_KEYS.each do |key|
+      klass = PendingActions.for(key)
+
+      expect(klass).to be < described_class
+      expect(klass.action_key).to eq(key)
+      expect(klass).to be_admin_only
+    end
+  end
+
   def invocation(key, revision_id: revision.id, reason: "repair inconsistent pointers")
     PendingActions::ApiInvocation.new(action_key: key, user: admin, reason:,
       payload: { environment_id: environment.id, revision_id: })

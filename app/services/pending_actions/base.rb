@@ -10,7 +10,14 @@ module PendingActions
     end
 
     def self.admin_only?
-      @admin_only == true || action_key.start_with?("admin_")
+      admin_only_declared? || action_key.start_with?("admin_")
+    end
+
+    # Inherited: an action under an admin-only abstract base is admin-only too.
+    # Only the declaration walks the ancestry; action_key raises on an abstract
+    # class (F174).
+    def self.admin_only_declared?
+      @admin_only == true || (superclass.respond_to?(:admin_only_declared?) && superclass.admin_only_declared?)
     end
 
     def self.requires_chat_session!

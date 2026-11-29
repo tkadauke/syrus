@@ -5165,6 +5165,69 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F175. A close request stored before the closure-reason rename could not be confirmed — fixed
+
+**Invariant.** As F170: renaming a closure reason must not change what a
+stored record means. Pending close requests are stored records too.
+
+**Counterexample.** `PendingActions::CloseJobSuccessfully` validated its
+`closure_reason` against the new success names only, and
+`PendingActions::CloseJob` looked the raw reason up (`ClosureReason.find` /
+`fetch`). A request created before the rename with `no_changes` (or
+`replaced`, ...) failed validation when the operator confirmed it. Main's
+spec "confirms a close_job_successfully action by closing with no_changes and
+satisfying dependents" was red.
+
+**Fix.** Both read the reason through `ClosureReason.normalize`; the Job
+closes under the registered name, as `Job#close_with_reason!` already did.
+The red spec is the failing spec (now expecting the registered name). Also
+fixed with these: main's capability surface coverage lacked decisions for the
+nine environment actions F174 made discoverable, and `invocation_spec`'s
+action count predated `close_job` (88, now 89).
+
+## F174. Administrator environment repairs read as not admin-only, and lived in one file — fixed
+
+**Invariant.** An action declared admin-only is admin-only in every check
+that asks, including on its subclasses; and each plugin source file defines
+one top-level constant, so plugin code reloads cleanly.
+
+**Counterexample.** Epic #578 put its nine administrator environment actions
+in one file as subclasses of an abstract `CoworkerEnvironmentAction` that
+calls `admin_only!`. `admin_only!` recorded the flag on the declaring class
+only, so every concrete action answered `admin_only? == false`.
+`authorize_execution!` (checked before an invocation is accepted) and the
+admin capability surface both ask the class, so the repairs were catalogued
+and pre-checked as anyone's. Execution itself still required an
+administrator (`Base#execute` calls `require_admin!` unconditionally, and
+the endpoint is admin-only), so no non-administrator could run one. The file
+also broke the one-constant-per-file rule
+(`plugin_registration_reload_spec.rb`, red on main), and `ACTION_KEYS` was
+filled by each subclass as it loaded, so with lazy loading the endpoint's
+`supports_action?` could refuse a key whose class had not loaded yet.
+
+**Fix.** `admin_only?` inherits the declaration (`admin_only_declared?` walks
+the ancestry; `action_key` is not read on the abstract base). The nine
+actions moved to one file each, named after its key (`PendingActions.for`
+autoloads by key), and `ACTION_KEYS` is a fixed list each subclass is checked
+against. Specs first: `PendingActions::Base` "is inherited from an admin-only
+base" failed; "resolves every supported action key to its administrator
+environment action" failed on `admin_only?`; the reload spec was red.
+
+## F173. The coworker environment build capability was unclassified — fixed
+
+**Invariant.** Every gated capability either crosses a barrier effect, is
+essential, or names why it is deniable (`CapabilityRegistryValidator`), so
+"the default happened to be ask" is never the classification.
+
+**Counterexample.** Epic #578 registered `request_build` for coworker
+environments with only `isolated_execution` and `internal_write` effects and
+no `deniable_reason`. Main's own spec "keeps its capability compatibility
+baseline aligned with its chat tool inventory" was red.
+
+**Fix.** `request_build` names `material_control`: it crosses no barrier but
+spends compute, storage and egress (its declared budget dimensions) on the
+coworker's behalf. The red spec is the failing spec; it passes now.
+
 ## F172. Every gated coworker tool except the two chat reads failed in the permission gate — fixed
 
 **Invariant.** The coworker permission gate decides every gated coworker tool
@@ -9472,7 +9535,18 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   `unresolved:` scope no grant matches. Fixed: F172. Rebased F165's replay guard onto main's
   new `execution_arguments` and own-chat-read shortcut.
 
-Checked through main `4901974679`. Each loop iteration continues from there:
+- Main through `058b7e82bc` (Epic #578: coworker environment lifecycle tools
+  and events, environment history, administrator environment controls,
+  environment policy settings, build network rules, ecosystem-scoped mirrors,
+  operations health). The administrator controls are gated twice: the
+  endpoint requires an administrator and refuses any action key outside the
+  environment set before dispatch, and each `CoworkerEnvironmentAction` is
+  `admin_only!` and re-reads the live environment, revision and image when it
+  executes. Rebased F159's base-revocation subscription alongside the Epic's
+  environment event delivery, and F160's unpinned-turn sentence into the
+  Epic's deployment docs. Fixed: F173, F174, F175.
+
+Checked through main `058b7e82bc`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
