@@ -140,8 +140,15 @@ export function WorkflowsTab({
       <DesiredWorkPanel intent={payload.current_intent || null} />
       <WorkUnitsPanel command={command} payload={payload} prefix={prefix} units={workUnits} />
       <WorkflowsPagination payload={payload} prefix={prefix} />
-      {payload.workflows.map((workflow) => (
-        <WorkflowCard command={command} key={workflow.id} payload={payload} prefix={prefix} workflow={workflow} />
+      {payload.workflows.map((workflow, index) => (
+        <WorkflowCard
+          command={command}
+          defaultOpen={payload.workflows_pagination.page === 1 && index === 0}
+          key={workflow.id}
+          payload={payload}
+          prefix={prefix}
+          workflow={workflow}
+        />
       ))}
       <WorkflowsPagination payload={payload} prefix={prefix} />
     </div>
@@ -510,16 +517,18 @@ function WorkflowCard({
   workflow,
   payload,
   command,
-  prefix
+  prefix,
+  defaultOpen = false
 }: {
   workflow: JobWorkflow
   payload: JobDetailPayload
   command: ReturnType<typeof useJobCommand>
   prefix: string
+  defaultOpen?: boolean
 }) {
   const { t } = useT("jobs")
   const alreadyDetailed = workflow.steps.every((step) => Object.prototype.hasOwnProperty.call(step, "runs"))
-  const [open, setOpen] = useState(alreadyDetailed)
+  const [open, setOpen] = useState(alreadyDetailed || defaultOpen)
   const detailQuery = useQuery({
     queryKey: jobWorkflowDetailQueryKey(payload.job.id, workflow.id),
     queryFn: ({ signal }) => fetchWorkflowDetail(payload.job.id, workflow.id, signal),
