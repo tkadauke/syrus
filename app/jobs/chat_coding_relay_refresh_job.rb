@@ -17,18 +17,73 @@ class ChatCodingRelayRefreshJob < ApplicationJob
     repository = chat_session.repository
     return unless repository
 
+    attempt = chat_session.coding_relay_refresh_attempt.to_i + 1
+    chat_session.update_columns(
+      coding_relay_refresh_status: "running",
+      coding_relay_refresh_attempt: attempt,
+      coding_relay_refresh_started_at: Time.current,
+      coding_relay_refresh_finished_at: nil,
+      coding_relay_refresh_failure: nil,
+      updated_at: Time.current
+    )
+
     path = ChatWorkspace.repo_path_for(chat_session, repository)
     if path.join(".git").directory?
       return if chat_session.reload.deleted?
 
       ChatWorkspace.refresh_relay_credentials!(chat_session, repository)
+      verify_relay_ready!(chat_session.reload)
+      chat_session.update_columns(
+        coding_relay_refresh_status: "succeeded",
+        coding_relay_refresh_finished_at: Time.current,
+        coding_relay_refresh_failure: nil,
+        updated_at: Time.current
+      )
       return
     end
 
     record_missing_checkout!(chat_session, path)
+  rescue StandardError => e
+    record_refresh_failure!(chat_session, e) if chat_session&.persisted?
   end
 
   private
+
+  def verify_relay_ready!(chat_session)
+    address = chat_session.coding_relay_address
+    token = chat_session.coding_relay_token
+    raise "relay did not publish credentials" if address.blank? || token.blank?
+
+    uri = URI("http://#{address}/workspace/files?#{ { session_id: chat_session.id }.to_query }")
+    http = Net::HTTP.new(uri.host, uri.port)
+    http.open_timeout = 1
+    http.read_timeout = 3
+    request = Net::HTTP::Get.new(uri)
+    request["Authorization"] = "Bearer #{token}"
+    response = http.request(request)
+    raise "relay readiness read-back returned HTTP #{response.code}" unless response.code.to_i == 200
+  end
+
+  def record_refresh_failure!(chat_session, error)
+    message = "#{error.class}: #{error.message}".truncate(2_000)
+    Rails.logger.error(
+      "[ChatCodingRelayRefreshJob] refresh failed chat=#{chat_session.id} " \
+      "repository=#{chat_session.repository_id} attempt=#{chat_session.coding_relay_refresh_attempt} " \
+      "duration_ms=#{elapsed_ms(chat_session)} outcome=failed error=#{message}"
+    )
+    chat_session.update_columns(
+      coding_relay_refresh_status: "failed",
+      coding_relay_refresh_finished_at: Time.current,
+      coding_relay_refresh_failure: message,
+      updated_at: Time.current
+    )
+  end
+
+  def elapsed_ms(chat_session)
+    return 0 unless chat_session.coding_relay_refresh_started_at
+
+    ((Time.current - chat_session.coding_relay_refresh_started_at) * 1_000).round
+  end
 
   # Only treat this as a definitive loss when we can confirm we are the
   # worker the checkout was recorded on. A blank workspace_storage_key means
@@ -56,6 +111,9 @@ class ChatCodingRelayRefreshJob < ApplicationJob
     Rails.logger.error("[ChatCodingRelayRefreshJob] #{message}")
 
     chat_session.update_columns(
+      coding_relay_refresh_status: "failed",
+      coding_relay_refresh_finished_at: Time.current,
+      coding_relay_refresh_failure: message.truncate(2_000),
       coding_checkout_prepare_status: WORKSPACE_LOST_STATUS,
       coding_checkout_prepare_failure: message.truncate(2_000),
       coding_checkout_prepare_finished_at: Time.current,

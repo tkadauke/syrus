@@ -16,6 +16,7 @@ import {
   fetchCodingDiff,
   fetchCodingFileContent,
   fetchCodingFileTree,
+  refreshCodingRelay,
   fetchWhiteboardSnapshots,
   updateChatPreviewPanelVisibility
 } from "../../api/chats"
@@ -54,6 +55,7 @@ vi.mock("../../api/chats", async (importOriginal) => {
     fetchCodingDiff: vi.fn(),
     fetchCodingFileContent: vi.fn(),
     fetchCodingFileTree: vi.fn(),
+    refreshCodingRelay: vi.fn(),
     fetchWhiteboardSnapshots: vi.fn(),
     updateChatPreviewPanelVisibility: vi.fn()
   }
@@ -155,6 +157,7 @@ function makeCodingPayload(overrides: Partial<ChatPayload> = {}, agentBusy = fal
     paths: {
       ...payload.paths,
       app_coding_files_path: "/api/v1/app/chats/1/coding_files",
+      app_coding_relay_refresh_path: "/api/v1/app/chats/1/coding_relay_refresh",
       app_coding_commits_path: "/api/v1/app/chats/1/coding_commits",
       app_coding_file_path: "/api/v1/app/chats/1/coding_file",
       app_coding_file_preview_path: "/api/v1/app/chats/1/coding_file_preview",
@@ -376,6 +379,23 @@ describe("ChatWorkspacePanel coding files", () => {
     expect(await screen.findByText("Could not load file tree.")).toBeInTheDocument()
     expect(fetchCodingFileTree).toHaveBeenCalledTimes(4)
     expect(screen.queryByText("Checkout isn't ready yet — fetching…")).not.toBeInTheDocument()
+  })
+
+  it("shows an actionable retry after bounded relay recovery fails", async () => {
+    vi.mocked(fetchCodingFileTree).mockRejectedValue(
+      new ApiError("Coding checkout is reconnecting.", {
+        status: 503,
+        code: "relay_unavailable",
+        payload: { error: { recovery: { status: "failed", attempt: 1, failed: true } } }
+      })
+    )
+    vi.mocked(refreshCodingRelay).mockResolvedValue({ status: "queued", attempt: 2 })
+
+    renderWorkspacePanel(makeCodingPayload())
+    fireEvent.click(await screen.findByRole("button", { name: "Retry connection" }))
+
+    await waitFor(() => expect(refreshCodingRelay).toHaveBeenCalledWith("/api/v1/app/chats/1/coding_relay_refresh"))
+    expect(screen.getByText("The checkout could not reconnect. Your chat and checkout are unchanged.")).toBeInTheDocument()
   })
 
   it("renders file content with highlighted spans and line numbers", async () => {

@@ -751,6 +751,7 @@ de:
         emergency_land_pending: "Für diesen Job wartet bereits eine Notfall-Landing-Bestätigung."
         coding_handoff_failed: "Die Coding-Übergabe konnte nicht eingereicht werden: %{error}"
         coding_checkout_unavailable: "Der Coding-Checkout ist nicht verfügbar."
+        coding_relay_reconnecting: "Die Verbindung zum Coding-Checkout wird wiederhergestellt."
         coding_checkout_inactive: "Für diesen Chat gibt es keinen aktiven Coding-Checkout."
         path_required: "Der Parameter path ist erforderlich."
         coding_file_not_found: "Die Datei wurde im Coding-Checkout nicht gefunden."
