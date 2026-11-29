@@ -18,7 +18,8 @@ RSpec.describe Coworkers::ChatIdentityProvider do
       snapshot: include(label: "Maya", handle: "maya-identity")
     )
     expect(described_class.chat_group_ownership(user: owner)).to include(
-      key: "coworkers", chat_session_ids: [ chat.id ]
+      key: "coworkers", chat_session_ids: [ chat.id ],
+      named_scopes: [ { name: "Maya", chat_session_ids: [ chat.id ] } ]
     )
     expect(described_class.chat_status_contributions(chat_sessions: [ chat ], user: owner))
       .to include(chat.id => include(identity: include(id: coworker.id)))

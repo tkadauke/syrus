@@ -64,7 +64,10 @@ RSpec.describe ChatIdentityContributions do
   it "collects explicit search and group ownership without allowing key collisions" do
     first = synthetic_provider do
       define_singleton_method(:chat_search_ownership) { |user:| { key: "test-agent", filter_field: "test_agent_id" } }
-      define_singleton_method(:chat_group_ownership) { |user:| { key: "test-agents", label: "Test agents" } }
+      define_singleton_method(:chat_group_ownership) do |user:|
+        { key: "test-agents", label: "Test agents",
+          named_scopes: [ { name: "Ada", chat_session_ids: [ 12 ] } ] }
+      end
     end
     second = synthetic_provider do
       define_singleton_method(:chat_group_ownership) { |user:| { key: "test-agents", label: "Duplicate" } }
@@ -72,7 +75,10 @@ RSpec.describe ChatIdentityContributions do
     register(first)
 
     expect(described_class.search_ownership(user: user)).to eq([ { "key" => "test-agent", "filter_field" => "test_agent_id" } ])
-    expect(described_class.group_ownership(user: user)).to eq([ { "key" => "test-agents", "label" => "Test agents" } ])
+    expect(described_class.group_ownership(user: user)).to eq([ {
+      "key" => "test-agents", "label" => "Test agents",
+      "named_scopes" => [ { "name" => "Ada", "chat_session_ids" => [ 12 ] } ]
+    } ])
 
     register(second)
     expect { described_class.group_ownership(user: user) }

@@ -67,16 +67,25 @@ module Mcp::Tools
       def resolve_listing_scope(value)
         actor = mcp_context&.agent_actor
         requested = value.to_s.strip.presence || actor&.chat_listing_default_scope || "global"
-        resolved = actor&.resolve_chat_listing_scope(requested)
-        return resolved.symbolize_keys if resolved
-
         if requested.casecmp?("global")
           coworker_ids = ChatIdentityContributions.group_ownership(user: current_user)
             .flat_map { |group| Array(group["chat_session_ids"]) }
           return { name: "global", chat_session_ids: current_user.accessible_chat_sessions.active.where.not(id: coworker_ids).select(:id) }
         end
 
+        resolved = actor&.resolve_chat_listing_scope(requested) || contributed_listing_scope(requested)
+        return resolved.symbolize_keys if resolved
+
         Mcp::Tools.invalid("scope must be global or the name of an accessible coworker")
+      end
+
+      def contributed_listing_scope(requested)
+        matches = ChatIdentityContributions.group_ownership(user: current_user).flat_map do |group|
+          Array(group["named_scopes"])
+        end.select { |scope| scope["name"].to_s.casecmp?(requested) }
+        return unless matches.one?
+
+        { name: matches.first.fetch("name"), chat_session_ids: Array(matches.first["chat_session_ids"]) }
       end
 
       def normalize_per_page(value)

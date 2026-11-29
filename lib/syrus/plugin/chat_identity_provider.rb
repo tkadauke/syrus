@@ -10,7 +10,8 @@ module Syrus
     #   .chat_turn_identity(chat_session:, message:) => identity or nil
     #   .chat_turn_trigger(chat_session:, message:, mentions:) => decision or nil
     #   .chat_search_ownership(user:) => search ownership or nil
-    #   .chat_group_ownership(user:) => group ownership or nil
+    #   .chat_group_ownership(user:) => group ownership or nil; may include
+    #     named_scopes: [{ name:, chat_session_ids: }] for list_chats scopes
     #   .chat_message_presentations(messages:) => { message_id => presentation }
     #   .chat_status_contributions(chat_sessions:, user:) => { chat_id => status }
     #
