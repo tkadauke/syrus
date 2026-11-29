@@ -116,6 +116,17 @@ describe("AchievementRevealQueue", () => {
 
     const dialog = await screen.findByRole("dialog")
     expect(screen.getByTestId("achievement-reveal")).toHaveAttribute("data-reduced-motion", "true")
+    expect(screen.getByTestId("achievement-reveal")).toHaveClass("achievement-reveal--reduced")
     expect(dialog.className).not.toContain("transition")
+  })
+
+  it("renders the full ceremonial phases and metadata-selected emblem", async () => {
+    render(<AchievementRevealQueue acknowledge={vi.fn().mockResolvedValue(undefined)} motion="full" reveals={[unlock(1, { rarity: "imperial", presentation: { title_key: "achievements:example.first_job_landed.title", glyph: "phoenix" } })]} />)
+    const reveal = await screen.findByTestId("achievement-reveal")
+    expect(reveal).toHaveClass("achievement-reveal--full")
+    expect(reveal.querySelector(".achievement-reveal__rays")).toBeInTheDocument()
+    expect(reveal.querySelector(".achievement-reveal__dust")).toBeInTheDocument()
+    expect(screen.getByTestId("achievement-badge")).toHaveAttribute("data-glyph", "phoenix")
+    expect(screen.getByTestId("achievement-badge")).toHaveAttribute("data-rarity", "imperial")
   })
 })
