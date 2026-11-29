@@ -138,6 +138,19 @@ RSpec.describe AgentProviders do
       )
     end
 
+    it "forwards an explicitly bounded MCP surface" do
+      servers = { "question" => { command: "/bin/question", args: [] } }
+      expect(AgentProviders::Codex).to receive(:invoke_one_shot).with(
+        hash_including(user: user, mcp_servers: servers)
+      ).and_return(fake_result)
+
+      described_class.run_one_shot(
+        provider: "codex", user:, runner: nil, scope: "test-scope",
+        prompt: "hello", log_sink: ->(*) { }, timeout: 30, max_turns: 1,
+        mcp_servers: servers
+      )
+    end
+
     it "delegates to the Agy provider class method for agy provider" do
       expect(AgentProviders::Agy).to receive(:invoke_one_shot).with(
         hash_including(user: user, scope: "test-scope")

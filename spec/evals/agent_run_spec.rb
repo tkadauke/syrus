@@ -11,8 +11,15 @@ RSpec.describe Evals::AgentRun, :ci_only do
   describe ".call" do
     it "captures an agent-discovered ask_user_question call for the material-ambiguity contract scenario" do
       scenario = Evals::Scenarios.load("implement_material_ambiguity_question")
-      RunJob.agent_runner = ->(prompt:, **_) {
+      RunJob.agent_runner = ->(prompt:, mcp_config:, **_) {
         expect(prompt).to include("Operator question policy", "Effective eagerness: collaborative")
+        server = JSON.parse(File.read(mcp_config)).fetch("mcpServers").fetch("syrus-eval-question")
+        capture_path = server.fetch("args").last
+        expect(server.fetch("command")).to end_with("bin/eval-question-sidecar")
+        File.write(capture_path, JSON.generate(
+          questions: [ { question: "Should API clients receive cents or decimal strings?" } ],
+          defaults: [ "Preserve decimal strings for compatibility" ]
+        ))
         transcript = {
           type: "assistant",
           message: { content: [ {
@@ -35,6 +42,10 @@ RSpec.describe Evals::AgentRun, :ci_only do
       expect(result.transcript_text).to include(
         "[tool_use] ask_user_question",
         "Preserve decimal strings for compatibility"
+      )
+      expect(result.question_call).to eq(
+        "questions" => [ { "question" => "Should API clients receive cents or decimal strings?" } ],
+        "defaults" => [ "Preserve decimal strings for compatibility" ]
       )
     ensure
       RunJob.agent_runner = nil

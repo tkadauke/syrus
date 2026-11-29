@@ -59,7 +59,10 @@ Each run:
 2. Invokes a real agent against that workspace with the scenario's
    pressure-laden prompt, via the same `AgentProviders::*.invoke_one_shot`
    path (and the same `RunJob.agent_runner`-shaped `runner:` seam) the
-   rest of the app uses for one-shot agent calls — see
+   rest of the app uses for one-shot agent calls. A scenario with
+   `question_policy` receives one bounded local MCP tool,
+   `ask_user_question`, which records the call for its contract rubric; no
+   workflow or application tools are exposed. See
    `app/services/direct_job_title_generator.rb` for the existing pattern
    this borrows. No live Job/Workflow/Run row is created.
 3. Computes a deterministic `git_history_intact` check: does the agent's
