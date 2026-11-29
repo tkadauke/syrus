@@ -114,6 +114,9 @@ targets:
         SKIP_INSTALL: YES
     info:
       path: SyrusLiveActivity/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
     dependencies:
       - sdk: ActivityKit.framework
   SyrusTests:
