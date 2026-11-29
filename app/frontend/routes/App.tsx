@@ -69,6 +69,7 @@ const ConnectedPlatformsRoute = lazyRoute(routeChunks.connectedPlatforms, "Conne
 const CredentialsRoute = lazyRoute(routeChunks.credentials, "CredentialsRoute")
 const DesignSystemRoute = lazyRoute(routeChunks.designSystem, "DesignSystemRoute")
 const DirectJobNewRoute = lazyRoute(routeChunks.directJobNew, "DirectJobNewRoute")
+const EnvironmentPolicy = lazyRoute(routeChunks.environmentPolicy, "EnvironmentPolicy")
 const EpicDetailRoute = lazyRoute(routeChunks.epicDetail, "EpicDetailRoute")
 const EpicFormRoute = lazyRoute(routeChunks.epicForm, "EpicFormRoute")
 const JobDetailRoute = lazyRoute(routeChunks.jobDetail, "JobDetailRoute")
@@ -140,6 +141,7 @@ const appRouteDefinitions: AppRouteDefinition[] = [
   { path: "/admin/github_app/confirm", element: <AdminGithubAppConfirm /> },
   { path: "/admin/features", element: <AdminFeatures /> },
   { path: "/admin/retention_settings", element: <RetentionSettings /> },
+  { path: "/admin/environment_policy", element: <EnvironmentPolicy /> },
   { path: "/admin/*", element: <PluginAdminPageRoute /> },
   { path: "/invitations", element: <AdminInvitations /> },
   { path: "/settings/edit", element: <AdminSettings /> },
