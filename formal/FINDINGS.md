@@ -5180,13 +5180,15 @@ callback, before the new state is written, but the Workflow itself starts
 later in RunJob, after commit, by which time the Job is queued; a probe of the
 triage path shows Job, Workflow and Run all queued and no drift.
 
-Suspected, unconfirmed: `Epic#unblock_child_jobs!` calls
+Also ruled out: `Epic#unblock_child_jobs!` calling
 `start_pending_workflows_if_dependencies_satisfied!` for a child it does not
-release (`may_release_epic_block?` false). A Workflow started while its Job is
-`blocked_by_epic` leaves the Job behind (`start_running` accepts only queued
-and implemented), and the later release to `queued` produces this drift.
-Needs the Job's state transition history to confirm; the reconciler repairs
-each case within a pass.
+release. That goes through `WorkIntents::JobWakeup`, which returns before
+starting anything unless the Job is queued, running or implemented, so a
+`blocked_by_epic` Job's Workflow is not started there.
+
+Open: the producer of these drifts is not yet identified; finding it needs the
+affected Jobs' state transition history. The reconciler repairs each case
+within a pass.
 
 ## F177. Deep pages of the reconciler activity log failed with "Out of sort memory" — fixed
 
