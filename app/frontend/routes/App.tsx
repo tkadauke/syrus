@@ -71,6 +71,7 @@ const DesignSystemRoute = lazyRoute(routeChunks.designSystem, "DesignSystemRoute
 const DirectJobNewRoute = lazyRoute(routeChunks.directJobNew, "DirectJobNewRoute")
 const EnvironmentPolicy = lazyRoute(routeChunks.environmentPolicy, "EnvironmentPolicy")
 const EnvironmentNetworkRules = lazyRoute(routeChunks.environmentNetworkRules, "EnvironmentNetworkRules")
+const RuntimeImageOperations = lazyRoute(routeChunks.runtimeImageOperations, "RuntimeImageOperations")
 const EpicDetailRoute = lazyRoute(routeChunks.epicDetail, "EpicDetailRoute")
 const EpicFormRoute = lazyRoute(routeChunks.epicForm, "EpicFormRoute")
 const JobDetailRoute = lazyRoute(routeChunks.jobDetail, "JobDetailRoute")
@@ -144,6 +145,7 @@ const appRouteDefinitions: AppRouteDefinition[] = [
   { path: "/admin/retention_settings", element: <RetentionSettings /> },
   { path: "/admin/environment_policy", element: <EnvironmentPolicy /> },
   { path: "/admin/environment_policy/network_rules", element: <EnvironmentNetworkRules /> },
+  { path: "/admin/runtime_images", element: <RuntimeImageOperations /> },
   { path: "/admin/*", element: <PluginAdminPageRoute /> },
   { path: "/invitations", element: <AdminInvitations /> },
   { path: "/settings/edit", element: <AdminSettings /> },
