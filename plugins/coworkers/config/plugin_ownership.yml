@@ -20,6 +20,7 @@ ownership:
     - coworker_base_releases
     - coworker_environment_revisions
     - coworker_turn_environment_bindings
+    - coworker_job_autonomy_shadow_decisions
     - coworker_environments
     - coworker_grants
     - coworker_provisioning_attempts

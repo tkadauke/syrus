@@ -64,6 +64,7 @@ RSpec.describe "Coworkers plugin" do
       "coworker_environment_revisions",
       "coworker_environments",
       "coworker_grants",
+      "coworker_job_autonomy_shadow_decisions",
       "coworker_provisioning_attempts",
       "coworker_review_contexts",
       "coworker_turn_environment_bindings",
