@@ -72,20 +72,21 @@ RSpec.describe ChatCodingRelayRefreshJob do
   end
 
   context "when the checkout is missing on this worker's disk" do
-    it "does not clone, and quietly no-ops when workspace_storage_key was never recorded" do
+    it "records a bounded failure without declaring workspace loss when workspace_storage_key was never recorded" do
       chat_session = ChatSession.create!(user: user, repository: repository)
 
       expect(ChatWorkspace).not_to receive(:refresh_relay_credentials!)
       expect(ChatWorkspace).not_to receive(:ensure_coding_checkout!)
-      expect(Rails.logger).not_to receive(:error)
 
       described_class.perform_now(chat_session.id)
 
       chat_session.reload
       expect(chat_session.coding_checkout_prepare_status).to be_nil
+      expect(chat_session.coding_relay_refresh_status).to eq("failed")
+      expect(chat_session.coding_relay_refresh_failure).to include("worker identity is unavailable")
     end
 
-    it "does not clone, and quietly no-ops when routed to a different worker than the one that recorded the checkout" do
+    it "records a bounded failure without declaring workspace loss when routed to a different worker" do
       chat_session = ChatSession.create!(
         user: user, repository: repository, workspace_storage_key: "some-other-worker-key"
       )
@@ -97,6 +98,8 @@ RSpec.describe ChatCodingRelayRefreshJob do
 
       chat_session.reload
       expect(chat_session.coding_checkout_prepare_status).to be_nil
+      expect(chat_session.coding_relay_refresh_status).to eq("failed")
+      expect(chat_session.coding_relay_refresh_failure).to include("worker without the checkout")
     end
 
     it "fails loudly instead of silently no-opping when correctly routed but the checkout is genuinely gone" do

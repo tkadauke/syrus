@@ -10,6 +10,10 @@ class ChatCodingRelayRefreshJob < ApplicationJob
   # work, and a silent re-clone would destroy it.
   WORKSPACE_LOST_STATUS = "workspace_lost".freeze
 
+  def self.refresh_lock_key(chat_session_id)
+    "chat-coding-relay-refresh/#{chat_session_id}"
+  end
+
   def perform(chat_session_id)
     chat_session = ChatSession.find(chat_session_id)
     return if chat_session.deleted?
@@ -45,6 +49,8 @@ class ChatCodingRelayRefreshJob < ApplicationJob
     record_missing_checkout!(chat_session, path)
   rescue StandardError => e
     record_refresh_failure!(chat_session, e) if chat_session&.persisted?
+  ensure
+    Rails.cache.delete(self.class.refresh_lock_key(chat_session_id))
   end
 
   private
@@ -95,7 +101,10 @@ class ChatCodingRelayRefreshJob < ApplicationJob
     return if chat_session.reload.deleted?
 
     expected_key = chat_session.workspace_storage_key
-    return if expected_key.blank?
+    if expected_key.blank?
+      record_refresh_failure!(chat_session, RuntimeError.new("checkout worker identity is unavailable"))
+      return
+    end
 
     current_key = WorkerStorageIdentity.key
     if expected_key != current_key
@@ -103,6 +112,7 @@ class ChatCodingRelayRefreshJob < ApplicationJob
         "[ChatCodingRelayRefreshJob] chat #{chat_session.id} routed to worker #{current_key}, " \
         "but checkout recorded on #{expected_key}; leaving relay credentials untouched"
       )
+      record_refresh_failure!(chat_session, RuntimeError.new("relay refresh was routed to a worker without the checkout"))
       return
     end
 
