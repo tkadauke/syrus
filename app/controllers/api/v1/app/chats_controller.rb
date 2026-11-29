@@ -1444,7 +1444,11 @@ module Api
             return
           end
 
-          schedule_coding_relay_refresh!(chat_session, force: true)
+          unless schedule_coding_relay_refresh!(chat_session, force: true)
+            render_coding_relay_unavailable!(chat_session)
+            return
+          end
+
           render json: { status: "queued", attempt: chat_session.reload.coding_relay_refresh_attempt.to_i + 1 }, status: :accepted
         end
 
@@ -1893,13 +1897,13 @@ module Api
         end
 
         def schedule_coding_relay_refresh!(chat_session, force: false)
-          return if chat_session.repository_id.blank?
-          return if %w[queued running].include?(chat_session.coding_relay_refresh_status)
-          return if !force && chat_session.coding_relay_refresh_status == "failed"
+          return false if chat_session.repository_id.blank?
+          return true if %w[queued running].include?(chat_session.coding_relay_refresh_status)
+          return false if !force && chat_session.coding_relay_refresh_status == "failed"
 
           cache_key = ChatCodingRelayRefreshJob.refresh_lock_key(chat_session.id)
           enqueued = Rails.cache.write(cache_key, true, unless_exist: true, expires_in: 15.seconds)
-          return unless enqueued
+          return %w[queued running].include?(chat_session.reload.coding_relay_refresh_status) unless enqueued
 
           chat_session.update_columns(
             coding_relay_refresh_status: "queued",
@@ -1914,8 +1918,24 @@ module Api
           else
             ChatCodingRelayRefreshJob.perform_later(chat_session.id)
           end
+          true
         rescue StandardError => e
-          Rails.logger.warn("[ChatsController] could not enqueue coding relay refresh for chat #{chat_session.id}: #{e.class}: #{e.message}")
+          message = "#{e.class}: #{e.message}".truncate(2_000)
+          chat_session.update_columns(
+            coding_relay_refresh_status: "failed",
+            coding_relay_refresh_attempt: chat_session.coding_relay_refresh_attempt.to_i + 1,
+            coding_relay_refresh_started_at: Time.current,
+            coding_relay_refresh_finished_at: Time.current,
+            coding_relay_refresh_failure: message,
+            updated_at: Time.current
+          )
+          begin
+            Rails.cache.delete(cache_key) if cache_key
+          rescue StandardError => cache_error
+            Rails.logger.warn("[ChatsController] could not release coding relay refresh lock for chat #{chat_session.id}: #{cache_error.class}: #{cache_error.message}")
+          end
+          Rails.logger.warn("[ChatsController] could not enqueue coding relay refresh for chat #{chat_session.id}: #{message}")
+          false
         end
 
         def render_coding_relay_unavailable!(chat_session)
