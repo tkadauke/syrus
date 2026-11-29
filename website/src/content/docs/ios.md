@@ -61,6 +61,14 @@ Older app builds continue to handle the same notifications as ordinary tap
 deep links, and devices from older builds receive that legacy payload until
 they register again.
 
+On devices that support Live Activities, Job pages in the iOS shell offer an
+explicit **Follow on Lock Screen** action. The Lock Screen and Dynamic Island
+show only the Job number, coarse phase, elapsed time, and terminal or blocked
+outcome; taps return to the existing Job route. Syrus limits each account to
+three active activities, expires stale activities after eight hours, and ends
+them when changing servers. Job titles, prompts, and repository content are
+never included in ActivityKit payloads.
+
 Pushes are grouped consistently by Job, chat, or repository. On foreground
 and after opening a notification, the app asks the selected authenticated
 server for its current unread count, corrects the badge, marks the opened

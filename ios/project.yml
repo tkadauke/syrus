@@ -19,6 +19,9 @@ targets:
     platform: iOS
     sources:
       - path: Syrus
+      - path: Shared
+    dependencies:
+      - target: SyrusLiveActivity
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -51,6 +54,24 @@ targets:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoadsInWebContent: true
         SyrusAPNSEnvironment: $(SYRUS_APNS_ENVIRONMENT)
+        NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLSchemes:
+              - syrus
+  SyrusLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SyrusLiveActivity
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.syrus.ios.liveactivity
+        SKIP_INSTALL: YES
+    info:
+      path: SyrusLiveActivity/Info.plist
+    dependencies:
+      - sdk: ActivityKit.framework
   SyrusTests:
     type: bundle.unit-test
     platform: iOS

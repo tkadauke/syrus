@@ -10,6 +10,7 @@ class MobileDevice < ApplicationRecord
 
   belongs_to :user
   belongs_to :session, optional: true
+  has_many :live_activities, dependent: :destroy
 
   validates :platform, inclusion: { in: PLATFORMS }
   validates :apns_environment, inclusion: { in: APNS_ENVIRONMENTS }

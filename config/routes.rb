@@ -99,6 +99,7 @@ Rails.application.routes.draw do
             post :test_notification
           end
         end
+        resources :live_activities, only: %i[ create destroy ]
         resources :mcp_bridge_tokens, only: %i[ index create destroy ]
         resource :credentials, only: %i[ show update ] do
           get :options

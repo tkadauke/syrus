@@ -4,6 +4,11 @@ Native iOS shell for Syrus: a SwiftUI app that lets an operator pick a Syrus
 server, loads the Syrus web UI in a `WKWebView`, and receives APNs push
 notifications. Everything lives under `ios/`.
 
+Job pages also expose an opt-in Live Activity on supported devices. The
+ActivityKit extension shows only the Job number, phase, elapsed time, and
+outcome. Activity push tokens are treated as linked device identifiers under
+the privacy manifest's app-functionality declaration.
+
 ## Layout
 
 | Path | Purpose |
