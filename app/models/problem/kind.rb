@@ -233,6 +233,12 @@ class Problem
       Entry.new(code: "stack_base_validation_failed", scope: :external, retryable: false,
                 default_remediation: :branch,
                 label: "Stack base validation failed"),
+      # A solo landing's base moved after its grade and the clean rebase onto
+      # it produced a tree no grader saw. Retrying the merge would merge it
+      # ungraded, so the merge step's Try branch re-grades the rebased head.
+      Entry.new(code: "landing_base_moved_regrade", scope: :external, retryable: false,
+                default_remediation: :branch,
+                label: "Landing base moved; re-grading"),
       Entry.new(code: "github_push_protection", scope: :external, retryable: false,
                 default_remediation: :escalate),
       Entry.new(code: "github_api_rejected", scope: :external, retryable: false,

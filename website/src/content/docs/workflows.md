@@ -180,6 +180,13 @@ asynchronously after a push, `auto_merge` briefly polls for a transient
 `unknown` state to settle before deferring, so a completed green grade is
 not thrown away just because GitHub had not finished recomputing yet.
 
+A landing always grades the tree it merges. If another landing moved the base
+after the graders ran, `auto_merge` never merges on the old grade: it defers,
+or, with **Trust clean rebases**, rebases onto the new base and, unless the new
+base is the graded commit or has the same tree, runs the landing grade loop on
+the rebased head before a fresh `auto_merge` merges it. A base that keeps
+moving repeats this a bounded number of times before the landing defers.
+
 Landing attempts reuse a prior green grading result when the exact same
 head SHA has already passed required graders, or when a different commit
 has the same Git tree SHA, base ref, base SHA, and required-grader

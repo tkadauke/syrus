@@ -8,7 +8,20 @@ module Workflows
   # after a failed grade. push publishes fixes from any repair
   # iteration, and auto_merge re-fetches PR state immediately before
   # calling GitHub's merge API.
+  #
+  # A landing always grades the tree it merges. When the base moved after the
+  # grade and a trusted clean rebase onto it does not carry the grade
+  # (LandingValidationCache's base rule), auto_merge fails with
+  # landing_base_moved_regrade and the Try node inserts
+  #
+  #   retry_until(grader_fanout → grader_collect, repair: landing_fix) → push → auto_merge
+  #
+  # on the rebased head, nested up to BASE_MOVE_REGRADE_ATTEMPTS times like the
+  # merge train's base-move recovery. The innermost auto_merge is plain: a base
+  # that moves again there defers the landing, whose next attempt grades anew.
   class AutoMerge < Base
+    BASE_MOVE_REGRADE_ATTEMPTS = 3
+
     def self.trigger_kind = "auto_merge"
 
     def self.queue_name = :merges
@@ -19,9 +32,22 @@ module Workflows
         "prepare",
         landing_grader_retry_loop,
         "push",
-        "auto_merge"
+        auto_merge_with_base_move_regrade
       ]
       without_skipped_prepare(job, chain)
+    end
+
+    def self.auto_merge_with_base_move_regrade(remaining_attempts: BASE_MOVE_REGRADE_ATTEMPTS)
+      return "auto_merge" if remaining_attempts <= 0
+
+      Workflows::Try.new(:auto_merge).on_failure(
+        Steps::AutoMergeControl::BaseMovedRegrade::FAILURE_CODE,
+        [
+          landing_grader_retry_loop,
+          :push,
+          auto_merge_with_base_move_regrade(remaining_attempts: remaining_attempts - 1)
+        ]
+      )
     end
 
     def self.after_success(workflow)

@@ -1222,6 +1222,8 @@ the Epic remains approved for the normal landing queue path.
 
 Non-agentic. Calls the GitHub merge API. Transient failures defer the Job back to `approved`; a 405 "can't rebase" dispatches the rebase path instead of treating the attempt as terminal.
 
+If the base moved after the landing graders ran and a trusted clean rebase onto it cannot carry the grade (the new base is neither the graded commit nor the same tree), the step fails with `landing_base_moved_regrade`. The workflow then inserts the landing grade loop, `push`, and a fresh `auto_merge`, so the merged tree is always graded. This nests at most three times; after that the landing defers.
+
 When a merge succeeds and GitHub returns a merge commit SHA, Syrus stores it as `Job#landed_sha`. `PollAllDeploymentStagesJob` later uses that SHA to detect configured deployment stages from repository tags.
 
 ### external_pr_merge

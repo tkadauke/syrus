@@ -221,7 +221,7 @@ the normal landing queue path intact.
 
 After graders pass, Syrus pushes any repair commits and calls the GitHub merge API. The merge method (merge, squash, or rebase) is configured per-repository.
 
-Immediately before merging, Syrus reads the base branch head again and compares it with the base the landing graders validated. If the base moved, Syrus rebases and continues (with `trust_clean_rebase_grade`) or defers. If the base cannot be read (a GitHub error or an empty answer), or no validated base was recorded for the landing, Syrus defers too, keeping the approval, and re-checks shortly; it never merges onto a base it could not confirm.
+Immediately before merging, Syrus reads the base branch head again and compares it with the base the landing graders validated. A landing always grades the tree it merges, so a moved base never merges on the old grade. Without `trust_clean_rebase_grade`, Syrus defers and the next landing attempt grades again. With it, Syrus rebases the PR onto the new base; if the rebase is clean and the new base is the graded base commit or has the same tree, the grade still holds and the merge goes ahead. Otherwise the landing grade loop (graders, repaired by `landing_fix`) runs on the rebased head, the result is pushed, and a fresh `auto_merge` merges it. A base that keeps moving repeats this up to three times, then the landing defers and grades from the start on its next attempt. If the base cannot be read (a GitHub error or an empty answer), or no validated base was recorded for the landing, Syrus defers too, keeping the approval, and re-checks shortly; it never merges onto a base it could not confirm.
 
 ### Transient failures
 
@@ -241,9 +241,11 @@ For same-repository external PRs, `mergeability_preflight` first attempts a dete
 
 For same-repository external PRs, grader failures enter the `landing_fix` retry loop before merge. If the agent commits a repair, `external_pr_merge` pushes the local repair commit to the PR's actual head branch immediately before merging. For fork PRs, Syrus cannot push repairs; required grader failures post a `REQUEST_CHANGES` review and `fail_landing!` returns the Job to `implemented`.
 
+If the base moves after the graders ran, `external_pr_merge` handles it like `auto_merge` does, except that a clean rebase whose grade does not carry defers the landing: the next attempt grades the rebased head before it merges.
+
 ## Landing concurrency
 
-The repository setting `landing_concurrency` (an integer from 1 to 5, default 1; edit it in the repository form or through the repository API, next to `trust_clean_rebase_grade`) is how many landing units may validate at once. A landing unit is a solo landing, a job bundle, or an Epic merge train. Only the final merge is serialized, behind a per-repository merge lock, so whichever unit is ready first merges first and the others rebase onto the moved base through the usual base-moved handling.
+The repository setting `landing_concurrency` (an integer from 1 to 5, default 1; edit it in the repository form or through the repository API, next to `trust_clean_rebase_grade`) is how many landing units may validate at once. A landing unit is a solo landing, a job bundle, or an Epic merge train. Only the final merge is serialized, behind a per-repository merge lock, so whichever unit is ready first merges first and the others rebase onto the moved base through the usual base-moved handling, which grades the rebased tree before it merges.
 
 Each concurrent unit holds one landing lane. Lane 1 uses the lock key `landing:repository:<id>`, exactly as before; further lanes use `landing:repository:<id>:lane:<k>`, and a non-default landing branch adds the usual `:branch:<name>` suffix. The queue treats a landing as in progress only when every lane is occupied, and dispatches the next unit into the first free lane. Queue order, bundling, Epic merge trains, and the urgent and fix-main slot releases keep their rules and apply per lane. A Job is never in two landing units at once, and a unit's members never overlap another active unit's members. A failing unit holds only its own lane through its repair loop while the others keep landing.
 
@@ -277,6 +279,11 @@ grade produces a merged tree no grader has seen, so its graders run again.
 A merge train never carries a grade onto a moved base: a base-moved merge-train
 rebase always runs the grade loop again before
 `merge_train_land_after_rebase`, so the exact tree that lands has been graded.
+A solo landing follows the same rule: when the base moved before
+`auto_merge` and its clean rebase cannot carry the grade, the grade loop runs on
+the rebased head before a fresh `auto_merge` merges it (see
+[push and auto_merge](#push-and-auto_merge)), and `external_pr_merge` defers so
+its next attempt grades the rebased head.
 
 Carried validation retires the skipped grade loop so later landing steps do not
 wait on work that will never run.

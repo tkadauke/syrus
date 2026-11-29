@@ -57,6 +57,11 @@ module WorkEngine
 
         class AutoMerge < Base
           def apply(run, outcome = nil)
+            if runner.send(:simulated_outcome_field, outcome, "base_moved_to").present?
+              effect = runner.send(:simulate_auto_merge_base_move!, run, outcome)
+              return effect if effect
+            end
+
             runner.send(:close_job_if_possible!, run.job, "pr_merged")
           end
         end
@@ -1653,6 +1658,54 @@ module WorkEngine
           changed_files_fingerprint: prior["changed_files_fingerprint"]
         )
         nil
+      end
+
+      # The final clean rebase a solo auto_merge runs when the base moved after
+      # its grade (outcome `base_moved_to: <sha>`), as far as the grade is
+      # concerned: the base advances, the head is rewritten, and the step's real
+      # carry-forward decision
+      # (Steps::AutoMergeControl#carry_forward_current_landing_validation_after_base_move!)
+      # runs against the grade this landing recorded -- the prior validation of
+      # the Job when the simulated grade loop wrote none. A carried grade merges
+      # in the same step; a declined one fails it with the re-grade code, so the
+      # Workflow's Try branch runs the grade loop before the next auto_merge.
+      # (The real step defers instead when no branch is left; scenarios script
+      # base moves within the branch budget.)
+      def simulate_auto_merge_base_move!(run, outcome)
+        workflow = run.workflow
+        job = run.job
+        return nil unless job.repository.trust_clean_rebase_grade?
+
+        key = LandingValidationCache::ARTIFACT_KEY
+        unless workflow.artifact(key).is_a?(Hash)
+          prior = job.workflows.reorder(id: :desc).filter_map { |candidate| candidate.artifact(key) }
+            .find { |artifact| artifact.is_a?(Hash) && artifact["required_graders_passed"] == true }
+          workflow.set_artifact!(key, prior) if prior
+        end
+
+        validation = workflow.artifact(key).to_h
+        validated_base_sha = job.mergeability_base_sha.presence || validation["base_sha"]
+        new_base_sha = simulated_outcome_field(outcome, "base_moved_to")
+        base_ref = validation["base_ref"].presence || job.repository.default_branch
+        post_sha = simulated_sha_for("auto-merge-rebase-head", run.id)
+        job.update_columns(mergeability_base_sha: new_base_sha, mergeability_base_ref: base_ref, mergeability_head_sha: post_sha)
+
+        handler = Steps::AutoMerge.new(run)
+        decision = handler.carry_forward_current_landing_validation_after_base_move!(
+          post_sha: post_sha, base_sha: new_base_sha, base_ref: base_ref, base_tree_sha: nil
+        )
+        handler.send(
+          :record_base_move_rebase_detail!,
+          validated_base_sha: validated_base_sha, base_sha: new_base_sha, base_tree_sha: nil,
+          pre_sha: validation["head_sha"], post_sha: post_sha, carried: decision.reusable?, reason: decision.reason
+        )
+        return nil if decision.reusable?
+
+        GitEffects::Failure.new(
+          failure_code: Steps::AutoMergeControl::BaseMovedRegrade::FAILURE_CODE,
+          error_message: "auto_merge: base moved after landing validation; re-grading rebased head #{post_sha.first(12)} before merging (#{decision.reason})",
+          problem_code: "landing_base_moved_regrade"
+        )
       end
 
       def stack_rebase_results_for(run, outcome)
