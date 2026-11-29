@@ -87,6 +87,33 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(failed_step.runs.sole).to eq(first_result.run)
   end
 
+  it "retries a preflight grader without applying grade-loop collector handling" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "main_grader", state: "failed")
+    fanout = Step.create!(workflow: workflow, kind: "preflight_grader_fanout", position: 1, state: "succeeded")
+    grader = Step.create!(
+      workflow: workflow,
+      kind: "preflight_grader",
+      position: 2,
+      state: "failed",
+      details: { "remediation" => "resume_step" }
+    )
+    collect = Step.create!(workflow: workflow, kind: "preflight_grader_collect", position: 3, state: "cancelled")
+    summarize = Step.create!(workflow: workflow, kind: "summarize", position: 4, state: "cancelled")
+    fanout.update!(next_step: grader)
+    grader.update!(next_step: collect)
+    collect.update!(next_step: summarize)
+
+    result = described_class.call(workflow: workflow, failed_step: grader, restart_grade_loop: false)
+
+    expect(result).to be_success
+    expect(result.step).to eq(grader)
+    expect(grader.reload).to be_queued
+    expect(collect.reload).to be_queued
+    expect(summarize.reload).to be_queued
+    expect(workflow.steps.where(kind: "grader")).to be_empty
+  end
+
   # Run creation in the dispatcher refuses a Step that already has an active
   # Run; the retry path did not. A Step marked failed while its Run is still
   # live (e.g. reconciled from a terminal run record) got a second active Run.
