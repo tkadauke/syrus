@@ -31,7 +31,7 @@ module Coworkers
         { name: "coworker.jobs.propose", label: "File own Jobs", description: "File Jobs in the selected repository without operator confirmation.", tools: %w[propose_job], **repository_scope },
         { name: "coworker.jobs.approve", label: "Approve own Jobs", description: "Approve Jobs filed by this coworker in the selected repository.", tools: %w[approve_job], **repository_scope },
         { name: "coworker.jobs.feedback", label: "Submit feedback on own Jobs", description: "Submit feedback on Jobs filed by this coworker in the selected repository.", tools: %w[submit_chat_feedback], **repository_scope },
-        { name: "coworker.jobs.cancel", label: "Cancel own Jobs", description: "Cancel Jobs filed by this coworker in the selected repository.", tools: %w[cancel_job], **repository_scope },
+        { name: "coworker.jobs.cancel", label: "Cancel own Jobs", description: "Close Jobs filed by this coworker in the selected repository with an unsuccessful reason.", tools: %w[close_job], **repository_scope },
         { name: "coworker.jobs.retry", label: "Retry own Jobs", description: "Retry Jobs filed by this coworker in the selected repository.", tools: %w[retry_job], **repository_scope },
         {
           name: "coworker.run_job", label: "Run one-off coworker jobs",

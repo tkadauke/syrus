@@ -380,9 +380,11 @@ limited to their corresponding review steps.
 
 Owners may separately grant five repository-scoped autonomy capabilities:
 filing a Job, approving it, submitting feedback, cancelling it, and retrying
-it. Each capability is off by default and has no effect until a repository is
-selected. Except for filing, it applies only to Jobs filed by that same
-coworker. Every newly granted capability starts in `shadow` mode. It evaluates
+it. Cancelling means `close_job` with an unsuccessful reason such as `obsolete`
+or `superseded`; closing with a successful reason always keeps operator
+confirmation. Each capability is off by default and has no effect until a
+repository is selected. Except for filing, it applies only to Jobs filed by
+that same coworker. Every newly granted capability starts in `shadow` mode. It evaluates
 the normal budgets and guardrails but does not execute; the ordinary pending
 action continues to the operator. The recorded would-file, would-approve,
 would-send-feedback, would-cancel, or would-retry decision includes its evidence

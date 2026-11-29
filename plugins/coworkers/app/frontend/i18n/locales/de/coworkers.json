@@ -306,6 +306,7 @@
       "propose_job": "Job anlegen",
       "approve_job": "Freigeben",
       "submit_chat_feedback": "Feedback senden",
+      "close_job": "Schließen",
       "cancel_job": "Abbrechen",
       "retry_job": "Wiederholen"
     },

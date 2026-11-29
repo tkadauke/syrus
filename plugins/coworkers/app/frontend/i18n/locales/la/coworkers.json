@@ -301,6 +301,7 @@
       "propose_job": "Job propone",
       "approve_job": "Approba",
       "submit_chat_feedback": "Responsum mitte",
+      "close_job": "Claude",
       "cancel_job": "Cancella",
       "retry_job": "Itera"
     },

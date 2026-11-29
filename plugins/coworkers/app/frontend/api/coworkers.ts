@@ -237,7 +237,7 @@ export type CoworkerApproval = {
 export type CoworkerAutonomyPayload = {
   actions: {
     id: number
-    action: "propose_job" | "approve_job" | "submit_chat_feedback" | "cancel_job" | "retry_job"
+    action: "propose_job" | "approve_job" | "submit_chat_feedback" | "close_job" | "cancel_job" | "retry_job"
     occurred_at: string
     rule_id: number
     evidence: Record<string, unknown>
