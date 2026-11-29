@@ -28,11 +28,11 @@ and merged by the existing coworker lifecycle after the container exits.
 Set `SYRUS_CONTAINER_EXECUTION_DEVCONTAINER=true` to use a repository's
 `.devcontainer/devcontainer.json` (or root `.devcontainer.json`) as the seed
 image for container-backed graders. Syrus pulls `image` declarations and builds
-`build` declarations when the deterministic local image is missing. This does
+`build` declarations through the Runtime Image Service, then runs the published
+immutable digest. A configured OCI registry is required for `build`
+declarations; Syrus fails closed instead of using a worker-local tag. This does
 not replace `.syrus.yml` prepare commands or affect local execution. Build
 contexts and Dockerfiles must be covered by
 `SYRUS_CONTAINER_EXECUTION_HOST_PATHS` so the Docker host receives its own path
-rather than the worker-container path. Seed-image builds are locked within one
-Docker image store. Workers that connect to the same remote daemon should share
-one `SYRUS_CONTAINER_EXECUTION_DOCKER_NAMESPACE`; workers with separate local
-daemons use distinct namespaces automatically.
+rather than the worker-container path. Seed-image builds are locked across the
+fleet by repository revision.
