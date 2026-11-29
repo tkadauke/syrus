@@ -112,6 +112,7 @@ module Steps
 
       active_graders = skip_reusable_target_health!(active_graders) if target_health_narrowing_applies?
       active_graders = force_prior_unsuccessful_graders(active_graders, plan.graders) if evidence_driven_landing_repair?
+      active_graders = force_stack_base_unverified_graders(active_graders, plan.graders, carried_forward)
       active_graders, deduplicated = deduplicate_equivalent_failed_variants(active_graders)
       record_selection_explanations!(plan.graders, selections, active_graders, carried_forward, deduplicated)
 
@@ -470,6 +471,26 @@ module Steps
       (active_graders + forced).uniq(&:name)
     end
 
+    # A stacked child's combined tree failed pr_open's post-rebase validation
+    # on these graders, and this loop is the repair branch that must clear
+    # them (StackBaseValidationRegrade). They run whether or not the child's
+    # own changes select them; one this loop already passed in an earlier
+    # iteration and carried forward stays carried.
+    def force_stack_base_unverified_graders(active_graders, graders, carried_forward)
+      names = StackBaseValidationRegrade.grader_names(workflow).to_set
+      return active_graders if names.empty?
+
+      carried = carried_forward.map { |grader, _| grader.name }.to_set
+      forced = graders.select { |grader| names.include?(grader.name) && !carried.include?(grader.name) }
+      @stack_base_forced_grader_names = forced.map(&:name).to_set
+      forced.each do |grader|
+        next if active_graders.any? { |active| active.name == grader.name }
+
+        log("[grader_fanout] running #{grader.name}: the combined tree #{StackBaseValidationRegrade::REASON} [#{target_label_for(grader)}]")
+      end
+      (active_graders + forced).uniq(&:name)
+    end
+
     def repair_changed_files
       repair_run = repair_run_for_this_iteration
       DiffReviewVersions::UnifiedDiffFiles.parse(repair_run&.step_agent_diff).filter_map { |entry| entry[:path] }.uniq
@@ -581,6 +602,8 @@ module Steps
           "explicitly_always_run"
         elsif prior && !prior.succeeded? && active_names.include?(grader.name)
           "prior_failure"
+        elsif @stack_base_forced_grader_names&.include?(grader.name) && active_names.include?(grader.name)
+          "post_rebase_validation_failure"
         elsif evidence_driven_landing_repair? && active_names.include?(grader.name) && repair_affects_target?(grader, repair_files)
           "repair_affected"
         elsif prior&.succeeded? && active_names.include?(grader.name)

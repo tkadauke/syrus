@@ -80,6 +80,14 @@ export DB_CONNECT_TIMEOUT="${DB_CONNECT_TIMEOUT:-10}"
 export DB_READ_TIMEOUT="${DB_READ_TIMEOUT:-30}"
 export DB_WRITE_TIMEOUT="${DB_WRITE_TIMEOUT:-30}"
 
+# launchd starts the worker with PATH alone, so without this every process it
+# spawns -- graders, prepare commands, pr_open's post-rebase validation, the
+# agents -- ran without a locale, and Ruby read source files as US-ASCII. A
+# review grader scanning UTF-8 sources failed with "invalid byte sequence in
+# US-ASCII" on this worker while the identical tree passed on a Linux worker,
+# whose image sets a UTF-8 locale. An env file may still choose its own.
+export LANG="${LANG:-C.UTF-8}"
+
 # The installed release knows its own revision. A GIT_SHA left in the env
 # file from an earlier install would otherwise outlive every update and make
 # the worker report the wrong app revision, so the release file wins.
@@ -138,6 +146,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
   printf 'DB_CONNECT_TIMEOUT=%s\n' "$DB_CONNECT_TIMEOUT"
   printf 'DB_READ_TIMEOUT=%s\n' "$DB_READ_TIMEOUT"
   printf 'DB_WRITE_TIMEOUT=%s\n' "$DB_WRITE_TIMEOUT"
+  printf 'LANG=%s\n' "$LANG"
   printf 'command=%q' "$ROOT/bin/jobs"
   for arg in "$@"; do
     printf ' %q' "$arg"

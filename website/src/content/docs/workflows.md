@@ -82,7 +82,8 @@ an agent resolves the conflict in the same workspace instead of the Job
 failing. A second conflict fails the Job with a clear reason. A replay that
 applies cleanly but whose combined result fails the review graders takes the
 same branch, so `landing_fix` repairs the combined tree rather than the same
-replay being retried. A stacked Job that is waiting for its parent to settle
+replay being retried; the repair round always re-runs the graders that failed
+on the combined tree, and the PR is opened from the repaired result. A stacked Job that is waiting for its parent to settle
 is picked up again when the parent changes or lands.
 
 `pr_open` always publishes the implementation the reviews and graders

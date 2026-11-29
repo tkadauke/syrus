@@ -99,5 +99,97 @@ theorem validation_after_repaired_publishes : validationAfter ⟨true, false⟩ 
 theorem validation_after_terminates :
     ∀ w ∈ validationWorlds, (validationAfter w).2 ≤ 2 ∧ (validationAfter w).1 ≠ .budgetExhausted := by decide
 
+/-!
+## What the repair loop grades, and what the trailing pr_open publishes
+
+`validationAfter` takes the grade loop's verdict (`repairs`) as given. Two
+things decide whether that verdict means anything.
+
+**Which graders the loop runs.** `GraderFanout` selects graders by the
+child's own changes (`inScope`). Post-rebase validation names the graders the
+combined tree did not pass (`unverified`: the one that failed and the ones it
+stopped before they ran). Selecting by scope alone, a loop can pass while an
+unverified grader still fails on the combined tree, and the trailing
+pr_open, which does not validate again, publishes it
+(`scope_only_publishes_unsound`). Adding the unverified graders to the
+selection (`StackBaseValidationRegrade`) makes a passing loop imply that
+every unverified grader passes (`regrade_passing_loop_is_sound`).
+
+**Which head the trailing pr_open starts from.** On a worker without the
+workspace the branch is rebuilt from the newest mutation's checkpoint. The
+query answered with the oldest one (the first implement), which does not
+descend from the restacked parent, so the barrier replayed it onto the parent
+again and conflicted (`oldest_rebuild_fails`). The newest mutation is the
+repaired head, which already descends from the parent and publishes without
+a replay (`newest_rebuild_publishes`); and pr_open restores the repaired head
+itself before the barrier, so even a workspace rebuilt from the wrong head
+publishes it (`restored_head_publishes`).
+-/
+
+structure Grader where
+  inScope : Bool
+  unverified : Bool
+  passesCombined : Bool
+  deriving DecidableEq, Repr
+
+def selectedByScope (g : Grader) : Bool := g.inScope
+
+def selectedWithRegrade (g : Grader) : Bool := g.inScope || g.unverified
+
+/-- The loop passes when every grader it runs passes on the combined tree. -/
+def loopPasses (selected : Grader → Bool) (gs : List Grader) : Bool :=
+  gs.all fun g => !selected g || g.passesCombined
+
+/-- A published combined tree is sound when it passes every grader
+post-rebase validation did not pass. -/
+def sound (gs : List Grader) : Bool :=
+  gs.all fun g => !g.unverified || g.passesCombined
+
+def graders : List Grader :=
+  [true, false].flatMap fun s => [true, false].flatMap fun u => [true, false].map fun p => ⟨s, u, p⟩
+
+def graderSets : List (List Grader) :=
+  [[]] ++ graders.map (fun g => [g]) ++ graders.flatMap fun a => graders.map fun b => [a, b]
+
+theorem scope_only_publishes_unsound :
+    let gs := [⟨false, true, false⟩]
+    loopPasses selectedByScope gs = true ∧ sound gs = false := by decide
+
+theorem regrade_passing_loop_is_sound :
+    ∀ gs ∈ graderSets, loopPasses selectedWithRegrade gs = true → sound gs = true := by decide
+
+inductive Head where
+  | firstImplement | secondImplement | repaired
+  deriving DecidableEq, Repr
+
+/-- Only the repaired head was replayed onto the restacked parent. -/
+def descendsFromParent : Head → Bool
+  | .repaired => true
+  | _ => false
+
+/-- The Workflow's mutation heads, oldest first. -/
+def mutations : List Head := [.firstImplement, .secondImplement, .repaired]
+
+/-- The trailing pr_open: a head that descends from the parent publishes
+without a replay; any other is replayed onto the rewritten parent again,
+which conflicts, and the plain pr_open fails finally. -/
+def trailing (start : Option Head) : Outcome :=
+  match start with
+  | some h => if descendsFromParent h then .published else .failedFinal
+  | none => .failedFinal
+
+/-- pr_open restores the repaired head before the barrier when the workspace
+does not hold it. -/
+def restoreRepaired (start : Option Head) (repairedRecorded : Bool) : Option Head :=
+  if repairedRecorded then some .repaired else start
+
+theorem oldest_rebuild_fails : trailing mutations.head? = .failedFinal := by decide
+
+theorem newest_rebuild_publishes : trailing mutations.getLast? = .published := by decide
+
+theorem restored_head_publishes :
+    ∀ start ∈ [none, some Head.firstImplement, some Head.secondImplement, some Head.repaired],
+      trailing (restoreRepaired start true) = .published := by decide
+
 end StackConflictRecovery
 end SyrusModel

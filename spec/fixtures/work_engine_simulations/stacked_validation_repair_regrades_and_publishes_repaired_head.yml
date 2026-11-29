@@ -1,0 +1,137 @@
+name: stacked validation repair regrades the failed grader and publishes the repaired head
+# Regression: a stacked child (two implement rounds) replayed cleanly onto its
+# amended parent, but the combined tree failed a review grader in pr_open's
+# post-rebase validation. The repair branch replayed the work again, but its
+# grade loop selected graders by the child's own changes only, so a failed
+# grader those changes did not reach was never judged again. The trailing
+# pr_open then ran on a worker without the workspace; the rebuild picked the
+# *first* implement's checkpoint (the newest-mutation query sorted oldest
+# first), the barrier replayed that onto the parent again, and the Job failed
+# with a stack-base rebase conflict and its repaired work unpublished.
+#
+# Now the loop runs the graders the validation did not pass (feature-slugs
+# failed, lint never ran), landing_fix repairs the tree when feature-slugs
+# fails again, and the trailing pr_open rebuilds from the repaired head --
+# which descends from the parent -- and publishes it without replaying.
+runner:
+  auto_retry_failed_jobs: false
+  adjudicate_grader_collect: true
+repository:
+  owner: simulation
+  name: stacked-validation-repair-regrades
+git:
+  commits:
+    base: {}
+    parent_old: { parents: [ base ], paths: [ lib/parent.rb ] }
+    first_impl: { parents: [ parent_old ], paths: [ lib/child_a.rb ] }
+    second_impl: { parents: [ first_impl ], paths: [ lib/child_b.rb ] }
+    main_1: { parents: [ base ], paths: [ lib/other.rb ] }
+    # The parent rebased onto main with its own change amended.
+    parent_new: { parents: [ main_1 ], paths: [ lib/parent.rb ], patch: parent-amended }
+  branches:
+    main: main_1
+    syrus/parent: parent_new
+  checkouts:
+    child: second_impl
+  post_rebase_validation:
+    graders: [ migrations, feature-slugs, lint ]
+    fails: { feature-slugs: 1 }
+  lost_workspaces:
+    - { step: pr_open, occurrence: 2 }
+jobs:
+  parent:
+    title: Parent amended under its running child
+    state: implemented
+    branch_name: syrus/parent
+    pr_number: 921
+    pr_checks_state: passing
+  child:
+    title: Child whose combined tree failed a review grader
+    kind: direct
+    issue_number: null
+    state: running
+    parent_job: parent
+    branch_name: syrus/direct-child
+    workflow:
+      kind: initial
+      state: running
+      chain_template:
+        - type: step
+          kind: implement
+        - type: try
+          id: pr-open-try
+          step: pr_open
+          on_failure:
+            stack_base_validation_failed:
+              - type: step
+                kind: stack_base_agent_rebase
+              - type: retry_until
+                max_iterations: 2
+                repair: [ landing_fix ]
+                check: [ grader_fanout, grader_collect ]
+                repair_first: false
+              - type: step
+                kind: pr_open
+      artifacts:
+        stack_base_prepared:
+          ref: syrus/parent
+          sha: git:parent_old
+      work_unit:
+        state: running
+      steps:
+        - kind: implement
+          state: succeeded
+          runs:
+            - state: succeeded
+              created_at: "2026-01-01 00:00:00 UTC"
+              finished_at: "2026-01-01 00:10:00 UTC"
+              base_sha: git:parent_old
+              head_sha: git:first_impl
+              checkpoint: true
+            - state: succeeded
+              created_at: "2026-01-01 00:20:00 UTC"
+              finished_at: "2026-01-01 00:30:00 UTC"
+              base_sha: git:first_impl
+              head_sha: git:second_impl
+              checkpoint: true
+        - kind: pr_open
+          state: queued
+          details:
+            try_id: pr-open-try
+          run:
+            state: queued
+outcomes:
+  default: success
+  steps:
+    # The forced grader still fails the first round; landing_fix repairs it.
+    grader:feature-slugs:
+      - failure
+      - success
+max_ticks: 80
+expect:
+  jobs:
+    child:
+      - implemented
+    parent:
+      - implemented
+  git:
+    pull_requests:
+      child: { state: open, base: syrus/parent }
+    branches:
+      syrus/direct-child:
+        descends_from: [ syrus/parent ]
+        contains_patches: [ first_impl, second_impl ]
+  events:
+    - "post-rebase validation failed for"
+    - "unverified: feature-slugs, lint"
+    - stack_base_agent_rebase replayed
+    - "grader_fanout regrades feature-slugs, lint"
+    - landing_fix -> success
+    - rebuilt syrus/direct-child
+    - pushed syrus/direct-child
+  absent_events:
+    - stack base rebase conflict
+    - refusing to rebuild the workspace
+    # The rebuild itself lands on the repaired head; pr_open's own restore
+    # (the recovery for workspaces rebuilt wrongly before) has nothing to do.
+    - pr_open restored the repaired head

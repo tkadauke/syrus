@@ -64,6 +64,7 @@ module Steps
       verify_latest_coding_handoff_fix!
       workflow.set_artifact!("publication_branch", workspace.branch_name)
       log("pr_open: checking PR open preconditions (#{workflow.slug})")
+      restore_stack_base_repair_head!
       ensure_stack_base_fresh!
       recover_validated_head_dropped_from_publication!
 
@@ -125,6 +126,42 @@ module Steps
       raise_stack_base_validation_failed!(e)
     rescue StackBaseFreshness::Error => e
       raise_awaiting_stable_base!(e)
+    end
+
+    # The steps of the stack-base repair branch that leave the head the
+    # trailing pr_open must publish: the replay onto the live parent, and
+    # landing_fix's repairs on top of it.
+    STACK_BASE_REPAIR_STEP_KINDS = %w[stack_base_agent_rebase landing_fix].freeze
+
+    # The trailing pr_open of a stack-base repair branch publishes the head
+    # that branch produced, which already descends from the parent head it
+    # was replayed onto. A pr_open placed on a worker without that head used
+    # to rebuild the branch from older work and replay it onto the parent
+    # again: the replay that had been resolved conflicted once more and the
+    # Job failed with its repaired work unpublished. Bring the repaired head
+    # back (from the branch, its checkpoint, or the workflow's source
+    # snapshot) before the freshness barrier decides whether a replay is
+    # still needed. That then replays only if the parent moved since, from the
+    # parent head the repair recorded.
+    def restore_stack_base_repair_head!
+      return unless StackBaseFreshness.applicable?(job, pr_base_branch)
+
+      repaired = self.class.stack_base_repair_run(workflow)
+      restore_run_checkpoint_if_needed!(repaired, context: "pr_open") if repaired
+    end
+
+    # The Run whose head the trailing pr_open of a stack-base repair branch
+    # publishes: the newest stack_base_agent_rebase, or a landing_fix that
+    # repaired the tree after it. nil outside a repair branch. (The simulator
+    # asks the same question.)
+    def self.stack_base_repair_run(workflow)
+      succeeded = ->(kinds) { workflow.steps.where(kind: kinds).flat_map { |step| step.runs.select { |run| run.succeeded? && run.head_sha.present? } } }
+      replay = succeeded.call(%w[stack_base_agent_rebase]).max_by { |run| [ run.created_at, run.id ] }
+      return nil unless replay
+
+      succeeded.call(STACK_BASE_REPAIR_STEP_KINDS)
+        .select { |run| run.created_at >= replay.created_at }
+        .max_by { |run| [ run.created_at, run.id ] }
     end
 
     VALIDATED_HEAD_RESTORED_ARTIFACT = "validated_head_restored".freeze
@@ -216,15 +253,31 @@ module Steps
     # retried with backoff: the same clean replay onto the same parent head
     # failed the same grader every time until the retry budget ran out, and
     # the Job sat failed with no PR and nothing left to re-drive it.
+    #
+    # The record names the graders the combined tree did not pass
+    # (`unverified_graders`: the one that failed, and the ones the failure
+    # stopped before they ran). The repair branch's grade loop judges exactly
+    # those again (StackBaseValidationRegrade), whatever its changed-file
+    # selection says, so it cannot pass a tree that failed here on graders it
+    # never ran.
     def raise_stack_base_validation_failed!(error)
-      workflow.set_artifact!(StackBaseValidationFailed::ARTIFACT, error.evidence.merge(
-        "message" => error.message,
-        "detected_at" => Time.current.iso8601
-      ))
+      workflow.set_artifact!(StackBaseValidationFailed::ARTIFACT,
+                             self.class.stack_base_validation_record(error, Array(@post_rebase_validation_results)))
       mark_failure_code!(StackBaseValidationFailed::FAILURE_CODE)
       log("pr_open: #{job.slug} replayed cleanly onto its restacked parent but the combined tree failed validation; " \
           "handing it to the repair branch: #{error.message}")
       raise StackBaseValidationFailed.new(error.message, evidence: error.evidence)
+    end
+
+    # `results`: one { "name", "outcome" } per review grader, outcome
+    # passed, failed, or not_run. (The simulator records the same shape.)
+    def self.stack_base_validation_record(error, results)
+      error.evidence.merge(
+        "message" => error.message,
+        "post_rebase_graders" => results.presence,
+        "unverified_graders" => results.reject { |result| result["outcome"] == "passed" }.map { |result| result["name"] }.presence,
+        "detected_at" => Time.current.iso8601
+      ).compact
     end
 
     def stack_base_freshness(git, base)
@@ -311,15 +364,26 @@ module Steps
     # repeated on every retry while a stacked parent kept moving. Landing
     # validation still grades the final tree with the landing set.
     # No configured graders means nothing to run.
+    #
+    # Each grader's outcome is kept (passed, failed, or not_run once an
+    # earlier one failed) for the validation-failure record.
     def post_rebase_validation_passed?
       graders = post_rebase_graders
+      @post_rebase_validation_results = []
       return true if graders.empty?
-      return false unless prepare_for_post_rebase_validation
 
-      graders.all? do |grader|
-        log("pr_open: post-rebase validation $ #{grader.command}")
-        post_rebase_command_passed?(grader.command, timeout: grader.timeout_minutes.minutes, kind: "grader", network: "grader")
+      passed = prepare_for_post_rebase_validation
+      graders.each do |grader|
+        outcome = if passed
+          log("pr_open: post-rebase validation $ #{grader.command}")
+          passed = post_rebase_command_passed?(grader.command, timeout: grader.timeout_minutes.minutes, kind: "grader", network: "grader")
+          passed ? "passed" : "failed"
+        else
+          "not_run"
+        end
+        @post_rebase_validation_results << { "name" => grader.name, "outcome" => outcome }
       end
+      passed
     end
 
     # The graders that need this checkout's dependencies normally run in
@@ -339,7 +403,7 @@ module Steps
 
     def post_rebase_command_passed?(command, timeout:, kind:, network:)
       result = ProcessRunner.new(
-        env: ProcessRunner.forwarded_env(Prepare.prep_env_forward, extra: workspace_dependency_env),
+        env: post_rebase_env,
         command: [ "bash", "-c", command ],
         mounts: ProcessRunner.mounts(workspace.path),
         network: network,
@@ -350,6 +414,19 @@ module Steps
         on_output_chunk: ->(chunk) { log(chunk, kind: "grade_log") }
       ).run
       !result.timed_out && result.exit_status.to_i.zero?
+    end
+
+    # The environment Steps::Grader gives the same commands: the forwarded
+    # worker env, the workspace's dependencies, the plugins' step environment,
+    # and the base the workflow diffs against. Without SYRUS_BASE_REF a
+    # focused grader guessed its base from the checkout's refs and selected a
+    # different set of tests here than the grade loop that judges the repair.
+    def post_rebase_env
+      extra = workspace_dependency_env
+        .merge(Prepare.prep_extra_env(scope: PrepareScope.for_workflow(workflow), workspace_path: workspace.path))
+      base_ref = WorkflowWorkspace.base_ref_for(job, workflow: workflow)
+      extra = extra.merge("SYRUS_BASE_REF" => base_ref) if base_ref.present?
+      ProcessRunner.forwarded_env(Prepare.prep_env_forward, extra: extra)
     end
 
     def post_rebase_graders

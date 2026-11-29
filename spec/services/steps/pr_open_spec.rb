@@ -1846,6 +1846,80 @@ RSpec.describe Steps::PrOpen, :ci_only do
         expect(workflow.artifact("awaiting_stable_base")).to be_nil
       end
 
+      # The repair branch's grade loop runs exactly the graders this record
+      # names (StackBaseValidationRegrade), so it must name the one that
+      # failed and the ones the failure stopped before they ran.
+      it "records which review graders the combined tree did not pass" do
+        grader = ->(name) {
+          RepoGradePlan::Grader.new(name: name, display_name: name, command: "run-#{name}", phases: %w[review], description: nil,
+            required: true, timeout_minutes: 5, when_files_changed: nil, junit_output: nil, failures: nil,
+            base_retry: nil, deps: [], metadata: {}, capabilities: {}, resources: nil)
+        }
+        allow(RepoGradePlan).to receive(:for).and_return(
+          instance_double(RepoGradePlan::Result, graders: %w[migrations feature-slugs lint].map { |name| grader.call(name) })
+        )
+        allow(RepoPrepPlan).to receive(:for).and_return(RepoPrepPlan::Result.new(commands: [], source: ".syrus.yml", note: nil, error: nil))
+        allow(handler).to receive(:workspace_dependency_env).and_return({})
+        envs = []
+        allow(ProcessRunner).to receive(:new) do |command:, env:, **|
+          envs << env
+          instance_double(ProcessRunner, run: Struct.new(:timed_out, :exit_status).new(false, command.last == "run-feature-slugs" ? 1 : 0))
+        end
+        barrier = instance_double(StackBaseFreshness)
+        allow(barrier).to receive(:ensure_fresh!) do
+          raise StackBaseFreshness::ValidationFailed.new("post-rebase validation failed", evidence: { "parent_ref" => parent.branch_name }) unless handler.send(:post_rebase_validation_passed?)
+        end
+        allow(StackBaseFreshness).to receive(:new).and_return(barrier)
+
+        expect { handler.send(:ensure_stack_base_fresh!) }.to raise_error(described_class::StackBaseValidationFailed)
+
+        record = workflow.reload.artifact("stack_base_validation_failed")
+        expect(record["post_rebase_graders"]).to eq([
+          { "name" => "migrations", "outcome" => "passed" },
+          { "name" => "feature-slugs", "outcome" => "failed" },
+          { "name" => "lint", "outcome" => "not_run" }
+        ])
+        expect(record["unverified_graders"]).to eq(%w[feature-slugs lint])
+        # The same base the grade loop's graders are given, so a focused
+        # grader selects the same tests in both places.
+        expect(envs).to all(include("SYRUS_BASE_REF" => "origin/#{parent.branch_name}"))
+      end
+
+      describe "restoring the head a stack-base repair branch produced" do
+        def succeeded_run(kind, position, head_sha, at)
+          step = Step.create!(workflow: workflow, kind: kind, position: position, state: "succeeded")
+          step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded", head_sha: head_sha,
+                            created_at: at, finished_at: at)
+        end
+
+        before { allow(handler).to receive(:pr_base_branch).and_return(parent.branch_name) }
+
+        # Regression: the trailing pr_open ran on a worker without the
+        # replayed head, rebuilt the branch from older work, and replayed that
+        # onto the parent again -- which conflicted.
+        it "restores the replayed head before the freshness barrier runs" do
+          succeeded_run("landing_fix", 10, "1" * 40, 2.hours.ago)
+          replay = succeeded_run("stack_base_agent_rebase", 11, "2" * 40, 10.minutes.ago)
+          expect(handler).to receive(:restore_run_checkpoint_if_needed!).with(replay, context: "pr_open")
+
+          handler.send(:restore_stack_base_repair_head!)
+        end
+
+        it "restores landing_fix's repair on top of the replay when the grade loop repaired the tree" do
+          succeeded_run("stack_base_agent_rebase", 11, "2" * 40, 10.minutes.ago)
+          repair = succeeded_run("landing_fix", 12, "3" * 40, 5.minutes.ago)
+          expect(handler).to receive(:restore_run_checkpoint_if_needed!).with(repair, context: "pr_open")
+
+          handler.send(:restore_stack_base_repair_head!)
+        end
+
+        it "does nothing outside a repair branch" do
+          expect(handler).not_to receive(:restore_run_checkpoint_if_needed!)
+
+          handler.send(:restore_stack_base_repair_head!)
+        end
+      end
+
       it "does not release dependents when the published head no longer descends from the live parent" do
         allow(handler).to receive(:live_stack_parent_sha).and_return("d" * 40)
         allow(handler).to receive(:ancestor?).with(git, "d" * 40, "HEAD").and_return(false)

@@ -16,6 +16,10 @@
 #   but the wait ends when the parent moves or lands -- and those events only
 #   re-drove children that already had a PR.
 #
+# * The trailing pr_open of the repair branch replayed older work onto the
+#   parent instead of publishing the head the branch had produced, and
+#   conflicted (see .repaired_head_unpublished?).
+#
 # Both StackRebaseCoordinator (on the parent's events) and the reconciler
 # (stranded_stacked_publication, for events it missed) come through here.
 class StackedPublicationRedrive
@@ -27,7 +31,8 @@ class StackedPublicationRedrive
   ARTIFACT = "stacked_publication_redrive".freeze
   SUPERSEDED_RETRY_REASON = "superseded by stacked publication redrive".freeze
 
-  REASONS = %i[validation_failure_unrepaired stack_base_changed].freeze
+  REASONS = %i[validation_failure_unrepaired repaired_head_unpublished stack_base_changed].freeze
+  REPAIRED_HEAD_UNPUBLISHED = "repaired_head_unpublished".freeze
 
   Candidate = Data.define(:job, :workflow, :step, :run, :reason)
   Result = Data.define(:status, :message, :run) do
@@ -53,6 +58,8 @@ class StackedPublicationRedrive
     reason =
       if unrepaired_validation_failure?(workflow, step, run)
         :validation_failure_unrepaired
+      elsif repaired_head_unpublished?(workflow, step)
+        :repaired_head_unpublished
       elsif awaiting_stable_base?(run) && (parent_event || stack_base_changed_since?(job, workflow, run))
         :stack_base_changed
       end
@@ -78,6 +85,22 @@ class StackedPublicationRedrive
     awaiting = workflow.artifact(StackBaseFreshness::AWAITING_ARTIFACT)
     run.run_diagnostic&.error_class == LEGACY_VALIDATION_ERROR_CLASS &&
       awaiting.is_a?(Hash) && awaiting["reason"] == LEGACY_VALIDATION_REASON
+  end
+
+  # The trailing pr_open of a repair branch did not publish the head the
+  # branch produced: placed on a worker without it, it rebuilt the branch
+  # from an earlier implement checkpoint, replayed that onto the parent
+  # again, and conflicted. pr_open now restores the repaired head before
+  # replaying anything, so a Workflow that failed this way gets that pr_open
+  # once more. Once per Workflow: if it fails again, that failure is final.
+  def self.repaired_head_unpublished?(workflow, step)
+    details = step.details.to_h
+    return false unless details[StepDispatcher::BRANCH_PLAIN_STEP]
+    return false unless details["failure_code"] == Steps::PrOpen::StackBaseRebaseConflict::FAILURE_CODE
+    return false if workflow.artifact(ARTIFACT).to_h["reason"] == REPAIRED_HEAD_UNPUBLISHED
+
+    workflow.steps.where(kind: "stack_base_agent_rebase", state: "succeeded").where("position < ?", step.position)
+      .any? { |replay| replay.latest_run&.succeeded? && replay.latest_run.head_sha.present? }
   end
 
   def self.awaiting_stable_base?(run)

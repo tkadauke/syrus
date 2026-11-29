@@ -140,6 +140,30 @@ RSpec.describe Steps::StackBaseAgentRebase, :ci_only do
     expect(workflow.reload.artifact(StackBaseFreshness::PREPARED_ARTIFACT)).to include("ref" => parent_ref, "sha" => live)
   end
 
+  # Regression: the replayed head lived only in this workspace. The trailing
+  # pr_open ran on another worker, which could only rebuild the branch from
+  # an earlier implement checkpoint, replay that onto the parent again, and
+  # conflict.
+  it "publishes a durable checkpoint of the replayed head and keeps the base it replaced" do
+    live = restack_parent!("main edit\n")
+    record_conflict!(live)
+    workflow.set_artifact!(StackBaseFreshness::PREPARED_ARTIFACT, { "ref" => parent_ref, "sha" => @prepared })
+    allow(handler).to receive(:run_agent) do
+      File.write(child.join("shared.txt"), "main edit\nchild edit\n")
+      sh(child, "add", "shared.txt")
+      sh(child, "rebase", "--continue")
+    end
+    expect(RunCheckpointPublisher).to receive(:publish!) do |run:, **|
+      expect(run.head_sha).to eq(sh(child, "rev-parse", "HEAD"))
+      expect(run.base_sha).to eq(@child_head)
+    end
+
+    handler.call
+
+    expect(workflow.reload.artifact(StackBaseFreshness::PREPARED_ARTIFACT))
+      .to include("sha" => live, "superseded_shas" => [ @prepared ])
+  end
+
   it "refuses to run without a recorded conflict" do
     expect { handler.call }.to raise_error(Steps::Base::StepFailed, /no recorded stack-base conflict/)
   end

@@ -291,6 +291,39 @@ RSpec.describe WorkflowWorkspaceRecovery do
     )
   end
 
+  # Regression: `Workflow#runs` is ordered by created_at ascending, and the
+  # latest-mutation query appended its own order to that one, so it answered
+  # with the *oldest* mutation. A stacked child whose work had been replayed
+  # onto its parent (stack_base_agent_rebase) was rebuilt on a fresh worker
+  # from its first implement checkpoint instead, and the trailing pr_open
+  # replayed that stale head onto the parent again and conflicted.
+  it "rebuilds from the newest mutation head, not the first implement's checkpoint" do
+    first_sha = "1" * 40
+    repaired_sha = "2" * 40
+    checkpoints = [
+      [ "implement", 90, first_sha, 30.minutes.ago ],
+      [ "stack_base_agent_rebase", 91, repaired_sha, 5.minutes.ago ]
+    ].map do |kind, position, sha, at|
+      step = workflow.steps.create!(kind: kind, position: position, state: "succeeded", finished_at: at)
+      run = step.runs.create!(
+        job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider,
+        state: "succeeded", head_sha: sha, created_at: at - 1.minute, finished_at: at
+      )
+      RunCheckpoint.create!(
+        run: run, workflow: workflow, step: step, job: job, repository: job.repository, user: job.user,
+        step_kind: kind, commit_sha: sha, remote_ref: RunCheckpoint.remote_ref_for(run),
+        status: "published", published_at: at
+      )
+    end
+    recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
+    allow(WorkflowSourceSnapshots).to receive(:current_for).with(workflow).and_return(nil)
+    checkpoints.each { |checkpoint| allow(recovery).to receive(:remote_sha).with(checkpoint.remote_ref).and_return(checkpoint.commit_sha) }
+    allow(recovery).to receive(:remote_sha).with("refs/heads/#{job.branch_name}").and_return(nil)
+
+    expect(described_class.latest_mutation_head(workflow)).to eq(repaired_sha)
+    expect(recovery.mutation_recovery_point).to have_attributes(source: "run_checkpoint", sha: repaired_sha)
+  end
+
   # Between a successful prepare and the first commit, a workflow has no
   # snapshot, no published checkpoint and no branch of its own. That is the
   # normal state of a freshly prepared Job, and without a candidate here the

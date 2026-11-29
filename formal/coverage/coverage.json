@@ -3164,14 +3164,17 @@
       "class": "a",
       "prod_applied": 0,
       "prod_skipped": 0,
-      "simulator": [],
+      "simulator": [
+        "stacked_validation_repair_regrades_and_publishes_repaired_head",
+        "stacked_validation_repair_still_failing_never_publishes"
+      ],
       "status": "done",
       "id": "stack-conflict-recovery",
       "title": "An unpublished stacked Job whose work conflicts with its restacked parent is resolved by an agent, or fails once",
       "safety_or_liveness": "liveness",
       "producer": "Steps::PrOpen#ensure_stack_base_fresh!; Workflows::Base.stack_aware_pr_open; Steps::StackBaseAgentRebase",
       "done_by": "F106 (NY29)",
-      "notes": "StackConflictRecovery.lean: a resolved conflict publishes; every path ends within two pr_open attempts, never as an exhausted retry budget. A clean replay whose combined tree fails post-rebase validation takes the same branch (stack_base_validation_failed); it used to be awaiting_stable_base and was retried unchanged until the budget ran out (validation_before_never_publishes)."
+      "notes": "StackConflictRecovery.lean: a resolved conflict publishes; every path ends within two pr_open attempts, never as an exhausted retry budget. A clean replay whose combined tree fails post-rebase validation takes the same branch (stack_base_validation_failed); it used to be awaiting_stable_base and was retried unchanged until the budget ran out (validation_before_never_publishes). The repair loop runs the graders the validation did not pass whatever the child's scope selects (regrade_passing_loop_is_sound), and the trailing pr_open publishes the repaired head: a rebuild picks the newest mutation's checkpoint, and pr_open restores the repaired head before the barrier (newest_rebuild_publishes, restored_head_publishes; F161)."
     },
     {
       "id": "stranded-stacked-publication",
@@ -3190,11 +3193,12 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [
-        "stranded_stacked_publication_validation_failure_repairs"
+        "stranded_stacked_publication_validation_failure_repairs",
+        "stranded_stacked_repair_publishes_repaired_head"
       ],
       "status": "done",
       "done_by": "StackConflictRecovery.lean",
-      "notes": "A failed validation is now stack_base_validation_failed and takes pr_open's repair branch; parent moves and landings re-drive PR-less children through StackedPublicationRedrive. The issue covers Workflows that failed the old way, templates persisted before the branch existed, and parent events that were missed. Each re-drive leaves a newer Run, so it is not re-driven in a loop."
+      "notes": "A failed validation is now stack_base_validation_failed and takes pr_open's repair branch; parent moves and landings re-drive PR-less children through StackedPublicationRedrive. The issue covers Workflows that failed the old way, templates persisted before the branch existed, and parent events that were missed. Each re-drive leaves a newer Run, so it is not re-driven in a loop. A trailing repair-branch pr_open that replayed older work instead of the repaired head (repaired_head_unpublished) is re-driven once per Workflow."
     },
     {
       "id": "approval-effect-backed",

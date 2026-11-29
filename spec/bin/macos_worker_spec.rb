@@ -212,6 +212,26 @@ RSpec.describe "native macOS worker scripts" do
     end
   end
 
+  # Regression: launchd starts the worker with PATH alone, so every grader and
+  # validation it spawned ran without a locale; Ruby read UTF-8 sources as
+  # US-ASCII and a review grader failed on a tree that passed on Linux.
+  it "gives the worker a UTF-8 locale unless the env file sets one" do
+    Dir.mktmpdir do |dir|
+      env_file = File.join(dir, "worker.env")
+      write_env(env_file)
+      command = [ "bash", entrypoint, "--env-file", env_file, "--dry-run" ]
+      base_env = { "PATH" => ENV.fetch("PATH"), "HOME" => ENV.fetch("HOME") }
+
+      stdout, stderr, status = Open3.capture3(base_env, *command, unsetenv_others: true)
+      expect(status).to be_success, "expected success, got stdout=#{stdout.inspect} stderr=#{stderr.inspect}"
+      expect(stdout).to include("LANG=C.UTF-8\n")
+
+      write_env(env_file, "LANG" => "en_US.UTF-8")
+      stdout, = Open3.capture3(base_env, *command, unsetenv_others: true)
+      expect(stdout).to include("LANG=en_US.UTF-8\n")
+    end
+  end
+
   it "stamps the packaged release sha when the env file omits GIT_SHA" do
     packaged_sha = File.join(root, "GIT_SHA")
 

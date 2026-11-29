@@ -54,7 +54,27 @@ models:
   - path: app/services/steps/stack_base_agent_rebase.rb
     owner: StackBaseAgentRebase
     method: call
-    sha: f5e255c84b117e75
+    sha: bffae553d8e43d6d
+  - path: app/services/steps/pr_open.rb
+    owner: PrOpen
+    method: restore_stack_base_repair_head!
+    sha: ef6cf411e56bc779
+  - path: app/services/steps/pr_open.rb
+    owner: PrOpen
+    method: self.stack_base_repair_run
+    sha: 671fa1e5317aba85
+  - path: app/services/stack_base_validation_regrade.rb
+    owner: StackBaseValidationRegrade
+    method: self.grader_names
+    sha: 896c9698af02e502
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: force_stack_base_unverified_graders
+    sha: 22d5157357a36729
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: self.latest_mutation_head
+    sha: e38587b53576f2eb
 - model: ApprovalEffectBacking.lean
   mirrors:
   - path: app/services/mcp/tools/authorization_support.rb

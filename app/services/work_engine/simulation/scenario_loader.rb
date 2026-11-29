@@ -883,6 +883,7 @@ module WorkEngine
         end
         config.fetch("branches", {}).each { |branch, ref| world.set_branch!(branch, ref) }
         world.set_branch!(default_branch, world.labels.values.first) unless world.branch?(default_branch)
+        world.options = config.slice("post_rebase_validation", "lost_workspaces")
         @git_config = config
         world
       end

@@ -303,10 +303,23 @@ class WorkflowWorkspaceRecovery
   def latest_mutation_head
     return @latest_mutation_head if defined?(@latest_mutation_head)
 
-    @latest_mutation_head = workflow.runs.joins(:step)
+    @latest_mutation_head = self.class.latest_mutation_head(workflow)
+  end
+
+  # The head of the Workflow's newest successful mutation Run. (A class
+  # method, so `private` above does not apply.)
+  #
+  # `Workflow#runs` is already ordered by `created_at` ascending, so an
+  # `order` here only appended a tie-breaker and the answer was the *oldest*
+  # mutation. A stacked child's repaired head (stack_base_agent_rebase, after a
+  # second implement round) was then passed over for the first implement's
+  # checkpoint: the trailing pr_open rebuilt on a fresh worker from work that
+  # predated the replay, replayed it onto the parent again, and conflicted.
+  def self.latest_mutation_head(workflow)
+    workflow.runs.joins(:step)
       .where(steps: { kind: RunCheckpointPublisher::MUTATION_STEP_KINDS }, state: "succeeded")
       .where.not(head_sha: [ nil, "" ])
-      .order(Arel.sql("COALESCE(runs.finished_at, runs.created_at) DESC, runs.id DESC"))
+      .reorder(Arel.sql("COALESCE(runs.finished_at, runs.created_at) DESC, runs.id DESC"))
       .pick(:head_sha)
   end
 

@@ -249,6 +249,60 @@ RSpec.describe Steps::GraderFanout, :ci_only do
     )
   end
 
+  # Regression: pr_open's post-rebase validation failed a stacked child's
+  # combined tree, and the repair branch's grade loop selected graders by the
+  # child's own changes only. A failed grader those changes do not reach was
+  # never run again, so the loop passed and the trailing pr_open would publish
+  # the tree that had failed it.
+  describe "inside a stack-base validation repair branch" do
+    before do
+      write_config(<<~YAML)
+        grade:
+          - name: app-tests
+            run: bin/rspec spec/app
+            when_files_changed: ["app/**/*.rb"]
+          - name: migration-lint
+            run: bin/check-migrations
+            when_files_changed: ["db/**/*.rb"]
+          - name: docs-tests
+            run: bin/check-docs
+            when_files_changed: ["docs/**/*.md"]
+      YAML
+      stub_changed_files("app/models/user.rb")
+    end
+
+    def record_validation_failure!(unverified:, replayed: true)
+      detected_at = 2.minutes.ago
+      workflow.set_artifact!(Steps::PrOpen::StackBaseValidationFailed::ARTIFACT, {
+        "parent_ref" => "syrus/parent", "message" => "post-rebase validation failed",
+        "unverified_graders" => unverified, "detected_at" => detected_at.iso8601
+      })
+      return unless replayed
+
+      workflow.set_artifact!("stack_base_agent_rebase", { "parent_ref" => "syrus/parent", "resolved_at" => (detected_at + 30.seconds).iso8601 })
+    end
+
+    it "runs the graders the combined tree did not pass even when the child's changes do not select them" do
+      record_validation_failure!(unverified: %w[migration-lint])
+
+      handler.call
+
+      expect(workflow.steps.where(kind: "grader").map { |grader| grader.details["name"] }).to contain_exactly("app-tests", "migration-lint")
+      expect(step.reload.details[Steps::GraderFanout::SELECTION_EXPLANATIONS_ARTIFACT_KEY]).to include(
+        include("name" => "migration-lint", "selected" => true, "explanation" => "post_rebase_validation_failure"),
+        include("name" => "docs-tests", "selected" => false)
+      )
+    end
+
+    it "selects by changed files alone until the repair branch has replayed the work" do
+      record_validation_failure!(unverified: %w[migration-lint], replayed: false)
+
+      handler.call
+
+      expect(workflow.steps.where(kind: "grader").map { |grader| grader.details["name"] }).to contain_exactly("app-tests")
+    end
+  end
+
   it "records the CI-phase target set for landing workflows so main-only targets surface as a pre-merge delta" do
     write_config(<<~YAML)
       grade:

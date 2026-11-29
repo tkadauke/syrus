@@ -395,6 +395,18 @@ With a git world:
   publish; `auto_merge` and merge trains merge the PRs. `auto_merge` first
   asks the real `AutoMergeGate` whether the PR is still approved, and fails
   "PR is not approved" when it is not.
+- A stacked Job's validation repair runs too. `git.post_rebase_validation:
+  { graders: [ a, b ], fails: { a: 1 } }` makes pr_open's post-rebase
+  validation fail (`a` fails once; graders after it are not run) and records
+  what `Steps::PrOpen` records; `stack_base_agent_rebase` replays the work
+  onto the live parent and checkpoints it; `grader_fanout` materializes the
+  graders the real `StackBaseValidationRegrade` names (script them as
+  `grader:<name>`). `git.lost_workspaces: [ { step: pr_open, occurrence: 2 } ]`
+  starts that Step on a worker without the workspace: the branch is rebuilt
+  from the published checkpoint at the newest mutation head the real
+  `WorkflowWorkspaceRecovery.latest_mutation_head` names. Agentic commit
+  steps and `stack_base_agent_rebase` publish checkpoints as the real steps
+  do.
 - PRs carry GitHub reviews, which `pr_reviews` returns to the poll and the
   gate.
 - GitHub calls the model does not cover raise a `StandardError` and are

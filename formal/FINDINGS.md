@@ -5055,6 +5055,60 @@ inside the rebase's success transition, out of the row-lock order -- the bug
 too.
 
 ---
+## F161. A stacked child's validation repair graded other graders and published from the wrong head — fixed
+
+**Evidence.** Production, read-only. A stacked child built in two implement
+rounds replayed cleanly onto its amended parent, but pr_open's post-rebase
+validation failed a review grader. The repair branch (F106) replayed the work
+again without an agent, its grade loop passed, and the trailing pr_open
+failed with `stack_base_rebase_conflict`. Its log: "rebuilt <branch> from
+refs/syrus/checkpoints/runs/<first implement run>"; the barrier then ran a
+plain `git rebase <parent>` over that head and conflicted add/add on the
+parent's own superseded commits. The Job failed with its replayed, graded head
+unpublished. Three causes:
+
+1. `WorkflowWorkspaceRecovery#latest_mutation_head` appended its order to
+   `Workflow#runs`' `order(:created_at)`, so it answered with the *oldest*
+   mutation head, and a rebuild on a fresh worker picked the first implement's
+   checkpoint (`oldest_rebuild_fails`). `stack_base_agent_rebase` also
+   published no checkpoint, so its head had no durable ref at all.
+2. The repair loop selected graders by the child's changes only; a grader the
+   validation did not pass but the child's changes do not reach was never run
+   again, so a passing loop did not imply a sound tree
+   (`scope_only_publishes_unsound`). (Here the failed grader happened to be
+   repo-wide and passed in the loop.)
+3. The validation itself failed for an environmental reason: on the native
+   macOS worker (launchd starts it with PATH only) Ruby read UTF-8 sources as
+   US-ASCII, and the grader raised "invalid byte sequence in US-ASCII" on a
+   tree that passed on a Linux worker. pr_open also gave its validation
+   commands neither the plugins' step environment nor `SYRUS_BASE_REF`, so a
+   focused grader chose different tests there than in the loop.
+
+**Fix.** `latest_mutation_head` reorders (and is a class method the simulator
+calls); `stack_base_agent_rebase` publishes a checkpoint of the replayed head
+and keeps the base it replaced. pr_open records each review grader's
+validation outcome (`unverified_graders`), and `StackBaseValidationRegrade`
+makes the repair loop's `grader_fanout` run those graders whatever the scope
+says (`regrade_passing_loop_is_sound`). The trailing pr_open restores the
+repaired head (branch, checkpoint, or source snapshot) before the barrier, so
+it replays only if the parent moved since, from the base the replay recorded
+(`newest_rebuild_publishes`, `restored_head_publishes`). pr_open's validation
+gets the grader environment, `bin/macos-worker` defaults `LANG=C.UTF-8`, and
+`StackedPublicationRedrive` re-drives a trailing pr_open that failed this way
+once (`repaired_head_unpublished`).
+
+**Specs.** All red before: `workflow_workspace_recovery_spec.rb` "rebuilds
+from the newest mutation head"; `grader_fanout_spec.rb` "runs the graders the
+combined tree did not pass"; `pr_open_spec.rb` "records which review graders
+the combined tree did not pass" and "restores the replayed head";
+`stack_base_agent_rebase_spec.rb` "publishes a durable checkpoint";
+`stacked_publication_redrive_spec.rb` "re-drives that pr_open once";
+`macos_worker_spec.rb` "gives the worker a UTF-8 locale". Simulator:
+`stacked_validation_repair_regrades_and_publishes_repaired_head`,
+`stacked_validation_repair_still_failing_never_publishes`,
+`stranded_stacked_repair_publishes_repaired_head`.
+
+---
 ## F160. A CI repair held behind a moved main on a queued Job waited forever — fixed
 
 Found by the simulator fuzzer on `queued_job_with_published_pr_converges`.

@@ -23,7 +23,15 @@ module WorkEngine
     #                                  rebase steps rebase onto the base branch
     #                                  the real RebaseTarget / StackRebasePlan
     #                                  chose, and fail the way a fetch of a
-    #                                  missing ref fails.
+    #                                  missing ref fails. pr_open's post-rebase
+    #                                  validation fails as `git.post_rebase_validation`
+    #                                  says; stack_base_agent_rebase replays
+    #                                  the handed-over work; grader_fanout
+    #                                  materializes the graders the real
+    #                                  StackBaseValidationRegrade names; and
+    #                                  a Step `git.lost_workspaces` names is
+    #                                  rebuilt from the checkpoint the real
+    #                                  WorkflowWorkspaceRecovery picks.
     class GitEffects
       COMMIT_STEP_KINDS = %w[implement respond analyze_and_fix landing_fix run_skill].freeze
       PUSH_STEP_KINDS = %w[push force_push push_after_rebase push_agent_rebase stack_force_push].freeze
@@ -34,7 +42,7 @@ module WorkEngine
       CHAINED_STEP_KINDS = (MERGE_STEP_KINDS + MERGE_TRAIN_STEP_KINDS).freeze
       HANDLED_STEP_KINDS = (
         COMMIT_STEP_KINDS + PUSH_STEP_KINDS + MERGE_STEP_KINDS + MERGE_TRAIN_STEP_KINDS +
-          %w[pr_open auto_rebase agent_rebase stack_auto_rebase stack_agent_rebase]
+          %w[pr_open auto_rebase agent_rebase stack_auto_rebase stack_agent_rebase stack_base_agent_rebase grader_fanout]
       ).freeze
 
       Failure = Data.define(:failure_code, :error_message, :problem_code)
@@ -48,6 +56,8 @@ module WorkEngine
         @pending_pushes = Hash.new { |hash, key| hash[key] = {} }
         @poll_fingerprints = {}
         @polled_job_ids = Set.new
+        @validation_results = {}
+        @lost_workspace_steps = Set.new
       end
 
       def handles?(step_kind) = HANDLED_STEP_KINDS.include?(step_kind.to_s)
@@ -111,6 +121,8 @@ module WorkEngine
         when "agent_rebase" then agent_rebase!(run)
         when "stack_auto_rebase" then stack_auto_rebase!(run)
         when "stack_agent_rebase" then stack_agent_rebase!(run)
+        when "stack_base_agent_rebase" then stack_base_agent_rebase!(run)
+        when "grader_fanout" then regrade_stack_base_validation!(run)
         when *MERGE_STEP_KINDS then merge_job!(run)
         when *MERGE_TRAIN_STEP_KINDS then merge_train!(run, outcome)
         end
@@ -246,7 +258,18 @@ module WorkEngine
         end
         job.update_columns(branch_name: checkout.branch) if job.branch_name.blank?
         run.update_columns(head_sha: checkout.head)
+        publish_checkpoint!(run)
         nil
+      end
+
+      # Mirrors Steps::Base#publish_run_checkpoint!: a mutation Run's head
+      # gets a durable ref a rebuilt workspace can be restored from.
+      def publish_checkpoint!(run)
+        RunCheckpoint.create!(
+          run: run, workflow: run.workflow, step: run.step, job: run.job, repository: run.job.repository,
+          user: run.job.user, step_kind: run.step.kind, commit_sha: run.head_sha, base_sha: run.base_sha,
+          remote_ref: RunCheckpoint.remote_ref_for(run), status: "published", published_at: Time.current
+        )
       end
 
       # Mirrors Steps::PrOpen's publication: the stack-base barrier (the real
@@ -258,7 +281,13 @@ module WorkEngine
         checkout = checkout_for(job)
         base = RebaseTarget.branch_for(job: job, workflow: workflow)
 
+        failure = rebuild_lost_workspace!(run, checkout)
+        return failure if failure
+
         if StackBaseFreshness.applicable?(job, base)
+          failure = restore_stack_base_repair_head!(workflow, checkout)
+          return failure if failure
+
           failure = ensure_stack_base_fresh!(workflow, job, checkout, base)
           return failure if failure
 
@@ -348,9 +377,33 @@ module WorkEngine
           path: simulated_path(workflow.job),
           parent_ref: base,
           fetch_live: -> { world.resolve(base) },
-          validator: -> { true },
+          validator: -> { post_rebase_validation_passed?(workflow) },
           log: ->(message) { events << message }
         )
+      end
+
+      # Stands in for PrOpen#post_rebase_validation_passed?. Without
+      # `git.post_rebase_validation` every rebased tree passes. With it, the
+      # listed review graders run in order; one with failures left in `fails`
+      # fails (using one up) and the rest are not run, which is the record
+      # pr_open keeps for its repair branch.
+      def post_rebase_validation_passed?(workflow)
+        config = world.options["post_rebase_validation"].to_h
+        @remaining_validation_failures ||= config["fails"].to_h.to_h { |name, count| [ name.to_s, count.to_i ] }
+        passed = true
+        @validation_results[workflow.id] = Array(config["graders"]).map(&:to_s).map do |name|
+          outcome = if !passed
+            "not_run"
+          elsif @remaining_validation_failures[name].to_i.positive?
+            @remaining_validation_failures[name] -= 1
+            passed = false
+            "failed"
+          else
+            "passed"
+          end
+          { "name" => name, "outcome" => outcome }
+        end
+        passed
       end
 
       def ensure_stack_base_fresh!(workflow, job, checkout, base)
@@ -366,6 +419,11 @@ module WorkEngine
         workflow.set_artifact!(Steps::PrOpen::StackBaseRebaseConflict::ARTIFACT, e.evidence.merge("message" => e.message, "detected_at" => Time.current.iso8601))
         events << "stack base rebase conflict for #{job.slug}: #{e.evidence["conflicted_files"].to_a.map { |file| file["path"] }.join(", ")}"
         Failure.new(failure_code: Steps::PrOpen::StackBaseRebaseConflict::FAILURE_CODE, problem_code: "stack_base_rebase_conflict", error_message: e.message)
+      rescue StackBaseFreshness::ValidationFailed => e
+        record = Steps::PrOpen.stack_base_validation_record(e, @validation_results.delete(workflow.id).to_a)
+        workflow.set_artifact!(Steps::PrOpen::StackBaseValidationFailed::ARTIFACT, record)
+        events << "post-rebase validation failed for #{job.slug}; unverified: #{Array(record["unverified_graders"]).join(", ")}"
+        Failure.new(failure_code: Steps::PrOpen::StackBaseValidationFailed::FAILURE_CODE, problem_code: "stack_base_validation_failed", error_message: e.message)
       rescue StackBaseFreshness::Error => e
         workflow.set_artifact!(StackBaseFreshness::AWAITING_ARTIFACT, e.evidence.merge(
           "reason" => e.class.name.demodulize.underscore, "message" => e.message, "detected_at" => Time.current.iso8601
@@ -412,6 +470,128 @@ module WorkEngine
         checkout_for(job).head = tip if branch == job.branch_name
         run.update_columns(head_sha: tip)
         events << "agent_rebase resolved #{branch} onto #{base} at #{short(tip)}"
+        nil
+      end
+
+      # Mirrors Steps::StackBaseAgentRebase: replays the work pr_open handed
+      # over onto the parent's live head, from the base pr_open recorded (the
+      # agent resolves any conflict), records the live head as the new
+      # prepared base, and publishes a checkpoint of the replayed head.
+      def stack_base_agent_rebase!(run)
+        workflow = run.workflow
+        job = run.job
+        record = [ Steps::PrOpen::StackBaseRebaseConflict::ARTIFACT, Steps::PrOpen::StackBaseValidationFailed::ARTIFACT ]
+          .map { |key| workflow.artifact(key) }
+          .select { |entry| entry.is_a?(Hash) && entry["parent_ref"].present? }
+          .max_by { |entry| entry["detected_at"].to_s }
+        unless record
+          return Failure.new(failure_code: "stack_base_rebase_conflict", problem_code: "stack_base_rebase_conflict",
+                             error_message: "stack_base_agent_rebase: no recorded stack-base conflict to resolve")
+        end
+        parent_ref = record["parent_ref"]
+        return missing_ref_failure("stack_base_agent_rebase", parent_ref) unless world.branch?(parent_ref)
+
+        checkout = checkout_for(job)
+        live = world.resolve(parent_ref)
+        pre = checkout.head
+        prepared = record["prepared_sha"].presence || workflow.artifact(StackBaseFreshness::PREPARED_ARTIFACT).to_h["sha"]
+        upstream = prepared.present? && world.commit?(prepared) && world.ancestor?(prepared, pre) ? prepared : live
+        checkout.head = world.rebase(head: pre, onto: live, upstream: upstream, resolve: true).tip
+        StackBaseFreshness.record_replayed_base!(workflow, ref: parent_ref, sha: live)
+        workflow.set_artifact!("stack_base_agent_rebase", {
+          "parent_ref" => parent_ref, "live_sha" => live, "pre_sha" => pre, "post_sha" => checkout.head,
+          "resolved_at" => Time.current.iso8601
+        })
+        run.update_columns(head_sha: checkout.head, base_sha: pre)
+        publish_checkpoint!(run)
+        events << "stack_base_agent_rebase replayed #{job.slug} onto #{parent_ref} at #{short(checkout.head)}"
+        nil
+      end
+
+      # Mirrors the part of Steps::GraderFanout that judges a stack-base
+      # repair: the graders the real StackBaseValidationRegrade names are
+      # materialized after the fanout (the linked-list shape), required, and
+      # grader_collect waits for them. Every other fanout passes through.
+      def regrade_stack_base_validation!(run)
+        fanout = run.step
+        workflow = run.workflow
+        names = StackBaseValidationRegrade.grader_names(workflow)
+        return if names.empty?
+        return if workflow.steps.where(kind: "grader", iteration: fanout.iteration, loop_id: fanout.loop_id).where("position > ?", fanout.position).exists?
+
+        continuation = fanout.next_step
+        Step.transaction do
+          workflow.steps.where("position > ?", fanout.position).update_all([ "position = position + ?", names.size ])
+          graders = names.each_with_index.map do |name, index|
+            Step.create!(workflow: workflow, kind: "grader", position: fanout.position + 1 + index, iteration: fanout.iteration,
+                         loop_id: fanout.loop_id, details: { "name" => name, "required" => true, "phase" => "review" },
+                         depends_on_ids: [ fanout.id ])
+          end
+          ([ fanout ] + graders).each_cons(2) { |from, to| from.update!(next_step_id: to.id) }
+          graders.last.update!(next_step_id: continuation&.id)
+          continuation&.update!(depends_on_ids: graders.map(&:id))
+        end
+        events << "grader_fanout regrades #{names.join(", ")} for #{workflow.job.slug}: the combined tree #{StackBaseValidationRegrade::REASON}"
+        nil
+      end
+
+      # Mirrors WorkflowWorkspace#restore_durable_workflow_progress! for a Run
+      # placed on a worker without the workspace (`git.lost_workspaces`): the
+      # branch is rebuilt from the published checkpoint at the Workflow's
+      # newest mutation head, as the real
+      # WorkflowWorkspaceRecovery.latest_mutation_head names it, or the Run
+      # refuses to guess.
+      def rebuild_lost_workspace!(run, checkout)
+        return unless lost_workspace_before?(run)
+
+        workflow = run.workflow
+        head = WorkflowWorkspaceRecovery.latest_mutation_head(workflow)
+        return if head.blank?
+
+        point = RunCheckpoint.published.where(workflow_id: workflow.id, commit_sha: head).order(:published_at, :id).last
+        unless point
+          message = "Workflow ##{workflow.id} already produced work, but no published checkpoint holds its latest head " \
+                    "#{short(head)}; refusing to rebuild the workspace from the base tip"
+          events << "workspace lost for #{run.job.slug}: #{message}"
+          return Failure.new(failure_code: nil, problem_code: nil, error_message: message)
+        end
+
+        checkout.head = point.commit_sha
+        events << "rebuilt #{checkout.branch} for #{run.job.slug} from #{point.remote_ref} at #{short(point.commit_sha)}"
+        nil
+      end
+
+      # `git.lost_workspaces: [ { step: pr_open, occurrence: 2 } ]`: the
+      # Workflow's second pr_open Step starts on a worker without the
+      # workspace (once).
+      def lost_workspace_before?(run)
+        step = run.step
+        return false if @lost_workspace_steps.include?(step.id)
+
+        occurrence = run.workflow.steps.where(kind: step.kind).where("position <= ?", step.position).count
+        lost = Array(world.options["lost_workspaces"]).any? do |entry|
+          entry.to_h["step"].to_s == step.kind && entry.to_h["occurrence"].to_i == occurrence
+        end
+        @lost_workspace_steps << step.id if lost
+        lost
+      end
+
+      # Mirrors PrOpen#restore_stack_base_repair_head!: the Run the real
+      # Steps::PrOpen.stack_base_repair_run names is restored from its
+      # checkpoint unless the checkout already holds its head.
+      def restore_stack_base_repair_head!(workflow, checkout)
+        repaired = Steps::PrOpen.stack_base_repair_run(workflow)
+        return if repaired.nil? || (checkout.head && world.ancestor?(repaired.head_sha, checkout.head))
+
+        checkpoint = RunCheckpoint.published.find_by(run_id: repaired.id)
+        unless checkpoint
+          return Failure.new(failure_code: nil, problem_code: nil,
+                             error_message: "pr_open: Run ##{repaired.id} head #{repaired.head_sha} is absent from the workspace; no trusted workflow source snapshot is available")
+        end
+
+        lost = checkout.head
+        checkout.head = checkpoint.commit_sha
+        events << "pr_open restored the repaired head #{short(checkpoint.commit_sha)} of #{workflow.job.slug} over #{short(lost)}"
         nil
       end
 

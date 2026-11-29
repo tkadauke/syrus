@@ -117,6 +117,49 @@ RSpec.describe StackedPublicationRedrive do
       expect(described_class.candidate(child)&.reason).to eq(:validation_failure_unrepaired)
     end
 
+    # Regression: the trailing pr_open of a repair branch ran on a worker
+    # without the replayed head, rebuilt the branch from the first implement's
+    # checkpoint, replayed that onto the parent again, and conflicted. pr_open
+    # now restores the repaired head first; a Workflow that already failed
+    # that way gets that pr_open once more.
+    describe "a trailing pr_open that replayed older work instead of the repaired head" do
+      let!(:replay_step) { Step.create!(workflow: workflow, kind: "stack_base_agent_rebase", position: 2, state: "succeeded") }
+      let!(:trailing_pr_open) do
+        Step.create!(workflow: workflow, kind: "pr_open", position: 3, state: "failed",
+                     details: { StepDispatcher::BRANCH_PLAIN_STEP => true, "failure_code" => "stack_base_rebase_conflict" })
+      end
+      let!(:trailing_run) do
+        Run.create!(job: child, step: trailing_pr_open, trigger_kind: "initial", agent_provider: "claude", state: "failed",
+                    finished_at: 10.minutes.ago)
+      end
+
+      before do
+        pr_open_step.update!(details: pr_open_step.details.merge("try_branch_expanded" => true, "failure_code" => "stack_base_validation_failed"))
+        Run.create!(job: child, step: replay_step, trigger_kind: "initial", agent_provider: "claude", state: "succeeded",
+                    head_sha: "2" * 40, finished_at: 20.minutes.ago)
+      end
+
+      it "re-drives that pr_open once" do
+        expect(described_class.candidate(child)).to have_attributes(reason: :repaired_head_unpublished, step: trailing_pr_open, run: trailing_run)
+
+        result = described_class.call(described_class.candidate(child))
+
+        expect(result).to be_started
+        expect(trailing_pr_open.reload.state).to eq("queued")
+        expect(workflow.reload.artifact(described_class::ARTIFACT)).to include("reason" => "repaired_head_unpublished")
+        trailing_pr_open.update!(state: "failed")
+        workflow.update!(state: "failed")
+        Run.create!(job: child, step: trailing_pr_open, trigger_kind: "initial", agent_provider: "claude", state: "failed", finished_at: Time.current)
+        expect(described_class.candidate(child.reload)).to be_nil
+      end
+
+      it "leaves it alone when no replay produced a head" do
+        replay_step.update!(state: "failed")
+
+        expect(described_class.candidate(child)).to be_nil
+      end
+    end
+
     it "ignores a Job that already has a PR" do
       legacy_validation_failure!
       child.update!(pr_number: 77, branch_name: "syrus/issue-42")

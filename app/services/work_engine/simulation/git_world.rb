@@ -66,6 +66,11 @@ module WorkEngine
 
       attr_reader :seed, :branches, :pull_requests, :default_branch, :merge_method
       attr_accessor :delete_branch_on_merge
+      # Scenario knobs for step effects (see GitEffects): the outcome of
+      # pr_open's post-rebase validation, and workspaces a worker loses.
+      attr_writer :options
+
+      def options = @options || {}
 
       def initialize(seed:, default_branch: "main", delete_branch_on_merge: true, merge_method: "rebase")
         raise ArgumentError, "unknown merge method #{merge_method.inspect}" unless MERGE_METHODS.include?(merge_method.to_s)

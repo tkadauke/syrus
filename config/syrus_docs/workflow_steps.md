@@ -1003,9 +1003,16 @@ second conflict in that last `pr_open` fails the Workflow instead of resolving
 again. A replay that applies cleanly but whose combined tree fails the
 required review-phase graders fails with `stack_base_validation_failed` and
 expands the same branch: the work is replayed again and `landing_fix` repairs
-the combined tree before the last `pr_open`. The failed replay is undone
-before the step fails, so a rebased tree that failed validation is never
-published. A parent that keeps moving ends as `awaiting_stable_base`, which is
+the combined tree before the last `pr_open`. That grade loop always runs the
+graders the combined tree did not pass (the one that failed, and any it
+stopped before they ran), even when the Job's own changes would not select
+them, so the last `pr_open` publishes only a tree that passed them. The last
+`pr_open` publishes the head the branch produced; it replays again only if
+the parent moved since. The failed replay is undone before the step fails, so
+a rebased tree that failed validation is never published. Post-rebase
+validation runs each grader command with the same environment the grader
+Step gives it, including the base branch a focused grader selects tests
+against. A parent that keeps moving ends as `awaiting_stable_base`, which is
 retried, and the Job is re-driven when its parent is amended or lands; a
 stacked Job that never got its PR is not left failed with nothing to pick it
 up again.

@@ -62,6 +62,18 @@ class StackBaseFreshness
     workflow.set_artifact!(PREPARED_ARTIFACT, { "ref" => ref, "sha" => sha, "recorded_at" => Time.current.iso8601 })
   end
 
+  # Records the parent head a replay outside this barrier
+  # (stack_base_agent_rebase) put the work on. Last write wins, and the heads
+  # it replaces are kept the way the barrier keeps them (see #record_prepared!).
+  def self.record_replayed_base!(workflow, ref:, sha:)
+    previous = workflow.artifact(PREPARED_ARTIFACT)
+    superseded = previous.is_a?(Hash) ? [ previous["sha"], *Array(previous["superseded_shas"]) ] : []
+    superseded = (superseded.compact_blank - [ sha ]).uniq.first(MAX_SUPERSEDED_BASES)
+    workflow.set_artifact!(PREPARED_ARTIFACT, {
+      "ref" => ref, "sha" => sha, "superseded_shas" => superseded.presence, "recorded_at" => Time.current.iso8601
+    }.compact)
+  end
+
   # fetch_live:  -> String sha of the live parent head (fetches into the workspace)
   # validator:   -> true/false (or raises) post-rebase validation
   def initialize(workflow:, git:, path:, parent_ref:, fetch_live:, validator:, max_rebases: MAX_REBASES, log: nil)
@@ -140,12 +152,7 @@ class StackBaseFreshness
   # replayed onto a new parent head, the old one is the only record of where
   # the validated commits' own changes begin (own_base_of).
   def record_prepared!(sha)
-    previous = @workflow.artifact(PREPARED_ARTIFACT)
-    superseded = previous.is_a?(Hash) ? [ previous["sha"], *Array(previous["superseded_shas"]) ] : []
-    superseded = (superseded.compact_blank - [ sha ]).uniq.first(MAX_SUPERSEDED_BASES)
-    @workflow.set_artifact!(PREPARED_ARTIFACT, {
-      "ref" => @parent_ref, "sha" => sha, "superseded_shas" => superseded.presence, "recorded_at" => Time.current.iso8601
-    }.compact)
+    self.class.record_replayed_base!(@workflow, ref: @parent_ref, sha: sha)
   end
 
   # Replays only the child's own commits (prepared..HEAD) so commits of the

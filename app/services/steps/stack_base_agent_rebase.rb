@@ -42,11 +42,16 @@ module Steps
       post_sha = head_sha
       fail_with!(:stack_base_rebase_conflict, "stack_base_agent_rebase: HEAD did not move after rebasing onto #{parent_ref}") if post_sha == pre_sha
 
-      workflow.set_artifact!(StackBaseFreshness::PREPARED_ARTIFACT, { "ref" => parent_ref, "sha" => live, "recorded_at" => Time.current.iso8601 })
+      StackBaseFreshness.record_replayed_base!(workflow, ref: parent_ref, sha: live)
       workflow.set_artifact!("stack_base_agent_rebase", { "parent_ref" => parent_ref, "live_sha" => live,
                                                            "pre_sha" => pre_sha, "post_sha" => post_sha,
                                                            "resolved_at" => Time.current.iso8601 })
-      run.update!(head_sha: post_sha)
+      run.update!(head_sha: post_sha, base_sha: pre_sha)
+      # The replayed head exists only in this workspace until pr_open pushes
+      # it. Without a durable ref, a trailing pr_open placed on another worker
+      # could only rebuild from older work and replay that onto the parent
+      # again.
+      publish_run_checkpoint!
       log("stack_base_agent_rebase: rebased #{pre_sha.first(7)} -> #{post_sha.first(7)} onto #{parent_ref} (#{live.first(9)})")
     end
 
