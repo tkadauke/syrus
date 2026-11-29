@@ -17,7 +17,7 @@ export type NativeCaptureSource = "camera" | "photos" | "files" | "scan" | "scre
 export type NativeIntakeError = "policy" | "read"
 export type NativeWalkthroughIntakeResult = "accepted" | "retry" | "rejected"
 
-type NativeIntakeHandler = {
+export type NativeIntakeHandler = {
   postMessage: (request: {
     action: "list" | "read" | "readChunk" | "acknowledge" | "capture" | "stopScreencast" | "cancelScreencast"
     id?: string
@@ -26,12 +26,6 @@ type NativeIntakeHandler = {
     offset?: number
     length?: number
   }) => Promise<unknown>
-}
-
-declare global {
-  interface Window {
-    webkit?: { messageHandlers?: { syrusIntake?: NativeIntakeHandler } }
-  }
 }
 
 const importsInFlight = new Set<string>()
