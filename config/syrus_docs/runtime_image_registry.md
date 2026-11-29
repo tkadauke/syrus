@@ -4,7 +4,7 @@ The Runtime Image Service publishes and distributes runtime images (Syrus bases,
 
 ## Settings
 
-Registry connection details and credentials are environment variables on web and worker processes. Runtime image policy is managed at **Admin → Environment Policy**. The page reports non-secret registry status and configures builder concurrency and resource ceilings, vulnerability and prohibited-package gates, supported ABI and automatic rollback thresholds, severe-revocation behavior, worker cache limits, and the optional executable `/scratch` profile. Every change is audited. Deployment environment variables remain an explicit override for builder and container-execution tuning.
+Registry connection details and credentials are environment variables on web and worker processes. Runtime image policy is managed at **Admin → Environment Policy**. The page reports non-secret registry status and configures builder concurrency and resource ceilings, vulnerability and prohibited-package gates, supported ABI and automatic rollback thresholds, severe-revocation behavior, worker cache limits, and the optional executable `/scratch` profile. Its **Manage build-network rules** link opens the administrator UI for adding, editing, and deleting allowed destinations and required internal mirrors. Every change is audited. Deployment environment variables remain an explicit override for builder and container-execution tuning.
 
 | Variable | Purpose |
 |---|---|

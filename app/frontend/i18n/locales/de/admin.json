@@ -810,6 +810,11 @@
     "save": "Richtlinie speichern",
     "saving": "Wird gespeichert..."
   },
+  "environment_network_rules": {
+    "heading": "Build-Netzwerkregeln", "description": "Erlaube nur deklarierte Build-Ziele und leite Paketökosysteme über erforderliche interne Spiegelserver.", "back": "Zurück zur Umgebungsrichtlinie", "loading": "Build-Netzwerkregeln werden geladen...", "error_load": "Build-Netzwerkregeln konnten nicht geladen werden.",
+    "add_heading": "Ziel hinzufügen", "rules_heading": "Konfigurierte Ziele", "empty": "Keine Build-Netzwerkziele sind konfiguriert.", "source_class": "Zieltyp", "host": "Host", "port": "Port", "path_prefix": "Pfadpräfix", "ecosystem": "Ökosystem", "choose_ecosystem": "Ökosystem auswählen", "note": "Operator-Notiz", "enabled": "Aktiviert", "disabled": "Deaktiviert", "required_mirror": "Erforderlicher Spiegelserver", "add": "Regel hinzufügen", "save": "Regel speichern", "saving": "Wird gespeichert...", "cancel": "Abbrechen", "edit": "Bearbeiten", "delete": "Löschen", "delete_confirm": "Diese Build-Netzwerkregel löschen?", "error_save": "Build-Netzwerkregel konnte nicht gespeichert werden.", "error_delete": "Build-Netzwerkregel konnte nicht gelöscht werden.",
+    "source_classes": { "os_mirror": "OS-Paketspiegel", "language_registry": "Sprachpaket-Registry", "source_host": "Quellhost", "artifact_registry": "Artefakt-Registry", "exact_domain": "Exakte Domain", "repository_namespace": "Repository-Namensraum", "internal_mirror": "Interner Spiegelserver" }
+  },
   "retention_settings": {
     "heading": "Aufbewahrungseinstellungen",
     "loading": "Aufbewahrungseinstellungen werden geladen...",
@@ -1337,6 +1342,7 @@
   "aria_settings": "Admin-Einstellungen",
   "aria_retention_settings": "Admin-Aufbewahrungseinstellungen",
   "aria_environment_policy": "Admin-Richtlinie für Coworker-Umgebungen",
+  "aria_environment_network_rules": "Admin-Build-Netzwerkregeln",
   "aria_invitations": "Admin-Einladungen",
   "aria_installations": "Admin-Installationen",
   "aria_features": "Admin-Features",

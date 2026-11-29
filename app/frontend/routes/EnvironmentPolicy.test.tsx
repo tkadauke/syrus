@@ -15,7 +15,7 @@ const payload = {
     scratch: { profile: "standard" as const, size: "1g" }
   },
   registry: { configured: true, url: "https://registry.example", repository_prefix: "syrus" },
-  network_rules_path: "/api/v1/admin/runtime_image_build_network_rules"
+  network_rules_path: "/admin/environment_policy/network_rules"
 }
 
 function renderPage() {
@@ -41,5 +41,6 @@ describe("EnvironmentPolicy", () => {
     expect(String(fetchSpy.mock.calls[1][0])).toBe("/api/v1/app/admin/environment_policy")
     expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).environment_policy.builder.max_concurrent_builds).toBe(4)
     expect(screen.getByRole("link", { name: "Manage retention settings" })).toHaveAttribute("href", "/admin/retention_settings")
+    expect(screen.getByRole("link", { name: "Manage build-network rules" })).toHaveAttribute("href", "/admin/environment_policy/network_rules")
   })
 })

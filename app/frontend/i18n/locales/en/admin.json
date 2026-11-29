@@ -982,6 +982,11 @@
     "save": "Save policy",
     "saving": "Saving..."
   },
+  "environment_network_rules": {
+    "heading": "Build-network rules", "description": "Allow only declared build destinations and route package ecosystems through required internal mirrors.", "back": "Back to environment policy", "loading": "Loading build-network rules...", "error_load": "Unable to load build-network rules.",
+    "add_heading": "Add destination", "rules_heading": "Configured destinations", "empty": "No build-network destinations are configured.", "source_class": "Destination type", "host": "Host", "port": "Port", "path_prefix": "Path prefix", "ecosystem": "Ecosystem", "choose_ecosystem": "Choose an ecosystem", "note": "Operator note", "enabled": "Enabled", "disabled": "Disabled", "required_mirror": "Required mirror", "add": "Add rule", "save": "Save rule", "saving": "Saving...", "cancel": "Cancel", "edit": "Edit", "delete": "Delete", "delete_confirm": "Delete this build-network rule?", "error_save": "Unable to save build-network rule.", "error_delete": "Unable to delete build-network rule.",
+    "source_classes": { "os_mirror": "OS package mirror", "language_registry": "Language package registry", "source_host": "Source host", "artifact_registry": "Artifact registry", "exact_domain": "Exact domain", "repository_namespace": "Repository namespace", "internal_mirror": "Internal mirror" }
+  },
   "retention_settings": {
     "heading": "Retention settings",
     "loading": "Loading retention settings...",
@@ -1509,6 +1514,7 @@
   "aria_settings": "Admin settings",
   "aria_retention_settings": "Admin retention settings",
   "aria_environment_policy": "Admin coworker environment policy",
+  "aria_environment_network_rules": "Admin build-network rules",
   "aria_invitations": "Admin invitations",
   "aria_installations": "Admin installations",
   "aria_features": "Admin features",

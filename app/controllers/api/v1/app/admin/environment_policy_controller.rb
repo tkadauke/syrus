@@ -27,11 +27,11 @@ module Api
               policy: CoworkerEnvironmentPolicy.current,
               registry: registry ? { configured: true, url: registry.url, repository_prefix: registry.repository_prefix,
                                       secure: registry.secure?, roles: RuntimeImages::OciRegistry::Configuration::ROLES.index_with { |role| registry.credential?(role) } } : { configured: false },
-              network_rules_path: "/api/v1/admin/runtime_image_build_network_rules"
+              network_rules_path: "/admin/environment_policy/network_rules"
             }
           rescue RuntimeImages::Error => error
             { policy: CoworkerEnvironmentPolicy.current, registry: { configured: false, error: error.message },
-              network_rules_path: "/api/v1/admin/runtime_image_build_network_rules" }
+              network_rules_path: "/admin/environment_policy/network_rules" }
           end
         end
       end
