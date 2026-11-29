@@ -292,6 +292,9 @@ describe("ReviewWorkspaceRoute", () => {
     ).toEqual(["Approve for landing (A)", "Give feedback", "Defer for this session"])
     expect(within(actions).getByRole("button", { name: "Approve for landing (A)" })).toBeInTheDocument()
     expect(within(actions).getByRole("button", { name: "Give feedback" })).toHaveTextContent("Give feedback (F)")
+    const approve = within(actions).getByRole("button", { name: "Approve for landing (A)" })
+    const findings = within(actions).getByRole("region", { name: "Risk and review findings" })
+    expect(approve.compareDocumentPosition(findings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it("owns mobile scrolling inside the fixed dynamic-viewport workspace", async () => {
