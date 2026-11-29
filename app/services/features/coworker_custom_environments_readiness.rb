@@ -24,7 +24,12 @@ module Features
     def plugins
       enabled = PluginRecord.where(name: REQUIRED_PLUGINS, enabled: true).pluck(:name)
       missing = REQUIRED_PLUGINS - enabled
-      check("plugins", missing.empty?, "Required plugins are enabled.", "Enable: #{missing.join(', ')}.")
+      unhealthy = enabled.reject { |name| Syrus::PluginRegistry.health.healthy?(name) }
+      remediation = []
+      remediation << "enable: #{missing.join(', ')}" if missing.any?
+      remediation << "repair: #{unhealthy.join(', ')}" if unhealthy.any?
+      check("plugins", missing.empty? && unhealthy.empty?, "Required plugins are enabled and healthy.",
+            "Required plugin action: #{remediation.join('; ')}.")
     end
 
     def registry
@@ -46,7 +51,7 @@ module Features
     end
 
     def egress
-      healthy = RuntimeImageBuildNetworkRule.exists?
+      healthy = RuntimeImageBuildNetworkRule.enabled.exists?
       check("egress", healthy, "The build egress allowlist is configured.", "Configure at least one build egress rule.")
     end
 

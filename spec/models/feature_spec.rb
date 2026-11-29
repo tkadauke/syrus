@@ -19,6 +19,35 @@ RSpec.describe Feature, type: :model do
     expect(duplicate.errors[:slug]).to include("has already been taken")
   end
 
+  describe "custom-environment enablement" do
+    it "rechecks readiness for every enable attempt on the same record" do
+      feature = Feature.create!(
+        slug: "coworker_custom_environments", category: "Labs",
+        name: "Coworker custom environments", enabled: false
+      )
+      allow(Features::CoworkerCustomEnvironmentsReadiness).to receive(:call).and_return(
+        { healthy: true, checks: [] },
+        { healthy: false, checks: [ { key: "worker", healthy: false, message: "offline" } ] }
+      )
+
+      expect(feature.update(enabled: true)).to be(true)
+      expect(feature.update(enabled: false)).to be(true)
+      expect(feature.update(enabled: true)).to be(false)
+      expect(feature.errors.where(:enabled, :prerequisites_unhealthy)).to be_present
+      expect(Features::CoworkerCustomEnvironmentsReadiness).to have_received(:call).twice
+    end
+
+    it "selects behavior again when the slug changes" do
+      feature = Feature.new(slug: "ordinary", category: "Labs", name: "Ordinary", enabled: false)
+
+      expect(feature.behavior).to be_a(Feature::Behavior)
+
+      feature.slug = "coworker_custom_environments"
+
+      expect(feature.behavior).to be_a(Feature::Behavior::CoworkerCustomEnvironments)
+    end
+  end
+
   describe ".enabled?" do
     it "returns the live enabled value for string or symbol slugs" do
       Feature.create!(slug: "enabled_feature", category: "Example", name: "Enabled", enabled: true)
