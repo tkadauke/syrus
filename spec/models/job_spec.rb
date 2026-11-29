@@ -763,9 +763,9 @@ RSpec.describe Job, :ci_only do
 
     it "stores closure_reason via close_with_reason!" do
       job = Factories.job
-      job.close_with_reason!("manual")
+      job.close_with_reason!("obsolete")
       expect(job).to be_closed
-      expect(job.closure_reason).to eq("manual")
+      expect(job.closure_reason).to eq("obsolete")
     end
 
     it "closes main_grader jobs instead of leaving them implemented" do

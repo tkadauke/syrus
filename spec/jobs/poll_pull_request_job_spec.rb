@@ -2054,7 +2054,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
   describe "guards" do
     it "no-ops when the Job is already closed" do
       stub_pr  # Need it because before block doesn't always run for guards
-      job.close_with_reason!("manual")
+      job.close_with_reason!("cancelled")
       expect {
         described_class.perform_now(job.id)
       }.not_to change { job.runs.count }
