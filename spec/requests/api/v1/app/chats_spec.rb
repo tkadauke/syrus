@@ -3753,6 +3753,31 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       expect(response).to have_http_status(:accepted)
       expect(chat.reload.coding_relay_refresh_status).to eq("queued")
     end
+
+    it "records enqueue failure and allows a later explicit retry" do
+      sign_in_as(user)
+      chat = ChatSession.create!(user: user, repository: repository,
+        coding_relay_refresh_status: "failed", coding_relay_refresh_attempt: 1,
+        coding_relay_refresh_failure: "connection refused")
+      enable_coding_mode!
+      cache_store = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(cache_store)
+      allow(ChatCodingRelayRefreshJob).to receive(:perform_later).and_raise(StandardError, "queue offline")
+
+      post "/api/v1/app/chats/#{chat.id}/coding_relay_refresh"
+
+      expect(response).to have_http_status(:service_unavailable)
+      expect(parse_body.dig("error", "recovery")).to include("status" => "failed", "attempt" => 2, "failed" => true)
+      expect(chat.reload.coding_relay_refresh_failure).to include("queue offline")
+      expect(cache_store.exist?(ChatCodingRelayRefreshJob.refresh_lock_key(chat.id))).to be(false)
+
+      allow(ChatCodingRelayRefreshJob).to receive(:perform_later).and_call_original
+      expect { post "/api/v1/app/chats/#{chat.id}/coding_relay_refresh" }
+        .to have_enqueued_job(ChatCodingRelayRefreshJob).with(chat.id).once
+
+      expect(response).to have_http_status(:accepted)
+      expect(chat.reload.coding_relay_refresh_status).to eq("queued")
+    end
   end
 
   describe "GET /api/v1/app/chats/:id/coding_file" do
