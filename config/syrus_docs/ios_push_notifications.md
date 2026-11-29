@@ -38,6 +38,23 @@ and the origin must use trusted HTTPS reachable by Apple. The app confirms a
 switch to a different known server, offers to add unknown servers without
 reusing their web data, and leaves unsupported links in Safari.
 
+## Native search and Spotlight
+
+The iOS app's native **Search** entry accepts canonical Job, Epic, Workflow,
+and Chat identifiers, pull request numbers, repository names, and free text.
+Exact identifiers open their authenticated pages; other input is forwarded to
+the authenticated web search. Search and Spotlight selections use the same
+allowlisted multi-server link router described above.
+
+The app keeps at most 50 entries for 14 days. It indexes recently visited
+Jobs, Epics, Workflows, and Chats plus repositories returned by the signed-in
+user's configured-repository list. On-device metadata is limited to server
+origin, entity kind and canonical identifier, allowlisted path, display name,
+and visit/expiration dates. It does not store prompts, message bodies, Chat or
+Job titles, diffs, search queries, secrets, credentials, or private attachment
+metadata or content. Signing out or removing a server deletes that server's
+entries, and stale Spotlight results cannot restore a removed server.
+
 ## Diagnosing push setup
 
 `GET /api/v1/app/mobile_devices` returns the signed-in user's registered

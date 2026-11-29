@@ -16,6 +16,11 @@ struct SpotlightEntity: Codable, Equatable, Identifiable {
     var expiresAt: Date { visitedAt.addingTimeInterval(Self.lifetime) }
 }
 
+struct SpotlightRepository: Codable, Equatable {
+    let id: Int
+    let slug: String
+}
+
 protocol SpotlightIndexing {
     func index(_ entities: [SpotlightEntity]) async throws
     func delete(identifiers: [String]) async throws
@@ -79,6 +84,26 @@ final class SpotlightStore {
         try? await index.index([entity])
     }
 
+    /// Reconciles the authenticated server's configured repositories without
+    /// retaining any of the richer repository API response on device.
+    func syncRepositories(server: ServerURL, repositories: [SpotlightRepository]) async {
+        let previous = entities
+        let timestamp = now()
+        let configured = repositories.compactMap { repository in
+            Self.repositoryEntity(server: server, repository: repository, visitedAt: timestamp)
+        }
+        entities.removeAll { $0.serverOrigin == server.description && $0.kind == .repository }
+        entities.insert(contentsOf: configured, at: 0)
+        entities = Array(entities.filter { $0.expiresAt > timestamp }.prefix(Self.maximumCount))
+        persist()
+
+        let retainedIDs = Set(entities.map(\.id))
+        let configuredIDs = Set(configured.map(\.id))
+        let deletedIDs = previous.map(\.id).filter { !retainedIDs.contains($0) }
+        try? await index.delete(identifiers: deletedIDs)
+        try? await index.index(entities.filter { configuredIDs.contains($0.id) })
+    }
+
     func results(matching input: String, server: ServerURL?) -> [SearchDestination] {
         let query = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return [] }
@@ -137,5 +162,19 @@ final class SpotlightStore {
         default: return nil
         }
         return SpotlightEntity(serverOrigin: server.description, kind: kind, identifier: identifier, displayName: displayName, path: components.path, visitedAt: visitedAt)
+    }
+
+    private static func repositoryEntity(server: ServerURL, repository: SpotlightRepository, visitedAt: Date) -> SpotlightEntity? {
+        guard repository.id > 0 else { return nil }
+        let slug = repository.slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !slug.isEmpty else { return nil }
+        return SpotlightEntity(
+            serverOrigin: server.description,
+            kind: .repository,
+            identifier: "REPOSITORY-\(repository.id)",
+            displayName: slug,
+            path: "/repositories/\(repository.id)",
+            visitedAt: visitedAt
+        )
     }
 }
