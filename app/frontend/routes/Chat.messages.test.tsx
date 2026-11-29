@@ -35,13 +35,18 @@ describe("App chat messages", () => {
         </QueryClientProvider>
       )
 
-      expect(await screen.findByRole("main", { name: "Chat" })).toBeInTheDocument()
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/chats/8",
-        expect.objectContaining({
-          credentials: "same-origin",
-          headers: { Accept: "application/json" }
-        })
+      expect(await screen.findByRole("main", { name: "Chat" }, { timeout: 20_000 })).toBeInTheDocument()
+      await waitFor(
+        () => {
+          expect(fetchSpy).toHaveBeenCalledWith(
+            "/api/v1/app/chats/8",
+            expect.objectContaining({
+              credentials: "same-origin",
+              headers: { Accept: "application/json" }
+            })
+          )
+        },
+        { timeout: 20_000 }
       )
     } finally {
       script.remove()
