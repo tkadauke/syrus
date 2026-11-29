@@ -199,7 +199,8 @@ RSpec.describe "Frontend locale keys", type: :unit do
         mcp_tool_usage.status_label mcp_tool_usage.server_breakdown_heading
         mcp_tool_usage.startup_timing_col_phase mcp_tool_usage.startup_timing_col_p50
         mcp_tool_usage.startup_timing_col_p95 mcp_tool_usage.col_tool mcp_tool_usage.col_status
-        mcp_tool_usage.col_links mcp_tool_usage.link_chat
+        mcp_tool_usage.col_links mcp_tool_usage.link_chat runtime_image_operations.host
+        runtime_image_operations.entries environment_network_rules.host environment_network_rules.port
       ]
     },
     "la" => {
