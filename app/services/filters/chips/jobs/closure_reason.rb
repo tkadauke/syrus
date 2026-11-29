@@ -7,7 +7,9 @@ module Filters
         column :closure_reason
         def self.values
           Job::ClosureReason.grouped.flat_map do |category, entries|
-            entries.map { |entry| { "value" => entry.reason, "label" => "#{category.humanize} — #{entry.reason.humanize}" } }
+            entries.map do |entry|
+              { "value" => entry.reason, "label" => "#{category.humanize} — #{Filters::Schema.humanize_value(entry.reason)}" }
+            end
           end.freeze
         end
       end
