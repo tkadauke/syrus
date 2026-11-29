@@ -9577,7 +9577,10 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   provider now ends a scoped event with a recorded terminal failure instead of
   raising on every retry.
 
-Checked through main `491646773b`. Each loop iteration continues from there:
+- Main through `3adc4164c1` (faster plugin host surface architecture checks;
+  the Job page opens the latest Workflow): no engine invariant.
+
+Checked through main `3adc4164c1`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
