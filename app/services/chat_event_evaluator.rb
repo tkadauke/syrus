@@ -45,8 +45,9 @@ class ChatEventEvaluator
     @event.mark_evaluator_running!(session_id: session_id)
 
     clone = clone_context
-    provider = @chat_session.effective_chat_provider
-    transcript = transcript_for(provider, session_id, clone.messages)
+    provider_class = ChatProviders.for(@chat_session.chat_provider)
+    provider = provider_class.provider_key.to_s
+    transcript = transcript_for(provider_class, session_id, clone.messages)
     result = @runner.call(
       provider: provider,
       chat_session: @chat_session,
@@ -203,13 +204,17 @@ class ChatEventEvaluator
     JSON.parse(JSON.generate(value))
   end
 
-  def transcript_for(provider, session_id, messages)
-    klass = ChatSessionRehydrator.for(provider)
-    raise ChatProviders::ConfigurationError, "Unknown chat provider: #{provider.inspect}" unless klass
+  def transcript_for(provider_class, session_id, messages)
+    unless provider_class.respond_to?(:event_evaluator_transcript)
+      raise ChatProviders::ConfigurationError,
+        "Chat provider #{provider_class.provider_key.inspect} does not support scoped event transcripts"
+    end
 
-    kwargs = { session_id: session_id, messages: messages }
-    kwargs[:cwd] = ChatWorkspace.path_for(@chat_session).to_s if provider == "claude"
-    klass.new(@chat_session, **kwargs).call
+    provider_class.event_evaluator_transcript(
+      chat_session: @chat_session,
+      session_id: session_id,
+      messages: messages
+    )
   end
 
   def prompt_for(clone)

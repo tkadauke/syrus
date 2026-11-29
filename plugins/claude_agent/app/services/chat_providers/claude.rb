@@ -30,6 +30,15 @@ module ChatProviders
 
     def self.provider = provider_key
 
+    def self.event_evaluator_transcript(chat_session:, session_id:, messages:)
+      Syrus::Host::ChatSessionRehydrator::Claude.new(
+        chat_session,
+        session_id: session_id,
+        messages: messages,
+        cwd: Syrus::Host::ChatWorkspace.path_for(chat_session).to_s
+      ).call
+    end
+
     def self.invoke_event_evaluator(chat_session:, workspace_path:, prompt:, session_id:, transcript_jsonl:, mcp_config:, timeout:, max_turns:, runner:)
       path = Syrus::Host::ProviderSession.canonical_path_for(home: ENV.fetch("HOME"), cwd: workspace_path, session_id: session_id)
       FileUtils.mkdir_p(File.dirname(path))

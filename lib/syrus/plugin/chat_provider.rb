@@ -8,6 +8,8 @@ module Syrus
     #   .provider_key   -> String  - unique stable identifier (e.g. "claude")
     #   .display_name   -> String  - shown in the settings UI
     #   .available?     -> bool    - true when the provider is usable
+    #   .provider_aliases -> Array<String> - optional exact legacy identifiers
+    #   .event_evaluator_transcript(...) -> String - evaluator transcript JSONL
     #   #invoke(...)     -> Agent result for one chat turn
     #
     # Chat providers are instantiated by the host ChatProviders facade with:
