@@ -322,6 +322,10 @@ RSpec.describe Mcp::Tools::ReadJobTool do
     workflow = job.latest_workflow
     expected_step_count = workflow.steps.count
     expected_run_count = Run.joins(:step).where(steps: { workflow_id: workflow.id }).count
+    # Warm process-level caches (settings, schema, plugin lookups) first, so the
+    # budget counts what the inspection itself queries rather than whichever
+    # cache an earlier example happened to leave cold.
+    call_tool(job_id: job.id)
 
     queries = capture_sql do
       expect(wide_row_sort_statements { @large_response = call_tool(job_id: job.id) }).to be_empty

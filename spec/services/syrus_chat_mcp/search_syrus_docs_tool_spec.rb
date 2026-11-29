@@ -176,7 +176,7 @@ RSpec.describe Mcp::Tools::SearchSyrusDocsTool do
         long_description: long_description, description: "short blurb",
         # The stub is global, so unrelated machinery (domain event delivery
         # during User.create!) walks these manifests too.
-        provides: {}
+        provides: {}, family_provides: []
       )
     end
 
