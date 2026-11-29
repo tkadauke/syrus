@@ -53,6 +53,7 @@ export const CORE_ADMIN_NAV_ITEMS: readonly CoreAdminNavItem[] = [
     order: 40
   },
   { id: "processes", labelKey: "nav_processes", to: "/admin/processes", paths: ["/admin/processes"], groupId: "operations", order: 50 },
+  { id: "runtime_images", labelKey: "nav_runtime_images", to: "/admin/runtime_images", paths: ["/admin/runtime_images"], groupId: "operations", order: 55 },
   { id: "activity", labelKey: "nav_activity", to: "/admin/activity", paths: ["/admin/activity"], groupId: "operations", order: 60 },
   {
     id: "reconciler_activity",
