@@ -100,6 +100,30 @@ Runtime image builds recover on their own from the failures a long-running build
 
 Diagnostics: `GET /api/v1/admin/runtime_images` includes a `builds` section and build health checks; `GET /api/v1/admin/runtime_image_build_requests` lists requests, attempts, and results. Metrics `syrus_runtime_image_build_requests`, `syrus_runtime_image_build_oldest_queued_seconds`, `syrus_runtime_image_build_stale_attempts`, `syrus_runtime_image_build_attempts_total`, and `syrus_runtime_image_build_recoveries_total` back the stale-attempt and stalled-queue alerts. Builds run on the `runtime_image_builds` queue of Linux compute workers, separate from the control plane that recovers them.
 
+Administrators can use **Admin → Environment Operations** for the same bounded
+health view. It covers the build queue, registry pull availability, per-worker
+cache footprint, scanner currency, incompatible coworker environments, revoked
+images, unresolved registry orphans, retention holds, and failed
+reconciliation. **Run reconciliation** queues the safe reconciliation pass;
+orphan deletion remains explicit because a publish in flight can resemble an
+orphan. **Export audit CSV** downloads up to 5,000 newest lifecycle decisions.
+The ordinary dashboard includes safe summaries only, never build logs,
+destination addresses, SBOM contents, or exact scanner findings.
+
+Operational triage:
+
+1. For a stalled queue, confirm the `runtime_image_builds` worker pool and its
+   concurrency policy before cancelling a request.
+2. For registry failures, run `bin/rails runtime_images:diagnose` and check the
+   separately scoped worker and builder credentials.
+3. For stale scanner evidence, verify scanner database updates and the runtime
+   image verification workers. Do not promote an unverified candidate.
+4. For reconciliation failures or orphans, inspect the audit export and repair
+   reachability first. Delete an unrecorded digest only after excluding an
+   in-flight publication.
+5. For an incompatible or revoked environment, promote or roll back to a
+   compatible, non-revoked image. Never fall back to host execution.
+
 ## Coworker base lifecycle
 
 The standard coworker base moves candidate → active → retired (kept pullable 90 days for rollback), or → revoked (terminal). One base is active per platform. Admin endpoints under `/api/v1/admin/coworker_base_releases`:

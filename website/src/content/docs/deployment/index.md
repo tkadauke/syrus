@@ -59,6 +59,13 @@ operations, not because it looks more official.
 
 Each runtime image build attempt records provenance evidence: source digest, resolved base image digests (including `ARG`-parameterized `FROM` lines), the build-network policy digest, builder version, reached destinations, layer digests, measured resource usage, and the terminal result. Build logs are sanitized and size-bounded before storage; output past the cap is counted, not kept. Administrators can read the full evidence at `GET /api/v1/admin/runtime_image_build_requests/:id/evidence`; other surfaces only see a safe summary without log text or addresses.
 
+The admin **Environment Operations** page summarizes build queues, registry
+availability, worker caches, scanner currency, compatibility, revocation,
+retention, and reconciliation. It can queue a safe reconciliation pass and
+export bounded lifecycle audit data. Detailed build logs, network destinations,
+SBOMs, and scanner findings stay on restricted evidence endpoints and are not
+included in dashboard payloads or metric labels.
+
 Before an image becomes a candidate, Syrus retains a digest-bound CycloneDX SBOM and package-and-layer vulnerability report. The default policy rejects Critical and High vulnerabilities plus configured prohibited packages; scanner or database unavailability blocks verification. Configure instance-wide severities, prohibited package names, and exact reasoned time-bounded exemptions with the JSON `SYRUS_RUNTIME_IMAGE_VERIFICATION_POLICY` setting. The scanner version, database version, effective exemptions, report hashes, and decision evidence remain attached to the verification attempt.
 
 For isolated builds, candidate verification also scans the captured source, image layers, complete image history, OCI metadata, and bounded sanitized build log for secrets; replays recorded destinations against the build's administrator allowlist snapshot; and enforces image byte, layer, non-root identity, startup, and forbidden-capability limits. Ordinary views expose only safe counts and policy codes. Exact secret locations and scanner output remain hash-bound restricted evidence for authorized administrator remediation.
