@@ -156,6 +156,9 @@ de:
       infrastructure_only:
         headline: "Die Infrastruktur hat kein Urteil geliefert"
         explanation: "Die Ausführung endete ohne verlässliches Implementierungs- oder Testurteil."
+      publication_recovery:
+        headline: "PR-Veröffentlichung erneut versuchen"
+        explanation: "Implementierung und Validierung waren erfolgreich, aber bei der Veröffentlichung ging der validierte Implementierungsstand verloren. Versuche die PR-Veröffentlichung erneut, um den validierten Prüfpunkt wiederherzustellen und abzuspielen."
       interrupted_resumable:
         headline: "Unterbrochene Arbeit kann fortgesetzt werden"
         explanation: "Die Arbeit wurde unterbrochen und hat einen fortsetzbaren Ausführungszustand behalten."

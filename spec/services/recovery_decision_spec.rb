@@ -90,6 +90,20 @@ RSpec.describe RecoveryDecision do
     )
   end
 
+  it "recommends retrying PR publication after the legacy validated head loss" do
+    job, workflow = failed_workflow
+    step = add_failed_step(workflow, classification: "pr_open_validated_head_lost")
+    step.update!(kind: "pr_open")
+
+    expect(described_class.for(job:, workflow:)).to have_attributes(
+      kind: "publication_recovery",
+      headline: "Retry PR publication",
+      recommended_action: "retry_pr_publication",
+      mode: "failed_step",
+      explanation: include("Implementation and validation succeeded")
+    )
+  end
+
   it "recommends guided repair for a measured failure" do
     job, workflow = failed_workflow
     add_failed_step(workflow, classification: "test_failure")
