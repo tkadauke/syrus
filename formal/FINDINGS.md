@@ -9349,7 +9349,14 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   always admits it, and it waits at most `CPU_MIN_PATIENCE` before starting
   where it is.
 
-Checked through main `fd89216f16`. Each loop iteration continues from there:
+- Main through `f31bf20bec` (legacy pr_open "validated head" failures
+  classified retryable; unified implementation prompts; chat authorization
+  continuation copy; landing-lane and review UI). The new classification
+  matches only the retired message, and a retry that still cannot publish now
+  fails with the current message, which is not retryable, so the retry is
+  bounded by one more attempt per legacy failure (and the retry budget).
+
+Checked through main `f31bf20bec`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
