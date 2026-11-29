@@ -159,6 +159,16 @@ RSpec.describe ChatEventEvaluator do
     expect(ProviderSession.where(resumable: chat_session).count).to eq(1)
   end
 
+  it "counts each evaluator execution toward the retry budget" do
+    runner = lambda do |**_kwargs|
+      Result.new(final_text: JSON.generate(decision: "no_op", reason: "covered", urgency: 0, confidence: 0.9))
+    end
+
+    expect {
+      described_class.new(event: event, chat_session: chat_session, runner: runner).call
+    }.to change { event.reload.evaluator_attempts }.from(0).to(1)
+  end
+
   %w[job_implemented pr_merged epic_completed main_recovered].each do |kind|
     it "invokes the evaluator agent for the success-kind event #{kind} instead of auto-skipping it" do
       event.update!(

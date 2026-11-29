@@ -3,6 +3,7 @@ class ChatScopedEvent < ApplicationRecord
   EVALUATOR_STATES = %w[pending running completed failed].freeze
   MAX_DEDUPE_KEY_LENGTH = 255
   MAX_SOURCE_KIND_LENGTH = 100
+  MAX_EVALUATOR_ATTEMPTS = 3
 
   belongs_to :chat_session
   belongs_to :repository, optional: true
@@ -41,12 +42,14 @@ class ChatScopedEvent < ApplicationRecord
   end
 
   def mark_evaluator_running!(session_id:)
-    update!(
+    attributes = {
       evaluator_state: "running",
       evaluator_session_id: session_id,
       evaluator_error: nil,
       evaluator_result: nil
-    )
+    }
+    attributes[:evaluator_attempts] = evaluator_attempts_count + 1 if has_attribute?(:evaluator_attempts)
+    update!(attributes)
   end
 
   def record_evaluator_result!(result)
@@ -67,7 +70,7 @@ class ChatScopedEvent < ApplicationRecord
   end
 
   def retry_evaluator!
-    return false unless pending? && evaluator_failed?
+    return false unless pending? && evaluator_failed? && evaluator_retryable?
 
     update!(
       evaluator_state: "pending",
@@ -76,6 +79,10 @@ class ChatScopedEvent < ApplicationRecord
       evaluator_result: nil,
       evaluated_at: nil
     )
+  end
+
+  def evaluator_retryable?
+    evaluator_attempts_count < MAX_EVALUATOR_ATTEMPTS
   end
 
   def self.record!(chat_session:, source_kind:, payload:, repository: nil, job: nil, epic: nil, proposal: nil, dedupe_key: nil)
@@ -118,5 +125,14 @@ class ChatScopedEvent < ApplicationRecord
       delivered_at: Time.current,
       chat_message: chat_message
     )
+  end
+
+  private
+
+  # The guard keeps new workers compatible with a pre-migration column cache
+  # during a rolling deploy. The fallback matches the behavior before the
+  # retry budget was persisted.
+  def evaluator_attempts_count
+    has_attribute?(:evaluator_attempts) ? self[:evaluator_attempts].to_i : 0
   end
 end
