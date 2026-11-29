@@ -11,6 +11,10 @@ module ChatProviders
     def self.provider = provider_key
     def self.configured_model = CodexInvocation.configured_model
 
+    def self.event_evaluator_transcript(chat_session:, session_id:, messages:)
+      Syrus::Host::ChatSessionRehydrator::Codex.new(chat_session, session_id: session_id, messages: messages).call
+    end
+
     def self.invoke_event_evaluator(chat_session:, workspace_path:, prompt:, session_id:, transcript_jsonl:, mcp_config:, timeout:, max_turns:, runner:)
       codex_home = Syrus::Host::ChatWorkspace.agent_home_for(chat_session, "codex")
       codex_auth = CodexAuth.new(user: chat_session.user, codex_home: codex_home)

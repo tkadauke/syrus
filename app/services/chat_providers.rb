@@ -17,7 +17,7 @@ module ChatProviders
           Syrus::PluginInvocation.value(Syrus::PluginInvocation.call(
             extension_point: :chat_provider, provider: p, operation: :provider_key, on_decline: false
           ) do
-            p.provider_key == provider_key
+            provider_identifiers(p).include?(provider_key)
           end)
         end
     end
@@ -26,6 +26,10 @@ module ChatProviders
     end
 
     klass
+  end
+
+  def self.canonical_key(provider)
+    self.for(provider).provider_key.to_s
   end
 
   def self.provider_keys
@@ -43,6 +47,15 @@ module ChatProviders
   end
 
   def self.available_models(provider)
-    CHAT_MODELS.fetch(provider.to_s, [])
+    CHAT_MODELS.fetch(canonical_key(provider), [])
+  rescue ConfigurationError
+    []
+  end
+
+  def self.provider_identifiers(provider)
+    [ provider.provider_key, *Array(provider.respond_to?(:provider_aliases) ? provider.provider_aliases : nil) ]
+      .map(&:to_s)
+      .reject(&:blank?)
+      .uniq
   end
 end

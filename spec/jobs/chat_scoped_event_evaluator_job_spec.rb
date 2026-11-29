@@ -13,6 +13,98 @@ RSpec.describe ChatScopedEventEvaluatorJob do
     )
   end
 
+  around do |example|
+    original_runner = ChatEventEvaluator.runner
+    example.run
+  ensure
+    ChatEventEvaluator.runner = original_runner
+  end
+
+  def successful_evaluator_runner
+    lambda do |**|
+      Struct.new(:final_text).new(JSON.generate(decision: "no_op", reason: "not actionable", urgency: 0.0, confidence: 1.0))
+    end
+  end
+
+  it "evaluates a persisted Codex chat through the real job entry point" do
+    chat_session.update!(chat_provider: "codex")
+    chat_session.messages.create!(role: "user", content: { "text" => "Tell me if this needs attention." })
+    ChatEventEvaluator.runner = successful_evaluator_runner
+
+    described_class.perform_now(event.id, chat_session.id)
+
+    expect(event.reload).to be_evaluator_completed
+    expect(event.evaluator_result).to include("decision" => "no_op")
+  end
+
+  it "evaluates every registered canonical provider once, including a scheduled retry" do
+    PluginRecord.find_or_create_by!(name: "muse_agent").update!(enabled: true, default_enabled: false, disableable: true)
+    ChatEventEvaluator.runner = successful_evaluator_runner
+
+    ChatProviders.provider_keys.each do |provider|
+      candidate_chat = ChatSession.create!(user: user, chat_provider: provider)
+      candidate_event = ChatScopedEvent.create!(
+        chat_session: candidate_chat,
+        source_kind: "insight_created",
+        payload: { "summary" => "New insight" }
+      )
+      candidate_event.record_evaluator_failure!("transient failure")
+
+      perform_enqueued_jobs { ChatScopedEventRetryFailedJob.perform_now }
+      described_class.perform_now(candidate_event.id, candidate_chat.id)
+
+      expect(candidate_event.reload).to be_evaluator_completed
+      expect(candidate_event.evaluator_result["decision"]).to eq("no_op")
+    end
+  end
+
+  it "records invalid persisted providers as attributed terminal outcomes without retrying" do
+    [ "oracle", "", "Codex", "removed-provider" ].each do |provider|
+      invalid_chat = ChatSession.create!(user: user, chat_provider: "claude")
+      connection = ChatSession.connection
+      connection.execute(
+        "UPDATE chat_sessions SET chat_provider = #{connection.quote(provider)} WHERE id = #{invalid_chat.id}"
+      )
+      invalid_chat.reload
+      invalid_event = ChatScopedEvent.create!(
+        chat_session: invalid_chat,
+        source_kind: "insight_created",
+        payload: { "summary" => "New insight" }
+      )
+
+      expect {
+        described_class.perform_now(invalid_event.id, invalid_chat.id)
+      }.not_to raise_error
+
+      failure = invalid_event.reload.evaluator_result.fetch("failure")
+      expect(invalid_event).to be_evaluator_completed
+      expect(failure).to include(
+        "provider" => provider,
+        "chat_session_id" => invalid_chat.id,
+        "chat_scoped_event_id" => invalid_event.id,
+        "terminal" => true
+      )
+      expect {
+        ChatScopedEventRetryFailedJob.perform_now
+      }.not_to have_enqueued_job(described_class).with(invalid_event.id, invalid_chat.id)
+    end
+  end
+
+  it "does not repeat semantic evaluation or side effects when the same event is retried" do
+    calls = 0
+    ChatEventEvaluator.runner = lambda do |**|
+      calls += 1
+      Struct.new(:final_text).new(JSON.generate(decision: "respond", reason: "operator asked", urgency: 0.5, confidence: 1.0))
+    end
+
+    expect {
+      described_class.perform_now(event.id, chat_session.id)
+      described_class.perform_now(event.id, chat_session.id)
+    }.to change(ChatWakeup, :count).by(1)
+
+    expect(calls).to eq(1)
+  end
+
   it "evaluates the scoped event for the target chat" do
     evaluator = instance_double(ChatEventEvaluator, call: { "decision" => "no_op" })
     allow(ChatEventEvaluator).to receive(:new)
@@ -69,13 +161,6 @@ RSpec.describe ChatScopedEventEvaluatorJob do
   end
 
   describe "judgment on widened success-kind events" do
-    around do |example|
-      original_runner = ChatEventEvaluator.runner
-      example.run
-    ensure
-      ChatEventEvaluator.runner = original_runner
-    end
-
     def stub_provider_watching_for(cue)
       ChatEventEvaluator.runner = lambda do |**kwargs|
         watched = kwargs.fetch(:transcript_jsonl).to_s.include?(cue)

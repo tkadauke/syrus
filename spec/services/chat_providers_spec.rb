@@ -20,6 +20,18 @@ RSpec.describe ChatProviders do
     expect(described_class.for("muse")).to eq(ChatProviders::Muse)
   end
 
+  it "resolves exact provider aliases to their canonical adapter" do
+    allow(ChatProviders::Codex).to receive(:provider_aliases).and_return([ "codex-legacy" ])
+
+    expect(described_class.for("codex-legacy")).to eq(ChatProviders::Codex)
+    expect(described_class.canonical_key("codex-legacy")).to eq("codex")
+  end
+
+  it "does not normalize blank or mixed-case identifiers into a provider" do
+    expect { described_class.for("") }.to raise_error(ChatProviders::ConfigurationError)
+    expect { described_class.for("Codex") }.to raise_error(ChatProviders::ConfigurationError)
+  end
+
   it "lists chat provider keys from enabled plugins" do
     expect(described_class.provider_keys).to match_array(%w[agy claude codex muse])
   end
