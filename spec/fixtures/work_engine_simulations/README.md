@@ -95,7 +95,9 @@ expect:
 ```
 
 Use the `operator_recover` action to execute that recommendation through the
-same failed-step or implementation retry mode selected by the Job page:
+same failed-step retry, implementation retry, or replacement-Job restart
+selected by the Job page. A restart adds the replacement to the simulator's
+tracked Jobs so its new workflow also runs to the scenario's outcome:
 
 ```yaml
 events:

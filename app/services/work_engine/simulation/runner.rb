@@ -9,6 +9,11 @@ module WorkEngine
       SUCCESS_JOB_STATES = %w[implemented approved landing closed no_change_needed].freeze
       DEFAULT_IGNORED_RECONCILER_ISSUE_KINDS = %w[workspace_missing].freeze
       SIMULATED_ALTERNATE_PROVIDER = "claude".freeze
+      OPERATOR_RECOVERY_HANDLERS = {
+        "failed_step" => :operator_recover_failed_step!,
+        "implementation" => :operator_recover_implementation!,
+        "restart" => :operator_recover_restart!
+      }.freeze
 
       module SideEffects
         class Base
@@ -495,31 +500,42 @@ module WorkEngine
       end
 
       # Exercise the same decision-to-command handoff as the Job page. The
-      # page renders one of these two actions from RecoveryDecision#mode; the
       # simulator deliberately uses those production modes rather than
       # reopening records itself.
       def operator_recover!(value)
         job = Job.find(value)
         workflow = job.latest_workflow
         decision = RecoveryDecision.for(job: job, workflow: workflow)
-        page_actions = App::JobRetryActions.for(job)
-        mode = case decision.mode
-        when "failed_step"
-          raise ArgumentError, "the Job page has no failed-step recovery for #{job.slug}" unless page_actions[:failed_step]
-
-          RetryJobs::Modes::FailedStep.new(job: job, source_workflow_id: workflow&.id)
-        when "implementation", "restart"
-          raise ArgumentError, "the Job page has no implementation recovery for #{job.slug}" unless page_actions[:implementation]
-
-          RetryJobs::Modes::Implementation.new(
-            job: job,
-            source_workflow_id: workflow&.id,
-            explicit_operator_intent: true
-          )
-        else
+        handler = OPERATOR_RECOVERY_HANDLERS.fetch(decision.mode) do
           raise ArgumentError, "unsupported recovery mode #{decision.mode.inspect} for #{job.slug}"
         end
+        send(handler, job:, workflow:, decision:)
+        events << "tick #{@current_tick}: operator recovery #{decision.recommended_action} for #{job.slug}"
+      end
 
+      def operator_recover_failed_step!(job:, workflow:, decision:)
+        page_actions = App::JobRetryActions.for(job)
+        raise ArgumentError, "the Job page has no failed-step recovery for #{job.slug}" unless page_actions[:failed_step]
+
+        perform_operator_recovery!(
+          job:, workflow:, decision:,
+          mode: RetryJobs::Modes::FailedStep.new(job:, source_workflow_id: workflow&.id)
+        )
+      end
+
+      def operator_recover_implementation!(job:, workflow:, decision:)
+        page_actions = App::JobRetryActions.for(job)
+        raise ArgumentError, "the Job page has no implementation recovery for #{job.slug}" unless page_actions[:implementation]
+
+        perform_operator_recovery!(
+          job:, workflow:, decision:,
+          mode: RetryJobs::Modes::Implementation.new(
+            job:, source_workflow_id: workflow&.id, explicit_operator_intent: true
+          )
+        )
+      end
+
+      def perform_operator_recovery!(job:, workflow:, decision:, mode:)
         preflight = mode.preflight
         raise ArgumentError, preflight.message unless preflight.eligible?
 
@@ -532,8 +548,24 @@ module WorkEngine
           origin: "simulation"
         ) { mode.execute }
         raise ArgumentError, result.error unless result.success?
+      end
 
-        events << "tick #{@current_tick}: operator recovery #{decision.recommended_action} for #{job.slug}"
+      def operator_recover_restart!(job:, workflow:, decision:)
+        replacement = nil
+        result = RecoveryInterventions::Perform.call(
+          job:, source_workflow: workflow, action: "restart", mode: decision.mode,
+          actor_type: "operator", origin: "simulation"
+        ) do
+          StateTransition.with_source(
+            "operator", user: job.user, reason: "superseded",
+            metadata: { "actor_type" => "human", "actor_id" => job.user_id, "via" => "simulation" }
+          ) { replacement = RestartJobs::Operation.new(job:, user: job.user).call }
+          RecoveryInterventions::Result.for_workflow(replacement.latest_workflow)
+        end
+        raise ArgumentError, result.error unless result.success?
+
+        job_ids << replacement.id
+        @jobs = nil
       end
 
       # Overrides the scripted outcome of the next Run of `job` (optionally of
