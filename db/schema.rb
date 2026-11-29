@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_192324) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_100432) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -876,6 +876,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_192324) do
     t.string "evaluator_session_id"
     t.text "evaluator_error"
     t.datetime "evaluated_at"
+    t.integer "evaluator_attempts", default: 0, null: false
     t.index ["chat_message_id"], name: "index_chat_scoped_events_on_chat_message_id"
     t.index ["chat_session_id", "created_at", "id"], name: "idx_chat_scoped_events_session_created_id"
     t.index ["chat_session_id", "dedupe_key"], name: "idx_chat_scoped_events_dedupe", unique: true

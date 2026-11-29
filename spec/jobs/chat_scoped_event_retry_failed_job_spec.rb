@@ -30,6 +30,23 @@ RSpec.describe ChatScopedEventRetryFailedJob do
     expect(event.evaluator_result).to be_nil
   end
 
+  it "does not retry an event after its evaluator attempt budget is exhausted" do
+    event = scoped_event
+    event.update!(
+      evaluator_state: "failed",
+      evaluator_error: 'ChatProviders::ConfigurationError: Unknown chat provider: "codex"',
+      evaluator_attempts: ChatScopedEvent::MAX_EVALUATOR_ATTEMPTS,
+      evaluated_at: Time.current
+    )
+
+    expect {
+      described_class.perform_now
+    }.not_to have_enqueued_job(ChatScopedEventEvaluatorJob)
+
+    expect(event.reload.evaluator_state).to eq("failed")
+    expect(event.evaluator_error).to include("Unknown chat provider")
+  end
+
   it "does not retry already delivered or old failed events" do
     delivered = scoped_event(delivery_state: "delivered")
     old = scoped_event(created_at: 2.days.ago)
