@@ -150,6 +150,16 @@ function buildBootstrap(seenTours: string[] = []): BootstrapPayload {
 describe("JobDetailView", () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    delete (window as unknown as { webkit?: unknown }).webkit
+  })
+
+  it("offers the explicit Live Activity opt-in only through the native bridge", () => {
+    const postMessage = vi.fn()
+    ;(window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { liveActivity: { postMessage } } }
+    renderJobDetail(jobPayload({ actions: { ...jobPayload().actions, can_start_live_activity: true } }))
+
+    fireEvent.click(screen.getByRole("button", { name: "Follow on Lock Screen" }))
+    expect(postMessage).toHaveBeenCalledWith({ jobId: 1, jobPath: "/jobs/1" })
   })
 
   it("renders summary route panels with shared section surfaces and dense readable content", () => {

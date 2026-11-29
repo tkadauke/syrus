@@ -1299,6 +1299,7 @@ module App
       coding_mode_takeover_blocked_reason = coding_mode_takeover_blocked_reason(writable: writable)
       {
         can_write: writable,
+        can_start_live_activity: writable,
         recovery_decision: retry_actions[:recovery_decision],
         recovery_timeline: retry_actions[:recovery_timeline],
         retry_failed_step_blocker: retry_actions[:failed_step_blocker],

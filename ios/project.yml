@@ -30,6 +30,8 @@ targets:
         Release:
           CODE_SIGN_ENTITLEMENTS: Syrus/Resources/Syrus.Release.entitlements
           SYRUS_APNS_ENVIRONMENT: production
+    dependencies:
+      - target: SyrusLiveActivity
     info:
       path: Syrus/Resources/Info.plist
       properties:
@@ -51,6 +53,22 @@ targets:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoadsInWebContent: true
         SyrusAPNSEnvironment: $(SYRUS_APNS_ENVIRONMENT)
+        NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLSchemes:
+              - syrus
+  SyrusLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LiveActivityExtension
+      - path: Syrus/LiveActivity/JobActivityAttributes.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.syrus.ios.liveactivity
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: LiveActivityExtension/Info.plist
+        SKIP_INSTALL: YES
   SyrusTests:
     type: bundle.unit-test
     platform: iOS

@@ -565,6 +565,7 @@ export function JobDetailView({
 
   const providerLabel = payload.job.agent_provider ? agentProviderLabel(payload, payload.job.agent_provider) : null
   const headerChatAffordanceVisible = Boolean(payload.job.source_chat || payload.origin_chat || payload.job.discussion_chat || payload.actions.can_start_chat)
+  const liveActivityHandler = (window as unknown as { webkit?: { messageHandlers?: { liveActivity?: { postMessage: (body: unknown) => void } } } }).webkit?.messageHandlers?.liveActivity
 
   return (
     <>
@@ -609,6 +610,15 @@ export function JobDetailView({
             ]}
           />
           <div className="flex w-auto min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-3" data-testid="job-header-actions">
+            {payload.actions.can_start_live_activity && liveActivityHandler ? (
+              <Button
+                onClick={() => liveActivityHandler.postMessage({ jobId: payload.job.id, jobPath: `/jobs/${payload.job.id}` })}
+                size="sm"
+                variant="secondary"
+              >
+                {t("live_activity_start")}
+              </Button>
+            ) : null}
             <HeaderActions
               command={command}
               onApprove={() => withPreviewStop(() => command.mutate({ method: "post", path: payload.paths.app_approve_path }))}

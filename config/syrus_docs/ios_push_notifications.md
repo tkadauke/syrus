@@ -7,6 +7,10 @@ session disables the device. Delivery runs in a background job and uses
 token-based (`.p8`) APNs authentication over HTTP/2. Devices that APNs reports
 as invalid (`410`, `BadDeviceToken`, `Unregistered`) are disabled automatically.
 
+## Live Activities
+
+The iOS Job page exposes an opt-in **Follow on Lock Screen** action when ActivityKit is available. Live Activities contain only a Job number, phase, elapsed time, and blocked or terminal outcome; prompt, repository, and issue content is excluded. Registration is authorized through the current web session and bound to the current user, registered device, and selected server. Each user may have three active activities, and activities expire after eight hours or end when the Job reaches a terminal state or the app switches servers.
+
 ## Operator settings
 
 Set these environment variables on web and worker processes. No secret is

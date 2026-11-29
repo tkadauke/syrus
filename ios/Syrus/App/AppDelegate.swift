@@ -19,6 +19,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         Task { @MainActor in AppModel.shared.push.didFailToRegister(error) }
     }
 
+    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        guard url.scheme == "syrus", url.host == "job",
+              let id = Int(url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) else { return false }
+        Task { @MainActor in AppModel.shared.open(path: "/jobs/\(id)") }
+        return true
+    }
+
     // Show banners while the app is in the foreground too.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let userInfo = notification.request.content.userInfo

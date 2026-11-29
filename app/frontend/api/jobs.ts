@@ -1115,6 +1115,7 @@ export type RunFailureClassification = {
 
 export type JobActions = {
   can_write: boolean
+  can_start_live_activity?: boolean
   recovery_decision?: JobRecoveryDecision | null
   recovery_timeline?: JobRecoveryIntervention[]
   can_override_planned_execution?: boolean

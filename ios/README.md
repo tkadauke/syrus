@@ -4,6 +4,12 @@ Native iOS shell for Syrus: a SwiftUI app that lets an operator pick a Syrus
 server, loads the Syrus web UI in a `WKWebView`, and receives APNs push
 notifications. Everything lives under `ios/`.
 
+## Live Activities
+
+On iOS 17 or later, a writable Job page offers **Follow on Lock Screen**. This explicit opt-in starts an ActivityKit Live Activity showing only the Job number, lifecycle phase, elapsed time, and terminal or blocked outcome. Prompt text, repository names, issue titles, and other Job content are never included. Taps deep-link to the existing Job route.
+
+The app registers the ActivityKit push token through the signed-in web session. Registration is scoped to the current user, APNs device, and selected server; switching servers ends local activities. Syrus permits at most three active activities per user and expires them after eight hours. Devices without Live Activities support simply omit native behavior.
+
 ## Layout
 
 | Path | Purpose |

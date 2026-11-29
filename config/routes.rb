@@ -99,6 +99,8 @@ Rails.application.routes.draw do
             post :test_notification
           end
         end
+        post "jobs/:job_id/live_activity", to: "job_live_activities#create"
+        delete "jobs/:job_id/live_activity", to: "job_live_activities#destroy"
         resources :mcp_bridge_tokens, only: %i[ index create destroy ]
         resource :credentials, only: %i[ show update ] do
           get :options

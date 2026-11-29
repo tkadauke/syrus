@@ -117,6 +117,8 @@ class Job < ApplicationRecord
   has_many :chat_proposals, dependent: :nullify
   has_many :chat_attachments, as: :attachable, dependent: :destroy
   has_many :workflows, -> { order(:created_at, :id) }, dependent: :destroy
+  has_many :live_activities, dependent: :destroy
+  after_update_commit :enqueue_live_activity_update, if: -> { saved_change_to_state? || saved_change_to_needs_attention? || saved_change_to_needs_attention_reason? }
   has_many :recovery_interventions, -> { order(:performed_at, :id) }, dependent: :destroy
   has_many :workflow_warnings, dependent: :destroy
   # Runs hang off Steps now (Job → Workflow → Step → Run) — Job's
@@ -2574,5 +2576,9 @@ class Job < ApplicationRecord
 
   def rebase_stack_children_after_successful_parent_close
     StackRebaseCoordinator.parent_merged(self)
+  end
+
+  def enqueue_live_activity_update
+    LiveActivityUpdateJob.perform_later(id) if live_activities.active.exists?
   end
 end

@@ -8,6 +8,7 @@ final class AppModel: ObservableObject {
     let servers: ServerStore
     let web: WebViewModel
     let push: PushCoordinator
+    let liveActivities: LiveActivityCoordinator
 
     /// Deep link from a tapped notification, consumed once the web view is ready.
     @Published var pendingPath: String?
@@ -21,6 +22,11 @@ final class AppModel: ObservableObject {
         self.servers = servers ?? ServerStore()
         self.web = web
         self.push = push ?? PushCoordinator()
+        liveActivities = LiveActivityCoordinator()
+        liveActivities.performer = web
+        liveActivities.selectedServer = { [weak self] in self?.servers.selected }
+        liveActivities.deviceToken = { [weak self] in self?.push.service.token }
+        web.webView.configuration.userContentController.add(liveActivities, name: LiveActivityCoordinator.messageName)
         web.onPageActivity = { [weak self] in
             self?.syncPush()
             Task { await self?.reconcileNotifications() }
@@ -94,6 +100,7 @@ final class AppModel: ObservableObject {
         }
 
         if let previous = servers.selected {
+            await liveActivities.endAll()
             await push.service.unregister(via: web)
             push.resetServerState()
             web.tearDown()
