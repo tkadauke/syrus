@@ -41,14 +41,17 @@
   "example": {
     "first_job_landed": {
       "title": "First Job landed",
+      "inscription": "The first work completed",
       "description": "One of your Jobs was closed."
     },
     "first_epic_landed": {
       "title": "First Epic landed",
+      "inscription": "Order born from design",
       "description": "The first Epic on this installation reached a milestone."
     },
     "secret_milestone": {
-      "title": "Secret milestone"
+      "title": "Secret milestone",
+      "inscription": "Strength joined"
     }
   },
   "workbench": {
