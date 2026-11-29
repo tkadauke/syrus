@@ -6,11 +6,13 @@ on:
   pull_request:
     paths:
       - "ios/**"
+      - "config/chat_attachment_policy.json"
       - ".github/workflows/ios-ci.yml"
   push:
     branches: [main]
     paths:
       - "ios/**"
+      - "config/chat_attachment_policy.json"
       - ".github/workflows/ios-ci.yml"
 
 permissions:
