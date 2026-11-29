@@ -38,6 +38,22 @@ terminal or blocked outcome, and the existing `/jobs/:id` deep link. They never
 contain a Job title, prompt, repository name, or other source content. Devices
 without ActivityKit support simply do not show the opt-in control.
 
+## Home-screen widgets
+
+Small and medium widgets expose concise running/recent Job and attention-needed
+views. `GET /api/v1/app/widget_snapshot` returns at most four items per section,
+limited by the current user's Job visibility and unread notifications. The iOS
+app calls this endpoint through its authenticated web view and writes only Job
+IDs, short titles, states, routes, timestamps, notification kinds, and a server
+label to its App Group. The WidgetKit extension never receives credentials and
+does not make network requests.
+
+Snapshots are retained separately for up to five servers. Widget links return
+to the existing `/jobs/:id` route in the selected app session. Data older than
+one hour is marked stale; a missing or unauthenticated snapshot renders a safe
+open-and-sign-in state. Signed device builds require the App Group capability
+on both the app and widget extension identifiers.
+
 ## Notification actions
 
 Current iOS builds support a versioned, allowlisted action contract. Syrus
