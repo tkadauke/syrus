@@ -44,4 +44,16 @@ RSpec.describe Mcp::Tools::AskOperatorQuestionTool do
     expect(response).to be_error
     expect(run.agent_questions).to be_empty
   end
+
+  it "does not emit implementation adoption telemetry for another step handler" do
+    run.step.update!(kind: "respond")
+    allow(OperationalLogging).to receive(:ingest)
+
+    response = described_class.call(
+      questions: [ { question: "Which path?" } ], defaults: [ "Careful" ], server_context: { run: run }
+    )
+
+    expect(response).not_to be_error
+    expect(OperationalLogging).not_to have_received(:ingest)
+  end
 end

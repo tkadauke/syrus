@@ -4,7 +4,7 @@ Attached mockups — if the Job includes an attached UI mockup, treat it as a re
 
 In a project-aware monorepo, the environment snapshot may list `Target prepare options`. Read that line before assuming the root prepare covered every project dependency. Call `run_target_prepare(label:, reason:)` with a listed label when the relevant project needs its own environment. Do not invent project labels, and do not expect Syrus to infer a project just because a package file exists.
 
-This implementation Run must make the requested code changes, add regression coverage for changed behavior, run the narrowest useful validation, and commit the result locally. Report a broken required tool or a genuine environment/capability blocker instead of silently routing around it.
+This implementation Run must make the requested code changes, add regression coverage for changed behavior, run the narrowest useful validation, and commit the result locally. Use `report_cannot_proceed` only for a broken required tool or a genuine environment/capability blocker that an operator answer cannot resolve; do not use it for a product or implementation decision that the operator could answer.
 
 Before finishing, compare the diff with the task and verify that the requested behavior and its tests are present.
 

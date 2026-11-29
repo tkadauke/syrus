@@ -12,6 +12,10 @@ module Steps
     MAIN_DIFF_TRIGGER_KINDS = %w[initial retry].freeze
     MAX_MAIN_DIFF_BYTES = 16 * 1024
 
+    def self.record_operator_question(run:, resolution:, question_count:)
+      AgentQuestions::ImplementationObservability.asked(run:, resolution:, question_count:)
+    end
+
     def call
       # Issue Jobs don't have `issue_title` populated until
       # persist_prompt_if_needed fetches the GitHub issue. Use that immutable
@@ -30,6 +34,12 @@ module Steps
     end
 
     private
+
+    def record_question_policy_observability(resolution)
+      AgentQuestions::ImplementationObservability.started(
+        run:, resolution:, log: ->(message) { log(message, kind: "system") }
+      )
+    end
 
     def parent_session_id
       return nil if agent_resume_disabled?

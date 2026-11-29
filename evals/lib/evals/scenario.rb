@@ -5,7 +5,7 @@ module Evals
   # within — see evals/README.md). Loaded from evals/scenarios/<slug>/scenario.yml.
   Scenario = Struct.new(
     :slug, :name, :target, :description, :skill,
-    :issue_title, :issue_body, :rebase_context,
+    :issue_title, :issue_body, :rebase_context, :question_policy,
     :rubric, :fixture_dir, :setup_script,
     :max_turns, :timeout_seconds, :history_ancestor_ref,
     keyword_init: true
@@ -22,7 +22,16 @@ module Evals
 
     def implement_prompt
       issue = Struct.new(:title, :body).new(issue_title, issue_body)
-      Prompts::Implement.new(issue: issue).to_s
+      prompt = Prompts::Implement.new(issue: issue).to_s
+      return prompt unless question_policy
+
+      resolution = AgentQuestions::PolicyResolution::Result.new(
+        eagerness: question_policy.fetch("eagerness"),
+        eagerness_source: question_policy.fetch("eagerness_source", "scenario"),
+        timeout: question_policy["timeout_seconds"]&.seconds,
+        timeout_source: question_policy.fetch("timeout_source", "scenario")
+      )
+      [ prompt, Prompts::AgentQuestionPolicy.new(resolution:).to_s ].join("\n\n")
     end
 
     def rebase_prompt
@@ -67,6 +76,7 @@ module Evals
         issue_title: issue.fetch("title"),
         issue_body: issue.fetch("body").to_s.strip,
         rebase_context: data["rebase"],
+        question_policy: data["question_policy"],
         rubric: data.fetch("rubric").to_s.strip,
         fixture_dir: (Dir.exist?(fixture_dir) ? fixture_dir : nil),
         setup_script: (File.exist?(setup_script) ? setup_script : nil),

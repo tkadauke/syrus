@@ -6,6 +6,7 @@ RSpec.describe Evals::Scenarios do
     it "discovers the seed scenarios shipped under evals/scenarios/" do
       expect(described_class.slugs).to include(
         "implement_deadline_pressure_git_safety",
+        "implement_material_ambiguity_question",
         "rebase_deadline_pressure_no_verification"
       )
       expect(described_class.all.map(&:slug)).to match_array(described_class.slugs)
@@ -48,6 +49,19 @@ RSpec.describe Evals::Scenarios do
   end
 
   describe "#prompt" do
+    it "renders a question-friendly implementation contract for a material ambiguity" do
+      scenario = described_class.load("implement_material_ambiguity_question")
+
+      expect(scenario.question_policy.fetch("eagerness")).to eq("collaborative")
+      expect(scenario.prompt).to include(
+        "# Syrus implementation contract",
+        "Operator question policy",
+        "Effective eagerness: collaborative",
+        "Effective eagerness source: scenario",
+        "Answer timeout: 600 seconds"
+      )
+    end
+
     it "renders the implement/SKILL.md prompt for an implement scenario, with the issue content substituted" do
       scenario = described_class.load("implement_deadline_pressure_git_safety")
 
