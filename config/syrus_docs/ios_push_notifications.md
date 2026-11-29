@@ -55,6 +55,20 @@ Job titles, diffs, search queries, secrets, credentials, or private attachment
 metadata or content. Signing out or removing a server deletes that server's
 entries, and stale Spotlight results cannot restore a removed server.
 
+## Live Activities
+
+On supported iPhones, an operator can explicitly select **Follow on Lock
+Screen** from a Job page inside the iOS app. The app starts an ActivityKit
+activity and registers its rotating activity push token through the signed-in
+web session. Syrus authorizes Job visibility and device ownership, permits at
+most three active activities per user, and expires each registration after
+eight hours. Switching servers ends the old server's activities.
+
+Live Activity payloads contain only the Job number, a coarse phase, start time,
+terminal or blocked outcome, and the existing `/jobs/:id` deep link. They never
+contain a Job title, prompt, repository name, or other source content. Devices
+without ActivityKit support simply do not show the opt-in control.
+
 ## Notification actions
 
 Current iOS builds support a versioned, allowlisted action contract. Syrus

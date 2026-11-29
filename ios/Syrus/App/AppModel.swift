@@ -9,6 +9,7 @@ final class AppModel: ObservableObject {
     let web: WebViewModel
     let push: PushCoordinator
     let spotlight: SpotlightStore
+    lazy var liveActivities = LiveActivityCoordinator(performer: web, server: { [weak self] in self?.servers.selected })
 
     /// Deep link from a tapped notification, consumed once the web view is ready.
     @Published var pendingPath: String?
@@ -195,6 +196,7 @@ final class AppModel: ObservableObject {
         }
 
         if let previous = servers.selected {
+            await liveActivities.endAll()
             await push.service.unregister(via: web)
             push.resetServerState()
             web.tearDown()

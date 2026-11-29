@@ -24,6 +24,20 @@ RSpec.describe Apns::Client do
     expect(JSON.parse(req[:body])).to eq("aps" => { "alert" => "hi" })
   end
 
+  it "uses the ActivityKit token and liveactivity topic for activity updates" do
+    activity = instance_double(LiveActivity, push_token: "cd" * 32, mobile_device: device)
+    result = described_class.new(configuration: config, transport: transport).deliver_live_activity(
+      activity: activity, payload: { aps: { event: "update" } }
+    )
+
+    expect(result).to be_success
+    expect(calls.first[:url]).to end_with("/3/device/#{'cd' * 32}")
+    expect(calls.first[:headers]).to include(
+      "apns-topic" => "dev.syrus.app.push-type.liveactivity",
+      "apns-push-type" => "liveactivity"
+    )
+  end
+
   it "reuses the provider token until it ages out" do
     now = Time.at(1_800_000_000)
     client = described_class.new(configuration: config, transport: transport, clock: -> { now })

@@ -10,6 +10,13 @@ struct SyrusApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(model: model)
+                .onOpenURL { url in
+                    guard url.scheme == "syrus",
+                          let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                          let path = components.queryItems?.first(where: { $0.name == "path" })?.value,
+                          path.hasPrefix("/jobs/") else { return }
+                    model.open(path: path)
+                }
                 .task { await model.push.refreshAuthorization() }
                 .onOpenURL { url in
                     if url.scheme == "syrus" {
@@ -45,6 +52,7 @@ struct RootView: View {
                 onShowDiagnostics: { model.showsDiagnostics = true },
                 onOpenSearch: model.openSearch,
                 notificationsStatus: model.push.statusLabel
+                , onStartLiveActivity: { jobID in Task { await model.liveActivities.start(jobID: jobID) } }
             )
             .task(id: server) { model.connect() }
             .sheet(isPresented: $model.showsDiagnostics) { DiagnosticsView(model: model) }
