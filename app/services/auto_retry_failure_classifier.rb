@@ -91,10 +91,10 @@ class AutoRetryFailureClassifier
 
   def self.call(...) = new(...).call
 
-  def self.declared_problem_result(problem:, alternate_provider_available:, reason: nil)
+  def self.declared_problem_result(problem:, alternate_provider_available: nil, reason: nil)
     reason = reason.presence || "the step reported a #{problem.retryable? ? 'retryable' : 'non-retryable'} problem"
     retryable = problem.retryable?
-    retryable = alternate_provider_available if problem.code.in?(
+    retryable = alternate_provider_available if !alternate_provider_available.nil? && problem.code.in?(
       [ ProviderAuthFailure::CLASSIFICATION, ProviderContentRefusal::CLASSIFICATION ]
     )
 
@@ -156,7 +156,7 @@ class AutoRetryFailureClassifier
     # diagnostic. Read that before agent-outcome compatibility shims so outcome
     # names such as `mcp_sidecar_failed` do not mask the canonical Problem code.
     if diagnostic && (declared = declared_problem(diagnostic))
-      return self.class.declared_problem_result(problem: declared, alternate_provider_available: false)
+      return self.class.declared_problem_result(problem: declared)
     end
 
     outcome = run.agent_outcome.to_s.presence
