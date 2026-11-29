@@ -93,8 +93,12 @@ module Api
           coworker = environment_coworker
           environment = coworker.environment || raise(ActiveRecord::RecordNotFound)
           PendingActions::CoworkerEnvironmentAction # Load the plugin-owned action family before registry lookup.
+          action_key = params.require(:action_key).to_s
+          unless PendingActions::CoworkerEnvironmentAction.supports_action?(action_key)
+            raise ArgumentError, "unsupported coworker environment action"
+          end
           invocation = Syrus::Host::PendingActionApiInvocation.new(
-            action_key: params.require(:action_key), reason: params[:reason], user: Syrus::Host::Current.user,
+            action_key:, reason: params[:reason], user: Syrus::Host::Current.user,
             payload: params.fetch(:payload, {}).permit!.to_h.merge("environment_id" => environment.id)
           )
           invocation.call
