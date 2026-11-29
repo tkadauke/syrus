@@ -32,6 +32,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     manual_grade_loop_restart_ignores_superseded_failures
     merge_train_unverified_member_reconciles_after_land
     non_agentic_claim_without_process_retries
+    operator_recovers_failed_prepare
     linear_epic_siblings_implement_in_turn
     parallel_grader_worker_loss_retries
     parallel_landing_lanes_survive_a_failed_unit
@@ -146,6 +147,19 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     expect(result).to be_success
     expect(Job.find(result.job_ids.first)).to be_implemented
     expect(reconciler_scopes).to all(include(job_id: result.job_ids.first))
+  end
+
+  it "executes the recommended recovery through the Job page retry mode" do
+    result = run_scenario("operator_recovers_failed_prepare")
+
+    expect(result).to be_success
+    job = Job.find(result.job_ids.first)
+    expect(job).to be_implemented
+    expect(job.recovery_interventions.last).to have_attributes(
+      actor_type: "operator",
+      origin: "simulation",
+      recovery_kind: "measured_failure"
+    )
   end
 
   it "cancels an unsafe persisted tail while a required review barrier is unresolved" do
