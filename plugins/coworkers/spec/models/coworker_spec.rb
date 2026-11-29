@@ -12,6 +12,16 @@ RSpec.describe Coworkers::Coworker do
     }.merge(attributes))
   end
 
+  # The fallback for a tool with no own-chat authorizer took no arguments but
+  # was called with the tool's arguments, so every gated coworker tool other
+  # than the two chat reads raised ArgumentError in the permission gate and
+  # the coworker got "unexpected Syrus tool error" (F172).
+  it "does not authorize a non-chat tool as an own-chat read" do
+    coworker = create_coworker
+
+    expect(coworker.authorizes_own_chat_read?("cancel_job", { job_id: 1 })).to be(false)
+  end
+
   it "claims, renames, and releases its shared handle" do
     coworker = create_coworker
     expect(coworker.handle_record.reload.handle).to eq("maya")

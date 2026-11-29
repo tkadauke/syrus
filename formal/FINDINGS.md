@@ -5165,6 +5165,45 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F172. Every gated coworker tool except the two chat reads failed in the permission gate — fixed
+
+**Invariant.** The coworker permission gate decides every gated coworker tool
+call (allow, ask, or refuse); it never errors.
+
+**Counterexample.** Main's scoped coworker chat access (`b58457a2b9`) added
+`Coworker#authorizes_own_chat_read?`, called by the gate for every coworker
+tool. Its fallback for a tool without an own-chat authorizer was a
+zero-argument lambda called with the tool's arguments, so every tool other
+than `list_chats` and `read_chat_messages` raised `ArgumentError`; the gate
+turned that into "unexpected Syrus tool error". Coworkers could not approve,
+cancel, close, propose or write to their workspace. Main's own coworker
+plugin suite was red (83 of 917 examples). Not yet deployed: production runs
+`fd89216f16`, which predates it.
+
+**Fix.** The fallback takes the arguments. Spec first: "does not authorize a
+non-chat tool as an own-chat read" raised `ArgumentError`. With it, 78 of
+the 83 pass; the other five are lead L26, also red on a clean main checkout
+with F172 applied.
+
+Lead L26 (main red, not fixed; needs a product decision):
+- main's unified close tool (`542fa6e22e`) took `cancel_job` out of the
+  tool registry in favour of `close_job`, but the coworkers plugin still
+  grants "Cancel own Jobs" (`coworker.jobs.cancel`) for `cancel_job` and its
+  autonomy budget names it. The grant now governs a tool coworkers cannot
+  call, `close_job` has no coworker autonomy grant, and a call that still
+  names `cancel_job` resolves to a grant placeholder with no definition, so
+  the gate raises (`for_plugin_definition(nil)`) instead of refusing. Which
+  `close_job` reasons a coworker may use autonomously is the open question.
+  Red: "keeps operator confirmation for an ungranted own Job", "records a
+  shadow decision without performing the action", "autonomously cancels its
+  own Job under the repository rule" (and F165's replay spec, which uses
+  `cancel_job`);
+- main's scoped `list_chats` (`b58457a2b9`) no longer lists a chat shared with
+  the coworker (`ChatShare`) in a background run's default listing. Red:
+  `background_run_spec.rb` "reads native and shared chats without exposing
+  unshared or foreign chats from a run context" and "dispatches chat listing
+  and search through the scheduled-run authorization boundary".
+
 ## F171. A pending auto-retry nothing would run blocked every later retry of its Workflow — fixed
 
 **Invariant.** Every pending `AutoRetryAttempt` has a driver: an
@@ -9423,7 +9462,17 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   `Job#close_with_reason!`, which normalizes and validates the reason, so the
   remaining legacy writers (the simulator's `no_changes`) store the new name.
 
-Checked through main `599a4bd618`. Each loop iteration continues from there:
+- Main through `4901974679` (scoped coworker chat access with durable grants;
+  chat-event evaluator attempts; Syrus Honors badges). The chat tools now skip
+  the coworker's `allowed_chat_session_ids` restriction and rely on the
+  permission gate instead: only coworker contexts set that restriction, both
+  tools map to the confidential `chats.read_shared` capability (not essential,
+  so the gate does not merely audit it), a grant is scoped to one coworker or
+  `global` under the same owner, and an ambiguous coworker name resolves to an
+  `unresolved:` scope no grant matches. Fixed: F172. Rebased F165's replay guard onto main's
+  new `execution_arguments` and own-chat-read shortcut.
+
+Checked through main `4901974679`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
