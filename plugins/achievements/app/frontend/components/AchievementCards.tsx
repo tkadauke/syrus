@@ -39,7 +39,7 @@ export function UnlockedCard({
   return (
     <li className="rounded-[var(--radius-panel)] border border-border bg-surface p-4" data-testid="achievement-card">
       <div className="flex items-start gap-3">
-        <AchievementBadge category={unlock.category} className="mt-0.5" rarity={unlock.rarity} scope={unlock.scope} size="sm" />
+        <AchievementBadge category={unlock.category} className="mt-0.5" glyph={unlock.presentation.glyph} rarity={unlock.rarity} scope={unlock.scope} size="sm" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="min-w-0 break-words text-sm font-semibold text-text-primary">{name}</h3>
@@ -79,19 +79,17 @@ export function LockedCard({ locked }: { locked: LockedAchievement }) {
   if (locked.hidden) {
     return (
       <li className="rounded-[var(--radius-panel)] border border-dashed border-border p-4 text-text-secondary" data-testid="achievement-hidden">
-        <p className="text-sm font-medium">{t("hidden_title")}</p>
-        <p className="mt-1 text-xs">{t("hidden_description")}</p>
+        <div className="flex items-start gap-3"><AchievementBadge size="sm" state="hidden" scope={locked.scope} /><div><p className="text-sm font-medium">{t("hidden_title")}</p>
+        <p className="mt-1 text-xs">{t("hidden_description")}</p></div></div>
       </li>
     )
   }
 
   return (
     <li className="rounded-[var(--radius-panel)] border border-dashed border-border p-4 text-text-secondary" data-testid="achievement-locked">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 break-words text-sm font-medium">{title(locked.presentation, locked.key)}</p>
-        <Pill>{t("status_locked")}</Pill>
-      </div>
-      {description(locked.presentation, true) ? <p className="mt-1 text-xs">{description(locked.presentation, true)}</p> : null}
+      <div className="flex items-start gap-3"><AchievementBadge category={locked.category} glyph={locked.presentation.glyph} rarity={locked.rarity} scope={locked.scope} size="sm" state="locked" /><div className="min-w-0"><div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 break-words text-sm font-medium">{title(locked.presentation, locked.key)}</p><Pill>{t("status_locked")}</Pill>
+      </div>{description(locked.presentation, true) ? <p className="mt-1 text-xs">{description(locked.presentation, true)}</p> : null}</div></div>
     </li>
   )
 }
