@@ -20,6 +20,10 @@ Workflow(trigger_kind) -> Step -> Step -> Step
 Each Step owns one or more Runs. A Run is an attempt to execute that Step.
 Retries create new Runs without erasing the old transcript.
 
+On a Job's Workflows tab, Syrus expands the most recent Workflow by default
+so its Steps and Runs are immediately visible. Older Workflows stay collapsed
+until opened, including every Workflow on older history pages.
+
 Under the hood, Work Intents and Work Units now sit between a Job and its
 Workflows. A Work Intent records the desired work, such as "land this Job" or
 "repair this CI failure"; a Work Unit records one scheduler-owned attempt to
