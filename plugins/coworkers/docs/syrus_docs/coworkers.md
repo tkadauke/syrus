@@ -132,6 +132,17 @@ input. Approval issues one fingerprint-bound invocation; atomic claiming prevent
 duplicate dispatch in its original run context. Rejecting posts
 the outcome to the coworker's main chat.
 
+`run_coworker_job(prompt, label?, after_run?)` launches immediate one-off
+background work without creating a scheduled task or requiring a fire time.
+The resulting Job and Workflow record the invoking main or side chat as their
+authoritative destination. Workspace finalization, result or failure cards,
+and an optional `after_run: wake` follow-up return only to that chat. Delivery
+never falls back to the main chat if the recorded destination is deleted,
+archived, unrelated, or no longer owned by the coworker's owner. Use
+`manage_coworker_schedule` instead for persistent schedules, whose results
+continue to belong to the coworker's main chat; chat wakeups are chat-local
+timers and do not execute worker Jobs.
+
 The Schedule tab creates recurring or one-shot tasks on the coworker's
 workspace Repository and lists their current state. Owners can pause, resume,
 or run a task immediately there. The shared cadence parser enforces a minimum
@@ -239,7 +250,8 @@ accept either owner-scoped identifier. These deferred tools are available to
 planner and ordinary Syrus chats, never to coworker chats.
 
 The coworker-facing inventory is `message_coworker`, `reply_in_chat_thread`,
-`manage_coworker_schedule`, `spawn_coworker_chat`, `spawn_syrus_chat`, and the bounded `write_coworker_file`,
+`run_coworker_job`, `manage_coworker_schedule`, `spawn_coworker_chat`,
+`spawn_syrus_chat`, and the bounded `write_coworker_file`,
 `edit_coworker_file`, `move_coworker_file`, and `delete_coworker_file` tools.
 Those essential tools remain governed by the coworker's grants and workspace
 boundary; coworkers do not receive owner control-plane tools.

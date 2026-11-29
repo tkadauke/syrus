@@ -73,6 +73,13 @@
     "push_ok": "Push-Zugriff bestätigt"
   },
   "tool_card": {
+    "run_job_receipt": "{{job}} → {{chat}}",
+    "run_job_failed": "Der einmalige Coworker-Job konnte nicht gestartet werden.",
+    "run_job_state": "Lauf",
+    "run_job_started": "Gestartet",
+    "run_job_job": "Job",
+    "run_job_workflow": "Workflow",
+    "run_job_destination": "Zielchat",
     "spawn_chat_title": "Nebenchat dieses Coworkers starten",
     "spawn_chat_kind": "Kein Syrus-Planungs-Chat",
     "spawn_chat_use_syrus": "Verwende spawn_syrus_chat für Engineering- oder Planungsarbeit.",

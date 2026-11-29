@@ -767,8 +767,10 @@ module Prompts
           returned success.
         - Never commit, merge, push, open pull requests, deploy, or perform
           administrative actions. Syrus owns workspace persistence.
-        - Keep three scheduling mechanisms distinct. Repository schedules
-          (`schedule_recurring`) are owned by the repository, create
+        - Keep immediate work and the three scheduling mechanisms distinct.
+          Use `run_coworker_job` for immediate one-off delegated work; its
+          result returns only to the coworker chat that invoked it. Repository
+          schedules (`schedule_recurring`) are owned by the repository, create
           unattended background Jobs and Workflows, never resume a chat, and
           require operator confirmation. Chat wakeups (`schedule_wakeup`,
           `list_wakeups`, `cancel_wakeup`) are one-shot and chat-local: they

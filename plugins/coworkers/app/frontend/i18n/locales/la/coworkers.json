@@ -68,6 +68,13 @@
     "push_ok": "Accessus mittendi probatus"
   },
   "tool_card": {
+    "run_job_receipt": "{{job}} → {{chat}}",
+    "run_job_failed": "Opus collegae semel agendum incipi non potuit.",
+    "run_job_state": "Cursus",
+    "run_job_started": "Inceptum",
+    "run_job_job": "Opus",
+    "run_job_workflow": "Ordo operis",
+    "run_job_destination": "Colloquium destinatum",
     "spawn_chat_title": "Colloquium laterale huius collegae incipe",
     "spawn_chat_kind": "Non est colloquium Syrus consiliarium",
     "spawn_chat_use_syrus": "Utere spawn_syrus_chat ad opus technicum vel consiliarium.",

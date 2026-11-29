@@ -15,10 +15,16 @@ module Coworkers
       WorkspaceFileTools::Move,
       WorkspaceFileTools::Delete
     ].freeze
-    TOOL_CLASSES = ([ MessageCoworkerTool, ReplyInChatThreadTool, ManageScheduleTool, SpawnChatTool, SpawnSyrusChatTool ] + WORKSPACE_TOOLS).freeze
+    TOOL_CLASSES = ([ MessageCoworkerTool, ReplyInChatThreadTool, RunJobTool, ManageScheduleTool, SpawnChatTool, SpawnSyrusChatTool ] + WORKSPACE_TOOLS).freeze
 
     def self.coworker_grants
       [
+        {
+          name: "coworker.run_job", label: "Run one-off coworker jobs",
+          description: "Launch immediate background work whose result returns to the invoking chat.",
+          default_policy: "confirm", maximum_policy: "auto", tools: [ RunJobTool.tool_name ],
+          scope_options_callback: nil, scope_label_callback: nil, valid_scope_callback: nil
+        },
         {
           name: "workspace.files", label: "Update coworker workspace files",
           description: "Create, exactly edit, move, and delete files inside the coworker's isolated workspace.",
@@ -77,6 +83,9 @@ module Coworkers
       elsif klass == ManageScheduleTool
         Permissions::CoworkerActions.descriptor(tool_name: name, family: "schedule.manage_self",
           effects: %i[internal_write persistent_autonomy], risk: :medium, default: :ask)
+      elsif klass == RunJobTool
+        Permissions::CoworkerActions.descriptor(tool_name: name, family: "coworker.run_job",
+          effects: %i[internal_write operational persistent_autonomy], risk: :medium, default: :ask)
       elsif klass.respond_to?(:coworker_descriptor)
         klass.coworker_descriptor
       else
@@ -124,6 +133,8 @@ module Coworkers
               "chat.reply_owner_thread"
                         elsif klass == ManageScheduleTool
               "schedule.manage_self"
+                        elsif klass == RunJobTool
+              "coworker.run_job"
                         elsif klass.respond_to?(:coworker_capability)
               klass.coworker_capability
                         else

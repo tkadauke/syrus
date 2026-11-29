@@ -62,6 +62,13 @@
   },
   "new": { "action": "New coworker", "title": "New coworker", "create": "Create coworker", "test_push": "Test push access", "push_ok": "Push access verified" },
   "tool_card": {
+    "run_job_receipt": "{{job}} → {{chat}}",
+    "run_job_failed": "The one-off coworker job could not be started.",
+    "run_job_state": "Run",
+    "run_job_started": "Started",
+    "run_job_job": "Job",
+    "run_job_workflow": "Workflow",
+    "run_job_destination": "Destination chat",
     "spawn_chat_title": "Start side chat of this coworker",
     "spawn_chat_kind": "Not a Syrus planner chat",
     "spawn_chat_use_syrus": "Use spawn_syrus_chat for engineering or planning work.",
