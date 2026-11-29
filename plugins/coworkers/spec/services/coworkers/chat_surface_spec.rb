@@ -396,6 +396,38 @@ RSpec.describe "Coworker chat surface" do
     expect(Mcp::Sidecar.chat_tool_names(chat.reload, tier: :essential)).to include("message_coworker")
   end
 
+  it "applies ask, allow, and deny policies to one-off runs with main and side chat parity" do
+    PluginRecord.find_by!(name: "coworkers").update!(enabled: true)
+    Syrus::PluginRegistry.clear_plugin_record_cache!
+    side_chat = ChatSession.create!(user: owner, repository:, title: "Maya side")
+    Coworkers::Chat.create!(coworker:, chat_session: side_chat, role: "side")
+    allow(Syrus::Host::WorkLauncher).to receive(:start!)
+
+    [ chat, side_chat ].each do |destination|
+      expect(Mcp::Sidecar.chat_tool_names(destination, tier: :essential)).to include("run_coworker_job")
+    end
+
+    run_tool = coworker_tool("run_coworker_job")
+    asked = run_tool.call(prompt: "Ask first", server_context: { chat_session: chat })
+    expect(response_payload(asked)).to include("approval_policy" => "queue")
+    expect(chat.pending_actions.last).to be_authorization_request
+    expect(Job.where(kind: "coworker_task")).to be_empty
+
+    coworker.permission_rules.update!(capability: "coworker.run_job", approval_policy: "auto", actor: owner)
+    allowed = run_tool.call(prompt: "Run now", server_context: { chat_session: chat })
+    expect(response_payload(allowed)).to include("chat_session_id" => chat.id)
+    expect(Job.where(kind: "coworker_task").count).to eq(1)
+
+    coworker.permission_rules.update!(capability: "coworker.run_job", approval_policy: "off", actor: owner)
+    denied = run_tool.call(prompt: "Do not run", server_context: { chat_session: side_chat })
+    expect(response_payload(denied)).to include(
+      "approval_policy" => "queue",
+      "message" => "Waiting for the owner to decide the required permissions."
+    )
+    expect(side_chat.pending_actions.last).to be_authorization_request
+    expect(Job.where(kind: "coworker_task").count).to eq(1)
+  end
+
   it "advertises workspace tools without treating legacy grants as authority" do
     PluginRecord.find_by!(name: "coworkers").update!(enabled: true)
     Syrus::PluginRegistry.clear_plugin_record_cache!
