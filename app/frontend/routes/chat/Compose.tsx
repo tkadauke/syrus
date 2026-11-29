@@ -126,6 +126,7 @@ import {
   chatAttachmentTypeAllowed,
   isChatRasterImage,
   CHAT_ATTACHMENT_MAX_BYTES,
+  CHAT_ATTACHMENT_MAX_COUNT,
   CHAT_ATTACHMENT_TOTAL_MAX_BYTES,
   CHAT_COMPOSE_MAX_ROWS,
   CHAT_DRAFT_KEY_PREFIX,
@@ -157,7 +158,7 @@ import { AcceptSuggestionIcon, PencilIcon, UploadIcon } from "./icons"
 import { isAgentActive } from "./messageDisplay"
 import { storeWorkspacePreference } from "./workspaceTabs"
 import { JobEpicPickerPopup } from "./JobEpicPickerPopup"
-import { importNativeIntake } from "./nativeIntake"
+import { importNativeIntake, nativeCaptureAvailable, requestNativeCapture, type NativeCaptureSource } from "./nativeIntake"
 import { ScheduleMessageModal } from "./ScheduleMessageModal"
 import { PendingActionCard, PendingActionGroupCard } from "./ProposalCards"
 
@@ -586,6 +587,7 @@ export function Compose({
     const importItems = () => {
       void importNativeIntake(
         chatId,
+        currentDraftRef.current.attachments,
         (value) => setText((current) => (current ? `${current}\n${value}` : value)),
         (attachment) => setAttachments((current) => (current.some((entry) => entry.id === attachment.id) ? current : [...current, attachment])),
         () => setAttachmentError(t("attachment_read_error"))
@@ -1457,6 +1459,9 @@ export function Compose({
   }
 
   function attachmentValidationMessage(nextAttachments: ChatComposeAttachment[]) {
+    if (nextAttachments.length > CHAT_ATTACHMENT_MAX_COUNT) {
+      return t("attachments_count_error", { count: CHAT_ATTACHMENT_MAX_COUNT })
+    }
     const unsupported = nextAttachments.find((attachment) => !chatAttachmentTypeAllowed(attachment.name, attachment.mimeType))
     if (unsupported) {
       return t("attachment_unsupported_type", { name: unsupported.name })
@@ -1861,6 +1866,17 @@ export function Compose({
   function openAttachmentFilePicker() {
     setAttachmentPopoverOpen(false)
     fileInputRef.current?.click()
+  }
+
+  async function openNativeCapture(source: NativeCaptureSource) {
+    setAttachmentPopoverOpen(false)
+    try {
+      const result = await requestNativeCapture(source)
+      if (result === "selected") window.dispatchEvent(new CustomEvent("syrus:native-intake-ready"))
+    } catch (error) {
+      const code = String(error)
+      setAttachmentError(code.includes("permission_denied") ? t("native_capture_permission_error") : code.includes("policy_rejected") ? t("native_capture_policy_error") : t("native_capture_error"))
+    }
   }
 
   function focusAttachmentPopoverItem(direction: 1 | -1) {
@@ -2880,6 +2896,21 @@ export function Compose({
                   <UploadIcon className="h-4 w-4 shrink-0 text-gray-400" />
                   {t("upload_file")}
                 </button>
+                {nativeCaptureAvailable() ? (
+                  <>
+                    {(["camera", "photos", "scan", "files"] as const).map((source) => (
+                      <button
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                        key={source}
+                        onClick={() => void openNativeCapture(source)}
+                        type="button"
+                      >
+                        <UploadIcon className="h-4 w-4 shrink-0 text-gray-400" />
+                        {t(`native_capture_${source}`)}
+                      </button>
+                    ))}
+                  </>
+                ) : null}
                 {walkthroughsEnabled ? (
                   <button
                     className="flex w-full items-start gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
@@ -4369,7 +4400,7 @@ function writeComposerHistory(chatId: string, prompt: string | undefined | null)
   try {
     window.localStorage.setItem(composerHistoryKey(chatId), JSON.stringify(next))
   } catch (_error) {
-    // Local storage can be unavailable in hardened browser modes.
+    // handled-error-expected: local storage can be unavailable in hardened browser modes.
   }
   return next
 }

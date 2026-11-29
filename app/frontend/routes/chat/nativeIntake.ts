@@ -1,6 +1,7 @@
 import { uploadChatAttachment } from "../../api/chats"
 import type { ChatComposeAttachment } from "./composeTypes"
-import { CHAT_ATTACHMENT_MAX_BYTES, chatAttachmentTypeAllowed } from "./constants"
+import { setDraftAttachments } from "./attachmentDraftStore"
+import { CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENT_MAX_COUNT, CHAT_ATTACHMENT_TOTAL_MAX_BYTES, chatAttachmentTypeAllowed } from "./constants"
 
 type NativeIntakeItem = {
   id: string
@@ -12,8 +13,10 @@ type NativeIntakeItem = {
   chatPath?: string
 }
 
+export type NativeCaptureSource = "camera" | "photos" | "files" | "scan"
+
 type NativeIntakeHandler = {
-  postMessage: (request: { action: "list" | "read" | "acknowledge"; id?: string }) => Promise<unknown>
+  postMessage: (request: { action: "list" | "read" | "acknowledge" | "capture"; id?: string; source?: NativeCaptureSource; chatPath?: string }) => Promise<unknown>
 }
 
 declare global {
@@ -27,6 +30,17 @@ const imported = new Set<string>()
 
 function handler(): NativeIntakeHandler | undefined {
   return window.webkit?.messageHandlers?.syrusIntake
+}
+
+export function nativeCaptureAvailable(): boolean {
+  return handler() != null
+}
+
+export async function requestNativeCapture(source: NativeCaptureSource): Promise<"selected" | "cancelled"> {
+  const bridge = handler()
+  if (!bridge) return "cancelled"
+  const response = (await bridge.postMessage({ action: "capture", source, chatPath: window.location.pathname })) as { status?: string }
+  return response?.status === "selected" ? "selected" : "cancelled"
 }
 
 function decodeBase64(value: string): ArrayBuffer {
@@ -44,6 +58,7 @@ function belongsToCurrentChat(item: NativeIntakeItem): boolean {
 
 export async function importNativeIntake(
   chatId: string,
+  existingAttachments: ChatComposeAttachment[],
   onText: (value: string) => void,
   onAttachment: (attachment: ChatComposeAttachment) => void,
   onError: () => void
@@ -61,6 +76,7 @@ export async function importNativeIntake(
     return
   }
 
+  const pendingAttachments = [...existingAttachments]
   for (const item of items) {
     if (!belongsToCurrentChat(item)) continue
     if (imported.has(item.id)) {
@@ -80,11 +96,24 @@ export async function importNativeIntake(
       } else {
         const name = item.name || "attachment"
         const mimeType = item.mimeType || "application/octet-stream"
-        if (item.size > CHAT_ATTACHMENT_MAX_BYTES || !chatAttachmentTypeAllowed(name, mimeType)) throw new Error("unsupported intake")
+        const totalBytes = pendingAttachments.reduce((sum, attachment) => sum + attachment.size, 0) + item.size
+        if (
+          pendingAttachments.length >= CHAT_ATTACHMENT_MAX_COUNT ||
+          item.size > CHAT_ATTACHMENT_MAX_BYTES ||
+          totalBytes > CHAT_ATTACHMENT_TOTAL_MAX_BYTES ||
+          !chatAttachmentTypeAllowed(name, mimeType)
+        )
+          throw new Error("unsupported intake")
         const encoded = await bridge.postMessage({ action: "read", id: item.id })
         if (typeof encoded !== "string") throw new Error("missing intake data")
         const uploaded = await uploadChatAttachment(chatId, new File([decodeBase64(encoded)], name, { type: mimeType }))
-        onAttachment({ id: uploaded.id, name: uploaded.name, mimeType: uploaded.mime_type, size: uploaded.size, url: uploaded.url })
+        const attachment = { id: uploaded.id, name: uploaded.name, mimeType: uploaded.mime_type, size: uploaded.size, url: uploaded.url }
+        pendingAttachments.push(attachment)
+        // Persist before acknowledging native staging. If WKWebView reloads
+        // after the upload, the composer restores the reference and does not
+        // upload the same bytes a second time.
+        setDraftAttachments(chatId, pendingAttachments)
+        onAttachment(attachment)
       }
       imported.add(item.id)
       await bridge.postMessage({ action: "acknowledge", id: item.id })

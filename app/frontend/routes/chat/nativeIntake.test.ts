@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { uploadChatAttachment } from "../../api/chats"
-import { __resetNativeIntakeForTests, importNativeIntake } from "./nativeIntake"
+import { __resetNativeIntakeForTests, importNativeIntake, nativeCaptureAvailable, requestNativeCapture } from "./nativeIntake"
+import { __dropDraftAttachmentMemoryForTests, __resetDraftAttachmentsForTests, getDraftAttachments } from "./attachmentDraftStore"
 
 vi.mock("../../api/chats", () => ({ uploadChatAttachment: vi.fn() }))
 
@@ -9,6 +10,7 @@ const upload = vi.mocked(uploadChatAttachment)
 describe("native chat intake", () => {
   beforeEach(() => {
     __resetNativeIntakeForTests()
+    __resetDraftAttachmentsForTests()
     delete window.webkit
     window.history.replaceState({}, "", "/chats/7")
     upload.mockReset()
@@ -16,7 +18,7 @@ describe("native chat intake", () => {
 
   it("is an ordinary-browser no-op", async () => {
     const onText = vi.fn()
-    await importNativeIntake("7", onText, vi.fn(), vi.fn())
+    await importNativeIntake("7", [], onText, vi.fn(), vi.fn())
     expect(onText).not.toHaveBeenCalled()
   })
 
@@ -27,7 +29,7 @@ describe("native chat intake", () => {
       .mockResolvedValueOnce(true)
     window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
     const onText = vi.fn()
-    await importNativeIntake("7", onText, vi.fn(), vi.fn())
+    await importNativeIntake("7", [], onText, vi.fn(), vi.fn())
     expect(onText).toHaveBeenCalledWith("shared text")
     expect(postMessage).toHaveBeenLastCalledWith({ action: "acknowledge", id: "one" })
   })
@@ -38,7 +40,7 @@ describe("native chat intake", () => {
     window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
     upload.mockRejectedValueOnce(new Error("offline"))
     const onError = vi.fn()
-    await importNativeIntake("7", vi.fn(), vi.fn(), onError)
+    await importNativeIntake("7", [], vi.fn(), vi.fn(), onError)
     expect(onError).toHaveBeenCalled()
     expect(postMessage).not.toHaveBeenCalledWith({ action: "acknowledge", id: "file-one" })
   })
@@ -47,8 +49,36 @@ describe("native chat intake", () => {
     const postMessage = vi.fn().mockResolvedValue([{ id: "other", kind: "text", value: "no", size: 2, chatPath: "/chats/8" }])
     window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
     const onText = vi.fn()
-    await importNativeIntake("7", onText, vi.fn(), vi.fn())
+    await importNativeIntake("7", [], onText, vi.fn(), vi.fn())
     expect(onText).not.toHaveBeenCalled()
     expect(postMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it("feature-detects capture and passes the current chat to the native picker", async () => {
+    const postMessage = vi.fn().mockResolvedValue({ status: "selected", count: 1 })
+    window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
+    expect(nativeCaptureAvailable()).toBe(true)
+    await expect(requestNativeCapture("scan")).resolves.toBe("selected")
+    expect(postMessage).toHaveBeenCalledWith({ action: "capture", source: "scan", chatPath: "/chats/7" })
+  })
+
+  it("treats native picker cancellation as a no-op", async () => {
+    const postMessage = vi.fn().mockResolvedValue({ status: "cancelled" })
+    window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
+    await expect(requestNativeCapture("photos")).resolves.toBe("cancelled")
+    expect(upload).not.toHaveBeenCalled()
+  })
+
+  it("inserts an uploaded native file into the draft callback", async () => {
+    const item = { id: "photo-one", kind: "file", name: "Photo.jpg", mimeType: "image/jpeg", size: 5 }
+    const postMessage = vi.fn().mockResolvedValueOnce([item]).mockResolvedValueOnce(btoa("photo")).mockResolvedValueOnce(true)
+    window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
+    upload.mockResolvedValue({ id: 9, name: "Photo.jpg", mime_type: "image/jpeg", size: 5, url: "/photo" })
+    const onAttachment = vi.fn()
+    await importNativeIntake("7", [], vi.fn(), onAttachment, vi.fn())
+    expect(onAttachment).toHaveBeenCalledWith({ id: 9, name: "Photo.jpg", mimeType: "image/jpeg", size: 5, url: "/photo" })
+    expect(postMessage).toHaveBeenLastCalledWith({ action: "acknowledge", id: "photo-one" })
+    __dropDraftAttachmentMemoryForTests()
+    expect(getDraftAttachments("7")).toEqual([{ id: 9, name: "Photo.jpg", mimeType: "image/jpeg", size: 5, url: "/photo" }])
   })
 })

@@ -34,6 +34,7 @@ final class WebViewModel: NSObject, ObservableObject {
     private var consecutiveContentCrashes = 0
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
     private let intakeBridge: IntakeBridge
+    private let captureCoordinator: NativeCaptureCoordinator
     private let shareConfiguration = ShareConfiguration()
 
     /// Called after a main-frame load finishes or the URL changes, so push
@@ -43,14 +44,21 @@ final class WebViewModel: NSObject, ObservableObject {
     init(monitorsNetwork: Bool = true) {
         network = monitorsNetwork ? NetworkMonitor() : nil
         let configuration = WKWebViewConfiguration()
-        let bridge = IntakeBridge(store: try? IntakeStore())
+        let intakeStore = try? IntakeStore()
+        let bridge = IntakeBridge(store: intakeStore)
         intakeBridge = bridge
+        captureCoordinator = NativeCaptureCoordinator(store: intakeStore)
         bridge.install(on: configuration.userContentController)
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
         configuration.applicationNameForUserAgent = Self.userAgentSuffix
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
+
+        bridge.capture = { [weak self] request, completion in
+            guard let self else { return completion(.failure(.unavailable)) }
+            captureCoordinator.present(request, from: presentingViewController, completion: completion)
+        }
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -75,6 +83,13 @@ final class WebViewModel: NSObject, ObservableObject {
 
         network?.onChange = { [weak self] online in self?.connectivityChanged(isOnline: online) }
         network?.start()
+    }
+
+    private var presentingViewController: UIViewController? {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+        var controller = scene?.windows.first(where: \.isKeyWindow)?.rootViewController
+        while let presented = controller?.presentedViewController { controller = presented }
+        return controller
     }
 
     static var userAgentSuffix: String {
