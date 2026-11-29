@@ -25,6 +25,7 @@ RSpec.describe "API: /api/v1/app/admin/environment_policy", type: :request do
     expect(body.dig("registry", "configured")).to be(false)
     expect(body.dig("policy", "verification", "blocked_severities")).to eq(%w[critical high])
     expect(body.dig("policy", "scratch", "profile")).to eq("standard")
+    expect(body.fetch("network_rules_path")).to eq("/admin/environment_policy/network_rules")
   end
 
   it "persists and audits a valid policy" do

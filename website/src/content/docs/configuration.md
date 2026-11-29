@@ -21,7 +21,7 @@ see [Monorepo Adoption](/docs/monorepo-adoption).
 
 Administrators manage runtime-image build quotas, vulnerability and prohibited-package gates, supported ABI windows, automatic rollback and severe-revocation behavior, worker cache limits, and the optional executable `/scratch` profile from **Admin → Environment Policy**. The page shows safe OCI registry status but never returns registry credentials, which remain deployment-managed secrets.
 
-Build-network destinations and required internal mirrors remain default-deny rules. Runtime images, build and scanner evidence (including SBOMs), pull events, and audit history use the shared **Admin → Retention Settings** controls.
+Build-network destinations and required internal mirrors remain default-deny rules. Use **Manage build-network rules** on the environment-policy page to add, edit, disable, or delete allowed destinations and mark internal mirrors as required. Runtime images, build and scanner evidence (including SBOMs), pull events, and audit history use the shared **Admin → Retention Settings** controls.
 
 ## `.syrus.yml`
 

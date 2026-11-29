@@ -71,6 +71,7 @@ export const routeChunks = {
   adminFeatures: warmableChunk("route:AdminFeatures", () => import("./AdminFeatures"), admin),
   retentionSettings: warmableChunk("route:RetentionSettings", () => import("./RetentionSettings"), admin),
   environmentPolicy: warmableChunk("route:EnvironmentPolicy", () => import("./EnvironmentPolicy"), admin),
+  environmentNetworkRules: warmableChunk("route:EnvironmentNetworkRules", () => import("./EnvironmentNetworkRules"), admin),
   adminInvitations: warmableChunk("route:AdminInvitations", () => import("./AdminInvitations"), admin),
   adminSettings: warmableChunk("route:AdminSettings", () => import("./AdminSettings"), admin)
 }
