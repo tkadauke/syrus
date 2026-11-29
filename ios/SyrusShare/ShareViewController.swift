@@ -84,7 +84,7 @@ private struct ShareRootView: View {
                 let inputs = try await ShareInputNormalizer().normalize(providers)
                 let store = try IntakeStore()
                 try ShareHandoff(store: store).stage(inputs, server: server, chat: chat)
-                complete(ShareHandoff.deepLink(chat: chat))
+                complete(ShareHandoff.deepLink(server: server, chat: chat))
             } catch ShareInputError.tooManyItems(let maximum) {
                 error = "Select no more than \(maximum) items."
             } catch ShareInputError.noSupportedItems {

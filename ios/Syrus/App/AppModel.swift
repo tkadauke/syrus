@@ -34,16 +34,23 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Extensions wake the app with only a destination hint. Staged content
-    /// remains in the App Group and is read through the origin-checked bridge.
-    func openIntakeURL(_ url: URL) {
+    /// Extensions wake the app with a configured origin and destination hint.
+    /// Staged content remains in the App Group and is read through the
+    /// origin-checked bridge.
+    func openIntakeURL(_ url: URL) async {
         guard url.scheme == "syrus", url.host == "intake" else { return }
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        guard let path = components?.queryItems?.first(where: { $0.name == "path" })?.value else {
-            open(path: "/chats")
-            return
+        guard let origin = components?.queryItems?.first(where: { $0.name == "server" })?.value,
+              let server = try? ServerURL.parse(origin),
+              servers.recent.contains(server) else { return }
+        let path: String
+        if let requestedPath = components?.queryItems?.first(where: { $0.name == "path" })?.value {
+            guard requestedPath.range(of: #"^/chats/[0-9]+$"#, options: .regularExpression) != nil else { return }
+            path = requestedPath
+        } else {
+            path = "/chats"
         }
-        guard path.range(of: #"^/chats/[0-9]+$"#, options: .regularExpression) != nil else { return }
+        await changeServer(to: server)
         open(path: path)
     }
 
