@@ -9218,7 +9218,10 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   recorded heads that moved are rejected); its live-topology reads after the
   lock are plain reads, covered here only by the unique lock index.
 
-Checked through main `94c760037c`. Each loop iteration continues from there:
+- Main through `0c7f764c50` (native iOS settings, haptics and edge swipe;
+  calendar layout): client UI only, no engine invariant.
+
+Checked through main `0c7f764c50`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
