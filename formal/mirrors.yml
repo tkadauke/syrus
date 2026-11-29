@@ -393,3 +393,23 @@ models:
     owner: PriorityTier
     method: candidates_with_satisfied_prerequisites
     sha: '0123190337b50114'
+- model: AttemptSupersession.lean
+  mirrors:
+  - path: app/services/workflows/auto_retry_supersession.rb
+    owner: AutoRetrySupersession
+    method: later_job_attempt_for
+    sha: 2c61692a72cd8fd6
+  - path: app/services/workflows/auto_retry_supersession.rb
+    owner: AutoRetrySupersession
+    method: in_flight_answer_to?
+    sha: 434292a00810ffe9
+- model: StackReplayRestore.lean
+  mirrors:
+  - path: app/services/stack_base_freshness.rb
+    owner: StackBaseFreshness
+    method: ensure_fresh!
+    sha: beab48746cf7bdcc
+  - path: app/services/stack_base_freshness.rb
+    owner: StackBaseFreshness
+    method: validate_or_restore!
+    sha: 85097b23a18fb413

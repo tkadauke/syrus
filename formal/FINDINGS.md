@@ -5274,6 +5274,40 @@ queued-without-claim repair noticed. The same shape was in
 successor back when the worker stops between deciding and running" failed
 before the change.
 
+## M90. A stack-base replay that failed validation is never published — proved, no bug
+
+Main's `0d4d9ad2e0` restores the pre-rebase head whenever post-rebase
+validation fails or raises. `StackReplayRestore.lean` models a checkout as a
+tree with its parent version and whether it was validated, and one pr_open
+pass as "publish if on the live parent, else replay and validate". With the
+restore, every checked-out tree stays validated across any sequence of passes,
+so every published tree was validated (`published_validated`); without it, a
+failed replay followed by the in-place rerun publishes the failed tree. The
+restore target is the head before *this* replay, which in a multi-move loop is
+the tree already validated against the previous parent head, and the recorded
+prepared SHA is only advanced after validation, so the two stay consistent.
+
+Main's `a25e35e652` (validated publication) also holds for what it claims: a
+rebuilt workspace only ever restores a ref whose SHA equals the Workflow's
+latest successful mutation head (`durable_head?` filters every candidate), and
+`ValidatedPublication` reports `:already_in_base` only when every path the
+validated head changed reads the same in the base. A replay of a lost head
+that the parent did not move under is published without a fresh validation,
+which is the validated head itself.
+
+## M89. At most one failed whole-Job attempt is live — proved, no bug
+
+Main's `5e3ce7c72d` makes a failed `retry`-kind Workflow superseded by any
+newer non-cancelled whole-Job attempt except its own in-flight answer.
+`AttemptSupersession.lean` proves that two failed attempts are never live at
+once, that the answering retry does not supersede its source while in flight
+(no retry cancels itself as stale) and does once it finishes, and reproduces
+the old rule keeping an older failure live after a non-validating checkpoint
+resume finished the Job. Assumption: whole-Job attempts on one Job are
+serialized by the Job's WorkUnit lock, so "created later" is "created after
+it finished". A cancelled newer attempt revives the older failure, as before
+the change.
+
 ## M88. A Step parked on a question still holds back what follows it — holds
 
 Workflow questions added `awaiting_answer` for Runs and Steps. The distributed
@@ -9221,7 +9255,11 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 - Main through `0c7f764c50` (native iOS settings, haptics and edge swipe;
   calendar layout): client UI only, no engine invariant.
 
-Checked through main `0c7f764c50`. Each loop iteration continues from there:
+- Main through `7167cc78a7` (attempt supersession, stack-base replay
+  restore, validated publication, process output encoding, verification
+  sweep keys, chunk warm-up, visual review input). Proved: M89, M90.
+
+Checked through main `7167cc78a7`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 

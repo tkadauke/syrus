@@ -1421,8 +1421,8 @@
         "auto_retry_skip_clears_same_attempt_backoff"
       ],
       "status": "done",
-      "done_by": "F90",
-      "notes": "The executor comment records a production loop where the requested intent re-materialized retries. AutoRetryJob/launch should check supersession atomically. Production (read-only): 1 applied repair over the reconciler's retained history; the AutoRetryJob stale check (F27) already covers the success-before-perform race. F90: AutoRetryJob lacked the branch-divergence-recovered clause the classifier and executor used; all three now share Workflows::AutoRetrySupersession."
+      "done_by": "F90 · AttemptSupersession.at_most_one_live, answer_in_flight_keeps_source",
+      "notes": "The executor comment records a production loop where the requested intent re-materialized retries. AutoRetryJob/launch should check supersession atomically. Production (read-only): 1 applied repair over the reconciler's retained history; the AutoRetryJob stale check (F27) already covers the success-before-perform race. F90: AutoRetryJob lacked the branch-divergence-recovered clause the classifier and executor used; all three now share Workflows::AutoRetrySupersession. The supersession predicate now also counts a newer whole-Job attempt (any non-cancelled retry-kind Workflow launched after the source finished, other than its in-flight answer); AttemptSupersession.at_most_one_live proves at most one failed attempt is live, and answer_in_flight_keeps_source that no retry cancels itself as stale (M89)."
     },
     {
       "id": "auto-retry-bounded",
@@ -3418,6 +3418,25 @@
       "status": "partial",
       "done_by": "ApprovedProgress.no_silent_stall, eventually_lands_or_named, slot_wait_named, planned_retry_not_rechecked_away · RetryTermination.after_train_stops, consent_buys_one_attempt",
       "notes": "Modelled: one approved Job, its blocker, mergeability needing a rebase, its own rebase, the repository's rebase slots and its landing lanes. Every unnamed approved state has a step and a ranking function bounds every run, under fairness: enabled steps are taken, no competing work is admitted ahead of the Job, and lane-holding blocks wake up. Counterexample before the slot fix: before_silent_stall. A Job waiting for a rebase slot used to show no blocked_reason (before_slot_wait_unnamed); it now carries waiting_rebase_slot (slot_wait_named). Merge-train dispatch is modelled only for runaway protection (RetryTermination.before_train_loops / after_train_stops: one automatic train attempt per operator consent, MergeTrains::RunawayHold); the rest of MergeTrainDispatcher#try_dispatch! is not modelled beyond its blocker_reason."
+    },
+    {
+      "id": "stack-replay-validated",
+      "area": "landing",
+      "title": "A stacked child is never published from a replay that failed post-rebase validation",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "StackBaseFreshness#ensure_fresh! / #validate_or_restore!, Steps::PrOpen#recover_validated_head_dropped_from_publication!",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [
+        "stack_child_publication_keeps_validated_head"
+      ],
+      "status": "done",
+      "done_by": "StackReplayRestore.published_validated, without_restore_publishes_unvalidated",
+      "notes": "Main restores the pre-rebase head when post-rebase validation fails or raises; before, the in-place rerun found the rebased tree on the live parent and published it unvalidated. Modelled as trees carrying their parent version and a validated flag; with the restore every checked-out and published tree is validated for any sequence of passes (M90)."
     }
   ],
   "needs_you": [

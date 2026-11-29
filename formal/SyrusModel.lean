@@ -67,6 +67,8 @@ import SyrusModel.TrainEvidence
 import SyrusModel.MergeFence
 import SyrusModel.LockAcquire
 import SyrusModel.SupersededWork
+import SyrusModel.AttemptSupersession
+import SyrusModel.StackReplayRestore
 import SyrusModel.StepRuns
 import SyrusModel.EpicWide
 import SyrusModel.AtomicSuccess
