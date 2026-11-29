@@ -53,6 +53,7 @@ module RuntimeImages
 
       class OsMirror < SourceClass
         def displaced_by_required_mirror? = true
+        def ecosystem_configurable? = true
       end
 
       class LanguageRegistry < SourceClass

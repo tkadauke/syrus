@@ -93,6 +93,14 @@ RSpec.describe RuntimeImages::BuildNetwork::Policy do
       expect(decide(all, "github.com")).to be_allowed
     end
 
+    it "displaces an OS mirror when a required internal mirror names the same ecosystem" do
+      debian = rules + [ rule("internal_mirror", "debian.corp.example", ecosystem: "debian", required: true) ]
+
+      expect(decide(debian, "deb.debian.org").reason).to eq("internal_mirror_required")
+      expect(decide(debian, "debian.corp.example")).to be_allowed
+      expect(decide(debian, "pypi.org")).to be_allowed
+    end
+
     it "does not displace anything for an optional mirror" do
       optional = [ rule("language_registry", "pypi.org", ecosystem: "pypi"), rule("internal_mirror", "m.corp.example", ecosystem: "pypi") ]
       expect(decide(optional, "pypi.org")).to be_allowed
