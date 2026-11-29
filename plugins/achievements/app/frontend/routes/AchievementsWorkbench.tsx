@@ -8,7 +8,7 @@ import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
 import { ApiError } from "@app/api/client"
 import { fetchWorkbenchCatalog, workbenchQueryKey, type WorkbenchDefinition } from "../api/workbench"
-import { ACHIEVEMENT_GLYPHS, AchievementBadge } from "../components/AchievementBadge"
+import { ACHIEVEMENT_GLYPHS, AchievementBadge, type AchievementBadgeState } from "../components/AchievementBadge"
 import { LockedCard, UnlockedCard } from "../components/AchievementCards"
 import {
   AchievementRevealContent,
@@ -32,6 +32,9 @@ import {
 import { achievementSoundSupport } from "../workbench/soundSupport"
 
 const STACK_SIZE = 3
+const HONOR_METALS = ["bronze", "silver", "gold", "imperial"] as const
+const HONOR_SCOPES = ["instance", "user"] as const
+const HONOR_STATES: AchievementBadgeState[] = ["unlocked", "locked", "hidden"]
 const CHOICE_BASE = "rounded-[var(--radius-control)] border px-2 py-1 text-xs font-medium"
 const CHOICE_ACTIVE = `${CHOICE_BASE} border-brand bg-brand text-on-brand`
 const CHOICE_IDLE = `${CHOICE_BASE} border-border bg-surface text-text-secondary hover:bg-surface-raised`
@@ -346,9 +349,11 @@ export default function AchievementsWorkbench() {
                         ))}
                       </div>
                       <div className="grid grid-cols-4 gap-2 sm:grid-cols-8" data-testid="workbench-emblem-catalog">
-                        {ACHIEVEMENT_GLYPHS.map((glyph, index) => (
-                          <AchievementBadge glyph={glyph} key={glyph} rarity={["bronze", "silver", "gold", "imperial"][index % 4]} scope={index % 2 ? "user" : "instance"} size="sm" state={selection.state === "locked" ? "locked" : "unlocked"} />
-                        ))}
+                        {ACHIEVEMENT_GLYPHS.flatMap((glyph) => HONOR_METALS.flatMap((rarity) => HONOR_SCOPES.flatMap((scope) => HONOR_STATES.map((state) => (
+                          <span data-glyph={glyph} data-rarity={rarity} data-scope={scope} data-state={state} key={`${glyph}-${rarity}-${scope}-${state}`}>
+                            <AchievementBadge glyph={glyph} rarity={rarity} scope={scope} size="sm" state={state} />
+                          </span>
+                        )))))}
                       </div>
                       <ul className="grid gap-3">
                         {(() => {
