@@ -234,7 +234,7 @@ RSpec.describe "coworker Job lifecycle tools" do
     coworker.permission_rules.update!(
       capability: "coworker.jobs.cancel", approval_policy: "auto", scope: repository.id, actor: owner
     )
-    Mcp::Tools::CancelJobTool.call(job_id: job.id, reason: "Obsolete.", server_context:)
+    Mcp::Tools::CloseJobTool.call(job_id: job.id, reason: "obsolete", server_context:)
     held = chat.pending_actions.last
     # The confirmed replay, as PendingActions::AuthorizedToolCall makes it:
     # the tool runs again carrying the claimed invocation the operator approved.
@@ -242,11 +242,11 @@ RSpec.describe "coworker Job lifecycle tools" do
     replay_context = server_context.merge(pending_action_id: held.id, authorized_invocation_id: 1,
                                           authorized_invocation_claim_key: "claim")
 
-    Mcp::Tools::CancelJobTool.call(job_id: job.id, reason: "Obsolete.", server_context: replay_context)
+    Mcp::Tools::CloseJobTool.call(job_id: job.id, reason: "obsolete", server_context: replay_context)
 
-    # The tool body ran: cancellation reaches its own mandatory confirmation,
-    # as for a coworker without autonomy, instead of a second held request.
-    expect(chat.pending_actions.where(action: "cancel_job")).to exist
+    # The tool body ran: closing reaches its own mandatory confirmation, as
+    # for a coworker without autonomy, instead of a second held request.
+    expect(chat.pending_actions.where(action: "close_job")).to exist
     expect(chat.pending_actions.where(action: "coworker_tool_call").count).to eq(1)
     expect(coworker.job_autonomy_shadow_decisions.count).to eq(1)
   end

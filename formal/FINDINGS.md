@@ -5272,7 +5272,7 @@ non-chat tool as an own-chat read" raised `ArgumentError`. With it, 78 of
 the 83 pass; the other five are lead L26, also red on a clean main checkout
 with F172 applied.
 
-Lead L26 (main red, not fixed; needs a product decision):
+Lead L26 (fixed on main in `ca562fe60f` and `acb2330401`):
 - main's unified close tool (`542fa6e22e`) took `cancel_job` out of the
   tool registry in favour of `close_job`, but the coworkers plugin still
   grants "Cancel own Jobs" (`coworker.jobs.cancel`) for `cancel_job` and its
@@ -9593,7 +9593,22 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 - Main through `3adc4164c1` (faster plugin host surface architecture checks;
   the Job page opens the latest Workflow): no engine invariant.
 
-Checked through main `3adc4164c1`. Each loop iteration continues from there:
+- Main through `0058fa5ee8`. Main fixed independently, the same way: F172
+  (coworker tools without an own-chat rule pass the gate), L26 (coworker
+  cancel autonomy routed through `close_job`; chats shared with a coworker stay
+  in its own scope), F173 (the environment build request is deniable), F174's
+  split into one file per environment action with a fixed key list, and F175
+  (legacy `no_changes` close actions stay confirmable). Rebased onto main's
+  versions; kept from this branch only what main lacks (F170's normalized
+  closure-reason readers, F174's inherited `admin_only?`, `close_job`'s
+  normalization). Also proved for what it claims: a landing grade is never
+  carried onto a moved base for a merge train, and an agentic-rebase carry
+  counts every file the base changed as touched, so a grader those files reach
+  re-runs; a step rerun no longer counts toward the run-failure limit
+  (`Runs::FailureAccounting`); a stacked child whose rebased tree fails
+  validation goes to the stack-base repair branch instead of the retry ladder.
+
+Checked through main `0058fa5ee8`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
