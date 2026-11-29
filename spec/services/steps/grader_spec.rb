@@ -295,6 +295,9 @@ RSpec.describe Steps::Grader, :ci_only do
       kwargs[:on_output_chunk]&.call("\n")
       instance_double(ProcessRunner, run: fake_result)
     end
+    # Exercise the end-of-stream drain without making the row count depend on
+    # whether a loaded CI worker takes more than the periodic flush interval.
+    allow(handler).to receive(:log_flush_ready?).and_return(false)
 
     handler.call
 
