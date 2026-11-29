@@ -1,13 +1,47 @@
-import { expect, test } from "@playwright/test"
-import { signInAsDemo } from "./support/auth"
+import { expect, test, type Page } from "@playwright/test"
+import { signInAsDemo, waitForSpaBoot } from "./support/auth"
+
+// page.goto resolves on the load event, but the SPA boots later: main.tsx
+// awaits the current route's lazy chunk before its first render, and only then
+// reads the server-rendered bootstrap and issues the page's queries. Anything
+// a spec does to the page before that races the boot. Rewriting the bootstrap
+// then replaces the payload the app has not read yet (no user, no sidebar, no
+// "Epics" link to click), and a route installed then also answers the page's
+// own boot requests rather than only the ones the navigation under test makes.
+// Wait for the first commit and the dashboard chrome before instrumenting.
+async function openSettledDashboard(page: Page) {
+  await page.goto("/dashboard/jobs")
+  await waitForSpaBoot(page)
+  await expect(page.getByRole("link", { name: "Epics", exact: true })).toBeVisible()
+}
+
+// The next in-app link becomes a full document load of its target. The link is
+// the sidebar's Repositories entry: a lazily loaded route whose chunk this
+// page has not fetched (warm-up is off under automation), so the navigation is
+// also the one that would have hit a stale chunk. On desktop the sidebar's
+// Notifications control is a popover button, not a link.
+async function expectNextNavigationToFullLoad(page: Page) {
+  let documentNavigation = false
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && new URL(request.url()).pathname === "/repositories") documentNavigation = true
+  })
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Repositories", exact: true }).click()
+
+  await expect(page).toHaveURL(/\/repositories$/)
+  expect(documentNavigation).toBe(true)
+}
 
 test("announces a revision change and full-loads the next navigation", async ({ page }) => {
   await signInAsDemo(page)
-  await page.goto("/dashboard/jobs")
+  await openSettledDashboard(page)
 
+  // Pose as a page an older revision served: only the embedded revision
+  // changes, the rest of the bootstrap stays what the app booted from.
   await page.evaluate(() => {
     const bootstrap = document.getElementById("syrus-bootstrap-data")
-    if (bootstrap) bootstrap.textContent = JSON.stringify({ app: { revision: "old-revision" } })
+    if (!bootstrap?.textContent) throw new Error("missing bootstrap payload")
+    const payload = JSON.parse(bootstrap.textContent) as { app?: Record<string, unknown> }
+    bootstrap.textContent = JSON.stringify({ ...payload, app: { ...payload.app, revision: "old-revision" } })
   })
   await page.route("**/api/v1/app/dashboard**", async (route) => {
     const response = await route.fetch()
@@ -19,19 +53,12 @@ test("announces a revision change and full-loads the next navigation", async ({ 
   await expect(page.getByText("A new version of Syrus is available.")).toBeVisible()
   await expect(page.getByRole("button", { name: "Reload" })).toBeVisible()
 
-  let documentNavigation = false
-  page.on("request", (request) => {
-    if (request.isNavigationRequest() && request.url().endsWith("/notifications")) documentNavigation = true
-  })
-  await page.getByRole("link", { name: "Notifications" }).first().click()
-
-  await expect(page).toHaveURL(/\/notifications$/)
-  expect(documentNavigation).toBe(true)
+  await expectNextNavigationToFullLoad(page)
 })
 
 test("saves drafts and defers a breaking API update reload until navigation", async ({ page }) => {
   await signInAsDemo(page)
-  await page.goto("/dashboard/jobs")
+  await openSettledDashboard(page)
   await page.evaluate(() => {
     ;(window as typeof window & { __draftSaveRequests?: number }).__draftSaveRequests = 0
     window.addEventListener("syrus:save-drafts", () => {
@@ -52,12 +79,5 @@ test("saves drafts and defers a breaking API update reload until navigation", as
   await expect(page.getByRole("button", { name: "Dismiss notification" })).toHaveCount(0)
   expect(await page.evaluate(() => (window as typeof window & { __draftSaveRequests?: number }).__draftSaveRequests)).toBe(1)
 
-  let documentNavigation = false
-  page.on("request", (request) => {
-    if (request.isNavigationRequest() && request.url().endsWith("/notifications")) documentNavigation = true
-  })
-  await page.getByRole("link", { name: "Notifications" }).first().click()
-
-  await expect(page).toHaveURL(/\/notifications$/)
-  expect(documentNavigation).toBe(true)
+  await expectNextNavigationToFullLoad(page)
 })
