@@ -601,6 +601,9 @@ function CoworkerAutonomy({ id }: { id: string }) {
         {!query.data.actions.length ? <PanelMessage>{t("autonomy.empty")}</PanelMessage> : null}
       </div>
     </section>
+  )
+}
+
 function CoworkerEnvironment({ id }: { id: string }) {
   const { t } = useT("coworkers")
   const prefix = usePrefix()
