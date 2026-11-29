@@ -41,7 +41,7 @@ render_export_options() { # $1 = export | upload
 do_archive() {
   xcodegen generate
   local overrides=(DEVELOPMENT_TEAM="$SYRUS_IOS_TEAM_ID" CURRENT_PROJECT_VERSION="$build_number")
-  [[ -n "${SYRUS_IOS_BUNDLE_ID:-}" ]] && overrides+=(PRODUCT_BUNDLE_IDENTIFIER="$SYRUS_IOS_BUNDLE_ID")
+  [[ -n "${SYRUS_IOS_BUNDLE_ID:-}" ]] && overrides+=(SYRUS_IOS_BUNDLE_ID="$SYRUS_IOS_BUNDLE_ID")
   rm -rf "$archive"
   # Only build settings and the ASC key *path* reach the log; key contents
   # never leave the file they live in.

@@ -34,6 +34,7 @@ final class WebViewModel: NSObject, ObservableObject {
     private var consecutiveContentCrashes = 0
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
     private let intakeBridge: IntakeBridge
+    private let shareConfiguration = ShareConfiguration()
 
     /// Called after a main-frame load finishes or the URL changes, so push
     /// registration can retry once the user has signed in.
@@ -234,6 +235,9 @@ extension WebViewModel: WKNavigationDelegate {
         state = .loaded
         onPageActivity?()
         intakeBridge.notifyPage(webView)
+        if let server, let path = webView.url?.path {
+            shareConfiguration.rememberChat(serverOrigin: server.description, path: path, title: webView.title ?? "Chat")
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

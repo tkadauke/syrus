@@ -22,7 +22,8 @@ final class ReleaseMetadataTests: XCTestCase {
         let shared = tests.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Config/Shared.xcconfig")
         let text = try String(contentsOf: shared, encoding: .utf8)
-        XCTAssertTrue(text.contains("PRODUCT_BUNDLE_IDENTIFIER = app.syrus.ios"))
+        XCTAssertTrue(text.contains("SYRUS_IOS_BUNDLE_ID = app.syrus.ios"))
+        XCTAssertTrue(text.contains("PRODUCT_BUNDLE_IDENTIFIER = $(SYRUS_IOS_BUNDLE_ID)"))
         XCTAssertNotNil(bundle.bundleIdentifier)
     }
 }

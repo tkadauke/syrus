@@ -12,6 +12,7 @@ notifications. Everything lives under `ios/`.
 | `Syrus/Servers` | `ServerURL` parsing, persisted `ServerStore`, connection screen |
 | `Syrus/Web` | `WKWebView` host, `NavigationPolicy`, load/error states |
 | `Syrus/Intake` | App Group staging and the origin-scoped composer handoff |
+| `SyrusShare` | Share extension UI, input normalization, and local handoff |
 | `Syrus/Push` | APNs authorization, token registration with the Syrus API, notification routing |
 | `SyrusTests` | Unit tests (URL parsing, persistence, navigation policy, push registration) |
 
@@ -47,12 +48,15 @@ in Safari; cross-origin redirects (e.g. sign-in via GitHub) stay in-app. The
 Info.plist allows plain HTTP for web content only; native code makes no
 network requests itself.
 
-## Native intake contract
+## Native intake and Share extension
 
-The main app and future intake extensions share `group.app.syrus.ios`.
-Extensions stage text, HTTP(S) URLs, or files allowed by the same
+The main app and the bundled Share extension share `group.app.syrus.ios`.
+From another app's share sheet, **Syrus** accepts selected text, HTTP(S) URLs,
+screenshots and images, documents, and log/source files allowed by the same
 `config/chat_attachment_policy.json` used by Rails and the browser. Staging is
-limited to 5 MB per item and 20 MB total; items expire after 24 hours.
+limited to 10 selected items, 5 MB per item, and 20 MB total; items expire after
+24 hours. The extension lets the operator choose a configured server and,
+optionally, a recently visited chat.
 
 Open `syrus://intake?path=/chats/<id>` after staging, or `syrus://intake` and
 select/create a chat in the app. The main app offers only items bound to the
@@ -61,6 +65,12 @@ existing authenticated chat attachment API;
 the native bridge never exposes cookies. Items remain staged across interrupted
 uploads and are removed only after the web composer acknowledges a successful
 import.
+
+Only server origins, recent chat paths, and display titles are copied into the
+App Group configuration. Cookies and other credentials remain in WebKit's main-
+app data store. The extension performs no network requests or uploads; it
+copies accepted inputs into the bounded App Group and immediately opens the
+main app. Canceling before **Continue** writes nothing.
 
 ## Push notifications
 
@@ -82,9 +92,11 @@ Devices APNs reports as invalid (`410`, `BadDeviceToken`, `Unregistered`) are di
 
 ### Prerequisites (cannot be exercised in CI or on the simulator)
 
-1. Apple Developer Program membership and an App ID with the **Push
-   Notifications** capability for the bundle id (`app.syrus.ios` by default;
-   override the bundle id and set your team as described in *Signing and TestFlight*).
+1. Apple Developer Program membership, an App ID with the **Push
+   Notifications** and **App Groups** capabilities for the bundle id
+   (`app.syrus.ios` by default), a second App ID for the Share extension
+   (`app.syrus.ios.share`), and the `group.app.syrus.ios` App Group assigned to
+   both identifiers.
 2. An APNs auth key (`.p8`) from *Certificates, Identifiers & Profiles → Keys*.
 3. Configure the Syrus server environment:
    `SYRUS_APNS_TEAM_ID`, `SYRUS_APNS_KEY_ID`, and either `SYRUS_APNS_AUTH_KEY`
@@ -106,8 +118,10 @@ the team, bundle-id override, and API key come from your environment.
   to the git-ignored `Config/Local.xcconfig` to set `DEVELOPMENT_TEAM` for
   Xcode device builds.
 - Debug uses `Syrus.Debug.entitlements` (`aps-environment: development`);
-  Release uses `Syrus.Release.entitlements` (`production`). Both are
-  automatically signed. Simulator builds/tests stay unsigned (`make test`).
+  Release uses `Syrus.Release.entitlements` (`production`). The embedded
+  `<base bundle id>.share` target uses `SyrusShare.entitlements`; automatic
+  signing must provision both targets and their shared App Group. Simulator
+  builds/tests stay unsigned (`make test`).
 - `PrivacyInfo.xcprivacy` declares no tracking, the push token and staged user
   content as app-functionality data, and `UserDefaults` access (reason `CA92.1`);
   `ITSAppUsesNonExemptEncryption` is `false`. Review these before submitting if

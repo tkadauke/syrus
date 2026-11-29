@@ -39,7 +39,10 @@ final class AppModel: ObservableObject {
     func openIntakeURL(_ url: URL) {
         guard url.scheme == "syrus", url.host == "intake" else { return }
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        guard let path = components?.queryItems?.first(where: { $0.name == "path" })?.value else { return }
+        guard let path = components?.queryItems?.first(where: { $0.name == "path" })?.value else {
+            open(path: "/chats")
+            return
+        }
         guard path.range(of: #"^/chats/[0-9]+$"#, options: .regularExpression) != nil else { return }
         open(path: path)
     }
