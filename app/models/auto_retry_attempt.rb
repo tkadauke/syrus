@@ -249,6 +249,24 @@ class AutoRetryAttempt < ApplicationRecord
     nil
   end
 
+  ENQUEUE_FAILED_SKIP_REASON = "auto-retry job could not be enqueued".freeze
+
+  # Enqueues the AutoRetryJob that drives this attempt. Every enqueue goes
+  # through here. perform_later answers false, without raising, when the queue
+  # refuses the job, and a pending attempt nothing will run blocks every later
+  # retry of its Workflow ("retry already pending") with nothing left to
+  # unblock it (F171). An enqueue the queue did not accept skips the attempt,
+  # which frees the slot for the reconciler's next plan.
+  def enqueue_retry_job!(wait_until: scheduled_at)
+    enqueued = AutoRetryJob.set(wait_until: wait_until, priority: job&.solid_queue_priority).perform_later(id)
+    return true if enqueued
+
+    update!(skipped_reason: ENQUEUE_FAILED_SKIP_REASON)
+    WorkUnits::AutoRetryBackoff.clear!(self)
+    Rails.logger.warn("[AutoRetryAttempt] ##{id}: AutoRetryJob was not enqueued; skipped the attempt")
+    false
+  end
+
   def skip_stale_pending!(reason)
     update!(skipped_reason: reason)
     WorkUnits::AutoRetryBackoff.clear!(self)

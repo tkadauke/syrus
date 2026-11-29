@@ -2,6 +2,13 @@ class AutoRetryJob < ApplicationJob
   queue_as :control_plane
 
   discard_on ActiveRecord::RecordNotFound
+  # A database error before the attempt is loaded escapes the rescue in
+  # #perform that marks an attempt skipped; without a redelivery the attempt
+  # stayed pending and blocked every later retry of its Workflow (F171). An
+  # error after loading marks it skipped first, so a redelivery returns early.
+  retry_on ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionTimeoutError,
+           ActiveRecord::LockWaitTimeout, ActiveRecord::Deadlocked,
+           wait: :polynomially_longer, attempts: 10
 
   def perform(auto_retry_attempt_id)
     attempt = AutoRetryAttempt.includes(:job, :workflow, run: :provider_session).find(auto_retry_attempt_id)
@@ -135,7 +142,7 @@ class AutoRetryJob < ApplicationJob
     return false unless PROVIDER_DELAYED_CLASSIFICATIONS.include?(attempt.failure_classification)
     return false unless attempt.scheduled_at&.future?
 
-    AutoRetryJob.set(wait_until: attempt.scheduled_at, priority: attempt.job.solid_queue_priority).perform_later(attempt.id)
+    attempt.enqueue_retry_job!(wait_until: attempt.scheduled_at)
     log(attempt, "auto-retry remains delayed until #{attempt.scheduled_at.iso8601}")
     true
   end
@@ -220,7 +227,7 @@ class AutoRetryJob < ApplicationJob
 
     attempt.update!(scheduled_at: retry_after)
     WorkUnits::AutoRetryBackoff.record!(attempt)
-    AutoRetryJob.set(wait_until: retry_after, priority: attempt.job.solid_queue_priority).perform_later(attempt.id)
+    attempt.enqueue_retry_job!(wait_until: retry_after)
     log(attempt, "auto-retry delayed until #{retry_after.iso8601}: #{circuit.reason}")
   end
 
@@ -259,7 +266,7 @@ class AutoRetryJob < ApplicationJob
       failed_worker_retry_context: context
     )
     WorkUnits::AutoRetryBackoff.record!(attempt)
-    AutoRetryJob.set(wait_until: retry_after, priority: attempt.job.solid_queue_priority).perform_later(attempt.id)
+    attempt.enqueue_retry_job!(wait_until: retry_after)
     log(attempt, "auto-retry delayed until #{retry_after.iso8601}: failed worker host #{failed_host} is still critical")
     true
   end
@@ -277,7 +284,7 @@ class AutoRetryJob < ApplicationJob
     retry_after = Time.current + ACTIVE_WORK_UNIT_RETRY_DELAY
 
     attempt.update!(scheduled_at: retry_after)
-    AutoRetryJob.set(wait_until: retry_after, priority: attempt.job.solid_queue_priority).perform_later(attempt.id)
+    attempt.enqueue_retry_job!(wait_until: retry_after)
     log(
       attempt,
       "auto-retry delayed until #{retry_after.iso8601}: " \
@@ -297,7 +304,7 @@ class AutoRetryJob < ApplicationJob
 
     retry_after = Time.current + ACTIVE_WORK_UNIT_RETRY_DELAY
     attempt.update!(scheduled_at: retry_after)
-    AutoRetryJob.set(wait_until: retry_after, priority: attempt.job.solid_queue_priority).perform_later(attempt.id)
+    attempt.enqueue_retry_job!(wait_until: retry_after)
     log(
       attempt,
       "auto-retry delayed until #{retry_after.iso8601}: " \
@@ -394,7 +401,7 @@ class AutoRetryJob < ApplicationJob
     retry_after = Time.current + ACTIVE_WORK_UNIT_RETRY_DELAY
 
     attempt.update!(scheduled_at: retry_after)
-    AutoRetryJob.set(wait_until: retry_after, priority: attempt.job.solid_queue_priority).perform_later(attempt.id)
+    attempt.enqueue_retry_job!(wait_until: retry_after)
     log(attempt, "auto-retry delayed until #{retry_after.iso8601}: #{result.error}")
   end
 

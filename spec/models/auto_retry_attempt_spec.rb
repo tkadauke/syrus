@@ -18,6 +18,30 @@ RSpec.describe AutoRetryAttempt, type: :model do
     }.merge(overrides)
   end
 
+  # perform_later answers false, without raising, when the queue refuses the
+  # job. The attempt then stayed pending with nothing scheduled to run it, and
+  # every later retry of its Workflow was refused as "retry already pending",
+  # with nothing left to unblock it (F171).
+  describe "#enqueue_retry_job!" do
+    include ActiveJob::TestHelper
+
+    it "enqueues the AutoRetryJob that drives the attempt" do
+      attempt = described_class.create!(valid_attrs)
+
+      expect { expect(attempt.enqueue_retry_job!).to be(true) }.to have_enqueued_job(AutoRetryJob).with(attempt.id)
+      expect(attempt.reload.skipped_reason).to be_nil
+    end
+
+    it "skips the attempt when the queue does not accept its job" do
+      attempt = described_class.create!(valid_attrs)
+      allow(AutoRetryJob).to receive(:set).and_return(instance_double(ActiveJob::ConfiguredJob, perform_later: false))
+
+      expect(attempt.enqueue_retry_job!).to be(false)
+      expect(attempt.reload.skipped_reason).to eq("auto-retry job could not be enqueued")
+      expect(described_class.pending.where(id: attempt.id)).to be_empty
+    end
+  end
+
   it "is valid with all required attributes" do
     attempt = described_class.new(valid_attrs)
     expect(attempt).to be_valid

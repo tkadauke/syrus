@@ -381,7 +381,7 @@ class MergeTrainFailureHandler
       # record, which AutoRetryJob discards; the reverse -- an attempt nothing
       # ever runs -- would read as a pending relaunch and block the train's
       # other recovery paths while delivering nothing.
-      AutoRetryJob.set(wait_until: scheduled_at, priority: @workflow.job&.solid_queue_priority).perform_later(attempt.id)
+      attempt.enqueue_retry_job!(wait_until: scheduled_at)
     end
 
     record_relaunch_backoff(attempt)

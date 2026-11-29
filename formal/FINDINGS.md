@@ -5165,6 +5165,34 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F171. A pending auto-retry nothing would run blocked every later retry of its Workflow — fixed
+
+**Invariant.** Every pending `AutoRetryAttempt` has a driver: an
+`AutoRetryJob` that will run it or skip it. The executor refuses every retry
+while a Workflow has a pending attempt (`auto_retry_blocker_for`, "retry
+already pending"), so an undriven one blocks the Workflow's recovery forever.
+
+**Counterexample.** Two producers left an undriven pending attempt:
+- `AutoRetryJob.set(...).perform_later` answers `false`, without raising,
+  when the queue refuses the job; none of the eight enqueue sites looked at
+  it, so the attempt stayed pending with nothing scheduled;
+- a database error on `AutoRetryJob`'s first read (`find`) raised before the
+  attempt was loaded, so the rescue that marks an attempt skipped never ran,
+  and `ApplicationJob` has no retry, so nothing delivered the job again.
+
+**Fix.** Every enqueue goes through `AutoRetryAttempt#enqueue_retry_job!`,
+which skips the attempt when the queue does not accept the job (freeing the
+slot for the next plan; the in-place Step retry then fails the Step normally
+instead of holding it); `AutoRetryJob` redelivers itself on transient database
+errors (`retry_on`). With every pending attempt driven, the classifier now
+waits for it instead of planning a refused retry every pass (the remaining
+"retry already pending" churn on the classifier/executor-agreement item).
+Specs first: "skips the attempt when the queue does not accept its job",
+"redelivers itself when the attempt cannot be read" and "does not plan a
+retry while the Workflow already has one pending" each failed.
+`Agreement.lean`: `retry_pending_after_actionable`, `schedule_driven`,
+`deliver_driven`, `before_undriven`.
+
 ## F170. Renaming a closure reason turned stored no-change closes into failed prerequisites — fixed
 
 **Invariant.** Dependency satisfaction is monotone: a prerequisite that has

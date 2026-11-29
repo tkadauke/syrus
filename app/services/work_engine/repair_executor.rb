@@ -411,7 +411,8 @@ module WorkEngine
           return locked_skip if locked_skip
 
           WorkUnits::AutoRetryBackoff.record!(attempt)
-          AutoRetryJob.set(wait_until: scheduled_at, priority: job.solid_queue_priority).perform_later(attempt.id)
+          return skipped(AutoRetryAttempt::ENQUEUE_FAILED_SKIP_REASON) unless attempt.enqueue_retry_job!(wait_until: scheduled_at)
+
           success("scheduled #{retry_kind} auto-retry attempt ##{attempt.id} for #{scheduled_at.iso8601}")
         rescue ActiveRecord::RecordNotUnique
           skipped(retry_kind == "retry_workflow" ? "retry_workflow already scheduled for workflow" : "retry already pending")

@@ -8098,6 +8098,28 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(kind(result, :retryable_run_failure)).to be_nil
   end
 
+  # Every retry this issue can plan is refused while the Workflow has a
+  # pending attempt (RepairExecutor#auto_retry_blocker_for), so planning one
+  # each pass until the attempt fires was a refused plan every minute ("retry
+  # already pending"). A pending attempt now always has a job that runs it or
+  # is skipped (F171), so the classifier waits for it.
+  it "does not plan a retry while the Workflow already has one pending" do
+    run.update_columns(state: "failed", finished_at: Time.current)
+    step.update_columns(state: "failed", finished_at: Time.current)
+    workflow.update_columns(state: "failed", finished_at: Time.current)
+    RunFailureClassification.create!(
+      run: run, classification: "rate_limited", retryable: true, confidence: 0.9,
+      reason: "GitHub API rate limited", classified_at: Time.current
+    )
+    AutoRetryAttempt.create!(
+      job: job, workflow: workflow, run: run, agent_provider: "claude",
+      failure_classification: "rate_limited", retry_kind: "failed_step",
+      attempt_number: 1, scheduled_at: 10.minutes.from_now
+    )
+
+    expect(kind(reconcile(run_id: run.id), :retryable_run_failure)).to be_nil
+  end
+
   it "plans retryable rate-limit failures for the reset time instead of immediate retry" do
     reset_at = 12.minutes.from_now
     job.user.update!(gh_rate_limit_reset_at: reset_at)
@@ -8413,12 +8435,16 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       created_at: 4.minutes.ago
     )
 
-    result = nil
+    # The first pass plans and schedules the retry; the second waits for that
+    # pending attempt instead of planning a refused one (F171).
+    results = []
     expect {
-      2.times { result = reconcile_and_execute(run_id: replacement.id) }
+      2.times { results << reconcile_and_execute(run_id: replacement.id) }
     }.to change { AutoRetryAttempt.where(run: run).count }.by(1)
       .and have_enqueued_job(AutoRetryJob).exactly(:once)
+    result = results.first
 
+    expect(kind(results.last, :retryable_run_failure)).to be_nil
     expect(kind(result, :retryable_run_failure)).to have_attributes(
       safe_to_auto_repair: true,
       recommended_repair_action: "plan_retry"
@@ -9188,6 +9214,13 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       reason: "grader timed out",
       classified_at: Time.current
     )
+    allow(File).to receive(:directory?).and_call_original
+    allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(true)
+    # The classifier waits for a pending attempt (F171), so the refused plan is
+    # captured before the attempt exists and then executed repeatedly, the
+    # way an executor pass that raced the scheduling one sees it.
+    retry_plan = reconcile(run_id: run.id).repair_plans.find { |candidate| candidate.action == "retry_failed_step" }
+    expect(retry_plan).to be_present
     AutoRetryAttempt.create!(
       job: job,
       workflow: workflow,
@@ -9198,14 +9231,9 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       attempt_number: 1,
       scheduled_at: 1.minute.from_now
     )
-    allow(File).to receive(:directory?).and_call_original
-    allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(workflow)).and_return(true)
 
-    3.times do
-      perform_enqueued_jobs do
-        described_class.request(source: "spec", run: run)
-      end
-    end
+    replay = Data.define(:repair_plans).new([ retry_plan ])
+    3.times { WorkEngine::RepairExecutor.call(result: replay) }
 
     audit_chunks = JobLog.where(run: run, kind: "system").pluck(:chunk)
     expect(audit_chunks.grep(/\[work-engine reconciler\] applying retry_failed_step/).size).to eq(1)
@@ -9372,16 +9400,21 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       reason: "grader timed out",
       classified_at: Time.current
     )
+    # Spent attempts were performed, each on the earlier Run it retried; a
+    # pending one would be waited for instead (F171).
     AutoRetryAttempt::MAX_ATTEMPTS.times do |index|
+      earlier = Run.create!(job: job, step: step, trigger_kind: run.trigger_kind, state: "skipped")
+      earlier.update_columns(state: "failed", finished_at: (index + 2).minutes.ago, created_at: (index + 3).minutes.ago)
       AutoRetryAttempt.create!(
         job: job,
         workflow: workflow,
-        run: run,
+        run: earlier,
         agent_provider: run.agent_provider,
         failure_classification: "timeout",
         retry_kind: "failed_step",
         attempt_number: index + 1,
-        scheduled_at: Time.current
+        scheduled_at: Time.current,
+        performed_at: Time.current
       )
     end
     allow(File).to receive(:directory?).and_call_original

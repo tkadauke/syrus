@@ -25,6 +25,23 @@ RSpec.describe AutoRetryJob do
     )
   end
 
+  # A database error on the first read raised before the attempt was loaded,
+  # so the rescue that marks an attempt skipped never ran and nothing retried
+  # the job: the attempt stayed pending and blocked every later retry of its
+  # Workflow (F171). Transient database errors redeliver the job.
+  it "redelivers itself when the attempt cannot be read" do
+    attempt = failed_attempt!(retry_kind: "failed_step")
+    calls = 0
+    allow(AutoRetryAttempt).to receive(:includes).and_wrap_original do |original, *args, **kwargs|
+      calls += 1
+      raise ActiveRecord::ConnectionNotEstablished, "MySQL server has gone away" if calls == 1
+
+      original.call(*args, **kwargs)
+    end
+
+    expect { described_class.perform_now(attempt.id) }.to have_enqueued_job(described_class).with(attempt.id)
+  end
+
   def failed_agentic_attempt!(retry_kind:)
     agent_step = workflow.steps.find_by!(kind: "implement")
     agent_run = agent_step.runs.create!(

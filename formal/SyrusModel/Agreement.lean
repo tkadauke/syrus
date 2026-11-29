@@ -697,5 +697,73 @@ theorem planned_retry_never_skipped (rewritten : Bool) :
     skipsAsRewritten true (plannedKind rewritten) rewritten = false := by
   cases rewritten <;> rfl
 
+
+/-! ## Instance: retryable failure while a retry is pending (F171)
+
+`classify_retryable_failures` planned a retry for a failed Run while its
+Workflow already had a pending `AutoRetryAttempt`; every retry the issue can
+plan is refused then (`RepairExecutor#auto_retry_blocker_for`, "retry already
+pending"), so it was a refused plan every pass until the attempt fired. The
+classifier now waits for the pending attempt.
+
+That wait is only safe if a pending attempt always resolves. It did not: the
+enqueue of its `AutoRetryJob` answered `false` without raising when the queue
+refused it, and a database error before the job loaded the attempt escaped
+the rescue that skips it. Either left a pending attempt nothing would run,
+which blocked every later retry forever. Now an unaccepted enqueue skips the
+attempt (`AutoRetryAttempt#enqueue_retry_job!`) and the early error redelivers
+the job, so every pending attempt has a driver.
+-/
+
+structure RetryState where
+  /-- The Workflow has a pending AutoRetryAttempt. -/
+  pending : Bool
+  deriving DecidableEq, Repr
+
+def detectPendingBefore (_ : RetryState) : Prop := True
+def detectPendingAfter (s : RetryState) : Prop := s.pending = false
+def retryNotRefused (s : RetryState) : Prop := s.pending = false
+
+theorem retry_pending_before_not_actionable : ¬ Actionable detectPendingBefore retryNotRefused := by
+  intro h
+  have := h ⟨true⟩ trivial
+  simp [retryNotRefused] at this
+
+theorem retry_pending_after_actionable : Actionable detectPendingAfter retryNotRefused := fun _ h => h
+
+inductive AttemptSt | pending (driven : Bool) | skipped | performed
+  deriving DecidableEq, Repr
+
+/-- Scheduling an attempt: the enqueue is accepted or not. -/
+def schedule (fixed : Bool) (accepted : Bool) : AttemptSt :=
+  if accepted then .pending true else if fixed then .skipped else .pending false
+
+/-- A delivery of the job: a database error before the attempt is read
+    (`readFails`) keeps it pending; with the fix the job redelivers itself. -/
+def deliver (fixed : Bool) (readFails : Bool) : AttemptSt → AttemptSt
+  | .pending true => if readFails then .pending fixed else .performed
+  | a => a
+
+def Driven : AttemptSt → Prop
+  | .pending d => d = true
+  | _ => True
+
+theorem schedule_driven (accepted : Bool) : Driven (schedule true accepted) := by
+  cases accepted <;> simp [schedule, Driven]
+
+theorem deliver_driven (readFails : Bool) (a : AttemptSt) (h : Driven a) :
+    Driven (deliver true readFails a) := by
+  cases a with
+  | pending d =>
+    simp [Driven] at h; subst h
+    cases readFails <;> simp [deliver, Driven]
+  | skipped => simp [deliver, Driven]
+  | performed => simp [deliver, Driven]
+
+/-- Before the fix, both producers left an undriven pending attempt. -/
+theorem before_undriven :
+    schedule false false = .pending false ∧ deliver false true (.pending true) = .pending false := by
+  decide
+
 end Agreement
 end SyrusModel

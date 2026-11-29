@@ -342,7 +342,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: schedule_auto_retry!
-    sha: b655d6ee3bc60509
+    sha: c620daaf1fef9931
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_provider_delay_no_longer_matches
@@ -423,3 +423,9 @@ models:
     owner: Landed
     method: dependency_succeeded?
     sha: 64af8c5bb32cce0e
+- model: Agreement.lean
+  mirrors:
+  - path: app/models/auto_retry_attempt.rb
+    owner: AutoRetryAttempt
+    method: enqueue_retry_job!
+    sha: 9f22312d7f797218

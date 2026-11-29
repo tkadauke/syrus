@@ -3345,6 +3345,12 @@ module WorkEngine
         # retry was still being worked by a newer Workflow was planned and
         # skipped every minute for a night.
         next if retry_already_performed_for_run?(run)
+        # Every plan is refused while the Workflow has a pending attempt
+        # (RepairExecutor#auto_retry_blocker_for). A pending attempt always has
+        # a job that runs or skips it (AutoRetryAttempt#enqueue_retry_job!,
+        # AutoRetryJob's redelivery), so this waits for it instead of planning
+        # a refused retry every pass (F171).
+        next if run.workflow&.auto_retry_attempts&.pending&.exists?
 
         issue(
           kind: :retryable_run_failure,

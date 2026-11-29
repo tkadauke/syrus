@@ -130,7 +130,10 @@ module Runs
       end
 
       WorkUnits::AutoRetryBackoff.record!(attempt)
-      AutoRetryJob.set(wait_until: attempt.scheduled_at, priority: job.solid_queue_priority).perform_later(attempt.id)
+      # An attempt the queue did not accept is skipped: fail the Step normally
+      # instead of holding it for a retry nothing will run (F171).
+      return false unless attempt.enqueue_retry_job!(wait_until: attempt.scheduled_at)
+
       Rails.logger.info(
         "[Run##{run.id}] #{classification.classification} in-place step retry " \
         "#{attempt.attempt_number}/#{in_place_step_retry_limit(classification.classification)}: " \
