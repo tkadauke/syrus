@@ -134,10 +134,10 @@ module Admin
     def references
       @references ||= begin
         core = core_constants
-        plugin_constants = plugin_constants_by_plugin
+        plugin_constants = plugin_owned_constants_by_plugin
         plugin_files.flat_map do |plugin, path|
           collector = parse(path)
-          owned_constants = plugin_constants.fetch(plugin).difference(core)
+          owned_constants = plugin_constants.fetch(plugin)
           collector.references.filter_map do |reference|
             resolved = resolve(reference, core, owned_constants, collector.aliases)
             next unless resolved
@@ -210,6 +210,12 @@ module Admin
     def plugin_constants_by_plugin
       @plugin_constants_by_plugin ||= plugin_files.each_with_object(Hash.new { |hash, plugin| hash[plugin] = Set.new }) do |(plugin, path), constants|
         constants[plugin].merge(parse(path).definitions)
+      end
+    end
+
+    def plugin_owned_constants_by_plugin
+      @plugin_owned_constants_by_plugin ||= plugin_constants_by_plugin.transform_values do |constants|
+        constants.difference(core_constants)
       end
     end
 
