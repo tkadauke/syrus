@@ -8,7 +8,9 @@ module LiveActivities
 
     def self.for(job)
       return Blocked.new(job) if job.start_blocked_reason.present?
-      return Failed.new(job) if job.state == "closed" && job.closure_reason.present?
+      if job.state == "closed" && job.closure_reason.present? && !Job::SUCCESSFUL_CLOSURE_REASONS.include?(job.closure_reason)
+        return Failed.new(job)
+      end
 
       new(job)
     end
