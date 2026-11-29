@@ -364,28 +364,45 @@ module WorkDefinitions
     generation = Syrus::PluginRegistry.generation
     return @registry if defined?(@registry) && @registry && @registry_generation == generation
 
-    provided = plugin_definitions.to_set
-    reset_registry!
-    @registry_generation = generation
-    @registry = WorkDefinitions::Base.descendants
+    definitions, complete = collect_plugin_definitions
+    provided = definitions.to_set
+    registry = WorkDefinitions::Base.descendants
       .select { |definition| definition.plugin.nil? || provided.include?(definition) }
       .index_by(&:kind)
       .freeze
+    # A provider that raised (a database blip while its classes load, say)
+    # leaves its kinds out of this answer. Caching it until the next plugin
+    # generation would keep those kinds unknown long after the blip, so every
+    # retry, admission and repair of that plugin's in-flight work would raise
+    # UnknownKind. Answer with what resolved, and ask again next time.
+    return registry unless complete
+
+    reset_registry!
+    @registry_generation = generation
+    @registry = registry
   end
 
   # Plugin-owned definitions, resolved through the registry so a disabled
   # plugin contributes none. Referencing the classes here is also what
   # autoloads them, which is what puts them in Base.descendants at all.
   def plugin_definitions
-    Syrus::PluginRegistry.providers_for(:workflow_kinds).flat_map do |provider|
+    collect_plugin_definitions.first
+  end
+
+  def collect_plugin_definitions
+    complete = true
+    definitions = Syrus::PluginRegistry.providers_for(:workflow_kinds).flat_map do |provider|
       next [] unless provider.respond_to?(:work_definitions)
 
       Array(provider.work_definitions)
     rescue StandardError => e
+      complete = false
       Rails.logger.error("[WorkDefinitions] #{provider}.work_definitions failed: #{e.class}: #{e.message}")
       []
     end
+    [ definitions, complete ]
   end
+  private_class_method :collect_plugin_definitions
 
   def reset_registry!
     %i[

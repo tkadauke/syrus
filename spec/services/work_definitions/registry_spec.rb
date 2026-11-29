@@ -13,6 +13,29 @@ RSpec.describe WorkDefinitions do
     expect(described_class).not_to have_received(:require_dependency)
   end
 
+  # Regression: a database outage while a worker resolved plugin definitions
+  # left the plugin's kinds out of a registry cached for the whole plugin
+  # generation, so later retries and admissions of its in-flight workflows
+  # raised UnknownKind after the database was back.
+  it "does not cache a registry missing the kinds of a provider that raised" do
+    described_class.reset_registry!
+    failing = Object.new
+    def failing.work_definitions = raise(ActiveRecord::ConnectionNotEstablished, "Can't connect to server")
+    calls = 0
+    allow(Syrus::PluginRegistry).to receive(:providers_for).and_wrap_original do |original, point, *rest|
+      next original.call(point, *rest) unless point.to_s == "workflow_kinds"
+
+      calls += 1
+      calls == 1 ? [ failing ] : original.call(point, *rest)
+    end
+
+    expect(described_class.registry.keys).not_to include("main_branch_repair")
+    expect { described_class.for("main_branch_repair") }.not_to raise_error
+    expect(described_class.registry.keys).to include("main_branch_repair", "main_grader")
+  ensure
+    described_class.reset_registry!
+  end
+
   it "defines every non-legacy workflow trigger kind" do
     expected = Workflow::TriggerKind.values - Workflow::TriggerKind.runtime_role_values("legacy")
 
