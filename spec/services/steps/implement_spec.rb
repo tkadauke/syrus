@@ -546,6 +546,105 @@ RSpec.describe Steps::Implement do
         end
       end
 
+      context "when computing the context from git" do
+        let(:git) { instance_double(GitRunner) }
+        let(:range) { "base000..origin/#{job.repository.default_branch}" }
+        let(:capture_ok) do
+          result = ProcessRunner::Result.new(
+            exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
+            operator_killed: false, aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
+          )
+          ->(stdout, truncated: false) do
+            ProcessRunner::CaptureResult.new(result: result, stdout: stdout, stderr: "",
+                                             stdout_truncated: truncated, stderr_truncated: false)
+          end
+        end
+
+        before do
+          allow(handler).to receive(:main_branch_context).and_call_original
+          allow(GitRunner).to receive(:new).and_return(git)
+          allow(git).to receive(:run).with("log", "--oneline", any_args).and_return(commit_log)
+          allow(git).to receive(:run).with("rev-list", "-1", any_args).and_return("base000\n")
+          allow(git).to receive(:run).with("diff", "--name-only", "--no-renames", range, any_args).and_return(names)
+        end
+
+        context "when the base is far behind main" do
+          let(:commit_log) { (1..961).map { |i| format("%07x Change number %d", i, i) }.join("\n") + "\n" }
+          let(:names) do
+            (1..2_944).map { |i| i.even? ? "app/models/m#{i}.rb" : "spec/models/s#{i}_spec.rb" }
+              .push("README.md").join("\n") + "\n"
+          end
+
+          it "summarizes without ever asking git for the full patch" do
+            expect(git).not_to receive(:capture)
+            expect(git).not_to receive(:run).with("diff", range, any_args)
+            expect(git).not_to receive(:run).with("diff", "--shortstat", any_args)
+
+            context = handler.send(:main_branch_context)
+
+            expect(context).to start_with("## Recent changes to main since this Job was filed")
+            expect(context).to include("Main moved substantially: 961 commits, 2945 files changed.")
+            expect(context).to include("- app/models/ (1472 files)")
+            expect(context).to include("- spec/models/ (1472 files)")
+            expect(context).to include("- (repository root) (1 file)")
+            expect(context).to include("0000001 Change number 1")
+            expect(context).to include("0000032 Change number 50")
+            expect(context).not_to include("Change number 51\n")
+            expect(context).to include("… and 911 older commits")
+            expect(context.bytesize).to be < Steps::Implement::MAX_MAIN_DIFF_BYTES
+            expect(handler.send(:main_branch_context)).to eq(context)
+          end
+        end
+
+        context "when few files changed but by many lines" do
+          let(:commit_log) { "abc1234 Regenerate fixtures\n" }
+          let(:names) { "spec/fixtures/huge.json\n" }
+
+          it "summarizes from --shortstat without capturing the patch" do
+            allow(git).to receive(:run).with("diff", "--shortstat", "--no-renames", range, any_args)
+              .and_return(" 1 file changed, 90000 insertions(+), 12 deletions(-)\n")
+            expect(git).not_to receive(:capture)
+
+            context = handler.send(:main_branch_context)
+
+            expect(context).to include("1 commits, 1 files changed (1 file changed, 90000 insertions(+), 12 deletions(-))")
+            expect(context).to include("- spec/fixtures/ (1 file)")
+            expect(context).to include("abc1234 Regenerate fixtures")
+          end
+        end
+
+        context "when the drift is small" do
+          let(:commit_log) { "abc1234 Fix authentication bug\n" }
+          let(:names) { "app/auth.rb\n" }
+
+          before do
+            allow(git).to receive(:run).with("diff", "--shortstat", "--no-renames", range, any_args)
+              .and_return(" 1 file changed, 1 insertion(+)\n")
+          end
+
+          it "includes the patch from a size-limited capture" do
+            expect(git).to receive(:capture)
+              .with("diff", range, chdir: @ws_path.to_s, limit: Steps::Implement::MAX_MAIN_DIFF_BYTES + 1)
+              .and_return(capture_ok.call("diff --git a/app/auth.rb b/app/auth.rb\n+fixed\n"))
+
+            context = handler.send(:main_branch_context)
+
+            expect(context).to start_with("## Recent changes to main since this Job was filed")
+            expect(context).to include("+fixed")
+          end
+
+          it "falls back to the summary when the capture hit its limit" do
+            allow(git).to receive(:capture)
+              .and_return(capture_ok.call("x" * (Steps::Implement::MAX_MAIN_DIFF_BYTES + 1), truncated: true))
+
+            context = handler.send(:main_branch_context)
+
+            expect(context).to include("Main moved substantially: 1 commits, 1 files changed")
+            expect(context).not_to include("xxxx")
+          end
+        end
+      end
+
       context "when trigger_kind is not initial or retry" do
         before do
           allow(handler).to receive(:main_branch_context).and_call_original

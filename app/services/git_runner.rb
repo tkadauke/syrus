@@ -60,6 +60,38 @@ class GitRunner
     end
   end
 
+  # The last `limit` bytes of a command's merged output, kept without
+  # re-copying the retained tail on every line. The buffer may grow to twice
+  # the limit before it is cut back to the limit, so each byte is copied a
+  # bounded number of times however many lines the command prints.
+  class OutputTail
+    attr_reader :compactions
+
+    def initialize(limit)
+      @limit = Integer(limit)
+      @buffer = +""
+      @compactions = 0
+    end
+
+    def <<(chunk)
+      @buffer << chunk
+      compact! if @buffer.bytesize > @limit * 2
+      self
+    end
+
+    def to_s
+      compact! if @buffer.bytesize > @limit
+      @buffer
+    end
+
+    private
+
+    def compact!
+      @buffer = @buffer.safe_byteslice(-@limit, @limit)
+      @compactions += 1
+    end
+  end
+
   # log_sink: a callable that receives each output line (stdout+stderr merged).
   # Defaults to a no-op so unit tests don't need to wire one up.
   def initialize(log_sink: ->(_line) { }, env: {}, workflow: nil)
@@ -99,7 +131,7 @@ class GitRunner
 
   def run(*args, chdir: nil, env: {}, timeout: DEFAULT_TIMEOUT, workflow: nil, stdin_data: nil)
     cmd = self.class.command(args)
-    output = +""
+    output = OutputTail.new(OUTPUT_TAIL_BYTES)
     log_sink = @log_sink
     current_run = Thread.current[:syrus_current_run]
     process_workflow = workflow || @workflow || current_run&.workflow
@@ -113,7 +145,6 @@ class GitRunner
       next if self.class.ignorable_output_line?(line)
 
       output << line
-      output.replace(output.safe_byteslice(-OUTPUT_TAIL_BYTES, OUTPUT_TAIL_BYTES)) if output.bytesize > OUTPUT_TAIL_BYTES
       log_sink.call(line)
     end
 
@@ -132,11 +163,11 @@ class GitRunner
     ).run
 
     unless result.success?
-      raise GitError.new(args, result.exit_status || -1, output)
+      raise GitError.new(args, result.exit_status || -1, output.to_s)
     end
 
     record_branch_publication(args, chdir: chdir, workflow: process_workflow) if args.first.to_s == "push"
-    output
+    output.to_s
   end
 
   # Every branch push goes through here, so this is the one place that can

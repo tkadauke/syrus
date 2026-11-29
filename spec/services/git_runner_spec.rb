@@ -73,6 +73,49 @@ RSpec.describe GitRunner, :allow_host_execution do
     expect(streamed).to eq(described_class::OUTPUT_TAIL_BYTES * 3 + final.bytesize)
   end
 
+  # Regression: once past the cap the tail used to be re-sliced (a ~1 MB copy)
+  # on every further line, so a multi-megabyte diff cost one full-tail copy
+  # per line inside the shared worker process.
+  it "keeps the exact last bytes of many lines without re-copying the tail per line" do
+    line = "+#{'y' * 89}\n" # 91 bytes
+    line_count = 200_000
+    result = ProcessRunner::Result.new(
+      exit_status: 0, timed_out: false, stopped: false, silent_timed_out: false,
+      operator_killed: false, aliveness_failed: false, duration_s: 0.1,
+      spawned_process_id: nil
+    )
+    tails = []
+    allow(GitRunner::OutputTail).to receive(:new).and_wrap_original do |original, *args|
+      original.call(*args).tap { |tail| tails << tail }
+    end
+    allow(ProcessRunner).to receive(:new) do |on_output_line:, **|
+      line_count.times { |i| on_output_line.call(i == line_count - 1 ? "last line\n" : line) }
+      instance_double(ProcessRunner, run: result)
+    end
+
+    output = described_class.new.run("diff")
+
+    total_bytes = line.bytesize * (line_count - 1) + "last line\n".bytesize
+    expect(total_bytes).to be > described_class::OUTPUT_TAIL_BYTES * 10
+    expect(output.bytesize).to eq(described_class::OUTPUT_TAIL_BYTES)
+    expect(output).to end_with("#{line}last line\n")
+    expected_tail = (line * (line_count - 1) + "last line\n").byteslice(-described_class::OUTPUT_TAIL_BYTES..)
+    expect(output).to eq(expected_tail)
+    # Each compaction follows at least OUTPUT_TAIL_BYTES of new output, so
+    # their count is bounded by output volume, not by line count.
+    expect(tails.sole.compactions).to be <= (total_bytes / described_class::OUTPUT_TAIL_BYTES) + 1
+  end
+
+  describe GitRunner::OutputTail do
+    it "returns everything below the limit and exactly the last bytes above it" do
+      tail = described_class.new(10)
+      tail << "abc" << "def"
+      expect(tail.to_s).to eq("abcdef")
+      tail << "ghijklmnop" << "qr"
+      expect(tail.to_s).to eq("ijklmnopqr")
+    end
+  end
+
   # Regression: on a macOS worker git runs with a cleared environment, so an
   # inherited credential helper (Xcode's osxkeychain) tried to store the URL
   # token after every authenticated call and printed "fatal: failed to

@@ -11,6 +11,14 @@ module Steps
   class Implement < Base
     MAIN_DIFF_TRIGGER_KINDS = %w[initial retry].freeze
     MAX_MAIN_DIFF_BYTES = 16 * 1024
+    # A drift past either bound could never yield a patch within
+    # MAX_MAIN_DIFF_BYTES, so main_branch_context summarizes without asking
+    # git for the patch at all.
+    MAX_MAIN_DIFF_FILES = 100
+    MAX_MAIN_DIFF_LINES = 2_000
+    MAX_MAIN_SUMMARY_COMMITS = 50
+    MAX_MAIN_SUMMARY_DIRECTORIES = 15
+    MAIN_SUMMARY_DIRECTORY_DEPTH = 2
 
     def self.record_operator_question(run:, resolution:, question_count:)
       AgentQuestions::ImplementationObservability.asked(run:, resolution:, question_count:)
@@ -184,45 +192,98 @@ module Steps
     # Computes commits and diff on the default branch since the Job was
     # filed. Only runs for initial/retry workflows; returns nil (no
     # section injected) when main has not advanced or on git errors.
+    #
+    # Bounded by construction: a Job whose base is far behind main can face
+    # thousands of commits and a diff of many megabytes, and computing or
+    # buffering that inside the shared worker process starves every other
+    # Run thread. The cheap tree-only `--name-only` listing decides first;
+    # only a small drift (few files, few changed lines per `--shortstat`)
+    # asks git for the patch, and even then through a size-limited capture.
+    # Larger drifts get a deterministic summary instead: counts, the
+    # most-changed directories, and a capped commit list.
     def main_branch_context
       return nil unless workflow.trigger_kind.in?(MAIN_DIFF_TRIGGER_KINDS)
 
       created_at_iso = job.created_at.utc.iso8601
       ref = "origin/#{repository.default_branch}"
+      chdir = workspace.path.to_s
+      git = GitRunner.new
 
-      commits = GitRunner.new.run(
-        "log", "--oneline", "--since=#{created_at_iso}", ref,
-        chdir: workspace.path.to_s
-      ).strip
+      commits = git.run("log", "--oneline", "--since=#{created_at_iso}", ref, chdir: chdir).strip
       return nil if commits.blank?
 
-      base_sha = GitRunner.new.run(
-        "rev-list", "-1", "--before=#{created_at_iso}", ref,
-        chdir: workspace.path.to_s
-      ).strip
+      base_sha = git.run("rev-list", "-1", "--before=#{created_at_iso}", ref, chdir: chdir).strip
       return nil if base_sha.blank?
 
-      diff = GitRunner.new.run("diff", "#{base_sha}..#{ref}", chdir: workspace.path.to_s)
-      format_main_branch_context(commits: commits, diff: diff)
+      range = "#{base_sha}..#{ref}"
+      paths = git.run("diff", "--name-only", "--no-renames", range, chdir: chdir).lines.map(&:chomp).reject(&:blank?)
+      return main_branch_summary(commits: commits, paths: paths) if paths.size > MAX_MAIN_DIFF_FILES
+
+      shortstat = git.run("diff", "--shortstat", "--no-renames", range, chdir: chdir).strip
+      if shortstat_changed_lines(shortstat) > MAX_MAIN_DIFF_LINES
+        return main_branch_summary(commits: commits, paths: paths, shortstat: shortstat)
+      end
+
+      capture = git.capture("diff", range, chdir: chdir, limit: MAX_MAIN_DIFF_BYTES + 1)
+      unless capture.success?
+        log("[implement] could not compute main branch diff: git diff #{range} exited #{capture.result.exit_status}")
+        return nil
+      end
+
+      diff = GitRunner.utf8(capture.stdout)
+      if capture.stdout_truncated || diff.bytesize > MAX_MAIN_DIFF_BYTES
+        main_branch_summary(commits: commits, paths: paths, shortstat: shortstat)
+      else
+        "#{main_branch_context_header}\n\n#{diff}"
+      end
     rescue GitRunner::GitError => e
       log("[implement] could not compute main branch diff: #{e.message}")
       nil
     end
 
-    def format_main_branch_context(commits:, diff:)
-      header = <<~HEADER.strip
+    def main_branch_context_header
+      <<~HEADER.strip
         ## Recent changes to main since this Job was filed
 
         The following commits landed on the default branch after this Job was created.
         Review them before implementing — they may already address this task, contradict
         the planned approach, or introduce dependencies your change must account for.
       HEADER
+    end
 
-      if diff.bytesize <= MAX_MAIN_DIFF_BYTES
-        "#{header}\n\n#{diff}"
-      else
-        "#{header}\n\n#{commits}\n\n(The full diff was too large to include; showing the commit list only.)"
+    def main_branch_summary(commits:, paths:, shortstat: nil)
+      commit_lines = commits.lines.map(&:chomp)
+      shown = commit_lines.first(MAX_MAIN_SUMMARY_COMMITS)
+      commit_list = shown.join("\n")
+      if commit_lines.size > shown.size
+        commit_list += "\n… and #{commit_lines.size - shown.size} older commits (see `git log`)"
       end
+
+      stats = "#{commit_lines.size} commits, #{paths.size} files changed"
+      stats += " (#{shortstat})" if shortstat.present?
+
+      [
+        main_branch_context_header,
+        "Main moved substantially: #{stats}. The full diff was too large to include; " \
+          "inspect the changes that matter to this task with `git log` / `git diff` " \
+          "against origin/#{repository.default_branch}.",
+        "Most-changed directories:\n#{top_changed_directories(paths)}",
+        "Commits (newest first):\n#{commit_list}"
+      ].join("\n\n")
+    end
+
+    def top_changed_directories(paths)
+      counts = paths.each_with_object(Hash.new(0)) do |path, acc|
+        dirs = path.split("/")[0...-1]
+        acc[dirs.empty? ? "(repository root)" : "#{dirs.first(MAIN_SUMMARY_DIRECTORY_DEPTH).join('/')}/"] += 1
+      end
+      counts.sort_by { |dir, count| [ -count, dir ] }.first(MAX_MAIN_SUMMARY_DIRECTORIES).map do |dir, count|
+        "- #{dir} (#{count} #{count == 1 ? 'file' : 'files'})"
+      end.join("\n")
+    end
+
+    def shortstat_changed_lines(shortstat)
+      shortstat.scan(/(\d+) (?:insertions?|deletions?)/).flatten.sum(&:to_i)
     end
 
     def prior_implement_session_id
