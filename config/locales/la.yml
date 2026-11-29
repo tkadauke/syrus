@@ -1,4 +1,7 @@
 la:
+  errors:
+    messages:
+      prerequisites_unhealthy: "excitari non potest donec omnia requisita sana sint"
   agent_questions:
     recorded: "Quaestio vel quaestiones servatae sunt. Nunc vicem tuam fini."
     answered: "Responsum missum est. Fluxus operis continuabit."

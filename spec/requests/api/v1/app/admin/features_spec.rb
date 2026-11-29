@@ -212,6 +212,45 @@ RSpec.describe "API: /api/v1/app/admin/features", type: :request do
     expect(parse_body["feature"]).to include("slug" => "new_dashboard", "enabled" => true, "experimental" => false, "name_i18n_key" => "features.slugs.new_dashboard.name")
   end
 
+  it "refuses to enable custom environments while a prerequisite is unhealthy" do
+    sign_in_as(admin)
+    allow(Features::SyncFromYaml).to receive(:declarations).and_return([
+      { slug: "coworker_custom_environments", category: "Labs", name: "Coworker custom environments", description: nil, default_enabled: false }
+    ])
+    allow(Features::CoworkerCustomEnvironmentsReadiness).to receive(:call).and_return(
+      healthy: false,
+      checks: [ { key: "worker", healthy: false, message: "No verified confined worker." } ]
+    )
+
+    patch "/api/v1/app/admin/features/coworker_custom_environments",
+          params: { feature: { enabled: true } }
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body).to include(
+      "error" => include("code" => "feature_prerequisites_unhealthy"),
+      "readiness" => include("healthy" => false, "checks" => include(include("key" => "worker")))
+    )
+    expect(Feature.find_by!(slug: "coworker_custom_environments")).not_to be_enabled
+  end
+
+  it "allows disabling custom environments without consulting readiness" do
+    sign_in_as(admin)
+    allow(Features::SyncFromYaml).to receive(:declarations).and_return([
+      { slug: "coworker_custom_environments", category: "Labs", name: "Coworker custom environments", description: nil, default_enabled: false }
+    ])
+    feature = Feature.create!(slug: "coworker_custom_environments", category: "Labs", name: "Coworker custom environments", enabled: false)
+    feature.update_column(:enabled, true)
+    allow(Features::CoworkerCustomEnvironmentsReadiness).to receive(:call).and_return(
+      healthy: false, checks: [ { key: "worker", healthy: false, message: "offline" } ]
+    )
+
+    patch "/api/v1/app/admin/features/coworker_custom_environments",
+          params: { feature: { enabled: false } }
+
+    expect(response).to have_http_status(:ok)
+    expect(feature.reload).not_to be_enabled
+  end
+
   it "deduplicates features with the same slug declared multiple times" do
     sign_in_as(admin)
     allow(Features::SyncFromYaml).to receive(:declarations).and_return([
