@@ -59,7 +59,9 @@ module Metrics
       payload = Rails.cache.read(CACHE_KEY)
       if payload.blank?
         %i[syrus_runtime_images syrus_runtime_image_cache_bytes syrus_runtime_image_pulls_24h syrus_runtime_image_build_requests].each { |metric| clear(metric) }
-        %i[syrus_runtime_image_build_oldest_queued_seconds syrus_runtime_image_build_stale_attempts].each { |metric| clear(metric) }
+        %i[syrus_runtime_image_build_oldest_queued_seconds syrus_runtime_image_build_stale_attempts
+           syrus_runtime_image_scanner_age_seconds syrus_runtime_image_reconciliation_findings
+           syrus_runtime_image_revoked].each { |metric| clear(metric) }
         return false
       end
       replace(:syrus_runtime_images, payload[:images], :state)
