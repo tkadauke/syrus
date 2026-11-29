@@ -22,13 +22,17 @@ module Features
     end
 
     def plugins
-      enabled = PluginRecord.where(name: REQUIRED_PLUGINS, enabled: true).pluck(:name)
-      missing = REQUIRED_PLUGINS - enabled
-      unhealthy = enabled.reject { |name| Syrus::PluginRegistry.health.healthy?(name) }
+      manifests = Syrus::PluginRegistry.all_plugins.index_by(&:name)
+      missing = REQUIRED_PLUGINS.reject { |name| manifests.key?(name) }
+      disabled = REQUIRED_PLUGINS.select { |name| manifests[name] && !manifests[name].enabled? }
+      unhealthy = REQUIRED_PLUGINS.select do |name|
+        manifests[name]&.enabled? && !Syrus::PluginRegistry.health.healthy?(name)
+      end
       remediation = []
-      remediation << "enable: #{missing.join(', ')}" if missing.any?
+      remediation << "install: #{missing.join(', ')}" if missing.any?
+      remediation << "enable: #{disabled.join(', ')}" if disabled.any?
       remediation << "repair: #{unhealthy.join(', ')}" if unhealthy.any?
-      check("plugins", missing.empty? && unhealthy.empty?, "Required plugins are enabled and healthy.",
+      check("plugins", missing.empty? && disabled.empty? && unhealthy.empty?, "Required plugins are installed, enabled, and healthy.",
             "Required plugin action: #{remediation.join('; ')}.")
     end
 
