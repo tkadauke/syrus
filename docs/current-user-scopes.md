@@ -270,6 +270,7 @@ admin-only:
   - plugins/agent_insights/app/controllers/api/v1/app/admin/insights_controller.rb
   - plugins/build_cache/app/controllers/api/v1/app/admin/build_cache_controller.rb
   - app/controllers/api/v1/app/admin/console_controller.rb
+  - app/controllers/api/v1/app/admin/environment_policy_controller.rb
   - app/controllers/api/v1/app/admin/github_app_controller.rb
   - app/controllers/api/v1/app/admin/installations_controller.rb
   - app/controllers/api/v1/app/admin/invitations_controller.rb
@@ -282,6 +283,8 @@ admin-only:
   - app/controllers/api/v1/app/admin/provider_routing_holds_controller.rb
   - app/controllers/api/v1/app/admin/queue_controller.rb
   - app/controllers/api/v1/app/admin/restart_controller.rb
+  - app/controllers/api/v1/app/admin/runtime_image_build_network_rules_controller.rb
+  - app/controllers/api/v1/app/admin/runtime_images_controller.rb
   - app/controllers/api/v1/app/admin/settings_controller.rb
   - app/controllers/api/v1/app/admin/spawned_processes_controller.rb
   - app/controllers/api/v1/app/admin/users_controller.rb
@@ -525,12 +528,15 @@ behind `require_admin` unless a replacement admin authorization layer is added.
 | `app/controllers/api/v1/app/base_controller.rb` | admin-only guard | Defines the JSON `require_admin` guard used by SPA admin controllers and local admin-only actions. |
 | `plugins/build_cache/app/controllers/api/v1/app/admin/build_cache_controller.rb` | admin-only | Stamps the current admin as requester/confirmer on `AdminBuildCacheClearRequest` create/confirm, for audit. |
 | `app/controllers/api/v1/app/admin/console_controller.rb` | admin-only | Builds console payloads with the current admin as actor. |
+| `app/controllers/api/v1/app/admin/environment_policy_controller.rb` | admin-only | Updates the app-wide coworker environment policy and records the current admin as actor for `AdminAction` audit logging. |
 | `app/controllers/api/v1/app/admin/github_app_controller.rb` | admin-only | Builds GitHub App manifests using the current admin's identity/contact context. |
 | `app/controllers/api/v1/app/admin/installations_controller.rb` | admin-only | Queues installation sync for the current admin. |
 | `app/controllers/api/v1/app/admin/invitations_controller.rb` | admin-only | Records the current admin as invitation creator. |
 | `app/controllers/api/v1/app/admin/macos_worker_updates_controller.rb` | admin or machine-scoped | Human update controls are admin-only. Native workers can read/report through a scoped machine invocation context, and `Current.user` is used only for the admin side of that guard. |
 | `app/controllers/api/v1/app/admin/queue_controller.rb` | admin-only | Reads queue/process state through admin-only payloads and user-aware filters. |
 | `app/controllers/api/v1/app/admin/restart_controller.rb` | admin-only | Writes the Rails.cache restart poison-pill and passes the current admin as actor for `AdminAction` audit logging. |
+| `app/controllers/api/v1/app/admin/runtime_image_build_network_rules_controller.rb` | admin-only | Manages runtime-image build network rules, stamping the current admin as rule actor and audit user. |
+| `app/controllers/api/v1/app/admin/runtime_images_controller.rb` | admin-only | Reads runtime-image health and audit exports; records the current admin as actor when queueing a reconcile. |
 | `app/controllers/api/v1/app/admin/spawned_processes_controller.rb` | admin-only | Lists and kills subprocesses through admin payloads, with the current admin passed for authorization/audit. |
 | `app/controllers/api/v1/app/admin/users_controller.rb` | admin-only | Lists user records through an admin payload with the current admin as actor. |
 | `app/controllers/api/v1/app/auth_controller.rb` | admin-only | Public auth status includes current-user context when a signed-in admin hits auth routes. |
