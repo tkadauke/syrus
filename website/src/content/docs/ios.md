@@ -59,6 +59,7 @@ the notification itself never performs the consequential action. Actions are
 validated against the selected server and current server-side eligibility.
 
 From a Job page in the iOS app, choose **Follow on Lock Screen** to opt into a Live Activity. It shows the Job number, current phase, elapsed time, and blocked or terminal outcome on the Lock Screen and Dynamic Island. Syrus does not include prompts, repository names, or issue content. Up to three activities can be active, they expire after eight hours, and changing servers ends them.
+
 Older app builds continue to handle the same notifications as ordinary tap
 deep links, and devices from older builds receive that legacy payload until
 they register again.

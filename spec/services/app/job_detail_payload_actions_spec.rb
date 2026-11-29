@@ -641,6 +641,20 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     end
   end
 
+  describe "#actions_json can_start_live_activity" do
+    it "allows read-only repository members to follow a visible Job" do
+      user
+      reader = Factories.user(admin: false)
+      RepositoryMembership.create!(repository: repo, user: reader, role: "read")
+      job = Factories.job_record(user: user, repository: repo)
+
+      reader_payload = App::JobDetailPayload.build(job: job, user: reader)
+
+      expect(reader_payload.dig(:actions, :can_write)).to be(false)
+      expect(reader_payload.dig(:actions, :can_start_live_activity)).to be(true)
+    end
+  end
+
   describe "#actions_json can_restart" do
     def create_failed_workflow(job, trigger_kind:, failed_step_kind:)
       workflow = Workflow.create!(

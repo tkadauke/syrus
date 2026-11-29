@@ -2470,11 +2470,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_073433) do
     t.integer "user_id", null: false
     t.integer "job_id", null: false
     t.integer "mobile_device_id", null: false
-    t.string "activity_id"
-    t.string "push_token"
-    t.string "server_identifier"
-    t.datetime "started_at"
-    t.datetime "stale_at"
+    t.string "activity_id", null: false
+    t.string "push_token", null: false
+    t.string "server_identifier", null: false
+    t.datetime "started_at", null: false
+    t.datetime "stale_at", null: false
     t.datetime "ended_at"
     t.string "last_state"
     t.datetime "created_at", null: false
