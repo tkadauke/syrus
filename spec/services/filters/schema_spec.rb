@@ -97,10 +97,12 @@ RSpec.describe Filters::Schema do
 
     it "humanizes enum value labels (acronyms, sentence-case)" do
       labels = described_class.chip_for("closure_reason")["values"].to_h { |v| [ v["value"], v["label"] ] }
-      expect(labels["pr_merged"]).to eq("PR merged")
-      expect(labels["external_pr_merged"]).to eq("External PR merged") if labels.key?("external_pr_merged")
-      expect(labels["emergency_landed"]).to eq("Emergency landed")
-      expect(labels["issue_closed"]).to eq("Issue closed")
+      # Closure reasons are labeled with their category prefix.
+      expect(labels["pr_merged"]).to eq("Delivered — PR merged")
+      expect(labels["external_pr_merged"]).to eq("Delivered — External PR merged")
+      expect(labels["emergency_landed"]).to eq("Delivered — Emergency landed")
+      expect(labels["issue_closed"]).to eq("External — Issue closed")
+      expect(labels["too_many_failures"]).to eq("Gave up — Too many failures")
     end
 
     it "exposes both composite and individual AASM state values for the state chip" do
