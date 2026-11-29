@@ -34,5 +34,7 @@ to only that user's active devices (optionally narrowed with `token`) and
 reports `delivered`, `token_rejected`, `failed`, or `error` per device. It
 answers `503 apns_not_configured` or `422 no_registered_device` when push cannot
 work. The test push deep-links to `/notifications` and creates no notification.
-The iOS app's **⋯ → Diagnostics** screen uses both.
+The iOS app's navigation-drawer account menu opens **App settings →
+Diagnostics**, which uses both. While the web app is loading or unavailable,
+the native **⋯ → Diagnostics** recovery path remains available.
 

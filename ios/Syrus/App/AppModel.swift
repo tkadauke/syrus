@@ -48,6 +48,8 @@ final class AppModel: ObservableObject {
     }
 
     func openAppSettings() {
+        showsDiagnostics = false
+        showsServerSettings = false
         showsAppSettings = true
     }
 

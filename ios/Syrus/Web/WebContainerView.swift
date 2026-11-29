@@ -184,6 +184,8 @@ private struct WebViewRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
+        context.coordinator.currentServer = server
+        context.coordinator.onOpenAppSettings = onOpenAppSettings
         // Keep the spinner up until the reload really finishes (or fails).
         if !isLoading { uiView.scrollView.refreshControl?.endRefreshing() }
     }
@@ -201,11 +203,17 @@ private struct WebViewRepresentable: UIViewRepresentable {
     final class Coordinator: NSObject {
         weak var webView: WKWebView?
         let hapticsBridge = HapticsBridge()
-        let appSettingsBridge: AppSettingsBridge
+        var currentServer: ServerURL
+        var onOpenAppSettings: () -> Void
+        lazy var appSettingsBridge = AppSettingsBridge(
+            server: { [weak self] in self?.currentServer },
+            present: { [weak self] in self?.onOpenAppSettings() }
+        )
         private var chatDrawerEdgeSwipe: ChatDrawerEdgeSwipe?
 
         init(server: ServerURL, onOpenAppSettings: @escaping () -> Void) {
-            appSettingsBridge = AppSettingsBridge(server: { server }, present: onOpenAppSettings)
+            currentServer = server
+            self.onOpenAppSettings = onOpenAppSettings
         }
 
         func installChatDrawerGesture(on webView: WKWebView) {
