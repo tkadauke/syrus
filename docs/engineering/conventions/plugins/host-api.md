@@ -140,12 +140,13 @@ Registers and looks up agent preview handlers for chat tools; the registry's sto
 
 Since: `0.1.16`
 
-Renders shared prompt fragments for plugin agent prompts: memory_context, chat_system, git_safety_text and submit_summary_instructions_text; the fragment wording may change between releases. Only the listed members are supported.
+Renders shared agent prompts and fragments; wording may change between releases. Only the listed members are supported.
 
 Supported members:
 
 - `chat_system`
 - `git_safety_text`
+- `implementation_contract`
 - `memory_context`
 - `submit_summary_instructions_text`
 

@@ -172,7 +172,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::AdversarialReviewStep` (since 0.1.16) — Bases plugin review steps that reuse the adversarial-review loop and raises MemoryPersistenceFailed; the loop internals and overridable hooks beyond call are not promised. Only the listed members are supported. Supported members: `MemoryPersistenceFailed`, `call`, `new`.
 - `Syrus::Host::AgentEventAbbreviator` (since 0.1.16) — Abbreviates tool use and tool results into the compact form shown in transcripts; the abbreviation rules may change between releases. Only the listed members are supported. Supported members: `tool_result`, `tool_use`.
 - `Syrus::Host::AgentPreviewRegistry` (since 0.1.16) — Registers and looks up agent preview handlers for chat tools; the registry's storage is not promised. Only the listed members are supported.
-- `Syrus::Host::AgentPrompts` (since 0.1.16) — Renders shared prompt fragments for plugin agent prompts: memory_context, chat_system, git_safety_text and submit_summary_instructions_text; the fragment wording may change between releases. Only the listed members are supported. Supported members: `chat_system`, `git_safety_text`, `memory_context`, `submit_summary_instructions_text`.
+- `Syrus::Host::AgentPrompts` (since 0.1.16) — Renders shared agent prompts and fragments; wording may change between releases. Only the listed members are supported. Supported members: `chat_system`, `git_safety_text`, `implementation_contract`, `memory_context`, `submit_summary_instructions_text`.
 - `Syrus::Host::AgentProvider` (since 0.1.16) — Supplies the optional agent-provider class hooks that plugins may override; invocation orchestration and undeclared provider methods are not promised. Only the listed members are supported. Supported members: `availability_evidence_observed_at`, `available_models`, `configured_for_user?`, `credential_attributes`, `evidence_reset_at`, `false_positive_evidence?`, `ignore_model_for_positive_evidence?`, `mcp_tool_name`, `suppress_usage_limit_run?`, `usage_observed_at`, `usage_signal_account_id`, `usage_snapshot`, `usage_status`, `usage_windows`.
 - `Syrus::Host::AgentProviderBase` (since 0.1.16) — Bases agent-provider classes plugins contribute; only subclassing is promised, with the hooks AgentProvider documents. Only the listed members are supported. Supported members: `new`.
 - `Syrus::Host::AgentProviderCatalogOptions` (since 0.1.16) — Lists the agent-provider options offered to users; catalog contents are not promised. Only the listed members are supported.
@@ -665,4 +665,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 150981 bytes (UTF-8, including this line).
+Size: 150898 bytes (UTF-8, including this line).
