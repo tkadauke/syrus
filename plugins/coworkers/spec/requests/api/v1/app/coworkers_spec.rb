@@ -79,6 +79,27 @@ RSpec.describe "API: coworkers", type: :request do
     expect(AdminAction.where(user: admin).last.params).to include("reason" => "return to the standard base")
   end
 
+  it "rejects unrelated and unknown pending actions before global dispatch" do
+    admin = Factories.user(admin: true)
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Scoped repairs", handle: "scoped-environment-actions",
+                                            workspace_repo: "https://github.com/acme/repair.git")
+    Coworkers::Environment.create!(coworker:, state: "draft")
+    AppSetting.current.update!(polling_paused: false)
+    sign_in_as(admin)
+
+    %w[admin_pause_polling unknown_environment_action].each do |action_key|
+      post "/api/v1/app/coworkers/#{coworker.id}/environment/actions",
+        params: { action_key:, reason: "must stay scoped", payload: {} }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body.dig("error", "code")).to eq("invalid_environment_action")
+      expect(response.parsed_body.dig("error", "message")).to eq("unsupported coworker environment action")
+    end
+
+    expect(AppSetting.polling_paused?).to be(false)
+    expect(AdminAction.where(user: admin, action: "pending_action_admin_pause_polling")).to be_empty
+  end
+
   it "bounds environment history while retaining an older eligible rollback revision" do
     coworker = Coworkers::Coworker.create!(owner_user: owner, name: "History", handle: "bounded-environment-ui",
                                             workspace_repo: "https://github.com/acme/history.git")
