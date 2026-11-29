@@ -106,7 +106,8 @@ server for its current unread count, corrects the badge, marks the opened
 notification read, and removes superseded or already-read delivered alerts.
 Alerts from other configured servers are left alone. If the server is offline,
 signed out, or the web session is not ready, reconciliation waits for later
-page activity instead of discarding local alerts.
+page activity instead of discarding local alerts. Up to 100 opened alerts per
+server are retained and marked read together when reconciliation recovers.
 
 ## Versioning and release automation
 
