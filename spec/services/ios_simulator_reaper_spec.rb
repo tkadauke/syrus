@@ -1,0 +1,91 @@
+require "rails_helper"
+
+# Regression: a simulator booted by `xcodebuild test` on a Mac worker stayed up
+# for as long as the worker ran -- one device was ~300 processes and ~37 GB on
+# the host, 19 hours after its Run finished.
+RSpec.describe IosSimulatorReaper do
+  let(:host) { "mac-mini-a" }
+  let(:now) { Time.current }
+  let(:calls) { [] }
+  let(:booted_json) do
+    JSON.generate("devices" => {
+      "com.apple.CoreSimulator.SimRuntime.iOS-27-0" => [
+        { "udid" => "AAAA-1111", "name" => "iPhone 17", "state" => "Booted" },
+        { "udid" => "BBBB-2222", "name" => "iPhone 17 Pro", "state" => "Shutdown" }
+      ],
+      "com.apple.CoreSimulator.SimRuntime.watchOS-27-0" => [
+        { "udid" => "CCCC-3333", "name" => "Apple Watch", "state" => "Booted" }
+      ]
+    })
+  end
+  let(:shell) do
+    lambda do |argv|
+      calls << argv
+      argv.include?("list") ? [ true, booted_json ] : [ true, "" ]
+    end
+  end
+
+  def process(kind:, finished_at:, hostname: host)
+    SpawnedProcess.create!(kind: kind, command: "#{kind} command", hostname: hostname,
+      started_at: (finished_at || now) - 5.minutes, finished_at: finished_at)
+  end
+
+  def reap = described_class.call(hostname: host, now: now, shell: shell)
+
+  it "shuts down every booted simulator once the host has been idle for the idle window" do
+    process(kind: "grader", finished_at: now - described_class::IDLE_AFTER - 1.minute)
+
+    result = reap
+
+    expect(result.status).to eq("reaped")
+    expect(result.shut_down).to contain_exactly("AAAA-1111", "CCCC-3333")
+    expect(calls).to include([ "xcrun", "simctl", "shutdown", "AAAA-1111" ], [ "xcrun", "simctl", "shutdown", "CCCC-3333" ])
+    expect(calls).not_to include([ "xcrun", "simctl", "shutdown", "BBBB-2222" ])
+  end
+
+  # Runs on a host share the worker account's devices: shutting one down
+  # while any work runs could kill another Run's tests.
+  it "leaves simulators alone while any work runs on the host" do
+    process(kind: "grader", finished_at: nil)
+
+    expect(reap.status).to eq("busy")
+    expect(calls).to be_empty
+  end
+
+  it "waits out the idle window after the last work finished" do
+    process(kind: "agent", finished_at: now - 2.minutes)
+
+    expect(reap.status).to eq("busy")
+    expect(calls).to be_empty
+  end
+
+  it "does not count the worker's own probes, or work on other hosts, as work" do
+    process(kind: "runtime_probe", finished_at: nil)
+    process(kind: "diagnostic", finished_at: now - 1.minute)
+    process(kind: "grader", finished_at: nil, hostname: "linux-worker")
+
+    expect(reap.status).to eq("reaped")
+  end
+
+  it "stops shutting down as soon as work starts on the host" do
+    calls_before_work = 0
+    work_starting = lambda do |argv|
+      calls << argv
+      next [ true, booted_json ] if argv.include?("list")
+
+      calls_before_work += 1
+      process(kind: "grader", finished_at: nil)
+      [ true, "" ]
+    end
+
+    result = described_class.call(hostname: host, now: now, shell: work_starting)
+
+    expect(result.shut_down.size).to eq(1)
+    expect(calls_before_work).to eq(1)
+  end
+
+  it "does nothing when no simulator is booted or simctl cannot list them" do
+    expect(described_class.call(hostname: host, now: now, shell: ->(_argv) { [ true, '{"devices":{}}' ] }).status).to eq("idle")
+    expect(described_class.call(hostname: host, now: now, shell: ->(_argv) { [ false, "" ] }).status).to eq("idle")
+  end
+end

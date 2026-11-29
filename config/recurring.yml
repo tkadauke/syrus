@@ -190,6 +190,10 @@ default: &default
     class: WorkflowWorkspacePruneJob
     queue: cleanup
     schedule: every 2 hours
+  reap_idle_ios_simulators:
+    class: IosSimulatorReapJob
+    queue: cleanup
+    schedule: every 10 minutes
   purge_expired_passkey_challenges:
     class: PurgeExpiredPasskeyChallengesJob
     queue: cleanup

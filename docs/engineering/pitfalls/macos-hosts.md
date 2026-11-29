@@ -197,4 +197,16 @@ child with `waitpid2(-1)`, so it can reap a child before Ruby's own waiter
 does. **Prevention:** do not spawn from the supervisor; the environment
 checks run in a forked child (`WorkerEnvironmentSmoke.compute_in_child`).
 
+## Simulators left booted after a Run
+
+**Symptom:** the worker account holds hundreds of processes and tens of
+gigabytes long after its last Run; `xcrun simctl list devices booted` (as the
+worker, with `HOME=/var/lib/syrus`) shows a device. **Cause:** `xcodebuild
+test` boots the simulator it needs and leaves it running, and a Run cannot
+shut down its own: Runs on a host share the worker account's devices.
+**Prevention:** `IosSimulatorReapJob` (every 10 minutes, on each simulator
+host's `worker-<hostname>` queue) shuts down booted devices once the host has
+had no work for `IosSimulatorReaper::IDLE_AFTER`. To clear one by hand, run
+`xcrun simctl shutdown all` as the worker account; never kill its processes.
+
 Return to the [pitfalls index](README.md).

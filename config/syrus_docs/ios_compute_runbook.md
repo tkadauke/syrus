@@ -56,6 +56,11 @@ prepare:
 The versions are pinned by Syrus and updated with each deploy; a project does
 not need to install them, and should not install them with Homebrew.
 
+`xcodebuild test` boots the simulator it needs and leaves it running. A macOS
+worker shuts down every booted simulator once it has had no work for ten
+minutes, so a Run must not rely on a simulator a previous Run left booted;
+`xcodebuild` boots one again when it needs it.
+
 Mac worker installation, environment files, updates, and troubleshooting
 live behind the [macOS workers
 hub](../../docs/engineering/operations/macos-workers.md); iOS Jobs and
