@@ -59,6 +59,8 @@ targets:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoadsInWebContent: true
         NSCameraUsageDescription: Capture photos and scan documents to attach to a Syrus chat.
+        NSMicrophoneUsageDescription: Include your narration when you choose microphone audio for a screen recording.
+        NSScreenCaptureUsageDescription: Record an in-app video walkthrough to attach to the current Syrus chat.
         SyrusAPNSEnvironment: $(SYRUS_APNS_ENVIRONMENT)
         CFBundleURLTypes:
           - CFBundleURLName: app.syrus.ios.intake

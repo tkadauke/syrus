@@ -125,6 +125,8 @@
   "native_capture_photos": "Fotos auswählen",
   "native_capture_scan": "Dokument scannen",
   "native_capture_files": "Aus Dateien auswählen",
+  "record_ios_screencast": "Dieses iPhone oder iPad aufnehmen",
+  "ios_screencast_recording": "Bildschirmaufnahme läuft – die iOS-Aufnahmeanzeige ist sichtbar.",
   "native_capture_error": "Der native Auswahldialog konnte diesen Anhang nicht hinzufügen. Versuch es erneut.",
   "native_capture_permission_error": "Der Kamerazugriff ist deaktiviert. Erlaube Syrus den Kamerazugriff in den Einstellungen und versuch es erneut.",
   "native_capture_policy_error": "Dieses Element entspricht nicht den Typ-, Anzahl- oder Größenlimits für Anhänge.",

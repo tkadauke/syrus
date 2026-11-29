@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { uploadChatAttachment } from "../../api/chats"
-import { __resetNativeIntakeForTests, importNativeIntake, nativeCaptureAvailable, requestNativeCapture } from "./nativeIntake"
+import { __resetNativeIntakeForTests, finishNativeScreencast, importNativeIntake, nativeCaptureAvailable, requestNativeCapture } from "./nativeIntake"
 import { __dropDraftAttachmentMemoryForTests, __resetDraftAttachmentsForTests, getDraftAttachments } from "./attachmentDraftStore"
 
 vi.mock("../../api/chats", () => ({ uploadChatAttachment: vi.fn() }))
@@ -69,6 +69,15 @@ describe("native chat intake", () => {
     expect(upload).not.toHaveBeenCalled()
   })
 
+  it("routes native stop and discard controls through the intake bridge", async () => {
+    const postMessage = vi.fn().mockResolvedValue(true)
+    window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
+    await finishNativeScreencast()
+    await finishNativeScreencast(true)
+    expect(postMessage).toHaveBeenNthCalledWith(1, { action: "stopScreencast" })
+    expect(postMessage).toHaveBeenNthCalledWith(2, { action: "cancelScreencast" })
+  })
+
   it("inserts an uploaded native file into the draft callback", async () => {
     const item = { id: "photo-one", kind: "file", name: "Photo.jpg", mimeType: "image/jpeg", size: 5 }
     const postMessage = vi.fn().mockResolvedValueOnce([item]).mockResolvedValueOnce(btoa("photo")).mockResolvedValueOnce(true)
@@ -80,6 +89,19 @@ describe("native chat intake", () => {
     expect(postMessage).toHaveBeenLastCalledWith({ action: "acknowledge", id: "photo-one" })
     __dropDraftAttachmentMemoryForTests()
     expect(getDraftAttachments("7")).toEqual([{ id: 9, name: "Photo.jpg", mimeType: "image/jpeg", size: 5, url: "/photo" }])
+  })
+
+  it("hands a native screencast to walkthrough intake in bounded chunks without acknowledging it", async () => {
+    const item = { id: "movie-one", kind: "walkthrough", name: "Walkthrough.mov", mimeType: "video/quicktime", size: 5 }
+    const postMessage = vi.fn().mockResolvedValueOnce([item]).mockResolvedValueOnce(btoa("movie"))
+    window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
+    const onWalkthrough = vi.fn().mockResolvedValue(true)
+
+    await importNativeIntake("7", [], vi.fn(), vi.fn(), vi.fn(), onWalkthrough)
+
+    expect(postMessage).toHaveBeenNthCalledWith(2, { action: "readChunk", id: "movie-one", offset: 0, length: 5 })
+    expect(onWalkthrough).toHaveBeenCalledWith(expect.objectContaining({ name: "Walkthrough.mov", size: 5, type: "video/quicktime" }), "movie-one")
+    expect(postMessage).not.toHaveBeenCalledWith({ action: "acknowledge", id: "movie-one" })
   })
 
   it("rejects an over-count batch before uploading any files", async () => {

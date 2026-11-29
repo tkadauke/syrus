@@ -412,6 +412,8 @@
   "native_capture_photos": "Choose photos",
   "native_capture_scan": "Scan document",
   "native_capture_files": "Choose from Files",
+  "record_ios_screencast": "Record this iPhone or iPad",
+  "ios_screencast_recording": "Screen recording in progress — the iOS recording indicator is visible.",
   "native_capture_error": "The native picker could not add this attachment. Try again.",
   "native_capture_permission_error": "Camera access is off. Allow camera access for Syrus in Settings, then try again.",
   "native_capture_policy_error": "That item does not meet the attachment type, count, or size limits.",

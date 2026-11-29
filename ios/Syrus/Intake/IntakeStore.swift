@@ -14,6 +14,7 @@ final class IntakeStore {
     static let appGroupIdentifier = "group.app.syrus.ios"
     static let maximumItemBytes = 5 * 1024 * 1024
     static let maximumStoreBytes = 20 * 1024 * 1024
+    static let maximumWalkthroughBytes = 500 * 1024 * 1024
     static let lifetime: TimeInterval = 24 * 60 * 60
 
     private let root: URL
@@ -74,6 +75,34 @@ final class IntakeStore {
         }
     }
 
+    @discardableResult
+    func stageWalkthrough(at source: URL, name: String, mimeType: String, serverOrigin: String, chatPath: String, id: UUID = UUID()) throws -> IntakeItem {
+        if let existing = try allItems().first(where: { $0.id == id }) { return existing }
+        guard ["video/mp4", "video/quicktime"].contains(mimeType) else { throw StoreError.unsupportedType }
+        let bytes = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Data(contentsOf: source).count
+        guard bytes <= Self.maximumWalkthroughBytes else { throw StoreError.itemTooLarge }
+        let relativePath = "\(id.uuidString)/payload"
+        let destination = root.appendingPathComponent(relativePath)
+        try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try fileManager.copyItem(at: source, to: destination)
+            return try stage(kind: .walkthrough, bytes: bytes, serverOrigin: serverOrigin, chatPath: chatPath, id: id, name: name, mimeType: mimeType, relativeFilePath: relativePath, capacityChecked: true)
+        } catch {
+            try? fileManager.removeItem(at: destination.deletingLastPathComponent())
+            throw error
+        }
+    }
+
+    func dataChunk(for id: UUID, serverOrigin: String, offset: Int, length: Int) throws -> Data? {
+        guard offset >= 0, length > 0, length <= 1024 * 1024,
+              let item = try items(forServerOrigin: serverOrigin).first(where: { $0.id == id }),
+              let path = item.relativeFilePath else { return nil }
+        let handle = try FileHandle(forReadingFrom: root.appendingPathComponent(path))
+        defer { try? handle.close() }
+        try handle.seek(toOffset: UInt64(offset))
+        return try handle.read(upToCount: min(length, max(0, item.byteSize - offset)))
+    }
+
     func items(forServerOrigin origin: String) throws -> [IntakeItem] {
         try cleanup()
         return try allItems().filter { $0.serverOrigin == origin }.sorted { $0.createdAt < $1.createdAt }
@@ -113,7 +142,8 @@ final class IntakeStore {
     private func checkCapacity(adding bytes: Int) throws {
         try cleanup()
         guard bytes <= Self.maximumItemBytes else { throw StoreError.itemTooLarge }
-        guard try allItems().reduce(0, { $0 + $1.byteSize }) + bytes <= Self.maximumStoreBytes else { throw StoreError.storeTooLarge }
+        let attachmentBytes = try allItems().filter { $0.kind != .walkthrough }.reduce(0, { $0 + $1.byteSize })
+        guard attachmentBytes + bytes <= Self.maximumStoreBytes else { throw StoreError.storeTooLarge }
     }
 
     private func allItems() throws -> [IntakeItem] {
