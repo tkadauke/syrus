@@ -391,6 +391,7 @@ export class ChunkWarmupQueue {
 
   private pump() {
     if (!this.started || this.stoppedReason || this.backgroundInFlight || this.demandsInFlight > 0) return
+    if (this.environment().isAutomated()) return
     if (this.environment().isHidden()) return
     const entry = this.nextEntry()
     if (!entry) return
