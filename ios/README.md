@@ -72,6 +72,18 @@ app data store. The extension performs no network requests or uploads; it
 copies accepted inputs into the bounded App Group and immediately opens the
 main app. Canceling before **Continue** writes nothing.
 
+### Physical-device screencast acceptance
+
+ReplayKit screen capture is device-only. On an iPhone or iPad, open a chat,
+choose **Add attachment → Record this iPhone or iPad**, and verify both
+microphone choices. Confirm the red iOS recording indicator remains visible,
+then stop, preview, and trim the movie. Choosing **Use** must create the normal
+walkthrough draft with its duration and size checks; sending it must show the
+existing upload progress and analysis states. Retry once with networking
+disabled, then reconnect and retry. Also verify an interrupted recording and a
+nearly-full device report an error, and that Discard, editor cancellation, and
+a successful upload remove the temporary recording.
+
 ## Push notifications
 
 Flow: the app asks for notification permission (⋯ → *Enable notifications*),

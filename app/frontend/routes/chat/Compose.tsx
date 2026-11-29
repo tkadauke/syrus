@@ -158,7 +158,7 @@ import { AcceptSuggestionIcon, PencilIcon, UploadIcon } from "./icons"
 import { isAgentActive } from "./messageDisplay"
 import { storeWorkspacePreference } from "./workspaceTabs"
 import { JobEpicPickerPopup } from "./JobEpicPickerPopup"
-import { importNativeIntake, nativeCaptureAvailable, requestNativeCapture, type NativeCaptureSource } from "./nativeIntake"
+import { acknowledgeNativeIntake, finishNativeScreencast, importNativeIntake, nativeCaptureAvailable, requestNativeCapture, type NativeCaptureSource } from "./nativeIntake"
 import { ScheduleMessageModal } from "./ScheduleMessageModal"
 import { PendingActionCard, PendingActionGroupCard } from "./ProposalCards"
 
@@ -414,6 +414,7 @@ export function Compose({
   // narrates its lifecycle: ready -> uploading(pct) -> analyzing -> failed;
   // an analyzed walkthrough clears the chip (its turn appears in the thread).
   const [walkthrough, setWalkthrough] = useState<WalkthroughDraft | null>(null)
+  const [nativeScreencastRecording, setNativeScreencastRecording] = useState(false)
   // Reassuring lines the chip rotates through while Gemini analyzes — the wait
   // can run minutes, so a single frozen line reads as stuck. The first entry is
   // the original static copy so nothing regresses if rotation is suppressed
@@ -429,7 +430,7 @@ export function Compose({
     [t]
   )
   const [geminiSheetOpen, setGeminiSheetOpen] = useState(false)
-  const pendingVideoRef = useRef<File | null>(null)
+  const pendingVideoRef = useRef<{ file: File; nativeIntakeId?: string } | null>(null)
   const walkthroughKeyRef = useRef(0)
   const [scratchpadOpen, setScratchpadOpen] = useState(false)
   // the chat shell-command cancellation feature `!` command mode (Coding Mode and Local Mode): the shell command
@@ -590,7 +591,8 @@ export function Compose({
         currentDraftRef.current.attachments,
         (value) => setText((current) => (current ? `${current}\n${value}` : value)),
         (attachment) => setAttachments((current) => (current.some((entry) => entry.id === attachment.id) ? current : [...current, attachment])),
-        (error) => setAttachmentError(t(error === "policy" ? "native_capture_policy_error" : "attachment_read_error"))
+        (error) => setAttachmentError(t(error === "policy" ? "native_capture_policy_error" : "attachment_read_error")),
+        (file, nativeIntakeId) => intakeWalkthroughVideo(file, { nativeIntakeId })
       )
     }
     window.addEventListener("syrus:native-intake-ready", importItems)
@@ -1489,17 +1491,17 @@ export function Compose({
   // `assumeConfigured` is set by the post-setup handoff: the calling render's
   // payload.gemini_configured is still stale (the refetch hasn't landed), but
   // the key was just saved — re-checking it would loop the setup sheet.
-  async function intakeWalkthroughVideo(file: File, options: { knownDuration?: number | null; assumeConfigured?: boolean } = {}) {
+  async function intakeWalkthroughVideo(file: File, options: { knownDuration?: number | null; assumeConfigured?: boolean; nativeIntakeId?: string } = {}) {
     // Every video intake path (drag-in, file picker, recorder) funnels
     // through here, so one check gates them all.
     if (!walkthroughsEnabled) {
       setAttachmentError(t("walkthrough_disabled"))
-      return
+      return false
     }
     if (!options.assumeConfigured && !payload.gemini_configured) {
-      pendingVideoRef.current = file
+      pendingVideoRef.current = { file, nativeIntakeId: options.nativeIntakeId }
       setGeminiSheetOpen(true)
-      return
+      return false
     }
 
     // Never clobber an in-flight walkthrough: replacing during upload would
@@ -1507,23 +1509,24 @@ export function Compose({
     // Only a settled draft (ready/failed) is replaceable.
     if (walkthrough && (walkthrough.status === "uploading" || walkthrough.status === "analyzing")) {
       setAttachmentError(t("walkthrough_one_at_a_time"))
-      return
+      return false
     }
 
     if (file.size > MAX_WALKTHROUGH_BYTES) {
       setAttachmentError(t("walkthrough_too_large"))
-      return
+      return false
     }
 
     const durationSeconds = options.knownDuration ?? (await measureVideoDuration(file))
     if (durationSeconds && durationSeconds > MAX_WALKTHROUGH_DURATION_SECONDS) {
       setAttachmentError(t("walkthrough_too_long", { limit: formatClock(MAX_WALKTHROUGH_DURATION_SECONDS), actual: formatClock(durationSeconds) }))
-      return
+      return false
     }
 
     setAttachmentError(null)
     walkthroughKeyRef.current += 1
-    setWalkthrough({ key: walkthroughKeyRef.current, file, filename: file.name || "walkthrough.webm", durationSeconds, status: "ready", percent: 0 })
+    setWalkthrough({ key: walkthroughKeyRef.current, file, filename: file.name || "walkthrough.webm", durationSeconds, status: "ready", percent: 0, nativeIntakeId: options.nativeIntakeId })
+    return true
   }
 
   const recorder = useWalkthroughRecorder({
@@ -1553,6 +1556,17 @@ export function Compose({
     }
     setAttachmentError(null)
     void recorder.start()
+  }
+
+  function startNativeScreencast() {
+    setAttachmentPopoverOpen(false)
+    setNativeScreencastRecording(true)
+    void requestNativeCapture("screencast")
+      .then((result) => {
+        if (result === "selected") window.dispatchEvent(new CustomEvent("syrus:native-intake-ready"))
+      })
+      .catch(() => setAttachmentError(t("attachment_read_error")))
+      .finally(() => setNativeScreencastRecording(false))
   }
 
   // In the desktop shell, drive the FLOATING recording HUD (a separate
@@ -1700,6 +1714,7 @@ export function Compose({
         }
       })
       keyed((current) => ({ ...current, status: "analyzing", id: video_walkthrough.id }))
+      if (walkthrough.nativeIntakeId) void acknowledgeNativeIntake(walkthrough.nativeIntakeId)
     } catch (error) {
       const message = error instanceof Error ? error.message : t("walkthrough_failed_generic")
       keyed((current) => ({ ...current, status: "failed", error: message }))
@@ -2336,7 +2351,7 @@ export function Compose({
             // assumeConfigured: the key was just saved, but this render's
             // payload.gemini_configured is still stale until the refetch
             // lands — without it, intake would re-open the sheet forever.
-            if (pending) void intakeWalkthroughVideo(pending, { assumeConfigured: true })
+            if (pending) void intakeWalkthroughVideo(pending.file, { assumeConfigured: true, nativeIntakeId: pending.nativeIntakeId })
           }}
         />
       ) : null}
@@ -2588,6 +2603,14 @@ export function Compose({
               ))}
             </div>
           ) : null}
+          {nativeScreencastRecording ? (
+            <div className="mb-2 flex items-center gap-2 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200" role="status">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
+              <span className="min-w-0 flex-1">{t("ios_screencast_recording")}</span>
+              <button className="font-medium underline" onClick={() => void finishNativeScreencast()} type="button">{t("walkthrough_stop")}</button>
+              <button className="font-medium underline" onClick={() => void finishNativeScreencast(true)} type="button">{t("walkthrough_discard")}</button>
+            </div>
+          ) : null}
           {walkthrough ? (
             <div
               className="mb-3 flex w-full items-center gap-3 rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-900"
@@ -2632,6 +2655,7 @@ export function Compose({
                   aria-label={t("walkthrough_remove")}
                   className="rounded-full p-2 text-gray-400 hover:bg-gray-200 hover:text-gray-600 dark:hover:bg-gray-700"
                   onClick={() => {
+                    if (walkthrough.nativeIntakeId) void acknowledgeNativeIntake(walkthrough.nativeIntakeId)
                     setWalkthrough(null)
                     // Clear any walkthrough-scoped error (e.g. one-at-a-time) so
                     // it can't linger and disable the send button for the next
@@ -2925,6 +2949,16 @@ export function Compose({
                       <span className="block">{t("record_walkthrough")}</span>
                       <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">{t("record_walkthrough_hint")}</span>
                     </span>
+                  </button>
+                ) : null}
+                {walkthroughsEnabled && nativeCaptureAvailable() ? (
+                  <button
+                    className="flex w-full items-start gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                    onClick={startNativeScreencast}
+                    type="button"
+                  >
+                    <span aria-hidden="true" className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-red-500" />
+                    <span>{t("record_ios_screencast")}</span>
                   </button>
                 ) : null}
                 {!hideScratchpadControls ? (

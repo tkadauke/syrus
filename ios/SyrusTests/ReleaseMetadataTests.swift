@@ -8,6 +8,13 @@ final class ReleaseMetadataTests: XCTestCase {
         let url = try XCTUnwrap(bundle.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let plist = try XCTUnwrap(NSDictionary(contentsOf: url))
         XCTAssertEqual(plist["NSPrivacyTracking"] as? Bool, false)
+        let types = try XCTUnwrap(plist["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        XCTAssertTrue(types.contains { $0["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypeAudioData" })
+    }
+
+    func testScreencastUsageDescriptionsAreBundled() {
+        XCTAssertNotNil(bundle.object(forInfoDictionaryKey: "NSScreenCaptureUsageDescription") as? String)
+        XCTAssertNotNil(bundle.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String)
     }
 
     func testExportComplianceDeclared() {

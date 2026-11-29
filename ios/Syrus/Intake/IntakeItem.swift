@@ -6,6 +6,7 @@ struct IntakeItem: Codable, Equatable, Identifiable {
         case text
         case url
         case file
+        case walkthrough
     }
 
     let id: UUID

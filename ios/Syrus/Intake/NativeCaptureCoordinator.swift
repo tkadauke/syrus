@@ -1,12 +1,13 @@
 import AVFoundation
 import PDFKit
 import PhotosUI
+@preconcurrency import ReplayKit
 import UIKit
 import UniformTypeIdentifiers
 import VisionKit
 
-enum NativeCaptureSource: String { case camera, photos, files, scan }
-enum NativeCaptureError: String, Error { case cancelled, permissionDenied = "permission_denied", unavailable, invalidResult = "invalid_result", policyRejected = "policy_rejected" }
+enum NativeCaptureSource: String { case camera, photos, files, scan, screencast }
+enum NativeCaptureError: String, Error { case cancelled, permissionDenied = "permission_denied", unavailable, invalidResult = "invalid_result", policyRejected = "policy_rejected", interrupted, insufficientStorage = "insufficient_storage" }
 
 struct NativeCaptureRequest {
     let source: NativeCaptureSource
@@ -19,12 +20,16 @@ struct NativeCaptureRequest {
 /// avoid carrying location/EXIF metadata; scans become one PDF.
 @MainActor
 final class NativeCaptureCoordinator: NSObject {
+    enum ScreencastState: Equatable { case idle, recording, processing, previewing }
+    enum ScreencastEvent { case started, stopped, previewReady, cleanedUp }
     enum CameraPermissionDisposition: Equatable { case present, request, deny }
     typealias Completion = (Result<Int, NativeCaptureError>) -> Void
     private let store: IntakeStore?
     private weak var presenter: UIViewController?
     private var request: NativeCaptureRequest?
     private var completion: Completion?
+    private(set) var screencastState: ScreencastState = .idle
+    private var recordingURL: URL?
 
     init(store: IntakeStore?) { self.store = store }
 
@@ -38,6 +43,83 @@ final class NativeCaptureCoordinator: NSObject {
         case .photos: presentPhotos()
         case .files: presentFiles()
         case .scan: presentScanner()
+        case .screencast: chooseMicrophone()
+        }
+    }
+
+    private func chooseMicrophone() {
+        guard let presenter else { return finish(.failure(.unavailable)) }
+        let prompt = UIAlertController(title: "Record screen", message: "Choose whether to include microphone audio. iOS shows its recording indicator during capture.", preferredStyle: .actionSheet)
+        prompt.addAction(UIAlertAction(title: "Screen + microphone", style: .default) { [weak self] _ in self?.startScreencast(microphone: true) })
+        prompt.addAction(UIAlertAction(title: "Screen only", style: .default) { [weak self] _ in self?.startScreencast(microphone: false) })
+        prompt.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.finish(.failure(.cancelled)) })
+        presenter.present(prompt, animated: true)
+    }
+
+    private func startScreencast(microphone: Bool) {
+        let recorder = RPScreenRecorder.shared()
+        guard recorder.isAvailable else { return finish(.failure(.unavailable)) }
+        recorder.delegate = self
+        recorder.isMicrophoneEnabled = microphone
+        recorder.startRecording { [weak self] error in
+            Task { @MainActor in
+                guard let self else { return }
+                if error != nil { self.finish(.failure(.permissionDenied)) } else { self.screencastState = Self.nextScreencastState(from: self.screencastState, event: .started) }
+            }
+        }
+    }
+
+    func stopScreencast() {
+        guard screencastState == .recording else { return }
+        screencastState = Self.nextScreencastState(from: screencastState, event: .stopped)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Syrus-Walkthrough-\(UUID().uuidString).mov")
+        recordingURL = url
+        RPScreenRecorder.shared().stopRecording(withOutput: url) { [weak self] error in
+            Task { @MainActor in
+                guard let self else { return }
+                if let nsError = error as NSError? {
+                    self.deleteRecording()
+                    self.finish(.failure(nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileWriteOutOfSpaceError ? .insufficientStorage : .interrupted))
+                } else {
+                    self.presentEditor(url)
+                }
+            }
+        }
+    }
+
+    func cancelScreencast() {
+        guard screencastState == .recording else { return }
+        screencastState = Self.nextScreencastState(from: screencastState, event: .stopped)
+        RPScreenRecorder.shared().stopRecording { [weak self] _, _ in
+            Task { @MainActor in self?.deleteRecording(); self?.finish(.failure(.cancelled)) }
+        }
+    }
+
+    private func presentEditor(_ url: URL) {
+        guard UIVideoEditorController.canEditVideo(atPath: url.path), let presenter else {
+            deleteRecording(); return finish(.failure(.invalidResult))
+        }
+        screencastState = Self.nextScreencastState(from: screencastState, event: .previewReady)
+        let editor = UIVideoEditorController()
+        editor.videoPath = url.path
+        editor.videoMaximumDuration = 15 * 60
+        editor.delegate = self
+        presenter.present(editor, animated: true)
+    }
+
+    private func deleteRecording() {
+        if let recordingURL { try? FileManager.default.removeItem(at: recordingURL) }
+        recordingURL = nil
+        screencastState = Self.nextScreencastState(from: screencastState, event: .cleanedUp)
+    }
+
+    static func nextScreencastState(from state: ScreencastState, event: ScreencastEvent) -> ScreencastState {
+        switch (state, event) {
+        case (.idle, .started): .recording
+        case (.recording, .stopped): .processing
+        case (.processing, .previewReady): .previewing
+        case (_, .cleanedUp): .idle
+        default: state
         }
     }
 
@@ -126,7 +208,36 @@ final class NativeCaptureCoordinator: NSObject {
         request = nil
         completion = nil
         presenter = nil
+        if case .failure = result { deleteRecording() }
         callback?(result)
+    }
+}
+
+extension NativeCaptureCoordinator: UIVideoEditorControllerDelegate {
+    func videoEditorController(_ editor: UIVideoEditorController, didSaveEditedVideoToPath editedVideoPath: String) {
+        editor.dismiss(animated: true)
+        guard let store, let request else { deleteRecording(); return finish(.failure(.unavailable)) }
+        let editedURL = URL(fileURLWithPath: editedVideoPath)
+        do {
+            try store.stageWalkthrough(at: editedURL, name: "Syrus Walkthrough.mov", mimeType: "video/quicktime", serverOrigin: request.serverOrigin, chatPath: request.chatPath)
+            try? FileManager.default.removeItem(at: editedURL)
+            deleteRecording()
+            finish(.success(1))
+        } catch let error as IntakeStore.StoreError where error == .itemTooLarge {
+            try? FileManager.default.removeItem(at: editedURL); deleteRecording(); finish(.failure(.policyRejected))
+        } catch {
+            try? FileManager.default.removeItem(at: editedURL); deleteRecording(); finish(.failure(.invalidResult))
+        }
+    }
+
+    func videoEditorControllerDidCancel(_ editor: UIVideoEditorController) { editor.dismiss(animated: true); deleteRecording(); finish(.failure(.cancelled)) }
+    func videoEditorController(_ editor: UIVideoEditorController, didFailWithError error: Error) { editor.dismiss(animated: true); deleteRecording(); finish(.failure(.invalidResult)) }
+}
+
+extension NativeCaptureCoordinator: RPScreenRecorderDelegate {
+    func screenRecorderDidChangeAvailability(_ screenRecorder: RPScreenRecorder) {
+        guard screencastState == .recording, !screenRecorder.isAvailable else { return }
+        stopScreencast()
     }
 }
 

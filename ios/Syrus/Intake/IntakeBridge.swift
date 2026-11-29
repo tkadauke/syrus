@@ -9,6 +9,7 @@ final class IntakeBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let store: IntakeStore?
     private var serverOrigin: String?
     var capture: ((NativeCaptureRequest, @escaping (Result<Int, NativeCaptureError>) -> Void) -> Void)?
+    weak var captureCoordinator: NativeCaptureCoordinator?
 
     init(store: IntakeStore?) {
         self.store = store
@@ -54,6 +55,16 @@ final class IntakeBridge: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(payload, nil)
             } else if action == "read", let rawID = request["id"] as? String, let id = UUID(uuidString: rawID), let data = try store.data(for: id, serverOrigin: origin) {
                 replyHandler(data.base64EncodedString(), nil)
+            } else if action == "readChunk", let rawID = request["id"] as? String, let id = UUID(uuidString: rawID),
+                      let offset = request["offset"] as? Int, let length = request["length"] as? Int,
+                      let data = try store.dataChunk(for: id, serverOrigin: origin, offset: offset, length: length) {
+                replyHandler(data.base64EncodedString(), nil)
+            } else if action == "stopScreencast" {
+                captureCoordinator?.stopScreencast()
+                replyHandler(true, nil)
+            } else if action == "cancelScreencast" {
+                captureCoordinator?.cancelScreencast()
+                replyHandler(true, nil)
             } else if action == "acknowledge", let rawID = request["id"] as? String, let id = UUID(uuidString: rawID) {
                 try store.acknowledge(id, serverOrigin: origin)
                 replyHandler(true, nil)

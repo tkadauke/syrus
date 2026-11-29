@@ -57,4 +57,14 @@ final class IntakeStoreTests: XCTestCase {
             XCTAssertEqual($0 as? IntakeStore.StoreError, .itemTooLarge)
         }
     }
+
+    func testWalkthroughIsChunkReadableAndRemovedAfterAcknowledgement() throws {
+        let movie = root.appendingPathComponent("recording.mov")
+        try Data("quicktime".utf8).write(to: movie)
+        let item = try store.stageWalkthrough(at: movie, name: "Walkthrough.mov", mimeType: "video/quicktime", serverOrigin: "https://syrus.example", chatPath: "/chats/7")
+        XCTAssertEqual(item.kind, .walkthrough)
+        XCTAssertEqual(try store.dataChunk(for: item.id, serverOrigin: "https://syrus.example", offset: 2, length: 4), Data("ickt".utf8))
+        try store.acknowledge(item.id, serverOrigin: "https://syrus.example")
+        XCTAssertNil(try store.dataChunk(for: item.id, serverOrigin: "https://syrus.example", offset: 0, length: 4))
+    }
 }

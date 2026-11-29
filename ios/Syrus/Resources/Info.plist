@@ -42,6 +42,10 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Capture photos and scan documents to attach to a Syrus chat.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Include your narration when you choose microphone audio for a screen recording.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Record an in-app video walkthrough to attach to the current Syrus chat.</string>
 	<key>SyrusAPNSEnvironment</key>
 	<string>$(SYRUS_APNS_ENVIRONMENT)</string>
 	<key>UIApplicationSceneManifest</key>

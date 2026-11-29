@@ -48,6 +48,7 @@ final class WebViewModel: NSObject, ObservableObject {
         let bridge = IntakeBridge(store: intakeStore)
         intakeBridge = bridge
         captureCoordinator = NativeCaptureCoordinator(store: intakeStore)
+        bridge.captureCoordinator = captureCoordinator
         bridge.install(on: configuration.userContentController)
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true

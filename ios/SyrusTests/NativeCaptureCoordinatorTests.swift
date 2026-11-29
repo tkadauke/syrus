@@ -27,4 +27,17 @@ final class NativeCaptureCoordinatorTests: XCTestCase {
         let data = try XCTUnwrap(NativeCaptureCoordinator.normalizedScan(images))
         XCTAssertEqual(PDFDocument(data: data)?.pageCount, 2)
     }
+
+    func testScreencastLifecycleRejectsOutOfOrderEventsAndReturnsToIdleAfterCleanup() {
+        var state = NativeCaptureCoordinator.ScreencastState.idle
+        state = NativeCaptureCoordinator.nextScreencastState(from: state, event: .previewReady)
+        XCTAssertEqual(state, .idle)
+        state = NativeCaptureCoordinator.nextScreencastState(from: state, event: .started)
+        XCTAssertEqual(state, .recording)
+        state = NativeCaptureCoordinator.nextScreencastState(from: state, event: .stopped)
+        XCTAssertEqual(state, .processing)
+        state = NativeCaptureCoordinator.nextScreencastState(from: state, event: .previewReady)
+        XCTAssertEqual(state, .previewing)
+        XCTAssertEqual(NativeCaptureCoordinator.nextScreencastState(from: state, event: .cleanedUp), .idle)
+    }
 }

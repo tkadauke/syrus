@@ -125,6 +125,8 @@
   "native_capture_photos": "Imagines eligere",
   "native_capture_scan": "Documentum explorare",
   "native_capture_files": "Ex Fasciculis eligere",
+  "record_ios_screencast": "Hoc iPhone vel iPad memorare",
+  "ios_screencast_recording": "Memoratio scrinii agitur — signum memorandi iOS visibile est.",
   "native_capture_error": "Selector nativus hoc adiunctum addere non potuit. Iterum tenta.",
   "native_capture_permission_error": "Accessus camerae prohibitus est. In Praeferentiis accessum concede, deinde iterum tenta.",
   "native_capture_policy_error": "Hoc elementum finibus generis, numeri, aut magnitudinis non convenit.",

@@ -5,7 +5,7 @@ import { CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENT_MAX_COUNT, CHAT_ATTACHMENT_T
 
 type NativeIntakeItem = {
   id: string
-  kind: "text" | "url" | "file"
+  kind: "text" | "url" | "file" | "walkthrough"
   name?: string
   mimeType?: string
   size: number
@@ -13,11 +13,11 @@ type NativeIntakeItem = {
   chatPath?: string
 }
 
-export type NativeCaptureSource = "camera" | "photos" | "files" | "scan"
+export type NativeCaptureSource = "camera" | "photos" | "files" | "scan" | "screencast"
 export type NativeIntakeError = "policy" | "read"
 
 type NativeIntakeHandler = {
-  postMessage: (request: { action: "list" | "read" | "acknowledge" | "capture"; id?: string; source?: NativeCaptureSource; chatPath?: string }) => Promise<unknown>
+  postMessage: (request: { action: "list" | "read" | "readChunk" | "acknowledge" | "capture" | "stopScreencast" | "cancelScreencast"; id?: string; source?: NativeCaptureSource; chatPath?: string; offset?: number; length?: number }) => Promise<unknown>
 }
 
 declare global {
@@ -42,6 +42,15 @@ export async function requestNativeCapture(source: NativeCaptureSource): Promise
   if (!bridge) return "cancelled"
   const response = (await bridge.postMessage({ action: "capture", source, chatPath: window.location.pathname })) as { status?: string }
   return response?.status === "selected" ? "selected" : "cancelled"
+}
+
+export async function finishNativeScreencast(discard = false): Promise<void> {
+  await handler()?.postMessage({ action: discard ? "cancelScreencast" : "stopScreencast" })
+}
+
+export async function acknowledgeNativeIntake(id: string): Promise<void> {
+  await handler()?.postMessage({ action: "acknowledge", id })
+  imported.delete(id)
 }
 
 function decodeBase64(value: string): ArrayBuffer {
@@ -77,7 +86,8 @@ export async function importNativeIntake(
   existingAttachments: ChatComposeAttachment[],
   onText: (value: string) => void,
   onAttachment: (attachment: ChatComposeAttachment) => void,
-  onError: (error: NativeIntakeError) => void
+  onError: (error: NativeIntakeError) => void,
+  onWalkthrough?: (file: File, nativeIntakeId: string) => Promise<boolean>
 ): Promise<void> {
   const bridge = handler()
   if (!bridge) return
@@ -101,6 +111,7 @@ export async function importNativeIntake(
   for (const item of items) {
     if (!belongsToCurrentChat(item)) continue
     if (imported.has(item.id)) {
+      if (item.kind === "walkthrough") continue
       try {
         await bridge.postMessage({ action: "acknowledge", id: item.id })
       } catch {
@@ -114,6 +125,17 @@ export async function importNativeIntake(
     try {
       if (item.kind === "text" || item.kind === "url") {
         if (item.value) onText(item.value)
+      } else if (item.kind === "walkthrough") {
+        if (!onWalkthrough) continue
+        const parts: ArrayBuffer[] = []
+        const chunkSize = 1024 * 1024
+        for (let offset = 0; offset < item.size; offset += chunkSize) {
+          const encoded = await bridge.postMessage({ action: "readChunk", id: item.id, offset, length: Math.min(chunkSize, item.size - offset) })
+          if (typeof encoded !== "string") throw new Error("missing intake data")
+          parts.push(decodeBase64(encoded))
+        }
+        if (await onWalkthrough(new File(parts, item.name || "Syrus Walkthrough.mov", { type: item.mimeType || "video/quicktime" }), item.id)) imported.add(item.id)
+        continue
       } else {
         const name = item.name || "attachment"
         const mimeType = item.mimeType || "application/octet-stream"
