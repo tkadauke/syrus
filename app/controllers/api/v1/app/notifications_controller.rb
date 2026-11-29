@@ -36,11 +36,15 @@ module Api
             )
           end
 
-          mark_opened_notifications_read(delivered_ids, opened_ids)
+          acknowledged_opened_ids = mark_opened_notifications_read(delivered_ids, opened_ids)
           candidates = Current.user.notifications.where(id: delivered_ids, read_at: nil).order(created_at: :desc, id: :desc)
           actionable_ids = candidates.to_a.uniq(&:mobile_grouping_identifier).map(&:id)
 
-          render json: { unread_count: unread_count, actionable_notification_ids: actionable_ids }
+          render json: {
+            unread_count: unread_count,
+            actionable_notification_ids: actionable_ids,
+            acknowledged_opened_notification_ids: acknowledged_opened_ids
+          }
         end
 
         def mark_read
@@ -64,12 +68,14 @@ module Api
 
         def mark_opened_notifications_read(delivered_ids, opened_ids)
           notification_ids = opened_ids & delivered_ids
-          notification_ids = Current.user.notifications.where(id: notification_ids, read_at: nil).pluck(:id)
-          return if notification_ids.empty?
+          notification_ids = Current.user.notifications.where(id: notification_ids).pluck(:id)
+          unread_ids = Current.user.notifications.where(id: notification_ids, read_at: nil).pluck(:id)
+          return notification_ids if unread_ids.empty?
 
           read_at = Time.current
-          Current.user.notifications.where(id: notification_ids).update_all(read_at: read_at)
-          broadcast_read_update(notification_ids: notification_ids, read_at: read_at)
+          Current.user.notifications.where(id: unread_ids).update_all(read_at: read_at)
+          broadcast_read_update(notification_ids: unread_ids, read_at: read_at)
+          notification_ids
         end
 
         def notifications_payload(relation)

@@ -212,6 +212,7 @@ RSpec.describe "API: /api/v1/app/notifications", type: :request do
     expect(unrelated.reload.read_at).to be_present
     expect(older.reload.read_at).to be_nil
     expect(parse_body["actionable_notification_ids"]).to contain_exactly(older.id)
+    expect(parse_body["acknowledged_opened_notification_ids"]).to contain_exactly(newer.id, unrelated.id)
     expect(parse_body["unread_count"]).to eq(1)
     expect(foreign.reload.read_at).to be_nil
   end
@@ -227,6 +228,20 @@ RSpec.describe "API: /api/v1/app/notifications", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(notification.reload.read_at).to be_present
+    expect(parse_body["acknowledged_opened_notification_ids"]).to eq([ notification.id ])
+  end
+
+  it "acknowledges an opened notification that was already read" do
+    sign_in_as(user)
+    notification = notification_for(user, read_at: 1.minute.ago)
+
+    post "/api/v1/app/notifications/reconcile", params: {
+      delivered_notification_ids: [ notification.id ],
+      opened_notification_ids: [ notification.id ]
+    }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(parse_body["acknowledged_opened_notification_ids"]).to eq([ notification.id ])
   end
 
   it "bounds delivered notification reconciliation" do
