@@ -16,8 +16,7 @@ module Coworkers
     private
 
     def persist_workspace!
-      coworker = Coworkers::Coworker.find(job.origin_id)
-      chat = coworker.coworker_chats.find_by!(role: "main").chat_session
+      chat = Coworkers::BackgroundRunDestination.for_workflow!(workflow)
       outcome = Coworkers::PostToChat.finalize_once!(
         chat:, workflow:, source_run: run, path: workspace.path
       )
@@ -26,7 +25,7 @@ module Coworkers
 
       fail_persistence!(
         "Workspace persistence #{outcome}. The run output remains recoverable from the workspace and its background-run ref; " \
-        "resolve the workspace conflict from the main chat before retrying."
+        "resolve the workspace conflict from the destination chat before retrying."
       )
     rescue Syrus::Host::GitRunner::GitError => error
       fail_persistence!(

@@ -12,7 +12,9 @@ module Coworkers
     end
 
     def self.after_fail(workflow)
-      Coworkers::PostToChat.post_failure!(workflow) if workflow.steps.where(kind: "coworker_run", state: "failed").exists?
+      if Coworkers::BackgroundRunDestination.one_off?(workflow) || workflow.steps.where(kind: "coworker_run", state: "failed").exists?
+        Coworkers::PostToChat.post_failure!(workflow)
+      end
       task = scheduled_task_for(workflow)
       task&.record_failure!
       if task&.system_key == Coworkers::SystemSchedules::JOURNALING

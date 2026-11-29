@@ -5,9 +5,8 @@ module Coworkers
 
     def self.post_failure!(workflow)
       job = workflow.job
-      coworker = Coworkers::Coworker.find(job.origin_id)
-      chat = coworker.coworker_chats.find_by!(role: "main").chat_session
-      failed_run = workflow.steps.find_by!(kind: "coworker_run").runs.where(state: "failed").order(:created_at).last
+      chat = Coworkers::BackgroundRunDestination.for_workflow!(workflow)
+      failed_run = workflow.steps.find_by(kind: "coworker_run")&.runs&.where(state: "failed")&.order(:created_at)&.last
       merge = finalize_once!(chat:, workflow:, source_run: failed_run)
       duration = (failed_run.finished_at - failed_run.started_at).round(1) if failed_run&.started_at && failed_run.finished_at
       summary = summary_for(failed_run, fallback: "Background task failed.")
@@ -29,8 +28,7 @@ module Coworkers
     end
 
     def call
-      coworker = Coworkers::Coworker.find(job.origin_id)
-      chat = coworker.coworker_chats.find_by!(role: "main").chat_session
+      chat = Coworkers::BackgroundRunDestination.for_workflow!(workflow)
       source_run = workflow.steps.find_by!(kind: "coworker_run").runs.where(state: "succeeded").order(:created_at).last!
       summary = self.class.summary_for(source_run, fallback: "Background task completed.")
       merge = self.class.finalize_once!(chat:, workflow:, source_run:, path: workspace.path)
@@ -69,12 +67,15 @@ module Coworkers
     end
 
     def self.finalize_once!(chat:, workflow:, source_run:, path: nil)
-      recorded = workflow.reload.artifact(MERGE_ARTIFACT).presence
-      return recorded.to_sym if recorded
+      workflow.class.transaction do
+        locked = workflow.class.lock.find(workflow.id)
+        recorded = locked.artifact(MERGE_ARTIFACT).presence
+        next recorded.to_sym if recorded
 
-      merge = finalize_workspace!(chat:, workflow:, source_run:, path:)
-      workflow.set_artifact!(MERGE_ARTIFACT, merge.to_s)
-      merge
+        merge = finalize_workspace!(chat:, workflow: locked, source_run:, path:)
+        locked.set_artifact!(MERGE_ARTIFACT, merge.to_s)
+        merge
+      end
     end
 
     def self.finalize_workspace!(chat:, workflow:, source_run:, path: nil)
@@ -86,10 +87,31 @@ module Coworkers
 
     def self.enqueue_wake!(chat:, job:, source_run:, summary:, duration:)
       task = ScheduledTasks::Task.find_by(id: job.scheduled_task_id)
+      if task.nil? && source_run && source_run.workflow.artifact("coworker_one_off_after_run") == "wake"
+        return enqueue_one_off_wake!(chat:, source_run:, summary:, duration:)
+      end
       return if task&.system_schedule?
       return unless task && source_run
 
       Coworkers::AfterRunPolicy.for(task.after_run).enqueue!(chat:, task:, source_run:, summary:, duration:)
+    end
+
+    def self.enqueue_one_off_wake!(chat:, source_run:, summary:, duration:)
+      queued = false
+      Syrus::Host::Record.transaction do
+        claimed = Syrus::Host::Runs.where(id: source_run.id, coworker_wake_enqueued_at: nil)
+          .update_all(coworker_wake_enqueued_at: Time.current, updated_at: Time.current)
+        next unless claimed == 1
+        chat.chat_queued_messages.create!(content: {
+          Syrus::Host::ChatDelivery.internal_role_key => "system",
+          "text" => "Your one-off background task finished. Follow up with your owner.",
+          "source" => "coworker_one_off_run_followup", "background_run_id" => source_run.id,
+          "internal_prompt" => "The one-off background task finished in #{duration || 'unknown'} seconds. Result:\n#{summary}"
+        })
+        queued = true
+      end
+      Syrus::Host::ChatDelivery.deliver_next_if_idle!(chat) if queued
+      queued
     end
 
     def self.summary_for(source_run, fallback:)
