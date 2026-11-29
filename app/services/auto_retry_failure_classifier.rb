@@ -91,6 +91,16 @@ class AutoRetryFailureClassifier
 
   def self.call(...) = new(...).call
 
+  def self.declared_problem_result(problem:, alternate_provider_available:, reason: nil)
+    reason = reason.presence || "the step reported a #{problem.retryable? ? 'retryable' : 'non-retryable'} problem"
+    retryable = problem.retryable?
+    retryable = alternate_provider_available if problem.code.in?(
+      [ ProviderAuthFailure::CLASSIFICATION, ProviderContentRefusal::CLASSIFICATION ]
+    )
+
+    Result.new(classification: problem.code, retryable: retryable, reason: reason)
+  end
+
   def self.non_retryable_message?(message)
     NON_RETRYABLE_MESSAGE_PATTERNS.any? { |pattern| message.to_s.match?(pattern) }
   end
@@ -122,13 +132,11 @@ class AutoRetryFailureClassifier
       return retryable("agent_resume_unavailable", run.run_failure_classification.reason)
     end
     if run.run_failure_classification&.classification == ProviderAuthFailure::CLASSIFICATION
-      return provider_auth_result(run, run.run_failure_classification.reason)
+      return provider_result(run, Problem[ProviderAuthFailure::CLASSIFICATION], run.run_failure_classification.reason)
     end
     if run.run_failure_classification&.classification == ProviderContentRefusal::CLASSIFICATION
       reason = run.run_failure_classification.reason.presence || "provider refused this content"
-      return non_retryable(ProviderContentRefusal::CLASSIFICATION, reason) unless provider_failover_available?(run)
-
-      return retryable(ProviderContentRefusal::CLASSIFICATION, "#{reason}; another provider is available for retry")
+      return provider_result(run, Problem[ProviderContentRefusal::CLASSIFICATION], reason)
     end
     if run.run_failure_classification&.classification == ProviderModelUnsupported::CLASSIFICATION
       return non_retryable(
@@ -141,15 +149,14 @@ class AutoRetryFailureClassifier
       reason = classification.reason.presence || "run failure classifier marked #{classification.classification}"
       return classification.retryable? ? retryable(classification.classification, reason) : non_retryable(classification.classification, reason)
     end
-    return provider_auth_result(run, nil) if provider_auth_failure?(run)
+    return provider_result(run, Problem[ProviderAuthFailure::CLASSIFICATION], nil) if provider_auth_failure?(run)
 
     diagnostic = run.run_diagnostic
     # New Syrus-owned operational failures declare a Problem on the captured
     # diagnostic. Read that before agent-outcome compatibility shims so outcome
     # names such as `mcp_sidecar_failed` do not mask the canonical Problem code.
     if diagnostic && (declared = declared_problem(diagnostic))
-      return declared.retryable? ? retryable(declared.code, "the step reported a retryable problem") \
-                                 : non_retryable(declared.code, "the step reported a non-retryable problem")
+      return self.class.declared_problem_result(problem: declared, alternate_provider_available: false)
     end
 
     outcome = run.agent_outcome.to_s.presence
@@ -194,11 +201,15 @@ class AutoRetryFailureClassifier
   # One decision for an expired token however it was detected -- a persisted
   # classification or the provider's own diagnostics -- so the two cannot
   # disagree about whether it is worth retrying.
-  def provider_auth_result(run, reason)
-    reason = reason.presence || "provider authentication token expired"
-    return non_retryable(ProviderAuthFailure::CLASSIFICATION, reason) unless provider_failover_available?(run)
-
-    retryable(ProviderAuthFailure::CLASSIFICATION, "#{reason}; another provider is available for retry")
+  def provider_result(run, problem, reason)
+    reason = reason.presence || if problem.code == ProviderAuthFailure::CLASSIFICATION
+      "provider authentication token expired"
+    else
+      "provider refused this content"
+    end
+    alternate_provider_available = provider_failover_available?(run)
+    reason = "#{reason}; another provider is available for retry" if alternate_provider_available
+    self.class.declared_problem_result(problem:, alternate_provider_available:, reason:)
   end
 
   # An expired token says nothing about the work -- only about where it was

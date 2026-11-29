@@ -1,5 +1,9 @@
 module Runs
   class LifecyclePropagation
+    def self.in_place_retry_classification?(classification)
+      classification.retryable && classification.classification.in?(AutoRetryAttempt::IN_PLACE_STEP_CLASSIFICATIONS)
+    end
+
     def self.cancelled!(run) = new(run).cancelled!
     def self.failed!(run) = new(run).failed!
     def self.cascade_failure!(run) = new(run).cascade_failure!
@@ -146,7 +150,7 @@ module Runs
     end
 
     def in_place_retry_classification?(classification)
-      classification.retryable && classification.classification.in?(AutoRetryAttempt::IN_PLACE_STEP_CLASSIFICATIONS)
+      self.class.in_place_retry_classification?(classification)
     end
 
     def in_place_step_retry_limit(classification)
