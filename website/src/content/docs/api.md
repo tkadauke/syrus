@@ -104,9 +104,10 @@ per device. Delivery requires the APNs environment variables described in
 `ios/README.md`.
 
 The native app also posts up to 100 locally delivered notification IDs to
-`POST /api/v1/app/notifications/reconcile`, optionally with
-`opened_notification_id`. The authenticated response returns `unread_count`
-and `actionable_notification_ids`; IDs belonging to another user are ignored.
+`POST /api/v1/app/notifications/reconcile`, optionally with up to 100
+`opened_notification_ids`. The legacy scalar `opened_notification_id` remains
+accepted. The authenticated response returns `unread_count` and
+`actionable_notification_ids`; IDs belonging to another user are ignored.
 
 ## Browser Sessions
 
