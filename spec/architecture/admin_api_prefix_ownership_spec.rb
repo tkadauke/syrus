@@ -99,6 +99,8 @@ RSpec.describe "admin API prefix ownership" do
     POST /api/v1/app/admin/settings/clear_secret api/v1/app/admin/settings#clear_secret
     GET /api/v1/app/admin/retention_settings api/v1/app/admin/retention_settings#show
     PATCH /api/v1/app/admin/retention_settings api/v1/app/admin/retention_settings#update
+    GET /api/v1/app/admin/environment_policy api/v1/app/admin/environment_policy#show
+    PATCH /api/v1/app/admin/environment_policy api/v1/app/admin/environment_policy#update
     GET /api/v1/app/admin/retention_archives/:id/download api/v1/app/admin/retention_archives#download
     GET /api/v1/app/admin/retention_archives api/v1/app/admin/retention_archives#index
     POST /api/v1/app/admin/platform_polling/start api/v1/app/admin/platform_polling#start
