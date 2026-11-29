@@ -34,6 +34,7 @@ struct DeepLinkRoute: Equatable {
         Rule(#"^/chats/new$"#),
         Rule(#"^/permissions/inbox$"#, queryNames: ["page"]),
         Rule(#"^/notifications$"#, queryNames: ["page"]),
+        Rule(#"^/search$"#, queryNames: ["query"]),
     ]
 
     static func parse(_ url: URL) -> DeepLinkRoute? {
@@ -52,4 +53,3 @@ struct DeepLinkRoute: Equatable {
         return DeepLinkRoute(server: server, path: path)
     }
 }
-

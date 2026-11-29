@@ -1,3 +1,4 @@
+import CoreSpotlight
 import SwiftUI
 
 @main
@@ -16,6 +17,9 @@ struct SyrusApp: App {
                     } else if !model.open(url: url) {
                         UIApplication.shared.open(url)
                     }
+                }
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    if let url = activity.contentAttributeSet?.contentURL { _ = model.openSpotlight(url: url) }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
@@ -38,6 +42,7 @@ struct RootView: View {
                 onOpenSettings: model.openServerSettings,
                 onEnableNotifications: { Task { await model.push.enableNotifications() } },
                 onShowDiagnostics: { model.showsDiagnostics = true },
+                onOpenSearch: model.openSearch,
                 notificationsStatus: model.push.statusLabel
             )
             .task(id: server) { model.connect() }
@@ -55,8 +60,12 @@ struct RootView: View {
                         model.showsAppSettings = false
                         model.showsDiagnostics = true
                     },
+                    onOpenSearch: model.openSearch,
                     onOpenServerSettings: model.openServerSettings
                 )
+            }
+            .sheet(isPresented: $model.showsSearch) {
+                NativeSearchView(server: server, spotlight: model.spotlight) { url in _ = model.open(url: url) }
             }
             .sheet(isPresented: $model.showsServerSettings) {
                 ServerSettingsView(
@@ -105,6 +114,7 @@ private struct AppSettingsView: View {
     let onReload: () -> Void
     let onEnableNotifications: () -> Void
     let onShowDiagnostics: () -> Void
+    let onOpenSearch: () -> Void
     let onOpenServerSettings: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -113,6 +123,7 @@ private struct AppSettingsView: View {
         NavigationStack {
             Form {
                 Section("App") {
+                    Button("Search", systemImage: "magnifyingglass", action: onOpenSearch)
                     Button("Reload", systemImage: "arrow.clockwise", action: onReload)
                     Button(notificationsStatus, systemImage: "bell", action: onEnableNotifications)
                     Button("Diagnostics", systemImage: "stethoscope", action: onShowDiagnostics)

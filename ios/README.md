@@ -139,6 +139,35 @@ App Intents metadata is generated during normal Debug and Release builds. Test
 the donated phrases on a signed physical-device build because Siri and the
 Shortcuts app do not expose their full integration in the unit-test runner.
 
+## Native search and Spotlight privacy
+
+**App settings → Search** accepts canonical Job, Epic, Workflow, and Chat
+identifiers, pull request numbers, repository names, and free text. Exact
+identifiers open their authenticated web page; pull requests and other terms
+open the existing authenticated `/search` surface. Every result is passed
+through the universal-link allowlist, including the normal confirmation before
+switching servers.
+
+The app keeps at most 50 recently visited items for 14 days in `UserDefaults`
+and Core Spotlight. Each item contains only:
+
+- the server origin;
+- entity kind and canonical identifier;
+- allowlisted entity path;
+- last-visited and expiration dates; and
+- a display name. Jobs and Epics use their canonical identifier, Workflows and
+  Chats use their type and numeric ID, and only Repositories may use the web
+  page's display name.
+
+The index never stores prompts, Chat titles or message bodies, Job or Epic
+titles, diffs, search queries, secrets, credentials, attachment names, or
+attachment content. Selecting a Spotlight item opens its stored HTTPS URL
+through the same multi-server router. A stale item for a removed server is
+ignored instead of offering to add that server again. Items for a server are
+deleted on logout and when that server is removed; all entries are confined to
+the app's Spotlight domain so they can be cleared without affecting other
+apps.
+
 ## Push notifications
 
 Flow: the app asks for notification permission (**App settings** → *Enable notifications*),
