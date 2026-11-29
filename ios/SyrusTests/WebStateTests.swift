@@ -172,6 +172,20 @@ final class AppSettingsBridgeTests: XCTestCase {
 
         XCTAssertEqual(presentations, 1)
     }
+
+    func testUsesTheCurrentServerWhenTheShellSwitchesOrigins() throws {
+        var currentServer = server
+        var presentations = 0
+        let bridge = AppSettingsBridge(server: { currentServer }, present: { presentations += 1 })
+        let replacement = try ServerURL.parse("https://replacement.example.com")
+        let replacementURL = URL(string: "https://replacement.example.com/dashboard")!
+
+        bridge.receive(url: replacementURL, isMainFrame: true, body: NSNull())
+        currentServer = replacement
+        bridge.receive(url: replacementURL, isMainFrame: true, body: NSNull())
+
+        XCTAssertEqual(presentations, 1)
+    }
 }
 
 @MainActor
@@ -246,10 +260,14 @@ final class AppModelServerSettingsTests: XCTestCase {
             web: web,
             push: PushCoordinator(defaults: defaults)
         )
+        model.showsDiagnostics = true
+        model.showsServerSettings = true
 
         web.openAppSettings()
 
         XCTAssertTrue(model.showsAppSettings)
+        XCTAssertFalse(model.showsDiagnostics)
+        XCTAssertFalse(model.showsServerSettings)
     }
 
     func testChangingServerResetsShellAndPersistsNewSelection() async throws {
