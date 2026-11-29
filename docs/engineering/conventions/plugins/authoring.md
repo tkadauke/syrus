@@ -2267,6 +2267,41 @@ provider names its CLI the same way through the optional
 `.worker_environment_check` class method (`%w[claude --version]`), which makes
 every agentic step on that provider require the check `agent_cli_<provider_key>`.
 
+Plugin step handlers declare recovery on `Syrus::Host::StepBase`. Declarations
+are frozen data: they describe policy but do not execute it. A per-code rule on
+a subclass narrows an inherited rule, while `recovery_for` returns
+`UNDECLARED` when neither the handler, a family module, nor the base class has
+declared that problem.
+
+```ruby
+module MyPlugin::PublicationStep
+  extend Syrus::Host::StepBase::RecoveryDeclarations
+  recovery_family
+
+  recovers_scope :run, retryable: true, with: :retry_step
+  recovery_uses :git, :github_api
+end
+
+class MyPlugin::Publish < Syrus::Host::StepBase
+  include MyPlugin::PublicationStep
+
+  recovers :branch_diverged,
+           with: :branch,
+           automatic: false,
+           session: :fresh,
+           target: :branch_head,
+           guidance: :required,
+           copy: { title: "Repair the published branch" }
+end
+```
+
+Only `Syrus::Host::StepBase` and modules marked with `recovery_family` may use
+`recovers_scope`; concrete handlers must name each code they narrow.
+`recovery_uses` accepts `:git`, `:github_api`, and `:prepare`, allowing recovery
+coverage to account for failures introduced by those capabilities. Keep
+`copy` to frozen presentation data; do not put callables or recovery effects in
+a declaration.
+
 A plugin-owned `WorkDefinition` subclasses `WorkDefinitions::Base` and sets
 `self.plugin` to the plugin name. Naming it here is both what autoloads it into
 `WorkDefinitions.registry` and what takes it back out when the plugin is
