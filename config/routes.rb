@@ -741,6 +741,8 @@ Rails.application.routes.draw do
       end
     end
   end
+  get ".well-known/apple-app-site-association", to: "apple_app_site_associations#show", format: false
+
   get "repositories", to: "spa#show", as: :repositories
   get "repositories/new", to: "spa#show", as: :new_repository
   get "repositories/:id/edit", to: "spa#show", as: :edit_repository, constraints: { id: /\d+/ }

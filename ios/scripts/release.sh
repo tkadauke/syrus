@@ -7,6 +7,7 @@
 #   SYRUS_IOS_BUNDLE_ID               optional bundle id override (default app.syrus.ios)
 #   SYRUS_IOS_BUILD_NUMBER            optional CFBundleVersion (default: git commit count,
 #                                     see scripts/version.sh)
+#   SYRUS_IOS_ASSOCIATED_DOMAIN       applinks host or wildcard for universal links
 #   ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID
 #                                     App Store Connect API key (.p8) used for
 #                                     provisioning updates and `upload`
@@ -42,6 +43,7 @@ do_archive() {
   xcodegen generate
   local overrides=(DEVELOPMENT_TEAM="$SYRUS_IOS_TEAM_ID" CURRENT_PROJECT_VERSION="$build_number")
   [[ -n "${SYRUS_IOS_BUNDLE_ID:-}" ]] && overrides+=(SYRUS_IOS_BUNDLE_ID="$SYRUS_IOS_BUNDLE_ID")
+  [[ -n "${SYRUS_IOS_ASSOCIATED_DOMAIN:-}" ]] && overrides+=(SYRUS_IOS_ASSOCIATED_DOMAIN="$SYRUS_IOS_ASSOCIATED_DOMAIN")
   rm -rf "$archive"
   # Only build settings and the ASC key *path* reach the log; key contents
   # never leave the file they live in.
