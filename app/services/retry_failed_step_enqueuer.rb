@@ -152,7 +152,7 @@ class RetryFailedStepEnqueuer
   # finished -- a dead-end retry. Every other "grader" Step sharing this
   # one's loop_id/iteration and still failed needs the same reopen + Run.
   def self.failed_grader_siblings(step)
-    return [] unless step && Step::Kind.handler_for(step.kind).recovery_loop_role == :fanout_member
+    return [] unless recovery_loop_member?(step, Steps::GradeLoopMember, role: :fanout_member)
 
     Workflows::StepPreloader.sorted(
       step.workflow.steps
@@ -167,6 +167,13 @@ class RetryFailedStepEnqueuer
       handler = entry.handler_class
       entry.kind if handler.recovery_loop_family == family.recovery_loop_family && handler.recovery_loop_role == role
     end
+  end
+
+  def self.recovery_loop_member?(step, family, role:)
+    return false unless step
+
+    handler = Step::Kind.handler_for(step.kind)
+    handler.recovery_loop_family == family.recovery_loop_family && handler.recovery_loop_role == role
   end
 
   def self.crosses_uncleared_retry_until_barrier?(step)
@@ -702,7 +709,9 @@ class RetryFailedStepEnqueuer
   # Looking the collect step up directly by loop_id/iteration is correct
   # under either topology.
   def downstream_start_after(failed_step)
-    return failed_step.next_step unless Step::Kind.handler_for(failed_step.kind).recovery_loop_role == :fanout_member
+    unless self.class.recovery_loop_member?(failed_step, Steps::GradeLoopMember, role: :fanout_member)
+      return failed_step.next_step
+    end
 
     collect_step_for(failed_step)&.next_step
   end
@@ -716,7 +725,7 @@ class RetryFailedStepEnqueuer
   end
 
   def reopen_collect_barrier_after_grader!(failed_step)
-    return unless Step::Kind.handler_for(failed_step.kind).recovery_loop_role == :fanout_member
+    return unless self.class.recovery_loop_member?(failed_step, Steps::GradeLoopMember, role: :fanout_member)
 
     collect = collect_step_for(failed_step)
     return unless collect&.failed? || (collect&.cancelled? && collect.runs.none?)
