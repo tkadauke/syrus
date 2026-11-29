@@ -65,14 +65,17 @@ final class AppModel: ObservableObject {
         Task { await push.service.syncIfNeeded(server: server, via: web) }
     }
 
-    func reconcileNotifications(openedNotificationID: Int? = nil) async {
+    func reconcileNotifications(openedNotificationID: Int? = nil, via performer: WebRequestPerforming? = nil) async {
         if let openedNotificationID { pendingOpenedNotificationID = openedNotificationID }
+        let submittedOpenedNotificationID = pendingOpenedNotificationID
         let reconciled = await push.reconciler.reconcile(
             server: servers.selected,
-            openedNotificationID: pendingOpenedNotificationID,
-            via: web
+            openedNotificationID: submittedOpenedNotificationID,
+            via: performer ?? web
         )
-        if reconciled { pendingOpenedNotificationID = nil }
+        if reconciled, pendingOpenedNotificationID == submittedOpenedNotificationID {
+            pendingOpenedNotificationID = nil
+        }
     }
 
     func openServerSettings() {
