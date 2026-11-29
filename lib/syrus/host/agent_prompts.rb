@@ -16,6 +16,12 @@ module Syrus
           Prompts::ChatSystem.new(repository:, chat_session:).to_s
         end
 
+        # Wraps origin-specific task context in the canonical implementation
+        # contract used by all implementation Runs.
+        def implementation_contract(task_context:)
+          Prompts::ImplementationContract.new(task_context:).to_s
+        end
+
         # The git-safety rules appended to agent prompts that may commit.
         def git_safety_text = Prompts::GitSafety::TEXT
 

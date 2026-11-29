@@ -2,8 +2,8 @@ module Prompts
   # Prompt for a direct Job created directly by the operator with a
   # free-form prompt. Unlike issue Jobs (which fetch the title+body from
   # GitHub) or cron Jobs (which wrap a standing instruction in a preamble),
-  # direct Jobs carry the operator's prompt as-is — just append the
-  # standard safety and submit-summary footers.
+  # direct Jobs carry the operator's prompt as-is, then share the same
+  # implementation contract as issue and scheduled Jobs.
   class DirectJob
     def initialize(prompt:, epic: nil, job: nil, user: nil, repository_ids: [])
       @prompt = prompt
@@ -14,7 +14,8 @@ module Prompts
     end
 
     def to_s
-      [ @prompt.strip, planned_execution_context, epic_context, memory_context, GitSafety::TEXT, SubmitSummaryInstructions::TEXT ].compact_blank.join("\n\n")
+      task_context = [ @prompt.strip, planned_execution_context, epic_context, memory_context ].compact_blank.join("\n\n")
+      ImplementationContract.new(task_context: task_context).to_s
     end
 
     private

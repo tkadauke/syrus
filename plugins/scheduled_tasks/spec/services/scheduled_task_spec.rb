@@ -17,14 +17,14 @@ RSpec.describe ScheduledTasks::Prompt do
     output = described_class.new(scheduled_task: task, fired_at: fired_at).to_s
     expect(output).to include("scheduled maintenance task")
     expect(output).to match(/only commit changes if there's something\s+genuinely\s+worth changing/i)
-    expect(output).to include("the available `submit_summary` MCP tool name")
+    expect(output).to include("exit without committing anything")
     expect(output).to include(repository.slug)
   end
 
-  it "appends the SubmitSummaryInstructions block" do
+  it "uses the canonical implementation contract" do
     output = described_class.new(scheduled_task: task, fired_at: fired_at).to_s
-    expect(output).to include("submit_summary")
-    expect(output).to include("pr_title")
+    expect(output).to include("# Syrus implementation contract")
+    expect(output).to include("DO NOT call `submit_summary`")
   end
 
   it "interpolates supported template variables in the user prompt" do

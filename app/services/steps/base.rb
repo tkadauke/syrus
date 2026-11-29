@@ -423,8 +423,8 @@ module Steps
       prompt = JobAttachmentContext.new(job: job, workspace_path: workspace.path).apply_to(prompt)
       if McpToolPolicy.for(McpToolContext.from_run(run)).include?(Mcp::Tools::AskOperatorQuestionTool)
         resolution = AgentQuestions::PolicyResolution.for(job)
-        prompt = [ prompt, QuestionEagerness::Base.for(resolution.eagerness).prompt,
-          "Resolved from: #{resolution.eagerness_source}. Answer timeout: #{resolution.timeout ? resolution.timeout.inspect : 'off'} (#{resolution.timeout_source})." ].join("\n\n")
+        prompt = [ prompt, Prompts::AgentQuestionPolicy.new(resolution: resolution).to_s ].join("\n\n")
+        record_question_policy_observability(resolution, asked: false) if step.kind == "implement"
       end
       adapter = resume_session_id.equal?(DEFAULT_AGENT_RESUME) ? agent_adapter : agent_adapter_for(resume_session_id)
       sink, flush = buffered_log_sink
@@ -471,6 +471,29 @@ module Steps
       result
     rescue AgentProviders::ConfigurationError => e
       fail_with!(:provider_auth_or_config, e.message, evidence: { provider: agent_provider })
+    end
+
+    def record_question_policy_observability(resolution, asked:)
+      log(
+        "[agent_questions] eligible=true asked=#{asked} " \
+        "eagerness=#{resolution.eagerness} eagerness_source=#{resolution.eagerness_source} " \
+        "answer_timeout_seconds=#{resolution.timeout&.to_i || 'off'} " \
+        "answer_timeout_source=#{resolution.timeout_source}",
+        kind: "system"
+      )
+      OperationalLogging.ingest(
+        level: "info",
+        source: "agent_questions",
+        message: asked ? "eligible implementation Run asked an operator question" : "eligible implementation Run started",
+        context: {
+          job_id: job.id, workflow_id: workflow.id, run_id: run.id,
+          step_kind: step.kind, question_eagerness: resolution.eagerness,
+          question_eagerness_source: resolution.eagerness_source,
+          answer_timeout_seconds: resolution.timeout&.to_i,
+          answer_timeout_source: resolution.timeout_source,
+          asked_question: asked
+        }
+      )
     end
 
     # Preparation can take minutes, and the Run may be ended from outside in
