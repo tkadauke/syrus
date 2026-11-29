@@ -705,7 +705,7 @@ module Syrus
         FilterQueryParam: [ "Parses the shared filter query parameter; the grammar is not promised.", %w[decode] ],
         TypedArtifactRenderer: [ "Renders typed workflow artifacts for display; markup is not promised.", %w[enrich] ],
         ValidatesAgentProvider: [ "Validates that a model's agent provider is configured; messages are not promised.", %w[] ],
-        StepBase: [ "Bases plugin workflow steps; the step lifecycle beyond call is not promised.", %w[] ],
+        StepBase: [ "Bases plugin workflow steps and exposes their pure-data recovery declarations; the step lifecycle beyond call is not promised.", %w[Declaration RecoveryDeclarations UNDECLARED UNDECLARED_RECOVERY recovers recovers_scope recovery_family recovery_for recovery_uses] ],
         WorkflowBase: [ "Bases plugin workflow plans and resolves a plan for a job; scheduling is not promised.", %w[resolve_plan] ],
         McpToolRegistry: [ "Looks up registered MCP tools, their descriptors, and coworker grants; registration is not promised.", %w[entry_for entries tool_name_for coworker_grants] ],
         ChatToolParity: [ "Compares chat tool catalogs across surfaces; the comparison rules are not promised.", %w[provider_exceptions provider_hidden? plugin_definition_in_context?] ],
