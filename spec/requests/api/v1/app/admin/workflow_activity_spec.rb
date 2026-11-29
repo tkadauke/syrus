@@ -59,4 +59,23 @@ RSpec.describe "API: /api/v1/app/admin/activity", type: :request do
     expect(body.dig("filters", "direction")).to eq("asc")
     expect(body.fetch("events").first.fetch("message")).to eq("Alpha")
   end
+
+  # Regression: deep OFFSET pages must sort only ids (a deferred join), not
+  # whole rows carrying the metadata JSON and message TEXT.
+  it "pages deep offsets without sorting whole rows" do
+    admin = Factories.user
+    sign_in_as(admin)
+    WorkflowActivity.synchronously do
+      5.times { |index| WorkflowActivity.record!(event_type: "workflow_created", source: "spec", message: "event #{index}") }
+    end
+    ordered_ids = WorkflowActivityEvent.order(occurred_at: :desc, id: :desc).pluck(:id)
+
+    offenders = whole_row_sorted_statements("workflow_activity_events") do
+      get "/api/v1/app/admin/activity", params: { per_page: 2, page: 2 }
+    end
+
+    expect(response).to have_http_status(:ok)
+    expect(offenders).to be_empty
+    expect(response.parsed_body.fetch("events").map { |event| event.fetch("id") }).to eq(ordered_ids[2, 2])
+  end
 end

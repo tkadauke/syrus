@@ -17,7 +17,7 @@ module Admin
 
     def as_json(*)
       Observability::EventSink.flush!(kinds: [ :work_engine_reconciler_activity ])
-      rows = relation.offset((page - 1) * per_page).limit(per_page).to_a
+      rows = Admin::DeferredJoinPage.load(relation, offset: (page - 1) * per_page, limit: per_page)
       {
         events: rows.map { |event| event_json(event) },
         pagination: {
