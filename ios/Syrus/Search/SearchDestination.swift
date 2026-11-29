@@ -21,7 +21,7 @@ enum SearchParser {
         options: .caseInsensitive
     )
 
-    static func destination(for input: String, server: ServerURL) -> SearchDestination? {
+    static func destination(for input: String, server: ServerURL, bundle: Bundle = .main) -> SearchDestination? {
         let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return nil }
 
@@ -43,7 +43,10 @@ enum SearchParser {
             return SearchDestination(kind: value.0, title: value.1, subtitle: server.host, url: url)
         }
 
-        let title = pullRequest.firstMatch(in: query, range: range) == nil ? "Search for “\(query)”" : "Search for pull request \(query)"
+        let format = pullRequest.firstMatch(in: query, range: range) == nil
+            ? NSLocalizedString("Search for “%@”", bundle: bundle, comment: "Native search result for a free-text query")
+            : NSLocalizedString("Search for pull request %@", bundle: bundle, comment: "Native search result for a pull request number")
+        let title = String(format: format, locale: .current, query)
         var components = URLComponents(url: server.url, resolvingAgainstBaseURL: false)
         components?.path = "/search"
         components?.queryItems = [URLQueryItem(name: "query", value: query)]

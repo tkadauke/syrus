@@ -72,6 +72,8 @@ final class ReleaseMetadataTests: XCTestCase {
             "Running Jobs",
             "Repository Health",
             "New Chat",
+            "Search for “%@”",
+            "Search for pull request %@",
         ]
         let phraseKeys = [
             "Open approvals in ${applicationName}",

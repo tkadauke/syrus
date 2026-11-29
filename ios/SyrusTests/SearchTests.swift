@@ -49,6 +49,15 @@ final class SearchTests: XCTestCase {
         XCTAssertNil(SearchParser.destination(for: "   ", server: server))
     }
 
+    func testLocalizesFormattedQueryTitles() throws {
+        let appBundle = Bundle(for: AppDelegate.self)
+        let path = try XCTUnwrap(appBundle.path(forResource: "de", ofType: "lproj"))
+        let german = try XCTUnwrap(Bundle(path: path))
+
+        XCTAssertEqual(SearchParser.destination(for: "widgets", server: server, bundle: german)?.title, "Nach „widgets“ suchen")
+        XCTAssertEqual(SearchParser.destination(for: "#123", server: server, bundle: german)?.title, "Nach Pull Request #123 suchen")
+    }
+
     func testIndexesOnlySanitizedSupportedMetadataAndRanksExactIdentifiersFirst() async {
         let store = SpotlightStore(defaults: defaults, index: index, now: { Date(timeIntervalSince1970: 100) })
         await store.record(server: server, path: "/chats/7", pageTitle: "Secret conversation title")
@@ -61,6 +70,23 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(store.results(matching: "JOB-70", server: server).first?.title, "JOB-70")
         XCTAssertEqual(store.results(matching: "widgets", server: server).first?.title, "acme/widgets")
         XCTAssertEqual(index.indexed.count, 3)
+    }
+
+    func testReconcilesConfiguredRepositoriesUsingOnlyIDsAndSlugs() async {
+        let store = SpotlightStore(defaults: defaults, index: index, now: { Date(timeIntervalSince1970: 100) })
+        await store.syncRepositories(server: server, repositories: [
+            SpotlightRepository(id: 9, slug: "acme/widgets"),
+            SpotlightRepository(id: 10, slug: "private/service"),
+        ])
+
+        XCTAssertEqual(store.results(matching: "widgets", server: server).first?.url.path, "/repositories/9")
+        XCTAssertEqual(store.entities.map(\.displayName), ["acme/widgets", "private/service"])
+        let stored = try! XCTUnwrap(defaults.data(forKey: SpotlightStore.storageKey))
+        XCTAssertFalse(String(decoding: stored, as: UTF8.self).contains("prompt"))
+
+        await store.syncRepositories(server: server, repositories: [SpotlightRepository(id: 10, slug: "private/service")])
+        XCTAssertNil(store.entities.first { $0.identifier == "REPOSITORY-9" })
+        XCTAssertTrue(index.deleted.flatMap { $0 }.contains("\(server.description)|repository|REPOSITORY-9"))
     }
 
     func testExpiresOldItemsAndCleansServerAndAllMetadata() async throws {

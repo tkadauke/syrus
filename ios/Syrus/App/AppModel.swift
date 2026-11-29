@@ -30,6 +30,10 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             Task { await self.spotlight.record(server: server, path: path, pageTitle: title) }
         }
+        web.onConfiguredRepositories = { [weak self] server, repositories in
+            guard let self else { return }
+            Task { await self.spotlight.syncRepositories(server: server, repositories: repositories) }
+        }
         web.onSignedOut = { [weak self] server in
             guard let self else { return }
             Task { await self.spotlight.remove(server: server) }

@@ -115,6 +115,24 @@ Configure both halves before distributing the build:
 If linked servers use unrelated domains, add each `applinks:` entry to the
 Debug and Release entitlement arrays before signing.
 
+## Native search and Spotlight
+
+Open **Search** from the native app controls to enter a canonical Job, Epic,
+Workflow, or Chat identifier, a pull request number, a repository name, or
+free text. Exact identifiers open their authenticated web pages; other terms
+continue to the existing authenticated Syrus search. Results use the same
+universal-link routing and server-switch confirmation as links opened outside
+the app.
+
+Syrus keeps a local, 14-day Spotlight index of at most 50 recently visited
+Jobs, Epics, Workflows, Chats, and configured repositories. Stored metadata is
+limited to the server origin, entity kind and canonical identifier, allowlisted
+path, display name, and visit/expiration dates. Chat titles, prompts, message
+bodies, Job and Epic titles, diffs, searches, secrets, credentials, attachment
+names, and attachment content are never indexed. Signing out of or removing a
+server deletes its entries; an expired system result cannot silently add a
+removed server again.
+
 ## Versioning and release automation
 
 The marketing version is set in `ios/project.yml`; the build number defaults

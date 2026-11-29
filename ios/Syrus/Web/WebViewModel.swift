@@ -33,6 +33,8 @@ final class WebViewModel: NSObject, ObservableObject {
     private let network: NetworkMonitor?
     private var consecutiveContentCrashes = 0
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+    private var repositorySyncDates: [ServerURL: Date] = [:]
+    private var repositorySyncsInFlight: Set<ServerURL> = []
     private let intakeBridge: IntakeBridge
     private let captureCoordinator: NativeCaptureCoordinator
     private let shareConfiguration = ShareConfiguration()
@@ -41,6 +43,7 @@ final class WebViewModel: NSObject, ObservableObject {
     /// registration can retry once the user has signed in.
     var onPageActivity: (() -> Void)?
     var onPageVisited: ((ServerURL, String, String?) -> Void)?
+    var onConfiguredRepositories: ((ServerURL, [SpotlightRepository]) -> Void)?
     var onSignedOut: ((ServerURL) -> Void)?
     var openAppSettings: () -> Void = {}
 
@@ -197,6 +200,35 @@ final class WebViewModel: NSObject, ObservableObject {
         completedDownload = nil
         downloadError = nil
     }
+
+    private func syncConfiguredRepositories(for server: ServerURL) {
+        let now = Date()
+        if repositorySyncsInFlight.contains(server) { return }
+        if let lastSync = repositorySyncDates[server], now.timeIntervalSince(lastSync) < 15 * 60 { return }
+        repositorySyncsInFlight.insert(server)
+        let script = """
+        const response = await fetch('/api/v1/app/repositories', { headers: { Accept: 'application/json' } });
+        if (!response.ok) return null;
+        const payload = await response.json();
+        return JSON.stringify((payload.active_repositories || []).map(({ id, slug }) => ({ id, slug })));
+        """
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.repositorySyncsInFlight.remove(server) }
+            guard let value = try? await self.webView.callAsyncJavaScript(
+                script,
+                arguments: [:],
+                in: nil,
+                contentWorld: .page
+            ), self.server == server,
+                let json = value as? String,
+                let data = json.data(using: .utf8),
+                let repositories = try? JSONDecoder().decode([SpotlightRepository].self, from: data)
+            else { return }
+            self.repositorySyncDates[server] = Date()
+            self.onConfiguredRepositories?(server, repositories)
+        }
+    }
 }
 
 extension WebViewModel: WKNavigationDelegate {
@@ -258,7 +290,10 @@ extension WebViewModel: WKNavigationDelegate {
         onPageActivity?()
         if let server, let url = webView.url {
             if url.path == "/session/new" { onSignedOut?(server) }
-            else { onPageVisited?(server, url.path, webView.title) }
+            else {
+                onPageVisited?(server, url.path, webView.title)
+                syncConfiguredRepositories(for: server)
+            }
         }
         intakeBridge.notifyPage(webView)
         if let server, let path = webView.url?.path {
