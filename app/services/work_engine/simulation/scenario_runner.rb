@@ -90,8 +90,12 @@ module WorkEngine
       end
 
       def self.translate_reference(key, value, world)
-        if key.in?(%w[job approve fail close set_pr_checks landing_front lose_storage pause_work unpause_work rewrite_stack_parent pr_becomes_dirty pr_mergeability_unknown])
+        if key.in?(%w[job approve fail close operator_recover set_pr_checks landing_front lose_storage pause_work unpause_work rewrite_stack_parent pr_becomes_dirty pr_mergeability_unknown])
           return translate_job_reference(value, world)
+        end
+
+        if key == "recovery" && value.is_a?(Hash) && !value.key?("job") && !value.key?(:job)
+          return value.transform_keys { |job_key| world.jobs_by_key.fetch(job_key.to_s).id.to_s }
         end
 
         if key.in?(%w[epic complete_epic])
