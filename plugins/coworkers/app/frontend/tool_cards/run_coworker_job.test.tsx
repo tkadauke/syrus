@@ -4,7 +4,9 @@ import type { ToolCardContext } from "@app/pluginToolCards"
 import card from "./run_coworker_job"
 
 const context: ToolCardContext = {
-  toolName: "run_coworker_job", resultBody: "", resultError: false,
+  toolName: "run_coworker_job",
+  resultBody: "",
+  resultError: false,
   input: { prompt: "Prepare the launch brief" },
   parsedResult: { job_slug: "JOB-42", workflow_slug: "WF-84", chat_slug: "CHAT-21" }
 }

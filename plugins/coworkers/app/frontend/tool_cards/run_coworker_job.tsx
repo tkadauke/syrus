@@ -23,11 +23,13 @@ const card: ToolCardRenderer = {
   }
 }
 
-export const examples: ToolCardExample[] = [{
-  id: "coworker_one_off_started",
-  label: i18n.t("coworkers:tool_card.run_job_started"),
-  input: { prompt: "Prepare the launch brief", label: "Launch brief" },
-  parsedResult: { job_slug: "JOB-42", workflow_slug: "WF-84", chat_slug: "CHAT-21" }
-}]
+export const examples: ToolCardExample[] = [
+  {
+    id: "coworker_one_off_started",
+    label: i18n.t("coworkers:tool_card.run_job_started"),
+    input: { prompt: "Prepare the launch brief", label: "Launch brief" },
+    parsedResult: { job_slug: "JOB-42", workflow_slug: "WF-84", chat_slug: "CHAT-21" }
+  }
+]
 
 export default card
