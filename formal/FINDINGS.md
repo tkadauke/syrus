@@ -9546,7 +9546,14 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   environment event delivery, and F160's unpinned-turn sentence into the
   Epic's deployment docs. Fixed: F173, F174, F175.
 
-Checked through main `058b7e82bc`. Each loop iteration continues from there:
+- Main through `491646773b` (Epic #586: iOS share extension, native capture
+  and screencasts, App Group staging that imports through the existing
+  attachment APIs; chat providers resolved through the provider registry for
+  scoped-event evaluation). No new server endpoint; an unavailable chat
+  provider now ends a scoped event with a recorded terminal failure instead of
+  raising on every retry.
+
+Checked through main `491646773b`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
