@@ -308,52 +308,6 @@ RSpec.describe ContainerExecution::SeedImage do
     end
   end
 
-  class ConcurrentRunner
-    def initialize(semaphore, image_store)
-      @semaphore = semaphore
-      @image_store = image_store
-    end
-
-    def capture3(_docker, command, *)
-      if command == "image"
-        status = @image_store.built? ? success : failure
-        [ "", "", status ]
-      else
-        @image_store.start_build
-        @semaphore.wait_for_rejection
-        @image_store.finish_build
-        [ "", "", success ]
-      end
-    end
-
-    private
-
-    def success = SeedImageCommandStatus.new(true, 0)
-    def failure = SeedImageCommandStatus.new(false, 1)
-  end
-
-  class ConcurrentImageStore
-    attr_reader :build_count
-
-    def initialize
-      @mutex = Mutex.new
-      @built = false
-      @build_count = 0
-    end
-
-    def built?
-      @mutex.synchronize { @built }
-    end
-
-    def start_build
-      @mutex.synchronize { @build_count += 1 }
-    end
-
-    def finish_build
-      @mutex.synchronize { @built = true }
-    end
-  end
-
   class LocalImageRunner
     attr_reader :build_count
 
