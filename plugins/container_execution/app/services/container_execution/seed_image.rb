@@ -34,12 +34,11 @@ module ContainerExecution
     RESOLUTION_ARTIFACT_KEY = "container_execution_image_resolution".freeze
 
     def initialize(request, runner: Open3, semaphore: SolidQueue::Semaphore, sleeper: ->(duration) { sleep(duration) },
-                   image_namespace: Configuration.docker_image_namespace, images: Syrus::Host::RuntimeImages)
+                   images: Syrus::Host::RuntimeImages)
       @request = request
       @runner = runner
       @semaphore = semaphore
       @sleeper = sleeper
-      @image_namespace = image_namespace
       @images = images
     end
 
@@ -70,7 +69,7 @@ module ContainerExecution
 
     private
 
-    attr_reader :request, :runner, :semaphore, :sleeper, :image_namespace
+    attr_reader :request, :runner, :semaphore, :sleeper
 
     def requested_runtime_image
       request.workload_policy&.runtime_image if request.workload_policy&.respond_to?(:runtime_image)
