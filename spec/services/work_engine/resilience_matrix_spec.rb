@@ -373,16 +373,21 @@ RSpec.describe "Work engine resilience regression matrix" do
       setup: lambda {
         job, workflow, step, run = matrix_graph
         fail_run!(workflow, step, run, classification: "timeout", retryable: true, step_kind: "grader")
+        # Spent attempts were performed, each on the earlier Run it retried; a
+        # pending one is waited for instead of escalated (F171).
         AutoRetryAttempt::MAX_ATTEMPTS.times do |index|
+          earlier = Run.create!(job: job, step: step, trigger_kind: run.trigger_kind, state: "skipped")
+          earlier.update_columns(state: "failed", finished_at: (index + 2).minutes.ago, created_at: (index + 3).minutes.ago)
           AutoRetryAttempt.create!(
             job: job,
             workflow: workflow,
-            run: run,
+            run: earlier,
             agent_provider: run.agent_provider,
             failure_classification: "timeout",
             retry_kind: "failed_step",
             attempt_number: index + 1,
-            scheduled_at: Time.current
+            scheduled_at: Time.current,
+            performed_at: Time.current
           )
         end
         { run_id: run.id }

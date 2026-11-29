@@ -765,5 +765,36 @@ theorem before_undriven :
     schedule false false = .pending false ∧ deliver false true (.pending true) = .pending false := by
   decide
 
+
+/-! ## Instance: queued Workflow under a start hold (F176)
+
+`StepDispatcher.start_workflow` returns without a Run, and without recording a
+start block, while a provider routing hold is active or the Job is in Coding
+Mode; each hold is released by its own owner. The classifier only knew start
+blocks, so it planned `start_workflow` for a held Workflow every pass and the
+dispatcher refused every one ("workflow start remained blocked"). Both now ask
+`StepDispatcher.start_hold_reason`.
+-/
+
+structure HeldStart where
+  /-- A recorded start block. -/
+  blocked : Bool
+  /-- A provider routing hold or Coding Mode (`start_hold_reason`). -/
+  held : Bool
+  deriving DecidableEq, Repr
+
+/-- The dispatcher starts the Workflow only with neither. -/
+def heldDispatcherStarts (w : HeldStart) : Prop := w.blocked = false ∧ w.held = false
+
+def plansStartBefore (w : HeldStart) : Prop := w.blocked = false
+def plansStartAfter (w : HeldStart) : Prop := w.blocked = false ∧ w.held = false
+
+theorem held_start_before_not_actionable : ¬ Actionable plansStartBefore heldDispatcherStarts := by
+  intro h
+  have := h ⟨false, true⟩ rfl
+  simp [heldDispatcherStarts] at this
+
+theorem held_start_after_actionable : Actionable plansStartAfter heldDispatcherStarts := fun _ h => h
+
 end Agreement
 end SyrusModel

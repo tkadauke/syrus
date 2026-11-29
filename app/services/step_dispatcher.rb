@@ -1,6 +1,7 @@
 class StepDispatcher
   LOOP_EXHAUSTED_AFTER_GRADER_FAILURE = "loop_exhausted_after_grader_failure".freeze
   PROVIDER_ROUTING_HOLD_REASON = "provider_routing_hold".freeze
+  CODING_MODE_HOLD_REASON = "coding_mode_hold".freeze
   # When a Step transitions to `succeeded`, find the next runnable
   # step in its workflow's chain and create a Run on it. If there
   # is no next runnable step (chain end OR all downstream steps
@@ -28,7 +29,7 @@ class StepDispatcher
     return unless first
     return unless first.runs.none? || first.awaiting_run?
 
-    if provider_routing_held?(workflow)
+    if start_hold_reason(workflow) == PROVIDER_ROUTING_HOLD_REASON
       Rails.logger.info(
         "[StepDispatcher] workflow #{workflow.id} (#{workflow.trigger_kind}) held by provider routing rule"
       )
@@ -55,7 +56,7 @@ class StepDispatcher
     end
     clear_start_blocked!(workflow, REPOSITORY_PREFLIGHT_BLOCK_REASON)
 
-    if Feature.coding_mode_enabled? && workflow.job.coding?
+    if start_hold_reason(workflow) == CODING_MODE_HOLD_REASON
       Rails.logger.info(
         "[StepDispatcher] workflow #{workflow.id} (#{workflow.trigger_kind}) held: " \
         "job #{workflow.job_id} in coding state (linked_chat_id=#{workflow.job.linked_chat_id})"
@@ -301,6 +302,18 @@ class StepDispatcher
 
   def self.provider_routing_held?(workflow)
     workflow.provider_routing_holds.active.exists?
+  end
+
+  # The holds start_workflow honours without recording a start block: each is
+  # released by its own owner (the routing hold's release, Coding Mode handing
+  # the implement step back), not by a retried start. The reconciler asks the
+  # same question, so it waits instead of planning a start that is refused
+  # every pass (F176).
+  def self.start_hold_reason(workflow)
+    return PROVIDER_ROUTING_HOLD_REASON if provider_routing_held?(workflow)
+    return CODING_MODE_HOLD_REASON if Feature.coding_mode_enabled? && workflow.job&.coding?
+
+    nil
   end
 
   # Rebase and stack-rebase workflows must proceed even when main is broken —

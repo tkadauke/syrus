@@ -1444,7 +1444,8 @@ module WorkEngine
           end
 
           ci_repair_base_superseded = superseded_ci_repair_start_block?(workflow)
-          blocked_before_start = start_blocked?(workflow)
+          start_hold = StepDispatcher.start_hold_reason(workflow)
+          blocked_before_start = start_blocked?(workflow) || start_hold.present?
           issue(
             kind: :queued_workflow_without_first_run,
             severity: blocked_before_start && !ci_repair_base_superseded ? :info : :error,
@@ -1462,6 +1463,7 @@ module WorkEngine
               first_step_id: workflow.first_step&.id,
               start_blocked_reason: start_block_reason(workflow),
               start_blocked_details: start_block_details(workflow),
+              start_hold: start_hold,
               ci_repair_base_sha: ci_repair_start_block_base_sha(workflow),
               ci_repair_block_kind: ci_repair_start_block_kind(workflow),
               ci_repair_current_base_sha: workflow.job && WorkUnits::Gates::CiRepairSafety.current_base_sha_for(workflow.job)

@@ -6495,6 +6495,46 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :start_workflow)).to have_attributes(auto_executable: true, target_id: workflow.id)
   end
 
+  # StepDispatcher.start_workflow returns without a Run, and without recording
+  # a start block, while a provider routing hold is active or the Job is in
+  # Coding Mode. The classifier saw no start block and planned start_workflow
+  # every pass; every one came back "workflow start remained blocked" (F176).
+  it "waits instead of starting a queued Workflow under a provider routing hold" do
+    run.destroy!
+    workflow.update_columns(state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
+    step.update_columns(state: "queued")
+    rule = ProviderRoutingRule.create!(
+      scope_type: "repository", scope_id: job.repository.id, task_key: "initial", candidates: [],
+      conditions: { usage: { provider: "codex", remaining_percent_less_than: 10 } },
+      action: { type: "hold", resumption: { mode: "when_conditions_clear" } }
+    )
+    ProviderRoutingHold.create!(
+      workflow: workflow, provider_routing_rule: rule, resumption_mode: "when_conditions_clear",
+      reason: "Low usage", condition_evidence: { "matched" => true },
+      matched_scope: { "source_scope" => "repository" }, next_reevaluation_at: 5.minutes.from_now
+    )
+
+    result = reconcile(workflow_id: workflow.id)
+    issue = kind(result, :queued_workflow_without_first_run)
+
+    expect(issue).to have_attributes(safe_to_auto_repair: false, recommended_repair_action: "wait_for_start_block_to_clear")
+    expect(issue.evidence).to include("start_hold" => StepDispatcher::PROVIDER_ROUTING_HOLD_REASON)
+    expect(plan(result, :start_workflow)).to be_nil
+  end
+
+  it "waits instead of starting a queued Workflow whose Job is in Coding Mode" do
+    run.destroy!
+    workflow.update_columns(state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
+    step.update_columns(state: "queued")
+    job.update_columns(state: "coding")
+    allow(Feature).to receive(:coding_mode_enabled?).and_return(true)
+
+    issue = kind(reconcile(workflow_id: workflow.id), :queued_workflow_without_first_run)
+
+    expect(issue).to have_attributes(safe_to_auto_repair: false, recommended_repair_action: "wait_for_start_block_to_clear")
+    expect(issue.evidence).to include("start_hold" => StepDispatcher::CODING_MODE_HOLD_REASON)
+  end
+
   it "classifies explicit dependency or stack start blocks as wait-only" do
     run.destroy!
     prerequisite = Factories.job_record(user: job.user, repository: job.repository, issue_number: 99, state: "queued")

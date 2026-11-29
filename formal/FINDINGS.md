@@ -5165,6 +5165,30 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F176. A held queued Workflow got a refused start every reconciler pass — fixed
+
+**Invariant.** The reconciler plans `start_workflow` only for a Workflow the
+dispatcher would start (classifier/executor agreement).
+
+**Counterexample.** `StepDispatcher.start_workflow` returns without a Run,
+and without recording a start block, while a provider routing hold is active
+(the hold row carries its own release) or the Job is in Coding Mode (Coding
+Mode owns the implement step and hands it back). The
+`queued_workflow_without_first_run` classifier knew only recorded start
+blocks, so it marked such a Workflow safe to repair with `start_workflow`;
+the executor's start came back "workflow start remained blocked" on every
+pass. A production Workflow sat queued for over a day with its start
+refused and no recorded reason, the shape of this case (not confirmed: the
+instance was unreachable when checked).
+
+**Fix.** `StepDispatcher.start_hold_reason` names either hold; the dispatcher
+and the classifier both ask it, and a held Workflow is reported as waiting
+(`wait_for_start_block_to_clear`, with the hold in its evidence). Specs first:
+"waits instead of starting a queued Workflow under a provider routing hold"
+and "... whose Job is in Coding Mode" planned `start_workflow` before.
+`Agreement.lean`: `held_start_before_not_actionable`,
+`held_start_after_actionable`.
+
 ## F175. A close request stored before the closure-reason rename could not be confirmed — fixed
 
 **Invariant.** As F170: renaming a closure reason must not change what a
