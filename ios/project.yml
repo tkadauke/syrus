@@ -58,6 +58,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoadsInWebContent: true
+        NSCameraUsageDescription: Capture photos and scan documents to attach to a Syrus chat.
         SyrusAPNSEnvironment: $(SYRUS_APNS_ENVIRONMENT)
         CFBundleURLTypes:
           - CFBundleURLName: app.syrus.ios.intake

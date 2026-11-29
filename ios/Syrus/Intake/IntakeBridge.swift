@@ -8,6 +8,7 @@ final class IntakeBridge: NSObject, WKScriptMessageHandlerWithReply {
     static let handlerName = "syrusIntake"
     private let store: IntakeStore?
     private var serverOrigin: String?
+    var capture: ((NativeCaptureRequest, @escaping (Result<Int, NativeCaptureError>) -> Void) -> Void)?
 
     init(store: IntakeStore?) {
         self.store = store
@@ -32,7 +33,20 @@ final class IntakeBridge: NSObject, WKScriptMessageHandlerWithReply {
             return replyHandler(nil, "unavailable")
         }
         do {
-            if action == "list" {
+            if action == "capture", let sourceName = request["source"] as? String,
+               let source = NativeCaptureSource(rawValue: sourceName), let capture {
+                let chatPath = request["chatPath"] as? String
+                guard chatPath?.range(of: #"^/chats/[0-9]+$"#, options: .regularExpression) != nil else {
+                    return replyHandler(nil, "invalid_request")
+                }
+                capture(NativeCaptureRequest(source: source, serverOrigin: origin, chatPath: chatPath!)) { result in
+                    switch result {
+                    case .success(let count): replyHandler(["status": "selected", "count": count], nil)
+                    case .failure(.cancelled): replyHandler(["status": "cancelled"], nil)
+                    case .failure(let error): replyHandler(nil, error.rawValue)
+                    }
+                }
+            } else if action == "list" {
                 let payload: [[String: Any]] = try store.items(forServerOrigin: origin).map { item in
                     ["id": item.id.uuidString, "kind": item.kind.rawValue, "name": jsonValue(item.name), "mimeType": jsonValue(item.mimeType),
                      "size": item.byteSize, "value": jsonValue(item.value), "chatPath": jsonValue(item.chatPath)]

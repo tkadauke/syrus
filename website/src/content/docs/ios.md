@@ -23,6 +23,15 @@ background. Only server origins and recent chat display metadata are shared;
 authentication and uploads remain in the main app. Staged items expire after
 24 hours and are removed after the composer confirms import.
 
+Inside the iOS app, the chat composer’s attachment menu also offers **Take
+photo**, **Choose photos**, **Scan document**, and **Choose from Files**.
+Photos are re-encoded without source metadata, and a multi-page document scan
+is normalized into one PDF. The same attachment type, 10-item, 5 MB-per-file,
+and 20 MB-total limits are enforced before upload. Uploaded draft references
+survive a temporary web-view reload without uploading the staged bytes twice.
+If camera access is denied, the composer explains how to enable it in iOS
+Settings; cancelling a system picker leaves the draft unchanged.
+
 ## Simulator builds
 
 Simulator builds and tests are unsigned and need no Apple account:
