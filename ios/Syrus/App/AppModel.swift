@@ -13,7 +13,7 @@ final class AppModel: ObservableObject {
     @Published var pendingPath: String?
     @Published var showsDiagnostics = false
     @Published var showsServerSettings = false
-    private var pendingOpenedNotificationID: Int?
+    private var pendingOpenedNotificationIDs: [String: Int] = [:]
     private var reconcileAgain = false
 
     init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil) {
@@ -64,10 +64,13 @@ final class AppModel: ObservableObject {
         Task { await push.service.syncIfNeeded(server: server, via: web) }
     }
 
-    func reconcileNotifications(openedNotificationID: Int? = nil, via performer: WebRequestPerforming? = nil) async {
-        if let openedNotificationID { pendingOpenedNotificationID = openedNotificationID }
+    func reconcileNotifications(openedNotification: PushCoordinator.OpenedNotification? = nil, via performer: WebRequestPerforming? = nil) async {
+        if let openedNotification {
+            pendingOpenedNotificationIDs[openedNotification.serverID] = openedNotification.notificationID
+        }
         let submittedServer = servers.selected
-        let submittedOpenedNotificationID = pendingOpenedNotificationID
+        let submittedServerID = submittedServer.map { PushRegistrationService.serverIdentifier(for: $0) }
+        let submittedOpenedNotificationID = submittedServerID.flatMap { pendingOpenedNotificationIDs[$0] }
         let outcome = await push.reconciler.reconcile(
             server: submittedServer,
             openedNotificationID: submittedOpenedNotificationID,
@@ -78,8 +81,10 @@ final class AppModel: ObservableObject {
             reconcileAgain = true
             return
         }
-        if outcome == .applied, pendingOpenedNotificationID == submittedOpenedNotificationID {
-            pendingOpenedNotificationID = nil
+        if outcome == .applied,
+           let submittedServerID,
+           pendingOpenedNotificationIDs[submittedServerID] == submittedOpenedNotificationID {
+            pendingOpenedNotificationIDs.removeValue(forKey: submittedServerID)
         }
         if reconcileAgain {
             reconcileAgain = false
@@ -106,7 +111,6 @@ final class AppModel: ObservableObject {
             web.tearDown()
             await web.resetWebsiteData(for: previous)
         }
-        pendingOpenedNotificationID = nil
         reconcileAgain = false
         servers.select(server)
         showsServerSettings = false

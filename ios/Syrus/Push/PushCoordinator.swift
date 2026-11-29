@@ -7,6 +7,11 @@ import UserNotifications
 /// `PushRegistrationService`.
 @MainActor
 final class PushCoordinator: ObservableObject {
+    struct OpenedNotification: Equatable {
+        let notificationID: Int
+        let serverID: String
+    }
+
     enum ActionDestination: Equatable {
         case path(String)
         case externalURL(URL)
@@ -94,8 +99,13 @@ final class PushCoordinator: ObservableObject {
     }
 
     /// Records a tap and returns the path to open, if the payload carries a valid one.
-    func notificationTapped(userInfo: [AnyHashable: Any]) -> String? {
+    func notificationTapped(userInfo: [AnyHashable: Any], server: ServerURL?) -> String? {
         events.pushReceived(userInfo: userInfo, foreground: false)
+        if let payloadServerID = Self.serverID(from: userInfo) {
+            guard let server,
+                  payloadServerID == PushRegistrationService.serverIdentifier(for: server)
+            else { return nil }
+        }
         let outcome = NotificationRoute.outcome(from: userInfo)
         events.deepLink(outcome)
         if case .path(let path) = outcome { return path }
@@ -116,9 +126,16 @@ final class PushCoordinator: ObservableObject {
         return .path(action.target)
     }
 
-    static func notificationID(from userInfo: [AnyHashable: Any]) -> Int? {
-        guard let syrus = userInfo["syrus"] as? [String: Any] else { return nil }
-        return (syrus["notification_id"] as? NSNumber)?.intValue
+    static func openedNotification(from userInfo: [AnyHashable: Any]) -> OpenedNotification? {
+        guard let syrus = userInfo["syrus"] as? [String: Any],
+              let notificationID = (syrus["notification_id"] as? NSNumber)?.intValue,
+              let serverID = syrus["server_id"] as? String
+        else { return nil }
+        return OpenedNotification(notificationID: notificationID, serverID: serverID)
+    }
+
+    private static func serverID(from userInfo: [AnyHashable: Any]) -> String? {
+        (userInfo["syrus"] as? [String: Any])?["server_id"] as? String
     }
 
     /// Forgets per-server diagnostics state when the operator leaves a server.
