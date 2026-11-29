@@ -178,6 +178,41 @@ RSpec.describe Coworkers::EnvironmentLifecycle do
     expect(RuntimeImageAuditEvent.where(event_type: "coworker_environment.rolled_back")).to exist
   end
 
+  it "retains the active image plus two rollback images by default and honors a configured count" do
+    images = 4.times.map do |index|
+      RuntimeImage.create!(runtime_image_namespace: namespace, digest: "sha256:#{(index + 1).to_s * 64}",
+        platform: "linux/amd64", source_kind: "coworker_environment", source_ref: "retention-#{index}",
+        availability: "available", verification_state: "candidate", published_at: (4 - index).days.ago,
+        retention_state: "retained", retention_reason: Coworkers::EnvironmentRecovery::RETENTION_REASON)
+    end
+    revisions = images.each_with_index.map do |runtime_image, index|
+      environment.revisions.create!(number: index + 10, state: index == 3 ? "active" : "retired",
+        source_digest: "sha256:#{(index + 5).to_s * 64}", runtime_image:, runtime_abi: 3,
+        compat_min: 2, compat_max: 4)
+    end
+    activations = images.each_with_index.map do |runtime_image, index|
+      environment.activations.create!(revision: revisions[index], runtime_image:,
+        previous_activation: index.zero? ? nil : environment.activations.order(:id).last,
+        verification_attestation: accepted_attestation(runtime_image), source_digest: revisions[index].source_digest,
+        image_digest: runtime_image.digest, authority_kind: "permission", actor: "operator",
+        activated_at: (4 - index).days.ago)
+    end
+    environment.update!(state: "active", active_revision: revisions.last,
+      active_runtime_image: images.last, active_activation: activations.last)
+
+    expect(AppSetting.current.coworker_environment_rollback_retention_count).to eq(2)
+    kept = Coworkers::EnvironmentRecovery.new(environment).refresh_retention!
+
+    expect(kept.map(&:runtime_image_id)).to eq(images.last(3).reverse.map(&:id))
+    expect(images.first.reload.retention_state).to eq("default")
+
+    AppSetting.current.update!(coworker_environment_rollback_retention_count: 1)
+    kept = Coworkers::EnvironmentRecovery.new(environment).refresh_retention!
+
+    expect(kept.map(&:runtime_image_id)).to eq(images.last(2).reverse.map(&:id))
+    expect(images.second.reload.retention_state).to eq("default")
+  end
+
   it "makes a replayed rollback idempotent after the active pointer advanced" do
     prior_image = RuntimeImage.create!(runtime_image_namespace: namespace, digest: "sha256:#{'1' * 64}",
       platform: "linux/amd64", source_kind: "coworker_environment", source_ref: "prior",
