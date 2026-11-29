@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
     @Published var showsDiagnostics = false
     @Published var showsServerSettings = false
     @Published var showsAppSettings = false
+    @Published var deepLinkPrompt: DeepLinkPrompt?
 
     init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil) {
         let web = web ?? WebViewModel()
@@ -56,6 +57,33 @@ final class AppModel: ObservableObject {
         open(path: path)
     }
 
+    /// Routes both cold- and warm-launch universal links. Returning false
+    /// tells SwiftUI to preserve normal system/Safari handling.
+    @discardableResult
+    func open(url: URL) -> Bool {
+        switch DeepLinkRouter.decide(url: url, selected: servers.selected, knownServers: servers.recent) {
+        case .open(let route):
+            open(path: route.path)
+        case .confirmServerSwitch(let route):
+            deepLinkPrompt = DeepLinkPrompt(kind: .switchServer, route: route)
+        case .offerServerAddition(let route):
+            deepLinkPrompt = DeepLinkPrompt(kind: .addServer, route: route)
+        case .openInSafari:
+            return false
+        }
+        return true
+    }
+
+    func confirmDeepLink() {
+        guard let prompt = deepLinkPrompt else { return }
+        deepLinkPrompt = nil
+        Task { await changeServer(to: prompt.route.server, path: prompt.route.path, resetDestination: prompt.kind == .addServer) }
+    }
+
+    func cancelDeepLink() {
+        deepLinkPrompt = nil
+    }
+
     func syncPush() {
         guard let server = servers.selected else { return }
         Task { await push.service.syncIfNeeded(server: server, via: web) }
@@ -75,9 +103,10 @@ final class AppModel: ObservableObject {
 
     /// Moves the shell to another server without carrying session or push state
     /// across origins. RootView reconnects after the selection changes.
-    func changeServer(to server: ServerURL) async {
+    func changeServer(to server: ServerURL, path: String? = nil, resetDestination: Bool = false) async {
         guard server != servers.selected else {
             showsServerSettings = false
+            if let path { open(path: path) }
             return
         }
 
@@ -87,6 +116,8 @@ final class AppModel: ObservableObject {
             web.tearDown()
             await web.resetWebsiteData(for: previous)
         }
+        if resetDestination { await web.resetWebsiteData(for: server) }
+        pendingPath = path
         servers.select(server)
         showsServerSettings = false
     }

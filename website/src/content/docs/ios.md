@@ -91,6 +91,30 @@ the old server's local web session and push registration, reconnects the web
 view, and repeats registration after you sign in. Credentials and all other
 Syrus settings remain in the web application.
 
+## Universal links and server routing
+
+Signed builds can open HTTPS links to Jobs, chats, Epics, Workflows,
+repositories, approvals, and notifications in the existing web view. Links to
+the selected server open directly. The app asks before switching to another
+known server, and offers to add an unknown server with a fresh web session.
+Unsupported paths continue in Safari, and the app strips query parameters that
+are not allowlisted for the destination.
+
+Configure both halves before distributing the build:
+
+- Enable Associated Domains for the App ID and profile. Set the build setting
+  `SYRUS_IOS_ASSOCIATED_DOMAIN` to `applinks:your.syrus.example` or a wildcard
+  such as `applinks:*.syrus.example` for several server subdomains.
+- Set `SYRUS_IOS_ASSOCIATED_APP_IDS` on each Syrus web server to the signed
+  application's `TEAMID.bundle.identifier` (comma-separate multiple apps).
+  The server then publishes `/.well-known/apple-app-site-association` without
+  authentication. It returns 404 while no app identifier is configured.
+- Use a publicly reachable, trusted HTTPS origin for Apple's association-file
+  fetch, and reinstall the app after entitlement changes.
+
+If linked servers use unrelated domains, add each `applinks:` entry to the
+Debug and Release entitlement arrays before signing.
+
 ## Versioning and release automation
 
 The marketing version is set in `ios/project.yml`; the build number defaults

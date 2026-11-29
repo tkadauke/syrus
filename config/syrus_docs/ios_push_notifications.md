@@ -24,6 +24,20 @@ Team ID, key ID, and one of the key variables are required. When they are
 missing, push delivery is skipped silently; device registration still works.
 Debug builds register against the APNs sandbox, release builds against production.
 
+## Universal links
+
+To advertise supported iOS links, set `SYRUS_IOS_ASSOCIATED_APP_IDS` on the
+web process to a comma-separated list of signed application identifiers in
+`TEAMID.bundle.identifier` form. Syrus then serves the public, unauthenticated
+`/.well-known/apple-app-site-association` response for Jobs, chats, Epics,
+Workflows, repositories, the approval inbox, and notifications. The endpoint
+returns 404 when the setting is absent or invalid.
+
+The signed app must carry a matching `applinks:` Associated Domains entitlement,
+and the origin must use trusted HTTPS reachable by Apple. The app confirms a
+switch to a different known server, offers to add unknown servers without
+reusing their web data, and leaves unsupported links in Safari.
+
 ## Diagnosing push setup
 
 `GET /api/v1/app/mobile_devices` returns the signed-in user's registered

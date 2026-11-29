@@ -10,7 +10,13 @@ struct SyrusApp: App {
         WindowGroup {
             RootView(model: model)
                 .task { await model.push.refreshAuthorization() }
-                .onOpenURL { url in Task { await model.openIntakeURL(url) } }
+                .onOpenURL { url in
+                    if url.scheme == "syrus" {
+                        Task { await model.openIntakeURL(url) }
+                    } else if !model.open(url: url) {
+                        UIApplication.shared.open(url)
+                    }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
                     Task { await model.push.refreshAuthorization() }
@@ -58,8 +64,37 @@ struct RootView: View {
                     onSelect: { server in Task { await model.changeServer(to: server) } }
                 )
             }
+            .alert(item: $model.deepLinkPrompt) { prompt in
+                switch prompt.kind {
+                case .switchServer:
+                    Alert(
+                        title: Text("Switch Syrus server?"),
+                        message: Text("This link opens on \(prompt.route.server.host). Your current server session will be disconnected."),
+                        primaryButton: .default(Text("Switch Server"), action: model.confirmDeepLink),
+                        secondaryButton: .cancel(model.cancelDeepLink)
+                    )
+                case .addServer:
+                    Alert(
+                        title: Text("Add Syrus server?"),
+                        message: Text("This link is from \(prompt.route.server.host), which is not in your server list. It will be added with a fresh web session."),
+                        primaryButton: .default(Text("Add and Open"), action: model.confirmDeepLink),
+                        secondaryButton: .cancel(model.cancelDeepLink)
+                    )
+                }
+            }
         } else {
             ConnectionView(store: model.servers)
+                .onOpenURL { url in
+                    if !model.open(url: url) { UIApplication.shared.open(url) }
+                }
+                .alert(item: $model.deepLinkPrompt) { prompt in
+                    Alert(
+                        title: Text("Add Syrus server?"),
+                        message: Text("Open this link on \(prompt.route.server.host) with a fresh web session?"),
+                        primaryButton: .default(Text("Add and Open"), action: model.confirmDeepLink),
+                        secondaryButton: .cancel(model.cancelDeepLink)
+                    )
+                }
         }
     }
 }

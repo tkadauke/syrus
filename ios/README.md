@@ -87,6 +87,36 @@ disabled, then reconnect and retry. Also verify an interrupted recording and a
 nearly-full device report an error, and that Discard, editor cancellation, and
 a successful upload remove the temporary recording.
 
+## Universal links
+
+The shell accepts HTTPS universal links for Jobs, chats, Epics, Workflows,
+repositories, the approval inbox, and notifications. Unsupported routes and
+non-HTTPS URLs keep ordinary Safari behavior. The router removes query
+parameters that are not explicitly supported by the destination and rejects
+credentials and fragments. A link for the selected server opens immediately;
+a known different server requires confirmation, and an unknown server must be
+added explicitly with a fresh web session.
+
+Universal links require matching configuration on both sides:
+
+1. Add the Associated Domains capability to the Apple App ID and provisioning
+   profile. Set `SYRUS_IOS_ASSOCIATED_DOMAIN` to `applinks:host.example.com`,
+   or to a wildcard such as `applinks:*.syrus.example.com` when an installation
+   uses multiple server subdomains. Put it in `Config/Local.xcconfig` for local
+   device builds or export it for `make archive`.
+2. On every linked Syrus server, set `SYRUS_IOS_ASSOCIATED_APP_IDS` to a
+   comma-separated list of `TEAMID.bundle.identifier` values, then restart the
+   web process. Syrus serves those identifiers at
+   `/.well-known/apple-app-site-association`; until configured, that endpoint
+   returns 404 instead of claiming links for an unknown application.
+3. Serve the Syrus origin directly over trusted HTTPS. Apple must be able to
+   fetch the association file without authentication or redirects. Reinstall
+   the signed app after changing its Associated Domains entitlement.
+
+For unrelated domains that cannot share a wildcard, add another string to the
+`com.apple.developer.associated-domains` array in both entitlement files and
+ensure the provisioning profile permits every entry.
+
 ## Push notifications
 
 Flow: the app asks for notification permission (**App settings** → *Enable notifications*),
@@ -148,6 +178,7 @@ Create an App Store Connect API key (.p8) with App Manager access, then:
 
 ```sh
 export SYRUS_IOS_TEAM_ID=ABCDE12345
+export SYRUS_IOS_ASSOCIATED_DOMAIN='applinks:*.syrus.example.com'
 export ASC_KEY_PATH=$HOME/.appstoreconnect/AuthKey_XXXX.p8
 export ASC_KEY_ID=XXXXXXXXXX
 export ASC_ISSUER_ID=00000000-0000-0000-0000-000000000000
