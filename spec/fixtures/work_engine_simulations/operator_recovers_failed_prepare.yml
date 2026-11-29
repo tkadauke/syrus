@@ -1,0 +1,46 @@
+name: operator recovers failed prepare
+max_ticks: 40
+repository:
+  owner: simulation
+  name: operator-recovers-failed-prepare
+jobs:
+  feature:
+    title: Retry the failed preparation
+    state: failed
+    workflow:
+      kind: initial
+      state: failed
+      work_unit:
+        state: failed
+      steps:
+        - kind: prepare
+          state: failed
+          run:
+            state: failed
+            agent_outcome: error
+            classification:
+              classification: application_error
+              retryable: false
+              reason: simulated deterministic preparation failure
+        - kind: implement
+          state: queued
+        - kind: pr_open
+          state: queued
+events:
+  - name: recover through the Job page recommendation
+    once: true
+    when:
+      job: { id: feature, state: failed }
+    do:
+      operator_recover: feature
+outcomes:
+  default: success
+expect:
+  jobs:
+    feature: [implemented]
+  events:
+    - operator recovery repair_with_guidance
+    - pr_open -> success
+  queues:
+    active_runs: empty
+    active_work_units: empty
