@@ -10,6 +10,27 @@ class MergeTrainFailurePolicy
     new(repository: repository, attempt_number: attempt_number, retry_classification: retry_classification).resolve
   end
 
+  def self.rung_name_for(config_determined:, ladder:, instance_default:, attempt_number:, retry_budget_limit:)
+    value = ->(fact) { fact.respond_to?(:call) ? fact.call : fact }
+    return Rungs::Restart.name unless value.call(config_determined)
+
+    # The budget applies to the instance default too. Without this gate, an
+    # instance default that preserves a train could preserve it forever.
+    attempt_number = attempt_number.to_i
+    retry_budget_limit = value.call(retry_budget_limit)
+    return Rungs::Restart.name if attempt_number < 1 || attempt_number > retry_budget_limit
+
+    rung_names = value.call(ladder)
+    return value.call(instance_default) if rung_names.blank?
+
+    Array(rung_names)
+      .drop(attempt_number - 1)
+      .first(retry_budget_limit - attempt_number + 1)
+      .find { |name| IMPLEMENTED_RUNGS.key?(name.to_s) }
+      .to_s
+      .presence || Rungs::Restart.name
+  end
+
   def self.resolve_for(workflow:)
     failed_run = MergeTrainFixReplay.failed_run_for(workflow)
     classification = failed_run&.run_failure_classification&.classification ||
@@ -34,35 +55,17 @@ class MergeTrainFailurePolicy
   end
 
   def resolve
-    return Rungs::Restart.new unless config_determined?
-    # The budget applies to the instance default too. It used to be checked
-    # only on the configured-ladder path, so a repository with no ladder got
-    # the instance default rung on every attempt forever -- and once
-    # preservation started actually relaunching trains, `keep_assembly` as the
-    # instance default would have meant a train that preserves without end.
-    # Past the budget there is one answer, and it is the same one a configured
-    # ladder gets: restart.
-    return Rungs::Restart.new if @attempt_number < 1 || @attempt_number > retry_budget_limit
-    return instance_default_rung unless configured_ladder?
-
-    rung_names = ladder.drop(@attempt_number - 1).first(retry_budget_limit - @attempt_number + 1)
-    rung_names.each do |name|
-      rung_class = IMPLEMENTED_RUNGS[name.to_s]
-      return rung_class.new if rung_class
-    end
-
-    Rungs::Restart.new
+    rung_name = self.class.rung_name_for(
+      config_determined: -> { config_determined? },
+      ladder: -> { ladder },
+      instance_default: -> { AppSetting.merge_train_failure_policy },
+      attempt_number: @attempt_number,
+      retry_budget_limit: -> { retry_budget_limit }
+    )
+    IMPLEMENTED_RUNGS.fetch(rung_name).new
   end
 
   private
-
-  def instance_default_rung
-    IMPLEMENTED_RUNGS.fetch(AppSetting.merge_train_failure_policy).new
-  end
-
-  def configured_ladder?
-    ladder.present?
-  end
 
   def config_determined?
     loaded_syrus_yml.determined?
