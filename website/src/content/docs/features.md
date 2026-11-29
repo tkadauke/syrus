@@ -1118,6 +1118,13 @@ chat's implicit coworker nor on its roster remain plain text and do not start a
 turn. The chat owner can remove a coworker from the roster, which also revokes
 the coworker's read access to that source chat.
 
+Chat agents can list conversations by explicit scope. Regular chats default to
+the global Syrus-chat scope, while a coworker defaults to its own named scope.
+A coworker needs explicit permission to discover another coworker's chats or
+read their transcripts; an operator can make that permission permanent, and
+the same grant covers transcripts discovered through the authorized scope.
+User and tenant access boundaries continue to apply to every scope.
+
 Coworker detail tabs load independently, so opening a coworker does not fetch
 remote profile content, chat rosters, permissions, schedules, and activity all
 at once. Activity initially shows the 50 newest Jobs and side chats and offers

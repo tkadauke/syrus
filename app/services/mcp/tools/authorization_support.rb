@@ -77,6 +77,7 @@ module Mcp::Tools
         server_context.delete(:coworker_job_autonomy_shadow)
         descriptor = Mcp::CoworkerToolCatalog.resolve(tool, chat_session: context.chat_session)
         raise AuthorizationError, "tool is not available to coworkers" unless descriptor
+        return if context.agent_actor&.authorizes_own_chat_read?(McpToolRegistry.tool_name_for(tool), arguments)
         if autonomous_coworker_job_action?(tool, context, server_context, arguments)
           enforce_coworker_policy_without_generic_request(context:, server_context:, descriptor:, arguments:)
           return
@@ -496,17 +497,19 @@ module Mcp::Tools
       raise NotAccessible, "run not found or not accessible"
     end
 
-    def find_chat_session!(id)
-      scope = accessible_chat_sessions_scope
+    def find_chat_session!(id, include_authorized_coworker_chats: false)
+      scope = accessible_chat_sessions_scope(include_authorized_coworker_chats:)
       scope.find_by!(id: id)
     rescue ActiveRecord::RecordNotFound
       raise NotAccessible, "chat session not found or not accessible"
     end
 
-    def accessible_chat_sessions_scope
+    def accessible_chat_sessions_scope(include_authorized_coworker_chats: false)
       scope = current_user.accessible_chat_sessions
       scope = scope.active unless admin?
-      scope = scope.where(id: mcp_context.allowed_chat_session_ids) if mcp_context&.allowed_chat_session_ids
+      if mcp_context&.allowed_chat_session_ids
+        scope = scope.where(id: mcp_context.allowed_chat_session_ids) unless include_authorized_coworker_chats
+      end
       scope
     end
 

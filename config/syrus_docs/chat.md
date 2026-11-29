@@ -249,11 +249,17 @@ workflow and delayed-auto-retry counts. Confirmed and rejected actions use the
 live pending-action state instead of the original pending result snapshot.
 
 The chat-reading MCP tools return compact navigation payloads intended for
-both agent context and chat UI cards. `list_chats` accepts optional `mode`,
+both agent context and chat UI cards. `list_chats` accepts an optional `scope`:
+`global` selects regular Syrus chats and a coworker name selects that
+coworker's chats. With no scope, regular Syrus chats default to `global` and a
+coworker chat defaults to its own coworker. Reading another coworker's scope
+requires explicit permission; a permanent permission applies consistently to
+both listing that scope and reading the transcripts it exposes. Normal user
+and tenant access boundaries still apply. The tool also accepts optional `mode`,
 `job_id`, and `has_attached_jobs` filters and returns `chats` with `id`,
 `title`, `mode` (nil is reported as the effective default `planning`),
 `repository`, `message_count`, `attached_jobs_count`, `attached_jobs`, and
-`updated_at`, plus pagination metadata. `attached_jobs` is capped to the first
+`updated_at`, the resolved `scope`, plus pagination metadata. `attached_jobs` is capped to the first
 five attached Jobs and includes each Job's `id`, `slug`, `title`, `state`, and
 `repository`. `search_chats` returns one row per matching message with
 `chat_session_id`, `message_id`, `chat_title`, the same chat mode/attached-Job

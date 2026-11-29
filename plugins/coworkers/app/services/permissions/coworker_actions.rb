@@ -67,7 +67,7 @@ module Permissions
 
       def descriptor_for(tool_name, required_roles: Syrus::Host::PermissionCoworkerDefaultPolicy::ROLES)
         operation = OPERATIONS.fetch(tool_name.to_s)
-        descriptor(tool_name: tool_name, family: operation.family, effects: operation.effects, risk: operation.risk,
+        descriptor(tool_name: tool_name, operation_name: shared_operation_name(tool_name), family: operation.family, effects: operation.effects, risk: operation.risk,
           default: operation.default, benign_internal: operation.benign_internal, roles: required_roles)
       end
 
@@ -81,9 +81,10 @@ module Permissions
       # Builds a coworker descriptor and validates the default against the
       # shared safety rule, so a new tool cannot silently inherit +allow+.
       def descriptor(tool_name:, family:, effects:, risk:, default:, roles: Syrus::Host::PermissionCoworkerDefaultPolicy::ROLES,
+        operation_name: tool_name,
         benign_internal: nil, maximum_autonomy: nil, durations: nil, essential: false, deniable_reason: nil)
         family = family.to_s
-        operation = "#{family}/#{tool_name.to_s.tr('/', '.').gsub(/[^a-zA-Z0-9_.-]/, '_').downcase}@v1"
+        operation = "#{family}/#{operation_name.to_s.tr('/', '.').gsub(/[^a-zA-Z0-9_.-]/, '_').downcase}@v1"
         effects = Array(effects)
         # Pure reads keep the historical permanent ceiling; any write stays per-invocation.
         maximum_autonomy ||= effects.all? { |effect| %i[local_read confidential_read].include?(effect) } ? :permanent : :invocation
@@ -110,6 +111,10 @@ module Permissions
       end
 
       private
+
+      def shared_operation_name(tool_name)
+        %w[list_chats read_chat_messages].include?(tool_name.to_s) ? "access_scoped_chats" : tool_name
+      end
 
       def deep_normalize(value) = Syrus::Host::PermissionCapabilityAdapter.normalize_arguments(value)
     end

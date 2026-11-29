@@ -71,6 +71,27 @@ class Coworkers::Coworker < Syrus::Host::Record
     ).distinct.ids
   end
 
+  def chat_listing_default_scope = name
+
+  def resolve_chat_listing_scope(scope)
+    targets = self.class.where(owner_user_id: owner_user_id).where("LOWER(name) = ?", scope.to_s.downcase).limit(2).to_a
+    return unless targets.one?
+
+    target = targets.first
+
+    {
+      name: target.name,
+      chat_session_ids: target.coworker_chats.where.not(role: "mention").select(:chat_session_id)
+    }
+  end
+
+  # The generic permission gate runs before the tool. Own-chat reads need no
+  # cross-boundary grant; global and other-coworker reads retain the normal
+  # confidential-read decision and can be covered by a durable permission rule.
+  def authorizes_own_chat_read?(tool_name, arguments)
+    own_chat_authorizers.fetch(tool_name.to_s, -> { false }).call(arguments)
+  end
+
   def listed_chats = coworker_chats.reject(&:mention?)
 
   def permission_rules = Coworkers::PermissionRules.new(self)
@@ -112,6 +133,19 @@ class Coworkers::Coworker < Syrus::Host::Record
   end
 
   private
+
+  def own_chat_authorizers
+    {
+      "list_chats" => ->(arguments) {
+        requested = (arguments[:scope] || arguments["scope"]).to_s.strip
+        requested.blank? || requested.casecmp?(name)
+      },
+      "read_chat_messages" => ->(arguments) {
+        chat_session_id = arguments[:chat_session_id] || arguments["chat_session_id"]
+        coworker_chats.exists?(chat_session_id:)
+      }
+    }
+  end
 
   def assign_default_color
     used = self.class.where(owner_user_id: owner_user_id).where.not(id: id).pluck(:accent_hex)
