@@ -11,6 +11,7 @@ notifications. Everything lives under `ios/`.
 | `project.yml` | XcodeGen spec (source of truth; `Syrus.xcodeproj` is generated and git-ignored) |
 | `Syrus/Servers` | `ServerURL` parsing, persisted `ServerStore`, connection screen |
 | `Syrus/Web` | `WKWebView` host, `NavigationPolicy`, load/error states |
+| `Syrus/Intake` | App Group staging and the origin-scoped composer handoff |
 | `Syrus/Push` | APNs authorization, token registration with the Syrus API, notification routing |
 | `SyrusTests` | Unit tests (URL parsing, persistence, navigation policy, push registration) |
 
@@ -45,6 +46,21 @@ Navigation: same-origin pages stay in the app; tapped cross-origin links open
 in Safari; cross-origin redirects (e.g. sign-in via GitHub) stay in-app. The
 Info.plist allows plain HTTP for web content only; native code makes no
 network requests itself.
+
+## Native intake contract
+
+The main app and future intake extensions share `group.app.syrus.ios`.
+Extensions stage text, HTTP(S) URLs, or files allowed by the same
+`config/chat_attachment_policy.json` used by Rails and the browser. Staging is
+limited to 5 MB per item and 20 MB total; items expire after 24 hours.
+
+Open `syrus://intake?path=/chats/<id>` after staging, or `syrus://intake` and
+select/create a chat in the app. The main app offers only items bound to the
+selected server origin once a composer is open. Files upload through the
+existing authenticated chat attachment API;
+the native bridge never exposes cookies. Items remain staged across interrupted
+uploads and are removed only after the web composer acknowledges a successful
+import.
 
 ## Push notifications
 
@@ -92,8 +108,8 @@ the team, bundle-id override, and API key come from your environment.
 - Debug uses `Syrus.Debug.entitlements` (`aps-environment: development`);
   Release uses `Syrus.Release.entitlements` (`production`). Both are
   automatically signed. Simulator builds/tests stay unsigned (`make test`).
-- `PrivacyInfo.xcprivacy` declares no tracking, the push token as app-functionality
-  device ID, and `UserDefaults` access (reason `CA92.1`);
+- `PrivacyInfo.xcprivacy` declares no tracking, the push token and staged user
+  content as app-functionality data, and `UserDefaults` access (reason `CA92.1`);
   `ITSAppUsesNonExemptEncryption` is `false`. Review these before submitting if
   you add SDKs or data collection.
 - The 1024px `AppIcon.png` is required by App Store Connect and must have no

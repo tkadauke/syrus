@@ -33,6 +33,7 @@ final class WebViewModel: NSObject, ObservableObject {
     private let network: NetworkMonitor?
     private var consecutiveContentCrashes = 0
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+    private let intakeBridge: IntakeBridge
 
     /// Called after a main-frame load finishes or the URL changes, so push
     /// registration can retry once the user has signed in.
@@ -41,6 +42,9 @@ final class WebViewModel: NSObject, ObservableObject {
     init(monitorsNetwork: Bool = true) {
         network = monitorsNetwork ? NetworkMonitor() : nil
         let configuration = WKWebViewConfiguration()
+        let bridge = IntakeBridge(store: try? IntakeStore())
+        intakeBridge = bridge
+        bridge.install(on: configuration.userContentController)
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
         configuration.applicationNameForUserAgent = Self.userAgentSuffix
@@ -80,6 +84,7 @@ final class WebViewModel: NSObject, ObservableObject {
     /// Loads the server (or a deep-link path on it).
     func load(server: ServerURL, path: String? = nil) {
         self.server = server
+        intakeBridge.activate(server: server)
         let target = path.flatMap { server.resolving(path: $0) } ?? server.url
         state = .loading
         webView.load(URLRequest(url: target, timeoutInterval: Self.requestTimeout))
@@ -228,6 +233,7 @@ extension WebViewModel: WKNavigationDelegate {
         consecutiveContentCrashes = 0
         state = .loaded
         onPageActivity?()
+        intakeBridge.notifyPage(webView)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

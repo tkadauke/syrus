@@ -34,6 +34,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Extensions wake the app with only a destination hint. Staged content
+    /// remains in the App Group and is read through the origin-checked bridge.
+    func openIntakeURL(_ url: URL) {
+        guard url.scheme == "syrus", url.host == "intake" else { return }
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        guard let path = components?.queryItems?.first(where: { $0.name == "path" })?.value else { return }
+        guard path.range(of: #"^/chats/[0-9]+$"#, options: .regularExpression) != nil else { return }
+        open(path: path)
+    }
+
     func syncPush() {
         guard let server = servers.selected else { return }
         Task { await push.service.syncIfNeeded(server: server, via: web) }
