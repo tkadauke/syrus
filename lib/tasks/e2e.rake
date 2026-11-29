@@ -221,6 +221,15 @@ namespace :e2e do
 
     DiffReviewComment.where(job: demo_repo.jobs).destroy_all
 
+    # The Job page and the dashboard's Landing queue read the landing snapshot
+    # the landing queue processor persists; a page that finds it cold only
+    # wakes the processor. In production that runs every 30 seconds, but the
+    # E2E server runs no queue worker, so a cold snapshot stayed cold and the
+    # seeded approved Job never showed its landing-queue notice or blockers.
+    # Persist the snapshot a running instance would already have, after every
+    # fixture above has been put back.
+    LandingQueueProcessor.refresh_snapshot!
+
     invite_email = "invited-e2e@syrus.local"
     User.find_by(email_address: invite_email)&.destroy!
     Invitation.where(email_address: invite_email).destroy_all

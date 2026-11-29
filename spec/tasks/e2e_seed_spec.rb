@@ -35,6 +35,20 @@ RSpec.describe "e2e:seed" do
     expect(coding_chat.pending_actions.pluck(:action)).to contain_exactly("complete_implement_step", "submit_coding_changes")
   end
 
+  # Regression: the Job page stopped rebuilding a cold landing snapshot inline
+  # and wakes the landing queue processor instead, which the E2E server never
+  # runs. The seeded approved Job then had no landing-queue entry, and the
+  # landing-queue spec could not find its "In landing queue" notice.
+  it "persists the landing snapshot for the seeded approved and landing Jobs" do
+    Rake::Task["e2e:seed"].invoke
+
+    demo_repo = Repository.find_by!(owner: "demo", name: "syrus-preview")
+    approved = Job.find_by!(repository: demo_repo, issue_title: "Approve trigger label rollout")
+    landing = Job.find_by!(repository: demo_repo, issue_title: "Land approval queue fixture")
+    expect(approved.landing_queue_cached_at).to be_present
+    expect(landing.landing_queue_cached_at).to be_present
+  end
+
   it "is idempotent: running it twice keeps the original done_at" do
     Rake::Task["e2e:seed"].invoke
     demo_repo = Repository.find_by!(owner: "demo", name: "syrus-preview")
