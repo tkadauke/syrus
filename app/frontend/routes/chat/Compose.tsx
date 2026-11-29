@@ -4385,10 +4385,7 @@ function ShellCommandRunningBanner({
 }) {
   const { t } = useT("chat")
   return (
-    <div
-      className={SHELL_COMMAND_RUNNING_BANNER_CLASSNAME}
-      data-testid="shell-command-running-banner"
-    >
+    <div className={SHELL_COMMAND_RUNNING_BANNER_CLASSNAME} data-testid="shell-command-running-banner">
       <div className="min-w-0 flex-1">
         <div className="font-medium">{t("shell_command_running")}</div>
         <div className="truncate font-mono text-text-primary" title={command.command}>
