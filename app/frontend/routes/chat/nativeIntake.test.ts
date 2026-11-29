@@ -81,4 +81,50 @@ describe("native chat intake", () => {
     __dropDraftAttachmentMemoryForTests()
     expect(getDraftAttachments("7")).toEqual([{ id: 9, name: "Photo.jpg", mimeType: "image/jpeg", size: 5, url: "/photo" }])
   })
+
+  it("rejects an over-count batch before uploading any files", async () => {
+    const items = [
+      { id: "photo-one", kind: "file", name: "Photo-1.jpg", mimeType: "image/jpeg", size: 5 },
+      { id: "photo-two", kind: "file", name: "Photo-2.jpg", mimeType: "image/jpeg", size: 5 }
+    ]
+    const existing = Array.from({ length: 9 }, (_, index) => ({
+      id: index,
+      name: `existing-${index}.txt`,
+      mimeType: "text/plain",
+      size: 1,
+      url: `/existing-${index}`
+    }))
+    const postMessage = vi.fn().mockResolvedValueOnce(items)
+    window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
+    const onError = vi.fn()
+
+    await importNativeIntake("7", existing, vi.fn(), vi.fn(), onError)
+
+    expect(onError).toHaveBeenCalledWith("policy")
+    expect(upload).not.toHaveBeenCalled()
+    expect(postMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it("rejects an over-total-size batch before uploading any files", async () => {
+    const items = [
+      { id: "photo-one", kind: "file", name: "Photo-1.jpg", mimeType: "image/jpeg", size: 2 * 1024 * 1024 },
+      { id: "photo-two", kind: "file", name: "Photo-2.jpg", mimeType: "image/jpeg", size: 2 * 1024 * 1024 }
+    ]
+    const existing = Array.from({ length: 4 }, (_, index) => ({
+      id: index,
+      name: `existing-${index}.zip`,
+      mimeType: "application/zip",
+      size: 4.5 * 1024 * 1024,
+      url: `/existing-${index}`
+    }))
+    const postMessage = vi.fn().mockResolvedValueOnce(items)
+    window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
+    const onError = vi.fn()
+
+    await importNativeIntake("7", existing, vi.fn(), vi.fn(), onError)
+
+    expect(onError).toHaveBeenCalledWith("policy")
+    expect(upload).not.toHaveBeenCalled()
+    expect(postMessage).toHaveBeenCalledTimes(1)
+  })
 })

@@ -590,7 +590,7 @@ export function Compose({
         currentDraftRef.current.attachments,
         (value) => setText((current) => (current ? `${current}\n${value}` : value)),
         (attachment) => setAttachments((current) => (current.some((entry) => entry.id === attachment.id) ? current : [...current, attachment])),
-        () => setAttachmentError(t("attachment_read_error"))
+        (error) => setAttachmentError(t(error === "policy" ? "native_capture_policy_error" : "attachment_read_error"))
       )
     }
     window.addEventListener("syrus:native-intake-ready", importItems)
