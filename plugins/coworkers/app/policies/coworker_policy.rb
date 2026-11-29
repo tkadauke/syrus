@@ -1,6 +1,6 @@
 class CoworkerPolicy < Syrus::Host::ApplicationPolicy
   def create? = owner?
-  def show? = owner?
+  def show? = owner? || user&.admin?
   def update? = owner?
   def destroy? = owner?
   def manage_grants? = owner?

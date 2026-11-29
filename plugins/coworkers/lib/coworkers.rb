@@ -108,6 +108,7 @@ module Coworkers
     route :post, "/api/v1/app/coworkers/:id/autonomy/disable", to: "api/v1/app/coworkers#disable_autonomy"
     route :get, "/api/v1/app/coworkers/:id/schedules", to: "api/v1/app/coworkers#schedules"
     route :get, "/api/v1/app/coworkers/:id/environment", to: "api/v1/app/coworkers#environment"
+    route :post, "/api/v1/app/coworkers/:id/environment/actions", to: "api/v1/app/coworkers#environment_action"
     route :patch, "/api/v1/app/coworkers/:id", to: "api/v1/app/coworkers#update"
     route :patch, "/api/v1/app/coworkers/:id/grants", to: "api/v1/app/coworkers#update_grant"
     route :delete, "/api/v1/app/coworkers/:id", to: "api/v1/app/coworkers#destroy"
