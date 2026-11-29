@@ -1,16 +1,10 @@
 module Prompts
-  # Implement-step prompt for the Initial workflow. Delegates its static
-  # instruction text (git safety contract + phased-execution note) to the
-  # `.claude/skills/implement/SKILL.md` skill file and injects the
-  # run-specific issue content via the $ARGUMENTS placeholder. Keeping the
-  # instructions in a skill file lets them be iterated on independently
-  # of the Ruby prompt wiring, and makes the skill directly invocable by
-  # the operator for debugging or one-off runs.
+  # Issue-specific task context rendered through the canonical implementation
+  # contract shared with direct and scheduled Jobs.
   # GitHub-sourced content trust boundary
   class Implement
     include GithubContentTrust
 
-    SKILL_FILE = Rails.root.join(".claude/skills/implement/SKILL.md").freeze
     MAX_ISSUE_BODY_BYTES = 20_000
     MAX_COMMENT_BYTES = 4_000
     MAX_COMMENTS = 20
@@ -37,7 +31,7 @@ module Prompts
       input << "Additional context from the operator:\n\n#{@replay_context}" if @replay_context.present?
       input << @main_branch_context if @main_branch_context.present?
       input << injected_context_section if @injected_context.any?
-      SkillLoader.render(SKILL_FILE, input.join("\n\n"))
+      ImplementationContract.new(task_context: input.join("\n\n")).to_s
     end
 
     private
