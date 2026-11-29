@@ -68,7 +68,7 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
     workflow = job.workflows.first
     run = job.initial_run
     matching = log_event(
-      occurred_at: 10.minutes.ago,
+      occurred_at: 2.minutes.ago,
       level: "error",
       role: "worker",
       hostname: "worker-a",
@@ -81,7 +81,7 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
       context: { "path" => "/jobs", "api_key" => "api_key=raw-secret" }
     )
     ignored = log_event(
-      occurred_at: 5.minutes.ago,
+      occurred_at: 1.minute.ago,
       level: "info",
       role: "web",
       hostname: "web-a",
@@ -126,8 +126,8 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
 
   it "honors canonical filter operators for indexed log fields" do
     warn_worker = log_event(occurred_at: 70.minutes.ago, level: "warn", role: "worker", hostname: "worker-alpha", message: "old worker warning")
-    error_worker = log_event(occurred_at: 15.minutes.ago, level: "error", role: "worker", hostname: "worker-beta", message: "recent worker error")
-    info_web = log_event(occurred_at: 10.minutes.ago, level: "info", role: "web", hostname: "web-alpha", message: "recent web info")
+    error_worker = log_event(occurred_at: 3.minutes.ago, level: "error", role: "worker", hostname: "worker-beta", message: "recent worker error")
+    info_web = log_event(occurred_at: 2.minutes.ago, level: "info", role: "web", hostname: "web-alpha", message: "recent web info")
     [ warn_worker, error_worker, info_web ].each { |event| OperationalLogIndex.upsert(event) }
     sign_in_as(admin)
 
@@ -159,9 +159,9 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
   end
 
   it "paginates and can include all revisions" do
-    newest = log_event(occurred_at: 5.minutes.ago, app_revision: "other-sha", message: "newest")
-    middle = log_event(occurred_at: 10.minutes.ago, app_revision: "current-sha", message: "middle")
-    oldest = log_event(occurred_at: 15.minutes.ago, app_revision: "current-sha", message: "oldest")
+    newest = log_event(occurred_at: 1.minute.ago, app_revision: "other-sha", message: "newest")
+    middle = log_event(occurred_at: 2.minutes.ago, app_revision: "current-sha", message: "middle")
+    oldest = log_event(occurred_at: 3.minutes.ago, app_revision: "current-sha", message: "oldest")
     [ newest, middle, oldest ].each { |event| OperationalLogIndex.upsert(event) }
     sign_in_as(admin)
 
@@ -186,8 +186,8 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
   end
 
   it "sorts logs by requested columns and reports sort metadata" do
-    alpha = log_event(occurred_at: 10.minutes.ago, app_revision: "current-sha", message: "alpha")
-    beta = log_event(occurred_at: 5.minutes.ago, app_revision: "current-sha", message: "beta")
+    alpha = log_event(occurred_at: 2.minutes.ago, app_revision: "current-sha", message: "alpha")
+    beta = log_event(occurred_at: 1.minute.ago, app_revision: "current-sha", message: "beta")
     [ beta, alpha ].each { |event| OperationalLogIndex.upsert(event) }
     sign_in_as(admin)
 
@@ -208,6 +208,12 @@ RSpec.describe "API: /api/v1/app/admin/operational_logs", type: :request do
     expect(parse_body.dig("error", "code")).to eq("invalid_operational_log_search")
   end
 
+  # Fixture events are indexed directly and kept within
+  # OperationalLogIndex::STALE_AFTER of now. The request itself also records
+  # operational log events (for example the sign-in POST), which land in the
+  # primary table but not in the index; with older fixtures the search's
+  # freshness self-heal would treat the index as drifted, rebuild it from the
+  # primary table and return those request events alongside the fixtures.
   def log_event(**attrs)
     OperationalLogEvent.create!({
       occurred_at: Time.current,
