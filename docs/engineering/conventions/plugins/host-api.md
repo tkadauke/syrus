@@ -4618,7 +4618,19 @@ Supported members:
 
 Since: `0.1.16`
 
-Bases plugin workflow steps; the step lifecycle beyond call is not promised. Only the listed members are supported.
+Bases plugin workflow steps and exposes their pure-data recovery declarations; the step lifecycle beyond call is not promised. Only the listed members are supported.
+
+Supported members:
+
+- `Declaration`
+- `RecoveryDeclarations`
+- `UNDECLARED`
+- `UNDECLARED_RECOVERY`
+- `recovers`
+- `recovers_scope`
+- `recovery_family`
+- `recovery_for`
+- `recovery_uses`
 
 ### `Syrus::Host::StepDispatcher`
 
