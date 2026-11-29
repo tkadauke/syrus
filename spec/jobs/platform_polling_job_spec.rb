@@ -228,6 +228,11 @@ RSpec.describe PlatformPollingJob do
     end
 
     it "tolerates missing SolidQueue tables without raising" do
+      # The stub below is what simulates the missing tables. Verifying it makes
+      # rspec-rails load SolidQueue::Job's schema, which only worked when an
+      # earlier example had already cached it while the tables existed; create
+      # them so the stub never depends on what ran before.
+      ensure_solid_queue_test_tables!
       allow(SolidQueue::Job).to receive(:where).and_raise(ActiveRecord::StatementInvalid)
       expect { described_class.start_all! }.not_to raise_error
     end
