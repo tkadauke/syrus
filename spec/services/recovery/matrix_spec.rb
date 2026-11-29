@@ -27,7 +27,7 @@ RSpec.describe Recovery::Matrix do
     expect(reviewer.fetch("worker_died").fetch("lifecycle_in_place_retry").fetch("scheduled")).to be(true)
     expect(reviewer.fetch("provider_content_refused").fetch("auto_retry_job").fetch("action"))
       .to eq("retry_failed_step_on_alternate_provider_fresh_session")
-    expect(reviewer.fetch("provider_auth_expired").fetch("auto_retry_failure_classifier").fetch("retryable")).to be(false)
+    expect(reviewer.fetch("provider_auth_expired").fetch("auto_retry_failure_classifier").fetch("retryable")).to be(true)
     expect(reviewer.fetch("provider_usage_limit").fetch("repair_planner").fetch("action"))
       .to eq("schedule_retry_after_rate_limit")
   end
