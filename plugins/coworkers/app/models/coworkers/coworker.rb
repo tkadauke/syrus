@@ -89,7 +89,7 @@ class Coworkers::Coworker < Syrus::Host::Record
   # cross-boundary grant; global and other-coworker reads retain the normal
   # confidential-read decision and can be covered by a durable permission rule.
   def authorizes_own_chat_read?(tool_name, arguments)
-    own_chat_authorizers.fetch(tool_name.to_s, -> { false }).call(arguments)
+    own_chat_authorizers.fetch(tool_name.to_s, ->(_arguments) { false }).call(arguments)
   end
 
   # Listing and transcript reads share one permission operation. Project both
