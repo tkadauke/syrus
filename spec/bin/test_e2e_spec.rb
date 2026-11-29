@@ -14,7 +14,7 @@ RSpec.describe "bin/test-e2e" do
     File.chmod(0o755, path)
   end
 
-  def run_script(exit_status: 0, remote: false, interrupt: false)
+  def run_script(exit_status: 0, remote: false, interrupt: false, webkit_launches: true, require_webkit: false)
     Dir.mktmpdir("test-e2e-wrapper") do |dir|
       FileUtils.cp(script, File.join(dir, "test-e2e"))
       File.write(File.join(dir, "package.json"), "{}")
@@ -30,6 +30,9 @@ RSpec.describe "bin/test-e2e" do
       write_executable(File.join(stub_bin, "node"), <<~BASH)
         #!/usr/bin/env bash
         case "$*" in
+          *webkit-launch-probe*)
+            #{webkit_launches ? 'exit 0' : 'printf "Host system is missing dependencies to run browsers."; exit 1'}
+            ;;
           *chromium-headless-shell*) printf chromium_headless_shell-1 ;;
           *webkit*) printf webkit-1 ;;
           *) printf chromium-1 ;;
@@ -38,6 +41,7 @@ RSpec.describe "bin/test-e2e" do
       write_executable(File.join(stub_bin, "npx"), <<~BASH)
         #!/usr/bin/env bash
         printf '%s' "$SYRUS_DATA_ROOT" > e2e-data-root.log
+        printf '%s' "${E2E_WEBKIT_UNAVAILABLE-<unset>}" > e2e-webkit.log
         mkdir -p "$SYRUS_DATA_ROOT/clones"
         touch "$SYRUS_DATA_ROOT/clones/fixture.git"
         #{'kill -TERM "$PPID"' if interrupt}
@@ -66,6 +70,7 @@ RSpec.describe "bin/test-e2e" do
           "E2E_SKIP_SEED" => "1"
       }
       env["E2E_BASE_URL"] = "https://example.test" if remote
+      env["E2E_REQUIRE_WEBKIT"] = "1" if require_webkit
       stdout, stderr, status = Open3.capture3(
         env,
         "bash", File.join(dir, "test-e2e"),
@@ -73,8 +78,10 @@ RSpec.describe "bin/test-e2e" do
         unsetenv_others: true
       )
 
-      isolated_root = File.read(File.join(dir, "e2e-data-root.log"))
-      yield(status, stdout, stderr, caller_root, sentinel, isolated_root)
+      ran_playwright = File.exist?(File.join(dir, "e2e-data-root.log"))
+      isolated_root = ran_playwright ? File.read(File.join(dir, "e2e-data-root.log")) : nil
+      webkit_unavailable = ran_playwright ? File.read(File.join(dir, "e2e-webkit.log")) : nil
+      yield(status, stdout, stderr, caller_root, sentinel, isolated_root, webkit_unavailable)
     end
   end
 
@@ -107,6 +114,32 @@ RSpec.describe "bin/test-e2e" do
       expect(observed_root).to eq(caller_root)
       expect(File.read(sentinel)).to eq("untouched")
       expect(File.exist?(File.join(caller_root, "clones/fixture.git"))).to be(true)
+    end
+  end
+
+  # Regression: a Syrus grader has the WebKit binary but not its host
+  # libraries, so every WebKit test failed at browserType.launch.
+  it "tells Playwright why WebKit cannot launch so its project skips instead of failing" do
+    run_script(webkit_launches: false) do |status, stdout, stderr, *, webkit_unavailable|
+      expect(status).to be_success, "stdout=#{stdout.inspect} stderr=#{stderr.inspect}"
+      expect(webkit_unavailable).to eq("Host system is missing dependencies to run browsers.")
+      expect(stdout).to include("WebKit cannot launch on this host")
+    end
+  end
+
+  it "leaves the WebKit project enabled when WebKit launches" do
+    run_script do |status, _stdout, _stderr, *, webkit_unavailable|
+      expect(status).to be_success
+      expect(webkit_unavailable).to eq("<unset>")
+    end
+  end
+
+  it "fails before running the suite when WebKit is required but cannot launch" do
+    run_script(webkit_launches: false, require_webkit: true) do |status, _stdout, stderr, *, isolated_root, webkit_unavailable|
+      expect(status).not_to be_success
+      expect(stderr).to include("WebKit cannot launch on this host")
+      expect(isolated_root).to be_nil
+      expect(webkit_unavailable).to be_nil
     end
   end
 end

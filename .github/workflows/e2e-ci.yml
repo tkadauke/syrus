@@ -77,12 +77,18 @@ jobs:
 
       # bin/test-e2e installs the browser binaries themselves (idempotent,
       # skipped once present), but not the OS-level shared libraries Chromium
-      # and WebKit need -- the worker image's Dockerfile gets those via `--with-deps`,
-      # a plain Ubuntu runner does not.
+      # and WebKit need -- the worker image's Dockerfile gets Chromium's via
+      # `--with-deps`, a plain Ubuntu runner gets neither.
       - name: Install Playwright OS dependencies
         run: npx playwright install-deps chromium webkit
 
+      # bin/test-e2e skips the WebKit project on a host where WebKit cannot
+      # launch (a Syrus grader, whose image has only Chromium's libraries).
+      # This runner installed WebKit's just above, so a failed launch here is a
+      # broken setup, not a host without WebKit: make it fatal.
       - name: Run Playwright E2E suite
+        env:
+          E2E_REQUIRE_WEBKIT: "1"
         run: bin/test-e2e
 
       - name: Upload Playwright report

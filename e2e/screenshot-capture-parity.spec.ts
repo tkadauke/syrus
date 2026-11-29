@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs"
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test"
 import { signInAsDemo, waitForSpaBoot } from "./support/auth"
 import { jobsListRow } from "./support/dashboard"
+import { skipWebKitWhenItCannotLaunch } from "./support/webkit"
 
 // Bug-report screenshots hollow opted-in rows outside the viewport (see
 // app/frontend/lib/screenshotCapture.ts) so html2canvas skips work for content
@@ -14,6 +15,7 @@ import { jobsListRow } from "./support/dashboard"
 // since html2canvas never matches it exactly.
 
 test.slow()
+skipWebKitWhenItCannotLaunch()
 
 const FILES = 6
 const LINES_PER_FILE = 400

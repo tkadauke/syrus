@@ -72,6 +72,28 @@ if ! browsers_installed_at "${PLAYWRIGHT_BROWSERS_PATH:-$(default_browsers_path)
   npx playwright install chromium chromium-headless-shell webkit
 fi
 
+# Having the WebKit binary is not the same as being able to launch it: WebKit
+# also needs host libraries (GStreamer, GTK 4, libsecret, ...) that `playwright
+# install` does not provide. GitHub CI installs them (`playwright install-deps`);
+# the worker image installs only Chromium's, so on a Syrus grader every
+# core-webkit-screenshot test failed at browserType.launch in a few
+# milliseconds, before testing anything. Probe once; when WebKit cannot launch,
+# that project's tests skip with the reason (E2E_WEBKIT_UNAVAILABLE, read by
+# e2e/support/webkit.ts) instead of failing. E2E_REQUIRE_WEBKIT=1 makes a
+# failed probe fatal, for CI, whose host is supposed to have the libraries.
+if webkit_probe="$(node e2e/support/webkit-launch-probe.cjs 2>&1)"; then
+  unset E2E_WEBKIT_UNAVAILABLE
+else
+  if [ "${E2E_REQUIRE_WEBKIT:-0}" = "1" ]; then
+    echo "[test-e2e] WebKit cannot launch on this host: ${webkit_probe}" >&2
+    echo "[test-e2e] E2E_REQUIRE_WEBKIT=1, so this is fatal. Install its host libraries with" >&2
+    echo "[test-e2e] \`npx playwright install-deps webkit\`." >&2
+    exit 1
+  fi
+  export E2E_WEBKIT_UNAVAILABLE="${webkit_probe:-WebKit failed to launch}"
+  echo "[test-e2e] WebKit cannot launch on this host (${E2E_WEBKIT_UNAVAILABLE}); skipping the core-webkit-screenshot tests."
+fi
+
 # Run against an ephemeral database of our own, never the developer's.
 #
 # This suite used to share `storage/development.sqlite3` with `bin/dev`, which

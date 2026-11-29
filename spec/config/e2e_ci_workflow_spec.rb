@@ -77,4 +77,16 @@ RSpec.describe "e2e CI workflow" do
     expect(suite_index).not_to be_nil
     expect(deps_index).to be < suite_index
   end
+
+  # bin/test-e2e skips the WebKit project where WebKit cannot launch. CI
+  # installs WebKit's libraries, so there a failed launch must fail the run
+  # rather than quietly drop the project's coverage.
+  it "requires WebKit to launch, since it installed WebKit's OS dependencies" do
+    steps = Array(workflow.dig("jobs", "e2e", "steps"))
+    deps = steps.find { |step| step["run"].to_s.include?("playwright install-deps") }
+    suite = steps.find { |step| step["run"].to_s.strip == "bin/test-e2e" }
+
+    expect(deps["run"]).to include("webkit")
+    expect(suite.dig("env", "E2E_REQUIRE_WEBKIT")).to eq("1")
+  end
 end
