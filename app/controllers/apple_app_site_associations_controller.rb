@@ -9,4 +9,3 @@ class AppleAppSiteAssociationsController < ApplicationController
     render json: association.payload, content_type: "application/json"
   end
 end
-
