@@ -73,7 +73,7 @@ module Features
         Array(capabilities["runtime"]).include?("confined_coworker") &&
           diagnostics["registry_access"] == "ok" && diagnostics["cache_integrity"] == "ok" &&
           diagnostics["base_abi_compatible"] == true && diagnostics["termination_support"] == true &&
-          diagnostics["scratch_executable"] == true && diagnostics["confinement"] == true
+          diagnostics["scratch_executable"] == false && diagnostics["confinement"] == true
       end
       check("worker", healthy, "A verified confined worker is ready.",
             "Bring up a confined worker with registry, cache, ABI, scratch, and termination probes passing.")

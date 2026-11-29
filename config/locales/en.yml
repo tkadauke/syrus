@@ -1038,6 +1038,7 @@ en:
 
     admin_features:
       not_found: "Feature not found."
+      prerequisites_unhealthy: "This feature cannot be enabled until every prerequisite is healthy."
 
     admin_invitations:
       created: "Invitation created for %{email}."
