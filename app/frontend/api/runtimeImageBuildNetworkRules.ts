@@ -14,7 +14,9 @@ export type BuildNetworkRule = {
 
 export type BuildNetworkSourceClass = {
   key: string
+  ecosystem_configurable: boolean
   ecosystem_required: boolean
+  ecosystem_options: string[] | null
   path_scoped: boolean
   allows_private_addresses: boolean
   requirable: boolean

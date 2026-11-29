@@ -92,13 +92,22 @@ function RuleForm({ catalogue, initial, ruleId, onSaved, onCancel }: { catalogue
       <Field label={t("environment_network_rules.host")}><Input onChange={(event) => setRule({ ...rule, host: event.target.value })} required value={rule.host} /></Field>
       <Field label={t("environment_network_rules.port")}><Input max={65535} min={1} onChange={(event) => setRule({ ...rule, port: Number(event.target.value) })} required type="number" value={rule.port} /></Field>
       {source?.path_scoped ? <Field label={t("environment_network_rules.path_prefix")}><Input onChange={(event) => setRule({ ...rule, path_prefix: event.target.value })} placeholder="/organization/" required value={rule.path_prefix} /></Field> : null}
-      {source?.ecosystem_required ? <Field label={t("environment_network_rules.ecosystem")}><Select onChange={(event) => setRule({ ...rule, ecosystem: event.target.value })} required value={rule.ecosystem}><option value="">{t("environment_network_rules.choose_ecosystem")}</option>{catalogue.language_ecosystems.map((ecosystem) => <option key={ecosystem} value={ecosystem}>{ecosystem}</option>)}</Select></Field> : null}
+      {source?.ecosystem_configurable ? <EcosystemField onChange={(ecosystem) => setRule({ ...rule, ecosystem })} source={source} value={rule.ecosystem} /> : null}
       <Field label={t("environment_network_rules.note")}><Input onChange={(event) => setRule({ ...rule, note: event.target.value })} value={rule.note || ""} /></Field>
     </div>
     <div className="flex flex-wrap gap-4"><Checkbox checked={rule.enabled} label={t("environment_network_rules.enabled")} onChange={(event) => setRule({ ...rule, enabled: event.target.checked })} />{source?.requirable ? <Checkbox checked={rule.required} label={t("environment_network_rules.required_mirror")} onChange={(event) => setRule({ ...rule, required: event.target.checked })} /> : null}</div>
     <div className="flex gap-2"><Button disabled={save.isPending} size="sm" type="submit">{save.isPending ? t("environment_network_rules.saving") : t(ruleId ? "environment_network_rules.save" : "environment_network_rules.add")}</Button>{onCancel ? <Button onClick={onCancel} size="sm" type="button" variant="secondary">{t("environment_network_rules.cancel")}</Button> : null}</div>
     {save.isError ? <p className="text-sm text-danger" role="alert">{errorMessage(save.error, t("environment_network_rules.error_save"))}</p> : null}
   </form>
+}
+
+function EcosystemField({ source, value, onChange }: { source: BuildNetworkSourceClass; value: string; onChange: (value: string) => void }) {
+  const { t } = useT("admin")
+  const options = source.ecosystem_options
+  return <Field label={t("environment_network_rules.ecosystem")}>
+    {options ? <Select onChange={(event) => onChange(event.target.value)} required={source.ecosystem_required} value={value}><option value="">{t("environment_network_rules.choose_ecosystem")}</option>{options.map((ecosystem) => <option key={ecosystem} value={ecosystem}>{ecosystem}</option>)}</Select>
+      : <Input maxLength={32} onChange={(event) => onChange(event.target.value)} required={source.ecosystem_required} value={value} />}
+  </Field>
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) { return <label className="text-sm text-text-primary">{label}<span className="mt-1 block">{children}</span></label> }

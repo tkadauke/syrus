@@ -21,6 +21,9 @@ module RuntimeImages
 
       # Whether the class is required to name an ecosystem (npm, debian, ...).
       def ecosystem_required? = false
+      # Whether administrators may scope this class to an ecosystem. Some
+      # classes accept an optional scope even though a blank value is valid.
+      def ecosystem_configurable? = ecosystem_required?
       def ecosystems = nil
       def path_scoped? = false
       # Only internal mirrors may resolve into private address space.
@@ -101,6 +104,7 @@ module RuntimeImages
 
       class InternalMirror < SourceClass
         def allow_private? = true
+        def ecosystem_configurable? = true
         def requirable? = true
       end
     end
