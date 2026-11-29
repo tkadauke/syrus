@@ -21,7 +21,10 @@ describe("native chat intake", () => {
   })
 
   it("imports text and acknowledges it once", async () => {
-    const postMessage = vi.fn().mockResolvedValueOnce([{ id: "one", kind: "text", value: "shared text", size: 11 }]).mockResolvedValueOnce(true)
+    const postMessage = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "one", kind: "text", value: "shared text", size: 11 }])
+      .mockResolvedValueOnce(true)
     window.webkit = { messageHandlers: { syrusIntake: { postMessage } } }
     const onText = vi.fn()
     await importNativeIntake("7", onText, vi.fn(), vi.fn())
