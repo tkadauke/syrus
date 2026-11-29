@@ -1,7 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "API: coworkers", type: :request do
-  let(:owner) { Factories.user }
+  let(:owner) do
+    Factories.user(admin: true) unless User.exists?
+    Factories.user(admin: false)
+  end
 
   before { PluginRecord.find_by!(name: "coworkers").update!(enabled: true) }
 
@@ -24,6 +27,16 @@ RSpec.describe "API: coworkers", type: :request do
       "number" => 1, "source_digest" => "sha256:#{'a' * 64}", "rollback_eligible" => false
     )
     expect(response.parsed_body.dig("environment", "main_chat_path")).to eq("/chats/#{chat.id}")
+    expect(response.parsed_body.dig("environment")).not_to have_key("administrator")
+
+    admin = Factories.user(admin: true)
+    sign_in_as(admin)
+    get "/api/v1/app/coworkers/#{coworker.id}/environment"
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.dig("environment", "administrator", "actions")).to include(
+      "reset_coworker_environment", "reconcile_coworker_environment"
+    )
+    expect(response.parsed_body.dig("environment", "administrator", "evidence")).to eq("#{environment.revisions.sole.id}" => {})
 
     sign_in_as(Factories.user)
     get "/api/v1/app/coworkers/#{coworker.id}/environment"
@@ -43,6 +56,27 @@ RSpec.describe "API: coworkers", type: :request do
       "source" => { "repository" => coworker.workspace_repo, "branch" => "coworkers/#{coworker.handle}",
                     "path" => "environment/" }
     )
+  end
+
+  it "restricts environment actions to administrators and executes them with a reason" do
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Repair", handle: "admin-environment-action",
+                                            workspace_repo: "https://github.com/acme/repair.git")
+    environment = Coworkers::Environment.create!(coworker:, state: "active")
+    revision = environment.revisions.create!(number: 1, state: "active", source_digest: "sha256:#{'d' * 64}")
+    environment.update!(active_revision: revision)
+    params = { action_key: "reset_coworker_environment", reason: "return to the standard base", payload: {} }
+
+    sign_in_as(owner)
+    post "/api/v1/app/coworkers/#{coworker.id}/environment/actions", params: params
+    expect(response).to have_http_status(:forbidden)
+
+    admin = User.admin.first || Factories.user(admin: true)
+    sign_in_as(admin)
+    post "/api/v1/app/coworkers/#{coworker.id}/environment/actions", params: params
+
+    expect(response).to have_http_status(:ok)
+    expect(environment.reload).to have_attributes(state: "draft", active_revision_id: nil)
+    expect(AdminAction.where(user: admin).last.params).to include("reason" => "return to the standard base")
   end
 
   it "bounds environment history while retaining an older eligible rollback revision" do

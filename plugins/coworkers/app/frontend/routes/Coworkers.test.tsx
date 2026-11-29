@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import CoworkersRoute from "./Coworkers"
-import type { CoworkerActivityPayload } from "../api/coworkers"
+import type { CoworkerActivityPayload, CoworkerEnvironmentPayload } from "../api/coworkers"
 
 const grantCatalog = [
   "chat.message_owner",
@@ -222,6 +222,7 @@ const environmentPayload = {
   feature_enabled: false,
   source: { repository: "https://github.com/acme/workspace.git", branch: "coworkers/maya", path: "environment/" },
   environment: {
+    environment_id: 9,
     state: "candidate",
     current_source_revision: { id: 4, number: 2, digest: `sha256:${"a".repeat(64)}`, state: "candidate", captured_at: "2026-11-28T12:00:00Z" },
     build_status: { request_id: 8, state: "succeeded", attempts: 1 },
@@ -293,6 +294,41 @@ it("shows the not-configured environment state", async () => {
     await screen.findByText("No environment revision has been captured. Add an environment/ directory in the coworker workspace to begin.")
   ).toBeInTheDocument()
   expect(screen.getByText("No revisions have been retained.")).toBeInTheDocument()
+})
+
+it("shows restricted evidence to administrators and submits an audited action reason", async () => {
+  const payload = structuredClone(environmentPayload) as CoworkerEnvironmentPayload
+  if (!payload.environment) throw new Error("expected environment fixture")
+  payload.environment.administrator = {
+    evidence: { "4": { scanner_report: "restricted detail" } },
+    actions: [ "deny_coworker_environment_publication", "reconcile_coworker_environment" ]
+  }
+  const requests: RequestInit[] = []
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    if (path === "/api/v1/app/coworkers/7") return jsonResponse(detailPayload)
+    if (path === "/api/v1/app/coworkers/7/environment") return jsonResponse(payload)
+    if (path === "/api/v1/app/coworkers/7/environment/actions") {
+      requests.push(init || {})
+      return jsonResponse({ ok: true, message: "done" })
+    }
+    throw new Error(`Unexpected fetch ${path}`)
+  }))
+
+  renderRoute("/coworkers/7?tab=environment")
+
+  expect(await screen.findByRole("heading", { name: "Administrator controls" })).toBeInTheDocument()
+  expect(screen.getByText(/restricted detail/)).toBeInTheDocument()
+  const confirm = screen.getByRole("button", { name: "Confirm action" })
+  expect(confirm).toBeDisabled()
+  fireEvent.change(screen.getByRole("textbox", { name: "Concise audit reason" }), { target: { value: "candidate violates policy" } })
+  fireEvent.click(confirm)
+  await waitFor(() => expect(requests).toHaveLength(1))
+  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+    action_key: "deny_coworker_environment_publication",
+    reason: "candidate violates policy",
+    payload: { revision_id: 4 }
+  })
 })
 
 it("shows an empty retained history for a configured environment", async () => {
