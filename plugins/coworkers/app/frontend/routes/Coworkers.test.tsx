@@ -301,19 +301,22 @@ it("shows restricted evidence to administrators and submits an audited action re
   if (!payload.environment) throw new Error("expected environment fixture")
   payload.environment.administrator = {
     evidence: { "4": { scanner_report: "restricted detail" } },
-    actions: [ "deny_coworker_environment_publication", "reconcile_coworker_environment" ]
+    actions: ["deny_coworker_environment_publication", "reconcile_coworker_environment"]
   }
   const requests: RequestInit[] = []
-  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = String(input)
-    if (path === "/api/v1/app/coworkers/7") return jsonResponse(detailPayload)
-    if (path === "/api/v1/app/coworkers/7/environment") return jsonResponse(payload)
-    if (path === "/api/v1/app/coworkers/7/environment/actions") {
-      requests.push(init || {})
-      return jsonResponse({ ok: true, message: "done" })
-    }
-    throw new Error(`Unexpected fetch ${path}`)
-  }))
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path === "/api/v1/app/coworkers/7") return jsonResponse(detailPayload)
+      if (path === "/api/v1/app/coworkers/7/environment") return jsonResponse(payload)
+      if (path === "/api/v1/app/coworkers/7/environment/actions") {
+        requests.push(init || {})
+        return jsonResponse({ ok: true, message: "done" })
+      }
+      throw new Error(`Unexpected fetch ${path}`)
+    })
+  )
 
   renderRoute("/coworkers/7?tab=environment")
 
