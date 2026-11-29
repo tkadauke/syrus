@@ -1,0 +1,10 @@
+"Open approvals in ${applicationName}" = "Approbationes in ${applicationName} aperi";
+"Show my ${applicationName} approvals" = "Approbationes meas in ${applicationName} ostende";
+"Open running Jobs in ${applicationName}" = "Opera currentia in ${applicationName} aperi";
+"Show running ${applicationName} Jobs" = "Opera currentia ${applicationName} ostende";
+"Open repository health in ${applicationName}" = "Salutem repositorii in ${applicationName} aperi";
+"Show ${applicationName} repository health" = "Salutem repositorii ${applicationName} ostende";
+"Open a Job in ${applicationName}" = "Opus in ${applicationName} aperi";
+"Show a Job in ${applicationName}" = "Opus in ${applicationName} ostende";
+"Start a new chat in ${applicationName}" = "Colloquium novum in ${applicationName} incipe";
+"Open a new ${applicationName} chat" = "Colloquium novum in ${applicationName} aperi";

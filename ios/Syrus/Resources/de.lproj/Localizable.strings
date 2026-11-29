@@ -1,0 +1,5 @@
+"Open Syrus and configure a server first." = "Öffne Syrus und richte zuerst einen Server ein.";
+"Shortcuts require a Syrus server that uses HTTPS." = "Kurzbefehle benötigen einen Syrus-Server mit HTTPS.";
+"Enter a canonical Job ID such as JOB-42." = "Gib eine kanonische Job-ID wie JOB-42 ein.";
+"Syrus couldn’t create a safe link for that destination." = "Syrus konnte keinen sicheren Link für dieses Ziel erstellen.";
+"Opening Syrus. Sign in if asked." = "Syrus wird geöffnet. Melde dich an, falls du dazu aufgefordert wirst.";
