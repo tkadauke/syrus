@@ -68,8 +68,8 @@ RSpec.describe Features::CoworkerCustomEnvironmentsReadiness do
   end
 
   it "checks plugin, registry, namespace, builder, egress, scanner, queue, and retention inputs" do
-    plugin_scope = instance_double(ActiveRecord::Relation, pluck: described_class::REQUIRED_PLUGINS)
-    allow(PluginRecord).to receive(:where).and_return(plugin_scope)
+    manifests = described_class::REQUIRED_PLUGINS.map { |name| double(name:, enabled?: true) }
+    allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return(manifests)
     plugin_health = instance_double(Syrus::PluginHealth, healthy?: true)
     allow(Syrus::PluginRegistry).to receive(:health).and_return(plugin_health)
     configuration = instance_double(RuntimeImages::OciRegistry::Configuration, credential?: true)
@@ -89,13 +89,30 @@ RSpec.describe Features::CoworkerCustomEnvironmentsReadiness do
   end
 
   it "rejects an enabled required plugin that is unhealthy" do
-    plugin_scope = instance_double(ActiveRecord::Relation, pluck: described_class::REQUIRED_PLUGINS)
-    allow(PluginRecord).to receive(:where).and_return(plugin_scope)
+    manifests = described_class::REQUIRED_PLUGINS.map { |name| double(name:, enabled?: true) }
+    allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return(manifests)
     plugin_health = instance_double(Syrus::PluginHealth)
     allow(plugin_health).to receive(:healthy?) { |name| name != "container_execution" }
     allow(Syrus::PluginRegistry).to receive(:health).and_return(plugin_health)
 
     expect(readiness.send(:plugins)).to have_attributes(key: "plugins", healthy: false)
+  end
+
+  it "rejects a removed required plugin even when its enabled database record remains" do
+    PluginRecord.where(name: described_class::REQUIRED_PLUGINS).update_all(enabled: true)
+    expect(PluginRecord.where(name: described_class::REQUIRED_PLUGINS, enabled: true).pluck(:name))
+      .to match_array(described_class::REQUIRED_PLUGINS)
+    allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([
+      double(name: "coworkers", enabled?: true)
+    ])
+    allow(Syrus::PluginRegistry).to receive(:health).and_return(
+      instance_double(Syrus::PluginHealth, healthy?: true)
+    )
+
+    check = readiness.send(:plugins)
+
+    expect(check).to have_attributes(key: "plugins", healthy: false)
+    expect(check.message).to include("install: container_execution")
   end
 
   it "requires at least one enabled build egress rule" do
