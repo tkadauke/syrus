@@ -3399,7 +3399,7 @@ describe("buildAdminNavItems", () => {
     const { groups } = buildAdminNavItems({}, [], translate)
     const opItems = groups.find(({ group }) => group.id === "operations")?.items.map((i) => i.id) ?? []
 
-    expect(opItems).toEqual(["queue", "stuck", "work_units", "maintenance_tasks", "processes", "activity", "reconciler_activity"])
+    expect(opItems).toEqual(["queue", "stuck", "work_units", "maintenance_tasks", "processes", "runtime_images", "activity", "reconciler_activity"])
   })
 
   it("preserves all five stable group ids in order", () => {
