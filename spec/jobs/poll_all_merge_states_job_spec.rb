@@ -14,14 +14,24 @@ RSpec.describe PollAllMergeStatesJob do
     }.not_to have_enqueued_job(PollMergeStateJob).with(no_pr.id)
   end
 
-  it "fans out to PollMergeStateJob for external PRs (preempted-Job ingest path)" do
+  it "fans out to PollMergeStateJob for superseded external PR trackers" do
     external = Factories.job
-    external.update!(state: "closed", closure_reason: "preempted",
+    external.update!(state: "closed", closure_reason: "external_pr_superseded",
                      external_pr_number: 99, finished_at: Time.current)
 
     expect {
       described_class.perform_now
     }.to have_enqueued_job(PollMergeStateJob).with(external.id)
+  end
+
+  it "does not treat unrelated superseded reasons as external PR trackers" do
+    unrelated = Factories.job
+    unrelated.update!(state: "closed", closure_reason: "briefing_superseded",
+                      external_pr_number: 99, finished_at: Time.current)
+
+    expect {
+      described_class.perform_now
+    }.not_to have_enqueued_job(PollMergeStateJob).with(unrelated.id)
   end
 
   it "does not fan out for closed Syrus-authored PRs" do

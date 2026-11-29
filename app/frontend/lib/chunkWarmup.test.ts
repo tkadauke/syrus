@@ -126,6 +126,32 @@ describe("ChunkWarmupQueue", () => {
     expect(load).not.toHaveBeenCalled()
   })
 
+  it("cancels a scheduled warm-up when its in-tab state is cleared", async () => {
+    const env = fakeEnvironment()
+    const queue = new ChunkWarmupQueue(env.environment)
+    const load = vi.fn(async () => ({}))
+    queue.register("chat", load, { priority: 0 })
+
+    queue.start()
+    queue.clearWarmupState()
+    await env.flush()
+
+    expect(load).not.toHaveBeenCalled()
+    expect(queue.snapshot().entries[0].state).toBe("not_loaded")
+  })
+
+  it("does not collect timing diagnostics when nobody subscribes", async () => {
+    const env = fakeEnvironment()
+    const queue = new ChunkWarmupQueue(env.environment)
+    const now = vi.spyOn(performance, "now")
+    const load = queue.register("chat", async () => ({}), { priority: 0 })
+
+    await load()
+
+    expect(now).not.toHaveBeenCalled()
+    now.mockRestore()
+  })
+
   it("loads an on-demand chunk ahead of the queue and pauses warm-up until it settles", async () => {
     const env = fakeEnvironment()
     const queue = new ChunkWarmupQueue(env.environment)
@@ -207,6 +233,20 @@ describe("ChunkWarmupQueue", () => {
     await env.flush()
 
     expect(load).not.toHaveBeenCalled()
+  })
+
+  it("does not relabel a connection stop as a failure when the connection improves", () => {
+    const connection = { effectiveType: "2g" }
+    const env = fakeEnvironment({ connection })
+    const queue = new ChunkWarmupQueue(env.environment)
+    queue.register("chat", async () => ({}), { priority: 0 })
+    queue.subscribe(() => {})
+
+    queue.start()
+    connection.effectiveType = "4g"
+
+    expect(queue.snapshot().stoppedAfterFailure).toBe(false)
+    expect(queue.snapshot()).toMatchObject({ paused: true, pauseReasons: ["slow_connection"] })
   })
 
   it("waits while the tab is hidden and resumes when it becomes visible", async () => {
@@ -362,5 +402,42 @@ describe("ChunkWarmupQueue", () => {
     await env.flush()
     expect(load).toHaveBeenCalledTimes(1)
     expect(background).not.toHaveBeenCalled()
+  })
+
+  it("publishes queue transitions and stops diagnostic work after unsubscribe", async () => {
+    const env = fakeEnvironment()
+    const queue = new ChunkWarmupQueue(env.environment)
+    const pending = deferred()
+    const load = queue.register("chat", () => pending.promise, { priority: 2, group: "routes" })
+    const listener = vi.fn()
+    const unsubscribe = queue.subscribe(listener)
+
+    queue.start()
+    expect(queue.snapshot().entries[0]).toMatchObject({ id: "chat", state: "queued", group: "routes", priority: 2 })
+    await env.flush()
+    expect(queue.snapshot()).toMatchObject({ loading: "chat", stoppedAfterFailure: false })
+
+    pending.resolve()
+    await load()
+    expect(queue.snapshot().entries[0]).toMatchObject({ state: "loaded", source: "warmup" })
+    expect(listener).toHaveBeenCalled()
+
+    unsubscribe()
+    listener.mockClear()
+    queue.clearWarmupState()
+    expect(listener).not.toHaveBeenCalled()
+  })
+
+  it("reports connection, visibility, and on-demand pause reasons", async () => {
+    const env = fakeEnvironment({ hidden: true, connection: { saveData: true, effectiveType: "2g" } })
+    const queue = new ChunkWarmupQueue(env.environment)
+    const pending = deferred()
+    const demand = queue.register("chat", () => pending.promise, { priority: 0 })
+    queue.subscribe(() => {})
+    void demand()
+
+    expect(queue.snapshot().pauseReasons).toEqual(["data_saver", "slow_connection", "hidden_tab", "on_demand"])
+    pending.resolve()
+    await pending.promise
   })
 })

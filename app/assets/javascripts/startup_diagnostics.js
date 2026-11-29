@@ -13,6 +13,7 @@
   var reportedKeys = {};
   var milestones = [];
   var pendingStartupState = null;
+  var lastProblemStartupState = null;
   var lifecycleState = document.visibilityState === "hidden" ? "hidden" : "active";
   var MAX_STARTUP_RESOURCES = 40;
   var startupTraceId = "startup-" + startupAt + "-" + Math.random().toString(36).slice(2, 10);
@@ -31,6 +32,50 @@
   var currentRevision = meta("syrus-app-revision") || "unknown";
   var previousRevision = storedValue(REVISION_KEY);
   var revisionChanged = !!previousRevision && previousRevision !== currentRevision;
+  var maximumAutoRetryAttempt = storedRetryAttempt();
+  var snapshotListeners = null;
+  var startupEvents = null;
+  var serviceWorkerRegistration = null;
+
+  function notifySnapshotListeners() {
+    if (!snapshotListeners) return;
+    snapshotListeners.forEach(function (listener) { listener(); });
+  }
+
+  function subscribeSnapshot(listener) {
+    if (!snapshotListeners) {
+      snapshotListeners = [];
+      startupEvents = [];
+    }
+    snapshotListeners.push(listener);
+    if (snapshotListeners.length === 1 && navigator.serviceWorker && typeof navigator.serviceWorker.getRegistration === "function") {
+      navigator.serviceWorker.getRegistration().then(function (registration) {
+        if (!snapshotListeners) return;
+        serviceWorkerRegistration = registration ? {
+          installing: registration.installing ? registration.installing.state : null,
+          waiting: registration.waiting ? registration.waiting.state : null,
+          active: registration.active ? registration.active.state : null
+        } : null;
+        notifySnapshotListeners();
+      }).catch(function () {});
+    }
+    return function () {
+      if (!snapshotListeners) return;
+      snapshotListeners = snapshotListeners.filter(function (candidate) { return candidate !== listener; });
+      if (!snapshotListeners.length) {
+        snapshotListeners = null;
+        startupEvents = null;
+      }
+    };
+  }
+
+  function recordSnapshotEvent(kind, details) {
+    if (!snapshotListeners) return;
+    var event = { kind: kind, at_ms: Date.now() - startupAt };
+    Object.keys(details || {}).forEach(function (key) { event[key] = details[key]; });
+    startupEvents.push(event);
+    notifySnapshotListeners();
+  }
 
   function meta(name) {
     var el = document.querySelector('meta[name="' + name + '"]');
@@ -283,6 +328,9 @@
     if (window.__syrusReactFirstRender || autoRetrying) return;
     autoRetrying = true;
     storeRetryAttempt(storedRetryAttempt() + 1);
+    maximumAutoRetryAttempt = Math.max(maximumAutoRetryAttempt, storedRetryAttempt());
+    if (startupEvents) startupEvents.push({ kind: "auto_retry", at_ms: Date.now() - startupAt, attempt: storedRetryAttempt() });
+    notifySnapshotListeners();
     (window.__syrusStartupReload || function () { window.location.reload(); })();
   }
 
@@ -327,6 +375,9 @@
 
   function showStartupState(state) {
     pendingStartupState = state;
+    if (state.retry === true || state.name === "watchdog") lastProblemStartupState = state.name || "unknown";
+    if (startupEvents) startupEvents.push({ kind: state.name || "unknown", at_ms: Date.now() - startupAt });
+    notifySnapshotListeners();
     if (!applyStartupState(state)) {
       document.addEventListener("DOMContentLoaded", function () {
         if (pendingStartupState) applyStartupState(pendingStartupState);
@@ -415,6 +466,7 @@
       hideStartupState();
     }
     reportMilestone(milestone);
+    notifySnapshotListeners();
   }
 
   function fail(phase, error, extra) {
@@ -440,7 +492,49 @@
     report("StartupFailure", message, details);
   }
 
-  window.SyrusStartupDiagnostics = { mark: mark, fail: fail, report: report, context: context };
+  function diagnosticsSnapshot() {
+    var assets = [];
+    if (startupAssets) {
+      Object.keys(startupAssets.sizes).forEach(function (path) {
+        var timing = finishedStartupEntries().filter(function (entry) { return sameOriginAssetPath(entry.name) === path; }).pop();
+        assets.push({
+          path: path,
+          bytes: workerBytes[path] || (timing ? startupAssets.sizes[path] : 0),
+          size: startupAssets.sizes[path],
+          wire_size: startupAssets.wire[path],
+          budget_size: startupAssets.budgetSizes[path] == null ? null : startupAssets.budgetSizes[path],
+          source: workerBytes[path] ? "service_worker" : timing ? ((timing.transferSize === 0 && timing.decodedBodySize > 0) ? "cache" : "network") : "pending",
+          timing: timing ? timingEntry(timing, false) : null
+        });
+      });
+    }
+    return {
+      milestones: milestones.slice(),
+      assets: assets,
+      progress_samples: byteSamples.slice(),
+      progress: progressSnapshot(),
+      budget: startupAssets && startupAssets.budget ? startupAssets.budget : null,
+      lazy_chunks: startupAssets && startupAssets.lazy_chunks ? startupAssets.lazy_chunks : {},
+      events: startupEvents ? startupEvents.slice() : [],
+      revision: { page: currentRevision, previous: previousRevision, changed: revisionChanged },
+      current_state: pendingStartupState ? pendingStartupState.name || "unknown" : null,
+      last_problem_state: lastProblemStartupState,
+      service_worker: {
+        present: serviceWorkerContext().service_worker_present,
+        controlled: serviceWorkerContext().service_worker_controlled,
+        registration: serviceWorkerRegistration,
+        worker_revision: (function () {
+          try { return navigator.serviceWorker.controller ? new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get("v") : null; }
+          catch (e) { return null; }
+        })(),
+        counted_requests: Object.keys(workerBytes)
+      },
+      auto_retry_attempt: storedRetryAttempt(),
+      maximum_auto_retry_attempt: maximumAutoRetryAttempt
+    };
+  }
+
+  window.SyrusStartupDiagnostics = { mark: mark, fail: fail, report: report, context: context, snapshot: diagnosticsSnapshot, subscribe: subscribeSnapshot, event: recordSnapshotEvent };
   mark("shell_loaded");
 
   document.addEventListener("visibilitychange", function () {
@@ -560,6 +654,7 @@
       if (!listed || typeof listed !== "object") return null;
       var sizes = {};
       var wire = {};
+      var budgetSizes = {};
       var total = 0;
       Object.keys(listed).forEach(function (path) {
         var asset = listed[path] || {};
@@ -569,9 +664,10 @@
         if (!isFinite(wireSize) || wireSize < 0) wireSize = size;
         sizes[path] = size;
         wire[path] = wireSize;
+        if (isFinite(Number(asset.budget)) && Number(asset.budget) >= 0) budgetSizes[path] = Number(asset.budget);
         total += wireSize;
       });
-      return total > 0 ? { total: total, sizes: sizes, wire: wire, estimated: parsed.estimated === true } : null;
+      return total > 0 ? { total: total, sizes: sizes, wire: wire, budgetSizes: budgetSizes, estimated: parsed.estimated === true, budget: parsed.budget || null, lazy_chunks: parsed.lazy_chunks || {} } : null;
     } catch (e) {
       return null;
     }
@@ -640,6 +736,7 @@
       recordByteSample(lastByteAt);
     }
     if (watchStartedAt !== null) renderProgress();
+    notifySnapshotListeners();
   }
 
   function listenForWorkerProgress() {

@@ -298,10 +298,12 @@ export function JobQuestionPanel({
       <div>
         <h2 className="font-semibold">{t("question_panel_title")}</h2>
         <p className="text-sm text-text-secondary">{t("question_panel_consequence")}</p>
-        <p className="text-xs text-text-muted">{t("question_policy_effective", {
+        <p className="text-xs text-text-muted">
+          {t("question_policy_effective", {
             level: t(`question_eagerness.levels.${job.question_eagerness}.label`, { ns: "settings", defaultValue: job.question_eagerness }),
             source: t(`question_policy_source.${job.question_eagerness_source}`, { defaultValue: job.question_eagerness_source })
-          })}</p>
+          })}
+        </p>
       </div>
       <AgentQuestions questions={questions} onAnswered={(item, answers) => answer(item as WorkflowAgentQuestion, answers)} onNotice={onNotice} />
       <div className="grid gap-2 sm:grid-cols-2">
@@ -1206,7 +1208,17 @@ function SummaryTab({
               </KeyValue>
               {payload.job.finished_at ? (
                 <KeyValue label={t("detail_closed")}>
-                  <AbsoluteTimestamp value={payload.job.finished_at} /> ({payload.job.closure_reason || "unspecified"})
+                  <AbsoluteTimestamp value={payload.job.finished_at} /> ({payload.job.closure_reason || t("closure_unspecified")})
+                  {payload.job.closure_provenance ? (
+                    <span className="ml-1 text-xs text-gray-500 dark:text-gray-400">
+                      {t("closure_provenance", {
+                        actor: payload.job.closure_provenance.actor_type,
+                        via: payload.job.closure_provenance.via
+                      })}
+                      {payload.job.closure_provenance.references.map((reference) => ` · ${reference.type.toUpperCase()}-${reference.id}`).join("")}
+                      {payload.job.closure_provenance.note ? ` · ${payload.job.closure_provenance.note}` : ""}
+                    </span>
+                  ) : null}
                 </KeyValue>
               ) : null}
               {payload.job.closure_reason === "emergency_landed" ? (

@@ -104,7 +104,7 @@ RSpec.describe "Coworker chat surface" do
     entries = McpToolRegistry.entries(surface: :coworker)
     expect(entries).to all(have_attributes(capability: be_present))
 
-    expect(names).to include("list_jobs", "read_job", "approve_job", "cancel_job")
+    expect(names).to include("list_jobs", "read_job", "approve_job", "close_job")
     expect(names(tier: :deferred)).to include(
       "list_job_workflows", "read_workflow", "read_run_transcript", "send_chat_message"
     )
@@ -265,17 +265,17 @@ RSpec.describe "Coworker chat surface" do
   end
 
   it "preserves a lifecycle tool's mandatory pending action after permission allows the call" do
-    allow_tool(Mcp::Tools::CancelJobTool)
+    allow_tool(Mcp::Tools::CloseJobTool)
     job = Factories.job(repository: repository)
 
-    response = coworker_tool("cancel_job").call(
-      job_id: job.id, reason: "Superseded work", server_context: { chat_session: chat }
+    response = coworker_tool("close_job").call(
+      job_id: job.id, reason: "not_needed", server_context: { chat_session: chat }
     )
 
     expect(response).not_to be_error
     action = chat.pending_actions.find(response_payload(response).fetch("pending_action_id"))
-    expect(action).to have_attributes(action: "cancel_job", state: "pending", requested_by: "agent")
-    expect(action.payload).to eq("job_id" => job.id, "reason" => "Superseded work")
+    expect(action).to have_attributes(action: "close_job", state: "pending", requested_by: "agent")
+    expect(action.payload).to include("job_id" => job.id, "closure_reason" => "not_needed")
     expect(job.reload).to be_open
   end
 

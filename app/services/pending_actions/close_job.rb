@@ -1,0 +1,72 @@
+module PendingActions
+  class CloseJob < Base
+    action_key "close_job"
+    repairs_job!
+
+    def execute
+      job = repair_action_job
+      definition = Job::ClosureReason.fetch(payload.fetch("closure_reason"))
+      references = Array(payload["references"])
+      note = payload["note"].to_s.strip.presence
+      validate_requirements!(definition, references, note)
+      canonical_job = canonical_job_for(definition, references, job)
+
+      progress!("Closing #{job.slug} as #{definition.reason}...")
+      actor = action.subject
+      actor_type = closure_actor_type(actor)
+      actor_id = actor&.id || (action.requested_by == "agent" ? action.chat_session_id : user.id)
+      StateTransition.with_source("operator", user:, reason: definition.reason,
+                                  metadata: { "actor_type" => actor_type,
+                                              "actor_id" => actor_id,
+                                              "chat_session_id" => action.chat_session_id,
+                                              "via" => "tool" }.compact) do
+        ApplicationRecord.transaction do
+          job.cancel_active_execution!
+          job.update!(canonical_job:) if canonical_job
+          job.close_with_reason!(definition.reason, references:, note:)
+        end
+      end
+      job.reload
+    end
+
+    def validate_payload(errors)
+      errors.add(:payload, "job_id is required") unless payload["job_id"].present?
+      definition = Job::ClosureReason.find(payload["closure_reason"])
+      errors.add(:payload, "closure_reason is invalid") unless definition
+      validate_requirements!(definition, Array(payload["references"]), payload["note"], errors:) if definition
+    end
+
+    def execution_label = "Closing job..."
+    def action_detail = "job_id: #{payload['job_id']}, closure_reason: #{payload['closure_reason']}"
+    def presentation_label = "Close #{presentation_job_slug} as #{payload['closure_reason']}"
+    def presentation_detail = payload["note"].presence
+
+    private
+
+    def canonical_job_for(definition, references, job)
+      return unless definition.reason == "duplicate"
+
+      reference = references.find { |candidate| candidate.to_h.stringify_keys["type"] == "job" }
+      raise ArgumentError, "duplicate requires a canonical Job reference" unless reference
+
+      id = reference.to_h.stringify_keys.fetch("id")
+      canonical = user.admin? ? Job.find(id) : Job.visible_to(user).find(id)
+      if canonical == job || canonical.repository_id != job.repository_id
+        raise ArgumentError, "duplicate canonical Job must be another accessible Job in the same repository"
+      end
+      canonical
+    end
+
+    def closure_actor_type(actor)
+      Job::ClosureActor.type_for(actor, requested_by: action.requested_by)
+    end
+
+    def validate_requirements!(definition, references, note, errors: nil)
+      messages = []
+      messages << "#{definition.reason} requires a reference" if definition.requires_reference && references.empty?
+      messages << "#{definition.reason} requires a note" if definition.requires_note && note.to_s.strip.blank?
+      return messages.each { |message| errors.add(:payload, message) } if errors
+      raise ArgumentError, messages.join(", ") if messages.any?
+    end
+  end
+end

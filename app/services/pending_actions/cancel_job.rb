@@ -14,7 +14,7 @@ module PendingActions
           validate_cancellable!
           action_job.cancel_active_execution!
           action_job.update!(canonical_job: canonical_job)
-          action_job.close_with_reason!(closure_reason(canonical_job))
+          action_job.close_with_reason!(closure_reason(canonical_job), references: [ canonical_job ].compact)
         end
       end
       action_job.reload
@@ -69,7 +69,7 @@ module PendingActions
     def audit_metadata(canonical_job)
       actor = action.subject || user
       {
-        "actor_type" => actor.class.polymorphic_name,
+        "actor_type" => Job::ClosureActor.type_for(action.subject, requested_by: action.requested_by),
         "actor_id" => actor.id,
         "chat_session_id" => action.chat_session_id,
         "human_reason" => payload["reason"].presence || action.reason.presence || "Operator cancelled Job.",

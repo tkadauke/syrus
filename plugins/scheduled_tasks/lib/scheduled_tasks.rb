@@ -32,6 +32,9 @@ module ScheduledTasks
              "metrics_dashboard:tab" => "ScheduledTasks::MetricsDashboardTabs",
              "calendar:event_source" => "ScheduledTasks::CalendarEventSource"
     toolkit chat_tools: "ScheduledTasks::ChatToolSet", permissions: "ScheduledTasks::PermissionProvider"
+    workflow_kinds closure_reasons: [
+      { reason: "replaced_by_scheduled_task", category: "bookkeeping" }
+    ]
     surface filter_chips: { job: { "scheduled_task_id" => "ScheduledTasks::Filters::ScheduledTaskId" } }
 
     cli_commands [

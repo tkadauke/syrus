@@ -11,6 +11,9 @@ RSpec.describe "Coworkers workflow kinds declaration" do
     expect(Job::Kind.values).to include("coworker_task")
     expect(Job::Kind.infrastructure_values).to include("coworker_task")
     expect(Job::Kind.issueless?("coworker_task")).to be(true)
+    expect(Job::ClosureReason.fetch("coworker_task")).to have_attributes(
+      category: "bookkeeping", agent_without_confirmation: true
+    )
     expect(Workflow::TriggerKind.by_kind.fetch("coworker_run")).to have_attributes(
       runtime_role: "infrastructure", owns_job_lifecycle: true
     )

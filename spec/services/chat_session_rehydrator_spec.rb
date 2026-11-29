@@ -32,7 +32,6 @@ RSpec.describe ChatSessionRehydrator do
 
     it "uses providers registered at runtime" do
       rehydrator = Class.new
-
       # The registry is process-global; tear the registration down so
       # "oracle" stays unknown for every example that runs after this one.
       teardown = described_class.register("oracle", rehydrator)

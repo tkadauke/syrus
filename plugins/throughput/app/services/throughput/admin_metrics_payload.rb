@@ -135,7 +135,7 @@ module Throughput
 
     # `Job::TERMINAL_STATES` also includes the legacy `no_change_needed`
     # state. Current no-change closures land in `state: "closed"` with
-    # `closure_reason: "no_changes"` (see `Job#mark_no_change_needed`'s own
+    # `closure_reason: "not_needed"` (see the no-change lifecycle path's own
     # comment); `no_change_needed` rows are old/operator-forced repair
     # transitions and are intentionally not counted as "closed" here.
     def closed_ats

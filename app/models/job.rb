@@ -596,7 +596,7 @@ class Job < ApplicationRecord
   # A Job marked investigation-only at creation time: no PR is expected.
   # Drives Workflows::Investigation (prepare -> investigate -> submit_report)
   # instead of Workflows::Initial in #create_initial_run, so a blank diff
-  # never dead-ends the Job in the generic no_changes closure with no
+  # never dead-ends the Job in the generic not_needed closure with no
   # narrative captured.
   #
   # Set either by InvestigationJobs::Creator (a `direct` Job from a confirmed
@@ -687,7 +687,7 @@ class Job < ApplicationRecord
     state :coding
     state :failed
     # Legacy semi-terminal state for older no-change outcomes. New automatic
-    # no-change outcomes close the Job with closure_reason=no_changes.
+    # no-change outcomes close the Job with closure_reason=not_needed.
     state :no_change_needed
     state :approved
     state :landing
@@ -817,7 +817,7 @@ class Job < ApplicationRecord
     end
 
     # Legacy repair transition for old no-change rows. Normal no-change
-    # propagation now closes the Job with closure_reason=no_changes.
+    # propagation now closes the Job with closure_reason=not_needed.
     event :mark_no_change_needed do
       transitions from: :running, to: :no_change_needed
     end
@@ -1238,11 +1238,35 @@ class Job < ApplicationRecord
 
   # Closing refreshes the Epic's state, so the Epic is locked before the Job
   # row is written (NY40, parents before children).
-  def close_with_reason!(reason)
+  def close_with_reason!(reason, references: [], note: nil, actor_type: nil, actor_id: nil, via: nil)
+    reason = ClosureReason.normalize(reason)
+    definition = ClosureReason.fetch(reason)
+    references = Array(references).filter_map do |reference|
+      model_type = reference.class.respond_to?(:model_name) ? reference.class.model_name.element : nil
+      if model_type.in?(%w[job epic]) && reference.respond_to?(:id)
+        { "type" => model_type, "id" => reference.id }
+      elsif reference.respond_to?(:to_h)
+        reference.to_h.stringify_keys.presence
+      else
+        reference.presence
+      end
+    end
+
+    metadata = {
+      "actor_type" => actor_type,
+      "actor_id" => actor_id,
+      "via" => via,
+      "closure_references" => references,
+      "closure_note" => note.to_s.strip.presence
+    }.compact
     transaction do
       Lineage.lock!(self)
-      update!(closure_reason: reason)
-      close!
+      StateTransition.with_source(StateTransition.current_source, user: StateTransition.current_user,
+                                  reason: definition.reason,
+                                  metadata: StateTransition.current_reason_metadata.merge(metadata)) do
+        update!(closure_reason: definition.reason)
+        close!
+      end
     end
   end
   def approve_for_landing!
@@ -1533,21 +1557,12 @@ class Job < ApplicationRecord
     LandingFailureCode.resolve(landing_failure_code) ||
       LandingFailureCode.legacy_from_reason(landing_failure_reason)
   end
-  # The closure reason an operator (or the close_job_successfully chat/admin
+  # The closure reason an operator (or the close_job chat
   # tool) applies to an investigation Job after reviewing its submitted
   # report -- see Workflows::Investigation. Investigation Jobs never close
   # themselves; this is only ever applied by an explicit operator action.
   INVESTIGATION_REPORTED_CLOSURE_REASON = "investigation_reported".freeze
-  SUCCESSFUL_CLOSURE_REASONS = [
-    "pr_merged",
-    "external_pr_merged",
-    "pr_approved",
-    "no_changes",
-    "promotion_landed",
-    "hotfix_sync_landed",
-    INVESTIGATION_REPORTED_CLOSURE_REASON,
-    "emergency_landed"
-  ].freeze
+  SUCCESSFUL_CLOSURE_REASONS = ClosureReason.successful_values
   # --- needs_attention flag --------------------------------------------------
   # Called by RunJob after a non-rebase run fails. Increments the
   # failure counter and auto-closes the job if the configured threshold
@@ -2501,7 +2516,7 @@ class Job < ApplicationRecord
   end
 
   def saved_change_to_stack_parent_resolved_terminal?
-    state_changed_in_transaction? && closed? && closure_reason.in?(%w[ pr_merged no_changes ])
+    state_changed_in_transaction? && closed? && closure_reason.in?(%w[ pr_merged not_needed ])
   end
 
   def saved_change_to_successful_closed_dependency?
@@ -2510,7 +2525,7 @@ class Job < ApplicationRecord
 
   def saved_change_needs_landing_queue_processor?
     return true if state_changed_in_transaction? && approved?
-    return true if state_changed_in_transaction? && closed? && closure_reason.in?(%w[ pr_merged no_changes ])
+    return true if state_changed_in_transaction? && closed? && closure_reason.in?(%w[ pr_merged not_needed ])
     return true if saved_change_to_priority? && priority == "urgent" && (approved? || landing?)
 
     false

@@ -15,7 +15,7 @@ module Steps
   # direct push (there's no PR, but the ref movement is complete), a real
   # PR number and "open"/"merged" for the PR-based modes. Only a direct push
   # or an immediate auto-merge closes the anchor Job (closure_reason:
-  # "promotion_landed"); a PR left open for manual/gated merge leaves the
+  # "pr_merged"); a PR left open for manual/gated merge leaves the
   # Job open so the operator sees it's still awaiting action.
   class PromotionPublish < Base
     include MergeLockControl
@@ -108,7 +108,7 @@ module Steps
 
       record_promotion_link!(pr_number: nil, pr_state: "merged")
       log("promotion_publish: pushed #{source_branch} -> #{target_branch} directly (#{workflow.slug})")
-      close_job!("promotion_landed")
+      close_job!("pr_merged")
     rescue GitRunner::GitError => e
       raise unless push_rejected?(e)
 
@@ -120,7 +120,7 @@ module Steps
       existing = existing_promotion_pr
       if existing.state == :merged
         record_promotion_link!(pr_number: existing.number, pr_state: "merged")
-        close_job!("promotion_landed")
+        close_job!("pr_merged")
         return
       end
 
@@ -193,7 +193,7 @@ module Steps
 
       record_promotion_link!(pr_number: pr_number, pr_state: "merged")
       log("promotion_publish: auto-merged PR ##{pr_number}")
-      close_job!("promotion_landed")
+      close_job!("pr_merged")
     rescue Octokit::Error => e
       raise StepFailed, "promotion_publish: GitHub merge failed: #{e.message}"
     end
