@@ -204,9 +204,9 @@ class AutoRetryFailureClassifier
   def provider_result(run, problem, reason)
     reason = reason.presence || if problem.code == ProviderAuthFailure::CLASSIFICATION
       "provider authentication token expired"
-    else
+                                else
       "provider refused this content"
-    end
+                                end
     alternate_provider_available = provider_failover_available?(run)
     reason = "#{reason}; another provider is available for retry" if alternate_provider_available
     self.class.declared_problem_result(problem:, alternate_provider_available:, reason:)
