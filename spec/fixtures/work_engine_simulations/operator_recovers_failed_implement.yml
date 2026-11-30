@@ -1,0 +1,45 @@
+name: operator recovery matches automatic failed implement target
+max_ticks: 40
+runner: { auto_retry_failed_jobs: false }
+repository:
+  owner: simulation
+  name: operator-recovers-failed-implement
+jobs:
+  feature:
+    title: Retry the failed implementation through the recovery plan
+    state: failed
+    workflow:
+      kind: initial
+      state: failed
+      work_unit: { state: failed }
+      steps:
+        - kind: implement
+          state: failed
+          run:
+            state: failed
+            agent_outcome: error
+            classification:
+              classification: timeout
+              retryable: true
+              reason: simulated transient implementation failure
+        - kind: pr_open
+          state: queued
+events:
+  - name: recover through the Job page recommendation
+    once: true
+    when:
+      job: { id: feature, state: failed }
+    do:
+      operator_recover: feature
+outcomes:
+  default: success
+expect:
+  jobs:
+    feature: [implemented]
+  events:
+    - operator recovery retry_fresh_session
+    - implement -> success
+    - pr_open -> success
+  queues:
+    active_runs: empty
+    active_work_units: empty

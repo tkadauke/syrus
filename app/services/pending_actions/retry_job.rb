@@ -20,7 +20,7 @@ module PendingActions
         job:, source_workflow:, action: mode.recovery_action, mode: mode_name,
         actor_type: "operator", actor: user, origin: "mcp_retry_job",
         reason: payload["reason"].presence || action.reason, guidance: payload["context"]
-      ) { mode.execute }
+      ) { |plan| mode_name == "failed_step" ? mode.execute(plan:) : mode.execute }
       raise ArgumentError, result.error unless result.success?
 
       result.workflow

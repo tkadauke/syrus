@@ -1,0 +1,37 @@
+name: automatic recovery matches operator failed implement target
+max_ticks: 40
+repository:
+  owner: simulation
+  name: automatic-recovers-failed-implement
+jobs:
+  feature:
+    title: Retry the failed implementation automatically
+    state: failed
+    workflow:
+      kind: initial
+      state: failed
+      work_unit:
+        state: failed
+      steps:
+        - kind: implement
+          state: failed
+          run:
+            state: failed
+            agent_outcome: error
+            classification:
+              classification: timeout
+              retryable: true
+              reason: simulated transient implementation failure
+        - kind: pr_open
+          state: queued
+outcomes:
+  default: success
+expect:
+  jobs:
+    feature: [implemented]
+  events:
+    - implement -> success
+    - pr_open -> success
+  queues:
+    active_runs: empty
+    active_work_units: empty
