@@ -72,7 +72,7 @@ RSpec.describe ContainerExecution::SeedImage do
     expect(described_class.new(request(workflow: workflow), runner: runner).resolve).to eq("ruby:3.4")
   end
 
-  it "builds a deterministic image from a declared Dockerfile and context" do
+  it "fails closed instead of building a worker-local image when the Runtime Image Service is unavailable" do
     enable_devcontainer
     ENV["SYRUS_CONTAINER_EXECUTION_HOST_PATHS"] = "#{@workspace}=#{@workspace}"
     FileUtils.mkdir_p(File.join(@workspace, ".devcontainer"))
@@ -85,80 +85,11 @@ RSpec.describe ContainerExecution::SeedImage do
       build: { "dockerfile" => "Dockerfile.dev", "context" => "..", "args" => { "RUBY_VERSION" => "3.4" } }
     )
     allow(ContainerExecution::DevcontainerSpec).to receive(:for_job).and_return(spec)
-    runner = runner_returning(failure, failure, success)
+    runner = runner_returning(failure)
 
-    expect(described_class.new(request, runner: runner).resolve).to eq("syrus-devcontainer:#{'a' * 24}")
-    expect(runner).to have_received(:capture3).with(
-      "/usr/bin/docker", "build", "--tag", "syrus-devcontainer:#{'a' * 24}",
-      "--file", File.join(@workspace, ".devcontainer", "Dockerfile.dev"),
-      "--build-arg", "RUBY_VERSION=3.4", @workspace
-    )
-  end
-
-  it "builds exactly once when two Workflows resolve the same revision concurrently" do
-    enable_devcontainer
-    ENV["SYRUS_CONTAINER_EXECUTION_HOST_PATHS"] = "#{@workspace}=#{@workspace}"
-    repository = instance_double(Repository, id: 42)
-    spec = ContainerExecution::DevcontainerSpec::Result.new(
-      config: { "build" => { "dockerfile" => "Dockerfile", "context" => ".." } },
-      source: ".devcontainer/devcontainer.json",
-      revision: "d" * 40
-    )
-    tag = "syrus-devcontainer:#{spec.fingerprint.first(24)}"
-    semaphore = ConcurrentSemaphore.new
-    image_store = ConcurrentImageStore.new
-    runners = 2.times.map { ConcurrentRunner.new(semaphore, image_store) }
-    artifact = { "config" => spec.config, "source" => spec.source, "revision" => spec.revision }
-    requests = 2.times.map do
-      request(repository: repository, workflow: instance_double(Workflow, artifact: artifact))
-    end
-
-    threads = requests.zip(runners).map do |concurrent_request, runner|
-      Thread.new do
-        described_class.new(
-          concurrent_request,
-          runner: runner,
-          semaphore: semaphore,
-          sleeper: ->(_) { Thread.pass },
-          image_namespace: "shared-daemon"
-        ).resolve
-      end
-    end
-
-    expect(threads.map(&:value)).to all(eq(tag))
-    expect(image_store.build_count).to eq(1)
-    namespace_key = Digest::SHA256.hexdigest("shared-daemon").first(16)
-    expect(semaphore.keys).to all(eq("devcontainer_build:#{namespace_key}:42:#{'d' * 40}"))
-  end
-
-  it "does not serialize builds in distinct worker-local Docker image stores" do
-    enable_devcontainer
-    ENV["SYRUS_CONTAINER_EXECUTION_HOST_PATHS"] = "#{@workspace}=#{@workspace}"
-    repository = instance_double(Repository, id: 42)
-    spec = ContainerExecution::DevcontainerSpec::Result.new(
-      config: { "build" => { "dockerfile" => "Dockerfile", "context" => ".." } },
-      source: ".devcontainer/devcontainer.json",
-      revision: "e" * 40
-    )
-    artifact = { "config" => spec.config, "source" => spec.source, "revision" => spec.revision }
-    semaphore = ConcurrentSemaphore.new
-    runners = [ LocalImageRunner.new, LocalImageRunner.new ]
-
-    threads = runners.each_with_index.map do |runner, index|
-      concurrent_request = request(repository: repository, workflow: instance_double(Workflow, artifact: artifact))
-      Thread.new do
-        described_class.new(
-          concurrent_request,
-          runner: runner,
-          semaphore: semaphore,
-          image_namespace: "worker-daemon-#{index}"
-        ).resolve
-      end
-    end
-
-    expect(threads.map(&:value)).to all(eq("syrus-devcontainer:#{spec.fingerprint.first(24)}"))
-    expect(runners.sum(&:build_count)).to eq(2)
-    expect(semaphore.keys.uniq.size).to eq(2)
+    expect { described_class.new(request, runner: runner).resolve }
+      .to raise_error(ContainerExecution::SeedImage::BuildError, /Runtime Image Service registry is required/)
+    expect(runner).not_to have_received(:capture3).with("/usr/bin/docker", "build", anything)
   end
 
   it "translates devcontainer build paths into the Docker host namespace" do
@@ -174,11 +105,12 @@ RSpec.describe ContainerExecution::SeedImage do
       build: { "dockerfile" => "Dockerfile", "context" => ".." }
     )
     allow(ContainerExecution::DevcontainerSpec).to receive(:for_job).and_return(spec)
-    runner = runner_returning(failure, failure, success)
+    runner = runner_returning(success)
+    images = FakeRuntimeImages.new
 
-    expect(described_class.new(request, runner: runner).resolve).to eq("syrus-devcontainer:#{'b' * 24}")
+    expect(described_class.new(request, runner: runner, images: images).resolve).to start_with("registry.test/")
     expect(runner).to have_received(:capture3).with(
-      "/usr/bin/docker", "build", "--tag", "syrus-devcontainer:#{'b' * 24}",
+      "/usr/bin/docker", "build", "--tag", "syrus-devcontainer-build:#{'b' * 24}",
       "--file", "#{host_workspace}/.devcontainer/Dockerfile", host_workspace
     )
   end
@@ -196,7 +128,7 @@ RSpec.describe ContainerExecution::SeedImage do
     allow(ContainerExecution::DevcontainerSpec).to receive(:for_job).and_return(spec)
     runner = runner_returning(failure)
 
-    expect { described_class.new(request, runner: runner).resolve }
+    expect { described_class.new(request, runner: runner, images: FakeRuntimeImages.new).resolve }
       .to raise_error(ContainerExecution::SeedImage::BuildError, /not visible to the Docker host/)
   end
 
@@ -373,52 +305,6 @@ RSpec.describe ContainerExecution::SeedImage do
 
     def wait_for_rejection
       @mutex.synchronize { @rejected.wait(@mutex) until @rejected_once }
-    end
-  end
-
-  class ConcurrentRunner
-    def initialize(semaphore, image_store)
-      @semaphore = semaphore
-      @image_store = image_store
-    end
-
-    def capture3(_docker, command, *)
-      if command == "image"
-        status = @image_store.built? ? success : failure
-        [ "", "", status ]
-      else
-        @image_store.start_build
-        @semaphore.wait_for_rejection
-        @image_store.finish_build
-        [ "", "", success ]
-      end
-    end
-
-    private
-
-    def success = SeedImageCommandStatus.new(true, 0)
-    def failure = SeedImageCommandStatus.new(false, 1)
-  end
-
-  class ConcurrentImageStore
-    attr_reader :build_count
-
-    def initialize
-      @mutex = Mutex.new
-      @built = false
-      @build_count = 0
-    end
-
-    def built?
-      @mutex.synchronize { @built }
-    end
-
-    def start_build
-      @mutex.synchronize { @build_count += 1 }
-    end
-
-    def finish_build
-      @mutex.synchronize { @built = true }
     end
   end
 

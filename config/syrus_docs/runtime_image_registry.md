@@ -40,11 +40,23 @@ Workers keep pulled images in their local container engine, keyed by immutable d
 
 ## Built devcontainers
 
-When the registry is configured, a devcontainer that builds from a Dockerfile is built once per repository revision and devcontainer fingerprint, exported, and published to the repository's own registry repository. Every worker then pulls and runs it by immutable digest, so workers with separate Docker image stores run the same image and no shared Docker daemon is needed. Concurrent Workflows for the same revision wait on one build across the whole fleet.
+A devcontainer that builds from a Dockerfile is built once per repository revision and devcontainer fingerprint, exported, and published to the repository's own registry repository. Every worker then pulls and runs it by immutable digest, so workers with separate Docker image stores run the same image and no shared Docker daemon is needed. Concurrent Workflows for the same revision wait on one build across the whole fleet.
 
 - Publication needs a container engine that saves images as an OCI layout (current Docker with the containerd image store, or Podman). An engine that cannot is reported as an export failure.
 - Devcontainers that name an `image` keep that reference. The digest the engine holds for it is recorded on the Workflow as the `container_execution_image_resolution` artifact.
-- Without a configured registry, builds fall back to a tag in the worker's own Docker daemon, as before.
+- Without a configured registry, Dockerfile-based devcontainers fail closed. Repositories may still declare an external `image`; Syrus pulls that reference and records the resolved digest on the Workflow. Syrus never treats a worker-local build tag as the durable image.
+
+## v1 enablement, upgrade, and emergency repair
+
+Keep `coworker_custom_environments` disabled during installation and upgrades. The OCI registry is an operator-provided dependency; Syrus does not install or operate one. Configure distinct builder, worker, and administrator credentials, run `bin/rails runtime_images:diagnose`, promote a compatible standard coworker base, and confirm **Admin → Environment Operations** reports healthy builder isolation, scanning, confined workers, queues, cache, and retention. Enabling the Labs flag is refused until those prerequisites are healthy.
+
+For a normal upgrade, leave the flag disabled until migrations and all web and worker replicas are on the new release, then diagnose the registry and verify the active base before enabling it again. Existing active custom revisions and audit evidence remain preserved while disabled. Base or provider-runtime upgrades rebuild unchanged source through the full verification policy; prior publication authority may be reused only for that unchanged-source rebuild.
+
+For emergency disablement, turn off `coworker_custom_environments`. New turns use the compatible standard base; running turns retain their pinned digest unless a severe revocation terminates them. The switch does not stop the generic Runtime Image Service or repository devcontainers and does not delete images, source, provenance, or audit evidence. Publication, queued custom builds, automatic rebuilds, and custom-image selection remain blocked.
+
+Rollback only to a compatible, verified, non-revoked digest. The active coworker image plus two rollback images are retained by default, and repeated pre-agent startup failures may atomically restore the immediately previous image under the recorded publication authority. A severe security event should revoke the digest, which blocks new launches and terminates matching live turns.
+
+The repair plane stays available while the feature is disabled. Use **Admin → Environment Operations** to inspect restricted evidence, reset a coworker to the standard base, revoke an image, reconcile registry state, run retention, or explicitly purge an orphan after excluding an in-flight publication. Restore registry and scanner health, promote or roll back to a compatible base, rerun `bin/rails runtime_images:diagnose`, and only then re-enable the feature. Never recover by running a local tag, host process, or unconfined container.
 
 ## Retention and cleanup
 

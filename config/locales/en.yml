@@ -28,6 +28,9 @@
 #       enabled: "ON"
 
 en:
+  errors:
+    messages:
+      prerequisites_unhealthy: "cannot be enabled until every prerequisite is healthy"
   agent_questions:
     recorded: "Question(s) recorded. End your turn now."
     answered: "Answer submitted. The workflow will continue."
@@ -1036,6 +1039,7 @@ en:
 
     admin_features:
       not_found: "Feature not found."
+      prerequisites_unhealthy: "This feature cannot be enabled until every prerequisite is healthy."
 
     admin_invitations:
       created: "Invitation created for %{email}."

@@ -15,6 +15,7 @@ class Feature < ApplicationRecord
   validates :category, presence: true
   validates :name, presence: true
   validate :beta_mode_enabled_when_enabling_experimental
+  validate :feature_behavior_allows_enablement
 
   attr_accessor :name_i18n_key, :description_i18n_key
 
@@ -168,6 +169,13 @@ class Feature < ApplicationRecord
     enabled? && (AppSetting.beta_mode_enabled? || !experimental?)
   end
 
+  def behavior
+    return @behavior if defined?(@behavior_slug) && @behavior_slug == slug
+
+    @behavior_slug = slug
+    @behavior = Feature::Behavior.for(self)
+  end
+
   private
 
   def beta_mode_enabled_when_enabling_experimental
@@ -178,6 +186,8 @@ class Feature < ApplicationRecord
 
     errors.add(:enabled, "requires beta mode for beta or experimental features")
   end
+
+  def feature_behavior_allows_enablement = behavior.validate_enablement
 
   def clear_request_enabled_cache
     self.class.clear_enabled_cache!(slug)

@@ -1,4 +1,7 @@
 de:
+  errors:
+    messages:
+      prerequisites_unhealthy: "kann erst aktiviert werden, wenn alle Voraussetzungen fehlerfrei sind"
   agent_questions:
     recorded: "Frage(n) gespeichert. Beende jetzt deinen Durchlauf."
     answered: "Antwort gesendet. Der Workflow wird fortgesetzt."
@@ -981,6 +984,7 @@ de:
 
     admin_features:
       not_found: "Feature nicht gefunden."
+      prerequisites_unhealthy: "Dieses Feature kann erst aktiviert werden, wenn alle Voraussetzungen fehlerfrei sind."
 
     admin_invitations:
       created: "Einladung für %{email} erstellt."

@@ -24,4 +24,15 @@ RSpec.describe RuntimeImages::Verifications::Attestor do
     rejected = described_class.new.issue!(attempt(number: 2, state: "rejected", failure_class: "policy"), current: true)
     expect(RuntimeImageRevocationCandidate.last).to have_attributes(prior_attestation: prior, triggering_attestation: rejected, reason_code: "high_vulnerability")
   end
+
+  it "refuses forged evidence bindings instead of issuing an attestation for another digest" do
+    forged = attempt(number: 1, state: "accepted")
+    RuntimeImageVerificationAttempt.where(id: forged.id)
+      .update_all(image_digest: "sha256:#{'f' * 64}")
+    forged.reload
+
+    expect { described_class.new.issue!(forged, current: true) }
+      .to raise_error(ActiveRecord::RecordInvalid, /Image digest/)
+    expect(image.runtime_image_verification_attestations).to be_empty
+  end
 end

@@ -34,12 +34,11 @@ module ContainerExecution
     RESOLUTION_ARTIFACT_KEY = "container_execution_image_resolution".freeze
 
     def initialize(request, runner: Open3, semaphore: SolidQueue::Semaphore, sleeper: ->(duration) { sleep(duration) },
-                   image_namespace: Configuration.docker_image_namespace, images: Syrus::Host::RuntimeImages)
+                   images: Syrus::Host::RuntimeImages)
       @request = request
       @runner = runner
       @semaphore = semaphore
       @sleeper = sleeper
-      @image_namespace = image_namespace
       @images = images
     end
 
@@ -60,12 +59,17 @@ module ContainerExecution
       return yield Configuration.image unless spec
       return yield pull(spec.image, spec) if spec.image
 
-      @images.available? ? with_published_image(spec, &block) : yield(build_local(spec))
+      unless @images.available?
+        raise BuildError,
+          "a Runtime Image Service registry is required to build repository devcontainers; configure the OCI registry or declare an external image"
+      end
+
+      with_published_image(spec, &block)
     end
 
     private
 
-    attr_reader :request, :runner, :semaphore, :sleeper, :image_namespace
+    attr_reader :request, :runner, :semaphore, :sleeper
 
     def requested_runtime_image
       request.workload_policy&.runtime_image if request.workload_policy&.respond_to?(:runtime_image)
@@ -159,18 +163,6 @@ module ContainerExecution
     def owner_ref = "repo-#{request.job.repository.id}"
     def source_ref(spec) = "rev-#{spec.revision.to_s.first(40)}-#{spec.fingerprint.first(24)}"
 
-    # No registry is configured: fall back to a tag in this worker's own
-    # Docker daemon.
-    def build_local(spec)
-      tag = "syrus-devcontainer:#{spec.fingerprint.first(24)}"
-      return tag if image_present?(tag)
-
-      with_build_lock(spec) do
-        build_image(spec, tag) unless image_present?(tag)
-      end
-      tag
-    end
-
     def build_image(spec, tag)
       build_config = spec.build.is_a?(Hash) ? spec.build : {}
       spec_directory = File.dirname(spec.source)
@@ -183,10 +175,7 @@ module ContainerExecution
     end
 
     def with_build_lock(spec)
-      # Published images are shared fleet-wide, so the lock must be too. Only
-      # the worker-local fallback is scoped to one Docker image store.
-      scope = @images.available? ? "fleet" : Digest::SHA256.hexdigest(image_namespace).first(16)
-      lock = BuildLock.new("devcontainer_build:#{scope}:#{request.job.repository.id}:#{spec.revision}")
+      lock = BuildLock.new("devcontainer_build:fleet:#{request.job.repository.id}:#{spec.revision}")
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + BUILD_LOCK_TIMEOUT
       acquired = false
 

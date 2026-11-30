@@ -296,7 +296,11 @@ RSpec.describe Steps::Grader, :ci_only do
       instance_double(ProcessRunner, run: fake_result)
     end
 
-    handler.call
+    # Keep the interval-based sink from flushing between simulated chunks when
+    # a heavily loaded CI worker takes more than a second to construct the
+    # ProcessRunner double. This example exercises end-of-stream coalescing;
+    # interval flushing is covered by the shared sink examples.
+    freeze_time { handler.call }
 
     log_entries = run.reload.job_logs.where(kind: "grade_log").order(:sequence).pluck(:chunk)
     expect(log_entries.length).to eq(1)

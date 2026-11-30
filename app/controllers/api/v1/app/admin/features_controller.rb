@@ -21,6 +21,14 @@ module Api
             if feature.update(enabled: feature_params.fetch(:enabled))
               render json: { feature: feature_payload(feature) }
             else
+              if (error = feature.errors.where(:enabled, :prerequisites_unhealthy).first)
+                readiness = error.options.fetch(:value)
+                render json: {
+                  error: { code: "feature_prerequisites_unhealthy", message: I18n.t("api.admin_features.prerequisites_unhealthy") },
+                  readiness: readiness
+                }, status: :unprocessable_content
+                return
+              end
               if feature.errors.added?(:enabled, "requires beta mode for beta or experimental features")
                 render json: {
                   error: {
@@ -97,7 +105,7 @@ module Api
               enabled: feature.effective_enabled?,
               name_i18n_key: feature.name_i18n_key,
               description_i18n_key: feature.description_i18n_key
-            }
+            }.merge(feature.behavior.payload)
           end
 
           def feature_params
