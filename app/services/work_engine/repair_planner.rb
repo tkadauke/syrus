@@ -935,7 +935,6 @@ module WorkEngine
         def self.action_for_plan(plan:, delayed_provider_retry:, retry_budget_available:, retry_whole_workflow_safe:,
                                  branch_rewritten:, session_available:, workspace_available:)
           return :operator_review_retryable_failure unless plan.automatic?
-          return :rebuild_work_unit if plan.recommended_action == "rebuild_unit"
           return :retry_budget_exhausted_plan unless retry_budget_available
           return :schedule_delayed_provider_retry if plan.recommended_action == "wait" && delayed_provider_retry
           return :retry_workflow if plan.recommended_action == "fresh_implementation" && retry_whole_workflow_safe
