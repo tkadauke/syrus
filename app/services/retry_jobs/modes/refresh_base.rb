@@ -14,7 +14,7 @@ module RetryJobs
           "base_ref" => job.effective_base_branch)
       end
 
-      def execute
+      def execute(plan: nil)
         BaseRefreshRetryEnqueuer.call(job: job, source_workflow: source_workflow, reason: reason)
       end
 
