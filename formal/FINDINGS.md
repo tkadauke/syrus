@@ -9755,7 +9755,13 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   readiness loss after enabling is handled at turn start, which blocks rather
   than falls back.
 
-Checked through main `e7974bb889`. Each loop iteration continues from there:
+- Main through `b8180ae708` (iOS search and Spotlight, Siri Shortcuts, App
+  Intents, universal links). The one server change, the unauthenticated
+  `apple-app-site-association` endpoint, serves only the configured app IDs
+  (public by Apple's design, validated against `TEAMID.bundle`) and fixed path
+  patterns, and 404s when none is configured.
+
+Checked through main `b8180ae708`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
