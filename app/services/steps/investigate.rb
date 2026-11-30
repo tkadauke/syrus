@@ -10,6 +10,7 @@ module Steps
   # submit_report step persisting a narrative report, not by producing a
   # diff, so raise_no_changes_produced! never enters into it.
   class Investigate < Base
+    include AgenticAuthor
     def call
       workspace.setup
       persist_prompt_if_needed

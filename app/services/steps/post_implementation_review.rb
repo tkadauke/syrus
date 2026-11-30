@@ -6,6 +6,7 @@ module Steps
   # tools in the same run MCP context, and the agent must call them even for an
   # empty result.
   class PostImplementationReview < Base
+    include ReviewGate
     TURN_BUDGET = 25
 
     def call

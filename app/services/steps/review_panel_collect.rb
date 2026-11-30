@@ -1,5 +1,6 @@
 module Steps
   class ReviewPanelCollect < Base
+    include ReviewGate
     def call
       details = step.details.to_h
       review_kind = details.fetch("panel_review_kind")
