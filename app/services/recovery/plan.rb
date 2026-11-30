@@ -42,7 +42,12 @@ module Recovery
     def initialize(workflow) = @workflow = workflow
 
     def resolve
-      return from_shape(shape) if shape
+      if shape
+        target = Shapes.target_for(workflow)
+        return gated(shape, target, shape:) unless permitted?(shape, target)
+
+        return from_shape(shape, target)
+      end
       return undeclared("No recoverable step was found for this workflow.") unless failed_step
 
       declaration = recovery_declaration
@@ -83,9 +88,8 @@ module Recovery
       Steps::Base::UNDECLARED
     end
 
-    def from_shape(value)
+    def from_shape(value, target)
       action = shape_action(value)
-      target = Shapes.target_for(workflow)
       shape_run = RetryFailedStepEnqueuer.failure_evidence_run(target)
       shape_explanation = if value.kind == "no_progress"
         workflow.artifact(GraderLoopProgress::STOP_ARTIFACT_KEY).to_h["explanation"].presence
@@ -124,19 +128,19 @@ module Recovery
       false
     end
 
-    def gated(declaration, target)
+    def gated(declaration, target, shape: nil)
       undeclared(
         "The work definition requires an operator to choose how this recovery proceeds.",
-        kind: declaration.code, step: target, declaration:, record_metric: false
+        kind: declaration.code, step: target, declaration:, shape:, record_metric: false
       )
     end
 
-    def undeclared(explanation, kind: "undeclared", step: failed_step, declaration: nil, record_metric: true)
+    def undeclared(explanation, kind: "undeclared", step: failed_step, declaration: nil, shape: nil, record_metric: true)
       Syrus::Metrics.counter(:syrus_recovery_undeclared_total).increment if record_metric
       Result.new(
         kind:, recommended_action: "operator_only", mode: "operator_only",
         headline: "Operator decision needed", explanation:, guidance: :required,
-        workflow:, step:, run:, problem_code:, declaration:, shape: nil, declared: false
+        workflow:, step:, run:, problem_code:, declaration:, shape:, declared: false
       )
     end
 

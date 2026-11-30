@@ -83,15 +83,20 @@ module Mcp::Tools
         recoveries = jobs.to_h do |job|
           source = recovery_source_workflow(job, source_workflow_id)
           decision = RecoveryDecision.for(job:, workflow: source)
-          effective_mode = if mode.to_s == "auto" && decision.kind == "restart_from_base" && decision.evidence[:source_step_id].blank?
-            "auto"
-          elsif mode.to_s == "auto"
+          effective_mode = if mode.to_s == "auto"
             decision.mode
           else
             mode.to_s
           end
           [ job.id, { job:, source:, decision:, effective_mode: } ]
         end
+        operator_decisions = recoveries.values.select { |recovery| recovery[:effective_mode] == "operator_only" }
+        if operator_decisions.any?
+          return Mcp::Tools.invalid(
+            "Recovery requires an operator decision; inspect the recovery evidence and choose an explicit supported retry mode."
+          )
+        end
+
         explicit_restart_required = recoveries.values.select do |recovery|
           mode.to_s == "auto" && recovery[:effective_mode].in?(%w[implementation restart])
         end
