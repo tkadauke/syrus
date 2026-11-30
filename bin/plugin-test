@@ -5,6 +5,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "pathname"
+require "rbconfig"
 require "tmpdir"
 
 plugin_path = ARGV.shift
@@ -65,16 +66,37 @@ Dir.mktmpdir("syrus-plugin-test") do |temporary|
         expect(plugin).to have_clean_plugin_host_surface
         expect(plugin).to have_plugin_frontend
         expect(plugin).to have_matching_plugin_locales
+        ENV["SYRUS_PLUGIN_TEST_VALIDATED"] = "1"
       end
     end
   RUBY
 
-  validation_ok = schema_ok && run.call(host_root.join("bin/rspec").to_s, validation_spec.to_s)
+  specs = mode == "test" ? Dir[plugin_root.join("spec/**/*_spec.rb")].sort : []
+  runner = Pathname.new(temporary).join("plugin_test_runner.rb")
+  results = Pathname.new(temporary).join("plugin_test_results.json")
+  runner.write(<<~RUBY)
+    require "json"
+    require "rspec/core"
+
+    validation_spec, results_path, mode, *plugin_specs = ARGV
+    validation_exit = RSpec::Core::Runner.run([ validation_spec ])
+    tests_exit = nil
+    if mode == "test" && validation_exit.zero? && !plugin_specs.empty?
+      RSpec.clear_examples
+      tests_exit = RSpec::Core::Runner.run(plugin_specs)
+    end
+    File.write(results_path, JSON.generate(validation_exit: validation_exit, tests_exit: tests_exit))
+  RUBY
+
+  runner_ok = schema_ok && run.call(
+    RbConfig.ruby, runner.to_s, validation_spec.to_s, results.to_s, mode, *specs
+  )
+  runner_results = results.exist? ? JSON.parse(results.read) : {}
+  validation_ok = runner_ok && runner_results["validation_exit"] == 0
   result[:validation] = validation_ok ? "passed" : "failed"
 
   if mode == "test" && validation_ok
-    specs = Dir[plugin_root.join("spec/**/*_spec.rb")].sort
-    tests_ok = !specs.empty? && run.call(host_root.join("bin/rspec").to_s, *specs)
+    tests_ok = specs.any? && runner_results["tests_exit"] == 0
     result[:tests] = tests_ok ? "passed" : "failed"
   elsif mode == "test"
     result[:tests] = "skipped"
