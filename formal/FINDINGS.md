@@ -5437,9 +5437,22 @@ other two, an auto-merge and a merge train, had `worker_hostname` and
 `worker_storage_key` both nil when flagged. With no owner, the reconciler
 treats the workspace as local and reads its own disk. `RunJob` records the
 owner for every non-distributed Run, so either something cleared it or the
-Steps that ran there never went through that path. Candidates not yet
-checked: `clear_dead_resume_affinity!` in the other queue repairs, and
-`RunJob`'s own budget path for the Workflow's non-grader Runs.
+Steps that ran there never went through that path. Ruled out (2026-11-30):
+- No reconciler repair touched either Workflow before it was flagged. The
+  activity log shows only the `workspace_missing` recovery and later torn-read
+  `running_step_with_terminal_runs` plans, so neither
+  `clear_dead_resume_affinity!` nor `record_storage_loss!` cleared the owner
+  first.
+- `RunJob`'s pinned-budget path (fixed for graders by F185) cannot have fired
+  in time. Deferral counts are per Run, and the auto-merge was flagged two
+  minutes after its graders started; 40 deferrals take twenty minutes.
+
+Left: the owner was cleared inside a job, by `AutoRetryJob`'s worker-died or
+unprovisioned-worker clear, a planned-execution override, or the
+queue-affinity pending action. Or it was never written. Production exposes
+neither the Workflow's artifacts nor its workspace lifecycle events through
+the admin API, so the next step needs those events (`workflow_workspace_events`
+for the two Workflows), which the operator can read.
 
 ## L28. A host-admission-deferred Run looked jobless to the reconciler — likely explained by F187
 
