@@ -1115,7 +1115,7 @@ RSpec.describe RetryFailedStepEnqueuer do
       reason: "the parent moved again", classified_at: Time.current
     )
 
-    result = described_class.call(workflow: workflow)
+    result = described_class.call(workflow: workflow, failed_step: rebase)
 
     expect(result).to be_success
     expect(result.step).to eq(rebase)
