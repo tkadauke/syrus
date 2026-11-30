@@ -27,7 +27,7 @@ module RetryJobs
       raise NotImplementedError
     end
 
-    def execute
+    def execute(plan: nil)
       raise NotImplementedError
     end
 
