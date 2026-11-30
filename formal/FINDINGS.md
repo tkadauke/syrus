@@ -5165,6 +5165,33 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F187. A Run waiting for a capable worker was re-enqueued every pass -- fixed
+
+**Invariant.** A queued Run that the system is deliberately holding back is
+not a lost Run: the queued-Run classifier does not re-enqueue it while its
+hold is in force.
+
+**Counterexample.** When no live worker satisfies a Run's placement,
+`Run#enqueue_run_job` creates no RunJob. It records a `no_capable_worker`
+start block (on the Workflow and its WorkUnit) and schedules a
+`WorkflowPhaseAdmissionJob`. The queued-Run checks read only RunJobs, so the
+Run looked jobless (`queued_run_without_queue_claim`). Its re-enqueue blocked
+again, and the next pass flagged it again, for as long as no capable worker
+was live. This is the likely shape of Lead L28: a macOS-queue `implement` Run
+re-enqueued on nearly every pass for twenty minutes until the macOS worker
+took it (F184 removed the old failed job that made it look like
+`queued_run_solid_queue_failed_execution` instead). Production does not
+expose the Workflow's start-block artifacts, so the production case is not
+confirmed. The code path is: spec "does not re-enqueue a queued Run whose
+Workflow is waiting for a capable worker" flagged it before the fix.
+
+**Fix.** `classify_queued_runs` skips a Run while its Workflow's start block
+is active (`start_blocked?`, the same check `queued_workflow_without_first_run`
+uses) and names that Run's Step, or no Step. Once the block's check is due
+the Run is flagged as before. The companion spec "still re-enqueues a
+jobless queued Run once its capability block's check is overdue" keeps the
+repair for a lost wake-up.
+
 ## F186. Retrying an infrastructure-only grader_collect failure re-ran the collect, not the grader -- fixed
 
 **Invariant.** A retry of a failed Step can succeed without anything else
@@ -5414,7 +5441,7 @@ Steps that ran there never went through that path. Candidates not yet
 checked: `clear_dead_resume_affinity!` in the other queue repairs, and
 `RunJob`'s own budget path for the Workflow's non-grader Runs.
 
-## L28. A host-admission-deferred Run looked jobless to the reconciler — lead, not fixed
+## L28. A host-admission-deferred Run looked jobless to the reconciler — likely explained by F187
 
 Found with F184. Two queued Runs were re-enqueued on nearly every pass for
 about twenty minutes each, while host admission was deferring them (40

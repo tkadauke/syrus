@@ -1325,6 +1325,40 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
   # (nineteen times in twenty minutes), and never reached the repeated-failure
   # limit, which counts only the Run's own jobs. A mate's failure explains a
   # queued Run only if the Run existed when the job failed.
+  # When no live worker can run a Run, Run#enqueue_run_job creates no RunJob:
+  # it records a no_capable_worker start block and schedules a
+  # WorkflowPhaseAdmissionJob instead. The queued-Run classifier only reads
+  # RunJobs, so such a Run looked jobless, was re-enqueued, blocked again, and
+  # was flagged again on the next pass, for as long as the worker was missing.
+  it "does not re-enqueue a queued Run whose Workflow is waiting for a capable worker" do
+    ensure_solid_queue_test_tables!
+    run.update_columns(state: "queued", created_at: 20.minutes.ago, updated_at: 20.minutes.ago, started_at: nil)
+    workflow.update_columns(state: "running", started_at: 30.minutes.ago)
+    StepDispatcher.record_start_blocked!(
+      workflow, RunQueueResolver::BLOCKED_OUTCOME,
+      backoff: 5.minutes, details: { "step_id" => step.id, "step_kind" => step.kind }
+    )
+
+    result = reconcile(run_id: run.id)
+
+    expect(kind(result, :queued_run_without_queue_claim)).to be_nil
+    expect(result.repair_plans.select { |repair_plan| repair_plan.action == "reenqueue_run" }).to be_empty
+  end
+
+  it "still re-enqueues a jobless queued Run once its capability block's check is overdue" do
+    ensure_solid_queue_test_tables!
+    run.update_columns(state: "queued", created_at: 20.minutes.ago, updated_at: 20.minutes.ago, started_at: nil)
+    workflow.update_columns(state: "running", started_at: 30.minutes.ago)
+    StepDispatcher.record_start_blocked!(
+      workflow, RunQueueResolver::BLOCKED_OUTCOME,
+      backoff: 5.minutes, details: { "step_id" => step.id, "step_kind" => step.kind }
+    )
+
+    result = travel(10.minutes) { reconcile(run_id: run.id) }
+
+    expect(kind(result, :queued_run_without_queue_claim)).to be_present
+  end
+
   describe "a workflow-mate's failed RunJob" do
     let(:later_step) { workflow.steps.create!(kind: "pr_open", position: step.position + 10, state: "queued") }
 

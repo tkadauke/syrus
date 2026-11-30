@@ -434,8 +434,8 @@
         "orphaned_queue_job_reenqueues_elsewhere"
       ],
       "status": "done",
-      "done_by": "F24",
-      "notes": "Production: 103 re-enqueues in a week (~15/day, not deploy-clustered); every sampled one was a new Step's first Run created during an inline drive but not on the driver's next_step walk (graders, landing_fix, panel members), stalled 2–3 min. Fixed F24: held Runs are tracked and every one the driver does not run is handed back at each step boundary and on exit (incl. SIGTERM). InlineHandoff.after_all_owned / after_no_double."
+      "done_by": "F24, F187",
+      "notes": "Production: 103 re-enqueues in a week (~15/day, not deploy-clustered); every sampled one was a new Step's first Run created during an inline drive but not on the driver's next_step walk (graders, landing_fix, panel members), stalled 2–3 min. Fixed F24: held Runs are tracked and every one the driver does not run is handed back at each step boundary and on exit (incl. SIGTERM). InlineHandoff.after_all_owned / after_no_double. F187 (2026-11-30): a Run held back for want of a capable worker gets no RunJob (a start block plus a WorkflowPhaseAdmissionJob), so it was flagged and re-enqueued every pass. It is now skipped while its Workflow's start block is active and names its Step; it is flagged again once the block's check is due."
     },
     {
       "id": "queued-run-orphaned-queue-job",

@@ -757,6 +757,7 @@ module WorkEngine
         next unless workflow&.queued? || workflow&.running?
         next if stale_auto_retry_attempt_for(workflow)
         next if pending_auto_retry_attempt?(workflow, run: run)
+        next if run_start_blocked?(run, workflow)
 
         if sqs.empty?
           issue(
@@ -4079,6 +4080,17 @@ module WorkEngine
         candidate.loop_id == step.loop_id &&
           candidate.iteration == step.iteration + 1
       end
+    end
+
+    # A Run no live worker can take gets no RunJob: Run#enqueue_run_job records
+    # a start block and schedules a WorkflowPhaseAdmissionJob instead, which
+    # these RunJob-only queue checks cannot see. Until that block's check is
+    # due the Run is waiting, not lost; re-enqueueing it only blocked it again.
+    def run_start_blocked?(run, workflow)
+      return false unless start_blocked?(workflow)
+
+      blocked_step_id = start_block_details(workflow).to_h["step_id"]
+      blocked_step_id.blank? || blocked_step_id.to_i == run.step_id
     end
 
     def start_blocked?(workflow)
