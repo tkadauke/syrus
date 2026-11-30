@@ -22,7 +22,8 @@ RSpec.describe WorkEngine::RepairPlanner::Policies::RetryableRunFailure do
     )
   end
 
-  it "gates retryable merge-train rebuild-semantics failures before applying the run retry budget" do
+  it "rebuilds a retryable merge-train build from the real recovery plan without consuming the run retry budget" do
+    expect(Steps::MergeTrainBuild.recovery_for("provider_transient")).to have_attributes(with: :rebuild_unit, automatic: true)
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job:, trigger_kind: "merge_train", state: "failed")
     step = workflow.steps.create!(kind: "merge_train_build", position: 0, state: "failed")
@@ -33,8 +34,8 @@ RSpec.describe WorkEngine::RepairPlanner::Policies::RetryableRunFailure do
     )
     plan = Recovery::Plan.for(workflow, step:, run:)
 
-    expect(plan).to have_attributes(recommended_action: "operator_only", declared?: false, automatic?: false)
-    expect(action_for(plan, retry_budget_available: false)).to eq(:operator_review_retryable_failure)
+    expect(plan).to have_attributes(recommended_action: "rebuild_unit", declared?: true, automatic?: true)
+    expect(action_for(plan, retry_budget_available: false)).to eq(:rebuild_work_unit)
   end
 
   it "still applies the retry budget to failed-step retries" do
