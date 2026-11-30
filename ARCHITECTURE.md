@@ -1,6 +1,6 @@
 # Syrus architecture
 
-_Last reviewed: 2026-11-22._
+_Last reviewed: 2026-11-29._
 
 This is the canonical system-wide overview and routing map. It explains how
 Syrus fits together; focused engineering documents own subsystem detail.
@@ -14,8 +14,9 @@ kept in this overview.
 
 Syrus is a Rails application that turns external work signals and operator
 requests into durable, reviewable workflows. Rails owns the domain model,
-scheduling, APIs, and orchestration. React provides the browser UI, a Go CLI
-and Electron shell use the same API, and plugins supply optional capabilities.
+scheduling, APIs, and orchestration. React provides the browser UI; the Go CLI,
+Electron shell, and native iOS app use the same authenticated API; and plugins
+supply optional capabilities.
 Development and test use SQLite; production uses MySQL. Solid Queue, Solid
 Cache, and Solid Cable provide jobs, caching, and live browser events.
 
@@ -87,6 +88,18 @@ Jobs and Workflows carry a `PlannedExecutionRequirement`. `RunQueueResolver`
 matches explicit project, target, source, and capability requirements against
 live workers, blocking with `no_capable_worker` when none qualifies.
 
+Coworker-authored execution environments form a separate runtime-image
+boundary. An isolated builder publishes immutable OCI images to an
+operator-provided registry only after policy scans, ABI and provenance checks,
+and revocable verification attestations succeed. Each coworker turn binds to
+an image digest before launch; workers revalidate compatibility and enforce the
+fixed confinement and mount contract rather than falling back to host
+execution. Lifecycle, rollback, cache, retention, and repair operations remain
+audited and permission-gated.
+
+Read [Runtime image registry](docs/engineering/operations/runtime-image-registry.md)
+and [Coworker base image](docs/engineering/operations/coworker-base-image.md).
+
 Read [Workflow execution](docs/engineering/architecture/workflow-execution.md)
 and [Workspace lifecycle](docs/engineering/architecture/workspace-lifecycle.md).
 
@@ -133,6 +146,12 @@ cleanly. Core-facing authorization, chat, identity, review, and UI contracts
 use generic provider interfaces; plugin-specific records and evidence remain
 opaque to core.
 
+Plugins consume core only through declared `Syrus::Host` APIs and stable
+host-owned DSL or interface aliases. Core constants are internal by default;
+the boundary checker rejects undeclared references for bundled and external
+plugins alike, with rare intentional exceptions recorded explicitly beside a
+reason.
+
 Capability families group related extension points behind typed contexts and
 declared composition rules (`collect`, `broadcast`, `first_claim`, or `keyed`).
 Their contracts define provider availability, decline behavior, and return
@@ -150,8 +169,11 @@ unverified download directly into the running process.
 
 The React application consumes Rails JSON APIs and live events. Rails owns SPA
 shell routes; React owns client routing and feature surfaces. Shared primitives
-cover filters, tables, Markdown, modals, and chat tool cards. The Go CLI and
-Electron shell are separate clients of the same authenticated API.
+cover filters, tables, Markdown, modals, and chat tool cards. The Go CLI,
+Electron shell, and native iOS app are separate clients of the same
+authenticated API. The iOS shell adds secure multi-server routing, APNs,
+native sharing and capture, system search and App Intents, widgets, and Live
+Activities without moving domain ownership out of Rails.
 
 Read [Plugins](docs/engineering/architecture/plugins.md),
 [Frontend surfaces](docs/engineering/architecture/frontend.md), and the
