@@ -796,9 +796,9 @@
       "simulator": [
         "review_loop_repair_step_without_run"
       ],
-      "status": "partial",
+      "status": "done",
       "done_by": "F23",
-      "notes": "Production: 334 executions, all skipped. The sampled ones targeted review-panel fanout Steps: a fanout succeeds once it has spawned its members, while the latest verdict is still the previous iteration's needs_work; the dispatcher leaves the decision to review_panel_collect, the classifier did not. Fixed F23: Step#review_panel_participant? shared by both (Agreement.review_after_actionable). Still to check after deploy: whether any skips remain on non-panel review Steps (a genuinely deferred repair)."
+      "notes": "Production: 334 executions, all skipped. The sampled ones targeted review-panel fanout Steps: a fanout succeeds once it has spawned its members, while the latest verdict is still the previous iteration's needs_work; the dispatcher leaves the decision to review_panel_collect, the classifier did not. Fixed F23: Step#review_panel_participant? shared by both (Agreement.review_after_actionable). Still to check after deploy: whether any skips remain on non-panel review Steps (a genuinely deferred repair). Verified after deploy (2026-11-30): no succeeded_review_loop_needs_work_without_repair in 2,000 production events (about 16 hours), so no skips remain on non-panel review Steps."
     },
     {
       "id": "queued-step-without-run",
@@ -822,8 +822,8 @@
         "failed_unit_running_workflow_queued_tail"
       ],
       "status": "partial",
-      "done_by": "F16, F40",
-      "notes": "The 534 skipped resume_queued_step repairs in the production sample were one rebase Workflow whose WorkUnit an operator paused (manual_pause) right before force_push, three weeks earlier: the classifier flagged the deliberately held Step on every pass and the resume refused every time. Fixed: Steps held by a pause (manual_pause, provider_availability) are not flagged; the executor's skip message now names the resume's actual status and reason. Agreement.lean: resume_before_not_actionable / resume_after_actionable. Remaining: other deferral reasons (phase admission, gates) can still produce refused resumes; the 'no recheck scheduled' branches belong to deferral-schedules-recheck. F40: a fresh 9-hour sample showed 437 refused resumes behind ci_repair_safety -- any gate blocking with retry_at already schedules its own recheck; the classifier now skips a unit in a deliberate wait (pause, or blocked_until still in the future) and acts again once the recheck is overdue (Agreement.gated_after_skips_due). M47: verified after deploy — the per-minute ci_repair_safety refusal stopped; only one-off not_ready skips on distinct Steps remain."
+      "done_by": "F16, F40, F189",
+      "notes": "The 534 skipped resume_queued_step repairs in the production sample were one rebase Workflow whose WorkUnit an operator paused (manual_pause) right before force_push, three weeks earlier: the classifier flagged the deliberately held Step on every pass and the resume refused every time. Fixed: Steps held by a pause (manual_pause, provider_availability) are not flagged; the executor's skip message now names the resume's actual status and reason. Agreement.lean: resume_before_not_actionable / resume_after_actionable. Remaining: other deferral reasons (phase admission, gates) can still produce refused resumes; the 'no recheck scheduled' branches belong to deferral-schedules-recheck. F40: a fresh 9-hour sample showed 437 refused resumes behind ci_repair_safety -- any gate blocking with retry_at already schedules its own recheck; the classifier now skips a unit in a deliberate wait (pause, or blocked_until still in the future) and acts again once the recheck is overdue (Agreement.gated_after_skips_due). M47: verified after deploy — the per-minute ci_repair_safety refusal stopped; only one-off not_ready skips on distinct Steps remain. F189 (2026-11-30): all six production issues in 16 hours were handoff races (every resume skipped). The grace counted from the Step's creation, not from the upstream finishing; it now also waits for the upstream to settle."
     },
     {
       "id": "cancelled-barrier-blocks-tail",

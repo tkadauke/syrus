@@ -1166,6 +1166,16 @@ module WorkEngine
       end
     end
 
+    # Steps are created with their Workflow, so a Step's own age says nothing
+    # about when it became ready. The dispatcher creates the Run moments after
+    # the upstream Step finishes; until the upstream has been settled for the
+    # grace period too, the reconciler would only race it (and every such
+    # resume was skipped as "Step is running, not queued").
+    def upstream_handoff_settled?(upstream)
+      last_finished = upstream.filter_map(&:finished_at).max
+      last_finished.nil? || older_than?(last_finished, ORPHAN_RUN_GRACE_PERIOD)
+    end
+
     def classify_queued_steps_without_runs
       steps.select(&:queued?).filter_map do |step|
         workflow = step.workflow
@@ -1210,6 +1220,7 @@ module WorkEngine
 
         previous = step.previous_step
         dependencies = step.depends_on_steps
+        next unless upstream_handoff_settled?(dependencies.presence || Array(previous))
 
         issue(
           kind: :queued_step_without_run,

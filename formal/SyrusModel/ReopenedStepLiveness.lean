@@ -36,7 +36,8 @@ active Run. -/
 structure QueuedStep where
   hasRuns : Bool          -- it has (terminal) Runs from an earlier attempt
   reopenedSince : Bool    -- it or its Workflow was reopened after the latest one ended
-  graceElapsed : Bool     -- the grace since creation, or since the reopen, has passed
+  graceElapsed : Bool     -- the grace since creation (or the reopen) and since the upstream handoff
+                          -- settled has passed (F189); time only moves it from false to true
   handoffReady : Bool     -- `deferred_phase_handoff_ready?`
   held : Bool             -- a deliberate wait, grader admission or a pending backoff
   deriving DecidableEq, Repr

@@ -2886,6 +2886,27 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(first_run&.recommended_repair_action).not_to eq("start_workflow")
   end
 
+  # The grace period counted from the Step's creation, and a Workflow creates
+  # every Step up front. So a Step created hours earlier was flagged in the
+  # seconds between its upstream finishing and the dispatcher creating its
+  # Run; in production every such resume was then skipped ("Step is running,
+  # not queued"). Nothing is stranded until the upstream handoff has also been
+  # settled for the grace period.
+  it "does not flag a queued Step whose upstream only just finished, and does once it has settled" do
+    handoff_job = Factories.job_record(state: "running")
+    handoff = WorkUnits::Launcher.instantiate(kind: "initial", job: handoff_job)
+    handoff.update_columns(state: "running", started_at: 2.hours.ago)
+    first, second = handoff.steps.order(:position).first(2)
+    first.update_columns(state: "succeeded", started_at: 2.hours.ago, finished_at: 2.seconds.ago)
+    second.update_columns(state: "queued", created_at: 2.hours.ago, updated_at: 2.hours.ago)
+
+    expect(reconcile(job_id: handoff_job.id).issues.map(&:kind)).not_to include("queued_step_without_run")
+
+    first.update_columns(finished_at: (described_class::ORPHAN_RUN_GRACE_PERIOD * 2).ago)
+
+    expect(reconcile(job_id: handoff_job.id).issues.map(&:kind)).to include("queued_step_without_run")
+  end
+
   # An operator pause holds the next phase on purpose. Flagging the held Step
   # as "queued without a Run" produced a resume the executor refused on every
   # reconcile pass (production: one paused rebase, ~500 refusals in 9 hours).

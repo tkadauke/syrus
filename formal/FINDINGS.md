@@ -5165,6 +5165,28 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F189. queued_step_without_run raced the dispatcher's handoff -- fixed
+
+**Invariant.** `queued_step_without_run` names a ready Step that no handoff
+will start. A Step whose upstream Step has just finished is not one: the
+dispatcher creates its Run moments later.
+
+**Counterexample.** Production, 2,000 reconciler events (about 16 hours):
+six `queued_step_without_run` issues, and every resume skipped, four as "Step
+is running, not queued" and two as "Upstream handoff is not ready". The grace
+period counted from `step.created_at`, but a Workflow creates every Step up
+front. So a Step created hours earlier was flagged in the seconds between its
+upstream finishing and the dispatcher creating its Run, the same shape as
+F183 one level down.
+
+**Fix.** The classifier also requires the upstream (the Step's dependencies,
+or its previous Step) to have been finished for `ORPHAN_RUN_GRACE_PERIOD`.
+Spec first: "does not flag a queued Step whose upstream only just finished,
+and does once it has settled" (flagged at once). `ReopenedStepLiveness.lean`
+is unchanged in substance: its `graceElapsed` input now also covers the
+upstream wait, which time only ever moves from false to true, so `after_live`
+still holds.
+
 ## F188. A landing unit that ended without landing left its validation child running -- fixed
 
 **Invariant.** An active WorkUnit's parent is active. The one exception is a

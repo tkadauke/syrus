@@ -156,7 +156,7 @@ models:
   - path: app/services/work_engine/reconciler.rb
     owner: Reconciler
     method: classify_queued_steps_without_runs
-    sha: f1ccc5a9e51cf6f5
+    sha: 3e28c5783a602bf8
   - path: app/services/work_engine/repair_executor.rb
     owner: ResumeQueuedStep
     method: perform
