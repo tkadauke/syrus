@@ -58,6 +58,10 @@ RSpec.describe RecoveryContract do
   it "bounds raw repair-loop evidence and failure identity text" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job:, trigger_kind: "initial", state: "failed")
+    collect = workflow.steps.create!(
+      kind: "grader_collect", position: 1, state: "failed", loop_id: "grade-loop", iteration: 49
+    )
+    collect.runs.create!(job:, trigger_kind: "initial", state: "failed")
     oversized = "x" * 5_000
     rounds = Array.new(50) do |index|
       { "loop_id" => oversized, "iteration" => index, "failing_set" => [ oversized ],
