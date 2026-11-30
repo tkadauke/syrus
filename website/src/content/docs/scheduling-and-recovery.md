@@ -103,8 +103,16 @@ with a genuinely blocked attempt is shown as blocked with the reported reason;
 retrying it retires that attempt and releases its Job lock.
 
 The operator-confirmed `retry_job` tool makes these choices explicit. Its
-`auto` mode preserves the compatible smart-retry behavior and never chooses a
-base refresh. `failed_step` keeps the failed workflow's immutable source,
+`auto` mode uses the recovery declared by the failed Step handler, after
+workflow-level conditions and the work definition's retry policy are checked,
+and never chooses a base refresh. A declaration can recommend rerunning the
+same check, using a fresh agent session, resuming an interrupted session,
+repairing with guidance, restarting a grader loop, running a recovery branch,
+rebuilding a work unit, or starting a fresh implementation. A blocked agent's
+question is resumed in its captured session with the operator's answer included
+in the prompt. If no recovery is declared or the work definition rejects it,
+automatic selection asks for an operator decision instead of silently starting
+over from the base. `failed_step` keeps the failed workflow's immutable source,
 `implementation` starts fresh from the current effective base, and
 `refresh_base` restores a published checkpoint onto that base and requires an
 audit reason. A multi-Job request is preflighted as a whole, confirmed once,
