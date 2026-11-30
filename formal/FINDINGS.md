@@ -10033,7 +10033,12 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   passed as a string now gets the allow wording instead of the restricted
   one) and never the decision. No new invariant.
 
-Checked through main `270bed0707`. Each loop iteration continues from there:
+- Main through `8ed155698a` (provider availability evidence lookup ranks ids,
+  then loads those rows). Same rows in the same order: the ranked derived
+  table now carries only ids, as F177 did for activity pages, so MySQL no
+  longer sorts whole evidence rows. No new invariant.
+
+Checked through main `8ed155698a`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
