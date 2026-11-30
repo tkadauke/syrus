@@ -16,6 +16,9 @@ module Recovery
         )
         freeze
       end
+
+      def code = kind
+      def with = action
     end
 
     class Base
