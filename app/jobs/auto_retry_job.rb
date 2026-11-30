@@ -373,6 +373,7 @@ class AutoRetryJob < ApplicationJob
     end
     return retry_workflow(attempt) unless attempt.workflow.retry_available?
 
+    clear_retry_worker_affinity!(attempt)
     provider = if plan.problem_code == ProviderContentRefusal::CLASSIFICATION
       alternate_provider_for(attempt)
     else
@@ -470,8 +471,7 @@ class AutoRetryJob < ApplicationJob
     end
 
     if attempt.workflow.retry_available?
-      clear_failed_worker_affinity!(attempt) if attempt.failure_classification == AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
-      clear_unprovisioned_worker_affinity!(attempt) if attempt.failure_classification == AutoRetryAttempt::WORKER_ENVIRONMENT_MISSING_CLASSIFICATION
+      clear_retry_worker_affinity!(attempt)
       record_automatic_intervention(attempt, "rerun_check") do
         RetryFailedStepEnqueuer.call(
           workflow: attempt.workflow,
@@ -577,8 +577,7 @@ class AutoRetryJob < ApplicationJob
 
   def retry_running_in_place_step(attempt)
     step = attempt.run.step
-    clear_failed_worker_affinity!(attempt) if attempt.failure_classification == AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
-    clear_unprovisioned_worker_affinity!(attempt) if attempt.failure_classification == AutoRetryAttempt::WORKER_ENVIRONMENT_MISSING_CLASSIFICATION
+    clear_retry_worker_affinity!(attempt)
     replacement = StepDispatcher.create_run_and_enqueue(step, attempt.workflow)
 
     RetryFailedStepEnqueuer::Result.new(
@@ -587,6 +586,11 @@ class AutoRetryJob < ApplicationJob
       step: step,
       error: replacement ? nil : "replacement run could not be queued"
     )
+  end
+
+  def clear_retry_worker_affinity!(attempt)
+    clear_failed_worker_affinity!(attempt) if attempt.failure_classification == AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
+    clear_unprovisioned_worker_affinity!(attempt) if attempt.failure_classification == AutoRetryAttempt::WORKER_ENVIRONMENT_MISSING_CLASSIFICATION
   end
 
   # A prepare that failed because its worker lacks a system dependency must
