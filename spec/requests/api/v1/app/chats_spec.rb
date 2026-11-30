@@ -3754,6 +3754,38 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       expect(chat.reload.coding_relay_refresh_status).to eq("queued")
     end
 
+    # perform_later answers false, without raising, when the queue refuses the
+    # job. The refresh was then recorded "queued" with nothing to run it, and
+    # every later request returned early as already queued (F180).
+    it "records a refused enqueue as failed instead of leaving the refresh queued" do
+      sign_in_as(user)
+      chat = ChatSession.create!(user: user, repository: repository,
+        coding_relay_refresh_status: "failed", coding_relay_refresh_attempt: 1,
+        coding_relay_refresh_failure: "connection refused")
+      enable_coding_mode!
+      allow(ChatCodingRelayRefreshJob).to receive(:perform_later).and_return(false)
+
+      post "/api/v1/app/chats/#{chat.id}/coding_relay_refresh"
+
+      expect(response).to have_http_status(:service_unavailable)
+      expect(chat.reload.coding_relay_refresh_status).to eq("failed")
+    end
+
+    # A worker killed mid-refresh never records an outcome, so the status
+    # stayed "running" and every later request returned early (F180). A
+    # queued or running refresh older than the lease is treated as dead.
+    it "retries a refresh whose queued or running status outlived its lease" do
+      sign_in_as(user)
+      chat = ChatSession.create!(user: user, repository: repository,
+        coding_relay_refresh_status: "running", coding_relay_refresh_attempt: 1,
+        coding_relay_refresh_started_at: (ChatCodingRelayRefreshJob::STATUS_LEASE + 1.minute).ago)
+      enable_coding_mode!
+
+      expect { post "/api/v1/app/chats/#{chat.id}/coding_relay_refresh" }
+        .to have_enqueued_job(ChatCodingRelayRefreshJob).with(chat.id).once
+      expect(chat.reload.coding_relay_refresh_status).to eq("queued")
+    end
+
     it "records enqueue failure and allows a later explicit retry" do
       sign_in_as(user)
       chat = ChatSession.create!(user: user, repository: repository,

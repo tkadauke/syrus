@@ -10,6 +10,19 @@ class ChatCodingRelayRefreshJob < ApplicationJob
   # work, and a silent re-clone would destroy it.
   WORKSPACE_LOST_STATUS = "workspace_lost".freeze
 
+  # How long a queued or running refresh counts as in progress. A refresh that
+  # never reaches the queue, or a worker killed mid-refresh, records no outcome;
+  # without a bound its status read as in progress forever and every later
+  # request returned early (F180).
+  STATUS_LEASE = 10.minutes
+
+  def self.in_progress?(chat_session, now: Time.current)
+    return false unless %w[queued running].include?(chat_session.coding_relay_refresh_status)
+
+    started = chat_session.coding_relay_refresh_started_at
+    started.present? && started > now - STATUS_LEASE
+  end
+
   def self.refresh_lock_key(chat_session_id)
     "chat-coding-relay-refresh/#{chat_session_id}"
   end

@@ -1898,26 +1898,34 @@ module Api
 
         def schedule_coding_relay_refresh!(chat_session, force: false)
           return false if chat_session.repository_id.blank?
-          return true if %w[queued running].include?(chat_session.coding_relay_refresh_status)
+          return true if ChatCodingRelayRefreshJob.in_progress?(chat_session)
           return false if !force && chat_session.coding_relay_refresh_status == "failed"
 
           cache_key = ChatCodingRelayRefreshJob.refresh_lock_key(chat_session.id)
           enqueued = Rails.cache.write(cache_key, true, unless_exist: true, expires_in: 15.seconds)
-          return %w[queued running].include?(chat_session.reload.coding_relay_refresh_status) unless enqueued
+          return ChatCodingRelayRefreshJob.in_progress?(chat_session.reload) unless enqueued
 
+          # The queued status carries its own start time, so a refresh that
+          # never runs expires (ChatCodingRelayRefreshJob::STATUS_LEASE).
           chat_session.update_columns(
             coding_relay_refresh_status: "queued",
             coding_relay_refresh_failure: nil,
+            coding_relay_refresh_started_at: Time.current,
             coding_relay_refresh_finished_at: nil,
             updated_at: Time.current
           )
 
           storage_key = chat_session.workspace_storage_key
-          if storage_key.present?
+          queued_job = if storage_key.present?
             ChatCodingRelayRefreshJob.set(queue: "resume-#{storage_key}").perform_later(chat_session.id)
           else
             ChatCodingRelayRefreshJob.perform_later(chat_session.id)
           end
+          # perform_later answers false, without raising, when the queue refuses
+          # the job: record it as failed rather than queued with nothing to run
+          # it (F180).
+          raise StandardError, "the queue did not accept the coding relay refresh" unless queued_job
+
           true
         rescue StandardError => e
           message = "#{e.class}: #{e.message}".truncate(2_000)

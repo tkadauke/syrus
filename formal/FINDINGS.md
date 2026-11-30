@@ -5165,6 +5165,29 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F180. A coding relay refresh could stay "queued" or "running" forever — fixed
+
+**Invariant.** As F171: a status that says work is in progress has something
+that finishes it; otherwise a refresh is always possible again.
+
+**Counterexample.** Main's coding relay recovery (`c170fa526b`, `d01908477b`)
+records `coding_relay_refresh_status` and returns early from
+`schedule_coding_relay_refresh!` while it is queued or running. Two paths left
+it there with nothing to finish it:
+- the status was set to "queued" before `perform_later`, whose `false` return
+  (the queue refused the job) was ignored -- the `enqueued` it checked is the
+  cache dedupe lock, not the job;
+- a worker killed mid-refresh records no outcome, leaving "running".
+Every later request, automatic or an explicit retry, then returned early as
+already in progress, and the coding panel waited forever.
+
+**Fix.** `ChatCodingRelayRefreshJob.in_progress?` counts a queued or running
+status only within `STATUS_LEASE` (10 minutes) of its start, and queuing now
+stamps the start; a refused enqueue raises into the existing failure path,
+which records "failed" and releases the lock. Specs first: "records a refused
+enqueue as failed instead of leaving the refresh queued" and "retries a refresh
+whose queued or running status outlived its lease" failed.
+
 ## F179. The crashed-RunJob repair could fail a Run a worker had just claimed — fixed
 
 **Invariant.** As F178: a repair rechecks what it was planned from, here under
@@ -9723,7 +9746,9 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   main's F177; the rest are a bounded implement-step context, worker memory
   health against the cgroup limit, and autoloadable manual-run files.
 
-Checked through main `2ae94b592e`. Each loop iteration continues from there:
+- Main through `ec99e3532d` (coding relay refresh recovery). Fixed: F180.
+
+Checked through main `ec99e3532d`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
