@@ -4,7 +4,7 @@ module SyrusCoverage
   # computes diff annotations against the PR, stores the coverage artifact on
   # the Workflow, uploads a temporary hit map blob, creates a SyrusCoverage::Snapshot,
   # and evaluates the configured threshold.
-  class AnalyzeStep < Steps::Base
+  class AnalyzeStep < Syrus::Host::StepBase
     def call
       workspace.setup
       @retained_outputs = Syrus::Host::RetainedGraderCoverageOutputs.for(workflow)

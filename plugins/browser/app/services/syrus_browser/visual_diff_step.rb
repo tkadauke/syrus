@@ -1,5 +1,5 @@
 module SyrusBrowser
-  class VisualDiffStep < Steps::Base
+  class VisualDiffStep < Syrus::Host::StepBase
     BASELINE_RENDERER_TYPE = :image_diff
     COMPARISON_RENDERER_TYPE = :before_after_visual_diff
 

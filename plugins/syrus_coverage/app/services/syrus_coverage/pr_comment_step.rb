@@ -9,7 +9,7 @@ module SyrusCoverage
   #   - coverage was not configured or artifacts are unavailable
   #   - pr_comment: false in the coverage plan
   #   - the Job has no PR yet (shouldn't happen here, but safe to guard)
-  class PrCommentStep < Steps::Base
+  class PrCommentStep < Syrus::Host::StepBase
     def call
       pr_comment_body = workflow.artifact("coverage")&.[]("pr_comment_body")
 
