@@ -5,9 +5,10 @@ class ResumeWorkflowEnqueuer
 
   def self.call(...) = new(...).call
 
-  def initialize(job:, source_run:)
+  def initialize(job:, source_run:, guidance: nil)
     @job = job
     @source_run = source_run
+    @guidance = guidance.to_s.strip.presence
   end
 
   def call
@@ -25,7 +26,7 @@ class ResumeWorkflowEnqueuer
     retry_result = RetryFailedStepEnqueuer.call(
       workflow: failed_workflow,
       parent_session_id: session.session_id,
-      prompt: Prompts::Resume.new.to_s
+      prompt: Prompts::Resume.new(guidance:).to_s
     )
 
     return failure(retry_result.error) unless retry_result.success?
@@ -35,7 +36,7 @@ class ResumeWorkflowEnqueuer
 
   private
 
-  attr_reader :job, :source_run
+  attr_reader :job, :source_run, :guidance
 
   def failure(message)
     Result.new(run: nil, workflow: nil, step: nil, error: message)

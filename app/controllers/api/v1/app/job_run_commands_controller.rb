@@ -31,6 +31,7 @@ module Api
 
         def resume
           job = @job
+          guidance = params[:guidance].to_s.strip.presence || params[:retry_context].to_s.strip.presence
           source_run = job.runs.find_by(id: params[:source_run_id])
           unless source_run
             render_error("not_found", t("api.job_run_commands.errors.source_run_not_found"), status: :not_found)
@@ -39,8 +40,8 @@ module Api
           result = RecoveryInterventions::Perform.call(
             job:, source_workflow: source_run.workflow, action: "resume", mode: "resume",
             actor_type: "operator", actor: Current.user, origin: "job_page",
-            reason: params[:reason], guidance: params[:guidance]
-          ) { ResumeWorkflowEnqueuer.call(job: job, source_run: source_run) }
+            reason: params[:reason], guidance:
+          ) { ResumeWorkflowEnqueuer.call(job: job, source_run: source_run, guidance:) }
           unless result.success?
             render_error("validation_failed", result.error, status: :unprocessable_content)
             return
