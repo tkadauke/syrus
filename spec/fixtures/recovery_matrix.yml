@@ -232,8 +232,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -1408,8 +1408,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -1745,8 +1745,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -1850,8 +1850,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -1997,8 +1997,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -2018,8 +2018,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -3026,8 +3026,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -3468,8 +3468,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -4644,8 +4644,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -5086,8 +5086,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -6262,8 +6262,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -6494,8 +6494,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -6599,8 +6599,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -6704,8 +6704,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -6851,8 +6851,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -6872,8 +6872,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -7880,8 +7880,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -8112,8 +8112,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -8217,8 +8217,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -8322,8 +8322,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -8469,8 +8469,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -8490,8 +8490,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -9498,8 +9498,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -9730,8 +9730,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -9835,8 +9835,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -9940,8 +9940,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -10087,8 +10087,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -10108,8 +10108,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -11116,8 +11116,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -11348,8 +11348,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -11453,8 +11453,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -11558,8 +11558,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -11705,8 +11705,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -11726,8 +11726,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -12734,8 +12734,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -13176,8 +13176,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -14352,8 +14352,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -14794,8 +14794,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -15970,8 +15970,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -16202,8 +16202,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -16412,8 +16412,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -17588,8 +17588,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -17820,8 +17820,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -18030,8 +18030,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -19206,8 +19206,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -19648,8 +19648,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -20824,8 +20824,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -21056,8 +21056,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -21266,8 +21266,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -22442,8 +22442,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -22674,8 +22674,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -22884,8 +22884,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -24060,8 +24060,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -24292,8 +24292,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -24397,8 +24397,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -24502,8 +24502,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -24649,8 +24649,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -24670,8 +24670,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -25678,8 +25678,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -25910,8 +25910,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -26015,8 +26015,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -26120,8 +26120,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -26267,8 +26267,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -26288,8 +26288,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -27296,8 +27296,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -27738,8 +27738,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -28914,8 +28914,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -29356,8 +29356,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -30532,8 +30532,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -30974,8 +30974,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -32150,8 +32150,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -32592,8 +32592,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -33768,8 +33768,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -34210,8 +34210,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -35386,8 +35386,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -35828,8 +35828,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -37004,8 +37004,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -37236,8 +37236,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -37446,8 +37446,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -38622,8 +38622,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -38854,8 +38854,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -38959,8 +38959,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -39064,8 +39064,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -39211,8 +39211,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -39232,8 +39232,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -40240,8 +40240,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -40682,8 +40682,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -41858,8 +41858,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -42300,8 +42300,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -43476,8 +43476,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -43918,8 +43918,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -45094,8 +45094,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -45536,8 +45536,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -46712,8 +46712,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -47154,8 +47154,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48330,8 +48330,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -48772,8 +48772,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -49948,8 +49948,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -50390,8 +50390,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -51566,8 +51566,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -52008,8 +52008,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -53184,8 +53184,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -53521,8 +53521,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -53626,8 +53626,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -53773,8 +53773,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -53794,8 +53794,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -54802,8 +54802,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -55034,8 +55034,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -55244,8 +55244,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -56420,8 +56420,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -56862,8 +56862,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -58038,8 +58038,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -58270,8 +58270,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -58480,8 +58480,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -59656,8 +59656,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -59888,8 +59888,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -60098,8 +60098,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -61274,8 +61274,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -61506,8 +61506,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -61716,8 +61716,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -62892,8 +62892,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -63124,8 +63124,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -63334,8 +63334,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -64510,8 +64510,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -64742,8 +64742,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -64952,8 +64952,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -66128,8 +66128,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -66360,8 +66360,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -66570,8 +66570,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -67746,8 +67746,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -68188,8 +68188,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -69364,8 +69364,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -69596,8 +69596,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -69701,8 +69701,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -69806,8 +69806,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -69953,8 +69953,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -69974,8 +69974,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -70982,8 +70982,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -71424,8 +71424,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -72600,8 +72600,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -72832,8 +72832,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -72937,8 +72937,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -73042,8 +73042,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -73189,8 +73189,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -73210,8 +73210,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -74218,8 +74218,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -74660,8 +74660,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -75836,8 +75836,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -76278,8 +76278,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -77454,8 +77454,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -77896,8 +77896,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -79072,8 +79072,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -79304,8 +79304,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -79514,8 +79514,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -80690,8 +80690,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -80816,8 +80816,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -80922,8 +80922,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -81132,8 +81132,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -82308,8 +82308,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -82540,8 +82540,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -82645,8 +82645,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -82750,8 +82750,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -82897,8 +82897,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -82918,8 +82918,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -83926,8 +83926,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -84368,8 +84368,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -85544,8 +85544,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -85776,8 +85776,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -85986,8 +85986,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -87162,8 +87162,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -87394,8 +87394,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -87499,8 +87499,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -87604,8 +87604,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -87751,8 +87751,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -87772,8 +87772,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -88780,8 +88780,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -89012,8 +89012,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -89117,8 +89117,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -89222,8 +89222,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -89369,8 +89369,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -89390,8 +89390,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -90398,8 +90398,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -90735,8 +90735,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -90840,8 +90840,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -90987,8 +90987,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -91008,8 +91008,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -92016,8 +92016,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -92458,8 +92458,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -93634,8 +93634,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -94076,8 +94076,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -95252,8 +95252,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -95694,8 +95694,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -96870,8 +96870,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -97312,8 +97312,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -98488,8 +98488,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -98930,8 +98930,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -100106,8 +100106,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -100548,8 +100548,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -101724,8 +101724,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -101956,8 +101956,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -102166,8 +102166,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -103342,8 +103342,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -103574,8 +103574,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -103784,8 +103784,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -104960,8 +104960,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -105297,8 +105297,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -105402,8 +105402,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -105549,8 +105549,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -105570,8 +105570,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -106578,8 +106578,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -106810,8 +106810,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -106915,8 +106915,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -107020,8 +107020,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -107167,8 +107167,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -107188,8 +107188,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -108196,8 +108196,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -108533,8 +108533,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -108638,8 +108638,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -108785,8 +108785,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -108806,8 +108806,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -109814,8 +109814,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -110046,8 +110046,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -110151,8 +110151,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -110256,8 +110256,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -110403,8 +110403,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -110424,8 +110424,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -111432,8 +111432,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -111874,8 +111874,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -113050,8 +113050,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -113492,8 +113492,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -114668,8 +114668,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -115110,8 +115110,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -116286,8 +116286,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -116728,8 +116728,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -117904,8 +117904,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -118346,8 +118346,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -119522,8 +119522,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -119754,8 +119754,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -119859,8 +119859,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -119964,8 +119964,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -120111,8 +120111,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -120132,8 +120132,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -121140,8 +121140,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -121372,8 +121372,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -121477,8 +121477,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -121582,8 +121582,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -121729,8 +121729,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -121750,8 +121750,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -122758,8 +122758,8 @@ matrix:
       auto_retry_job:
         action: retry_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -123200,8 +123200,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -124376,8 +124376,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -124818,8 +124818,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -125994,8 +125994,8 @@ matrix:
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_workflow
+        automatic: true
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
