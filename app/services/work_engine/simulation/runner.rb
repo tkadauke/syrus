@@ -12,7 +12,6 @@ module WorkEngine
       OPERATOR_RECOVERY_HANDLERS = {
         "failed_step" => :operator_recover_failed_step!,
         "implementation" => :operator_recover_implementation!,
-        "restart" => :operator_recover_restart!,
         "operator_only" => :operator_recover_operator_only!
       }.freeze
 
@@ -554,24 +553,6 @@ module WorkEngine
           origin: "simulation"
         ) { mode.execute }
         raise ArgumentError, result.error unless result.success?
-      end
-
-      def operator_recover_restart!(job:, workflow:, decision:)
-        replacement = nil
-        result = RecoveryInterventions::Perform.call(
-          job:, source_workflow: workflow, action: "restart", mode: decision.mode,
-          actor_type: "operator", origin: "simulation"
-        ) do
-          StateTransition.with_source(
-            "operator", user: job.user, reason: "superseded",
-            metadata: { "actor_type" => "human", "actor_id" => job.user_id, "via" => "simulation" }
-          ) { replacement = RestartJobs::Operation.new(job:, user: job.user).call }
-          RecoveryInterventions::Result.for_workflow(replacement.latest_workflow)
-        end
-        raise ArgumentError, result.error unless result.success?
-
-        job_ids << replacement.id
-        @jobs = nil
       end
 
       # Overrides the scripted outcome of the next Run of `job` (optionally of

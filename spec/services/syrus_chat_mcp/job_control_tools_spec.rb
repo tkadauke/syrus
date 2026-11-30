@@ -76,6 +76,13 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     job
   end
 
+  def classify_retryable_timeout(job)
+    step = job.workflows.find_by!(trigger_kind: "initial").steps.find_by!(kind: "implement")
+    step.update!(state: "failed")
+    step.latest_run.create_run_failure_classification!(classification: "timeout", retryable: true,
+      confidence: 0.9, classified_at: Time.current)
+  end
+
   it "creates a pending cancel_job confirmation without executing it" do
     job = Factories.job(repository: repository)
 
@@ -751,6 +758,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
 
   it "creates a pending retry_job confirmation without executing it" do
     job = make_retryable_job
+    classify_retryable_timeout(job)
 
     response = call_tool("retry_job", job_id: job.id)
     pending_action = chat_session.pending_actions.find(payload(response)[:pending_action_id])
@@ -802,14 +810,29 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(chat_session.pending_actions.where(action: "retry_job")).to be_empty
   end
 
-  it "requires guidance for a measured failure without a stored classification" do
+  it "requires an operator decision for a failure without a stored classification" do
     job = make_retryable_job(state: "failed")
     job.workflows.find_by!(trigger_kind: "initial").steps.find_by!(kind: "implement").update!(state: "failed")
 
-    body = payload(call_tool("retry_job", job_id: job.id))
+    response = call_tool("retry_job", job_id: job.id)
 
-    expect(body).to include(status: "guidance_required", pending_action_created: false)
-    expect(body[:suggested_guidance]).to be_present
+    expect(response.dig(:result, :isError)).to be true
+    expect(response.dig(:result, :content, 0, :text)).to include("Recovery requires an operator decision")
+    expect(chat_session.pending_actions.where(action: "retry_job")).to be_empty
+  end
+
+  it "returns an operator-needed error before looking up an unsupported auto retry mode" do
+    job = make_retryable_job(state: "failed")
+    workflow = job.workflows.find_by!(trigger_kind: "initial")
+    step = workflow.steps.find_by!(kind: "implement")
+    step.update!(state: "failed")
+    step.latest_run.create_run_failure_classification!(classification: "agent_interrupted", retryable: false,
+      confidence: 0.9, classified_at: Time.current)
+
+    response = call_tool("retry_job", job_id: job.id)
+
+    expect(response.dig(:result, :isError)).to be true
+    expect(response.dig(:result, :content, 0, :text)).to include("Recovery requires an operator decision")
     expect(chat_session.pending_actions.where(action: "retry_job")).to be_empty
   end
 
@@ -821,7 +844,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     body = payload(response)
 
     expect(response.dig(:result, :isError)).not_to be(true)
-    expect(body[:recovery]).to include(kind: "restart_from_base", recommended_action: "restart")
+    expect(body[:recovery]).to include(kind: "undeclared", recommended_action: "operator_only")
   end
 
   it "bounds a no-progress decision when the selected source workflow is missing" do
@@ -846,7 +869,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(body.to_json.bytesize).to be < 40.kilobytes
   end
 
-  it "creates an unchanged failed-step rerun for an infrastructure-only no-verdict outcome" do
+  it "creates the handler-declared fresh-session retry for a timeout" do
     job = make_retryable_job(state: "failed")
     workflow = job.workflows.find_by!(trigger_kind: "initial")
     step = workflow.steps.find_by!(kind: "implement")
@@ -858,12 +881,12 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     pending = chat_session.pending_actions.find(payload(response).fetch(:pending_action_id))
 
     expect(pending.payload).to include(
-      "mode" => "failed_step", "recovery_kind" => "infrastructure_only",
-      "recovery_action" => "rerun_unchanged", "source_failure_classification" => "timeout",
+      "mode" => "failed_step", "recovery_kind" => "timeout",
+      "recovery_action" => "retry_fresh_session", "source_failure_classification" => "timeout",
       "source_workflow_id" => workflow.id
     )
     expect(PendingActions::RetryJob.new(pending).tool_card_review).to include(
-      recovery_kind: "infrastructure_only", recovery_mode: "failed_step",
+      recovery_kind: "timeout", recovery_mode: "failed_step",
       source_failure_classification: "timeout", requested_by: "agent", origin: "mcp_retry_job"
     )
   end
@@ -926,6 +949,8 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
   it "creates a grouped pending action for retry_job job_ids" do
     job_one = make_retryable_job
     job_two = make_retryable_job(issue_number: 43)
+    classify_retryable_timeout(job_one)
+    classify_retryable_timeout(job_two)
 
     response = call_tool("retry_job", job_ids: [ job_one.id, job_two.id ])
     body = payload(response)
@@ -1203,12 +1228,16 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
 
     it "allows an admin to retry another user's job" do
       job = make_retryable_job(repository: other_repository, state: "failed")
+      classify_retryable_timeout(job)
 
       response = admin_call("retry_job", job_id: job.id)
 
       expect(response.dig(:result, :isError)).to be_falsey
       pending_action = admin_chat_session.pending_actions.find(payload(response)[:pending_action_id])
-      expect(pending_action).to have_attributes(action: "retry_job", payload: { "job_id" => job.id })
+      expect(pending_action).to have_attributes(
+        action: "retry_job",
+        payload: include("job_id" => job.id, "mode" => "failed_step", "recovery_action" => "retry_fresh_session")
+      )
     end
 
     it "creates and confirms a force_fail_job action for another user's job" do
