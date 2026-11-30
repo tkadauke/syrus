@@ -4,6 +4,7 @@ module Steps
   # (repairing a needs_work verdict) and its grader retry loop (repairing a
   # required grader failure), all before PR creation.
   class CodingHandoffFix < Base
+    include AgenticAuthor
     def call
       perform_agentic_change_step(
         log_message: "invoking agent for coding_handoff_fix step (#{workflow.slug}, coding_handoff)",

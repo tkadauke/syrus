@@ -1,5 +1,6 @@
 module Steps
   class SpeculativeMergeTrainBuild < Base
+    include MergeTrainUnit
     def call
       @source_head = required_artifact!("prefetch_source_head_sha")
       @source_tree = required_artifact!("prefetch_source_tree_sha")

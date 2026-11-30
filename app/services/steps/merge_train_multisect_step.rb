@@ -4,6 +4,10 @@ module Steps
 
     include MergeTrainStep
 
+    included do
+      include MergeTrainUnit
+    end
+
     STATE_ARTIFACT_KEY = "merge_train_multisect_state".freeze
     STARTED_ARTIFACT_KEY = "merge_train_multisect_continuation_started_at".freeze
 
