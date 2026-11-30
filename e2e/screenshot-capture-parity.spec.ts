@@ -92,9 +92,12 @@ async function openLargeReview(page: Page, viewport: { width: number; height: nu
   await page.getByRole("button", { name: "Review", exact: true }).click()
   await expect(page.getByText("app/frontend/generated/module_0.ts").first()).toBeVisible()
   // A full capture of this synthetic diff takes tens of seconds. Keep
-  // unrelated sidebar hover/focus transitions at one fixed frame while the
-  // sequential captures exercise hollowing.
-  await page.addStyleTag({ content: "*, *::before, *::after { animation: none !important; transition: none !important; }" })
+  // unrelated chrome motion out of the two sequential captures while they
+  // exercise hollowing. Visibility preserves the sidebar's layout so the
+  // review surface still renders at its normal desktop width.
+  await page.addStyleTag({
+    content: "*, *::before, *::after { animation: none !important; transition: none !important; } [data-testid='desktop-sidebar'] { visibility: hidden !important; }"
+  })
   // Large file diffs start collapsed; expand them all so the page is as heavy
   // as a real long review.
   const loadButtons = page.getByRole("button", { name: "Load diff for this file" })
