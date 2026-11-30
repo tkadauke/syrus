@@ -92,7 +92,9 @@ module App
       end
 
       source_run_id = recovery_decision.evidence[:source_run_id]
-      if action.in?(%w[resume answer_question]) && source_run_id
+      if action.in?(%w[resume answer_question])
+        return unless source_run_id
+
         return {
           key: action, label: recovery_action_label, path: "/api/v1/app/jobs/#{job.id}/resume",
           body: { source_run_id: source_run_id }

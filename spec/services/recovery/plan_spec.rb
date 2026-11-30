@@ -23,6 +23,7 @@ RSpec.describe Recovery::Plan do
   it "resolves a workflow shape before an unrelated failed-step declaration" do
     workflow = failed_workflow(reason: "no_runnable_steps_after_cancellation")
     failed_step(workflow, kind: "implement", classification: "timeout")
+    workflow.steps.create!(kind: "summarize", position: 2, state: "cancelled")
 
     expect(described_class.for(workflow)).to have_attributes(
       kind: "cancelled_tail", recommended_action: "rerun_unchanged", shape: be_present
@@ -75,6 +76,17 @@ RSpec.describe Recovery::Plan do
 
     expect(described_class.for(workflow)).to have_attributes(
       recommended_action: "operator_only", declared: false,
+      explanation: include("work definition requires an operator")
+    )
+  end
+
+  it "gates a workflow shape through an operator-only work definition" do
+    job = Factories.job_record(state: "failed")
+    Workflow.create!(job:, trigger_kind: "initial", state: "succeeded")
+    workflow = Workflow.create!(job:, trigger_kind: "replay", state: "failed", cleaned_up_at: Time.current)
+
+    expect(described_class.for(workflow)).to have_attributes(
+      kind: "cleaned_up", recommended_action: "operator_only", declared: false,
       explanation: include("work definition requires an operator")
     )
   end

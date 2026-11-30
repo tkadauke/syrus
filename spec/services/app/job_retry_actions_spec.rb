@@ -50,6 +50,37 @@ RSpec.describe App::JobRetryActions do
     run
   end
 
+  def recovery_decision(action, source_run_id: 123)
+    RecoveryDecision::Decision.new(
+      kind: action, outcome: "measured_failure", headline: action.humanize,
+      recommended_action: action, mode: "failed_step", explanation: "Recover the failed step.",
+      guidance: nil, evidence: { source_run_id: }
+    )
+  end
+
+  it "builds failed-step executions for branch and work-unit recovery" do
+    job = Factories.job_record(user: user, repository: repo, state: "failed")
+    service = described_class.new(job)
+    base = { key: "retry_failed_step", label: "Retry", path: "/retry_step" }
+    allow(service).to receive(:failed_step_action).and_return(base)
+
+    %w[run_branch rebuild_unit].each do |action|
+      allow(service).to receive(:recovery_decision).and_return(recovery_decision(action))
+
+      expect(service.send(:recovery_action)).to include(
+        key: action, path: "/retry_step", body: { recovery_action: action }
+      )
+    end
+  end
+
+  it "does not route a resume-like recovery without a source run to failed-step retry" do
+    service = described_class.new(Factories.job_record(user: user, repository: repo, state: "failed"))
+    allow(service).to receive(:recovery_decision).and_return(recovery_decision("answer_question", source_run_id: nil))
+    allow(service).to receive(:failed_step_action).and_return(path: "/retry_step")
+
+    expect(service.send(:recovery_action)).to be_nil
+  end
+
   describe "when the declaration conflicts with the work-definition retry gate" do
     it "requires an operator decision and hides the doomed retry-in-place action" do
       job = Factories.job_record(user: user, repository: repo, state: "failed")
