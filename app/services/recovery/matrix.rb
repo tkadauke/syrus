@@ -80,26 +80,11 @@ module Recovery
         { "action" => answer.action.to_s, "source" => answer.source.to_s }
       end
 
-      # Normalized observation of AutoRetryJob#perform_retry. Provider cases
-      # precede RETRY_DISPATCH there; other failures start with the retry kind
-      # selected from the canonical problem's remediation.
+      # AutoRetryJob consumes this same answer. Keep the matrix in the panel's
+      # vocabulary so a row has one recovery answer rather than a second table
+      # of execution primitives.
       def auto_retry(step_entry, problem)
-        retry_kind = if problem.retryable
-          step_entry.agentic ? "resume_failed_step" : "failed_step"
-        else
-          "retry_workflow"
-        end
-        action = AutoRetryJob.dispatch_action(
-          retry_kind:,
-          failure_classification: problem.code,
-          fresh_workflow_required: problem.default_remediation == :restart_workflow
-        )
-        retry_eligible = problem.retryable || problem.default_remediation == :restart_workflow || problem.code.in?(
-          [ ProviderAuthFailure::CLASSIFICATION, ProviderContentRefusal::CLASSIFICATION ]
-        )
-        action = :none unless retry_eligible
-        action = :retry_failed_step_on_alternate_provider_fresh_session if action == :retry_failed_step_on_alternate_provider
-        { "action" => action.to_s }
+        plan_answer(step_entry, problem).slice("action")
       end
 
       # Synthetic RetryableRunFailure inputs: healthy workspace and budget,

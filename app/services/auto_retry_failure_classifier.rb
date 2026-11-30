@@ -46,31 +46,15 @@ class AutoRetryFailureClassifier
   # code it describes, which is how the merge-train entries below drifted out
   # of sync with the messages those steps actually raise.
   #
-  # Keep these patterns to legacy rows and external tool/provider prose only.
-  # New Syrus-owned operational raise sites should use `fail_with!` or an
-  # exception class `problem_code` so the diagnostic carries the decision.
+  # Keep these patterns to legacy external tool/provider prose only. Syrus-owned
+  # failures carry a Problem code and are resolved through their declaration.
   NON_RETRYABLE_MESSAGE_PATTERNS = [
-    /agent produced no changes/i,
-    /agent didn't call submit_summary/i,
     /agent's branch has no common ancestor/i,
-    /git_state_corrupt/i,
     /non-retryable workspace setup failure/i,
     /prepare command failed/i,
-    /PR branch changed before Syrus could push/i,
-    /branch diverged/i,
     /has no completed implement (?:session|run)/i,
-    /required graders? failed/i,
-    /required grader failed/i,
     /rebase cap reached/i,
-    /This branch can't be rebased/i,
-    /merge_train: rebase for .* was not completed/i,
-    /merge_train: integrating .* left a dirty worktree/i,
-    /merge_train: .* was not rebased onto the integration branch/i,
-    /merge_train: base moved .* rebuild required/i,
-    /merge_train: missing built base SHA; rebuild required/i,
-    /merge_train_reconcile: built integration branch .* rebuild required/i,
-    /merge_train_agent_rebase: .* rebuild required/i,
-    /merge_train: integration PR has merge conflicts .*operator intervention required/i
+    /This branch can't be rebased/i
   ].freeze
 
   RETRYABLE_MESSAGE_PATTERNS = [
