@@ -20,6 +20,13 @@ module WorkUnits
 
         !continuation?(step)
       end
+
+      def allows_recovery?(action, step)
+        return rebuild_unit?(step) if action == :rebuild_unit
+        return new_attempt?(step) if action == :restart_workflow
+
+        continuation?(step)
+      end
     end
   end
 end

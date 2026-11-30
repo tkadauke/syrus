@@ -30,6 +30,23 @@ RSpec.describe "RetryJobs modes" do
     expect(RetryJobs::Modes::FailedStep.new(job: job, source_workflow_id: workflow.id).execute).to eq(result)
   end
 
+  it "executes a declared fresh-session recovery without resuming provider state" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")
+    step = workflow.steps.create!(kind: "implement", state: "failed", position: 1)
+    run = step.runs.create!(job:, trigger_kind: "initial", state: "failed")
+    run.create_run_failure_classification!(classification: "timeout", retryable: true,
+      confidence: 1.0, classified_at: Time.current)
+    result = RetryFailedStepEnqueuer::Result.new(run: instance_double(Run), workflow: workflow,
+      step: instance_double(Step), error: nil)
+    allow(RetryFailedStepEnqueuer).to receive(:call)
+      .with(workflow: workflow, disable_session_resume: true).and_return(result)
+
+    mode = RetryJobs::Modes::FailedStep.new(job:, source_workflow_id: workflow.id,
+      recovery_action: "retry_fresh_session")
+    expect(mode.execute).to eq(result)
+  end
+
   it "executes refresh_base with the selected checkpoint source and audit reason" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")

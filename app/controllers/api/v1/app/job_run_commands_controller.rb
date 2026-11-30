@@ -198,7 +198,8 @@ module Api
           end
 
           mode = RetryJobs::Modes::FailedStep.new(
-            job:, source_workflow_id: workflow.id, retry_context: params[:retry_context]
+            job:, source_workflow_id: workflow.id, retry_context: params[:retry_context],
+            recovery_action: params[:recovery_action]
           )
           result = RecoveryInterventions::Perform.call(
             job:, source_workflow: workflow,

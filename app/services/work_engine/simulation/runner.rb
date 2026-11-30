@@ -12,7 +12,8 @@ module WorkEngine
       OPERATOR_RECOVERY_HANDLERS = {
         "failed_step" => :operator_recover_failed_step!,
         "implementation" => :operator_recover_implementation!,
-        "restart" => :operator_recover_restart!
+        "restart" => :operator_recover_restart!,
+        "operator_only" => :operator_recover_operator_only!
       }.freeze
 
       module SideEffects
@@ -521,6 +522,11 @@ module WorkEngine
           job:, workflow:, decision:,
           mode: RetryJobs::Modes::FailedStep.new(job:, source_workflow_id: workflow&.id)
         )
+      end
+
+      def operator_recover_operator_only!(job:, workflow:, decision:)
+        page_actions = App::JobRetryActions.for(job)
+        raise ArgumentError, "the Job page unexpectedly offered executable recovery for #{job.slug}" if page_actions[:recovery]
       end
 
       def operator_recover_implementation!(job:, workflow:, decision:)
@@ -2297,15 +2303,15 @@ module WorkEngine
           job = Job.find(id)
           workflow = job.latest_workflow
           decision = RecoveryDecision.for(job: job, workflow: workflow)
-          failed_step = RetryFailedStepEnqueuer.failed_step_for(workflow) if workflow
-          classification = RetryFailedStepEnqueuer.failure_evidence_run(failed_step)&.run_failure_classification&.classification
+          plan = Recovery::Plan.for(workflow) if workflow
+          classification = plan&.problem_code
           actual = {
             "kind" => decision.kind,
             "decision_kind" => decision.kind,
             "action" => decision.recommended_action,
             "recommended_action" => decision.recommended_action,
-            "target_step" => failed_step&.kind,
-            "target_step_kind" => failed_step&.kind,
+            "target_step" => plan&.step&.kind,
+            "target_step_kind" => plan&.step&.kind,
             "automatic" => recovery_classification_automatic?(classification),
             "shape" => Recovery::Shapes.for(workflow)&.kind
           }
