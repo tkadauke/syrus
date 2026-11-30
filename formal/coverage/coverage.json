@@ -1559,11 +1559,12 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [
-        "merge_train_unverified_member_reconciles_after_land"
+        "merge_train_unverified_member_reconciles_after_land",
+        "repeated_grader_timeout_escalates_to_repair"
       ],
       "status": "by-design",
       "done_by": null,
-      "notes": "Operator-only; the fixtures assert it is not reported as a false positive."
+      "notes": "Operator-only; the fixtures assert it is not reported as a false positive. A failed check inside a retry_until loop is not reported while the running Workflow still has a later, unfinished iteration (or expanded loop failure branch) to consume it."
     },
     {
       "id": "landing-slot-exact",

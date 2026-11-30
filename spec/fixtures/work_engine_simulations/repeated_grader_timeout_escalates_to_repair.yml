@@ -119,3 +119,7 @@ expect:
     - pr_open -> success
   absent_events:
     - stuck
+    # The failed grader_collect is the loop's input: the next iteration's
+    # repair consumes it, so it is not a failure for an operator to review.
+    - nonretryable_semantic_git_failure
+    - operator_review_nonretryable_failure

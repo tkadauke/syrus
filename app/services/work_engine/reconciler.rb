@@ -3468,6 +3468,7 @@ module WorkEngine
         next if run.step&.superseded_retry_until_failure?
         next if retry_until_failure_superseded_by_later_success?(run.step)
         next if try_branch_failure_superseded_by_recovery?(run)
+        next if failure_consumed_by_live_loop?(run)
         next if recoverable_branch_divergence?(run)
         next if branch_divergence_recovered_by_current_pr_branch?(run.workflow)
         next if repeated_failure_circuit_open?(run)
@@ -3519,6 +3520,36 @@ module WorkEngine
         .where("position > ?", step.position)
         .where.not(state: Step::TERMINAL_STATES)
         .exists?
+    end
+
+    # A failed check inside a retry_until loop -- grader_collect failing on a
+    # real test failure -- is the loop's input, not an unhandled failure: the
+    # dispatcher has already materialized the next iteration (repair, then
+    # regrade) behind it, or expanded the loop's declared failure branch.
+    # While the workflow is running and that work has not finished, the
+    # failure is owned by the loop, and reporting it for operator review on
+    # every pass was false signal that only went away once a later iteration
+    # succeeded.
+    #
+    # A failure nothing can consume still reads as one: the workflow is
+    # failed or blocked, or every later Step of the loop is already terminal
+    # (the later failure is then the one to review).
+    def failure_consumed_by_live_loop?(run)
+      step = run.step
+      workflow = run.workflow
+      return false unless step&.failed?
+      return false unless workflow&.running?
+      return false if step.loop_id.blank?
+
+      later = steps_for_workflow(workflow).select do |candidate|
+        candidate.position.to_i > step.position.to_i &&
+          !Step::TERMINAL_STATES.include?(candidate.state)
+      end
+      return later.any? if step.details.to_h["retry_until_failure_branch_expanded"]
+
+      later.any? do |candidate|
+        candidate.loop_id == step.loop_id && candidate.iteration.to_i > step.iteration.to_i
+      end
     end
 
     def classify_cleanup_blockers

@@ -143,7 +143,10 @@ The classifier currently emits these families:
   re-detected the same failure every tick while re-skipping a repair that
   could never apply. The threshold is now derived from the budget so the two
   cannot collide again.
-- `nonretryable_semantic_git_failure`
+- `nonretryable_semantic_git_failure` — not reported for a failed check in
+  a retry_until loop while the running Workflow still has a later,
+  unfinished iteration (or an expanded loop failure branch) that consumes
+  the failure; the loop, not an operator, owns it
 - `cleanup_blocked_by_active_descendants`
 - `active_work_unit_terminal_workflow_locks` — reports active lock ownership
   left behind after a Workflow became terminal

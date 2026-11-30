@@ -5770,6 +5770,62 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(job.reload).to be_failed
   end
 
+  # A failed grader_collect in a retry_until loop feeds the next iteration's
+  # repair. While that iteration is still running the failure belongs to the
+  # loop, and reporting it for operator review on every pass was false signal
+  # in production until a later iteration finally succeeded.
+  describe "a nonretryable grader_collect failure inside a retry_until loop" do
+    let(:loop_id) { "grade-loop" }
+    let!(:repair) do
+      Step.create!(workflow: workflow, kind: "implement", position: step.position + 1, loop_id: loop_id, iteration: 2)
+    end
+
+    before do
+      job.update_columns(state: "running")
+      workflow.update_columns(state: "running", started_at: 20.minutes.ago, finished_at: nil)
+      step.update_columns(kind: "grader_collect", loop_id: loop_id, iteration: 1, state: "failed",
+                          started_at: 20.minutes.ago, finished_at: 15.minutes.ago)
+      run.update_columns(state: "failed", started_at: 20.minutes.ago, finished_at: 15.minutes.ago)
+      run.create_run_failure_classification!(classification: "grader_failure", retryable: false, confidence: 0.9,
+                                             reason: "A configured grader command failed.", classified_at: 15.minutes.ago)
+    end
+
+    it "is not flagged while the loop's next iteration is still consuming it" do
+      repair.update_columns(state: "running", started_at: 10.minutes.ago)
+
+      result = reconcile(workflow_id: workflow.id)
+
+      expect(kind(result, :nonretryable_semantic_git_failure)).to be_nil
+      expect(plan(result, :operator_review_nonretryable_failure)).to be_nil
+    end
+
+    it "is not flagged while the loop's expanded failure branch is still running" do
+      repair.update_columns(loop_id: nil, iteration: 0, state: "queued")
+      step.update_columns(details: { "retry_until_failure_branch_expanded" => true })
+
+      result = reconcile(workflow_id: workflow.id)
+
+      expect(kind(result, :nonretryable_semantic_git_failure)).to be_nil
+    end
+
+    it "is still flagged when the loop has nothing left that can consume it" do
+      repair.update_columns(state: "succeeded", started_at: 10.minutes.ago, finished_at: 5.minutes.ago)
+
+      result = reconcile(workflow_id: workflow.id)
+
+      expect(kind(result, :nonretryable_semantic_git_failure)).to be_present
+    end
+
+    it "is still flagged once the workflow has failed" do
+      repair.update_columns(state: "cancelled", finished_at: 5.minutes.ago)
+      workflow.update_columns(state: "failed", finished_at: 5.minutes.ago)
+
+      result = reconcile(workflow_id: workflow.id)
+
+      expect(kind(result, :nonretryable_semantic_git_failure)).to be_present
+    end
+  end
+
   # merge_train_land raises BaseMoved when the base branch moves under a graded
   # integration branch, and the try branch rebases, carries the grade across a
   # clean rebase and lands again. In production the reconciler kept failing the
