@@ -84,6 +84,9 @@ async function openLargeReview(page: Page, viewport: { width: number; height: nu
   const row = await jobsListRow(page, title)
   await row.getByRole("link", { name: title, exact: true }).click()
   await page.waitForURL(/\/jobs\/[^/?#]+/)
+  // Wait for the desktop job route to settle before changing its responsive
+  // layout; otherwise the resize can race the route's final render.
+  await page.getByRole("button", { name: "Review", exact: true }).waitFor()
   await page.setViewportSize(viewport)
   await waitForSpaBoot(page)
   await page.getByRole("button", { name: "Review", exact: true }).click()
