@@ -154,10 +154,17 @@ roll back an earlier successful refresh.
 Recovery operations are intentionally distinct. A measured failure or a
 no-progress grader loop requires specific `context`; without it `retry_job`
 returns `guidance_required`, the persistent failures, and editable suggested
-guidance without creating a pending action. An infrastructure-only outcome has
-no trustworthy verdict and may rerun unchanged. Interrupted work resumes the
-selected failed Step. Starting a fresh implementation from the effective base
-requires explicit `mode: implementation`.
+guidance without creating a pending action. Recovery recommendations come from
+the failed Step handler's declaration after workflow-shape and retry-policy
+checks. Depending on that declaration, Syrus may rerun unchanged, use a fresh
+agent session, resume an interrupted session, repair with guidance, restart a
+grader loop, run a recovery branch, rebuild a work unit, or start a fresh
+implementation. Answering a blocked agent question resumes its captured
+session with the operator's answer included in the prompt. When no recovery is
+declared or the work definition rejects it, `auto` returns an operator-needed
+error instead of silently restarting from the base; an operator may then choose
+an explicit supported mode. Starting a fresh implementation from the effective
+base requires explicit `mode: implementation`.
 
 Automatic retry selection and Job-page recovery actions still prefer the
 narrowest safe retry. An explicitly requested `implementation` mode is an

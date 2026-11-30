@@ -343,13 +343,18 @@ RSpec.describe "App API job run commands", type: :request do
     workflow_count = job.reload.workflows.count
 
     expect {
-      post app_job_path("/resume"), params: { source_run_id: failed_run.id }, as: :json
+      post app_job_path("/resume"),
+        params: { source_run_id: failed_run.id, retry_context: "Use the PostgreSQL-compatible option." }, as: :json
     }.to have_enqueued_job(RunJob)
 
     expect(response).to have_http_status(:ok)
     expect(job.reload.workflows.count).to eq(workflow_count)
     run = Run.find(parse_body.dig("run", "id"))
     expect(run.parent_session_id).to eq("uuid-deadbeef")
+    expect(run.prompt).to include("Use the PostgreSQL-compatible option.")
+    expect(job.recovery_interventions.last).to have_attributes(
+      action: "resume", guidance: "Use the PostgreSQL-compatible option."
+    )
     expect(parse_body).to include("message" => "Resume workflow enqueued.")
   end
 
