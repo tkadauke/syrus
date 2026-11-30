@@ -19,6 +19,14 @@ module Steps
   class MergeTrainBuild < Base
     include MergeTrainStep
 
+    # This step owns the integration workspace. Retrying a run-scoped
+    # transient in place would reuse a partially built train, so the merge
+    # train policy rebuilds the whole unit instead.
+    Problem::Kind.entries.select { |problem| problem.scope == :run && problem.retryable }.each do |problem|
+      recovers problem.code, with: :rebuild_unit, automatic: true,
+               session: :fresh, target: :self, guidance: :none
+    end
+
     def call
       train = merge_train
       members = train.member_jobs

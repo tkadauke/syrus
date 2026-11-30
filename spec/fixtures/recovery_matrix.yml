@@ -56644,16 +56644,16 @@ matrix:
   merge_train_build:
     agent_gave_up_waiting:
       recovery_decision:
-        action: resume
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: resume_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
         scheduled: false
       auto_retry_failure_classifier:
@@ -56707,18 +56707,18 @@ matrix:
         step_repair_semantics: rebuild
     agent_resume_unavailable:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -56794,8 +56794,8 @@ matrix:
         action: operator_only
         mode: operator_only
       retry_failed_step_enqueuer:
-        action: retry_step
-        source: problem_default
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
@@ -56812,18 +56812,18 @@ matrix:
         step_repair_semantics: rebuild
     database_capacity:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -56833,18 +56833,18 @@ matrix:
         step_repair_semantics: rebuild
     database_lock:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -57274,18 +57274,18 @@ matrix:
         step_repair_semantics: rebuild
     mcp_sidecar_failure:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -57337,18 +57337,18 @@ matrix:
         step_repair_semantics: rebuild
     missing_required_tool_call:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -57526,18 +57526,18 @@ matrix:
         step_repair_semantics: rebuild
     process_memory_limit_exceeded:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -57589,18 +57589,18 @@ matrix:
         step_repair_semantics: rebuild
     provider_content_refused:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: retry_failed_step_on_alternate_provider_fresh_session
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -57673,18 +57673,18 @@ matrix:
         step_repair_semantics: rebuild
     provider_transient:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -57760,8 +57760,8 @@ matrix:
         action: operator_only
         mode: operator_only
       retry_failed_step_enqueuer:
-        action: retry_step
-        source: problem_default
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
@@ -57823,8 +57823,8 @@ matrix:
         action: operator_only
         mode: operator_only
       retry_failed_step_enqueuer:
-        action: retry_step
-        source: problem_default
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
@@ -57883,18 +57883,18 @@ matrix:
         step_repair_semantics: rebuild
     run_job_crashed:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -57904,18 +57904,18 @@ matrix:
         step_repair_semantics: rebuild
     schema_version_skew:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -58009,18 +58009,18 @@ matrix:
         step_repair_semantics: rebuild
     stdin_race_failed:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -58051,18 +58051,18 @@ matrix:
         step_repair_semantics: rebuild
     timeout:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: timeout
         retryable: true
@@ -58114,18 +58114,18 @@ matrix:
         step_repair_semantics: rebuild
     worker_died:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -58135,18 +58135,18 @@ matrix:
         step_repair_semantics: rebuild
     worker_died_under_resource_pressure:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -58177,18 +58177,18 @@ matrix:
         step_repair_semantics: rebuild
     workspace_checkout_invalid:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -58198,18 +58198,18 @@ matrix:
         step_repair_semantics: rebuild
     workspace_clone_timeout:
       recovery_decision:
-        action: retry_fresh_session
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
         action: resume_failed_step
       repair_planner:
-        action: retry_failed_step
-        automatic: true
+        action: operator_review_retryable_failure
+        automatic: false
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
