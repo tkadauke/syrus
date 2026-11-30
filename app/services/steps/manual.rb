@@ -13,6 +13,7 @@ module Steps
   # transition cleans up. v3 will add explicit "promote workflow
   # output" steps.)
   class Manual < Base
+    include AgenticAuthor
     def call
       workspace.setup
       log("invoking agent for manual step (#{workflow.slug}, trigger=#{workflow.trigger_kind})")

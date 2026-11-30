@@ -5,6 +5,7 @@ module Steps
   #
   # Cross-workflow boundary: NO --resume from prior workflows.
   class AnalyzeAndFix < Base
+    include AgenticAuthor
     def call
       workspace.setup
       run.update!(prompt: compose_prompt) if run.prompt.blank?

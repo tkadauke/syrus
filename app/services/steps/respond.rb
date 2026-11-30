@@ -8,6 +8,7 @@ module Steps
   # workflow's session. The prompt carries the context the agent
   # needs.
   class Respond < Base
+    include AgenticAuthor
     def call
       perform_agentic_change_step(
         log_message: "invoking agent for respond step (#{workflow.slug}, #{workflow.trigger_kind})",
