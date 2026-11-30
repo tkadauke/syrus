@@ -535,7 +535,7 @@ module WorkEngine
           mode: decision.mode,
           actor_type: "operator",
           origin: "simulation"
-        ) { |plan| mode.is_a?(RetryJobs::Modes::FailedStep) ? mode.execute(plan:) : mode.execute }
+        ) { |plan| mode.execute(plan:) }
         raise ArgumentError, result.error unless result.success?
       end
 

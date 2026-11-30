@@ -43,7 +43,7 @@ module RetryJobs
         success(audit_details)
       end
 
-      def execute
+      def execute(plan: nil)
         retire_operator_waiting_workflow!
         RetryWorkflowEnqueuer.call(job: job, agent_provider: @agent_provider,
           provider_validation: :retry_alternate, resume_checkpoint: false, retry_kind: "retry",
