@@ -41,6 +41,8 @@ jobs:
 runner:
   # Only the engine's own retry paths may recover the Job.
   auto_retry_failed_jobs: false
+wait_states:
+  ios: [running]
 outcomes:
   default: success
   steps:
