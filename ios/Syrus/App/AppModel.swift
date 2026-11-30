@@ -9,6 +9,8 @@ final class AppModel: ObservableObject {
     let web: WebViewModel
     let push: PushCoordinator
     let spotlight: SpotlightStore
+    let widgets = WidgetSnapshotUpdater()
+    lazy var liveActivities = LiveActivityCoordinator(performer: web, server: { [weak self] in self?.servers.selected })
 
     /// Deep link from a tapped notification, consumed once the web view is ready.
     @Published var pendingPath: String?
@@ -17,6 +19,8 @@ final class AppModel: ObservableObject {
     @Published var showsAppSettings = false
     @Published var deepLinkPrompt: DeepLinkPrompt?
     @Published var showsSearch = false
+    private var pendingOpenedNotificationIDs: [String: [Int]] = [:]
+    private var reconcileAgain = false
 
     init(servers: ServerStore? = nil, web: WebViewModel? = nil, push: PushCoordinator? = nil, spotlight: SpotlightStore? = nil) {
         let web = web ?? WebViewModel()
@@ -24,7 +28,11 @@ final class AppModel: ObservableObject {
         self.web = web
         self.push = push ?? PushCoordinator()
         self.spotlight = spotlight ?? SpotlightStore()
-        web.onPageActivity = { [weak self] in self?.syncPush() }
+        web.onPageActivity = { [weak self] in
+            self?.syncPush()
+            Task { await self?.reconcileNotifications() }
+            Task { await self?.refreshWidgets() }
+        }
         web.openAppSettings = { [weak self] in self?.openAppSettings() }
         web.onPageVisited = { [weak self] server, path, title in
             guard let self, self.servers.recent.contains(server) else { return }
@@ -127,6 +135,51 @@ final class AppModel: ObservableObject {
         Task { await push.service.syncIfNeeded(server: server, via: web) }
     }
 
+    func refreshWidgets() async {
+        let server = servers.selected
+        await widgets.refresh(
+            server: server,
+            via: web,
+            remainsSelected: { [weak self] in self?.servers.selected == server }
+        )
+    }
+
+    func reconcileNotifications(openedNotification: PushCoordinator.OpenedNotification? = nil, via performer: WebRequestPerforming? = nil) async {
+        if let openedNotification {
+            var pending = pendingOpenedNotificationIDs[openedNotification.serverID, default: []]
+            if !pending.contains(openedNotification.notificationID) {
+                pending.append(openedNotification.notificationID)
+                if pending.count > NotificationReconciler.limit { pending.removeFirst() }
+                pendingOpenedNotificationIDs[openedNotification.serverID] = pending
+            }
+        }
+        let submittedServer = servers.selected
+        let submittedServerID = submittedServer.map { PushRegistrationService.serverIdentifier(for: $0) }
+        let submittedOpenedNotificationIDs = submittedServerID.flatMap { pendingOpenedNotificationIDs[$0] } ?? []
+        let outcome = await push.reconciler.reconcile(
+            server: submittedServer,
+            openedNotificationIDs: submittedOpenedNotificationIDs,
+            via: performer ?? web,
+            remainsSelected: { [weak self] in self?.servers.selected == submittedServer }
+        )
+        if outcome == .busy {
+            reconcileAgain = true
+            return
+        }
+        if case .applied(let openedNotificationIDs) = outcome,
+           let submittedServerID {
+            let acknowledgedIDs = Set(openedNotificationIDs)
+            pendingOpenedNotificationIDs[submittedServerID]?.removeAll { acknowledgedIDs.contains($0) }
+            if pendingOpenedNotificationIDs[submittedServerID]?.isEmpty == true {
+                pendingOpenedNotificationIDs.removeValue(forKey: submittedServerID)
+            }
+        }
+        if reconcileAgain {
+            reconcileAgain = false
+            await reconcileNotifications(via: performer)
+        }
+    }
+
     func openServerSettings() {
         showsDiagnostics = false
         showsAppSettings = false
@@ -154,6 +207,7 @@ final class AppModel: ObservableObject {
         }
 
         if let previous = servers.selected {
+            await liveActivities.endAll()
             await push.service.unregister(via: web)
             push.resetServerState()
             web.tearDown()
@@ -161,6 +215,7 @@ final class AppModel: ObservableObject {
         }
         if resetDestination { await web.resetWebsiteData(for: server) }
         pendingPath = path
+        reconcileAgain = false
         servers.select(server)
         showsServerSettings = false
     }

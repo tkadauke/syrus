@@ -133,6 +133,44 @@ names, and attachment content are never indexed. Signing out of or removing a
 server deletes its entries; an expired system result cannot silently add a
 removed server again.
 
+## Notification actions
+
+Notifications can offer **Open Job** and **View PR** when those destinations
+are available. When the signed-in operator is currently allowed to approve or
+retry a Job, the notification can also open that Job's confirmation surface;
+the notification itself never performs the consequential action. Actions are
+validated against the selected server and current server-side eligibility.
+Older app builds continue to handle the same notifications as ordinary tap
+deep links, and devices from older builds receive that legacy payload until
+they register again.
+
+On devices that support Live Activities, Job pages in the iOS shell offer an
+explicit **Follow on Lock Screen** action. The Lock Screen and Dynamic Island
+show only the Job number, coarse phase, elapsed time, and terminal or blocked
+outcome; taps return to the existing Job route. Syrus limits each account to
+three active activities, expires stale activities after eight hours, and ends
+them when changing servers. Job titles, prompts, and repository content are
+never included in ActivityKit payloads.
+
+The app also provides small and medium home-screen widgets for running/recent
+Jobs and unread approvals, operator questions, or failures. Widget data is a
+bounded snapshot refreshed through the signed-in web view whenever the app has
+an opportunity; the extension stores no credentials and performs no background
+network request. Each widget labels its Syrus server and opens the existing Job
+page. Snapshots older than an hour show their age and offline marker. Before the
+first successful sign-in, or after authentication is removed, the widget asks
+the operator to open Syrus instead of showing account data.
+
+Pushes are grouped consistently by Job, chat, or repository. On foreground
+and after opening a notification, the app asks the selected authenticated
+server for its current unread count, corrects the badge, marks the opened
+notification read, and removes superseded or already-read delivered alerts.
+Alerts from other configured servers are left alone. If the server is offline,
+signed out, or the web session is not ready, reconciliation waits for later
+page activity instead of discarding local alerts. Up to 100 opened alerts per
+server are retained and marked read together when reconciliation recovers;
+older servers safely drain the queue one opened alert at a time.
+
 ## Versioning and release automation
 
 The marketing version is set in `ios/project.yml`; the build number defaults
@@ -144,6 +182,10 @@ workflow to archive, export, or upload to TestFlight, with signing credentials
 supplied as repository secrets. Build logs are retained as artifacts; secrets
 are never printed. To roll back, expire the build in App Store Connect and
 re-release the last good commit with a higher build number.
+
+Device signing also requires the App Group capability for the app and widget
+extension identifiers. The default group is `group.app.syrus.ios`; a custom
+`SYRUS_IOS_BUNDLE_ID` derives the matching `group.<bundle-id>` group.
 
 ## When something goes wrong
 

@@ -7,6 +7,15 @@ import UserNotifications
 /// `PushRegistrationService`.
 @MainActor
 final class PushCoordinator: ObservableObject {
+    struct OpenedNotification: Equatable {
+        let notificationID: Int
+        let serverID: String
+    }
+
+    enum ActionDestination: Equatable {
+        case path(String)
+        case externalURL(URL)
+    }
     static let tokenDefaultsKey = "syrus.push.deviceToken"
 
     @Published private(set) var authorization: UNAuthorizationStatus = .notDetermined
@@ -16,10 +25,15 @@ final class PushCoordinator: ObservableObject {
     @Published private(set) var isBusy = false
 
     let service: PushRegistrationService
+    let reconciler: NotificationReconciler
     private let defaults: UserDefaults
     private let center: UNUserNotificationCenter
 
-    init(defaults: UserDefaults = .standard, center: UNUserNotificationCenter = .current()) {
+    init(
+        defaults: UserDefaults = .standard,
+        center: UNUserNotificationCenter = .current(),
+        reconciler: NotificationReconciler? = nil
+    ) {
         self.defaults = defaults
         self.center = center
         let bundle = Bundle.main
@@ -31,6 +45,7 @@ final class PushCoordinator: ObservableObject {
             osVersion: UIDevice.current.systemVersion
         )
         service = PushRegistrationService(info: info, token: defaults.string(forKey: Self.tokenDefaultsKey))
+        self.reconciler = reconciler ?? NotificationReconciler(manager: SystemDeliveredNotificationManager(center: center))
     }
 
     var statusLabel: String {
@@ -84,12 +99,43 @@ final class PushCoordinator: ObservableObject {
     }
 
     /// Records a tap and returns the path to open, if the payload carries a valid one.
-    func notificationTapped(userInfo: [AnyHashable: Any]) -> String? {
+    func notificationTapped(userInfo: [AnyHashable: Any], server: ServerURL?) -> String? {
         events.pushReceived(userInfo: userInfo, foreground: false)
+        if let payloadServerID = Self.serverID(from: userInfo) {
+            guard let server,
+                  payloadServerID == PushRegistrationService.serverIdentifier(for: server)
+            else { return nil }
+        }
         let outcome = NotificationRoute.outcome(from: userInfo)
         events.deepLink(outcome)
         if case .path(let path) = outcome { return path }
         return nil
+    }
+
+    func notificationAction(identifier: String, categoryIdentifier: String, userInfo: [AnyHashable: Any], server: ServerURL?) -> ActionDestination? {
+        guard let server,
+              let contract = NotificationActionContract.decode(
+                  from: userInfo,
+                  categoryIdentifier: categoryIdentifier,
+                  selectedServerID: PushRegistrationService.serverIdentifier(for: server)
+              ),
+              let action = contract.action(for: identifier) else { return nil }
+
+        events.pushReceived(userInfo: userInfo, foreground: false)
+        if action.id == "view_pr", let url = URL(string: action.target) { return .externalURL(url) }
+        return .path(action.target)
+    }
+
+    static func openedNotification(from userInfo: [AnyHashable: Any]) -> OpenedNotification? {
+        guard let syrus = userInfo["syrus"] as? [String: Any],
+              let notificationID = (syrus["notification_id"] as? NSNumber)?.intValue,
+              let serverID = syrus["server_id"] as? String
+        else { return nil }
+        return OpenedNotification(notificationID: notificationID, serverID: serverID)
+    }
+
+    private static func serverID(from userInfo: [AnyHashable: Any]) -> String? {
+        (userInfo["syrus"] as? [String: Any])?["server_id"] as? String
     }
 
     /// Forgets per-server diagnostics state when the operator leaves a server.

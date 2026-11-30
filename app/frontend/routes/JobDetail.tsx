@@ -90,6 +90,7 @@ import {
 import { DeliveryPanel, deliveryPanelRelevant } from "./jobDetail/Delivery"
 import { MergeablePill } from "../components/MergeablePill"
 import { canSubmitFeedbackDirectly, ChatBubbleIcon, HeaderActions, JobFeedbackPanel } from "./jobDetail/JobHeader"
+import { startLiveActivity, supportsLiveActivities } from "../lib/liveActivities"
 import { PreviewPanel, PreviewStopModal } from "../components/PreviewPanel"
 import {
   diffRefsFromLocation,
@@ -390,6 +391,7 @@ export function JobDetailView({
   const workflowAnchor = location.hash.startsWith("#workflow-") ? location.hash.slice(1) : null
   const renderedWorkflowIds = payload.workflows.map((workflow) => workflow.id).join(",")
   const navigationToken = new URLSearchParams(location.search).get("job_nav")
+  const notificationAction = new URLSearchParams(location.search).get("notification_action")
   const [navigationContext, setNavigationContext] = useState<JobNavigationContext | null>(() => readJobNavigationContext(navigationToken))
 
   const previewRunning = payload.preview?.state === "running"
@@ -401,6 +403,26 @@ export function JobDetailView({
       proceed()
     }
   }
+
+  useEffect(() => {
+    if (notificationAction !== "approve" && notificationAction !== "retry") return
+
+    const search = new URLSearchParams(location.search)
+    search.delete("notification_action")
+    navigate(`${location.pathname}${search.size > 0 ? `?${search}` : ""}${location.hash}`, { replace: true })
+
+    if (notificationAction === "approve" && payload.actions.can_approve) {
+      void command.confirm({ message: t("confirm_approve_shortcut"), destructive: true }).then((confirmed) => {
+        if (confirmed) withPreviewStop(() => command.mutate({ method: "post", path: payload.paths.app_approve_path }))
+      })
+      return
+    }
+
+    const retry = payload.actions.retry_implementation_action ?? payload.actions.retry_failed_step_action
+    if (notificationAction === "retry" && retry) {
+      command.mutate({ method: "post", path: retry.path, confirm: t("notification_retry_confirm") })
+    }
+  }, [notificationAction])
 
   const stopPreview = useMutation({
     mutationFn: () => stopPreviewRequest(payload.paths.app_preview_path),
@@ -594,6 +616,11 @@ export function JobDetailView({
               onToggleFeedbackPanel={() => withPreviewStop(() => setFeedbackPanelOpen((current) => !current))}
               payload={payload}
             />
+            {supportsLiveActivities() ? (
+              <Button onClick={() => startLiveActivity(payload.job.id)} variant="secondary">
+                {t("live_activity_start")}
+              </Button>
+            ) : null}
             {(payload.actions.can_unland ?? (payload.actions.can_write && payload.job.unland?.state === "landed")) ? (
               <Button disabled={unland.isPending} onClick={() => unland.mutate()} variant="danger">
                 {unland.isPending ? t("unlanding") : t("unland")}

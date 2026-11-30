@@ -79,6 +79,8 @@ Rails.application.routes.draw do
         end
         resources :smart_folders, only: %i[ create update destroy ]
         get "notifications", to: "notifications#index"
+        get "widget_snapshot", to: "widget_snapshots#show"
+        post "notifications/reconcile", to: "notifications#reconcile"
         post "notifications/mark_all_read", to: "notifications#mark_all_read"
         patch "notifications/:id/mark_read", to: "notifications#mark_read", constraints: { id: /\d+/ }
         get "notification_preferences", to: "notification_preferences#show"
@@ -98,6 +100,7 @@ Rails.application.routes.draw do
             post :test_notification
           end
         end
+        resources :live_activities, only: %i[ create destroy ]
         resources :mcp_bridge_tokens, only: %i[ index create destroy ]
         resource :credentials, only: %i[ show update ] do
           get :options

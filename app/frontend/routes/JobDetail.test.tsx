@@ -5780,6 +5780,41 @@ describe("Job Detail keyboard shortcuts", () => {
   })
 })
 
+describe("Job Detail notification confirmations", () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it("opens an eligible approval confirmation without mutating on arrival", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Job approved." }))
+    const payload = jobPayload({ job: { ...baseJob(), state: "implemented", summary_state: "implemented" } })
+    renderJobDetail({ ...payload, actions: { ...payload.actions, can_approve: true } }, {
+      initialEntry: "/app-shell/jobs/1?notification_action=approve",
+      showLocation: true
+    })
+
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument())
+    expect(screen.getByText("Approve this Job?")).toBeInTheDocument()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/jobs/1")
+    expect(screen.getByTestId("location")).not.toHaveTextContent("notification_action")
+  })
+
+  it("opens the server-selected retry confirmation without mutating on arrival", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retry started." }))
+    const payload = jobPayload()
+    renderJobDetail({
+      ...payload,
+      actions: {
+        ...payload.actions,
+        retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/api/v1/app/jobs/1/retry_implementation" }
+      }
+    }, { initialEntry: "/app-shell/jobs/1?notification_action=retry" })
+
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument())
+    expect(screen.getByText("Retry this Job from its currently eligible recovery point?")).toBeInTheDocument()
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})
+
 function renderFeedbackHistory(workflows: JobWorkflow[]) {
   const entries: JobDetailPayload["feedback_history"] = workflows.flatMap<JobDetailPayload["feedback_history"][number]>((workflow) => {
     if (workflow.trigger_kind === "chat_feedback") {

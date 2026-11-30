@@ -11,6 +11,7 @@ struct WebContainerView: View {
     let onShowDiagnostics: () -> Void
     let onOpenSearch: () -> Void
     let notificationsStatus: String
+    let onStartLiveActivity: (Int) -> Void
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -20,7 +21,8 @@ struct WebContainerView: View {
                 webView: model.webView,
                 isLoading: model.state == .loading,
                 server: server,
-                onOpenAppSettings: { [weak model] in model?.openAppSettings() }
+                onOpenAppSettings: { [weak model] in model?.openAppSettings() },
+                onStartLiveActivity: onStartLiveActivity
             )
                 .ignoresSafeArea(.container, edges: .bottom)
 
@@ -167,6 +169,7 @@ private struct WebViewRepresentable: UIViewRepresentable {
     let isLoading: Bool
     let server: ServerURL
     let onOpenAppSettings: () -> Void
+    let onStartLiveActivity: (Int) -> Void
 
     func makeUIView(context: Context) -> WKWebView {
         if webView.scrollView.refreshControl == nil {
@@ -180,6 +183,9 @@ private struct WebViewRepresentable: UIViewRepresentable {
         webView.configuration.userContentController.add(context.coordinator.hapticsBridge, name: HapticsBridge.messageName)
         webView.configuration.userContentController.removeScriptMessageHandler(forName: AppSettingsBridge.messageName)
         webView.configuration.userContentController.add(context.coordinator.appSettingsBridge, name: AppSettingsBridge.messageName)
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: LiveActivityCoordinator.messageName)
+        context.coordinator.liveActivityBridge.onStart = onStartLiveActivity
+        webView.configuration.userContentController.add(context.coordinator.liveActivityBridge, name: LiveActivityCoordinator.messageName)
         context.coordinator.webView = webView
         context.coordinator.installChatDrawerGesture(on: webView)
         return webView
@@ -199,6 +205,7 @@ private struct WebViewRepresentable: UIViewRepresentable {
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: HapticsBridge.messageName)
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: AppSettingsBridge.messageName)
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: LiveActivityCoordinator.messageName)
         coordinator.removeChatDrawerGesture(from: uiView)
     }
 
@@ -211,6 +218,7 @@ private struct WebViewRepresentable: UIViewRepresentable {
             server: { [weak self] in self?.currentServer },
             present: { [weak self] in self?.onOpenAppSettings() }
         )
+        let liveActivityBridge = LiveActivityBridge()
         private var chatDrawerEdgeSwipe: ChatDrawerEdgeSwipe?
 
         init(server: ServerURL, onOpenAppSettings: @escaping () -> Void) {

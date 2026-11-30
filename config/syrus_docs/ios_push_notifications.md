@@ -55,6 +55,63 @@ Job titles, diffs, search queries, secrets, credentials, or private attachment
 metadata or content. Signing out or removing a server deletes that server's
 entries, and stale Spotlight results cannot restore a removed server.
 
+## Live Activities
+
+On supported iPhones, an operator can explicitly select **Follow on Lock
+Screen** from a Job page inside the iOS app. The app starts an ActivityKit
+activity and registers its rotating activity push token through the signed-in
+web session. Syrus authorizes Job visibility and device ownership, permits at
+most three active activities per user, and expires each registration after
+eight hours. Switching servers ends the old server's activities.
+
+Live Activity payloads contain only the Job number, a coarse phase, start time,
+terminal or blocked outcome, and the existing `/jobs/:id` deep link. They never
+contain a Job title, prompt, repository name, or other source content. Devices
+without ActivityKit support simply do not show the opt-in control.
+
+## Home-screen widgets
+
+Small and medium widgets expose concise running/recent Job and attention-needed
+views. `GET /api/v1/app/widget_snapshot` returns at most four items per section,
+limited by the current user's Job visibility and unread notifications. The iOS
+app calls this endpoint through its authenticated web view and writes only Job
+IDs, short titles, states, routes, timestamps, notification kinds, and a server
+label to its App Group. The WidgetKit extension never receives credentials and
+does not make network requests.
+
+Snapshots are retained separately for up to five servers. Widget links return
+to the existing `/jobs/:id` route in the selected app session. Data older than
+one hour is marked stale; a missing or unauthenticated snapshot renders a safe
+open-and-sign-in state. Signed device builds require the App Group capability
+on both the app and widget extension identifiers.
+
+## Notification actions
+
+Current iOS builds support a versioned, allowlisted action contract. Syrus
+computes the available actions at delivery time using the same Job visibility,
+write access, approval, and retry eligibility rules as the web UI. Navigation
+actions can open the Job or its pull request. Approval and retry actions never
+mutate from the notification: they open the signed-in Job page so the operator
+can review and confirm the action.
+
+Action payloads are bound to the server recorded when the device registered.
+The app rejects unknown versions, unknown actions, malformed targets, category
+mismatches, and actions originating from a different configured server. Older
+app versions ignore the extra payload fields and retain the normal notification
+tap deep link. Devices registered by older app versions receive the legacy
+deep-link-only payload until they register again with a current build.
+
+Alerts use stable thread and collapse identifiers for their Job, chat, or
+repository. When the app foregrounds or opens an alert, it sends at most 100
+delivered notification IDs to the authenticated server. The server returns the
+authoritative unread count and the newest unread alert for each subject; the
+app corrects its badge and removes only stale alerts belonging to the selected
+server. Up to 100 opened notification IDs are retained per server and marked
+read together after connectivity recovers. Offline, signed-out, and
+not-yet-loaded web states leave device state untouched and retry after later
+page activity. Older servers that acknowledge only one opened alert at a time
+are drained without discarding the remaining queued alerts.
+
 ## Diagnosing push setup
 
 `GET /api/v1/app/mobile_devices` returns the signed-in user's registered

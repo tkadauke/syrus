@@ -5,6 +5,7 @@ module Api
         include Paginatable
 
         PER_PAGE = 20
+        RECONCILE_LIMIT = 100
 
         def index
           relation = filtered_notifications
@@ -18,6 +19,32 @@ module Api
           broadcast_read_update(all_read: true, read_at: read_at)
 
           render json: { unread_count: 0 }
+        end
+
+        # Reconciles only the bounded set the selected installation reports as
+        # delivered. Read alerts and older alerts for the same subject are no
+        # longer actionable and can be removed locally.
+        def reconcile
+          delivered_ids = parsed_notification_ids(params[:delivered_notification_ids])
+          opened_ids = parsed_notification_ids(params[:opened_notification_ids])
+          opened_ids |= parsed_notification_ids(params[:opened_notification_id])
+          if delivered_ids.length > RECONCILE_LIMIT || opened_ids.length > RECONCILE_LIMIT
+            return render_error(
+              "too_many_notification_ids",
+              I18n.t("mobile_devices.reconcile.too_many_ids", limit: RECONCILE_LIMIT),
+              status: :unprocessable_content
+            )
+          end
+
+          acknowledged_opened_ids = mark_opened_notifications_read(delivered_ids, opened_ids)
+          candidates = Current.user.notifications.where(id: delivered_ids, read_at: nil).order(created_at: :desc, id: :desc)
+          actionable_ids = candidates.to_a.uniq(&:mobile_grouping_identifier).map(&:id)
+
+          render json: {
+            unread_count: unread_count,
+            actionable_notification_ids: actionable_ids,
+            acknowledged_opened_notification_ids: acknowledged_opened_ids
+          }
         end
 
         def mark_read
@@ -34,6 +61,22 @@ module Api
         end
 
         private
+
+        def parsed_notification_ids(value)
+          Array(value).filter_map { |item| Integer(item, exception: false) }.uniq
+        end
+
+        def mark_opened_notifications_read(delivered_ids, opened_ids)
+          notification_ids = opened_ids & delivered_ids
+          notification_ids = Current.user.notifications.where(id: notification_ids).pluck(:id)
+          unread_ids = Current.user.notifications.where(id: notification_ids, read_at: nil).pluck(:id)
+          return notification_ids if unread_ids.empty?
+
+          read_at = Time.current
+          Current.user.notifications.where(id: unread_ids).update_all(read_at: read_at)
+          broadcast_read_update(notification_ids: unread_ids, read_at: read_at)
+          notification_ids
+        end
 
         def notifications_payload(relation)
           page = page_param

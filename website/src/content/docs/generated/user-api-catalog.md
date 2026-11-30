@@ -322,6 +322,8 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/jobs/new` | `api/v1/app/direct_jobs#new` |
 | core | GET | `/api/v1/app/jobs/new/prompt_templates/:template_id` | `api/v1/app/direct_jobs#prompt_template` |
 | core | GET | `/api/v1/app/landing_lanes` | `api/v1/app/landing_lanes#show` |
+| core | POST | `/api/v1/app/live_activities` | `api/v1/app/live_activities#create` |
+| core | DELETE | `/api/v1/app/live_activities/:id` | `api/v1/app/live_activities#destroy` |
 | core | GET | `/api/v1/app/maintenance_tasks/sidebar` | `api/v1/app/maintenance_tasks#sidebar` |
 | core | GET | `/api/v1/app/mcp_bridge_tokens` | `api/v1/app/mcp_bridge_tokens#index` |
 | core | POST | `/api/v1/app/mcp_bridge_tokens` | `api/v1/app/mcp_bridge_tokens#create` |
@@ -336,6 +338,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/notifications` | `api/v1/app/notifications#index` |
 | core | PATCH | `/api/v1/app/notifications/:id/mark_read` | `api/v1/app/notifications#mark_read` |
 | core | POST | `/api/v1/app/notifications/mark_all_read` | `api/v1/app/notifications#mark_all_read` |
+| core | POST | `/api/v1/app/notifications/reconcile` | `api/v1/app/notifications#reconcile` |
 | core | GET | `/api/v1/app/passkeys` | `api/v1/app/passkeys#index` |
 | core | DELETE | `/api/v1/app/passkeys/:id` | `api/v1/app/passkeys#destroy` |
 | core | POST | `/api/v1/app/passkeys/authenticate` | `api/v1/app/passkeys#authenticate` |
@@ -484,6 +487,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | POST | `/api/v1/app/ui_engagement_samples` | `api/v1/app/ui_engagement_samples#create` |
 | core | PATCH | `/api/v1/app/user_time_zone` | `api/v1/app/user_time_zones#update` |
 | core | GET | `/api/v1/app/users/invitable` | `api/v1/app/users#invitable` |
+| core | GET | `/api/v1/app/widget_snapshot` | `api/v1/app/widget_snapshots#show` |
 | core | GET | `/api/v1/app/workflows/:workflow_id/detail` | `api/v1/app/workflows#detail` |
 | core | GET | `/api/v1/app/workflows/:workflow_id/preview` | `api/v1/app/workflows#preview` |
 | core | GET | `/api/v1/app/workflows/:workflow_id/target_graph` | `api/v1/app/target_graphs#workflow` |

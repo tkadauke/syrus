@@ -4,6 +4,19 @@ Native iOS shell for Syrus: a SwiftUI app that lets an operator pick a Syrus
 server, loads the Syrus web UI in a `WKWebView`, and receives APNs push
 notifications. Everything lives under `ios/`.
 
+Job pages also expose an opt-in Live Activity on supported devices. The
+ActivityKit extension shows only the Job number, phase, elapsed time, and
+outcome. Activity push tokens are treated as linked device identifiers under
+the privacy manifest's app-functionality declaration.
+
+Home-screen widgets show bounded running/recent Jobs and unread approvals,
+questions, or failures in small and medium layouts. The signed-in web view
+refreshes a credential-free App Group snapshot when the app is active; widgets
+never make network requests or store authentication material. Each snapshot is
+labeled by server, links back to the existing Job route, and visibly ages when
+the app cannot refresh it. Before first sign-in (and after sign-out), widgets
+show an invitation to open the app instead of placeholder account data.
+
 ## Layout
 
 | Path | Purpose |
@@ -14,6 +27,7 @@ notifications. Everything lives under `ios/`.
 | `Syrus/Intake` | App Group staging and the origin-scoped composer handoff |
 | `SyrusShare` | Share extension UI, input normalization, and local handoff |
 | `Syrus/Push` | APNs authorization, token registration with the Syrus API, notification routing |
+| `Syrus/Widgets`, `SyrusWidgets` | Authenticated snapshot refresh and WidgetKit extension |
 | `SyrusTests` | Unit tests (URL parsing, persistence, navigation policy, push registration) |
 
 ## Local setup
@@ -176,7 +190,9 @@ signed-in web view** (it reuses the session cookie and CSRF token, so the app
 stores no credentials):
 
 - `POST /api/v1/app/mobile_devices` — `token`, `bundle_id`, `apns_environment`
-  (`sandbox` for Debug, `production` for Release), `device_name`, `app_version`, `os_version`.
+  (`sandbox` for Debug, `production` for Release), `device_name`, `app_version`,
+  `os_version`, and the opaque `server_identifier` used to bind actions to the
+  selected server.
   Tokens are tied to the user and session; signing out deletes them, and a
   token re-registered by another user moves to that user.
 - `DELETE /api/v1/app/mobile_devices/unregister` — `token`.
@@ -184,6 +200,12 @@ stores no credentials):
 Whenever Syrus creates an in-app `Notification` for a user with registered
 devices, `MobilePushDeliveryJob` sends it via APNs (token auth, HTTP/2) with
 the unread count as badge and `syrus.target_path` for deep linking on tap.
+Current builds additionally accept a versioned, server-bound allowlist of
+notification actions. Open Job and View PR navigate directly; approve and
+retry only open the authenticated Job page for confirmation and never mutate
+from the notification handler. Older builds ignore these extra fields, while
+older registrations continue receiving the legacy deep-link-only payload until
+the app registers again.
 Devices APNs reports as invalid (`410`, `BadDeviceToken`, `Unregistered`) are disabled.
 
 ### Prerequisites (cannot be exercised in CI or on the simulator)
@@ -215,9 +237,10 @@ the team, bundle-id override, and API key come from your environment.
   Xcode device builds.
 - Debug uses `Syrus.Debug.entitlements` (`aps-environment: development`);
   Release uses `Syrus.Release.entitlements` (`production`). The embedded
-  `<base bundle id>.share` target uses `SyrusShare.entitlements`; automatic
-  signing must provision both targets and their shared App Group. Simulator
-  builds/tests stay unsigned (`make test`).
+  `<base bundle id>.share` target uses `SyrusShare.entitlements`. The app,
+  share extension, and widget extension use their shared App Group, which must
+  be enabled for each identifier in the provisioning portal. Automatic signing
+  must provision every target. Simulator builds/tests stay unsigned (`make test`).
 - `PrivacyInfo.xcprivacy` declares no tracking, the push token and staged user
   content as app-functionality data, and `UserDefaults` access (reason `CA92.1`);
   `ITSAppUsesNonExemptEncryption` is `false`. Review these before submitting if
