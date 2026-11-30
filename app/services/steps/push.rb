@@ -3,6 +3,7 @@ module Steps
   # Pushes the existing branch to origin (no PR opening — PR
   # already exists from the original Initial workflow).
   class Push < Base
+    include PublicationStep
     class RemoteBranchAdvancedRebaseConflict < StepFailed
       FAILURE_CODE = "remote_branch_advanced_rebase_conflict".freeze
       problem_code :branch_diverged

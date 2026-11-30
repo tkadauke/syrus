@@ -23,6 +23,7 @@ module Steps
   # merge leaves the Job open so the operator sees it's still awaiting
   # action.
   class HotfixSyncPublish < Base
+    include PublicationStep
     include MergeLockControl
     def call
       workspace.setup

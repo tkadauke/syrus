@@ -11,6 +11,7 @@ module Steps
   # without merging, and records/finishes an export GitHub already merged.
   # DeliveryStatus reads the persisted PR state to surface export progress.
   class UpstreamExportPublish < Base
+    include PublicationStep
     def call
       canonical = repository.upstream_repository
       raise StepFailed, "upstream_export_publish: #{repository.slug} has no in-instance upstream_repository" unless canonical
