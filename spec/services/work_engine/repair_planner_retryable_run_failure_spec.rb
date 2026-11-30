@@ -44,6 +44,13 @@ RSpec.describe WorkEngine::RepairPlanner::Policies::RetryableRunFailure do
     expect(action_for(plan, retry_budget_available: false)).to eq(:retry_budget_exhausted_plan)
   end
 
+  it "falls back to a new workflow when the declared failed-step action cannot safely run" do
+    plan = recovery_plan("retry_fresh_session")
+
+    expect(action_for(plan, workspace_available: false)).to eq(:retry_workflow)
+    expect(action_for(plan, branch_rewritten: true)).to eq(:retry_workflow)
+  end
+
   it "does not execute an operator-only plan" do
     plan = recovery_plan("rebuild_unit", automatic: false)
 
