@@ -18,7 +18,8 @@ RSpec.describe "Apple app site association", type: :request do
     details = response.parsed_body.dig("applinks", "details")
     expect(details.map { |entry| entry.fetch("appID") }).to eq(%w[ABCDE12345.app.syrus.ios FGHIJ67890.example.custom])
     expect(details.first.fetch("components").map { |component| component.fetch("/") }).to contain_exactly(
-      "/jobs/*", "/chats/*", "/epics/*", "/workflows/*", "/repositories/*", "/permissions/inbox", "/notifications"
+      "/jobs/*", "/chats/*", "/epics/*", "/workflows/*", "/repositories", "/repositories/*", "/dashboard/jobs",
+      "/permissions/inbox", "/notifications"
     )
     expect(response.headers["Cache-Control"]).to include("public")
   end

@@ -4,7 +4,9 @@ class AppleAppSiteAssociation
     { "/" => "/chats/*" },
     { "/" => "/epics/*" },
     { "/" => "/workflows/*" },
+    { "/" => "/repositories" },
     { "/" => "/repositories/*" },
+    { "/" => "/dashboard/jobs" },
     { "/" => "/permissions/inbox" },
     { "/" => "/notifications" }
   ].freeze
