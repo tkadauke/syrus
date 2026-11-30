@@ -1,6 +1,23 @@
 require "rails_helper"
 
 RSpec.describe RecoveryInterventions::Perform do
+  it "hands the resolved plan to the execution path" do
+    job = Factories.job_record(state: "failed")
+    source = Workflow.create!(job:, trigger_kind: "initial", state: "failed")
+    resulting = Workflow.create!(job:, trigger_kind: "retry", state: "queued")
+    result = RecoveryInterventions::Result.for_workflow(resulting)
+    yielded_plan = nil
+
+    described_class.call(job:, source_workflow: source, action: "operator_only", mode: "operator_only",
+      actor_type: "operator", origin: "job_page") do |plan|
+      yielded_plan = plan
+      result
+    end
+
+    expect(yielded_plan).to be_a(Recovery::Plan::Result)
+    expect(yielded_plan.workflow).to eq(source)
+  end
+
   it "records the manual actor, source loop, evidence, and resulting loop" do
     user = Factories.user(first_name: "Manual", last_name: "Operator")
     job = Factories.job_record(user:, state: "failed")

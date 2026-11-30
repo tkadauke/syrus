@@ -16,7 +16,7 @@ module PendingActions
         job: workflow.job, source_workflow: workflow, action: mode.recovery_action, mode: "failed_step",
         actor_type: action.requested_by.presence || "unknown", actor: user,
         origin: "mcp_admin_retry_step", reason:
-      ) { mode.execute }
+      ) { |plan| mode.execute(plan:) }
       raise ArgumentError, result.error unless result.success?
 
       result.run
