@@ -19,6 +19,7 @@ module Steps
   # same no_changes happy path already established for cron Jobs —
   # summarize/pr_open never run and the Job closes successfully.
   class RunSkill < Base
+    include AgenticAuthor
     def call
       # Set up the workspace before resolving — a built-in skill's
       # `.definition` may want a real on-disk checkout to tailor its

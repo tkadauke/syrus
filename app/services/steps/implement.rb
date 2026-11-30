@@ -9,6 +9,7 @@ module Steps
   #
   # Doesn't push. Doesn't open a PR. Those are pr_open's job.
   class Implement < Base
+    include AgenticAuthor
     MAIN_DIFF_TRIGGER_KINDS = %w[initial retry].freeze
     MAX_MAIN_DIFF_BYTES = 16 * 1024
 

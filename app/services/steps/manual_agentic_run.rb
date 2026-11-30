@@ -1,5 +1,6 @@
 module Steps
   class ManualAgenticRun < Base
+    include AgenticAuthor
     def call
       workspace.setup
       persist_prompt_if_needed
