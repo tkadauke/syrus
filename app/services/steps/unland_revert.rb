@@ -1,5 +1,6 @@
 module Steps
   class UnlandRevert < Base
+    include PublicationStep
     def call
       workspace.setup
       git = streaming_git(env: { "GIT_TERMINAL_PROMPT" => "0" })

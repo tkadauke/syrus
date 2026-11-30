@@ -4,6 +4,9 @@ module Steps
   # conflicted. This step recreates the rebase conflict in the workflow
   # workspace, lets the agent resolve it, then verifies a clean rebased HEAD.
   class PushAgentRebase < Base
+    include PublicationStep
+
+    def self.recovery_publication_role = :branch_head
     def call
       abort_rebase_if_present
       workspace.setup

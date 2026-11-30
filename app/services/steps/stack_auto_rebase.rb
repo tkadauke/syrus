@@ -1,5 +1,6 @@
 module Steps
   class StackAutoRebase < Base
+    include PublicationStep
     def call
       log("stack_auto_rebase: attempting deterministic stack rebase (#{workflow.slug})")
 

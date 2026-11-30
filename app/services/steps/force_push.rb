@@ -6,6 +6,7 @@ module Steps
   # skipped, keeping "rebase succeeded" and "branch was pushed" as
   # separate workflow facts.
   class ForcePush < Base
+    include PublicationStep
     LS_REMOTE_OBJECT_ID_PATTERN = /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/.freeze
 
     def call
