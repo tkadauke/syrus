@@ -1,7 +1,7 @@
 import { withRoutePrefix } from "../lib/routing"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import type { FormEvent } from "react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useT } from "../hooks/useT"
 import { useConfirm } from "../hooks/useConfirm"
@@ -42,6 +42,8 @@ export function DashboardSmartFolderNav({ payload, prefix, search }: { payload: 
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [folderName, setFolderName] = useState("")
+  const [landingPaused, setLandingPaused] = useState(payload.landing_queue.paused)
+  useEffect(() => setLandingPaused(payload.landing_queue.paused), [payload.landing_queue.paused])
   const savedFolders = payload.smart_folders.filter((folder) => folder.kind === "user_defined")
   const activeSmartFolderId = smartFolderIdFromSearch(search) ?? payload.active_smart_folder_id
   const activeFolder = savedFolders.find((folder) => folder.id === activeSmartFolderId)
@@ -65,7 +67,11 @@ export function DashboardSmartFolderNav({ payload, prefix, search }: { payload: 
   const canSaveFilter = hasAppliedFilter && (selectedFolder == null || filterChangedFromSelectedFolder)
   const landingPause = useMutation({
     mutationFn: (options: { confirmed?: boolean } = {}) => toggleDashboardLandingPause(payload.landing_queue.toggle_path, options),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      setLandingPaused(result.landing_paused)
+      queryClient.setQueriesData<DashboardPayload>({ queryKey: ["dashboard", "chrome"] }, (current) =>
+        current ? { ...current, landing_queue: { ...current.landing_queue, paused: result.landing_paused } } : current
+      )
       void queryClient.invalidateQueries({ queryKey: ["dashboard", "chrome"] })
     }
   })
@@ -104,7 +110,7 @@ export function DashboardSmartFolderNav({ payload, prefix, search }: { payload: 
   }
 
   async function toggleLandingPause() {
-    if (!payload.landing_queue.paused) {
+    if (!landingPaused) {
       const confirmed = await confirm({
         message: t("smart_folder.pause_landing_confirm"),
         confirmLabel: t("smart_folder.pause_landing"),
@@ -198,7 +204,7 @@ export function DashboardSmartFolderNav({ payload, prefix, search }: { payload: 
       {payload.landing_queue.visible ? (
         <div className="space-y-2 rounded border border-gray-200 bg-white p-2 dark:border-gray-700 dark:bg-gray-900">
           <Button className="w-full" disabled={landingPause.isPending} onClick={toggleLandingPause} size="sm" variant="secondary">
-            {payload.landing_queue.paused ? t("smart_folder.resume_landing") : t("smart_folder.pause_landing")}
+            {landingPaused ? t("smart_folder.resume_landing") : t("smart_folder.pause_landing")}
           </Button>
           <NoticeToast message={landingPause.isSuccess ? landingPause.data.message : null} onDismiss={() => landingPause.reset()} />
           {landingPause.isError ? (

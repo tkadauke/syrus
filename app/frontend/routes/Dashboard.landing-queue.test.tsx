@@ -124,6 +124,7 @@ describe("App dashboard landing queue", () => {
         )
       })
       expect(await screen.findByText("Landing paused.")).toBeInTheDocument()
+      expect(await screen.findByRole("button", { name: "Resume landing" })).toBeInTheDocument()
     } finally {
       script.remove()
     }
