@@ -388,6 +388,10 @@ class RetryFailedStepEnqueuer
       step: failed_step,
       workflow: workflow
     )
+    self.class.normalize_declared_remediation(remediation)
+  end
+
+  def self.normalize_declared_remediation(remediation)
     return remediation unless remediation.source == :step_declaration
     return remediation if remediation.action.in?(%i[restart_workflow rebuild_unit defer escalate fail])
 

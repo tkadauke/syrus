@@ -11,14 +11,10 @@ module Recovery
 
     SyntheticStep = Data.define(:kind, :details)
     SyntheticWorkflow = Data.define(:trigger_kind, :work_unit, :chain_template)
-    SyntheticContext = Data.define(:failed_step, :classification, :retry_available, :fresh_workflow_required) do
-      def stop = {}
-      def workflow = nil
-      def retry_available? = retry_available
-      def fresh_workflow_required? = fresh_workflow_required
-      def evidence = {}
+    SyntheticClassification = Data.define(:classification, :retryable)
+    SyntheticPlan = Data.define(:recommended_action, :automatic, :declaration) do
+      def automatic? = automatic
     end
-
     class << self
       def generate
         {
@@ -74,8 +70,14 @@ module Recovery
       # initial-work definition is intentional: it captures today's common
       # retry-button answer, including its disagreement with problem defaults.
       def remediation(step_entry, problem)
-        answer = plan_answer(step_entry, problem)
-        { "action" => answer.fetch("declaration_action"), "source" => "step_declaration" }
+        step = SyntheticStep.new(kind: step_entry.kind, details: { "failure_code" => problem.code })
+        workflow = SyntheticWorkflow.new(trigger_kind: SYNTHETIC_TRIGGER_KIND, work_unit: nil, chain_template: [])
+        answer = Remediation::Resolver.call(
+          problem: Problem[problem.code], step:, workflow:,
+          retry_policy: synthetic_retry_policy
+        )
+        answer = RetryFailedStepEnqueuer.normalize_declared_remediation(answer)
+        { "action" => answer.action.to_s, "source" => answer.source.to_s }
       end
 
       # Normalized observation of AutoRetryJob#perform_retry. Provider cases
@@ -104,18 +106,36 @@ module Recovery
       # with a captured provider session for agentic steps.
       def repair_plan(step_entry, problem)
         answer = plan_answer(step_entry, problem)
-        { "action" => answer.fetch("action"), "automatic" => answer.fetch("automatic") }
+        plan = SyntheticPlan.new(
+          recommended_action: answer.fetch("action"), automatic: answer.fetch("automatic"), declaration: nil
+        )
+        action = WorkEngine::RepairPlanner::Policies::RetryableRunFailure.action_for_plan(
+          plan:, delayed_provider_retry: problem.code.in?([ "rate_limited", ProviderUsageLimit::CLASSIFICATION ]),
+          retry_budget_available: true, retry_whole_workflow_safe: true, branch_rewritten: false,
+          session_available: step_entry.agentic, workspace_available: true
+        )
+        { "action" => action.to_s, "automatic" => !action.to_s.start_with?("operator_") }
       end
 
       def lifecycle_retry(step_entry, problem)
         declaration = step_entry.handler_class.recovery_for(problem.code)
-        { "scheduled" => !declaration.equal?(Steps::Base::UNDECLARED) && declaration.in_place? }
+        plan = SyntheticPlan.new(
+          recommended_action: nil, automatic: false,
+          declaration: declaration.equal?(Steps::Base::UNDECLARED) ? nil : declaration
+        )
+        classification = SyntheticClassification.new(classification: problem.code, retryable: problem.retryable)
+        step = SyntheticStep.new(kind: step_entry.kind, details: { "failure_code" => problem.code })
+        { "scheduled" => Runs::LifecyclePropagation.in_place_retry_classification?(classification, step:, plan:) }
       end
 
       def plan_answer(step_entry, problem)
         declaration = step_entry.handler_class.recovery_for(problem.code)
         return { "action" => "operator_only", "mode" => "operator_only", "automatic" => false,
                  "declaration_action" => "fail" } if declaration.equal?(Steps::Base::UNDECLARED)
+        unless synthetic_retry_policy.allows_recovery?(declaration.with, SyntheticStep.new(kind: step_entry.kind, details: {}))
+          return { "action" => "operator_only", "mode" => "operator_only", "automatic" => false,
+                   "declaration_action" => declaration.with.to_s }
+        end
 
         action = declaration.with == :retry_step && declaration.session == :resume ? "resume" :
           Recovery::Plan::ACTIONS.fetch(declaration.with, "operator_only")
@@ -131,6 +151,10 @@ module Recovery
           alternate_provider_available: true
         )
         { "classification" => result.classification, "retryable" => result.retryable }
+      end
+
+      def synthetic_retry_policy
+        @synthetic_retry_policy ||= WorkDefinitions.for(SYNTHETIC_TRIGGER_KIND).retry_policy
       end
 
       def landing_and_merge_train(step_entry, problem)
