@@ -11,8 +11,8 @@ RSpec.describe "step recovery declaration exhaustiveness" do
     end.uniq.flat_map { |path| File.read(path).scan(DECLARATION).flatten }.uniq
   end
 
-  it "declares every problem a core handler can produce" do
-    undeclared = Step::Kind::BUILT_IN_ENTRIES.flat_map do |entry|
+  it "declares every problem a registered handler can produce" do
+    undeclared = Step::Kind.entries.flat_map do |entry|
       handler = entry.handler_class
       origins = [ :any_run ]
       origins << :agentic if entry.agentic
@@ -26,6 +26,20 @@ RSpec.describe "step recovery declaration exhaustiveness" do
     end.sort
 
     expect(undeclared).to be_empty,
-      "undeclared core handler/problem pairs:\n  #{undeclared.join("\n  ")}"
+      "undeclared handler/problem pairs:\n  #{undeclared.join("\n  ")}"
+  end
+
+  it "treats an unloaded plugin handler as an operator-only recovery" do
+    handler = Step::Kind.recovery_handler_for("plugin_kind_not_loaded_here")
+
+    expect(handler.recovery_for(:grader_failure)).to equal(Steps::Base::UNDECLARED)
+    expect(handler.recovery_for(:worker_died)).to equal(Steps::Base::UNDECLARED)
+  end
+
+  it "bases every registered plugin handler on the public host step API" do
+    plugin_entries = Step::Kind.entries - Step::Kind::BUILT_IN_ENTRIES
+
+    expect(plugin_entries).not_to be_empty
+    expect(plugin_entries.map(&:handler_class)).to all(be < Syrus::Host::StepBase)
   end
 end

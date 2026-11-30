@@ -385,6 +385,11 @@ class Step
       built_in: BUILT_IN_ENTRIES, entry_class: Entry, provider_method: :step_kinds
     )
 
+    UnavailableRecoveryHandler = Class.new(Steps::Base) do
+      def self.recovery_for(*) = Steps::Base::UNDECLARED
+    end
+    private_constant :UnavailableRecoveryHandler
+
     def self.entries = REGISTRY.entries
     def self.by_kind = REGISTRY.by_key
 
@@ -406,6 +411,15 @@ class Step
 
     def handler_for(kind)
       fetch(kind).handler_class
+    end
+
+    # A persisted plugin step can outlive the process that provides its kind.
+    # Recovery must fail closed to an operator decision instead of raising
+    # while the Job page or reconciler is trying to inspect it.
+    def recovery_handler_for(kind)
+      handler_for(kind)
+    rescue ArgumentError, NameError
+      UnavailableRecoveryHandler
     end
 
     def registry

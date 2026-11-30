@@ -1,6 +1,12 @@
 require "rails_helper"
 
 RSpec.describe SyrusBrowser::VisualReviewStep do
+  it "declares retry-in-place recovery for missing visual review evidence" do
+    expect(described_class.recovery_for(:review_evidence_capture_failed)).to have_attributes(
+      with: :retry_step, automatic: true, session: :fresh, target: :self
+    )
+  end
+
   let(:job) { Factories.job(issue_title: "Add a dashboard banner", issue_body: "Show a banner on the dashboard.") }
   let(:workflow) { job.workflows.last }
   let(:implement_step) { workflow.steps.find_by!(kind: "implement") }
