@@ -5245,8 +5245,12 @@ terminal WorkUnit is absorbing, and each child Workflow is rechecked under
 `Lineage.lock!`. `CancelStaleAutoRetryWorkflow` checks `queued?` without a lock,
 so it can cancel a retry that has just started; that is still the intended
 outcome, because it acts only on a retry whose source is superseded
-(`AttemptSupersession`), whose work is wasted either way. Not yet audited:
-`CancelSupersededCiRepair` and the WorkIntent cancellations.
+(`AttemptSupersession`), whose work is wasted either way.
+`CancelSupersededCiRepair` repeats its state and mootness checks under
+`Lineage.lock!`. That completes the Workflow and Run repairs: each either
+rechecks under the lock its competitor takes (fixed where it did not: F178,
+F179) or is harmless when acting on a slightly newer state. Not yet audited:
+the WorkIntent cancellations (intents record wanted work; they run nothing).
 
 ## F178. The worker-died repair could fail a Run whose worker had just heartbeated — fixed
 
