@@ -1128,6 +1128,32 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(publication.runs.active.count).to eq(1)
   end
 
+  it "waits when any step in a stack-base recovery branch still has an active Run" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")
+    rebase = workflow.steps.create!(kind: "stack_base_agent_rebase", position: 3, state: "succeeded")
+    publication = workflow.steps.create!(
+      kind: "pr_open", position: 4, state: "failed", details: { "failure_code" => "stack_base_rebase_conflict" }
+    )
+    rebase.update!(next_step: publication)
+    live_run = publication.runs.create!(
+      job: job, trigger_kind: "initial", state: "running", started_at: 1.minute.ago
+    )
+    live_run.create_run_failure_classification!(
+      classification: "stack_base_rebase_conflict", retryable: false, confidence: 1.0,
+      reason: "the parent moved again", classified_at: Time.current
+    )
+
+    result = described_class.call(workflow: workflow)
+
+    expect(result).not_to be_success
+    expect(result.error).to eq("Step ##{publication.id} still has an active Run; wait for it to finish before retrying.")
+    expect(workflow.reload).to be_failed
+    expect(rebase.reload).to be_succeeded
+    expect(publication.reload).to be_failed
+    expect(rebase.runs).to be_empty
+  end
+
   it "selects the causal workspace-recovery failure before an unstarted cancelled grade loop and tail" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")
