@@ -78,18 +78,13 @@ async function openLargeReview(page: Page, viewport: { width: number; height: nu
   await stubLargeReviewDiff(page)
   await signInAsDemo(page)
   // Find the job through the desktop jobs table (narrow layouts render cards),
-  // then reopen it at the viewport under test.
+  // then resize the responsive job page to the viewport under test.
   await page.setViewportSize({ width: 1440, height: 900 })
   const title = "Inspect preview dashboard states"
   const row = await jobsListRow(page, title)
   await row.getByRole("link", { name: title, exact: true }).click()
   await page.waitForURL(/\/jobs\/[^/?#]+/)
-  // The job page finishes settling its own URL once it has loaded; reopening
-  // it before then is interrupted under WebKit (see waitForSpaBoot).
-  await page.getByRole("button", { name: "Review", exact: true }).waitFor()
-  const jobUrl = page.url()
   await page.setViewportSize(viewport)
-  await page.goto(jobUrl)
   await waitForSpaBoot(page)
   await page.getByRole("button", { name: "Review", exact: true }).click()
   await expect(page.getByText("app/frontend/generated/module_0.ts").first()).toBeVisible()
