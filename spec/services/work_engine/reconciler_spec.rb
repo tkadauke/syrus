@@ -71,6 +71,34 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       .to eq("cancelled_step_ids" => [ cancelled.id ])
   end
 
+  # The grace period counted from the Workflow's start, so a Workflow that had
+  # been running for hours was flagged in the seconds between its last Run
+  # finishing and the dispatcher finishing the Workflow -- in production the
+  # repair raced the dispatcher and finished the Workflow itself. Nothing is
+  # stranded until the last Run has been finished for the grace period too.
+  it "does not flag a running Workflow whose last Run only just finished" do
+    workflow.steps.delete_all
+    workflow.update!(state: "running", started_at: 3.hours.ago)
+    last = workflow.steps.create!(kind: "pr_open", position: 0, state: "succeeded", finished_at: 2.seconds.ago)
+    Run.create!(job:, step: last, trigger_kind: "initial", agent_provider: job.agent_provider, state: "succeeded", finished_at: 2.seconds.ago)
+
+    result = reconcile(workflow_id: workflow.id)
+
+    expect(kind(result, :running_workflow_without_active_descendants)).to be_nil
+  end
+
+  it "flags a running Workflow whose last Run finished beyond the grace period" do
+    workflow.steps.delete_all
+    workflow.update!(state: "running", started_at: 3.hours.ago)
+    finished_at = (described_class::ORPHAN_RUN_GRACE_PERIOD * 2).ago
+    last = workflow.steps.create!(kind: "pr_open", position: 0, state: "succeeded", finished_at:)
+    Run.create!(job:, step: last, trigger_kind: "initial", agent_provider: job.agent_provider, state: "succeeded", finished_at:)
+
+    result = reconcile(workflow_id: workflow.id)
+
+    expect(kind(result, :running_workflow_without_active_descendants)).to be_present
+  end
+
   it "cancels a persisted queued downstream Run while a required review barrier is unresolved" do
     workflow.steps.delete_all
     workflow.update!(state: "running", started_at: 2.minutes.ago)

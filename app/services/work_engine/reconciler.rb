@@ -1322,6 +1322,15 @@ module WorkEngine
       end
     end
 
+    # The dispatcher finishes a Workflow just after its last Run commits. A
+    # Workflow started hours ago was otherwise flagged inside that gap, and the
+    # repair raced the dispatcher to finish it. Nothing is stranded until the
+    # last Run has also been finished for the grace period.
+    def last_run_settled?(workflow)
+      last_finished = workflow.runs.unscope(:order).maximum(:finished_at)
+      last_finished.nil? || older_than?(last_finished, ORPHAN_RUN_GRACE_PERIOD)
+    end
+
     def cleanup_cancelled_and_interrupted?(step, workflow)
       details = step.details.to_h
       details["cancelled_by"] == "terminal_workflow_cleanup" &&
@@ -1490,7 +1499,7 @@ module WorkEngine
             explanation: "Workflow ##{workflow.id} is still queued even though Step ##{failed_step.id} has failed."
           )
         elsif workflow.running? && older_than?(workflow.started_at, ORPHAN_RUN_GRACE_PERIOD) && !workflow_has_active_descendants?(workflow) &&
-            !AutoRetryAttempt.pending_in_place_step_retry_in?(workflow)
+            last_run_settled?(workflow) && !AutoRetryAttempt.pending_in_place_step_retry_in?(workflow)
           issue(
             kind: :running_workflow_without_active_descendants,
             severity: :error,

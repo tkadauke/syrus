@@ -5165,6 +5165,29 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F183. The reconciler raced the dispatcher to finish a Workflow -- fixed
+
+**Invariant.** `running_workflow_without_active_descendants` names a Workflow
+that nothing will finish. A Workflow whose last Run has just committed is not
+one: the dispatcher finishes it moments later.
+
+**Counterexample.** Production, twice in ten hours. The classifier's grace
+period counted from `workflow.started_at`. A Workflow that had been running
+for hours was flagged in the one to five seconds between its last Run
+(`coverage_pr_comment`) finishing and the dispatcher finishing the Workflow.
+Once the repair finished the Workflow itself ("marked ... succeeded"). Once
+the dispatcher won and the repair skipped (its read also tore: its evidence
+still showed `post_implementation_review` running). The outcome matched the
+dispatcher's both times. But the repair was doing ordinary dispatcher work,
+and every such pass counted as a stranded Workflow.
+
+**Fix.** The classifier also requires the Workflow's last Run to have been
+finished for `ORPHAN_RUN_GRACE_PERIOD`, as
+`reopened_workflow_stranded_by_cleanup` already did. Spec first: "does not
+flag a running Workflow whose last Run only just finished" (flagged); a
+companion example keeps flagging one whose last Run finished beyond the grace
+period.
+
 ## F182. A failing terminal hook committed its partial writes -- fixed
 
 **Invariant.** A Workflow's lifecycle hook (`after_success`, `after_fail`,
