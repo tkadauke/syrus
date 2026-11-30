@@ -947,11 +947,13 @@ module WorkEngine
           return :retry_budget_exhausted_plan unless retry_budget_available
           return :schedule_delayed_provider_retry if plan.recommended_action == "wait" && delayed_provider_retry
           return :retry_workflow if plan.recommended_action == "fresh_implementation" && retry_whole_workflow_safe
-          return :operator_review_retryable_failure if branch_rewritten
-          return :resume_failed_step if plan.recommended_action == "resume" && session_available
-          if plan.recommended_action.in?(%w[retry_fresh_session rerun_unchanged restart_grade_loop run_branch]) && workspace_available
-            return :retry_failed_step
+          unless branch_rewritten
+            return :resume_failed_step if plan.recommended_action == "resume" && session_available
+            if plan.recommended_action.in?(%w[retry_fresh_session rerun_unchanged restart_grade_loop run_branch]) && workspace_available
+              return :retry_failed_step
+            end
           end
+          return :retry_workflow if retry_whole_workflow_safe
 
           :operator_review_retryable_failure
         end

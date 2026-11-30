@@ -14,6 +14,8 @@ runner:
   # Only the engine's own retries: the harness's per-tick operator retry of a
   # failed Job would hide a policy that gave up.
   auto_retry_failed_jobs: false
+wait_states:
+  job: [queued, failed]
 max_ticks: 150
 jobs:
   job:

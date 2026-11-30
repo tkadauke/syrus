@@ -68,6 +68,8 @@ jobs:
               created_at: "2026-01-01 00:02:00 UTC"
 outcomes:
   default: success
+wait_states:
+  publication: [failed]
 success_states:
   publication:
     - implemented

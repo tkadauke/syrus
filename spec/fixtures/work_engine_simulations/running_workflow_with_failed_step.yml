@@ -26,6 +26,8 @@ jobs:
           state: queued
 outcomes:
   default: success
+wait_states:
+  job: [failed]
 success_states:
   job:
     - implemented
