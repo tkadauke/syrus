@@ -29,6 +29,8 @@ targets:
     dependencies:
       - target: SyrusLiveActivity
       - target: SyrusWidgets
+      - target: SyrusShare
+        embed: true
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -40,9 +42,6 @@ targets:
         Release:
           CODE_SIGN_ENTITLEMENTS: Syrus/Resources/Syrus.Release.entitlements
           SYRUS_APNS_ENVIRONMENT: production
-    dependencies:
-      - target: SyrusShare
-        embed: true
     info:
       path: Syrus/Resources/Info.plist
       properties:
