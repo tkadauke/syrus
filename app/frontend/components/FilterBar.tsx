@@ -133,7 +133,13 @@ export function FilterBar({
   const editingChip = editingPath ? filterNodeAtPath(draftTree, editingPath) : null
   const editingMeta = editingChip && "field" in editingChip ? filterMetaFor(filterSchema, editingChip.field) : null
 
+  // Re-sync the draft only when the applied filter actually changes. The
+  // draft already starts from it, and resetting on mount too would close a
+  // menu opened by a click that landed between commit and this effect.
+  const syncedAppliedTree = useRef(appliedTree)
   useEffect(() => {
+    if (syncedAppliedTree.current === appliedTree) return
+    syncedAppliedTree.current = appliedTree
     setDraftTree(appliedTree)
     setEditingPath((path) => (path && filterNodeAtPath(appliedTree, path) ? path : null))
     setAddMenuOpen(false)

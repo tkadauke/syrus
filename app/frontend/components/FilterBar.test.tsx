@@ -1,5 +1,6 @@
 import { jsonResponse } from "../testSupport"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { createRoot } from "react-dom/client"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import i18n from "../i18n"
@@ -140,6 +141,47 @@ describe("FilterBar", () => {
         and: [{ field: "state", op: "is", value: "closed" }]
       })
     })
+  })
+
+  // A real browser commits a render before it runs that render's passive
+  // effects. A click that lands in between must not have its opened menu
+  // closed by the bar's own mount-time reset of the applied filter.
+  it("keeps the add-filter menu open when clicked before mount effects have run", async () => {
+    const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    const previousActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = false
+    const container = document.createElement("div")
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    try {
+      const addButton = await new Promise<HTMLButtonElement>((resolve) => {
+        // MutationObserver callbacks run as microtasks right after the commit
+        // touches the DOM, before the scheduler task that flushes effects.
+        const observer = new MutationObserver(() => {
+          const button = Array.from(container.querySelectorAll("button")).find((element) => element.textContent === "+ Add filter")
+          if (!button) return
+          observer.disconnect()
+          resolve(button)
+        })
+        observer.observe(container, { childList: true, subtree: true })
+        root.render(
+          <MemoryRouter initialEntries={["/dashboard/jobs"]}>
+            <FilterBar filter={null} filterSchema={filterSchema} pathname="/dashboard/jobs" search="" />
+          </MemoryRouter>
+        )
+      })
+
+      addButton.click()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      expect(within(container).getByPlaceholderText("Search filters...")).toBeInTheDocument()
+      expect(within(container).getByRole("button", { name: "State list" })).toBeInTheDocument()
+    } finally {
+      root.unmount()
+      container.remove()
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment
+    }
   })
 
   it("renders dark-mode classes on chips, menus, and editors", () => {
