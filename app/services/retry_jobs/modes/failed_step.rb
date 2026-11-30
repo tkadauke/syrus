@@ -30,9 +30,10 @@ module RetryJobs
           "recovery_decision" => decision.as_json)
       end
 
-      def execute
+      def execute(plan: nil)
         workflow = source_workflow
-        decision = RecoveryDecision.for(job: job, workflow: workflow)
+        plan ||= Recovery::Plan.for(workflow)
+        decision = RecoveryDecision.new(plan).decision
         if guidance_required?(decision) && @retry_context.blank?
           return RetryFailedStepEnqueuer::Result.new(
             run: nil, workflow: nil, step: nil,
@@ -40,11 +41,13 @@ module RetryJobs
           )
         end
         OperatorRetryContext.with_context(workflow, @retry_context) do
-          arguments = { workflow: workflow }
-          arguments[:restart_grade_loop] = true if decision.recommended_action == "restart_grade_loop"
-          arguments[:disable_session_resume] = true if decision.recommended_action.in?(
-            %w[rerun_unchanged retry_fresh_session repair_with_guidance restart_grade_loop run_branch]
-          )
+          arguments = {
+            workflow:,
+            failed_step: plan.step,
+            disable_session_resume: plan.disable_session_resume?,
+            restart_grade_loop: plan.restart_grade_loop?
+          }
+          arguments[:agent_provider] = alternate_provider(plan) if alternate_provider_recovery?(plan)
           RetryFailedStepEnqueuer.call(**arguments)
         end
       end
@@ -57,6 +60,22 @@ module RetryJobs
 
       def guidance_required?(decision)
         decision.guidance == "required" && !decision.recommended_action.in?(%w[operator_only wait])
+      end
+
+      def alternate_provider_recovery?(plan)
+        plan.problem_code == ProviderContentRefusal::CLASSIFICATION
+      end
+
+      def alternate_provider(plan)
+        refused = plan.run&.agent_provider.presence || plan.workflow.agent_provider
+        ProviderRouting::Resolver.call(job:, task_key: "retry").each do |candidate|
+          provider = candidate.provider.to_s
+          next if provider.blank? || provider == refused.to_s
+          next if App::ProviderAvailability.for_user(job.user, provider)[:open] == true
+
+          return provider
+        end
+        nil
       end
     end
   end
