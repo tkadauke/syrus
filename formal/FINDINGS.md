@@ -10026,7 +10026,14 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 - Main through `f5136300ba` (a plugin declaration spec repair, spec only).
   No new invariant.
 
-Checked through main `f5136300ba`. Each loop iteration continues from there:
+- Main through `270bed0707` (filter suggestion normalization deduplicated;
+  coworker default-policy reasons split into per-policy classes; dependency,
+  test-runner, APNs-test and architecture-doc updates). Refactors with the
+  same outputs: the coworker split only builds the reason text (a policy
+  passed as a string now gets the allow wording instead of the restricted
+  one) and never the decision. No new invariant.
+
+Checked through main `270bed0707`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
