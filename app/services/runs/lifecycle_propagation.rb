@@ -1,7 +1,10 @@
 module Runs
   class LifecyclePropagation
-    def self.in_place_retry_classification?(classification)
-      classification.retryable && classification.classification.in?(AutoRetryAttempt::IN_PLACE_STEP_CLASSIFICATIONS)
+    def self.in_place_retry_classification?(classification, step:)
+      return false unless classification.retryable
+
+      declaration = Step::Kind.recovery_handler_for(step.kind).recovery_for(classification.classification)
+      declaration.respond_to?(:in_place?) && declaration.in_place?
     end
 
     def self.cancelled!(run) = new(run).cancelled!
@@ -94,8 +97,7 @@ module Runs
 
     def scheduled_in_place_step_retry?
       classification = RunFailureClassifier.classify(run)
-      return false unless in_place_retry_classification?(classification)
-      return false unless Step::Kind.fetch(step.kind).deterministic_idempotent_repair?
+      return false unless self.class.in_place_retry_classification?(classification, step: step)
       return false if step.kind.in?(Run::NON_IDEMPOTENT_IN_PLACE_RETRY_STEP_KINDS)
 
       workflow = step.workflow
@@ -140,7 +142,7 @@ module Runs
     end
 
     def in_place_retry_classification?(classification)
-      self.class.in_place_retry_classification?(classification)
+      self.class.in_place_retry_classification?(classification, step: step)
     end
 
     def in_place_step_retry_limit(classification)

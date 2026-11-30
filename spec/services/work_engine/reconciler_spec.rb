@@ -8617,29 +8617,23 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       result = nil
       expect {
         result = reconcile_and_execute(job_id: target_job.id)
-      }.to change { AutoRetryAttempt.where(retry_kind: "retry_workflow").count }.by(1)
-        .and have_enqueued_job(AutoRetryJob)
-      attempt = AutoRetryAttempt.order(:id).last
+      }.not_to change(AutoRetryAttempt, :count)
 
       expect(kind(result, :retryable_run_failure)).to have_attributes(
         safe_to_auto_repair: true,
         recommended_repair_action: "plan_retry"
       )
-      expect(plan(result, :retry_workflow)).to have_attributes(
-        auto_executable: true,
-        target_type: "Workflow",
-        target_id: ci_workflow.id
+      expect(plan(result, :operator_review_retryable_failure)).to have_attributes(
+        auto_executable: false,
+        target_type: "Run",
+        target_id: ci_run.id
       )
       expect(ci_run.reload.run_failure_classification).to have_attributes(
         classification: "database_lock",
         retryable: true
       )
 
-      expect {
-        perform_enqueued_jobs(only: AutoRetryJob)
-      }.to change { target_job.workflows.count }.by(1)
-      expect(attempt.reload).to have_attributes(performed_at: be_present, skipped_reason: nil)
-      expect(target_job.workflows.order(:id).last).to have_attributes(trigger_kind: "retry")
+      expect(enqueued_jobs).not_to include(hash_including(job: AutoRetryJob))
     end
   end
 

@@ -279,9 +279,9 @@ class RetryFailedStepEnqueuer
     end
     return rebuild_merge_train if terminal_merge_train_rebuild_required?
 
-    remediation = remediation_for(recovery_source_step)
+    remediation = remediation_for(recovery_source_step, target: failed_step)
     return rebuild_merge_train if remediation.rebuild_unit?
-    return failure("Failed step requires a new workflow attempt.") unless remediation.resume_step?
+    return failure("Failed step requires a new workflow attempt.") unless step_retry_remediation?(remediation)
     if (blocker = active_work_blocker)
       return failure("#{ACTIVE_WORK_LOCK_ERROR}: #{blocker.message}")
     end
@@ -358,17 +358,34 @@ class RetryFailedStepEnqueuer
     parent_session_id
   end
 
-  # Resolved through the one remediation rule rather than asking the work
-  # definition's retry policy directly. The policy is still what answers --
-  # it is tier 3 of that rule -- but going through the resolver is what lets a
-  # step or template override take precedence later without this call site
-  # learning about them.
-  def remediation_for(failed_step)
+  # Recovery::Plan owns both the handler declaration and the work-definition
+  # gate. Do not reinterpret either one here: this enqueuer only dispatches the
+  # action the shared plan selected.
+  def remediation_for(failed_step, target: failed_step)
+    plan = Recovery::Plan.for(workflow)
+    if plan.declaration
+      return Remediation[:fail, source: :step_declaration] unless plan.declared?
+      return Remediation[:fail, source: :step_declaration] unless plan.step&.id == target.id
+      unless failed_step.details.to_h["remediation"].present?
+        return Remediation[plan.declaration.with, source: :step_declaration]
+      end
+    end
+
     Remediation::Resolver.call(
       problem: problem_for(failed_step),
       step: failed_step,
       workflow: workflow
     )
+  end
+
+  def step_retry_remediation?(remediation)
+    remediation.action.in?(%i[retry_step resume_step repair_with restart_grade_loop rerun_iteration branch])
+  end
+
+  def problem_for(failed_step)
+    run = self.class.failure_evidence_run(failed_step)
+    code = run&.run_failure_classification&.classification || failed_step.details.to_h["failure_code"]
+    Problem::Kind.resolve(code)&.then { |entry| Problem[entry.code] }
   end
 
   # A step-instance remediation override (Remediation::Resolver tier 1) is a
@@ -383,10 +400,6 @@ class RetryFailedStepEnqueuer
     return if details["remediation"].blank?
 
     failed_step.update!(details: details.except("remediation"))
-  end
-
-  def problem_for(failed_step)
-    Problem::Kind.resolve(failed_step.details.to_h["failure_code"])&.then { |entry| Problem[entry.code] }
   end
 
   public

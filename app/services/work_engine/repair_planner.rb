@@ -932,9 +932,8 @@ module WorkEngine
       end
 
       class RetryableRunFailure < Base
-        def self.action_for(delayed_provider_retry:, retry_budget_available:, rebuild_unit_retry:,
-                            branch_rewritten:, resumable_agentic_step:, retryable_step:,
-                            retryable_workflow:)
+        def self.action_for(recovery_plan:, delayed_provider_retry:, retry_budget_available:, rebuild_unit_retry:,
+                            branch_rewritten:, retryable_step:, retryable_workflow:)
           value = ->(fact) { fact.respond_to?(:call) ? fact.call : fact }
           if value.call(delayed_provider_retry)
             return :retry_budget_exhausted_plan unless value.call(retry_budget_available)
@@ -942,11 +941,20 @@ module WorkEngine
             return :schedule_delayed_provider_retry
           end
           return :rebuild_work_unit if value.call(rebuild_unit_retry)
-          unless value.call(branch_rewritten)
-            return :resume_failed_step if value.call(resumable_agentic_step)
-            return :retry_failed_step if value.call(retryable_step)
+          if recovery_plan.automatic?
+            action = {
+              "resume" => :resume_failed_step,
+              "retry_fresh_session" => :retry_failed_step,
+              "rerun_unchanged" => :retry_failed_step,
+              "restart_grade_loop" => :retry_failed_step,
+              "run_branch" => :retry_failed_step,
+              "rebuild_unit" => :rebuild_work_unit,
+              "fresh_implementation" => :retry_workflow
+            }[recovery_plan.recommended_action]
+            return action if action == :rebuild_work_unit
+            return action if action == :retry_workflow && value.call(retryable_workflow)
+            return action if action && !value.call(branch_rewritten) && value.call(retryable_step)
           end
-          return :retry_workflow if value.call(retryable_workflow)
 
           :operator_review_retryable_failure
         end
@@ -958,13 +966,14 @@ module WorkEngine
         private
 
         def policy_action
+          recovery_plan = Recovery::Plan.for(primary_workflow)
           self.class.action_for(
+            recovery_plan:,
             delayed_provider_retry: -> { delayed_provider_retry? },
             retry_budget_available: -> { retry_budget_available? },
             rebuild_unit_retry: -> { rebuild_unit_retry? },
             branch_rewritten: -> { branch_rewritten? },
-            resumable_agentic_step: -> { primary_step&.agentic? && primary_run&.provider_session_metadata.present? },
-            retryable_step: -> { workspace_available? && safe_step_retry? },
+            retryable_step: -> { workspace_available? },
             retryable_workflow: -> { retry_whole_workflow_safe? }
           )
         end
@@ -1043,27 +1052,6 @@ module WorkEngine
           )
         end
 
-        def safe_step_retry?
-          return false unless primary_workflow&.retry_available?
-          return true if classification&.classification == AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
-          return true if review_rerun_in_place?
-
-          step_kind&.deterministic_idempotent_repair?
-        end
-
-        # A reviewer step that failed for a run-scoped reason its problem
-        # says to retry (its preview or browser would not start, the agent
-        # never called its submit tool) judged nothing and leaves the
-        # workspace as it found it: rerunning the review is the whole repair.
-        # Without this a review step -- agentic, so not "deterministic" --
-        # fell through to retry_workflow, and a visual review whose preview
-        # would not start re-implemented the Job from scratch.
-        def review_rerun_in_place?
-          return false unless step_kind&.review_gate.present?
-
-          problem = Problem::Kind.resolve(classification&.classification)
-          problem.present? && problem.scope == :run && problem.default_remediation == :retry_step
-        end
       end
 
       class StrandedStackedPublication < Base

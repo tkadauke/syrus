@@ -27,12 +27,16 @@ RSpec.describe Recovery::Matrix do
     expect(answers.fetch("landing_merge_train").fetch("merge_train_rung")).to eq("restart")
   end
 
-  it "keeps current restart-workflow disagreement visible" do
+  it "keeps restart-workflow consumers aligned with the recovery plan" do
     answers = matrix.fetch("implement").fetch("workspace_lost")
 
     expect(answers.fetch("recovery_decision").fetch("action")).to eq("fresh_implementation")
-    expect(answers.fetch("retry_failed_step_enqueuer").fetch("action")).to eq("resume_step")
+    expect(answers.fetch("retry_failed_step_enqueuer")).to include(
+      "action" => "restart_workflow", "source" => "step_declaration"
+    )
     expect(answers.fetch("auto_retry_job").fetch("action")).to eq("retry_workflow")
+    expect(answers.fetch("repair_planner")).to eq("action" => "retry_workflow", "automatic" => true)
+    expect(answers.fetch("lifecycle_in_place_retry").fetch("scheduled")).to be(false)
   end
 
   it "keeps reviewer run-scope and provider refusal, auth, and usage answers reviewable" do

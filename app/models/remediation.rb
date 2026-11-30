@@ -14,12 +14,13 @@ class Remediation
   # The closed set. Anything outside it is a bug, not a new case.
   ACTIONS = %i[
     retry_step resume_step repair_with insert branch skip advance
-    restart_workflow rebuild_unit defer preempt escalate fail
+    restart_workflow restart_grade_loop rerun_iteration rebuild_unit
+    defer preempt escalate fail
   ].freeze
 
   # Where a remediation came from, in precedence order. Recorded so an
   # unexpected action can be traced to the tier that produced it.
-  SOURCES = %i[step_override template_override work_definition problem_default].freeze
+  SOURCES = %i[step_override step_declaration template_override work_definition problem_default].freeze
 
   attr_reader :action, :args, :source
 

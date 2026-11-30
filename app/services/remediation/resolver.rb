@@ -1,7 +1,7 @@
 class Remediation
   # The one resolution rule (workflow-engine-v3 primitive B):
   #
-  #   step override -> template override -> work-definition policy -> problem default
+  #   step override -> step declaration -> template override -> work-definition policy -> problem default
   #
   # Seeded to reproduce exactly what the existing mechanisms already decide.
   # The tiers are not new policy; they are the precedence that was previously
@@ -24,7 +24,7 @@ class Remediation
     end
 
     def call
-      step_override || template_override || work_definition_policy || problem_default
+      step_override || step_declaration || template_override || work_definition_policy || problem_default
     end
 
     private
@@ -38,6 +38,20 @@ class Remediation
       return nil if action.blank?
 
       build(action, source: :step_override)
+    end
+
+    # A handler declaration is the canonical answer for a classified Step
+    # failure. Work-definition policy is deliberately below this tier: callers
+    # that execute recovery gate the declaration through Recovery::Plan.
+    def step_declaration
+      return nil unless step && problem
+
+      declaration = Step::Kind.recovery_handler_for(step.kind).recovery_for(problem.code)
+      return nil if declaration.equal?(Steps::Base::UNDECLARED)
+
+      build(declaration.with, source: :step_declaration)
+    rescue ArgumentError, NameError
+      nil
     end
 
     # Tier 2. The template said what this node does on failure. The producers

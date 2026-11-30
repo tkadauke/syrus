@@ -7,6 +7,10 @@ module Steps
 
     recovers_scope :run, retryable: true, with: :rerun_iteration, session: :fresh,
                    target: :loop_start, guidance: :none
+    %i[git_transport_transient worker_environment_missing].each do |code|
+      recovers code, with: :rerun_iteration, automatic: true, session: :fresh,
+               target: :loop_start, guidance: :none
+    end
 
     def self.included(handler)
       handler.extend(TargetResolution)

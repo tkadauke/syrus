@@ -2,21 +2,16 @@ require "yaml"
 
 module Recovery
   # A read-only snapshot of the answers given by the recovery policy surfaces.
-  # It deliberately does not reconcile the answers: disagreement is the data
-  # this inventory exists to preserve until recovery declarations replace the
-  # independent policies.
+  # The plan-driven columns make declaration parity reviewable while the
+  # remaining legacy consumers are migrated onto the same contract.
   class Matrix
     FIXTURE_PATH = Rails.root.join("spec/fixtures/recovery_matrix.yml")
     SYNTHETIC_TRIGGER_KIND = "initial"
 
     SyntheticStep = Data.define(:kind, :details)
     SyntheticWorkflow = Data.define(:trigger_kind, :work_unit, :chain_template)
-    SyntheticContext = Data.define(:failed_step, :classification, :retry_available, :fresh_workflow_required) do
-      def stop = {}
-      def workflow = nil
-      def retry_available? = retry_available
-      def fresh_workflow_required? = fresh_workflow_required
-      def evidence = {}
+    SyntheticRecoveryPlan = Data.define(:recommended_action, :automatic) do
+      def automatic? = automatic
     end
 
     class << self
@@ -57,28 +52,26 @@ module Recovery
           "retry_failed_step_enqueuer" => remediation(step_entry, problem),
           "auto_retry_job" => auto_retry(step_entry, problem),
           "repair_planner" => repair_plan(step_entry, problem),
-          "lifecycle_in_place_retry" => lifecycle_retry(problem),
+          "lifecycle_in_place_retry" => lifecycle_retry(step_entry, problem),
           "auto_retry_failure_classifier" => classifier(problem),
           "landing_merge_train" => landing_and_merge_train(step_entry, problem)
         }
       end
 
-      # Exercise the panel's real ordered policy table with the smallest
-      # context each policy consumes. Copy and record identifiers are omitted;
-      # the matrix is concerned with the recovery answer.
+      # Normalize the same handler declaration Recovery::Plan presents. The
+      # matrix uses synthetic records, so it cannot instantiate the plan's
+      # workflow query path directly.
       def recovery_decision(step_entry, problem)
-        context = SyntheticContext.new(
-          failed_step: Object.new,
-          classification: problem.code,
-          retry_available: true,
-          fresh_workflow_required: problem.default_remediation == :restart_workflow
-        )
-        policy = RecoveryDecision::POLICIES
-          .map(&:constantize)
-          .map { |policy_class| policy_class.new(context) }
-          .find(&:match?)
-        decision = policy.decision
-        { "action" => decision.recommended_action, "mode" => decision.mode }
+        declaration = step_entry.handler_class.recovery_for(problem.code)
+        return { "action" => "operator_only", "mode" => "operator_only" } if declaration.equal?(Steps::Base::UNDECLARED)
+
+        action = if declaration.with == :retry_step && declaration.session == :resume
+          "resume"
+        else
+          Recovery::Plan::ACTIONS.fetch(declaration.with, "operator_only")
+        end
+        mode = action == "fresh_implementation" ? "implementation" : (action.in?(%w[operator_only wait]) ? "operator_only" : "failed_step")
+        { "action" => action, "mode" => mode }
       end
 
       # This calls the same resolver used by RetryFailedStepEnqueuer. The
@@ -117,13 +110,25 @@ module Recovery
       # with a captured provider session for agentic steps.
       def repair_plan(step_entry, problem)
         action = if problem.retryable
+          declaration = step_entry.handler_class.recovery_for(problem.code)
+          recommended_action = if declaration.equal?(Steps::Base::UNDECLARED)
+            "operator_only"
+          elsif declaration.with == :retry_step && declaration.session == :resume
+            "resume"
+          else
+            Recovery::Plan::ACTIONS.fetch(declaration.with, "operator_only")
+          end
+          plan = SyntheticRecoveryPlan.new(
+            recommended_action: recommended_action,
+            automatic: !declaration.equal?(Steps::Base::UNDECLARED) && declaration.automatic
+          )
           WorkEngine::RepairPlanner::Policies::RetryableRunFailure.action_for(
+            recovery_plan: plan,
             delayed_provider_retry: problem.code.in?([ "rate_limited", ProviderUsageLimit::CLASSIFICATION ]),
             retry_budget_available: true,
             rebuild_unit_retry: problem.default_remediation == :rebuild_unit || step_entry.rebuild_repair?,
             branch_rewritten: false,
-            resumable_agentic_step: step_entry.agentic,
-            retryable_step: step_entry.deterministic_idempotent_repair? || step_entry.publication_repair?,
+            retryable_step: true,
             retryable_workflow: true
           ).to_s
             .sub("schedule_delayed_provider_retry", "schedule_retry_after_rate_limit")
@@ -134,13 +139,14 @@ module Recovery
         { "action" => action, "automatic" => !action.start_with?("operator_") }
       end
 
-      def lifecycle_retry(problem)
+      def lifecycle_retry(step_entry, problem)
         classification = AutoRetryFailureClassifier::Result.new(
           classification: problem.code,
           retryable: problem.retryable,
           reason: "synthetic recovery matrix"
         )
-        { "scheduled" => Runs::LifecyclePropagation.in_place_retry_classification?(classification) }
+        step = SyntheticStep.new(kind: step_entry.kind, details: {})
+        { "scheduled" => Runs::LifecyclePropagation.in_place_retry_classification?(classification, step:) }
       end
 
       def classifier(problem)
