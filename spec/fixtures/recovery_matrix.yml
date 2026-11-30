@@ -35621,7 +35621,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -35684,7 +35684,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -35768,7 +35768,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -35789,7 +35789,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -35810,7 +35810,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -35978,7 +35978,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -36251,7 +36251,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -36314,7 +36314,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -36503,7 +36503,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -36566,7 +36566,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -36650,7 +36650,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -36734,7 +36734,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -36797,7 +36797,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -36860,7 +36860,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -36881,7 +36881,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -36986,7 +36986,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -37028,7 +37028,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: timeout
         retryable: true
@@ -37091,7 +37091,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -37112,7 +37112,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -37133,7 +37133,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: worker_environment_missing
         retryable: true
@@ -37154,7 +37154,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -37175,7 +37175,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -77689,7 +77689,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -77752,7 +77752,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -77836,7 +77836,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -77857,7 +77857,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -77878,7 +77878,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -78046,7 +78046,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -78319,7 +78319,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -78382,7 +78382,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -78571,7 +78571,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -78634,7 +78634,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -78718,7 +78718,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -78802,7 +78802,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -78865,7 +78865,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -78928,7 +78928,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -78949,7 +78949,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -79054,7 +79054,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -79096,7 +79096,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: timeout
         retryable: true
@@ -79159,7 +79159,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -79180,7 +79180,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -79201,7 +79201,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: worker_environment_missing
         retryable: true
@@ -79222,7 +79222,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -79243,7 +79243,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: true
+        scheduled: false
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true

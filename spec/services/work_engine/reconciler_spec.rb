@@ -8547,6 +8547,26 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(repair_plan.preconditions["step_repair_semantics"]).to eq("deterministic_idempotent")
   end
 
+  it "falls back to a new workflow when an automatic declared step retry has no workspace" do
+    recovery_plan = instance_double(
+      Recovery::Plan::Result,
+      automatic?: true,
+      recommended_action: "rerun_unchanged"
+    )
+
+    action = WorkEngine::RepairPlanner::Policies::RetryableRunFailure.action_for(
+      recovery_plan:,
+      delayed_provider_retry: false,
+      retry_budget_available: true,
+      rebuild_unit_retry: false,
+      branch_rewritten: false,
+      retryable_step: false,
+      retryable_workflow: true
+    )
+
+    expect(action).to eq(:retry_workflow)
+  end
+
   it "keeps failed ci_failure validation visible after an unrelated successful rebase" do
     AppSetting.current.update!(workflow_admission_control_enabled: false)
 
@@ -8623,6 +8643,9 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         safe_to_auto_repair: true,
         recommended_repair_action: "plan_retry"
       )
+      # The newer successful rebase makes this failed validation non-latest.
+      # Recovery::Plan deliberately gates that shape before the planner can
+      # apply the automatic declaration from the older failed Step.
       expect(plan(result, :operator_review_retryable_failure)).to have_attributes(
         auto_executable: false,
         target_type: "Run",

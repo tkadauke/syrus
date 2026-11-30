@@ -152,6 +152,35 @@ RSpec.describe AutoRetryJob do
     )
   end
 
+  it "reruns a declaration-eligible database lock failure in place" do
+    workflow.update_columns(state: "running", worker_hostname: "worker-current", worker_storage_key: "storage-current")
+    step.update_columns(kind: "grader", state: "running")
+    run.update_columns(state: "failed", agent_provider: "claude", finished_at: Time.current)
+    run.create_run_failure_classification!(
+      classification: "database_lock",
+      retryable: true,
+      confidence: 1.0,
+      classified_at: Time.current
+    )
+    attempt = AutoRetryAttempt.create!(
+      job: job,
+      workflow: workflow,
+      run: run,
+      agent_provider: "claude",
+      failure_classification: "database_lock",
+      retry_kind: "failed_step",
+      attempt_number: 1,
+      scheduled_at: Time.current
+    )
+
+    expect {
+      described_class.perform_now(attempt.id)
+    }.to change { step.runs.where(state: "queued").count }.by(1)
+
+    expect(attempt.reload.performed_at).to be_present
+    expect(attempt.skipped_reason).to be_nil
+  end
+
   it "targets the Step that produced the automatic retry" do
     attempt = failed_attempt!(retry_kind: "failed_step")
     allow(RetryFailedStepEnqueuer).to receive(:call).and_call_original

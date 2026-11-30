@@ -954,6 +954,7 @@ module WorkEngine
             return action if action == :rebuild_work_unit
             return action if action == :retry_workflow && value.call(retryable_workflow)
             return action if action && !value.call(branch_rewritten) && value.call(retryable_step)
+            return :retry_workflow if action.in?(%i[resume_failed_step retry_failed_step]) && value.call(retryable_workflow)
           end
 
           :operator_review_retryable_failure

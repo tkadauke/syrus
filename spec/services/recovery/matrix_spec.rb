@@ -49,4 +49,13 @@ RSpec.describe Recovery::Matrix do
     expect(reviewer.fetch("provider_usage_limit").fetch("repair_planner").fetch("action"))
       .to eq("schedule_retry_after_rate_limit")
   end
+
+  it "reflects the runtime exclusion for non-idempotent fanout retries" do
+    %w[grader_fanout preflight_grader_fanout].each do |step_kind|
+      %w[database_lock git_transport_transient worker_environment_missing].each do |failure_code|
+        expect(matrix.dig(step_kind, failure_code, "lifecycle_in_place_retry", "scheduled"))
+          .to be(false), "expected #{step_kind}/#{failure_code} not to retry in place"
+      end
+    end
+  end
 end

@@ -543,10 +543,11 @@ class AutoRetryJob < ApplicationJob
   end
 
   def running_in_place_step_retry?(attempt)
-    return false unless attempt.failure_classification.in?(AutoRetryAttempt::IN_PLACE_STEP_CLASSIFICATIONS)
-
     step = attempt.run&.step
-    step && Step::Kind.fetch(step.kind).deterministic_idempotent_repair? && step.running? && attempt.workflow&.running?
+    classification = attempt.run&.run_failure_classification
+    step && classification &&
+      Runs::LifecyclePropagation.in_place_retry_classification?(classification, step: step) &&
+      step.running? && attempt.workflow&.running?
   end
 
   def retry_running_in_place_step(attempt)

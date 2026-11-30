@@ -362,13 +362,19 @@ class RetryFailedStepEnqueuer
   # gate. Do not reinterpret either one here: this enqueuer only dispatches the
   # action the shared plan selected.
   def remediation_for(failed_step, target: failed_step)
+    if failed_step.details.to_h["remediation"].present?
+      return Remediation::Resolver.call(
+        problem: problem_for(failed_step),
+        step: failed_step,
+        workflow: workflow
+      )
+    end
+
     plan = Recovery::Plan.for(workflow)
     if plan.declaration
       return Remediation[:fail, source: :step_declaration] unless plan.declared?
       return Remediation[:fail, source: :step_declaration] unless plan.step&.id == target.id
-      unless failed_step.details.to_h["remediation"].present?
-        return Remediation[plan.declaration.with, source: :step_declaration]
-      end
+      return Remediation[plan.declaration.with, source: :step_declaration]
     end
 
     Remediation::Resolver.call(
