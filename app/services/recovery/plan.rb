@@ -49,12 +49,16 @@ module Recovery
               comment: "Terminal workflow recovery plans requiring an operator because no handler recovery was declared"
     end
 
-    def self.for(workflow) = new(workflow).resolve
+    def self.for(workflow, step: nil, run: nil) = new(workflow, step:, run:).resolve
 
-    def initialize(workflow) = @workflow = workflow
+    def initialize(workflow, step: nil, run: nil)
+      @workflow = workflow
+      @explicit_step = step
+      @explicit_run = run
+    end
 
     def resolve
-      if shape
+      if shape && !@explicit_step
         target = Shapes.target_for(workflow)
         return gated(shape, target, shape:) unless permitted?(shape, target)
 
@@ -80,6 +84,7 @@ module Recovery
 
     def shape = @shape ||= Shapes.for(workflow)
     def failed_step
+      return @explicit_step if @explicit_step
       return @failed_step if defined?(@failed_step)
 
       @failed_step = Workflows::StepPreloader.sorted(workflow.steps.where(state: "failed"), descending: true)
@@ -87,7 +92,7 @@ module Recovery
         RetryFailedStepEnqueuer.unstarted_retry_step_for(workflow) ||
         RetryFailedStepEnqueuer.failed_step_for(workflow)
     end
-    def run = @run ||= RetryFailedStepEnqueuer.failure_evidence_run(failed_step)
+    def run = @explicit_run || (@run ||= RetryFailedStepEnqueuer.failure_evidence_run(failed_step))
     def problem_code = run&.run_failure_classification&.classification.presence || failed_step&.details.to_h["failure_code"].presence
     def handler = Step::Kind.recovery_handler_for(failed_step.kind)
 
