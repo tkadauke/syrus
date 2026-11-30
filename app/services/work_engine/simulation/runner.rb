@@ -2286,7 +2286,8 @@ module WorkEngine
             "recommended_action" => decision.recommended_action,
             "target_step" => failed_step&.kind,
             "target_step_kind" => failed_step&.kind,
-            "automatic" => recovery_classification_automatic?(classification)
+            "automatic" => recovery_classification_automatic?(classification),
+            "shape" => Recovery::Shapes.for(workflow)&.kind
           }
           expected.to_h.all? { |key, value| actual.fetch(key.to_s) == value }
         end
