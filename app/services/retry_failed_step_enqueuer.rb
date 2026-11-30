@@ -383,11 +383,15 @@ class RetryFailedStepEnqueuer
   # step or template override take precedence later without this call site
   # learning about them.
   def remediation_for(failed_step)
-    Remediation::Resolver.call(
+    remediation = Remediation::Resolver.call(
       problem: problem_for(failed_step),
       step: failed_step,
       workflow: workflow
     )
+    return remediation unless remediation.source == :step_declaration
+    return remediation if remediation.action.in?(%i[restart_workflow rebuild_unit defer escalate fail])
+
+    Remediation[:resume_step, source: :step_declaration]
   end
 
   # A step-instance remediation override (Remediation::Resolver tier 1) is a
@@ -405,7 +409,9 @@ class RetryFailedStepEnqueuer
   end
 
   def problem_for(failed_step)
-    Problem::Kind.resolve(failed_step.details.to_h["failure_code"])&.then { |entry| Problem[entry.code] }
+    code = self.class.failure_evidence_run(failed_step)&.run_failure_classification&.classification ||
+      failed_step.details.to_h["failure_code"]
+    Problem::Kind.resolve(code)&.then { |entry| Problem[entry.code] }
   end
 
   public
