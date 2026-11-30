@@ -5165,6 +5165,33 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F185. A distributed grader's deferrals dropped its Workflow's workspace ownership -- fixed
+
+**Invariant.** Only a Run pinned to the Workflow's storage can exhaust the
+pinned host-admission deferral budget. Exhausting it clears the Workflow's
+storage affinity and records the storage as lost.
+
+**Counterexample.** Production. Two graders of a running merge-train Workflow
+were deferred by host admission past the pinned budget (40 deferrals). The
+reconciler classed each `queued_run_host_admission_deferral_budget_exhausted`,
+and its repair cleared the Workflow's affinity (`clear_routing_affinity!`,
+storage marked lost); `RunJob#pinned_host_admission_budget_exhausted?` does
+the same. A distributed grader runs from an immutable snapshot and is never
+routed to the Workflow's storage (`Run#resume_worker_queue` is nil for it).
+So nothing about its deferrals says the workspace is gone, yet the next pass,
+with no owner recorded, checked its own disk, reported `workspace_missing`,
+rebuilt the workspace and re-enqueued eight "stranded" Runs.
+
+**Fix.** Both checks return false for `Run#distributed_parallel_run?`. Specs
+first: "does not treat a distributed grader's deferrals as a pinned Run's
+exhausted budget" (issue raised) and "keeps the Workflow's storage affinity
+when a distributed grader exhausts its deferrals" (affinity cleared).
+
+**Open (Lead L29).** Two other running landing Workflows in the same ten hours
+were reported `workspace_missing` with no owner recorded and no budget repair
+before them. One was mid grader fan-out, seven minutes after it started. What
+cleared or never wrote their owner is not yet known.
+
 ## F184. A workflow-mate's old failed RunJob re-enqueued later Runs every pass -- fixed
 
 **Invariant.** `queued_run_solid_queue_failed_execution` blames a queued Run
@@ -5349,6 +5376,18 @@ the original.
 since. Specs first: "skips a Run that heartbeated after the plan observed it
 stale" failed with the Run failed; "still fails a Run whose heartbeat has not
 moved since the plan" passes both before and after.
+
+## L29. Landing Workflows reported workspace_missing with no owner recorded — lead, not fixed
+
+Found with F185. Of three `recover_missing_workspace` repairs in ten hours, one
+followed a deferral-budget repair that cleared the owner (fixed by F185). The
+other two, an auto-merge and a merge train, had `worker_hostname` and
+`worker_storage_key` both nil when flagged. With no owner, the reconciler
+treats the workspace as local and reads its own disk. `RunJob` records the
+owner for every non-distributed Run, so either something cleared it or the
+Steps that ran there never went through that path. Candidates not yet
+checked: `clear_dead_resume_affinity!` in the other queue repairs, and
+`RunJob`'s own budget path for the Workflow's non-grader Runs.
 
 ## L28. A host-admission-deferred Run looked jobless to the reconciler — lead, not fixed
 

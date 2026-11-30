@@ -15,6 +15,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     example.run
     clear_enqueued_jobs
     clear_performed_jobs
+    remove_materialized_workflow_workspaces
   end
 
   # `workflows.artifacts` no longer exists; artifact fixtures go through the
@@ -43,8 +44,21 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
   # Missing-workspace examples explicitly stub their workflow path to false.
   def materialize_workflow_workspaces
     Workflow.find_each do |workflow|
-      FileUtils.mkdir_p(WorkflowWorkspace.path_for(workflow))
+      path = WorkflowWorkspace.path_for(workflow)
+      next if path.exist?
+
+      FileUtils.mkdir_p(path)
+      (@materialized_workspace_paths ||= []) << path
     end
+  end
+
+  # The database rolls back after each example but these directories do not,
+  # and Workflow ids are reused: a later example's simulation then found a
+  # "pre-existing workspace" for its own Workflow and refused to run, so the
+  # suite failed depending on order.
+  def remove_materialized_workflow_workspaces
+    Array(@materialized_workspace_paths).each { |path| FileUtils.rm_rf(path) }
+    @materialized_workspace_paths = nil
   end
 
   it "records an explicit failure when only cancelled steps remain runnable" do
@@ -1076,6 +1090,48 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       target_type: "Run",
       target_id: run.id
     )
+  end
+
+  # A distributed grader runs from an immutable snapshot and is never pinned
+  # to the Workflow's storage, so its host-admission deferrals are not a
+  # pinned Run's. Treating them as one cleared the Workflow's workspace
+  # ownership and marked its storage lost; the next pass then reported the
+  # (intact) workspace missing and rebuilt it.
+  it "does not treat a distributed grader's deferrals as a pinned Run's exhausted budget" do
+    ensure_solid_queue_test_tables!
+    Feature.find_or_create_by!(slug: "distributed_workflow_dag") do |feature|
+      feature.category = "Operations"
+      feature.name = "Distributed workflow DAG"
+    end.update!(enabled: true)
+    job.repository.update!(distributed_workflow_dag_enabled: true)
+    fanout = workflow.steps.create!(kind: "grader_fanout", position: 100, state: "succeeded")
+    grader = workflow.steps.create!(
+      kind: "grader", position: 101, state: "queued",
+      placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+      depends_on_ids: [ fanout.id ],
+      details: { "name" => "rspec", "command" => "bin/rspec", "required" => true }
+    )
+    grader_run = grader.runs.create!(job:, trigger_kind: workflow.trigger_kind, agent_provider: job.agent_provider,
+                                     state: "queued", created_at: 20.minutes.ago, updated_at: 20.minutes.ago)
+    update_columns_with_artifacts(workflow, state: "running",
+      started_at: 20.minutes.ago,
+      worker_hostname: "worker-critical",
+      worker_storage_key: "storage-critical",
+      artifacts: {
+        "run_host_admission" => {
+          "reason" => "host_resource_semaphore_busy",
+          "run_id" => grader_run.id,
+          "deferral_count" => RunJob::PINNED_HOST_ADMISSION_DEFERRAL_BUDGET,
+          "deferral_budget" => RunJob::PINNED_HOST_ADMISSION_DEFERRAL_BUDGET,
+          "hostname" => "worker-critical"
+        }
+      }
+    )
+    solid_queue_run_job(grader_run, run_at: 15.seconds.from_now, queue_name: "runs", created_at: Time.current)
+
+    result = reconcile(run_id: grader_run.id)
+
+    expect(kind(result, :queued_run_host_admission_deferral_budget_exhausted)).to be_nil
   end
 
   it "classifies a pinned queued Run that exhausted its host admission deferral budget" do

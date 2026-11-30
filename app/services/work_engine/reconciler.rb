@@ -3913,6 +3913,8 @@ module WorkEngine
     def host_admission_deferral_budget_exhausted?(run)
       workflow = run.workflow
       return false unless workflow&.worker_storage_key.present?
+      # Not pinned: a distributed grader never runs on the Workflow's storage.
+      return false if run.distributed_parallel_run?
 
       admission = workflow.artifact("run_host_admission").to_h
       admission["run_id"].to_i == run.id &&

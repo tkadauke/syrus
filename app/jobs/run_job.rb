@@ -543,6 +543,10 @@ class RunJob < ApplicationJob
 
   def pinned_host_admission_budget_exhausted?(artifact)
     return false unless @workflow.worker_storage_key.present?
+    # A distributed grader runs from an immutable snapshot and is never
+    # pinned to the Workflow's storage; dropping that affinity for it marked
+    # an intact workspace lost and had the reconciler rebuild it.
+    return false if @run.distributed_parallel_run?
     return false unless artifact.to_h["run_id"].to_i == @run.id
 
     artifact.to_h["deferral_count"].to_i >= PINNED_HOST_ADMISSION_DEFERRAL_BUDGET

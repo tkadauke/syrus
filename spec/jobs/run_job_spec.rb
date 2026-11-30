@@ -2057,6 +2057,54 @@ RSpec.describe RunJob, :ci_only do
       clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
     end
 
+    # A distributed grader is never pinned to the Workflow's storage: its
+    # deferrals must not exhaust the pinned budget and drop the Workflow's
+    # workspace ownership (the next reconciler pass then "recovered" the intact
+    # workspace).
+    it "keeps the Workflow's storage affinity when a distributed grader exhausts its deferrals" do
+      Feature.find_or_create_by!(slug: "distributed_workflow_dag") do |feature|
+        feature.category = "Operations"
+        feature.name = "Distributed workflow DAG"
+      end.update!(enabled: true)
+      repository.update!(distributed_workflow_dag_enabled: true)
+      wf = job.workflows.last
+      fanout = Step.create!(workflow: wf, kind: "grader_fanout", position: 100, state: "succeeded")
+      grader = Step.create!(
+        workflow: wf, kind: "grader", position: 101,
+        placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+        depends_on_ids: [ fanout.id ],
+        details: { "name" => "rspec", "command" => "bin/rspec", "required" => true }
+      )
+      run = grader.runs.create!(job: job, trigger_kind: wf.trigger_kind, agent_provider: wf.agent_provider)
+      wf.update!(
+        state: "running",
+        worker_hostname: "worker-a",
+        worker_storage_key: "storage-a",
+        artifacts: {
+          "run_host_admission" => {
+            "reason" => "local_worker_pressure_critical",
+            "run_id" => run.id,
+            "deferral_count" => RunJob::PINNED_HOST_ADMISSION_DEFERRAL_BUDGET - 1,
+            "first_deferred_at" => 20.minutes.ago.iso8601
+          }
+        }
+      )
+      decision = RunHostAdmission::Decision.new(
+        action: "defer",
+        reason: "local_worker_pressure_critical",
+        delay: 30.seconds,
+        details: { "hostname" => "worker-a", "worker_storage_key" => "storage-a" }
+      )
+      allow(RunHostAdmission).to receive(:call).and_return(decision)
+      allow(DistributedRunAdmissionRouter).to receive(:call)
+        .and_return(DistributedRunAdmissionRouter::Decision.new(action: "defer", queue_name: nil, delay: 30.seconds, details: {}))
+
+      RunJob.perform_now(run.id)
+
+      expect(wf.reload.worker_storage_key).to eq("storage-a")
+      expect(wf.worker_hostname).to eq("worker-a")
+    end
+
     it "counts repeated pinned host admission deferrals across changing reasons" do
       job
       wf = job.workflows.last
