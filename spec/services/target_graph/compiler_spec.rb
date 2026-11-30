@@ -54,6 +54,21 @@ RSpec.describe TargetGraph::Compiler do
       expect(graph.validate!).to be(true)
     end
 
+    it "collapses parent segments a nested project's grader scope uses to reach outside the project" do
+      write("libs/app/.syrus.yml", <<~YAML)
+        grade:
+          - name: tests
+            run: make test
+            when_files_changed: ["src/**/*.c", "../../shared/include/*.h", "../../../outside/**/*", "**/../x.h"]
+      YAML
+
+      graph = described_class.compile(@dir)
+
+      expect(graph.target(TargetGraph::Label.parse("//libs/app:grade/tests")).source_scope).to eq([
+        "libs/app/src/**/*.c", "shared/include/*.h", "../outside/**/*", "libs/app/**/../x.h"
+      ])
+    end
+
     it "carries an explicit grader display_name through into target metadata" do
       write(".syrus.yml", <<~YAML)
         grade:

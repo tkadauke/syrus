@@ -52,7 +52,9 @@ module Go
       def grader_types(context)
         return nil if context.config.nil?
 
-        TestGraderType.grade_steps(config: context.config, default_failures: context.default_failures)
+        TestGraderType.grade_steps(
+          config: context.config, default_failures: context.default_failures, workspace_path: context.workspace_path
+        )
       end
     end
   end

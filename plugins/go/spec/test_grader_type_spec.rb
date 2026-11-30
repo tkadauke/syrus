@@ -77,6 +77,75 @@ RSpec.describe Go::TestGraderType do
     end
   end
 
+  # Regression: a plugin module replacing the core CLI module with a local
+  # path was not selected when the core CLI's go.mod changed, so a dependency
+  # bump there broke the plugin module (`go: updates to go.mod needed`) and
+  # landed unnoticed.
+  describe "local-path replace directives" do
+    around do |example|
+      Dir.mktmpdir("go-grader-replace") do |dir|
+        @root = Pathname.new(dir)
+        example.run
+      end
+    end
+
+    def write(path, contents)
+      FileUtils.mkdir_p(@root.join(path).dirname)
+      @root.join(path).write(contents)
+    end
+
+    before do
+      write("cli/go.mod", "module github.com/acme/core/cli\n")
+      write("plugins/example/cli/go.mod", <<~GOMOD)
+        module github.com/acme/core/plugins/example/cli
+
+        require github.com/acme/core/cli v0.0.0
+
+        replace github.com/acme/core/cli => ../../../cli
+      GOMOD
+    end
+
+    it "adds the replaced module's files to the scope, relative to the project" do
+      step = described_class.grade_steps(
+        config: { "_syrus_project_path" => "plugins/example", "path" => "cli" },
+        default_failures: "strict",
+        workspace_path: @root.to_s
+      ).first
+
+      expect(step.when_files_changed).to eq([
+        "cli/**/*.go", "cli/go.mod", "cli/go.sum", "cli/Makefile",
+        "../../cli/**/*.go", "../../cli/go.mod", "../../cli/go.sum"
+      ])
+    end
+
+    it "keeps the module's own scope when no workspace is known" do
+      step = described_class.grade_steps(
+        config: { "_syrus_project_path" => "plugins/example", "path" => "cli" },
+        default_failures: "strict"
+      ).first
+
+      expect(step.when_files_changed).to eq([ "cli/**/*.go", "cli/go.mod", "cli/go.sum", "cli/Makefile" ])
+    end
+
+    it "selects the dependent grader in the compiled target graph when the replaced go.mod changes" do
+      write("plugins/example/.syrus.yml", <<~YAML)
+        project:
+          id: example
+        grade:
+          - type: go-test
+            path: cli
+      YAML
+
+      graph = TargetGraph::Compiler.compile(@root)
+      label = "//plugins/example:grade/go-tests"
+
+      expect(graph.target(label).source_scope).to include("cli/go.mod", "cli/go.sum", "cli/**/*.go")
+      expect(graph.affected(label, changed_files: [ "cli/go.mod" ]).affected).to be(true)
+      expect(graph.affected(label, changed_files: [ "cli/cmd/root.go" ]).affected).to be(true)
+      expect(graph.affected(label, changed_files: [ "other/go.mod" ]).affected).to be(false)
+    end
+  end
+
   it "passes dependencies and timeout through" do
     step = described_class.grade_steps(
       config: { "deps" => [ "//cli:grade/go-tests" ], "timeout_minutes" => 8, "required" => false },

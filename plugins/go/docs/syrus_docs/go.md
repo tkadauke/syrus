@@ -17,6 +17,30 @@ single web-serving convention worth modeling as its own plugin.
 | `ecosystem.dependency_audit` | Runs `govulncheck ./...` when `go.sum` is present. `go.sum` is the lockfile signal — `go.mod` is the manifest `ecosystem.detect_prepare` keys off, but by itself doesn't reflect a resolved dependency version an audit tool can check. |
 | `ecosystem.analyze_coverage` | Parses native `go test -coverprofile` output into repository and changed-line coverage without converter tools. |
 
+## The `go-test` grader type
+
+```yaml
+grade:
+  - type: go-test
+    path: cli        # module directory, relative to the declaring .syrus.yml
+```
+
+`type: go-test` runs `go test ./...` in the module directory. A nested module
+that the repository's `go.work` leaves out is tested with `GOWORK=off`.
+
+By default the grader is selected when the module's `**/*.go`, `go.mod`,
+`go.sum`, or `Makefile` change (`when_files_changed:` replaces that list).
+In addition, every module the module builds against through a local-path
+`replace` directive is an input: its `**/*.go`, `go.mod`, and `go.sum` select
+the grader as well. Both the module's own `go.mod` and, for a module listed
+in a `go.work` `use` directive, that `go.work`'s `replace` directives count,
+and so does a change to that `go.work` itself. Replacements by module path
+(`=> example.com/fork v1.2.3`), absolute paths, and paths outside the
+repository are ignored. This keeps a dependency bump in a replaced module's
+`go.mod` from landing while a dependent module's `go.mod` needs re-tidying.
+An explicit `deps:` edge is still accepted, but is no longer needed for this
+case.
+
 ## Self-suggestion
 
 `suggests_enabling` nudges an admin who hasn't enabled `go` yet when

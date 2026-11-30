@@ -247,7 +247,25 @@ class TargetGraph
       patterns = Array(explicit_patterns).map(&:to_s).map(&:strip).reject(&:empty?)
       patterns = [ "**/*" ] if patterns.empty? && package.present?
 
-      patterns.map { |pattern| package.present? ? "#{package}/#{pattern}" : pattern }
+      patterns.map { |pattern| collapse_parent_segments(package.present? ? "#{package}/#{pattern}" : pattern) }
+    end
+
+    # A project-relative pattern may climb out of its project (a Go module
+    # replacing a sibling module with `../../../cli` scopes itself to that
+    # module's files). Collapse each `<literal>/..` pair so the scope is a
+    # plain root-relative pattern the changed-file matcher understands. A `..`
+    # after a glob segment, or one that would climb above the root, is left
+    # alone: it never matches a changed file, which is the safe reading.
+    def collapse_parent_segments(pattern)
+      return pattern unless pattern.include?("..")
+
+      pattern.split("/").each_with_object([]) do |segment, kept|
+        if segment == ".." && kept.any? && kept.last != ".." && !kept.last.match?(/[*?\[\]{}]/)
+          kept.pop
+        elsif segment != "." || kept.empty?
+          kept << segment
+        end
+      end.join("/")
     end
 
     # Discovers nested `.syrus.yml` files below the workspace root

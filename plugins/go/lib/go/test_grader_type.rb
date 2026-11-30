@@ -1,4 +1,6 @@
+require "pathname"
 require "shellwords"
+require "go/local_module_dependencies"
 
 module Go
   class TestGraderType
@@ -14,13 +16,20 @@ module Go
       "go-test"
     end
 
-    def self.grade_steps(config:, default_failures:)
-      new(config: config, default_failures: default_failures).grade_steps
+    # Files of a locally replaced module that change this module's build.
+    REPLACED_MODULE_FILES = [ "**/*.go", "go.mod", "go.sum" ].freeze
+
+    # `workspace_path` is the repository checkout the config was read from,
+    # when there is one; it lets the scope follow the module's local-path
+    # `replace` directives. Without it the scope is the module's own files.
+    def self.grade_steps(config:, default_failures:, workspace_path: nil)
+      new(config: config, default_failures: default_failures, workspace_path: workspace_path).grade_steps
     end
 
-    def initialize(config:, default_failures:)
+    def initialize(config:, default_failures:, workspace_path: nil)
       @config = config.to_h.stringify_keys
       @default_failures = default_failures
+      @workspace_path = workspace_path.to_s.strip.presence
     end
 
     def grade_steps
@@ -56,7 +65,7 @@ module Go
 
     private
 
-    attr_reader :config, :default_failures
+    attr_reader :config, :default_failures, :workspace_path
 
     def name
       config["name"].to_s.strip.presence || "go-tests"
@@ -148,9 +157,31 @@ module Go
     def scope
       patterns = Array(config["when_files_changed"]).map(&:to_s).map(&:strip).reject(&:empty?)
       patterns = patterns.presence || DEFAULT_CHANGED_FILES
-      return patterns if module_path == "."
+      own = module_path == "." ? patterns : patterns.map { |pattern| "#{module_path}/#{pattern}" }
+      (own + replaced_module_scope).uniq
+    end
 
-      patterns.map { |pattern| "#{module_path}/#{pattern}" }
+    # A module that replaces another module with a local path builds against
+    # that module's sources and requirements: a dependency bump in the
+    # replaced go.mod can leave this module's go.mod untidy, and `go test`
+    # here then refuses to run. Its files are therefore this grader's inputs
+    # too, expressed relative to the declaring project like every other
+    # pattern (the target graph collapses the resulting `..` segments).
+    def replaced_module_scope
+      return [] if workspace_path.nil?
+
+      dependencies = LocalModuleDependencies.new(workspace_root: workspace_path, module_dir: root_relative_module_path)
+      patterns = dependencies.directories.flat_map do |dir|
+        REPLACED_MODULE_FILES.map { |file| dir == "." ? file : "#{dir}/#{file}" }
+      end
+      (patterns + dependencies.workspace_files).map { |path| project_relative(path) }
+    end
+
+    def project_relative(root_relative)
+      return root_relative if project_path.blank?
+
+      depth = Pathname.new(project_path).each_filename.count
+      ([ ".." ] * depth + [ root_relative ]).join("/")
     end
 
     def deps

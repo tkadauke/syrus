@@ -295,16 +295,34 @@ class SyrusYml
   end
   AgentInsightConfig = Data.define(:prepare)
   def self.load_file(path, project_path: nil)
-    new(Pathname.new(path).read, project_path: project_path).parse
+    path = Pathname.new(path)
+    new(path.read, project_path: project_path, workspace_root: workspace_root_for(path, project_path)).parse
+  end
+
+  # The repository checkout a config file was read from: its directory, minus
+  # the declaring project's path for a nested config. Typed grader providers
+  # get it so they can read build files the repository declares (a Go module's
+  # `replace` directives, for one). A path that does not end in the project
+  # path yields nil rather than a guess.
+  def self.workspace_root_for(config_path, project_path)
+    directory = Pathname.new(config_path).dirname
+    project = project_path.to_s.strip.delete_suffix("/")
+    return directory if project.empty?
+
+    components = Pathname.new(project).each_filename.to_a
+    return nil unless directory.each_filename.to_a.last(components.size) == components
+
+    components.size.times.reduce(directory) { |dir, _| dir.dirname }
   end
 
   def self.load_repo(workspace_path, project_path: nil)
     load_file(Pathname.new(workspace_path).join(CONFIG_FILE), project_path: project_path)
   end
 
-  def initialize(contents, project_path: nil)
+  def initialize(contents, project_path: nil, workspace_root: nil)
     @contents = contents
     @project_path = project_path.to_s.strip.presence
+    @workspace_root = workspace_root
   end
 
   def parse
@@ -770,7 +788,9 @@ class SyrusYml
   def expand_plugin_grade_type(type, raw, label, default_failures:)
     provider_config = raw.deep_stringify_keys
     provider_config["_syrus_project_path"] = @project_path if @project_path
-    context = Syrus::Plugin::Context::GraderContext.new(config: provider_config, default_failures:)
+    context = Syrus::Plugin::Context::GraderContext.new(
+      config: provider_config, default_failures:, workspace_path: @workspace_root&.to_s, project_path: @project_path
+    )
     Array(Syrus::Plugin::Dispatch.call(:ecosystem, :grader_types, context, key: type))
   rescue Syrus::Plugin::Dispatch::MissingKey
     raise ParseError, "#{label}.type: unknown grader type #{type.inspect}"

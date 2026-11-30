@@ -84,6 +84,22 @@ The Kotlin plugin detects Kotlin/JVM projects and Gradle Kotlin DSL files, then
 reuses the same Gradle/JUnit machinery instead of defining a separate Kotlin
 grader type.
 
+Go modules can use the Go plugin's typed grader:
+
+```yaml
+grade:
+  - type: go-test
+    path: cli
+```
+
+It runs `go test ./...` in the module and is selected when the module's Go
+files, `go.mod`, or `go.sum` change. When the module's `go.mod` replaces
+another module with a local path (`replace example.com/lib => ../lib`), or
+the module belongs to a `go.work` with such a replacement, the replaced
+module's Go files, `go.mod`, and `go.sum` select the grader too: a
+dependency bump there can leave this module's `go.mod` untidy even though
+none of its own files changed.
+
 For mixed-language monorepos, put the typed grader in the JVM project's nested
 `.syrus.yml` and scope it to that project:
 

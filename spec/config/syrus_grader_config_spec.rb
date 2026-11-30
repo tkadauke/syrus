@@ -506,6 +506,9 @@ RSpec.describe "Syrus grader configuration" do
       plugin = Pathname.new(go_mod).relative_path_from(Rails.root).each_filename.to_a[1]
       label = "//plugins/#{plugin}:grade/go-tests"
 
+      # Selected through the plugin module's own `replace` directive, not only
+      # through an explicitly declared `deps:` edge.
+      expect(graph.target(label).source_scope).to include("cli/go.mod", "cli/go.sum", "cli/**/*.go")
       expect(graph.affected(label, changed_files: [ "cli/go.mod" ]).affected).to be(true), "#{label} not selected for cli/go.mod"
       expect(graph.affected(label, changed_files: [ "cli/go.sum" ]).affected).to be(true), "#{label} not selected for cli/go.sum"
       expect(graph.affected(label, changed_files: [ "app/models/job.rb" ]).affected).to be(false)

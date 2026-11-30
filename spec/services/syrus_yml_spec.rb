@@ -1204,6 +1204,20 @@ RSpec.describe SyrusYml do
     expect(described_class::ConfigError.ancestors).to include(described_class::ParseError)
   end
 
+  describe ".workspace_root_for" do
+    it "is the config's directory for a root config" do
+      expect(described_class.workspace_root_for("/repo/.syrus.yml", nil)).to eq(Pathname.new("/repo"))
+    end
+
+    it "strips the declaring project's path for a nested config" do
+      expect(described_class.workspace_root_for("/repo/plugins/x/.syrus.yml", "plugins/x")).to eq(Pathname.new("/repo"))
+    end
+
+    it "does not guess when the directory does not end in the project path" do
+      expect(described_class.workspace_root_for("/repo/elsewhere/.syrus.yml", "plugins/x")).to be_nil
+    end
+  end
+
   describe "formatters: key" do
     it "parses formatters, normalizing a string or array of file globs" do
       config = parse(<<~YAML)
