@@ -35,7 +35,7 @@ RSpec.describe RecoveryContract do
     expect(payload.dig(:decision, :compared_repair_iterations).map { |round| round[:repaired_revision] })
       .to eq(%w[repair-one repair-two])
     expect(payload.dig(:decision, :references)).to include(job: "JOB-#{job.id}", source_workflow: "WF-#{workflow.id}",
-      source_step: "STEP-#{collect.id}", source_run: "RUN-#{collect_run.id}")
+      source_step: "STEP-#{infrastructure.id}", source_run: "RUN-#{infrastructure_run.id}")
   end
 
   it "bounds intervention history and operator-authored text" do
