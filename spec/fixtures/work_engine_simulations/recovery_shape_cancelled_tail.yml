@@ -1,0 +1,24 @@
+name: cancelled tail recovery shape
+repository: { owner: simulation, name: recovery-shape-cancelled-tail }
+jobs:
+  feature:
+    title: Resume the cancelled tail
+    state: failed
+    workflow:
+      kind: initial
+      state: failed
+      failure_reason: no_runnable_steps_after_cancellation
+      artifacts: { failure_reason: no_runnable_steps_after_cancellation }
+      work_unit: { state: failed }
+      steps:
+        - kind: implement
+          state: succeeded
+          run: { state: succeeded, agent_provider: codex }
+        - kind: summarize
+          state: cancelled
+runner: { auto_retry_failed_jobs: false }
+success_states: { feature: [failed] }
+expect:
+  jobs: { feature: [failed] }
+  recovery:
+    feature: { shape: cancelled_tail }
