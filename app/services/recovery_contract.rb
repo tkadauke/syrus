@@ -9,7 +9,7 @@ class RecoveryContract
 
   def initialize(job:, workflow: nil)
     @job = job
-    @workflow = workflow || latest_recovery_workflow
+    @workflow = Recovery::WorkflowSelection.for(job, workflow:)
   end
 
   def job_payload
@@ -23,12 +23,6 @@ class RecoveryContract
   private
 
   attr_reader :job, :workflow
-
-  def latest_recovery_workflow
-    id = job.workflows.where(state: %w[failed blocked cancelled])
-      .reorder(created_at: :desc, id: :desc).pick(:id)
-    Workflow.find_by(id:) if id
-  end
 
   def decision = @decision ||= RecoveryDecision.for(job:, workflow:)
 

@@ -19,9 +19,9 @@ jobs:
             state: failed
             agent_outcome: error
             classification:
-              classification: application_error
-              retryable: false
-              reason: simulated deterministic preparation failure
+              classification: timeout
+              retryable: true
+              reason: simulated transient preparation failure
         - kind: implement
           state: queued
         - kind: pr_open
@@ -39,7 +39,7 @@ expect:
   jobs:
     feature: [implemented]
   events:
-    - operator recovery repair_with_guidance
+    - operator recovery retry_fresh_session
     - pr_open -> success
   queues:
     active_runs: empty
