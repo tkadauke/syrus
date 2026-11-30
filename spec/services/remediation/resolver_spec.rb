@@ -85,6 +85,17 @@ RSpec.describe Remediation::Resolver do
       expect(described_class.call(step: step, workflow: workflow).action).to eq(:restart_workflow)
     end
 
+    it "gates the legacy unclassified answer through the work definition" do
+      stub_policy(
+        rebuild_unit?: false, continuation?: false, new_attempt?: true,
+        allows_recovery?: false
+      )
+
+      result = described_class.call(step: step, workflow: workflow)
+
+      expect(result).to have_attributes(action: :fail, source: :work_definition)
+    end
+
     # A Workflow's trigger_kind can differ from the WorkUnit that actually
     # owns its retry policy (e.g. a `merge_train` trigger_kind Workflow that
     # is a member attempt owned by a `job_bundle` WorkUnit). The resolver must
