@@ -13,14 +13,31 @@ require "socket"
 # host shares the worker account's devices, and two Runs testing on the same
 # device model use the same device, so one Run's cleanup would kill another's
 # tests. Instead this waits until the host has had no work for IDLE_AFTER --
-# no unfinished process, and none that finished within the window -- and then
-# shuts down every booted device. It re-checks just before each shutdown, so a
-# Run that starts meanwhile keeps its simulator.
+# no unfinished work process, and none that finished within the window -- and
+# then shuts down every booted device. It re-checks just before each shutdown,
+# so a Run that starts meanwhile keeps its simulator.
+#
+# Only process kinds that can drive a simulator count as work. The worker also
+# spawns housekeeping processes on its own schedule -- a disk-usage `df` every
+# minute among them -- and counting those kept every Mac host permanently
+# "busy", so its simulators were never shut down.
 class IosSimulatorReaper
   IDLE_AFTER = 10.minutes
-  # Processes that are not work: the worker's own probes, and this reaper's
-  # simctl calls.
-  NON_WORK_KINDS = %w[runtime_probe diagnostic].freeze
+  # Process kinds that are Run, chat, or preview work and may be using a
+  # simulator: agents (and the commands they run), graders, build/prepare and
+  # deterministic steps, deploys, chat shell commands, runtime sessions, and
+  # previews. An allowlist, so a new housekeeping kind cannot silently keep
+  # hosts busy forever.
+  WORK_KINDS = %w[
+    agent grader builder prepare format generate dependency_audit deploy
+    chat_shell_command runtime_session preview
+  ].freeze
+  # Every other SpawnedProcess kind: the worker's probes and periodic samples,
+  # source/archive plumbing, media transcoding, speech-to-text, chat workspace
+  # setup, and this reaper's own simctl calls. None of them drive a simulator.
+  HOUSEKEEPING_KINDS = %w[
+    git chat_prepare chat_stt runtime_probe media archive filesystem diagnostic
+  ].freeze
   COMMAND_TIMEOUT = 60
 
   Result = Data.define(:status, :shut_down)
@@ -52,7 +69,7 @@ class IosSimulatorReaper
   private
 
   def busy?
-    SpawnedProcess.where(hostname: @hostname).where.not(kind: NON_WORK_KINDS)
+    SpawnedProcess.where(hostname: @hostname, kind: WORK_KINDS)
       .where("finished_at IS NULL OR finished_at > ?", @now - IDLE_AFTER)
       .exists?
   end

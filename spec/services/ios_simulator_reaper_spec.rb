@@ -67,6 +67,37 @@ RSpec.describe IosSimulatorReaper do
     expect(reap.status).to eq("reaped")
   end
 
+  # Regression: the Mac worker samples disk usage with `df` every minute, as a
+  # `filesystem` process. Counting those as work kept the host permanently
+  # busy, and a booted simulator stayed up for hours after the last grader.
+  it "reaps a host whose only recent processes are periodic housekeeping samples" do
+    process(kind: "grader", finished_at: now - described_class::IDLE_AFTER - 1.minute)
+    process(kind: "filesystem", finished_at: nil)
+    process(kind: "filesystem", finished_at: now - 1.minute)
+    process(kind: "git", finished_at: now - 30.seconds)
+
+    result = reap
+
+    expect(result.status).to eq("reaped")
+    expect(result.shut_down).to contain_exactly("AAAA-1111", "CCCC-3333")
+  end
+
+  it "keeps the host busy for a live grader or agent even beside housekeeping samples" do
+    process(kind: "filesystem", finished_at: nil)
+    process(kind: "agent", finished_at: nil)
+
+    expect(reap.status).to eq("busy")
+    expect(calls).to be_empty
+  end
+
+  # A new SpawnedProcess kind must be classified deliberately: left out of
+  # WORK_KINDS by default, it could let the reaper kill a simulator a Run uses.
+  it "classifies every SpawnedProcess kind as either work or housekeeping" do
+    expect(described_class::WORK_KINDS & described_class::HOUSEKEEPING_KINDS).to be_empty
+    expect(described_class::WORK_KINDS + described_class::HOUSEKEEPING_KINDS)
+      .to match_array(SpawnedProcess::KINDS)
+  end
+
   it "stops shutting down as soon as work starts on the host" do
     calls_before_work = 0
     work_starting = lambda do |argv|
