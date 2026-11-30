@@ -270,13 +270,15 @@ module App
           ranked = ProviderAvailabilityEvidence
             .where(user: user, provider: providers)
             .select(
-              "provider_availability_evidences.*, " \
+              "provider_availability_evidences.id, " \
               "ROW_NUMBER() OVER (PARTITION BY provider, account_id, status ORDER BY observed_at DESC, id DESC) AS evidence_rank"
             )
-          ProviderAvailabilityEvidence
+          evidence_ids = ProviderAvailabilityEvidence
             .from(ranked, :ranked_evidence)
-            .select("ranked_evidence.*")
             .where("evidence_rank <= ?", USAGE_LIMIT_EVIDENCE_SCAN_LIMIT)
+            .pluck("ranked_evidence.id")
+          ProviderAvailabilityEvidence
+            .where(id: evidence_ids)
             .includes(:run)
             .order(observed_at: :desc, id: :desc)
             .to_a
