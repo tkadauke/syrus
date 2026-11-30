@@ -291,6 +291,11 @@ class RetryFailedStepEnqueuer
     return failure("No failed step to retry.") unless failed_step
     failed_step = self.class.infrastructure_failed_grader_for(failed_step) || failed_step
     recovery_source_step = recovery_source_step_for(failed_step)
+    recovery_branch = if recovery_source_step != failed_step
+      recovery_branch_for(failed_step, through: recovery_source_step)
+    else
+      [ failed_step ]
+    end
     return rebuild_merge_train if terminal_merge_train_rebuild_required?
 
     remediation = remediation_for(recovery_source_step)
@@ -305,8 +310,9 @@ class RetryFailedStepEnqueuer
     # reschedules instead of giving up.
     # One active Run per Step. A Step can be failed while its Run is still
     # live; retrying it would run the Step twice at once.
-    if failed_step.runs.active.exists?
-      return failure("Step ##{failed_step.id} still has an active Run; wait for it to finish before retrying.")
+    active_step_id = Run.active.where(step_id: recovery_branch.map(&:id)).pick(:step_id)
+    if active_step_id
+      return failure("Step ##{active_step_id} still has an active Run; wait for it to finish before retrying.")
     end
 
     consume_step_remediation_override!(recovery_source_step)
@@ -331,7 +337,7 @@ class RetryFailedStepEnqueuer
     sibling_graders = self.class.failed_grader_siblings(failed_step)
 
     rewound_branch = if recovery_source_step != failed_step
-      rewind_recovery_branch!(failed_step, through: recovery_source_step)
+      rewind_recovery_branch!(recovery_branch)
     else
       reopen_step!(failed_step)
       [ failed_step ]
@@ -473,7 +479,7 @@ class RetryFailedStepEnqueuer
   # new branch head, then let the trailing publication run again. The failed
   # publication remains the source of remediation evidence even though the
   # new Run starts at the earlier branch-head Step.
-  def rewind_recovery_branch!(target, through:)
+  def recovery_branch_for(target, through:)
     branch = []
     cursor = target
     while cursor
@@ -490,6 +496,10 @@ class RetryFailedStepEnqueuer
       raise Error, "Recovery branch contains active Steps: #{states.inspect}"
     end
 
+    branch
+  end
+
+  def rewind_recovery_branch!(branch)
     Step.transaction do
       branch.each { |step| revive_terminal_step!(step) }
     end
