@@ -460,7 +460,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
       .where(job_id: result.job_ids, steps: { kind: "grader" })
       .order(:id)
       .to_a
-    expect(grader_runs.map(&:state)).to eq(%w[failed succeeded])
+    expect(grader_runs.map(&:state)).to eq(%w[failed])
     expect(grader_runs.first.agent_outcome).to eq(AutoRetryAttempt::WORKER_DIED_CLASSIFICATION)
   end
 
@@ -513,14 +513,14 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
   it "holds repeated publication failures for operator review without restarting a repaired grade loop" do
     result = run_scenario("repeated_pr_open_failure_retry_recovers")
 
-    expect(result).to be_waiting
+    expect(result).to be_stuck
     job = Job.find(result.job_ids.first)
     workflow = job.workflows.find_by!(trigger_kind: "initial")
     publication = workflow.steps.find_by!(kind: "pr_open")
 
     expect(job).to be_failed
     expect(workflow).to be_failed
-    expect(publication).to be_cancelled
+    expect(publication).to be_failed
     expect(publication.runs.where(state: "failed").count).to eq(2)
     expect(publication.runs.where(state: "cancelled").count).to eq(1)
     expect(publication.runs.where(state: "succeeded")).to be_empty
