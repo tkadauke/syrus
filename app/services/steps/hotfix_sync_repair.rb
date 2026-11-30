@@ -15,6 +15,7 @@ module Steps
   # repo-local-override-else-built-in resolution Steps::RunSkill uses),
   # commit the fix, and let the chain continue.
   class HotfixSyncRepair < Base
+    include AgenticAuthor
     def call
       skill_name = repair_skill_name
       raise StepFailed, "hotfix_sync_repair: no delivery.hotfix_sync.repair_skill configured for #{repository.slug}" if skill_name.blank?

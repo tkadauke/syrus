@@ -1,5 +1,6 @@
 module Steps
   class MergeabilityPreflight < Base
+    include PublicationStep
     include AutoMergeControl
 
     RefSnapshot = Struct.new(:sha, :ref, :repo, keyword_init: true)
