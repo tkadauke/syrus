@@ -110,19 +110,7 @@ module Permissions
       end
 
       def reason(descriptor, policy, allowable)
-        case policy
-        when :allow
-          return BENIGN_REASONS.fetch(descriptor.benign_internal) if descriptor.benign_internal
-
-          "only #{descriptor.effects.join('/')} at #{descriptor.risk} risk"
-        else
-          blocking = (descriptor.effects - SAFE_EFFECTS).first
-          blocking = nil if blocking == :internal_write && descriptor.benign_internal
-          return UNSAFE_EFFECT_REASONS.fetch(blocking) if blocking
-          return "#{descriptor.risk} risk" unless descriptor.risk == :low
-
-          allowable ? "explicit #{policy} default stricter than classification" : "not provably benign"
-        end
+        DefaultReason.for(policy).new(descriptor:, policy:, allowable:).call
       end
     end
   end
