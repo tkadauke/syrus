@@ -3,6 +3,9 @@ module Steps
   # rebase the integration branch onto the moved base and left the conflicted
   # rebase in progress for this step to resolve.
   class MergeTrainAgentRebase < Base
+    include PublicationStep
+
+    def self.recovery_publication_role = :branch_head
     include MergeTrainStep
 
     def call

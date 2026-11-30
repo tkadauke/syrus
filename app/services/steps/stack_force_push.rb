@@ -1,5 +1,6 @@
 module Steps
   class StackForcePush < Base
+    include PublicationStep
     def call
       workspace.setup
 

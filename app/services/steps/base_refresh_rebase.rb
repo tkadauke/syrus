@@ -1,5 +1,6 @@
 module Steps
   class BaseRefreshRebase < Base
+    include PublicationStep
     def call
       workspace.setup
       verify_checkpoint!

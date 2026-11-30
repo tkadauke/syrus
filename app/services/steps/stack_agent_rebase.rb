@@ -1,5 +1,8 @@
 module Steps
   class StackAgentRebase < Base
+    include PublicationStep
+
+    def self.recovery_publication_role = :branch_head
     def call
       workspace.setup
       fetch_pending_branches
