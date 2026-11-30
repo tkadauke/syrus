@@ -142,6 +142,7 @@ class StackedPublicationRedrive
     return result(:skipped, "#{job.slug} has a pending auto-retry") if blocking.any?
 
     ensure_repair_branch!
+    @candidate.step.update!(details: @candidate.step.details.to_h.merge("remediation" => "resume_step"))
     superseded.each { |attempt| attempt.skip_stale_pending!(SUPERSEDED_RETRY_REASON) }
     retried = RetryFailedStepEnqueuer.call(workflow: workflow, failed_step: @candidate.step, restart_grade_loop: false)
     return result(:skipped, retried.error) unless retried.success?
