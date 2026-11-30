@@ -118,14 +118,9 @@ module Recovery
       end
 
       def lifecycle_retry(step_entry, problem)
-        declaration = step_entry.handler_class.recovery_for(problem.code)
-        plan = SyntheticPlan.new(
-          recommended_action: nil, automatic: false,
-          declaration: declaration.equal?(Steps::Base::UNDECLARED) ? nil : declaration
-        )
         classification = SyntheticClassification.new(classification: problem.code, retryable: problem.retryable)
         step = SyntheticStep.new(kind: step_entry.kind, details: { "failure_code" => problem.code })
-        { "scheduled" => Runs::LifecyclePropagation.in_place_retry_classification?(classification, step:, plan:) }
+        { "scheduled" => Runs::LifecyclePropagation.in_place_retry_classification?(classification, step:) }
       end
 
       def plan_answer(step_entry, problem)
