@@ -890,6 +890,7 @@ export function RetryFeedbackDialog({
   input,
   onClose,
   payload,
+  showProvider = true,
   required = false,
   submitLabel
 }: {
@@ -898,6 +899,7 @@ export function RetryFeedbackDialog({
   input: RetryPostInput
   onClose: () => void
   payload: JobDetailPayload
+  showProvider?: boolean
   required?: boolean
   submitLabel?: string
 }) {
@@ -943,16 +945,20 @@ export function RetryFeedbackDialog({
           </button>
         </div>
         <form className="mt-4 space-y-3" onSubmit={submit}>
-          <label className="block text-sm font-medium text-text-secondary" htmlFor="retry-provider">
-            {t("retry_provider_label")}
-          </label>
-          <Select disabled={command.isPending} id="retry-provider" onChange={(event) => setProvider(event.target.value)} value={provider}>
-            {providerOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
+          {showProvider ? (
+            <>
+              <label className="block text-sm font-medium text-text-secondary" htmlFor="retry-provider">
+                {t("retry_provider_label")}
+              </label>
+              <Select disabled={command.isPending} id="retry-provider" onChange={(event) => setProvider(event.target.value)} value={provider}>
+                {providerOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </>
+          ) : null}
           <label className="block text-sm font-medium text-text-secondary" htmlFor="retry-feedback-text">
             {t("retry_feedback_label")}
           </label>
