@@ -36,6 +36,9 @@ describe("App chat search and bookmarks", () => {
       if (path === "/api/v1/app/chats") {
         return Promise.resolve(new Response(JSON.stringify({ groups: [], repositories: [] }), { status: 200, headers: { "Content-Type": "application/json" } }))
       }
+      if (path === "/api/v1/app/filters/schema?subject=chat_message") {
+        return Promise.resolve(new Response(JSON.stringify({ fields: [] }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      }
       if (path.includes("field=repository_id")) {
         return Promise.resolve(
           new Response(JSON.stringify({ options: [{ value: "3", label: "acme/widgets" }] }), { status: 200, headers: { "Content-Type": "application/json" } })
@@ -68,6 +71,9 @@ describe("App chat search and bookmarks", () => {
       )
 
       expect(await screen.findByText("Search your chats or filter by repository, epic, or job.")).toBeInTheDocument()
+      await waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/filters/schema?subject=chat_message", expect.objectContaining({ signal: expect.any(AbortSignal) }))
+      })
       fireEvent.click(screen.getByRole("button", { name: "+ Add filter" }))
       expect(await screen.findByRole("button", { name: "Search text" })).toBeInTheDocument()
       expect(await screen.findByRole("button", { name: "Repository select" })).toBeInTheDocument()
