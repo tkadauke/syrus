@@ -1439,7 +1439,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
     # left the reconciler to close it as merged a minute later -- 12 trains
     # in a week, up to 7 members each.
     describe "after merge_train_rebase rewrote the integration branch" do
-      def land_after_rebase(integration_patch_ids)
+      def land_after_rebase(integration_patch_ids, identities = {})
         a = member_job(issue_number: 44)
         train = build_train([ a ])
         handler = step_handler(described_class, "merge_train_land", train, a)
@@ -1457,6 +1457,9 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         allow(git).to receive(:run).with("patch-id", "--stable", hash_including(:stdin_data)) do |*_, stdin_data:, **|
           sha = stdin_data.delete_prefix("diff of ")
           "#{patch_ids.fetch(sha)} #{sha}\n"
+        end
+        allow(git).to receive(:run).with("log", "--no-walk=unsorted", start_with("--format="), "--date=raw", any_args) do |*args, **|
+          args.drop(4).filter_map { |sha| "#{sha}\x00#{identities[sha]}\n\x1e" if identities[sha] }.join("\n")
         end
         # The member's original branch is not patch-equivalent to base (a
         # landing fix changed it), so only the rebased-integration check can
@@ -1498,6 +1501,75 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         expect(a.reload).to be_closed
         expect(loud).not_to have_received(:run).with("diff-tree", any_args)
         expect(loud).not_to have_received(:run).with("patch-id", any_args)
+      end
+
+      # Regression: when the mechanical rebase conflicted, the agent's
+      # resolution landed inside the member's own replayed commit, so its
+      # patch-id changed and the member was failed on a train that had just
+      # merged it. The replayed commit keeps its author, author date and
+      # message; that identity is what recognises it.
+      it "recognises a member whose replayed commit the conflict resolution changed" do
+        identity = "Ada\x00ada@example.com\x001795932274 -0500\x00Add member work"
+        handler, a, train = land_after_rebase(
+          { "rebased-1" => "pid-other", "rebased-2" => "pid-resolved" },
+          {
+            "a-prerebase-1" => identity,
+            "rebased-1" => "Bob\x00bob@example.com\x001795930000 -0500\x00Other work",
+            "rebased-2" => identity
+          }
+        )
+
+        handler.call
+
+        apply_pending_job_closures!
+        expect(a.reload).to be_closed
+        expect(a.closure_reason).to eq("pr_merged")
+        expect(train.members.find_by(job: a).state).to eq("merged")
+        expect(train.reload.state).to eq("succeeded")
+      end
+
+      # The identity read against a real repository: a conflicted replay
+      # (here, the same commit re-applied with different content) keeps the
+      # identity, while a separate commit with the same message does not.
+      it "reads commit identities that survive a rewrite of the commit's content" do
+        Dir.mktmpdir do |dir|
+          git = GitRunner.new(env: { "GIT_AUTHOR_NAME" => "Ada", "GIT_AUTHOR_EMAIL" => "ada@example.com",
+                                     "GIT_COMMITTER_NAME" => "Ada", "GIT_COMMITTER_EMAIL" => "ada@example.com" })
+          git.run("init", "-q", chdir: dir)
+          File.write(File.join(dir, "a.txt"), "one\n")
+          git.run("add", "a.txt", chdir: dir)
+          git.run("commit", "-q", "-m", "Add member work\n\nWith a body.", chdir: dir, env: { "GIT_AUTHOR_DATE" => "1795932274 -0500" })
+          original = git.run("rev-parse", "HEAD", chdir: dir).strip
+          File.write(File.join(dir, "a.txt"), "one, resolved\n")
+          git.run("add", "a.txt", chdir: dir)
+          git.run("commit", "-q", "--amend", "--no-edit", chdir: dir)
+          replayed = git.run("rev-parse", "HEAD", chdir: dir).strip
+          git.run("commit", "-q", "--allow-empty", "-m", "Add member work\n\nWith a body.", chdir: dir)
+          lookalike = git.run("rev-parse", "HEAD", chdir: dir).strip
+
+          handler = step_handler(described_class, "merge_train_land", build_train([ member_job(issue_number: 45) ]), Job.last)
+          identities = handler.send(:commit_identities, git, [ original, replayed, lookalike ], dir)
+
+          expect(identities.keys).to contain_exactly(original, replayed, lookalike)
+          expect(identities[replayed]).to eq(identities[original])
+          expect(identities[original]).to include("Add member work\n\nWith a body.")
+          expect(identities[lookalike]).not_to eq(identities[original])
+        end
+      end
+
+      it "does not match a different commit that only shares the author and message" do
+        handler, a, train = land_after_rebase(
+          { "rebased-1" => "pid-other" },
+          {
+            "a-prerebase-1" => "Ada\x00ada@example.com\x001795932274 -0500\x00Add member work",
+            "rebased-1" => "Ada\x00ada@example.com\x001795939999 -0500\x00Add member work"
+          }
+        )
+
+        handler.call
+
+        expect(a.reload.state).not_to eq("closed")
+        expect(train.members.find_by(job: a).state).to eq("failed")
       end
 
       it "still fails a member none of whose patches reached the integration" do

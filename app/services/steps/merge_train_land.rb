@@ -536,21 +536,35 @@ module Steps
     # of the new base. Checked against the integration itself, not the base
     # branch: a landing fix changes the member's content relative to its own
     # branch, which defeats patch_equivalent_on_landed_base?.
+    #
+    # A rebase that conflicted is finished by merge_train_agent_rebase, and the
+    # agent's resolution becomes part of the member's own replayed commit, so
+    # that commit's patch-id changes as well -- the member was then reported
+    # unverified on a train that had just landed it. What a rebase never
+    # changes is a commit's authorship and message, so the replayed commit is
+    # still recognisable by those (see .rewritten_counterpart).
     def rebased_into_integration?(member_job, recorded_sha, integration_sha)
       new_base = workflow.artifact("merge_train_rebase_new_base_sha").presence
       return false unless new_base
 
       chdir = workspace.path.to_s
       git = quiet_git
-      target = patch_id_for(git, recorded_sha, chdir)
-      return false if target.blank?
-
-      candidates = git.run("rev-list", "#{new_base}..#{integration_sha}", chdir: chdir).to_s.split("\n").map(&:strip).reject(&:empty?)
-      match = candidates.find { |sha| patch_id_for(git, sha, chdir) == target }
+      shas = git.run("rev-list", "#{new_base}..#{integration_sha}", chdir: chdir).to_s.split("\n").map(&:strip).reject(&:empty?)
+      identities = nil
+      identity_of = lambda do |sha|
+        identities ||= commit_identities(git, [ recorded_sha, *shas ], chdir)
+        identities[sha]
+      end
+      match = self.class.rewritten_counterpart(
+        recorded_sha, shas,
+        patch_id_of: ->(sha) { patch_id_for(git, sha, chdir) },
+        identity_of: identity_of
+      )
       if match
+        how = match.via == :patch_id ? "carries the same patch into what landed" : "is the same commit, replayed with the rebase's conflict resolution"
         log(
           "merge_train: #{member_job.slug}'s recorded commit #{recorded_sha.to_s.first(9)} was rewritten by the " \
-          "integration rebase; #{match.to_s.first(9)} carries the same patch into what landed",
+          "integration rebase; #{match.sha.to_s.first(9)} #{how}",
           kind: "system"
         )
       end
@@ -558,6 +572,43 @@ module Steps
     rescue GitRunner::GitError => e
       log("merge_train: rebased-integration check for #{member_job.slug} failed: #{e.class}: #{e.message}", kind: "system")
       false
+    end
+
+    Counterpart = Data.define(:sha, :via)
+
+    # The decision half of rebased_into_integration?, separated from the git
+    # reads so the work-engine simulator drives the same code. Which of the
+    # commits this train integrated on top of the moved base is the member's
+    # recorded commit, replayed? A clean replay keeps the patch-id; a
+    # conflicted one keeps only the identity (author, author date, message).
+    # Identity is the fallback, never the first answer, so a clean rebase is
+    # still matched on content.
+    def self.rewritten_counterpart(recorded_sha, candidate_shas, patch_id_of:, identity_of:)
+      target = patch_id_of.call(recorded_sha)
+      if target.present?
+        by_patch = candidate_shas.find { |sha| patch_id_of.call(sha) == target }
+        return Counterpart.new(sha: by_patch, via: :patch_id) if by_patch
+      end
+
+      identity = identity_of.call(recorded_sha)
+      return nil if identity.blank?
+
+      by_identity = candidate_shas.find { |sha| identity_of.call(sha) == identity }
+      by_identity && Counterpart.new(sha: by_identity, via: :identity)
+    end
+
+    IDENTITY_FORMAT = "%H%x00%an%x00%ae%x00%ad%x00%B%x1e"
+
+    # sha => "author NUL email NUL raw author date NUL message" for each of
+    # `shas`, in one git call. A sha git cannot read is simply absent.
+    def commit_identities(git, shas, chdir)
+      output = git.run("log", "--no-walk=unsorted", "--format=#{IDENTITY_FORMAT}", "--date=raw", *shas.uniq, chdir: chdir)
+      output.to_s.split("\x1e").filter_map do |record|
+        sha, identity = record.sub(/\A\s+/, "").split("\x00", 2)
+        [ sha, identity.to_s.rstrip ] if sha.present? && identity.present?
+      end.to_h
+    rescue GitRunner::GitError
+      {}
     end
 
     # Plumbing whose output is data, not progress: `diff-tree -p` prints a

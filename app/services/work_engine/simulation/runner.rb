@@ -71,6 +71,9 @@ module WorkEngine
             if runner.send(:simulated_outcome_field, outcome, "unverified_members").present?
               return runner.send(:mark_merge_train_members_unverified!, run, outcome)
             end
+            if runner.send(:simulated_outcome_field, outcome, "replayed_members").present?
+              return runner.send(:verify_replayed_merge_train_members!, run, outcome)
+            end
 
             runner.send(:close_merge_train_members!, run)
           end
@@ -1732,6 +1735,53 @@ module WorkEngine
         member_jobs = train&.member_jobs&.to_a.presence || run.workflow.work_unit&.member_jobs&.to_a || [ run.job ]
         member_jobs.compact.each { |member_job| close_job_if_possible!(member_job, "pr_merged") }
         train&.update!(state: "succeeded", finished_at: Time.current) unless train&.state == "succeeded"
+      end
+
+      # A land after merge_train_rebase replayed the integration onto a moved
+      # base (outcome `replayed_members: {<job title, slug or id>: clean |
+      # conflict_resolved}`; unnamed members replay cleanly). Every member's
+      # recorded commit was rewritten: a clean replay keeps its patch, a
+      # conflicted one carries the resolution in a changed patch, and both
+      # keep the commit's identity. The step's real decision
+      # (Steps::MergeTrainLand.rewritten_counterpart) picks each member's
+      # replayed commit out of the integration; a member it cannot find goes
+      # down the unverified path the real step takes.
+      def verify_replayed_merge_train_members!(run, outcome)
+        train = MergeTrain.find_by(id: run.workflow.artifact("merge_train_id"))
+        return close_merge_train_members!(run) unless train
+
+        replays = simulated_outcome_field(outcome, "replayed_members").to_h.transform_keys(&:to_s)
+        members = train.members.includes(:job).to_a
+        recorded = {}
+        patch_ids = {}
+        identities = {}
+        integrated = []
+        members.each do |member|
+          job = member.job
+          replay = replays.values_at(job.id.to_s, job.slug, job.title).compact.first.to_s.presence || "clean"
+          recorded_sha = simulated_sha_for("merge-train-recorded", "#{train.id}-#{job.id}")
+          replayed_sha = simulated_sha_for("merge-train-replayed", "#{train.id}-#{job.id}")
+          recorded[member.id] = recorded_sha
+          integrated << replayed_sha
+          patch_ids[recorded_sha] = "patch-#{job.id}"
+          patch_ids[replayed_sha] = replay == "conflict_resolved" ? "patch-#{job.id}-resolved" : "patch-#{job.id}"
+          identities[recorded_sha] = identities[replayed_sha] = "member-#{job.id}-commit"
+        end
+
+        unverified = members.reject do |member|
+          Steps::MergeTrainLand.rewritten_counterpart(
+            recorded.fetch(member.id), integrated,
+            patch_id_of: ->(sha) { patch_ids[sha] },
+            identity_of: ->(sha) { identities[sha] }
+          )
+        end
+        return close_merge_train_members!(run) if unverified.empty?
+
+        (members - unverified).each do |member|
+          member.update!(state: "merged")
+          close_job_if_possible!(member.job, "pr_merged")
+        end
+        mark_merge_train_members_unverified!(run, { "unverified_members" => unverified.map { |member| member.job_id.to_s } })
       end
 
       def mark_merge_train_members_unverified!(run, outcome)

@@ -1,0 +1,61 @@
+name: merge train conflict resolved rebase closes members
+# The base moved while an Epic train waited, and the incremental rebase onto
+# it conflicted inside one member's commit. merge_train_agent_rebase resolved
+# the conflict, which changed that commit's patch; the other member replayed
+# cleanly. The train lands, and the land step must recognise both members in
+# what it just merged: the conflicted member's replayed commit no longer
+# shares a patch-id with its recorded one, only its authorship and message.
+# Failing it would leave a landed member Job failed until the reconciler
+# closes it as bookkeeping repair.
+repository:
+  owner: simulation
+  name: merge-train-conflict-resolved-rebase-closes-members
+  auto_merge_enabled: true
+epics:
+  feature:
+    title: Feature landing across a conflicting base move
+jobs:
+  alpha:
+    title: Alpha member whose commit the rebase resolution changed
+    epic: feature
+    state: approved
+    branch_name: syrus/direct-alpha
+    pr_number: 6811
+    approved_at: "2026-09-15 10:00:00"
+  beta:
+    title: Beta member that replays cleanly
+    epic: feature
+    state: approved
+    branch_name: syrus/direct-beta
+    pr_number: 6812
+    approved_at: "2026-09-15 10:01:00"
+outcomes:
+  default: success
+  steps:
+    merge_train_land:
+      - status: failure
+        failure_code: merge_train_base_moved
+        error_class: Steps::MergeTrainLand::BaseMoved
+        error_message: "merge_train: base moved while landing; attempting incremental rebase"
+    merge_train_land_after_rebase:
+      - status: success
+        replayed_members:
+          Alpha member whose commit the rebase resolution changed: conflict_resolved
+expect:
+  jobs:
+    alpha:
+      - closed
+    beta:
+      - closed
+  queues:
+    active_runs: empty
+    active_work_units: empty
+    landing: empty
+  events:
+    - merge_train_land -> {"status" => "failure", "failure_code" => "merge_train_base_moved"
+    - merge_train_land_after_rebase -> {"status" => "success", "replayed_members"
+  absent_events:
+    - repair repair_merge_train_member_reconciliation
+    - landing_failed
+    - rebuild_merge_train
+    - stuck
