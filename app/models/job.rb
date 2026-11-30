@@ -7,7 +7,7 @@ class Job < ApplicationRecord
   end
 
   private def live_activity_state_changed?
-    saved_change_to_state? || saved_change_to_start_blocked_reason?
+    saved_change_to_state?
   end
   include HasAgentQuestionPolicy
   # Before the dependent: :destroy cascades below run (prepend): lock the

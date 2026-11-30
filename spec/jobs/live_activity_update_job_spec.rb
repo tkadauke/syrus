@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe LiveActivityUpdateJob do
+  include ActiveJob::TestHelper
+
   let(:user) { Factories.user }
   let(:job) { Factories.job_record(user:) }
   let(:device) do
@@ -23,5 +25,12 @@ RSpec.describe LiveActivityUpdateJob do
     described_class.perform_now(job.id)
 
     expect(delivery).to have_received(:call).once.with(active)
+  end
+
+  it "does not enqueue an update when unrelated Job attributes change" do
+    activity_for(job:, activity_id: "active")
+
+    expect { job.update!(issue_title: "Updated title") }
+      .not_to have_enqueued_job(described_class)
   end
 end
