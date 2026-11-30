@@ -242,7 +242,7 @@ RSpec.describe AutoRetryJob do
     it "reruns the failed step on another provider in a fresh session" do
       allow(ProviderRouting::Resolver).to receive(:call)
         .and_return([ double(provider: "codex"), double(provider: "claude") ])
-      allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+      allow(App::ProviderAvailability).to receive(:for_user).and_return(nil)
       allow(RetryFailedStepEnqueuer).to receive(:call)
         .and_return(RetryFailedStepEnqueuer::Result.new(run: nil, workflow: workflow, step: nil, error: nil))
 

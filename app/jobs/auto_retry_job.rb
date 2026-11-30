@@ -344,7 +344,7 @@ class AutoRetryJob < ApplicationJob
     if action == :retry_workflow && !provider_specific && plan.mode == "failed_step" && plan.automatic? &&
         attempt.workflow.retry_available? && !fresh_workflow_required?(attempt)
       mode = RetryJobs::Modes::FailedStep.new(job: attempt.job, source_workflow_id: attempt.workflow_id)
-      return record_automatic_intervention(attempt, plan.recommended_action) { mode.execute(plan:) }
+      return record_automatic_intervention(attempt, plan.recommended_action) { |selected_plan| mode.execute(plan: selected_plan) }
     end
 
     send(action, attempt)
@@ -371,7 +371,7 @@ class AutoRetryJob < ApplicationJob
     ProviderRouting::Resolver.call(job: attempt.job, task_key: "retry").each do |candidate|
       provider = candidate.provider.to_s
       next if provider.blank? || provider == refused.to_s
-      next if App::ProviderAvailability.for_user(attempt.job.user, provider)[:open] == true
+      next if App::ProviderAvailability.for_user(attempt.job.user, provider)&.dig(:open) == true
 
       return provider
     end

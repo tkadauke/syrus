@@ -71,7 +71,7 @@ module RetryJobs
         ProviderRouting::Resolver.call(job:, task_key: "retry").each do |candidate|
           provider = candidate.provider.to_s
           next if provider.blank? || provider == refused.to_s
-          next if App::ProviderAvailability.for_user(job.user, provider)[:open] == true
+          next if App::ProviderAvailability.for_user(job.user, provider)&.dig(:open) == true
 
           return provider
         end
