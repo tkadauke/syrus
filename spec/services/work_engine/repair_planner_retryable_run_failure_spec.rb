@@ -22,17 +22,18 @@ RSpec.describe WorkEngine::RepairPlanner::Policies::RetryableRunFailure do
     )
   end
 
-  it "keeps a declared merge-train rebuild operator-only regardless of the run retry budget" do
+  it "gates retryable merge-train rebuild-semantics failures before applying the run retry budget" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job:, trigger_kind: "merge_train", state: "failed")
-    step = workflow.steps.create!(
-      kind: "merge_train_build", position: 0, state: "failed",
-      details: { "failure_code" => "merge_train_rebuild_required" }
-    )
+    step = workflow.steps.create!(kind: "merge_train_build", position: 0, state: "failed")
     run = step.runs.create!(job:, trigger_kind: "merge_train", state: "failed")
+    run.create_run_failure_classification!(
+      classification: "provider_transient", retryable: true, confidence: 1.0,
+      reason: "provider failed transiently", classified_at: Time.current
+    )
     plan = Recovery::Plan.for(workflow, step:, run:)
 
-    expect(plan).to have_attributes(recommended_action: "rebuild_unit", declared?: true, automatic?: false)
+    expect(plan).to have_attributes(recommended_action: "operator_only", declared?: false, automatic?: false)
     expect(action_for(plan, retry_budget_available: false)).to eq(:operator_review_retryable_failure)
   end
 
