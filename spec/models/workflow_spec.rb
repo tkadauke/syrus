@@ -1837,6 +1837,33 @@ RSpec.describe Workflow, :ci_only do
       expect(Rails.logger).to have_received(:warn).with(/after_success hook raised.*StandardError.*boom/)
     end
 
+    # A hook runs inside the terminal transition's transaction. Swallowing its
+    # error without a savepoint committed whatever it wrote before raising --
+    # a MergeTrainFailureHandler that failed half-way could leave its train
+    # active beside partial bookkeeping. The hook is all-or-nothing now; the
+    # transition itself still commits.
+    it "rolls back a failing hook's partial writes without rolling back the caller" do
+      original_title = job.issue_title
+      allow(Workflows::Initial).to receive(:after_success) do |workflow|
+        workflow.job.update_column(:issue_title, "half-written")
+        raise StandardError, "boom"
+      end
+
+      Workflow.transaction do
+        wf.update_column(:state, "succeeded")
+        wf.send(:dispatch_hook, :after_success)
+      end
+
+      expect(job.reload.issue_title).to eq(original_title)
+      expect(wf.reload.state).to eq("succeeded")
+    end
+
+    it "lets a deadlock through, since the database already rolled the caller back" do
+      allow(Workflows::Initial).to receive(:after_success).and_raise(ActiveRecord::Deadlocked, "deadlock")
+
+      expect { wf.send(:dispatch_hook, :after_success) }.to raise_error(ActiveRecord::Deadlocked)
+    end
+
     it "no-ops for an unknown trigger_kind without raising" do
       wf.update_column(:trigger_kind, "no_longer_registered")
 

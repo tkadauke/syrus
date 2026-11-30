@@ -5165,6 +5165,30 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F182. A failing terminal hook committed its partial writes -- fixed
+
+**Invariant.** A Workflow's lifecycle hook (`after_success`, `after_fail`,
+`after_cancel`) either applies all of its writes or none of them; the terminal
+transition commits either way.
+
+**Counterexample.** Lead L6 / M51. `Workflow#dispatch_hook` runs inside the
+terminal transition's transaction and rescues `StandardError` without a
+savepoint. Neither MySQL nor SQLite aborts a transaction on a statement error,
+so everything the hook wrote before raising committed with the transition: a
+`MergeTrainFailureHandler` that raised half-way left partial bookkeeping
+beside a train still marked active. A deadlock raised inside a hook was
+swallowed too, although InnoDB had already rolled the whole transaction back,
+so the caller kept writing outside any transaction.
+
+**Fix.** The hook runs in `transaction(requires_new: true)`, so its writes roll
+back to the savepoint when it raises; `ActiveRecord::TransactionRollbackError`
+(deadlock, serialization failure) is re-raised. Specs first: "rolls back a
+failing hook's partial writes without rolling back the caller" (got the
+half-written column) and "lets a deadlock through" (nothing was raised).
+A train a hook failed to settle is still left to the
+`stale_active_merge_train_without_runtime` repair; none occurred in 1,500
+production events (~10 h).
+
 ## F181. A Live Activity kept delivering a Job's state after its user lost access — fixed
 
 **Invariant.** Job state reaches a user only while that user can see the Job,

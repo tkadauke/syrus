@@ -1280,12 +1280,24 @@ class Workflow < ApplicationRecord
   # downstream failure (queue blip, race) doesn't roll back the
   # workflow's already-committed state transition.
   def dispatch_hook(name)
-    klass = Workflows.for(trigger_kind: trigger_kind)
-    klass.public_send(name, self)
-  rescue ArgumentError
-    # Unknown trigger_kind — no template, no hook. Old workflows
-    # whose trigger_kind has since been retired land here; that's fine.
-    nil
+    klass = begin
+      Workflows.for(trigger_kind: trigger_kind)
+    rescue ArgumentError
+      # Unknown trigger_kind — no template, no hook. Old workflows
+      # whose trigger_kind has since been retired land here; that's fine.
+      return nil
+    end
+    # Hooks run inside the terminal transition's transaction. The savepoint
+    # makes a failing hook all-or-nothing: without it, whatever the hook wrote
+    # before raising committed with the transition (a half-run merge-train
+    # failure handler could leave its train active beside partial
+    # bookkeeping). The transition itself still commits.
+    self.class.transaction(requires_new: true) { klass.public_send(name, self) }
+  rescue ActiveRecord::TransactionRollbackError
+    # A deadlock or serialization failure already rolled the whole
+    # transaction back in the database; swallowing it would let the caller
+    # keep writing outside any transaction.
+    raise
   rescue StandardError => e
     Rails.logger.warn("[Workflow##{id}] #{name} hook raised: #{e.class}: #{e.message}")
   end
