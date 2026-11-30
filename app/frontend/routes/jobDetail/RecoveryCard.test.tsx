@@ -194,6 +194,32 @@ describe("RecoveryCard", () => {
     expect(screen.getByText(/do not have permission/)).toBeVisible()
   })
 
+  it("presents operator-only recovery as status without opening a retry dialog", () => {
+    render(
+      <RecoveryCard
+        command={command()}
+        payload={payload({
+          recovery_decision: {
+            kind: "undeclared",
+            headline: "Operator decision needed",
+            recommended_action: "operator_only",
+            mode: "operator_only",
+            explanation: "No recovery is declared for this failure.",
+            guidance: "required",
+            evidence: {}
+          },
+          recovery_action: null,
+          retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/restart" }
+        })}
+      />
+    )
+
+    expect(screen.getByText("No recovery is declared for this failure.")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Operator decision needed" })).not.toBeInTheDocument()
+    expect(screen.getByText("Operator decision needed", { selector: "span" })).toBeVisible()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
   it("keeps recovery evidence visible and explains a temporary work blocker", () => {
     render(
       <RecoveryCard
