@@ -67,15 +67,17 @@ class AutoRetryJob < ApplicationJob
     "preserved_merge_train" => :relaunch_preserved_merge_train
   }.freeze
 
-  def self.dispatch_action(retry_kind:, failure_classification:, fresh_workflow_required:)
-    preserved_merge_train = retry_kind == AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
-    return :retry_workflow if !preserved_merge_train && fresh_workflow_required
-    return :retry_workflow if !preserved_merge_train && failure_classification == ProviderAuthFailure::CLASSIFICATION
-    if !preserved_merge_train && failure_classification == ProviderContentRefusal::CLASSIFICATION
-      return :retry_failed_step_on_alternate_provider
-    end
+  def self.dispatch_action(plan:, retry_kind:, fresh_workflow_required:)
+    return RETRY_DISPATCH.fetch(retry_kind, :retry_workflow) if retry_kind == AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
+    return :retry_workflow if fresh_workflow_required
+    return RETRY_DISPATCH.fetch(retry_kind, :retry_workflow) unless plan.declared?
+    return nil unless plan.automatic?
+    return :retry_workflow if plan.recommended_action == "fresh_implementation"
+    return RETRY_DISPATCH.fetch(retry_kind, :retry_workflow) if plan.recommended_action == "wait"
+    return :resume_failed_step if plan.recommended_action == "resume"
+    return :retry_failed_step if plan.mode == "failed_step"
 
-    RETRY_DISPATCH.fetch(retry_kind, :retry_workflow)
+    nil
   end
   ACTIVE_WORK_UNIT_RETRY_DELAY = 5.minutes
   FAILED_WORKER_RETRY_DELAY = 5.minutes
@@ -325,7 +327,7 @@ class AutoRetryJob < ApplicationJob
   end
 
   def perform_retry(attempt)
-    plan = Recovery::Plan.for(attempt.workflow)
+    plan = Recovery::Plan.for(attempt.workflow, step: attempt.run&.step, run: attempt.run)
     # A preserved merge train relaunches its own failed step; a fresh workflow
     # for the anchor Job is never right (see below), and a Job in a train is
     # landing, which RetryWorkflowEligibility always refuses. Failures whose
@@ -333,15 +335,18 @@ class AutoRetryJob < ApplicationJob
     # among them -- took that branch and the relaunch was skipped as "already
     # approved for landing", leaving the train to be torn down.
     action = self.class.dispatch_action(
+      plan:,
       retry_kind: attempt.retry_kind,
-      failure_classification: attempt.failure_classification,
       fresh_workflow_required: attempt.retry_kind != AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND &&
         fresh_workflow_required?(attempt)
     )
-    provider_specific = attempt.failure_classification.in?(
-      [ ProviderAuthFailure::CLASSIFICATION, ProviderContentRefusal::CLASSIFICATION ]
-    )
-    if action == :retry_workflow && !provider_specific &&
+    unless action
+      return RetryFailedStepEnqueuer::Result.new(
+        workflow: nil, run: nil, step: nil,
+        error: "recovery plan requires operator action"
+      )
+    end
+    if action == :retry_workflow &&
         !AutoRetryAttempt.outage_classification?(attempt.failure_classification) &&
         plan.mode == "failed_step" && plan.automatic? &&
         attempt.workflow.retry_available? && !fresh_workflow_required?(attempt) &&
@@ -358,21 +363,42 @@ class AutoRetryJob < ApplicationJob
       return result
     end
 
+    if action == :retry_failed_step
+      result = retry_failed_step_from_plan(attempt, plan)
+      attempt.update!(retry_kind: "failed_step") if result&.success? && attempt.retry_kind == "retry_workflow"
+      return result
+    end
+
     send(action, attempt)
   end
 
-  def retry_failed_step_on_alternate_provider(attempt)
-    alternate = alternate_provider_for(attempt)
-    return RetryFailedStepEnqueuer::Result.new(workflow: nil, run: nil, step: nil, error: "no other provider is available for content the provider refused") unless alternate
+  def retry_failed_step_from_plan(attempt, plan)
+    if running_in_place_step_retry?(attempt)
+      return record_automatic_intervention(attempt, plan.recommended_action, mode: "failed_step") do
+        retry_running_in_place_step(attempt)
+      end
+    end
     return retry_workflow(attempt) unless attempt.workflow.retry_available?
 
-    record_automatic_intervention(attempt, "rerun_check") do
+    provider = if plan.problem_code == ProviderContentRefusal::CLASSIFICATION
+      alternate_provider_for(attempt)
+    else
+      attempt.agent_provider
+    end
+    if plan.problem_code == ProviderContentRefusal::CLASSIFICATION && provider.blank?
+      return RetryFailedStepEnqueuer::Result.new(
+        workflow: nil, run: nil, step: nil,
+        error: "no other provider is available for content the provider refused"
+      )
+    end
+
+    record_automatic_intervention(attempt, plan.recommended_action, mode: "failed_step") do |selected_plan|
       RetryFailedStepEnqueuer.call(
         workflow: attempt.workflow,
-        agent_provider: alternate,
-        disable_session_resume: true,
-        restart_grade_loop: false,
-        failed_step: attempt.run&.step
+        agent_provider: provider,
+        disable_session_resume: selected_plan.disable_session_resume?,
+        restart_grade_loop: selected_plan.restart_grade_loop?,
+        failed_step: selected_plan.step
       )
     end
   end
