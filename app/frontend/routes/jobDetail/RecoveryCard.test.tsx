@@ -104,10 +104,7 @@ describe("RecoveryCard", () => {
     expect(screen.getByRole("button", { name: "Rerun check" })).toBeEnabled()
     fireEvent.click(screen.getByRole("button", { name: "Rerun check" }))
     fireEvent.click(screen.getAllByRole("button", { name: "Rerun check" }).at(-1)!)
-    expect(recoveryCommand.mutate).toHaveBeenCalledWith(
-      { method: "post", path: "/retry", body: { recovery_action: "rerun_unchanged" } },
-      expect.any(Object)
-    )
+    expect(recoveryCommand.mutate).toHaveBeenCalledWith({ method: "post", path: "/retry", body: { recovery_action: "rerun_unchanged" } }, expect.any(Object))
   })
 
   it("hides provider selection and preserves the semantic action when answering a question", () => {
