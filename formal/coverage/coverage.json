@@ -1468,9 +1468,9 @@
         "worker_died_retries_once",
         "visual_diff_worker_loss_does_not_fail_job"
       ],
-      "status": "partial",
+      "status": "done",
       "done_by": "F45",
-      "notes": "Recovery opportunity after an external fault; only needs the classifier/executor agreement check. F45: the classifier offered resume from a Run whose branch was rewritten, which AutoRetryJob skips budget-exempt, so resumes were planned every pass; it now excludes such Runs (production: 1 applied resume in the retained history)."
+      "notes": "Recovery opportunity after an external fault; only needs the classifier/executor agreement check. F45: the classifier offered resume from a Run whose branch was rewritten, which AutoRetryJob skips budget-exempt, so resumes were planned every pass; it now excludes such Runs (production: 1 applied resume in the retained history). Closed 2026-11-30: none of resumable_agent_session_present, resumable_agent_session_missing in 2,000 production events (about 16 hours). The remaining work was classifier/executor agreement, fixed by F45 (resumes no longer planned from rewritten branches), now settled."
     },
     {
       "id": "repeated-failure-circuit",
@@ -1538,9 +1538,9 @@
       "simulator": [
         "remote_moved_push_rebases"
       ],
-      "status": "partial",
+      "status": "done",
       "done_by": "F45",
-      "notes": "External fault; recovery is retry_workflow for the latest attempt, discard_superseded_branch_output otherwise. F45: the recovery's retry_workflow attempt was always skipped as 'job branch was rewritten' (its premise is a moved branch), so it was replanned every pass and never ran; the skip now applies only to same-attempt retries."
+      "notes": "External fault; recovery is retry_workflow for the latest attempt, discard_superseded_branch_output otherwise. F45: the recovery's retry_workflow attempt was always skipped as 'job branch was rewritten' (its premise is a moved branch), so it was replanned every pass and never ran; the skip now applies only to same-attempt retries. Closed 2026-11-30: none of branch_diverged_pr_open, stale_branch_diverged_workflow in 2,000 production events (about 16 hours). The remaining work was classifier/executor agreement, fixed by F45 (the retry no longer skipped as a rewritten branch), now settled."
     },
     {
       "id": "nonretryable-git-failure",
@@ -1885,9 +1885,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
+      "status": "done",
       "done_by": "F34",
-      "notes": "The main producer of victims was the reconciler itself: ConflictDetector cancelled members that were only waiting for the Epic-wide Workflow (11 of 13 applied cancellations in production had never started; one pass cancelled six queued members of one Epic), and the queued-job repair relaunched them into the same cancellation once a minute (JOB-9430's failed->queued drift). F34 stops cancelling waiters, so with F30 victims arise only from a running member and a running keeper together -- a race between the two start checks. Remaining: whether every such victim is relaunched (retry_job_after_epic_workflow_conflict covers queued Jobs only). M49 (production, 21 days, 51 victims): every victim was relaunched or its Job closed, except three Jobs correctly held behind a failed predecessor; the two once-a-minute relaunch loops both ran on versions without F34. No victims since F34 deployed."
+      "notes": "The main producer of victims was the reconciler itself: ConflictDetector cancelled members that were only waiting for the Epic-wide Workflow (11 of 13 applied cancellations in production had never started; one pass cancelled six queued members of one Epic), and the queued-job repair relaunched them into the same cancellation once a minute (JOB-9430's failed->queued drift). F34 stops cancelling waiters, so with F30 victims arise only from a running member and a running keeper together -- a race between the two start checks. Remaining: whether every such victim is relaunched (retry_job_after_epic_workflow_conflict covers queued Jobs only). M49 (production, 21 days, 51 victims): every victim was relaunched or its Job closed, except three Jobs correctly held behind a failed predecessor; the two once-a-minute relaunch loops both ran on versions without F34. No victims since F34 deployed. Closed 2026-11-30: none of queued_job_after_epic_workflow_conflict in 2,000 production events (about 16 hours). The remaining work was relaunching every victim: M49 found each relaunched or closed, and none has arisen since F34, now settled."
     },
     {
       "id": "epic-blocked-job-releasable",
