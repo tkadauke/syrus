@@ -2490,9 +2490,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "M9-M12 (NY12 decided)",
-      "notes": "Ask never approves, lease scope, scope matching, invocation claims and delegated approval are proved (M9-M12). Decided NY12: approval_effect is honoured only when Syrus can verify the tool creates a confirmation card. To implement."
+      "status": "done",
+      "done_by": "M9-M12 (NY12 decided), F108",
+      "notes": "Ask never approves, lease scope, scope matching, invocation claims and delegated approval are proved (M9-M12). Decided NY12: approval_effect is honoured only when Syrus can verify the tool creates a confirmation card. To implement. Closed 2026-11-30: NY12 is implemented. F108 gave the Coworkers spawn tools pending-action classes, so approval_effect is derived from a registered pending action and never honoured on a bare claim."
     },
     {
       "id": "plugin-disable-recovery",
@@ -2558,9 +2558,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
+      "status": "by-design",
       "done_by": "M17, F73",
-      "notes": "A worker without the plugin hands the Run back instead of failing its Step (F73, UnknownKindHandback.lean). Not done: per-plugin queue routing, so an incapable worker never claims it."
+      "notes": "A worker without the plugin hands the Run back instead of failing its Step (F73, UnknownKindHandback.lean). Not done: per-plugin queue routing, so an incapable worker never claims it. By design (NY17 follow-up B, 2026-11-22): per-plugin queue routing is not needed while bundled plugins load on every worker; the F73 hand-back covers a partial rollout."
     },
     {
       "id": "plugin-optional-dependencies",
@@ -2745,9 +2745,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "M20 (NY21 open)",
-      "notes": "Safety holds: every gate is re-evaluated under Backup and Replication row locks, and replication serializes with deletion on the Backup row lock. Open liveness question: an abandoned upload (expired lease, destination gone) protects its backup forever (NY21)."
+      "status": "done",
+      "done_by": "M20 (NY21 open), F111",
+      "notes": "Safety holds: every gate is re-evaluated under Backup and Replication row locks, and replication serializes with deletion on the Backup row lock. Open liveness question: an abandoned upload (expired lease, destination gone) protects its backup forever (NY21). Closed 2026-11-30: NY21 (A) is implemented as F111. A replication whose lease expired and whose destination is gone is marked failed, so only an abandoned upload is released and deletion stays conservative otherwise."
     },
     {
       "id": "backup-recovery-preflight",
@@ -2762,9 +2762,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "M21 (NY22 open)",
-      "notes": "Known mismatches (adapter, database major version, older application, missing or mismatched required plugin) block. Missing or unparseable version information only warns and still reports ready (NY22)."
+      "status": "done",
+      "done_by": "M21 (NY22 open), F112",
+      "notes": "Known mismatches (adapter, database major version, older application, missing or mismatched required plugin) block. Missing or unparseable version information only warns and still reports ready (NY22). Closed 2026-11-30: NY22 (A) is implemented as F112. Every unknown in the recovery preflight is a failure unless the operator passes an explicit flag named after it."
     },
     {
       "id": "cli-token-origin",
