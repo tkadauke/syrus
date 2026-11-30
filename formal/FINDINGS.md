@@ -9748,7 +9748,14 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 
 - Main through `ec99e3532d` (coding relay refresh recovery). Fixed: F180.
 
-Checked through main `ec99e3532d`. Each loop iteration continues from there:
+- Main through `e7974bb889` (Epic #579: readiness-gated enablement of custom
+  coworker environments, v1 runtime and release contracts, recovery and
+  security conformance). Enabling the flag rechecks every prerequisite on each
+  enable (plugins enabled and healthy, an enabled build network rule); a
+  readiness loss after enabling is handled at turn start, which blocks rather
+  than falls back.
+
+Checked through main `e7974bb889`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
