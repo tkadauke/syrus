@@ -22,10 +22,18 @@ RSpec.describe WorkEngine::RepairPlanner::Policies::RetryableRunFailure do
     )
   end
 
-  it "rebuilds a work unit without consuming the ordinary run retry budget" do
-    plan = recovery_plan("rebuild_unit")
+  it "keeps a declared merge-train rebuild operator-only regardless of the run retry budget" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job:, trigger_kind: "merge_train", state: "failed")
+    step = workflow.steps.create!(
+      kind: "merge_train_build", position: 0, state: "failed",
+      details: { "failure_code" => "merge_train_rebuild_required" }
+    )
+    run = step.runs.create!(job:, trigger_kind: "merge_train", state: "failed")
+    plan = Recovery::Plan.for(workflow, step:, run:)
 
-    expect(action_for(plan, retry_budget_available: false)).to eq(:rebuild_work_unit)
+    expect(plan).to have_attributes(recommended_action: "rebuild_unit", declared?: true, automatic?: false)
+    expect(action_for(plan, retry_budget_available: false)).to eq(:operator_review_retryable_failure)
   end
 
   it "still applies the retry budget to failed-step retries" do
