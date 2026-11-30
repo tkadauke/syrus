@@ -13,7 +13,7 @@
 class Remediation
   # The closed set. Anything outside it is a bug, not a new case.
   ACTIONS = %i[
-    retry_step resume_step repair_with insert branch skip advance
+    retry_step resume_step repair_with rerun_iteration restart_grade_loop insert branch skip advance
     restart_workflow rebuild_unit defer preempt escalate fail
   ].freeze
 

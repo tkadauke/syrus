@@ -25,7 +25,7 @@ module Recovery
       end
 
       def restart_grade_loop? = recommended_action == "restart_grade_loop"
-      def automatic? = declaration.respond_to?(:automatic) && declaration.automatic
+      def automatic? = declared && declaration.respond_to?(:automatic) && declaration.automatic
 
       def evidence
         base = {

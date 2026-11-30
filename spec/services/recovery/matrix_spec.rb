@@ -30,10 +30,10 @@ RSpec.describe Recovery::Matrix do
   it "keeps every migrated recovery consumer in parity with the plan" do
     answers = matrix.fetch("implement").fetch("workspace_lost")
 
-    expect(answers.fetch("recovery_decision").fetch("action")).to eq("fresh_implementation")
-    expect(answers.fetch("retry_failed_step_enqueuer").fetch("action")).to eq("restart_workflow")
+    expect(answers.fetch("recovery_decision").fetch("action")).to eq("operator_only")
+    expect(answers.fetch("retry_failed_step_enqueuer").fetch("action")).to eq("fail")
     expect(answers.fetch("auto_retry_job").fetch("action")).to eq("retry_workflow")
-    expect(answers.fetch("repair_planner").fetch("action")).to eq("fresh_implementation")
+    expect(answers.fetch("repair_planner").fetch("action")).to eq("operator_review_retryable_failure")
   end
 
   it "keeps reviewer run-scope and provider refusal, auth, and usage answers reviewable" do
@@ -43,6 +43,7 @@ RSpec.describe Recovery::Matrix do
     expect(reviewer.fetch("provider_content_refused").fetch("auto_retry_job").fetch("action"))
       .to eq("retry_failed_step_on_alternate_provider_fresh_session")
     expect(reviewer.fetch("provider_auth_expired").fetch("auto_retry_failure_classifier").fetch("retryable")).to be(true)
-    expect(reviewer.fetch("provider_usage_limit").fetch("repair_planner").fetch("action")).to eq("wait")
+    expect(reviewer.fetch("provider_usage_limit").fetch("repair_planner").fetch("action"))
+      .to eq("schedule_delayed_provider_retry")
   end
 end

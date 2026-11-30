@@ -932,6 +932,22 @@ module WorkEngine
       end
 
       class RetryableRunFailure < Base
+        def self.action_for_plan(plan:, delayed_provider_retry:, retry_budget_available:, retry_whole_workflow_safe:,
+                                 branch_rewritten:, session_available:, workspace_available:)
+          return :operator_review_retryable_failure unless plan.automatic?
+          return :rebuild_work_unit if plan.recommended_action == "rebuild_unit"
+          return :retry_budget_exhausted_plan unless retry_budget_available
+          return :schedule_delayed_provider_retry if plan.recommended_action == "wait" && delayed_provider_retry
+          return :retry_workflow if plan.recommended_action == "fresh_implementation" && retry_whole_workflow_safe
+          return :operator_review_retryable_failure if branch_rewritten
+          return :resume_failed_step if plan.recommended_action == "resume" && session_available
+          if plan.recommended_action.in?(%w[retry_fresh_session rerun_unchanged restart_grade_loop run_branch]) && workspace_available
+            return :retry_failed_step
+          end
+
+          :operator_review_retryable_failure
+        end
+
         def plan
           send(policy_action)
         end
@@ -940,18 +956,15 @@ module WorkEngine
 
         def policy_action
           plan = Recovery::Plan.for(primary_workflow, step: primary_step, run: primary_run)
-          return :operator_review_retryable_failure unless plan.automatic?
-          return :retry_budget_exhausted_plan unless retry_budget_available?
-          return :schedule_delayed_provider_retry if plan.recommended_action == "wait" && delayed_provider_retry?
-          return :rebuild_work_unit if plan.recommended_action == "rebuild_unit"
-          return :retry_workflow if plan.recommended_action == "fresh_implementation" && retry_whole_workflow_safe?
-          return :operator_review_retryable_failure if branch_rewritten?
-          return :resume_failed_step if plan.recommended_action == "resume" && primary_run&.provider_session_metadata.present?
-          if plan.recommended_action.in?(%w[retry_fresh_session rerun_unchanged restart_grade_loop run_branch]) && workspace_available?
-            return :retry_failed_step
-          end
-
-          :operator_review_retryable_failure
+          self.class.action_for_plan(
+            plan:,
+            delayed_provider_retry: delayed_provider_retry?,
+            retry_budget_available: retry_budget_available?,
+            retry_whole_workflow_safe: retry_whole_workflow_safe?,
+            branch_rewritten: branch_rewritten?,
+            session_available: primary_run&.provider_session_metadata.present?,
+            workspace_available: workspace_available?
+          )
         end
 
         def schedule_delayed_provider_retry
