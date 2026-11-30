@@ -7,6 +7,9 @@ module Steps
   # this step on a clean rebase, so the dispatcher advances to
   # ForcePush in that case and we never get here.
   class AgentRebase < Base
+    include PublicationStep
+
+    def self.recovery_publication_role = :branch_head
     # The branch head the agent rewrote: force_push's protected head when
     # auto_rebase could not record one, so it never leases on an unclassified
     # live remote head.

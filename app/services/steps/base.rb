@@ -213,6 +213,7 @@ module Steps
 
       def recovery_loop_role = nil
       def recovery_loop_family = nil
+      def recovery_publication_role = nil
 
       # Step handlers opt into implementation-question observability through
       # this polymorphic hook. Generic MCP tooling never dispatches on kind.

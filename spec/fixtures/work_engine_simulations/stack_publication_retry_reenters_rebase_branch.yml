@@ -1,0 +1,38 @@
+name: stack publication retry reenters rebase branch
+max_ticks: 40
+runner:
+  auto_retry_failed_jobs: false
+repository:
+  owner: simulation
+  name: stack-publication-retry-reenters-rebase-branch
+jobs:
+  feature:
+    title: Republish work after its stack parent moved again
+    state: failed
+    workflow:
+      kind: initial
+      state: failed
+      work_unit:
+        state: failed
+      steps:
+        - kind: stack_base_agent_rebase
+          state: succeeded
+          run: { state: succeeded }
+        - kind: pr_open
+          state: failed
+          details:
+            failure_code: stack_base_rebase_conflict
+          run:
+            state: failed
+            classification:
+              classification: stack_base_rebase_conflict
+              retryable: false
+              reason: the stack parent moved before publication
+wait_states:
+  feature: [failed]
+expect:
+  jobs:
+    feature: [failed]
+  recovery:
+    feature:
+      target_step: stack_base_agent_rebase
