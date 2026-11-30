@@ -11,6 +11,7 @@ module Steps
   # cannot close fails the step here rather than stranding it open with no
   # visible failure anywhere.
   class AutoClose < Base
+    include PublicationStep
     def call
       job.reload
       return if job.closed?

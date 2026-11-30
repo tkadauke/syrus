@@ -51,7 +51,7 @@ class RetryFailedStepEnqueuer
     return unless step
     return if crosses_uncleared_retry_until_barrier?(step)
 
-    step
+    declared_recovery_target(step)
   end
 
   # The Run that speaks for the Step's failure: its latest Run, unless that
@@ -109,6 +109,15 @@ class RetryFailedStepEnqueuer
     Step::Kind.handler_for(step.kind).recovery_target_for(step, target: target)
   end
 
+  def self.declared_recovery_target(step)
+    run = failure_evidence_run(step)
+    code = run&.run_failure_classification&.classification || step.details.to_h["failure_code"]
+    declaration = Step::Kind.handler_for(step.kind).recovery_for(code)
+    return step if declaration.equal?(Steps::Base::UNDECLARED)
+
+    recovery_target_for(step, target: declaration.target)
+  end
+
   def self.cancelled_grade_loop_restart_step_for(workflow)
     # Every query here filters Steps beyond workflow_id, so ORDER BY position
     # cannot use an index and MySQL would filesort whole rows; this runs on
@@ -143,7 +152,8 @@ class RetryFailedStepEnqueuer
 
     nil
   end
-  private_class_method :grade_loop_failure?, :recovery_target_for, :cancelled_grade_loop_restart_step_for
+  private_class_method :grade_loop_failure?, :recovery_target_for, :declared_recovery_target,
+    :cancelled_grade_loop_restart_step_for
 
   # A fanout batch can fail more than one required grader at once; retrying
   # only the single Step returned by failed_step_for left every sibling
@@ -216,12 +226,7 @@ class RetryFailedStepEnqueuer
       .first
     return unless publication_step&.cancelled? && publication_step.runs.none?
 
-    workflow.steps
-      .where(state: "cancelled")
-      .where("position <= ?", publication_step.position)
-      .where.missing(:runs)
-      .reorder(:position, :id)
-      .first
+    publication_step
   end
 
   def initialize(workflow:, parent_session_id: nil, prompt: nil, agent_provider: nil, disable_session_resume: false,
