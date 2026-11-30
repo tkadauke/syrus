@@ -285,6 +285,27 @@ RSpec.describe AutoRetryJob do
     expect(attempt.reload.performed_at).to be_present
   end
 
+  it "records a plan-driven in-place retry as failed_step and releases the fresh-workflow slot" do
+    attempt = failed_attempt!(retry_kind: "retry_workflow")
+    workflow.update!(cleaned_up_at: nil)
+    run.update!(agent_outcome: "timeout")
+    run.create_run_failure_classification!(
+      classification: "timeout", retryable: true, confidence: 1.0,
+      reason: "execution timed out", classified_at: Time.current
+    )
+
+    described_class.perform_now(attempt.id)
+
+    expect(attempt.reload).to have_attributes(
+      retry_kind: "failed_step", retry_workflow_uniqueness_key: nil
+    )
+    expect(attempt.performed_at).to be_present
+    expect(job.reload).to be_running
+    expect(RecoveryIntervention.last).to have_attributes(
+      source_workflow: workflow, resulting_workflow: workflow, recovery_mode: "failed_step"
+    )
+  end
+
   # Regression: the reconciler repairs a PR branch that moved before pr_open
   # pushed by retrying the workflow, but the retryability recheck skipped the
   # attempt as "not retryable: branch_diverged" and the Job stayed failed.
