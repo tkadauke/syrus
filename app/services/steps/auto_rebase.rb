@@ -6,6 +6,7 @@ module Steps
   #
   # On conflict, lets the chain proceed to AgentRebase.
   class AutoRebase < Base
+    include PublicationStep
     def call
       log("auto_rebase: attempting deterministic rebase (#{workflow.slug})")
       result = auto_rebase.call
