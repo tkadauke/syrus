@@ -28,6 +28,9 @@ RSpec.describe RecoveryDecision do
 
   it "recommends guided repair and retains measured no-progress evidence" do
     job, workflow = failed_workflow
+    add_failed_step(workflow, classification: "grader_failure").update!(
+      kind: "grader_collect", loop_id: "grade-loop", iteration: 3
+    )
     workflow.set_artifact!(GraderLoopProgress::STOP_ARTIFACT_KEY, {
       "reason" => GraderLoopProgress::NO_PROGRESS_REASON,
       "previous_iteration" => 2,
