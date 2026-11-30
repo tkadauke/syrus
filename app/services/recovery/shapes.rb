@@ -32,6 +32,7 @@ module Recovery
         def match?(_workflow) = false
         def declaration_for(_workflow) = shape
         def failure_reason(workflow) = workflow.failure_reason.presence || workflow.artifact("failure_reason")
+        def target_step(workflow) = RetryFailedStepEnqueuer.failed_step_for(workflow)
       end
     end
 
@@ -59,6 +60,10 @@ module Recovery
       def self.match?(workflow)
         workflow.blocked? && workflow.artifact("cannot_proceed").present?
       end
+
+      def self.target_step(workflow)
+        Workflows::StepPreloader.sorted(workflow.steps.where(state: "blocked"), descending: true).first
+      end
     end
 
     class StrandedStep < Base
@@ -69,6 +74,8 @@ module Recovery
       def self.match?(workflow)
         RetryFailedStepEnqueuer.unstarted_retry_step_for(workflow).present?
       end
+
+      def self.target_step(workflow) = RetryFailedStepEnqueuer.unstarted_retry_step_for(workflow)
     end
 
     class NoProgress < Base
@@ -129,6 +136,10 @@ module Recovery
         explanation: "Resume from the earliest cancelled step so the remaining workflow can continue."
 
       def self.match?(workflow) = failure_reason(workflow) == "no_runnable_steps_after_cancellation"
+
+      def self.target_step(workflow)
+        Workflows::StepPreloader.sorted(workflow.steps.where(state: "cancelled")).first
+      end
     end
 
     class PublicationMissing < Base
@@ -165,6 +176,11 @@ module Recovery
     def for(workflow)
       resolver = REGISTRY.find { |candidate| candidate.match?(workflow) }
       resolver&.declaration_for(workflow)
+    end
+
+    def target_for(workflow)
+      resolver = REGISTRY.find { |candidate| candidate.match?(workflow) }
+      resolver&.target_step(workflow)
     end
 
     def for_reason(reason)

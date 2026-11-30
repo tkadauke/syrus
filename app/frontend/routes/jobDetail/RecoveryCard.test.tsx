@@ -70,7 +70,7 @@ describe("RecoveryCard", () => {
             recommended_action: "repair_with_guidance",
             mode: "failed_step",
             explanation: "No progress.",
-            guidance: "Inspect the persistent assertion.",
+            guidance: "required",
             measured_failures: ["frontend\0assertion"],
             evidence: {}
           },
@@ -79,14 +79,15 @@ describe("RecoveryCard", () => {
       />
     )
     fireEvent.click(screen.getByRole("button", { name: "Repair with guidance" }))
-    expect((screen.getByLabelText("Feedback") as HTMLTextAreaElement).value).toContain("Inspect the persistent assertion.")
+    expect((screen.getByLabelText("Feedback") as HTMLTextAreaElement).value).toContain("Persistent failures to address")
     expect(screen.getByLabelText("Feedback")).toBeRequired()
   })
 
   it("labels infrastructure-only recovery as an unchanged check rerun", () => {
+    const recoveryCommand = command()
     render(
       <RecoveryCard
-        command={command()}
+        command={recoveryCommand}
         payload={payload({
           recovery_decision: {
             kind: "infrastructure_only",
@@ -95,21 +96,29 @@ describe("RecoveryCard", () => {
             explanation: "No trustworthy verdict.",
             evidence: {}
           },
+          recovery_action: { key: "rerun_unchanged", label: "Rerun check", path: "/retry", body: { recovery_action: "rerun_unchanged" } },
           retry_failed_step_action: { key: "retry_failed_step", label: "Retry", path: "/retry" }
         })}
       />
     )
     expect(screen.getByRole("button", { name: "Rerun check" })).toBeEnabled()
+    fireEvent.click(screen.getByRole("button", { name: "Rerun check" }))
+    fireEvent.click(screen.getAllByRole("button", { name: "Rerun check" }).at(-1)!)
+    expect(recoveryCommand.mutate).toHaveBeenCalledWith(
+      { method: "post", path: "/retry", body: { recovery_action: "rerun_unchanged" } },
+      expect.any(Object)
+    )
   })
 
-  it("explains lost validated-head publication and offers a publication retry", () => {
+  it("explains lost validated-head publication and offers the declared fresh-session retry", () => {
     render(
       <RecoveryCard
         command={command()}
         payload={payload({
           recovery_decision: {
-            kind: "publication_recovery",
-            recommended_action: "retry_pr_publication",
+            kind: "pr_open_validated_head_lost",
+            headline: "Retry PR publication",
+            recommended_action: "retry_fresh_session",
             mode: "failed_step",
             explanation: "Implementation and validation succeeded, but publication lost the validated implementation head.",
             evidence: { failure_classification: "pr_open_validated_head_lost" }
@@ -121,7 +130,7 @@ describe("RecoveryCard", () => {
 
     expect(screen.getByRole("heading", { name: "Retry PR publication" })).toBeVisible()
     expect(screen.getByText(/Implementation and validation succeeded/)).toBeVisible()
-    expect(screen.getByRole("button", { name: "Retry PR publication" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Retry in a fresh session" })).toBeEnabled()
   })
 
   it("shows provenance and disables actions without permission", () => {
