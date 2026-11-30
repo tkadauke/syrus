@@ -2848,6 +2848,10 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     result = reconcile_and_execute(work_intent_id: intent.id)
 
+    # One classification per stale wait: production planned both this repair
+    # and recheck_waiting_work_intent for the same intent in one pass, and the
+    # second was always skipped as "not waiting".
+    expect(kind(result, :waiting_work_intent_ready_for_recheck)).to be_nil
     expect(kind(result, :waiting_work_intent_with_active_unit)).to have_attributes(
       severity: "warning",
       safe_to_auto_repair: true,

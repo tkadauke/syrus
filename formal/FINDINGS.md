@@ -5165,6 +5165,27 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F190. Two classifiers claimed the same stale intent wait -- fixed
+
+**Invariant.** Each abnormal state has exactly one classification, so one
+repair owns it (classifier/executor agreement; the exclusivity half of
+`ReopenedStepLiveness.after_exclusive`, for intents).
+
+**Counterexample.** Production, twice in sixteen hours: a waiting WorkIntent
+whose gates pass and which already had an active WorkUnit was flagged as both
+`waiting_work_intent_ready_for_recheck` and
+`waiting_work_intent_with_active_unit` in the same pass. Both conditions were
+"waiting and gates pass", and only the second also asked for an active unit.
+Both repairs end in the same state (the intent requested again), so the
+outcome was right. But two plans were made for one intent and whichever ran
+second was skipped as "not waiting". `Scheduler.evaluate!` only re-runs gates
+and requests; it does not launch a unit, so there was no duplicate launch.
+
+**Fix.** The recheck classifier skips an intent that has an active unit,
+leaving it to the active-unit repair. Spec first: the existing "clears stale
+waits when a WorkIntent already has an active WorkUnit" now also expects no
+recheck issue (it was raised).
+
 ## F189. queued_step_without_run raced the dispatcher's handoff -- fixed
 
 **Invariant.** `queued_step_without_run` names a ready Step that no handoff

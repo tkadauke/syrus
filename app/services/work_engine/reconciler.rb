@@ -1622,6 +1622,11 @@ module WorkEngine
     def classify_waiting_work_intents_ready_for_recheck
       work_intents.select(&:waiting?).filter_map do |intent|
         next unless intent_gates_pass?(intent)
+        # An intent that already has an active unit is
+        # waiting_work_intent_with_active_unit's to clear. Flagging it here too
+        # planned two repairs for one intent, and whichever ran second was
+        # always skipped as "not waiting".
+        next if active_work_unit_ids_for_intent(intent).any?
 
         issue(
           kind: :waiting_work_intent_ready_for_recheck,
