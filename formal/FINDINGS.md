@@ -5235,8 +5235,13 @@ F178): `CancelStarvedGrader` already rechecks under the lineage lock;
 skipped by it); `CancelSupersededActiveWorkflow` repeats every check under
 `Lineage.lock_all!` with locking reloads, and its one unrechecked input (the
 keeper does not materialize behind the Job lock) depends only on the keeper's
-trigger kind, which cannot change. The remaining `WorkUnits::WorkflowCancellation`
-callers are not yet audited one by one.
+trigger kind, which cannot change. `CancelWorkflowForClosedJob` rechecks under
+`Lineage.lock!` (which locks the Job; the reload clears the cached Job).
+`CancelEpicWorkflowConflict` repeats the classifier's own conflict rule under
+`lock_all!`; it does not recheck that both Jobs are still in the same Epic (a
+Job leaving its Epic in that window is rare; noted, not changed). Not yet
+audited: `CancelSupersededCiRepair`, `CancelTerminalWorkUnitActiveChildren`,
+`CancelStaleAutoRetryWorkflow`, and the WorkIntent cancellations.
 
 ## F178. The worker-died repair could fail a Run whose worker had just heartbeated — fixed
 
