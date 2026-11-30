@@ -1,0 +1,24 @@
+name: blocked workflow recovery shape
+repository: { owner: simulation, name: recovery-shape-blocked }
+jobs:
+  feature:
+    title: Answer the implementation question
+    state: running
+    workflow:
+      kind: initial
+      state: blocked
+      artifacts:
+        cannot_proceed:
+          reason: Which behavior should be preserved?
+      work_unit: { state: blocked }
+      steps:
+        - kind: implement
+          state: blocked
+          details: { blocked_reason: agent_cannot_proceed }
+          run: { state: blocked, agent_provider: codex }
+runner: { auto_retry_failed_jobs: false }
+success_states: { feature: [running] }
+expect:
+  jobs: { feature: [running] }
+  recovery:
+    feature: { shape: blocked }
