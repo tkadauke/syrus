@@ -423,7 +423,8 @@ module WorkEngine
             primary_run,
             "The Run's RunJob keeps crashing before the Run starts, so re-enqueueing only loops; fail the Run with the crash and let the normal retry path decide.",
             execution_steps: [ "RunDiagnostic(run_job_crashed)", "Run#fail!" ],
-            preconditions: { run_state: "queued", workflow_state: %w[queued running], repeated_queue_execution_failure: true }
+            preconditions: { run_state: "queued", workflow_state: %w[queued running], repeated_queue_execution_failure: true,
+                             failed_executions: issue.evidence["failed_executions"] }
           )
         end
       end

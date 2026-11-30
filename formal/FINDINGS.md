@@ -5165,6 +5165,35 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F179. The crashed-RunJob repair could fail a Run a worker had just claimed — fixed
+
+**Invariant.** As F178: a repair rechecks what it was planned from, here under
+the lock the competing writer (the worker's claim) also takes.
+
+**Counterexample.** `FailRunAfterRepeatedQueueFailure` checked `run.queued?`
+without a lock and then called `fail!`. A redelivered RunJob can claim the Run
+between the two. The failure corpus has production passes that re-enqueued a
+Run, logged its RunJob reaching host admission, and then applied this repair to
+the same Run.
+
+**Fix.** The check and the failure run in one transaction under
+`Lineage.lock!` with a locking reload, as `CancelStarvedGrader` already did; a
+Run claimed meanwhile is skipped. Spec first: "leaves a Run alone that a worker
+claimed while the repair waited for its lock" failed.
+
+Found with it: after failing the Run, the repair read `plan.evidence`, which a
+`RepairPlanner::Plan` does not have, so every execution raised NoMethodError
+once the Run was already failed and never recorded its own classification
+(the Run's own failure path classified it `run_job_crashed` anyway, which hid
+it). The planner now passes `failed_executions` in the preconditions and the
+executor reads it there.
+
+Audit of the other failing/cancelling repairs (for the torn-read concern in
+F178): `CancelStarvedGrader` already rechecks under the lineage lock;
+`SkipObsoleteRun` rechecks the Run's state (the observed torn detection was
+skipped by it). The remaining cancellations go through
+`WorkUnits::WorkflowCancellation`, not yet audited one by one.
+
 ## F178. The worker-died repair could fail a Run whose worker had just heartbeated — fixed
 
 **Invariant.** A repair acts only on the state it was planned from: it

@@ -967,21 +967,35 @@ module WorkEngine
             diagnostic.problem_code = "run_job_crashed"
           end
 
-          with_transition_reason do
-            run.fail!
-            run.save!
+          # A redelivered RunJob can claim the Run after the checks above, so
+          # they are repeated under the lineage lock the claim also takes
+          # (F179, as CancelStarvedGrader): failing it then killed a Run that
+          # had just started.
+          failed = Workflow.transaction do
+            Lineage.lock!(run)
+            # A locking read: a plain reload answers from before the claim.
+            run.reload(lock: true)
+            next false unless run.queued? && run.started_at.nil?
+
+            with_transition_reason do
+              run.fail!
+              run.save!
+            end
+            true
           end
+          return skipped("#{run_label(run)} was claimed before it could be failed") unless failed
+
           classification = run.run_failure_classification || run.build_run_failure_classification
           classification.assign_attributes(
             classification: "run_job_crashed",
             retryable: true,
             confidence: 1.0,
-            reason: "The Run's RunJob crashed #{plan.evidence.to_h["failed_executions"] || "repeatedly"} times before the Run started; " \
+            reason: "The Run's RunJob crashed #{failed_executions || "repeatedly"} times before the Run started; " \
                     "this is the worker, not the Run's work.",
             diagnostic_summary: "#{error["exception_class"] || "RunJobCrashed"}: #{error["message"]}".truncate(500),
             classifier_inputs: RunFailureClassification.repair_inputs(
               "work_engine_repair:fail_crashed_run_job",
-              "failed_executions" => plan.evidence.to_h["failed_executions"]
+              "failed_executions" => failed_executions
             ),
             classified_at: Time.current
           )
@@ -991,6 +1005,13 @@ module WorkEngine
         end
 
         private
+
+        # A Plan carries preconditions, not the issue's evidence: reading
+        # `plan.evidence` raised NoMethodError after the Run was already failed,
+        # so this repair never recorded its own classification (F179).
+        def failed_executions
+          plan.preconditions.to_h.stringify_keys["failed_executions"]
+        end
 
         def latest_queue_error(run)
           raw = SolidQueue::FailedExecution

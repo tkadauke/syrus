@@ -903,4 +903,33 @@ RSpec.describe WorkEngine::RepairExecutor do
     end
   end
 
+
+  # The repair checked `run.queued?` without a lock and then failed the Run.
+  # A redelivered RunJob can claim the Run in between -- the failure corpus has
+  # passes that re-enqueued a Run, saw its RunJob reach host admission, and then
+  # failed it here. The check is repeated under the lineage lock the claim also
+  # takes, as CancelStarvedGrader does (F179).
+  describe "fail_run_after_repeated_queue_failure" do
+    it "leaves a Run alone that a worker claimed while the repair waited for its lock" do
+      run = Factories.job.initial_run
+      run.workflow.update_columns(state: "running", started_at: 5.minutes.ago)
+      run.update_columns(state: "queued")
+      plan = WorkEngine::RepairPlanner::Plan.new(
+        issue_kind: "queued_run_repeated_queue_failure", action: "fail_run_after_repeated_queue_failure",
+        auto_executable: true, target_type: "Run", target_id: run.id, affected_ids: {},
+        execution_steps: [], preconditions: {}, reason: "test"
+      )
+      allow(Lineage).to receive(:lock!).and_wrap_original do |original, *args, **kwargs, &block|
+        # The claim commits while the repair waits on the lineage lock.
+        Run.where(id: run.id).update_all(state: "running", started_at: Time.current)
+        original.call(*args, **kwargs, &block)
+      end
+
+      execution = described_class.call(result: RepairResult.new([ plan ])).sole
+
+      expect(execution.status).to eq("skipped")
+      expect(run.reload).to be_running
+    end
+  end
+
 end
