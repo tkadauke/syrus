@@ -342,9 +342,14 @@ class RetryFailedStepEnqueuer
   def targeted_failed_step
     return unless failed_step
     return failed_step if failed_step.workflow_id == workflow.id &&
-      (failed_step.failed? || failed_step.cancelled? || self.class.unstarted_retry_behind_failure?(failed_step))
+      (failed_step.failed? || failed_step.cancelled? || declared_recovery_target?(failed_step) ||
+        self.class.unstarted_retry_behind_failure?(failed_step))
 
-    raise ArgumentError, "targeted retry Step must be a failed or cancelled Step in Workflow ##{workflow.id}"
+    raise ArgumentError, "targeted retry Step must be failed, cancelled, or a declared recovery target in Workflow ##{workflow.id}"
+  end
+
+  def declared_recovery_target?(step)
+    step.succeeded? && recovery_source_step_for(step) != step
   end
 
   def retry_parent_session_id
