@@ -334,10 +334,21 @@ class AutoRetryJob < ApplicationJob
     provider_specific = attempt.failure_classification.in?(
       [ ProviderAuthFailure::CLASSIFICATION, ProviderContentRefusal::CLASSIFICATION ]
     )
-    if action == :retry_workflow && !provider_specific && plan.mode == "failed_step" && plan.automatic? &&
-        attempt.workflow.retry_available? && !fresh_workflow_required?(attempt)
+    if action == :retry_workflow && !provider_specific &&
+        !AutoRetryAttempt.outage_classification?(attempt.failure_classification) &&
+        plan.mode == "failed_step" && plan.automatic? &&
+        attempt.workflow.retry_available? && !fresh_workflow_required?(attempt) &&
+        first_failed_run_for_step?(attempt.run)
       mode = RetryJobs::Modes::FailedStep.new(job: attempt.job, source_workflow_id: attempt.workflow_id)
-      return record_automatic_intervention(attempt, plan.recommended_action) { |selected_plan| mode.execute(plan: selected_plan) }
+      result = record_automatic_intervention(attempt, plan.recommended_action, mode: "failed_step") do |selected_plan|
+        mode.execute(plan: selected_plan)
+      end
+      # The planner scheduled a fresh-workflow retry using its older safety
+      # heuristics, but the authoritative recovery plan executed in place.
+      # Record what actually ran and release the workflow's one fresh-retry
+      # slot so a later Run failure can consume the next bounded attempt.
+      attempt.update!(retry_kind: "failed_step") if result.success?
+      return result
     end
 
     send(action, attempt)
@@ -376,6 +387,10 @@ class AutoRetryJob < ApplicationJob
     return true if recovery["classification"] == "workspace_recovery_failed"
 
     RetryFailedStepEnqueuer.fresh_workflow_required_for?(attempt.run&.step)
+  end
+
+  def first_failed_run_for_step?(run)
+    run&.step&.runs&.where(state: "failed")&.one? == true
   end
 
   def provider_auth_failure?(attempt)
@@ -621,17 +636,9 @@ class AutoRetryJob < ApplicationJob
     end
   end
 
-  def record_automatic_intervention(attempt, action, &block)
+  def record_automatic_intervention(attempt, action, mode: attempt.retry_kind, &block)
     RecoveryInterventions::Perform.call(
-      job: attempt.job, source_workflow: attempt.workflow, action:, mode: attempt.retry_kind,
-      actor_type: "system", origin: "auto_retry_job", reason: attempt.failure_classification,
-      &block
-    )
-  end
-
-  def record_automatic_intervention(attempt, action, &block)
-    RecoveryInterventions::Perform.call(
-      job: attempt.job, source_workflow: attempt.workflow, action:, mode: attempt.retry_kind,
+      job: attempt.job, source_workflow: attempt.workflow, action:, mode:,
       actor_type: "system", origin: "auto_retry_job", reason: attempt.failure_classification,
       &block
     )
