@@ -10,3 +10,8 @@ grade:
   - type: vitest
   - type: go-test
     path: cli
+    # cli/go.mod replaces the core CLI module with ../../../cli, so a core CLI
+    # dependency bump changes this module's build list too: its go.mod has to
+    # be re-tidied or `go test` refuses to run ("updates to go.mod needed").
+    deps:
+      - "//cli:grade/go-tests"

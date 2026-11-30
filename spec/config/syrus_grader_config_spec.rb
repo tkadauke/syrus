@@ -491,6 +491,27 @@ RSpec.describe "Syrus grader configuration" do
     expect(cli_tests.affected).to be(true)
   end
 
+  # A plugin CLI module that replaces the core CLI module with a relative path
+  # builds against the core module's requirements, so a core CLI dependency
+  # bump can leave the plugin's go.mod untidy. Landing must then run the
+  # plugin's Go tests too, not only the core CLI's.
+  it "selects plugin Go tests whose module replaces the core CLI module when the core CLI changes" do
+    graph = root_graph
+    plugin_modules = Dir[Rails.root.join("plugins/*/cli/go.mod")].select do |go_mod|
+      File.read(go_mod).match?(%r{^replace\s+github\.com/tkadauke/syrus/cli\s+=>\s+\.\./\.\./\.\./cli\s*$})
+    end
+    expect(plugin_modules).not_to be_empty
+
+    plugin_modules.each do |go_mod|
+      plugin = Pathname.new(go_mod).relative_path_from(Rails.root).each_filename.to_a[1]
+      label = "//plugins/#{plugin}:grade/go-tests"
+
+      expect(graph.affected(label, changed_files: [ "cli/go.mod" ]).affected).to be(true), "#{label} not selected for cli/go.mod"
+      expect(graph.affected(label, changed_files: [ "cli/go.sum" ]).affected).to be(true), "#{label} not selected for cli/go.sum"
+      expect(graph.affected(label, changed_files: [ "app/models/job.rb" ]).affected).to be(false)
+    end
+  end
+
   it "keeps the CLI prepare target from mutating Go workspace sums" do
     skip "mise is required for the configured CLI prepare target" unless system("command -v mise >/dev/null 2>&1")
 
