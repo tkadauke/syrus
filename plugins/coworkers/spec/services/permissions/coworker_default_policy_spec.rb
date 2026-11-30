@@ -57,6 +57,28 @@ RSpec.describe Permissions::CoworkerDefaultPolicy do
     end
   end
 
+  describe ".verdict" do
+    it "resolves default policies to reason implementations" do
+      expect(described_class::DefaultReason.for(:allow)).to eq(described_class::DefaultReason::Allow)
+      expect(described_class::DefaultReason.for(:ask)).to eq(described_class::DefaultReason::Restricted)
+      expect(described_class::DefaultReason.for(:deny)).to eq(described_class::DefaultReason::Restricted)
+    end
+
+    it "delegates allow reasons to the allow policy object" do
+      verdict = described_class.verdict(descriptor(effects: %i[local_read], default: :allow))
+
+      expect(verdict.reason).to eq("only local_read at low risk")
+    end
+
+    it "delegates ask and deny reasons to the restricted policy object" do
+      ask_verdict = described_class.verdict(descriptor(effects: %i[confidential_read], default: :ask))
+      deny_verdict = described_class.verdict(descriptor(effects: %i[local_read], default: :deny))
+
+      expect(ask_verdict.reason).to eq("reads confidential, cross-chat, or operational data")
+      expect(deny_verdict.reason).to eq("explicit deny default stricter than classification")
+    end
+  end
+
   describe "dynamic argument classification" do
     it "downgrades an allow default to ask when this invocation classifies as risky" do
       operation = "spec.default/probe@v1"
