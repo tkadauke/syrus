@@ -75,7 +75,7 @@ RSpec.describe Recovery::Plan do
     failed_step(workflow, kind: "implement", classification: "timeout")
 
     expect(described_class.for(workflow)).to have_attributes(
-      recommended_action: "operator_only", declared: false,
+      recommended_action: "operator_only", declared: false, automatic?: false,
       explanation: include("work definition requires an operator")
     )
   end
