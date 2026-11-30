@@ -376,6 +376,60 @@ RSpec.describe WorkUnit do
     end
   end
 
+  # LandingValidationPrefetcher starts a landing_validation child under a
+  # landing unit to validate the next landing on top of this one. If the
+  # parent ends without landing, that prediction is void, but nothing ended
+  # the child: it kept running until a reconciler pass cancelled it. In
+  # production a deferred auto_merge (GitHub "merge already in progress") was
+  # cancelled and relaunched three times in three minutes, orphaning a child
+  # each time. A parent that did not land now ends its children with it; a
+  # landed parent keeps its validation prefetch, which the next landing reuses.
+  describe "children of a parent that ends without landing" do
+    let(:target) { Factories.job_record }
+
+    def unit_with_validation_child
+      parent_intent = WorkIntent.create!(kind: "auto_merge", state: "requested", repository: target.repository,
+                                         scope_type: "job", scope_id: target.id, actor: target.user, source_type: "spec")
+      parent = described_class.create!(work_intent: parent_intent, kind: "auto_merge", state: "running",
+                                       repository: target.repository, scope_type: "job", scope_id: target.id)
+      child_intent = WorkIntent.create!(kind: "landing_validation", state: "requested", repository: target.repository,
+                                        scope_type: "job", scope_id: target.id, actor: target.user, source_type: "spec")
+      child_workflow = Workflow.create!(job: target, trigger_kind: "landing_validation", state: "running")
+      child = described_class.create!(work_intent: child_intent, kind: "landing_validation", state: "running",
+                                      repository: target.repository, scope_type: "job", scope_id: target.id,
+                                      workflow: child_workflow, parent_work_unit: parent)
+      child.work_unit_members.create!(job: target, role: "primary")
+      [ parent, child, child_workflow ]
+    end
+
+    it "cancels an active child and its Workflow when the parent is cancelled" do
+      parent, child, child_workflow = unit_with_validation_child
+
+      parent.mark_terminal!("cancelled")
+
+      expect(child.reload).to be_cancelled
+      expect(child_workflow.reload).to be_cancelled
+    end
+
+    it "cancels an active child when the parent is preempted" do
+      parent, child, child_workflow = unit_with_validation_child
+
+      parent.preempt!(reason: "job_closed")
+
+      expect(child.reload).to be_cancelled
+      expect(child_workflow.reload).to be_cancelled
+    end
+
+    it "leaves a landed parent's validation prefetch running" do
+      parent, child, child_workflow = unit_with_validation_child
+
+      parent.mark_terminal!("succeeded")
+
+      expect(child.reload).to be_running
+      expect(child_workflow.reload).to be_running
+    end
+  end
+
   describe "blocked_at" do
     # `blocked since` used to be read off updated_at, which every re-check
     # bumped: main-branch health re-polls every five minutes, so a block in

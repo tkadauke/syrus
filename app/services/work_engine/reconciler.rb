@@ -1934,9 +1934,7 @@ module WorkEngine
     # A failed or cancelled parent's base never landed, so its prefetches are
     # still cancelled.
     def validation_prefetch_of_landed_parent?(unit)
-      unit.parent_work_unit.succeeded? && unit.definition.landing_validation_child?
-    rescue WorkDefinitions::UnknownKind
-      false
+      WorkUnits::OrphanedChildCancellation.landed_parent_prefetch?(unit.parent_work_unit, unit)
     end
 
     def active_work_unit_ids_for_intent(intent, excluding: nil)

@@ -1771,29 +1771,7 @@ module WorkEngine
         private
 
         def cancel_child_work_unit!(child)
-          workflow = child.workflow
-          if workflow&.may_cancel?
-            # Ancestry first, top down (NY40): cancelling rolls up to the Job.
-            Workflow.transaction do
-              Lineage.lock!(workflow)
-              workflow.reload(lock: true)
-              if workflow.may_cancel?
-                with_transition_reason do
-                  WorkUnits::WorkflowCancellation.cancel!(
-                    workflow,
-                    reason: "terminal_parent_work_unit",
-                    artifacts: {
-                      "cancelled_reason" => "terminal_parent_work_unit",
-                      "cancelled_by_reconciler_at" => Time.current.iso8601
-                    }
-                  )
-                end
-                return
-              end
-            end
-          end
-
-          child.preempt!(reason: "terminal_parent_work_unit")
+          with_transition_reason { WorkUnits::OrphanedChildCancellation.cancel_child!(child) }
         end
       end
 

@@ -286,7 +286,7 @@ models:
   - path: app/models/work_unit.rb
     owner: WorkUnit
     method: mark_terminal!
-    sha: b0f523509ab29d09
+    sha: 7fb5acbfcc215144
 - model: ApprovedProgress.lean
   mirrors:
   - path: app/services/landing_queue_processor.rb

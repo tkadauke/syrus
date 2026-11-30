@@ -313,8 +313,8 @@
         "closed_job_active_work_unit"
       ],
       "status": "done",
-      "done_by": "F29 (NY5: A)",
-      "notes": "Decided NY5: A. A succeeded parent's LandingValidationChild prefetches keep running for the next landing to reuse (6 of 7 production cancellations were these); children of failed or cancelled parents are still cancelled. Agreement.prefetch_of_landed_parent_kept / other_children_of_terminal_parents_stale.",
+      "done_by": "F29 (NY5: A), F188",
+      "notes": "Decided NY5: A. A succeeded parent's LandingValidationChild prefetches keep running for the next landing to reuse (6 of 7 production cancellations were these); children of failed or cancelled parents are still cancelled. Agreement.prefetch_of_landed_parent_kept / other_children_of_terminal_parents_stale. F188 (2026-11-30): production repaired this twice in one morning. A deferred auto-merge (GitHub 'merge already in progress') was cancelled and relaunched, orphaning a landing-validation child each time. WorkUnit#mark_terminal!/#preempt! now end orphaned children after commit through WorkUnits::OrphanedChildCancellation, which the classifier's exemption and the repair share; the repair is now a fallback.",
       "expected": "never"
     },
     {

@@ -244,6 +244,7 @@ class WorkUnit < ApplicationRecord
       # unit with an open intent.
       WorkIntents::TerminalUnitSync.call(self)
     end
+    cancel_orphaned_children_after_commit
   end
 
   def preempt!(reason:, by_work_unit: nil)
@@ -277,8 +278,24 @@ class WorkUnit < ApplicationRecord
       # Same transaction as the cancellation, as in mark_terminal!.
       WorkIntents::TerminalUnitSync.call(self) if sync_terminal
     end
+    cancel_orphaned_children_after_commit if sync_terminal
 
     self
+  end
+
+  # A child started under this unit (a landing-validation prefetch) must not
+  # outlive it unless it landed. Run after the terminal transition commits:
+  # the child usually belongs to another Job, so cancelling it inside this
+  # transaction would lock a second lineage out of order. The reconciler's
+  # cancel_terminal_work_unit_active_children repair remains the fallback.
+  def cancel_orphaned_children_after_commit
+    unit_id = id
+    ActiveRecord.after_all_transactions_commit do
+      parent = WorkUnit.find_by(id: unit_id)
+      WorkUnits::OrphanedChildCancellation.call(parent) if parent
+    rescue StandardError => e
+      Rails.logger.warn("[WorkUnit##{unit_id}] cancelling orphaned children failed: #{e.class}: #{e.message}")
+    end
   end
 
   def request_pause!

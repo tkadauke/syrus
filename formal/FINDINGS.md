@@ -5165,6 +5165,36 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F188. A landing unit that ended without landing left its validation child running -- fixed
+
+**Invariant.** An active WorkUnit's parent is active. The one exception is a
+landed (succeeded) parent's landing-validation prefetch, which the next
+landing reuses.
+
+**Counterexample.** Production, this morning. GitHub answered an auto-merge
+with "405 Merge already in progress", the step deferred, and the Workflow was
+cancelled and relaunched by the landing queue. That happened three times in
+three minutes (preflight, prepare, graders and push re-ran each time). Each
+attempt had started a `landing_validation` child through
+`LandingValidationPrefetcher`. Cancelling the parent's Workflow ended the
+parent WorkUnit but not the child, so the child kept validating a prediction
+that was void until the reconciler's `terminal_work_unit_active_children`
+repair cancelled it (twice in this window). The state was only ever repaired,
+never prevented.
+
+**Fix.** `WorkUnit#mark_terminal!` and `#preempt!` end orphaned children
+after their transaction commits, through a new
+`WorkUnits::OrphanedChildCancellation`. It runs after commit because the child
+usually belongs to another Job, and cancelling it inside the parent's
+transaction would lock a second lineage out of order (NY40). The reconciler's
+exemption and its repair now use the same service, so the two cannot disagree
+about which children may outlive a parent. Specs first: "cancels an active
+child and its Workflow when the parent is cancelled" and "... is preempted"
+(child left running); "leaves a landed parent's validation prefetch running"
+holds. Also seen in the same window: F185's pattern twice more (graders
+exhausting the pinned budget, then a needless workspace rebuild a minute
+later).
+
 ## F187. A Run waiting for a capable worker was re-enqueued every pass -- fixed
 
 **Invariant.** A queued Run that the system is deliberately holding back is
@@ -9993,7 +10023,10 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   notification reconciliation). Fixed: F181. The widget snapshot reads only
   the user's `policy_scope(Job)` and the user's own notifications.
 
-Checked through main `f7152ef4e8`. Each loop iteration continues from there:
+- Main through `f5136300ba` (a plugin declaration spec repair, spec only).
+  No new invariant.
+
+Checked through main `f5136300ba`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
