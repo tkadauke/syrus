@@ -157,7 +157,21 @@ dismissed as inherited opts into the real rung-0 decision: with
 `runner: { adjudicate_grader_collect: true }`, a collect with no scripted
 outcome asks `Adjudicators::InheritedGraderFailure` about the failed required
 graders of its iteration, passes when it dismisses them, and otherwise fails
-with `grader_failure`.
+with `grader_failure`. When every failed required grader's Run is classified
+as infrastructure (a `timeout` among them), the collect instead fails as a
+transient round the loop regrades without a repair -- unless the real
+`GraderTimeoutEscalation` finds a timeout repeating on the same tree and
+selection, which fails it as `grader_timeout_repeated` and earns a repair.
+
+The simulated `grader_fanout` inserts no graders of its own. List them under
+`runner: { fanout_graders: [ { name: tests, required: true } ] }` and every
+fanout materializes those grader Steps for its iteration, so a grade loop's
+later iterations have graders to run. A scripted grader outcome may carry
+`grader_details` (`timed_out`, `target_fingerprints`, ...), stamped on the
+grader Step as the real grader records them; the tree it graded is the head
+of the Workflow's latest agentic Run, so a regrade sees the same tree and a
+repair a new one. A failure outcome's `step_details` are merged into its
+Step's details before the failure propagates.
 
 With `repository.trust_clean_rebase_grade: true`, a successful
 `merge_train_rebase` advances the train's base SHA (the outcome's

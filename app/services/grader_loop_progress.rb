@@ -150,7 +150,12 @@ class GraderLoopProgress
   # answering: whether to materialize a repair agent at all. A round with one
   # real failure and one killed grader still needs a repair, so it is not
   # transient -- but the killed grader must still stay out of the comparison.
+  #
+  # A timeout that GraderTimeoutEscalation found repeating on the same tree is
+  # the exception: it has been measured, so it counts.
   def unmeasured?(grader)
+    return false if GraderTimeoutEscalation.escalated?(grader)
+
     classification = grader.latest_run&.run_failure_classification&.classification
     UNMEASURED_CLASSIFICATIONS.include?(classification.to_s)
   end
@@ -214,6 +219,8 @@ class GraderLoopProgress
   end
 
   def failing_identities_for(grader)
+    return [ GraderTimeoutEscalation.failing_identity(grader) ] if GraderTimeoutEscalation.escalated?(grader)
+
     tests = failed_tests_for(grader)
     return tests.map { |test| test_identity(test) }.compact.presence if tests.present?
 

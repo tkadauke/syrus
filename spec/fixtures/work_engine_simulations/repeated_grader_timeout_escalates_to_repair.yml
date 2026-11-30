@@ -1,0 +1,121 @@
+# A production grade loop timed out on the focused RSpec grader every time
+# it ran on the same implementation head. Each round was classified
+# "required graders failed due to infrastructure", so the loop skipped the
+# repair and regraded the unchanged tree -- which timed out identically --
+# until the iteration budget ran out and the Job failed for an operator.
+#
+# A timeout is transient only until it repeats: the first one regrades, the
+# second on the same tree and selection fails grader_collect as a measured
+# grader_timeout_repeated, the loop repairs, and the repaired tree's grader
+# finishes in time. Auto retry is off so the loop alone has to converge.
+name: repeated grader timeout escalates to repair
+max_ticks: 80
+runner:
+  auto_retry_failed_jobs: false
+  adjudicate_grader_collect: true
+  fanout_graders:
+    - name: rspec-focused
+      required: true
+repository:
+  owner: simulation
+  name: repeated-grader-timeout-escalates-to-repair
+jobs:
+  job:
+    title: A focused grader that times out on every unchanged regrade
+    state: running
+    workflow:
+      kind: initial
+      state: running
+      chain_template:
+        - type: retry_until
+          max_iterations: 4
+          repair_first: false
+          repair:
+            - implement
+          check:
+            - grader_fanout
+            - grader_collect
+        - type: step
+          kind: summarize
+        - type: step
+          kind: pr_open
+      work_unit:
+        state: running
+      steps:
+        - key: fanout
+          kind: grader_fanout
+          state: queued
+          iteration: 1
+          loop_id: grade-loop
+          run:
+            state: queued
+        - key: collect
+          kind: grader_collect
+          state: queued
+          iteration: 1
+          loop_id: grade-loop
+          depends_on:
+            - fanout
+        - key: summarize
+          kind: summarize
+          state: queued
+          depends_on:
+            - collect
+        - key: pr_open
+          kind: pr_open
+          state: queued
+outcomes:
+  default: success
+  steps:
+    # Killed at its limit on every attempt, with nothing about the tests.
+    grader:rspec-focused:
+      status: failure
+      problem_code: timeout
+      error_message: "grader rspec-focused timed out after 600s (exit 124)"
+      grader_details:
+        timed_out: true
+        exit_code: 124
+        process_outcome: timed_out
+        outcome_reason: timed_out
+        duration_s: 600.4
+        timeout_minutes: 10
+        target_fingerprints:
+          command_fingerprint: focused-selection
+          input_fingerprint: focused-input
+events:
+  - name: the repair makes the focused selection finish in time
+    once: true
+    when:
+      run:
+        job: job
+        step: implement
+        state: succeeded
+    do:
+      inject_outcome:
+        job: job
+        step: grader
+        outcome: success
+success_states:
+  job:
+    - implemented
+expect:
+  jobs:
+    job:
+      - implemented
+  queues:
+    active_runs: empty
+  run_evidence:
+    - job: job
+      step: grader_collect
+      classification: grader_timeout_repeated
+      count: 1
+  events:
+    - "grader_fanout materialized rspec-focused for iteration 1"
+    - "grader_collect -> {\"status\" => \"failure\", \"failure_code\" => \"timeout\""
+    - "grader_collect -> {\"status\" => \"failure\", \"failure_code\" => \"grader_timeout_repeated\""
+    - implement -> success
+    - grader -> success
+    - grader_collect -> success
+    - pr_open -> success
+  absent_events:
+    - stuck

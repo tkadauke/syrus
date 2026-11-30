@@ -90,6 +90,12 @@ module WorkEngine
             runner.send(:simulate_merge_train_rebase!, run, outcome)
           end
         end
+
+        class GraderFanout < Base
+          def apply(run, outcome = nil)
+            runner.send(:materialize_fanout_graders!, run)
+          end
+        end
       end
 
       SIDE_EFFECTS_BY_STEP_KIND = {
@@ -103,7 +109,8 @@ module WorkEngine
         "merge_train_land" => SideEffects::MergeTrainLand,
         "merge_train_land_after_rebase" => SideEffects::MergeTrainLand,
         "stack_auto_rebase" => SideEffects::StackAutoRebase,
-        "merge_train_rebase" => SideEffects::MergeTrainRebase
+        "merge_train_rebase" => SideEffects::MergeTrainRebase,
+        "grader_fanout" => SideEffects::GraderFanout
       }.freeze
 
       def self.call(...) = new(...).call
@@ -125,6 +132,7 @@ module WorkEngine
         phase_admission_jobs: true,
         global_reconcile: false,
         adjudicate_grader_collect: false,
+        fanout_graders: [],
         max_ticks: DEFAULT_MAX_TICKS,
         ignored_reconciler_issue_kinds: DEFAULT_IGNORED_RECONCILER_ISSUE_KINDS,
         tick_observer: nil,
@@ -149,6 +157,11 @@ module WorkEngine
         # inherited-failure adjudicator about its failed required graders
         # instead of passing unconditionally.
         @adjudicate_grader_collect = adjudicate_grader_collect
+        # Opt-in (`runner: { fanout_graders: [ { name:, required: } ] }`):
+        # every grader_fanout materializes these grader Steps, the way the
+        # real Steps::GraderFanout inserts one per configured grader, so a
+        # grade loop's later iterations have graders to run and collect.
+        @fanout_graders = Array(fanout_graders).map { |entry| entry.is_a?(Hash) ? entry.to_h.stringify_keys : { "name" => entry.to_s } }
         @max_ticks = max_ticks.to_i.positive? ? max_ticks.to_i : DEFAULT_MAX_TICKS
         @ignored_reconciler_issue_kinds = Array(ignored_reconciler_issue_kinds).map(&:to_s)
         # Called with the tick number at the start of each tick, before the
@@ -1423,6 +1436,7 @@ module WorkEngine
         events << "tick #{tick}: #{run.slug} #{run.step&.kind} -> #{outcome_label(outcome)}"
 
         start_run!(run, outcome)
+        stamp_simulated_grader_result!(run, outcome)
         case outcome_status(outcome)
         when "success"
           effect = simulate_side_effects!(run, outcome)
@@ -1456,7 +1470,8 @@ module WorkEngine
                          error_message: simulated_outcome_field(outcome, "error_message"),
                          error_class: simulated_outcome_field(outcome, "error_class"),
                          problem_code: simulated_outcome_field(outcome, "problem_code"),
-                         problem_evidence: simulated_outcome_field(outcome, "problem_evidence"))
+                         problem_evidence: simulated_outcome_field(outcome, "problem_evidence"),
+                         step_details: simulated_outcome_field(outcome, "step_details"))
         else
           raise ArgumentError, "unknown simulation outcome #{outcome.inspect} for #{run.slug}"
         end
@@ -1483,7 +1498,8 @@ module WorkEngine
       end
 
       def fail_run!(run, agent_outcome:, failure_code: nil, error_message: nil, error_class: nil, problem_code: nil,
-                    problem_evidence: nil)
+                    problem_evidence: nil, step_details: nil)
+        run.step&.update!(details: run.step.details.to_h.merge(step_details.to_h)) if step_details.present?
         if failure_code.present?
           stamp_simulated_failure_code!(run, failure_code)
         end
@@ -1875,6 +1891,9 @@ module WorkEngine
         end
         return outcome if graders.empty?
 
+        inconclusive_outcome = inconclusive_grader_collect_outcome(step, graders)
+        return inconclusive_outcome if inconclusive_outcome
+
         names = graders.map { |grader| grader.details.to_h["name"] }
         verdict = Adjudicators::InheritedGraderFailure.adjudicate(
           problem: Problem[:grader_failure, evidence: { grader_names: names }],
@@ -1889,6 +1908,87 @@ module WorkEngine
           "problem_code" => "grader_failure",
           "error_message" => "required graders failed: #{names.join(', ')} (#{verdict.reason.presence || 'not dismissed'})"
         }
+      end
+
+      # What the real Steps::GraderCollect decides when every failed required
+      # grader reached no verdict (its Run classified as infrastructure, a
+      # timeout among them): a transient round that regrades without a
+      # repair -- unless the real GraderTimeoutEscalation finds a timeout
+      # repeating on the same tree, which fails as a measured
+      # grader_timeout_repeated the loop repairs. A round with any real
+      # failure falls through to the rung-0 adjudication below.
+      def inconclusive_grader_collect_outcome(step, graders)
+        inconclusive = graders.select do |grader|
+          classification = grader.latest_run&.run_failure_classification&.classification.to_s
+          Steps::GraderCollect::INFRASTRUCTURE_FAILURE_CLASSIFICATIONS.include?(classification)
+        end
+        return nil unless inconclusive.size == graders.size
+
+        escalation = GraderTimeoutEscalation.new(collect_step: step)
+        repeated = escalation.repeated(inconclusive)
+        escalation.escalate!(repeated)
+        if repeated.any?
+          names = repeated.map { |grader, _| grader.details.to_h["name"] }
+          return {
+            "status" => "failure",
+            "failure_code" => "grader_timeout_repeated",
+            "problem_code" => "grader_timeout_repeated",
+            "error_message" => "required graders timed out repeatedly on the same tree: #{names.join(', ')}"
+          }
+        end
+
+        classification = inconclusive.first.latest_run.run_failure_classification.classification
+        code = Problem::Kind.resolve(classification)&.code || "worker_died"
+        {
+          "status" => "failure",
+          "failure_code" => code,
+          "problem_code" => code,
+          "error_message" => "required graders failed due to infrastructure: #{inconclusive.map { |grader| grader.details.to_h["name"] }.join(', ')}",
+          "step_details" => { Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true }
+        }
+      end
+
+      # `runner.fanout_graders`: the grader Steps the real fanout would insert,
+      # once per iteration, between the fanout and its collect.
+      def materialize_fanout_graders!(run)
+        return if @fanout_graders.empty?
+
+        fanout = run.step
+        workflow = run.workflow
+        return if workflow.steps.where(kind: "grader", iteration: fanout.iteration, loop_id: fanout.loop_id).exists?
+
+        continuation = fanout.next_step
+        Step.transaction do
+          workflow.steps.where("position > ?", fanout.position).update_all([ "position = position + ?", @fanout_graders.size ])
+          graders = @fanout_graders.each_with_index.map do |entry, index|
+            Step.create!(workflow: workflow, kind: "grader", position: fanout.position + 1 + index, iteration: fanout.iteration,
+                         loop_id: fanout.loop_id, depends_on_ids: [ fanout.id ],
+                         details: { "name" => entry.fetch("name"), "required" => entry.fetch("required", true), "phase" => "review" })
+          end
+          ([ fanout ] + graders).each_cons(2) { |from, to| from.update!(next_step_id: to.id) }
+          graders.last.update!(next_step_id: continuation&.id)
+          continuation&.update!(depends_on_ids: graders.map(&:id))
+        end
+        events << "grader_fanout materialized #{@fanout_graders.map { |entry| entry["name"] }.join(", ")} for iteration #{fanout.iteration}"
+        nil
+      end
+
+      # A scripted grader outcome's `grader_details` are what the real grader
+      # would record about its attempt (`timed_out`, its selection's
+      # `target_fingerprints`, ...). The tree it graded is the head of the
+      # Workflow's latest agentic Run -- unchanged by a regrade, new after a
+      # repair -- as the real grader's source snapshot records it.
+      def stamp_simulated_grader_result!(run, outcome)
+        return unless run.step&.kind == "grader"
+
+        recorded = simulated_outcome_field(outcome, "grader_details")
+        return if recorded.blank?
+
+        agentic = Run.joins(:step).where(steps: { workflow_id: run.step.workflow_id, kind: Step::AGENTIC_KINDS })
+          .where.not(head_sha: nil).reorder(created_at: :desc, id: :desc).pick(:head_sha)
+        tree = agentic.presence || "simulated-seed-tree"
+        run.step.update!(details: run.step.details.to_h.merge(recorded.to_h.stringify_keys)
+          .merge("source_snapshot" => { "source_sha" => tree, "tree_sha" => "tree-#{tree}" }))
       end
 
       def take_outcome_override(run)

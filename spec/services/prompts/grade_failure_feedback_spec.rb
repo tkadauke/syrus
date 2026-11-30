@@ -156,6 +156,17 @@ RSpec.describe Prompts::GradeFailureFeedback do
     expect(out).not_to include("files you did not touch")
   end
 
+  it "tells the repair a repeated timeout is deterministic for the tree" do
+    entry = { "name" => "rspec-focused", "status" => "failed", "required" => true, "exit_code" => 124, "timed_out" => true }
+
+    first = described_class.new(iterations: [ [ entry ] ]).to_s
+    repeated = described_class.new(iterations: [ [ entry ], [ entry.merge("repeated_timeout" => true) ] ]).to_s
+
+    expect(first).to include("timeout-only")
+    expect(first).not_to include("deterministic for")
+    expect(repeated).to include("so the timeout is deterministic for")
+  end
+
   it "does not include report_main_concern guidance when no iterations exist" do
     out = described_class.new(iterations: []).to_s
 

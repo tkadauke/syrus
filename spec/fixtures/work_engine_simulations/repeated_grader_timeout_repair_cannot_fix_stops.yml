@@ -1,0 +1,109 @@
+# The counterpart of repeated_grader_timeout_escalates_to_repair: the repair
+# the repeated timeout earns does not make the grader finish. Its repaired
+# tree times out too, which repeats the escalated round, so the loop stops as
+# a measured no-progress failure -- with iterations to spare, without
+# regrading an unchanged tree a third time, and without passing the grader.
+name: repeated grader timeout the repair cannot fix stops as measured
+max_ticks: 80
+runner:
+  auto_retry_failed_jobs: false
+  adjudicate_grader_collect: true
+  fanout_graders:
+    - name: rspec-focused
+      required: true
+repository:
+  owner: simulation
+  name: repeated-grader-timeout-repair-cannot-fix
+jobs:
+  job:
+    title: A focused grader whose timeout the repair cannot fix
+    state: running
+    workflow:
+      kind: initial
+      state: running
+      chain_template:
+        - type: retry_until
+          max_iterations: 6
+          repair_first: false
+          repair:
+            - implement
+          check:
+            - grader_fanout
+            - grader_collect
+        - type: step
+          kind: summarize
+        - type: step
+          kind: pr_open
+      work_unit:
+        state: running
+      steps:
+        - key: fanout
+          kind: grader_fanout
+          state: queued
+          iteration: 1
+          loop_id: grade-loop
+          run:
+            state: queued
+        - key: collect
+          kind: grader_collect
+          state: queued
+          iteration: 1
+          loop_id: grade-loop
+          depends_on:
+            - fanout
+        - key: summarize
+          kind: summarize
+          state: queued
+          depends_on:
+            - collect
+        - key: pr_open
+          kind: pr_open
+          state: queued
+outcomes:
+  default: success
+  steps:
+    grader:rspec-focused:
+      status: failure
+      problem_code: timeout
+      error_message: "grader rspec-focused timed out after 600s (exit 124)"
+      grader_details:
+        timed_out: true
+        exit_code: 124
+        process_outcome: timed_out
+        outcome_reason: timed_out
+        duration_s: 600.4
+        timeout_minutes: 10
+        target_fingerprints:
+          command_fingerprint: focused-selection
+          input_fingerprint: focused-input
+success_states:
+  job:
+    - failed
+expect:
+  jobs:
+    job:
+      - failed
+  queues:
+    active_runs: empty
+  run_evidence:
+    - job: job
+      step: grader_collect
+      classification: grader_timeout_repeated
+      count: 2
+    - job: job
+      step: grader
+      max_count: 3
+  workflow_artifacts:
+    - job: job
+      values:
+        grader_loop_stop:
+          reason: grader_loop_no_progress
+          explanation: failing set unchanged
+  events:
+    - "grader_collect -> {\"status\" => \"failure\", \"failure_code\" => \"timeout\""
+    - "grader_collect -> {\"status\" => \"failure\", \"failure_code\" => \"grader_timeout_repeated\""
+    - implement -> success
+    - "grader_collect -> {\"status\" => \"failure\", \"failure_code\" => \"grader_timeout_repeated\""
+  absent_events:
+    - stuck
+    - grader -> success

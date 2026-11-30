@@ -161,6 +161,15 @@ bounded by a separate two-turn no-progress cap; transient failures have one
 separate rerun allowance. Workflow events and failure summaries show these
 counters and the outcome recorded for each repair turn.
 
+A grader that hits its time limit is rerun once on the same commit, because a
+busy worker can push a single attempt over the limit. If it times out again
+on the same commit with the same test selection, Syrus treats the timeout as a
+real failure of that commit: the repair step gets the turn, with the timeout
+as the problem to fix (a slow test, an over-broad selection, a timeout that is
+too short for the work). If the repaired commit still times out, the grade
+loop stops as a measured failure instead of rerunning until its budget is
+gone. A timed-out grader never counts as passing.
+
 ## JUnit and Test Insights
 
 When a grader writes JUnit output, Syrus ingests individual test cases. The

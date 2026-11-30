@@ -1989,6 +1989,92 @@ RSpec.describe Steps::GraderCollect do
     end
   end
 
+  # Regression: a production grade loop regraded the same tree unchanged after
+  # every focused RSpec timeout -- each round "infrastructure", each one
+  # timing out identically -- until the iteration budget ran out and the Job
+  # failed for an operator. A timeout is transient only until it repeats.
+  describe "a required grader that times out again on the same tree" do
+    let(:step) do
+      Step.create!(workflow: workflow, kind: "grader_collect", position: 201, iteration: 2, loop_id: loop_id)
+    end
+
+    def timed_out_details(name: "rspec-focused", tree: "tree-1", selection: "focused-fp")
+      {
+        "name" => name, "required" => true, "command" => "bin/rspec-focused",
+        "timeout_minutes" => 10, "duration_s" => 601.0, "exit_code" => 124,
+        "timed_out" => true, "process_outcome" => "timed_out", "outcome_reason" => "timed_out",
+        "source_snapshot" => { "source_sha" => "head-#{tree}", "tree_sha" => tree },
+        "target_fingerprints" => { "command_fingerprint" => selection, "input_fingerprint" => "input-#{selection}" }
+      }
+    end
+
+    def timed_out_grader!(iteration:, position:, **details)
+      grader = Step.create!(workflow: workflow, kind: "grader", position: position, iteration: iteration,
+                            loop_id: loop_id, state: "failed", details: timed_out_details(**details))
+      grader_run = grader.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "failed", iteration: iteration)
+      grader_run.create_run_failure_classification!(
+        classification: "timeout", confidence: 1.0, retryable: true,
+        reason: "The step reported this failure as Timeout.", classified_at: Time.current
+      )
+      grader
+    end
+
+    before do
+      workflow.steps.find_by!(kind: "grader").destroy!
+      timed_out_grader!(iteration: 1, position: 100)
+    end
+
+    it "fails the collect as a measured repeated timeout instead of a transient one" do
+      current = timed_out_grader!(iteration: 2, position: 200)
+
+      expect { handler.call }.to raise_error(
+        Steps::Base::StepFailed, "required graders timed out repeatedly on the same tree: rspec-focused"
+      ) { |error| expect(error.problem&.code).to eq("grader_timeout_repeated") }
+
+      expect(step.reload.details[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY]).to be_nil
+      expect(current.reload.details.fetch(GraderTimeoutEscalation::DETAIL_KEY)).to include(
+        "reason" => "unchanged_regrade_timed_out_again", "timed_out_attempts" => 2,
+        "tree" => "tree-1", "selection" => "focused-fp"
+      )
+      expect(workflow.reload.artifact(GraderTimeoutEscalation::ARTIFACT_KEY)).to contain_exactly(
+        include("grader_name" => "rspec-focused", "step_id" => current.id)
+      )
+      expect(Array(workflow.artifact("iterations")).last).to contain_exactly(
+        include("name" => "rspec-focused", "status" => "failed", "repeated_timeout" => true)
+      )
+      expect(GraderConclusion.where(workflow: workflow)).to be_empty
+    end
+
+    it "still regrades once when the repair changed the tree" do
+      timed_out_grader!(iteration: 2, position: 200, tree: "tree-2")
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /due to infrastructure/) { |error|
+        expect(error.problem&.code).to eq("timeout")
+      }
+      expect(step.reload.details[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY]).to be(true)
+    end
+
+    it "still regrades once when the selection changed" do
+      timed_out_grader!(iteration: 2, position: 200, selection: "narrower-fp")
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /due to infrastructure/)
+      expect(step.reload.details[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY]).to be(true)
+    end
+
+    it "names a repeated timeout beside a real failure as part of the measured failure" do
+      timed_out_grader!(iteration: 2, position: 200)
+      assertion = Step.create!(
+        workflow: workflow, kind: "grader", position: 199, iteration: 2, loop_id: loop_id,
+        state: "failed", details: { "name" => "rspec", "required" => true, "exit_code" => 1, "output" => "1 failure" }
+      )
+      assertion.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "failed")
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: rspec, rspec-focused") { |error|
+        expect(error.problem&.code).to eq("grader_failure")
+      }
+    end
+  end
+
   def capture_sql
     queries = []
     callback = lambda do |_name, _started, _finished, _id, payload|

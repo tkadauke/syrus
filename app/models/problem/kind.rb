@@ -186,6 +186,12 @@ class Problem
       # -- The work itself ----------------------------------------------------
       Entry.new(code: "grader_failure", scope: :step, retryable: false,
                 default_remediation: :repair_with),
+      # A required grader timed out again on the tree and selection it had
+      # already timed out on (GraderTimeoutEscalation). Regrading the same
+      # tree answers the same way, so it is repaired, not retried.
+      Entry.new(code: "grader_timeout_repeated", scope: :step, retryable: false,
+                default_remediation: :repair_with,
+                label: "Grader timed out repeatedly"),
       Entry.new(code: "review_execution_unavailable", scope: :run, retryable: false,
                 default_remediation: :escalate,
                 label: "Review execution unavailable"),

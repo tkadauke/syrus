@@ -269,11 +269,21 @@ module Prompts
 
     def failure_guidance
       if GraderFailureSignal.timeout_only_latest_failure?(@iterations)
-        <<~PROMPT.strip
+        guidance = <<~PROMPT.strip
           The latest required grader failure looks timeout-only. Treat that as
           inconclusive: do not call `report_main_concern` solely because a test
           or command timed out. Inspect the timeout, reduce the slow path, or
           ask the operator to raise the relevant timeout.
+        PROMPT
+        return guidance unless repeated_timeout_latest_failure?
+
+        <<~PROMPT.strip
+          #{guidance}
+
+          Syrus already re-ran this grader unchanged and it timed out again on
+          the same commit and selection, so the timeout is deterministic for
+          this tree, not a slow worker. Another unchanged re-run will time out
+          the same way: change what the grader runs or how long it takes.
         PROMPT
       else
         <<~PROMPT.strip
@@ -296,6 +306,13 @@ module Prompts
     # report_main_concern on every iteration for a failure its own merge of
     # main had caused, changed nothing, and the Job failed the same grader
     # round after round. A concern that did not clear the failure is said so.
+    # GraderTimeoutEscalation marked the timeout as repeating on this tree.
+    def repeated_timeout_latest_failure?
+      GraderFailureSignal.latest_failed_required_entries(@iterations).any? do |entry|
+        value(entry.to_h, :repeated_timeout) == true
+      end
+    end
+
     def main_concern_guidance
       if @main_concern_already_reported
         <<~TEXT.strip

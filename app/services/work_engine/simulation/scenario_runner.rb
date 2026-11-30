@@ -30,6 +30,7 @@ module WorkEngine
           phase_admission_jobs: world.runner.fetch("phase_admission_jobs", true),
           global_reconcile: world.runner.fetch("global_reconcile", false),
           adjudicate_grader_collect: world.runner.fetch("adjudicate_grader_collect", false),
+          fanout_graders: world.runner.fetch("fanout_graders", []),
           max_ticks: tick_limit,
           tick_observer: tick_observer,
           invariant_assertions: invariant_assertions_for(world, enabled: invariants),

@@ -57,4 +57,30 @@ RSpec.describe GraderLoopProgress do
       kind: "grader_loop_no_progress", recommended_action: "repair_with_guidance"
     )
   end
+
+  # A timeout GraderTimeoutEscalation found repeating is a measurement: the
+  # round is not transient, and a repair that leaves the same grader timing
+  # out repeats it, so the loop stops as measured instead of regrading.
+  it "counts an escalated repeated timeout as measured and stops when the repair leaves it timing out" do
+    job = Factories.job_record(state: "running")
+    workflow = Workflow.create!(job:, trigger_kind: "initial", state: "running")
+    escalate = ->(step) { step.update!(details: step.details.merge(GraderTimeoutEscalation::DETAIL_KEY => { "reason" => "x" })) }
+
+    add_repair(workflow, iteration: 1, head_sha: "first-sha")
+    add_failed_grader(workflow, iteration: 1, name: "frontend", identities: [ "frontend renders recovery" ])
+    expect(described_class.record_failure!(workflow:, collect_step: collect(workflow, iteration: 1))).not_to be_stop
+
+    escalate.call(add_failed_grader(workflow, iteration: 2, name: "rspec-focused", identities: [], classification: "timeout"))
+    expect(described_class.record_failure!(workflow:, collect_step: collect(workflow, iteration: 2))).not_to be_stop
+
+    add_repair(workflow, iteration: 3, head_sha: "repaired-sha")
+    escalate.call(add_failed_grader(workflow, iteration: 3, name: "rspec-focused", identities: [], classification: "timeout"))
+    result = described_class.record_failure!(workflow:, collect_step: collect(workflow, iteration: 3))
+
+    expect(result).to be_stop
+    rounds = workflow.reload.artifact(described_class::ARTIFACT_KEY)
+    expect(rounds.second).to include("transient_only" => false,
+      "failing_set" => [ GraderTimeoutEscalation.failing_identity(workflow.steps.find_by!(iteration: 2, kind: "grader")) ])
+    expect(result.payload["explanation"]).to eq("failing set unchanged")
+  end
 end

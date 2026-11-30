@@ -903,6 +903,20 @@ only a regrade to retry. The skip is still bounded by the loop's
 `max_iterations`, and each skip is recorded on the workflow's
 `transient_grader_repair_skips` artifact for operator visibility.
 
+A grader timeout is transient only until it repeats. When a required grader
+times out again in the next iteration on the same tree with the same
+selection (the regrade changed nothing, and the grader was killed at its
+limit again), the timeout is deterministic for that tree rather than a slow
+worker: `grader_collect` fails the iteration as a measured
+`grader_timeout_repeated` failure instead, and the loop runs its repair step
+(`implement`, `landing_fix`, ...) with guidance that another unchanged re-run
+would time out the same way. A grader whose timeout the repair was handed and
+that still times out is escalated again at once; that repeats the previous
+round, so the loop stops as a measured no-progress failure rather than
+spending its remaining iterations. A timed-out grader never passes and never
+caches a conclusion either way. Escalations are recorded on the workflow's
+`grader_timeout_escalations` artifact.
+
 `grader_collect` also consults the same deterministic rung-0 adjudicator
 ladder (`Adjudicators`, see `app/services/adjudicators.rb`) that decides
 whether a required-grader failure is already known to be inherited from

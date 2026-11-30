@@ -56,6 +56,9 @@ module Steps
       @manifest_grader_steps = grader_steps
       @manifest_carried_forward = carried_forward
       @manifest_target_health_skipped = target_health_skipped
+      # Decided before the iteration is recorded, so the round's results and
+      # the repair prompt already say which timeouts stopped being transient.
+      repeated_timeouts = escalate_repeated_timeouts!(grader_steps)
       append_iteration_results!(grader_steps, carried_forward, target_health_skipped)
       archive_grade_logs!(grader_steps)
 
@@ -72,17 +75,24 @@ module Steps
       record_grader_loop_metrics!(grader_steps, failed_required: failed_required)
 
       unsuccessful_required = failed_required + cancelled_required
-      infrastructure_failed_required = unsuccessful_required.select { |g| infrastructure_failed_step?(g) }
-      real_failed_required = unsuccessful_required - infrastructure_failed_required
+      inconclusive_required = unsuccessful_required.select { |g| infrastructure_failed_step?(g) }
+      # A timeout that repeated on the same tree and selection is a measured
+      # failure (GraderTimeoutEscalation): it gets a repair, not another
+      # unchanged regrade. It is still no verdict on the tests, so it never
+      # caches a conclusion and is never offered to rung-0 dismissal.
+      repeated_timeouts &= inconclusive_required
+      infrastructure_failed_required = inconclusive_required - repeated_timeouts
+      real_failed_required = unsuccessful_required - inconclusive_required
       # An override is one-shot evidence for a gate that can otherwise
       # advance. Do not consume it while an unrelated infrastructure failure
-      # still forces the whole gate to retry.
-      overridden_required = infrastructure_failed_required.empty? ? apply_outcome_overrides!(real_failed_required, grader_steps) : []
+      # still forces the whole gate to retry, or a repeated timeout fails it.
+      gate_can_advance = infrastructure_failed_required.empty? && repeated_timeouts.empty?
+      overridden_required = gate_can_advance ? apply_outcome_overrides!(real_failed_required, grader_steps) : []
       real_failed_required -= overridden_required
-      infrastructure_evidence = if infrastructure_failed_required.any?
-        record_infrastructure_evidence!(infrastructure_failed_required)
+      infrastructure_evidence = if inconclusive_required.any?
+        record_infrastructure_evidence!(inconclusive_required)
       end
-      if infrastructure_failed_required.any?
+      if inconclusive_required.any?
         log("[grader_collect] grader conclusion not cached — required grader infrastructure failure")
       else
         aggregate_status = GraderConclusionCache.aggregate_status_for(unsuccessful_required)
@@ -90,7 +100,7 @@ module Steps
       end
 
       grader_fingerprint = workflow.artifact(GraderConclusionCache::ARTIFACT_FINGERPRINT_KEY)
-      if infrastructure_failed_required.any?
+      if inconclusive_required.any?
         # Already logged above with the reason.
       elsif current_head_sha.present? && (grader_steps.any? || carried_forward.any?)
         log("[grader_collect] grader conclusion cached for #{current_head_sha.first(7)} (fingerprint: #{grader_fingerprint&.first(8)})")
@@ -112,7 +122,7 @@ module Steps
         return
       end
 
-      if real_failed_required.empty?
+      if real_failed_required.empty? && repeated_timeouts.empty?
         if overridden_required.any? && infrastructure_failed_required.empty?
           log("[grader_collect] exact-evidence outcome override accepted: #{grader_names(overridden_required).join(', ')}")
           record_validation_manifest!(head_sha: current_head_sha, base_sha: landing_base_sha, base_ref: landing_base_ref)
@@ -121,7 +131,10 @@ module Steps
         fail_for_infrastructure!(infrastructure_failed_required, evidence: infrastructure_evidence)
       end
 
+      fail_for_repeated_timeouts!(repeated_timeouts) if real_failed_required.empty?
+
       if dismissed_by_rung_zero?(real_failed_required)
+        fail_for_repeated_timeouts!(repeated_timeouts) if repeated_timeouts.any?
         fail_for_infrastructure!(infrastructure_failed_required, evidence: infrastructure_evidence) if infrastructure_failed_required.any?
         # A dismissed failure passes this collect, so it must leave the same
         # SHA-bound landing evidence a clean pass does. Without it the landing
@@ -131,12 +144,14 @@ module Steps
         return
       end
 
-      failed_names = grader_names(real_failed_required).join(", ")
+      # A repeated timeout beside a real failure is measured too, so it is
+      # named with it; the repair sees both.
+      failed_names = grader_names(real_failed_required + repeated_timeouts).join(", ")
       log("[grader_collect] required graders failed: #{failed_names}")
       # The same Problem rung 0 just adjudicated, carried on the failure rather
       # than re-derived from this message downstream.
       fail_with!(:grader_failure, "required graders failed: #{failed_names}",
-                 evidence: { grader_names: grader_names(real_failed_required) })
+                 evidence: { grader_names: grader_names(real_failed_required + repeated_timeouts) })
     end
 
     private
@@ -392,6 +407,35 @@ module Steps
                  evidence: { grader_names: names, classifications: classifications, graders: evidence })
     end
 
+    def escalate_repeated_timeouts!(grader_steps)
+      candidates = grader_steps.select do |grader|
+        grader.details.to_h["required"] && grader.failed? && infrastructure_failed_step?(grader)
+      end
+      return [] if candidates.empty?
+
+      escalation = GraderTimeoutEscalation.new(collect_step: step)
+      repeated = escalation.repeated(candidates)
+      escalation.escalate!(repeated).each do |entry|
+        log(
+          "[grader_collect] required grader #{entry['grader_name']} timed out again on the same tree and selection " \
+          "(#{entry['timed_out_attempts']} attempt(s), #{entry['reason']}); treating it as a measured failure, not infrastructure"
+        )
+      end
+      repeated.map(&:first)
+    end
+
+    def fail_for_repeated_timeouts!(grader_steps)
+      names = grader_names(grader_steps)
+      fail_with!(
+        :grader_timeout_repeated,
+        "required graders timed out repeatedly on the same tree: #{names.join(', ')}",
+        evidence: {
+          grader_names: names,
+          escalations: grader_steps.map { |grader| grader.details.to_h[GraderTimeoutEscalation::DETAIL_KEY] }
+        }
+      )
+    end
+
     def record_infrastructure_evidence!(grader_steps)
       evidence = grader_steps.map { |grader| infrastructure_evidence_for(grader) }
       evidence.each do |entry|
@@ -613,7 +657,7 @@ module Steps
             "log_path" => details["log_path"],
             "log_bytes" => details["log_bytes"],
             "output" => details["output"]
-          }
+          }.merge(details[GraderTimeoutEscalation::DETAIL_KEY].present? ? { "repeated_timeout" => true } : {})
         end + carried_forward.map do |entry|
           {
             "name" => entry["name"],
