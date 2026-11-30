@@ -3359,7 +3359,7 @@
       "simulator": [],
       "status": "partial",
       "done_by": "",
-      "notes": "Repaired by revive_cleanup_cancelled_step once the Workflow is idle (main's ade7f9049f, from a production case). Prevention not yet examined: the step retry that reopens the Workflow could revive those Steps in the same transaction, which would make this state unreachable. Found by the inventory completeness spec (layer 5)."
+      "notes": "Repaired by revive_cleanup_cancelled_step once the Workflow is idle (main's ade7f9049f, from a production case). Prevention not yet examined: the step retry that reopens the Workflow could revive those Steps in the same transaction, which would make this state unreachable. Found by the inventory completeness spec (layer 5). Prevention examined 2026-11-30: RetryFailedStepEnqueuer revives only cancelled Steps without Runs along the failed Step's next_step chain. The stranded Step had a Run that cleanup interrupted, usually on a parallel branch, which that chain does not reach. Reviving it in the retry transaction is not enough on its own. find_next_runnables starts only the retried Step's successors, so a revived sibling would sit queued without a Run, which is another repaired state (queued-step-without-run). Prevention would also have to dispatch it, i.e. do inside retry what the repair does once the Workflow is idle. Left as repaired. Recheck: none in 1,500 production events (~10 h)."
     },
     {
       "id": "reopened-step-liveness",
