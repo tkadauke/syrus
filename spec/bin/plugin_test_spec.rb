@@ -19,7 +19,12 @@ RSpec.describe "bin/plugin-test" do
         require ENV.fetch("SYRUS_HOST_ROOT") + "/spec/spec_helper"
         require ENV.fetch("SYRUS_HOST_ROOT") + "/config/environment"
         require "rspec/rails"
-        RSpec.describe("plugin specs") { it("runs") { expect(RelocatablePlugin).to be_a(Module) } }
+        RSpec.describe "plugin specs" do
+          it "runs after validation in the already-booted host process" do
+            expect(RelocatablePlugin).to be_a(Module)
+            expect(ENV.fetch("SYRUS_PLUGIN_TEST_VALIDATED")).to eq("1")
+          end
+        end
       RUBY
       yield plugin
     end
