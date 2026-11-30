@@ -752,7 +752,7 @@ module WorkEngine
         next if run.step&.terminal?
         next unless older_than?(run.created_at, ORPHAN_RUN_GRACE_PERIOD)
 
-        sqs = solid_queue_jobs_for_run(run)
+        sqs = solid_queue_jobs_for_run(run).reject { |sq| failed_before_run_existed?(sq, run) }
         workflow = run.workflow
         next unless workflow&.queued? || workflow&.running?
         next if stale_auto_retry_attempt_for(workflow)
@@ -3715,8 +3715,8 @@ module WorkEngine
         claimed_by_job_id = PerformanceLogging.phase("work_engine.reconciler.solid_queue_claimed", count: solid_queue_job_ids.size) do
           solid_queue_job_ids.empty? ? {} : SolidQueue::ClaimedExecution.where(job_id: solid_queue_job_ids).select(:job_id, :process_id, :created_at).index_by(&:job_id)
         end
-        failed_job_ids = PerformanceLogging.phase("work_engine.reconciler.solid_queue_failed", count: solid_queue_job_ids.size) do
-          solid_queue_job_ids.empty? ? Set.new : SolidQueue::FailedExecution.where(job_id: solid_queue_job_ids).pluck(:job_id).to_set
+        failed_at_by_job_id = PerformanceLogging.phase("work_engine.reconciler.solid_queue_failed", count: solid_queue_job_ids.size) do
+          solid_queue_job_ids.empty? ? {} : SolidQueue::FailedExecution.where(job_id: solid_queue_job_ids).pluck(:job_id, :created_at).to_h
         end
         running_root_run_ids = runs.select(&:running?).map(&:id).to_set
         parsed = PerformanceLogging.phase("work_engine.reconciler.solid_queue_parse") do
@@ -3741,7 +3741,8 @@ module WorkEngine
               scheduled: scheduled.present?,
               scheduled_at: scheduled&.scheduled_at,
               blocked: blocked_job_ids.include?(job.id),
-              failed: failed_job_ids.include?(job.id),
+              failed: failed_at_by_job_id.key?(job.id),
+              failed_at: failed_at_by_job_id[job.id],
               error: nil
             }
           end
@@ -3852,6 +3853,15 @@ module WorkEngine
       return nil if ids.empty?
 
       Run.where(id: ids).minimum(:created_at)
+    end
+
+    # A workflow-mate's RunJob counts as this Run's because it can drive the
+    # Run inline. A failed SolidQueue job is never finished, so without this a
+    # mate's job that failed before this Run was even created was blamed for
+    # it on every pass: the Run was re-enqueued again and again, and never
+    # reached the repeated-failure limit, which counts only its own jobs.
+    def failed_before_run_existed?(sq, run)
+      sq[:failed] && sq[:root_run_id] != run.id && sq[:failed_at].present? && sq[:failed_at] < run.created_at
     end
 
     def queue_job_can_progress?(sq)

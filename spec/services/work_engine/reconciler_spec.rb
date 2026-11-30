@@ -1262,6 +1262,45 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     end
   end
 
+  # An earlier Run's RunJob can drive later Runs of the Workflow inline, so a
+  # workflow-mate's queue jobs count as this Run's. A failed SolidQueue job is
+  # never finished, though: production blamed a later Run on a mate's job
+  # that had failed before that Run even existed, re-enqueued it every pass
+  # (nineteen times in twenty minutes), and never reached the repeated-failure
+  # limit, which counts only the Run's own jobs. A mate's failure explains a
+  # queued Run only if the Run existed when the job failed.
+  describe "a workflow-mate's failed RunJob" do
+    let(:later_step) { workflow.steps.create!(kind: "pr_open", position: step.position + 10, state: "queued") }
+
+    before do
+      workflow.update_columns(state: "running", started_at: 2.hours.ago)
+      run.update_columns(state: "failed", created_at: 90.minutes.ago, started_at: 90.minutes.ago, finished_at: 80.minutes.ago)
+    end
+
+    def later_run(created_at:)
+      Run.create!(job:, step: later_step, trigger_kind: "initial", agent_provider: job.agent_provider,
+                  state: "queued", created_at:, updated_at: created_at)
+    end
+
+    it "is not blamed for a Run created after it failed" do
+      solid_queue_run_job(run, failed: true, created_at: 85.minutes.ago)
+      queued = later_run(created_at: 30.minutes.ago)
+
+      result = reconcile(run_id: queued.id)
+
+      expect(kind(result, :queued_run_solid_queue_failed_execution)).to be_nil
+    end
+
+    it "is still blamed for a Run that existed when it failed" do
+      queued = later_run(created_at: 30.minutes.ago)
+      solid_queue_run_job(run, failed: true, created_at: 20.minutes.ago)
+
+      result = reconcile(run_id: queued.id)
+
+      expect(kind(result, :queued_run_solid_queue_failed_execution)).to be_present
+    end
+  end
+
   it "does not repair a queued Run when a healthy queue job exists beside stale failed queue jobs" do
     run.update_columns(state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
     workflow.update_columns(state: "running", started_at: 5.minutes.ago, worker_storage_key: "storage-dead")

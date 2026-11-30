@@ -501,8 +501,8 @@
       "prod_skipped": 0,
       "simulator": [],
       "status": "done",
-      "done_by": "M37",
-      "notes": "Production (61 executions, all applied re-enqueues, read-only). The SolidQueue failed-execution table since 2026-11-19 shows RunJob failures from ActiveRecord::LockWaitTimeout (10) and SolidQueue ProcessPrunedError (8+) -- infrastructure, before the Run starts -- plus StepFailed subclasses (e.g. Steps::PrOpen::AwaitingStableBase) that RunJob re-raises after handling the Step failure, which are finished Runs, not pre-start crashes. The reconciler's re-enqueue is the intended recovery here; no producer bug found. A lock-timeout retry inside RunJob's pre-start path would remove the 2-minute delay, but is an infrastructure-resilience choice, not a correctness fix. M37: audited; recovery is a one-step repair with the cached-failure guard shared across queued-run repairs."
+      "done_by": "M37, F184",
+      "notes": "Production (61 executions, all applied re-enqueues, read-only). The SolidQueue failed-execution table since 2026-11-19 shows RunJob failures from ActiveRecord::LockWaitTimeout (10) and SolidQueue ProcessPrunedError (8+) -- infrastructure, before the Run starts -- plus StepFailed subclasses (e.g. Steps::PrOpen::AwaitingStableBase) that RunJob re-raises after handling the Step failure, which are finished Runs, not pre-start crashes. The reconciler's re-enqueue is the intended recovery here; no producer bug found. A lock-timeout retry inside RunJob's pre-start path would remove the 2-minute delay, but is an infrastructure-resilience choice, not a correctness fix. M37: audited; recovery is a one-step repair with the cached-failure guard shared across queued-run repairs. F184 (2026-11-30): a workflow-mate's RunJob that failed before the Run was created was blamed on it every pass, because failed jobs are never finished. That gave 36 repairs on two Runs in ten hours, never reaching the repeated-failure limit. The mate's job now counts only if it failed after the Run was created. Lead L28: the Run's own deferred job was missing from those snapshots."
     },
     {
       "id": "queued-run-repeated-failed-execution",

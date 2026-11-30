@@ -5165,6 +5165,35 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F184. A workflow-mate's old failed RunJob re-enqueued later Runs every pass -- fixed
+
+**Invariant.** `queued_run_solid_queue_failed_execution` blames a queued Run
+only on a failed RunJob that could have been executing it.
+
+**Counterexample.** Production, 36 applied repairs in ten hours on two Runs
+of one Workflow. `solid_queue_jobs_for_run` counts a workflow-mate's RunJobs
+as the Run's own, because an earlier Run's job can drive later Runs inline. A
+failed SolidQueue job is never marked finished, so it stays in the snapshot
+for good. An earlier Run's RunJob had failed (a git clone timeout). The
+failure was then blamed on that Run's retry, created minutes later, and on a
+later `implement` Run, created over an hour later. Each was re-enqueued on
+nearly every pass while host admission was deferring it: 17 and 19 times,
+until it started. The repeated-failure limit counts only the Run's own jobs,
+so it never ended the loop.
+
+**Fix.** The snapshot records each failed job's failure time (its
+`solid_queue_failed_executions.created_at`). A workflow-mate's job that
+failed before the Run was created no longer counts for that Run. Specs first:
+"is not blamed for a Run created after it failed" (blamed); a companion
+example keeps the blame when the Run existed at the failure.
+
+**Open (Lead L28).** The Run's own deferred RunJob (`defer_run` schedules one
+every 30 seconds) was apparently not in the snapshot at those passes; if it
+had been, `queue_job_can_progress?` would have suppressed the issue. Without
+the mate's job such a Run would now be classed `queued_run_without_queue_claim`
+instead, with the same re-enqueue repair. Why the deferred job was missing is
+not yet explained.
+
 ## F183. The reconciler raced the dispatcher to finish a Workflow -- fixed
 
 **Invariant.** `running_workflow_without_active_descendants` names a Workflow
@@ -5320,6 +5349,19 @@ the original.
 since. Specs first: "skips a Run that heartbeated after the plan observed it
 stale" failed with the Run failed; "still fails a Run whose heartbeat has not
 moved since the plan" passes both before and after.
+
+## L28. A host-admission-deferred Run looked jobless to the reconciler — lead, not fixed
+
+Found with F184. Two queued Runs were re-enqueued on nearly every pass for
+about twenty minutes each, while host admission was deferring them (40
+deferrals at 30 seconds is the pinned budget). Each deferral goes through
+`RunJob#defer_run`, which schedules a fresh RunJob, and a scheduled job counts
+as queue progress. The repeated issue means the snapshot held no progressing
+job for the Run at those passes. Candidates not yet checked: the deferring
+RunJob finishing before its replacement commits, and the replacement running
+on a queue whose jobs the snapshot window drops. Each Run started as soon as
+admission let it, so the cost was repeated duplicate enqueues, not a stuck
+Run.
 
 ## L27. Job-state drift still repaired a few times a day — lead, not fixed
 
