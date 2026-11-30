@@ -74,6 +74,49 @@ RSpec.describe AutoRetryJob do
     )
   end
 
+  it "clears dead-worker affinity before a plan-driven failed-step retry" do
+    attempt = failed_attempt!(retry_kind: "failed_step")
+    workflow.update!(worker_hostname: "worker-dead", worker_storage_key: "storage-dead")
+    allow(WorkflowWorkspaceLifecycle).to receive(:clear_routing_affinity!).and_call_original
+
+    described_class.perform_now(attempt.id)
+
+    expect(WorkflowWorkspaceLifecycle).to have_received(:clear_routing_affinity!).with(
+      workflow,
+      actor: "auto_retry_job",
+      reason: "owning worker died"
+    )
+    expect(workflow.reload).to have_attributes(worker_hostname: nil, worker_storage_key: nil)
+  end
+
+  it "clears unprovisioned-worker affinity before a plan-driven prepare retry" do
+    attempt = failed_attempt!(retry_kind: "failed_step")
+    attempt.update!(failure_classification: AutoRetryAttempt::WORKER_ENVIRONMENT_MISSING_CLASSIFICATION)
+    run.create_run_failure_classification!(
+      classification: AutoRetryAttempt::WORKER_ENVIRONMENT_MISSING_CLASSIFICATION,
+      retryable: true,
+      confidence: 1.0,
+      classified_at: Time.current
+    )
+    run.create_run_diagnostic!(
+      error_class: "Steps::Prepare::PrepareFailed",
+      error_message: "worker is missing a required system dependency",
+      problem_code: AutoRetryAttempt::WORKER_ENVIRONMENT_MISSING_CLASSIFICATION
+    )
+    workflow.update!(worker_hostname: "worker-unprovisioned", worker_storage_key: "storage-unprovisioned")
+    allow(WorkflowWorkspaceLifecycle).to receive(:clear_routing_affinity!).and_call_original
+
+    described_class.perform_now(attempt.id)
+
+    expect(WorkflowWorkspaceLifecycle).to have_received(:clear_routing_affinity!).with(
+      workflow,
+      actor: "auto_retry_job",
+      reason: "worker is missing a system dependency prepare needs",
+      storage_lost: false
+    )
+    expect(workflow.reload).to have_attributes(worker_hostname: nil, worker_storage_key: nil)
+  end
+
   it "re-places a running worker_died grader retry through queue placement on a fresh host" do
     workflow.update_columns(
       state: "running",
