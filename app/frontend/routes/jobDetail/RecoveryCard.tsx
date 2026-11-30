@@ -32,6 +32,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
     (failure) => failure.name || failure.classification || t("recovery_unnamed_infrastructure_failure")
   )
   const timeline = payload.actions.recovery_timeline ?? []
+  const resumesCapturedSession = ["resume", "answer_question"].includes(decision.recommended_action)
   const required = decision.guidance === "required"
   const prefill = [
     decision.guidance && decision.guidance !== "required" && decision.guidance !== "optional" ? decision.guidance : null,
@@ -97,6 +98,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
           input={{ method: "post", path: action.path, body: action.body }}
           onClose={() => setDialogOpen(false)}
           payload={payload}
+          showProvider={!resumesCapturedSession}
           required={required}
           submitLabel={actionLabel}
         />

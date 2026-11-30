@@ -500,6 +500,7 @@ de:
       errors:
         feedback_requires_open_job_with_pr: "Du kannst Feedback nur bei offenen Jobs mit PR prüfen."
         source_run_not_found: "Quelllauf nicht gefunden."
+        unsupported_recovery_action: "Diese Wiederherstellungsaktion kann keine gespeicherte Sitzung fortsetzen."
         no_pr_to_check: "Dieser Job hat keinen PR zum Prüfen."
         no_pr_to_recheck: "Dieser Job hat keinen PR zum erneuten Prüfen."
         no_pr_to_rebase: "Dieser Job hat keinen PR für einen Rebase."

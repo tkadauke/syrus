@@ -110,6 +110,45 @@ describe("RecoveryCard", () => {
     )
   })
 
+  it("hides provider selection and preserves the semantic action when answering a question", () => {
+    const recoveryCommand = command()
+    render(
+      <RecoveryCard
+        command={recoveryCommand}
+        payload={payload({
+          recovery_decision: {
+            kind: "blocked",
+            recommended_action: "answer_question",
+            mode: "failed_step",
+            explanation: "The agent needs an answer.",
+            guidance: "required",
+            evidence: { source_run_id: 42 }
+          },
+          recovery_action: {
+            key: "answer_question",
+            label: "Answer question",
+            path: "/resume",
+            body: { source_run_id: 42, recovery_action: "answer_question" }
+          }
+        })}
+      />
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Answer question" }))
+    expect(screen.queryByLabelText("Agent provider")).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Use PostgreSQL." } })
+    fireEvent.click(screen.getAllByRole("button", { name: "Answer question" }).at(-1)!)
+
+    expect(recoveryCommand.mutate).toHaveBeenCalledWith(
+      {
+        method: "post",
+        path: "/resume",
+        body: { source_run_id: 42, recovery_action: "answer_question", retry_context: "Use PostgreSQL." }
+      },
+      expect.any(Object)
+    )
+  })
+
   it("explains lost validated-head publication and offers the declared fresh-session retry", () => {
     render(
       <RecoveryCard
