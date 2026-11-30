@@ -877,6 +877,30 @@ RSpec.describe App::ProviderAvailability do
     expect(evidence.count { |row| row.status == "exhausted" }).to eq(described_class::USAGE_LIMIT_EVIDENCE_SCAN_LIMIT)
   end
 
+  it "ranks evidence ids without sorting full evidence payloads" do
+    ProviderAvailabilityEvidence.create!(
+      user: user,
+      provider: "codex",
+      status: "available",
+      source: "usage_probe",
+      observed_at: now,
+      details: { "large" => "payload" }
+    )
+    batch = described_class::Batch.new(user: user, providers: [ "codex" ], now: now)
+    queries = []
+    callback = lambda do |_name, _started, _finished, _unique_id, payload|
+      queries << payload[:sql] if payload[:sql].include?("evidence_rank")
+    end
+
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      batch.evidence_for("codex")
+    end
+
+    expect(queries.size).to eq(1)
+    expect(queries.first).to include("provider_availability_evidences.id")
+    expect(queries.first).not_to include("provider_availability_evidences.*")
+  end
+
   it "limits batched evidence independently for sibling accounts" do
     user.update!(claude_oauth_token: "default-token")
     first = user.default_provider_account("claude")
