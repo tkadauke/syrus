@@ -2,6 +2,9 @@ module Coworkers
   class RunStep < Syrus::Host::StepBase
     class PersistenceFailed < StepFailed; end
 
+    recovers :coworker_memory_persistence_failed, with: :retry_step, automatic: true,
+             session: :fresh, target: :self, guidance: :none
+
     def call
       workspace.setup
       @base_sha = workspace_head
