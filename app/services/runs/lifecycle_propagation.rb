@@ -1,7 +1,9 @@
 module Runs
   class LifecyclePropagation
-    def self.in_place_retry_classification?(classification)
-      classification.retryable && classification.classification.in?(AutoRetryAttempt::IN_PLACE_STEP_CLASSIFICATIONS)
+    def self.in_place_retry_classification?(classification, step: nil, run: nil)
+      return false unless classification.retryable && step
+
+      Recovery::Plan.for(step.workflow, step:, run:).declaration&.in_place? == true
     end
 
     def self.cancelled!(run) = new(run).cancelled!
@@ -140,7 +142,7 @@ module Runs
     end
 
     def in_place_retry_classification?(classification)
-      self.class.in_place_retry_classification?(classification)
+      self.class.in_place_retry_classification?(classification, step:, run:)
     end
 
     def in_place_step_retry_limit(classification)

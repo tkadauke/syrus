@@ -1,16 +1,11 @@
 class Remediation
   # The one resolution rule (workflow-engine-v3 primitive B):
   #
-  #   step override -> template override -> work-definition policy -> problem default
+  #   step override -> template override -> step declaration -> problem default
   #
-  # Seeded to reproduce exactly what the existing mechanisms already decide.
-  # The tiers are not new policy; they are the precedence that was previously
-  # implicit in which of five mechanisms happened to be consulted first.
-  #
-  # Tiers 1 and 2 have no producers yet -- nothing writes a step or template
-  # override today -- so every current decision comes from tier 3 or 4. They
-  # exist now because the order is the contract; adding a producer later must
-  # not also mean deciding where it sits.
+  # Overrides preserve their explicit runtime/template meaning. Ordinary
+  # classified failures come from the handler declaration, and the work
+  # definition may only allow or veto that answer.
   class Resolver
     def self.call(...) = new(...).call
 
@@ -24,7 +19,7 @@ class Remediation
     end
 
     def call
-      step_override || template_override || work_definition_policy || problem_default
+      step_override || template_override || gate(step_declaration || legacy_unclassified_policy || problem_default)
     end
 
     private
@@ -51,20 +46,16 @@ class Remediation
       build(action, source: :template_override)
     end
 
-    # Tier 3. The work definition's retry policy -- today's actual answer for
-    # anything reached through a retry. Asking the policy rather than
-    # reimplementing it is what makes this a refactor.
-    def work_definition_policy
-      policy = work_definition_retry_policy
-      return nil unless policy
+    # Tier 3. The handler declaration is the recovery answer. The work
+    # definition may veto it, but must not substitute a different action.
+    def step_declaration
+      return nil unless step
 
-      if policy.respond_to?(:rebuild_unit?) && policy.rebuild_unit?(step)
-        Remediation[:rebuild_unit, source: :work_definition]
-      elsif policy.respond_to?(:continuation?) && policy.continuation?(step)
-        Remediation[:resume_step, source: :work_definition]
-      elsif policy.respond_to?(:new_attempt?) && policy.new_attempt?(step)
-        Remediation[:restart_workflow, source: :work_definition]
-      end
+      code = problem&.code || step.details.to_h["failure_code"]
+      declaration = Step::Kind.recovery_handler_for(step.kind).recovery_for(code)
+      return nil if declaration.equal?(Steps::Base::UNDECLARED)
+
+      Remediation[declaration.with, source: :step_declaration]
     end
 
     # Tier 4. The problem's own default, from Problem::Kind.
@@ -72,6 +63,27 @@ class Remediation
       return Remediation[:fail, source: :problem_default] unless problem
 
       Remediation[problem.default_remediation, source: :problem_default]
+    end
+
+    # Old persisted failures and a number of internal callers predate failure
+    # codes. Keep those retryable through the definition until they acquire
+    # evidence; classified failures always take the declaration path above.
+    def legacy_unclassified_policy
+      return nil if problem || step&.details.to_h["failure_code"].present?
+
+      policy = work_definition_retry_policy
+      return nil unless policy
+      return Remediation[:rebuild_unit, source: :work_definition] if policy.respond_to?(:rebuild_unit?) && policy.rebuild_unit?(step)
+      return Remediation[:resume_step, source: :work_definition] if policy.respond_to?(:continuation?) && policy.continuation?(step)
+      return Remediation[:restart_workflow, source: :work_definition] if policy.respond_to?(:new_attempt?) && policy.new_attempt?(step)
+    end
+
+    def gate(remediation)
+      policy = work_definition_retry_policy
+      return remediation unless policy&.respond_to?(:allows_recovery?)
+      return remediation if policy.allows_recovery?(remediation.action, step)
+
+      Remediation[:fail, source: :work_definition]
     end
 
     # A Workflow's own trigger_kind can differ from the WorkUnit that actually

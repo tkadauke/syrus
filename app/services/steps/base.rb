@@ -41,6 +41,8 @@ module Steps
         )
         freeze
       end
+
+      def in_place? = automatic && with == :retry_step
     end
 
     Undeclared = Data.define

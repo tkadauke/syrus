@@ -6,7 +6,8 @@ RSpec.describe Remediation::Resolver do
   let(:step) { workflow.steps.first }
 
   describe "the resolution rule" do
-    # step override -> template override -> work-definition policy -> problem default
+    # step override -> template override -> step declaration -> problem default,
+    # with the work definition gating declared recovery.
     it "prefers a step override over every later tier" do
       step.update!(details: step.details.to_h.merge("remediation" => "skip"))
 
@@ -16,7 +17,7 @@ RSpec.describe Remediation::Resolver do
       expect(result.source).to eq(:step_override)
     end
 
-    it "prefers a template override over the work definition and the default" do
+    it "prefers a template override over the declaration and the default" do
       workflow.update!(chain_template: [ { "kind" => step.kind, "remediation" => "advance" } ])
 
       result = described_class.call(problem: Problem[:timeout], step: step, workflow: workflow)
@@ -25,9 +26,21 @@ RSpec.describe Remediation::Resolver do
       expect(result.source).to eq(:template_override)
     end
 
-    it "asks the work definition's retry policy before the problem default" do
+    it "uses the step handler declaration before the problem default" do
       result = described_class.call(problem: Problem[:timeout], step: step, workflow: workflow)
 
+      expect(result.source).to eq(:step_declaration)
+      expect(result.action).to eq(:retry_step)
+    end
+
+    it "lets the work definition veto a declared recovery without replacing its action" do
+      policy = instance_double("retry_policy", allows_recovery?: false)
+      allow(WorkDefinitions).to receive(:for).with(workflow.trigger_kind)
+        .and_return(instance_double("work_definition", retry_policy: policy))
+
+      result = described_class.call(problem: Problem[:timeout], step: step, workflow: workflow)
+
+      expect(result.action).to eq(:fail)
       expect(result.source).to eq(:work_definition)
     end
 
@@ -84,13 +97,13 @@ RSpec.describe Remediation::Resolver do
       expect(described_class.call(step: step, workflow: workflow).action).to eq(:rebuild_unit)
     end
 
-    it "falls through to the problem default when the resolved kind is unknown" do
+    it "still uses the declaration when the resolved work-definition kind is unknown" do
       allow(WorkDefinitions).to receive(:for).with(workflow.trigger_kind).and_raise(WorkDefinitions::UnknownKind)
 
       result = described_class.call(problem: Problem[:rate_limited], step: step, workflow: workflow)
 
       expect(result.action).to eq(:defer)
-      expect(result.source).to eq(:problem_default)
+      expect(result.source).to eq(:step_declaration)
     end
   end
 
