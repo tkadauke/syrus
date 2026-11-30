@@ -12,6 +12,10 @@ module Steps
 
     recovers :pr_publication_missing_after_success, with: :retry_step, automatic: true,
              session: :fresh, target: :self, guidance: :none
+    recovers :landing_base_moved_regrade, with: :branch, automatic: true,
+             session: :fresh, target: :self, guidance: :none
+    recovers :awaiting_stable_base, with: :defer, automatic: true,
+             session: :fresh, target: :self, guidance: :none
 
     def self.included(handler)
       handler.extend(TargetResolution)

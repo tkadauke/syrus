@@ -4,6 +4,7 @@ module Steps
   # post-rebase or post-review integration failures can be fixed on
   # the exact tree Syrus is about to land.
   class LandingFix < Base
+    include AgenticAuthor
     include MergeTrainStep
 
     def call

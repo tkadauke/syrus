@@ -1,5 +1,6 @@
 module Steps
   class AutoMerge < Base
+    include PublicationStep
     include AutoMergeControl
     include MergeLockControl
 
