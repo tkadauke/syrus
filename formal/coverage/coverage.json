@@ -2084,7 +2084,7 @@
       ],
       "status": "partial",
       "done_by": "PrestartSlot.lean · NY7 (A)",
-      "notes": "Fixed three separate times after production starvation; allowlists mean any new externally-cleared reason squats. PrestartSlot.lean states the structural rule (a landing blocked before its first Run never holds the slot) that would end the allowlist; decision queued as NY7. NY7 implemented: a pre-start landing block surrenders the slot for every reason, so a new block reason can no longer squat it before the first Run. In-flight (post-first-Run) blocks still keep it unless externally cleared. F92: agent_cannot_proceed was an externally cleared reason missing from the allowlist, so a started landing blocked on it kept the repository slot; added."
+      "notes": "Fixed three separate times after production starvation; allowlists mean any new externally-cleared reason squats. PrestartSlot.lean states the structural rule (a landing blocked before its first Run never holds the slot) that would end the allowlist; decision queued as NY7. NY7 implemented: a pre-start landing block surrenders the slot for every reason, so a new block reason can no longer squat it before the first Run. In-flight (post-first-Run) blocks still keep it unless externally cleared. F92: agent_cannot_proceed was an externally cleared reason missing from the allowlist, so a started landing blocked on it kept the repository slot; added. Audit 2026-11-30: of the in-flight block sources, auto_retry_backoff, active_work_lock, admission control, ci_repair_safety, patient_rebase and work-gate vetoes all set a retry time; agent_cannot_proceed, manual_pause and no_capable_worker are allowlisted. The one open-ended reason not on the list is provider_availability, which can hold the slot for a whole provider outage: NY49."
     },
     {
       "id": "provider-pause-readmits",
@@ -4064,6 +4064,19 @@
       ],
       "recommendation": "A if a base can be built and promoted before the deploy; otherwise B, so a deploy does not stop every coworker chat.",
       "decision": "B (2026-11-28, operator): while no coworker base has ever been promoted and custom environments are off, coworker turns run unpinned as before; a revoked base still blocks. Implemented as F161."
+    },
+    {
+      "id": "NY49",
+      "item": "gates-starvation-free",
+      "title": "Should a started landing blocked on its agent provider give up the repository landing slot?",
+      "context": "A landing keeps the repository-wide landing slot through an in-flight block unless the reason is externally cleared (agent_cannot_proceed, ci_repair_disabled, manual_pause, no_capable_worker). Of the unit gates, only manual_pause and provider_availability can block without a retry time, and provider_availability is not on that list. So a started landing whose landing_fix agent's provider is out (an auth failure, or a usage limit with no reset time) keeps the slot for the whole outage, and every other landing in the repository waits behind it, including landings that need no agent at all. Provider recovery is an external event, like a capable worker returning, which already releases the slot.",
+      "options": [
+        "A. Add provider_availability to EXTERNALLY_CLEARED_BLOCKED_REASONS: the blocked landing gives up the slot and takes its turn again when the provider recovers.",
+        "B. Release the slot only when the block has no retry time (an open-ended outage), and keep it for a short, timed provider backoff.",
+        "C. Keep it as is: a landing that has started should finish before the next one begins, outage or not."
+      ],
+      "recommendation": "A. It follows NY7's rule (a block that only an outside event clears must not hold the slot), and the landing resumes its place once the provider is back.",
+      "decision": null
     }
   ]
 }
