@@ -40,6 +40,24 @@ RSpec.describe ResumeWorkflowEnqueuer do
     expect(job.reload).to be_running
   end
 
+  it "includes operator guidance in the resumed run prompt" do
+    fail_source_run!
+    job.update!(state: "failed")
+    ProviderSession.create!(
+      resumable: source_run,
+      provider: "codex",
+      session_id: "codex-thread",
+      transcript_jsonl: "{}\n"
+    )
+
+    result = described_class.call(job:, source_run:, guidance: "Use the PostgreSQL-compatible option.")
+
+    expect(result).to be_success
+    expect(result.run.prompt).to include(
+      "Additional context from the operator", "Use the PostgreSQL-compatible option."
+    )
+  end
+
   it "rejects source runs without a captured session" do
     fail_source_run!
 
