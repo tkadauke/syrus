@@ -5232,8 +5232,11 @@ executor reads it there.
 Audit of the other failing/cancelling repairs (for the torn-read concern in
 F178): `CancelStarvedGrader` already rechecks under the lineage lock;
 `SkipObsoleteRun` rechecks the Run's state (the observed torn detection was
-skipped by it). The remaining cancellations go through
-`WorkUnits::WorkflowCancellation`, not yet audited one by one.
+skipped by it); `CancelSupersededActiveWorkflow` repeats every check under
+`Lineage.lock_all!` with locking reloads, and its one unrechecked input (the
+keeper does not materialize behind the Job lock) depends only on the keeper's
+trigger kind, which cannot change. The remaining `WorkUnits::WorkflowCancellation`
+callers are not yet audited one by one.
 
 ## F178. The worker-died repair could fail a Run whose worker had just heartbeated — fixed
 
