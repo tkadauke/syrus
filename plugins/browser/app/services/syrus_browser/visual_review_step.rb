@@ -1,6 +1,27 @@
 module SyrusBrowser
-  class VisualReviewStep < Steps::Base
+  class VisualReviewStep < Syrus::Host::StepBase
     include Syrus::Host::ReviewExecutionPolicy
+
+    recovers :review_evidence_capture_failed, with: :retry_step, automatic: true,
+             session: :fresh, target: :self, guidance: :none
+    recovers :review_evidence_verification_failed, with: :retry_step, automatic: true,
+             session: :fresh, target: :self, guidance: :none
+    recovers :review_execution_unavailable, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none,
+             copy: {
+               "headline" => "Configure reviewers",
+               "explanation" => "The required review panel did not meet its minimum member count."
+             }
+    recovers :review_evidence_mismatch, with: :restart_workflow, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+    recovers :review_evidence_stale, with: :restart_workflow, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+    recovers :required_review_budget_exhausted, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none,
+             copy: {
+               "headline" => "Review budget exhausted",
+               "explanation" => "The final repaired revision was not reviewed before the required review budget ran out."
+             }
 
     def call
       workspace.setup

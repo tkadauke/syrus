@@ -112,7 +112,7 @@ class RetryFailedStepEnqueuer
   def self.declared_recovery_target(step)
     run = failure_evidence_run(step)
     code = run&.run_failure_classification&.classification || step.details.to_h["failure_code"]
-    declaration = Step::Kind.handler_for(step.kind).recovery_for(code)
+    declaration = Step::Kind.recovery_handler_for(step.kind).recovery_for(code)
     return step if declaration.equal?(Steps::Base::UNDECLARED)
 
     recovery_target_for(step, target: declaration.target)
