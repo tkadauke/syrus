@@ -1068,16 +1068,29 @@ RSpec.describe RetryFailedStepEnqueuer do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")
     rebase = workflow.steps.create!(kind: "stack_base_agent_rebase", position: 3, state: "succeeded")
+    validation = workflow.steps.create!(kind: "grader_collect", position: 4, state: "succeeded")
     publication = workflow.steps.create!(
       kind: "pr_open", position: 8, state: "failed", details: { "failure_code" => "stack_base_rebase_conflict" }
     )
+    rebase.update!(next_step: validation)
+    validation.update!(next_step: publication)
     run = publication.runs.create!(job: job, trigger_kind: "initial", state: "failed")
     run.create_run_failure_classification!(
       classification: "stack_base_rebase_conflict", retryable: false, confidence: 1.0,
       reason: "the parent moved again", classified_at: Time.current
     )
 
-    expect(described_class.failed_step_for(workflow)).to eq(rebase)
+    result = described_class.call(workflow: workflow)
+
+    expect(result).to be_success
+    expect(result.step).to eq(rebase)
+    expect(result.run.step).to eq(rebase)
+    expect(workflow.reload).to be_running
+    expect(rebase.reload).to be_queued
+    expect(validation.reload).to be_queued
+    expect(publication.reload).to be_queued
+    expect(validation.runs.active.count).to eq(1)
+    expect(publication.runs.active.count).to eq(1)
   end
 
   it "selects the causal workspace-recovery failure before an unstarted cancelled grade loop and tail" do

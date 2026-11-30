@@ -271,9 +271,10 @@ class RetryFailedStepEnqueuer
 
     failed_step = targeted_failed_step || self.class.failed_step_for(workflow)
     return failure("No failed step to retry.") unless failed_step
+    recovery_source_step = recovery_source_step_for(failed_step)
     return rebuild_merge_train if terminal_merge_train_rebuild_required?
 
-    remediation = remediation_for(failed_step)
+    remediation = remediation_for(recovery_source_step)
     return rebuild_merge_train if remediation.rebuild_unit?
     return failure("Failed step requires a new workflow attempt.") unless remediation.resume_step?
     if (blocker = active_work_blocker)
@@ -289,7 +290,7 @@ class RetryFailedStepEnqueuer
       return failure("Step ##{failed_step.id} still has an active Run; wait for it to finish before retrying.")
     end
 
-    consume_step_remediation_override!(failed_step)
+    consume_step_remediation_override!(recovery_source_step)
     reopen_workflow_for_retry!
     if grade_loop_restart_retry?(failed_step)
       restart_step = restart_grade_loop!(failed_step)
@@ -310,7 +311,12 @@ class RetryFailedStepEnqueuer
 
     sibling_graders = self.class.failed_grader_siblings(failed_step)
 
-    reopen_step!(failed_step)
+    rewound_branch = if recovery_source_step != failed_step
+      rewind_recovery_branch!(failed_step, through: recovery_source_step)
+    else
+      reopen_step!(failed_step)
+      [ failed_step ]
+    end
     sibling_graders.each { |sibling| reopen_step!(sibling) }
     reopen_collect_barrier_after_grader!(failed_step)
     revive_cancelled_downstream_steps!(failed_step)
@@ -321,6 +327,7 @@ class RetryFailedStepEnqueuer
     end
 
     run = create_run_for!(failed_step)
+    rewound_branch.drop(1).each { |step| create_run_for!(step) }
     sibling_graders.each { |sibling| create_run_for!(sibling) }
 
     Result.new(run: run, workflow: workflow, step: failed_step, error: nil)
@@ -440,6 +447,45 @@ class RetryFailedStepEnqueuer
     else
       raise Error, "Step #{step.id} cannot be reopened from #{step.state}"
     end
+  end
+
+  # A branch recovery target can precede the Step that recorded the failure.
+  # Re-enter the whole completed branch so every validation step judges the
+  # new branch head, then let the trailing publication run again. The failed
+  # publication remains the source of remediation evidence even though the
+  # new Run starts at the earlier branch-head Step.
+  def rewind_recovery_branch!(target, through:)
+    branch = []
+    cursor = target
+    while cursor
+      branch << cursor
+      break if cursor.id == through.id
+
+      cursor = cursor.next_step
+    end
+    unless branch.last&.id == through.id
+      raise Error, "Recovery target Step #{target.id} does not lead to source Step #{through.id}"
+    end
+    if branch.any? { |step| !step.terminal? }
+      states = branch.to_h { |step| [ step.id, step.state ] }
+      raise Error, "Recovery branch contains active Steps: #{states.inspect}"
+    end
+
+    Step.transaction do
+      branch.each { |step| revive_terminal_step!(step) }
+    end
+    branch
+  end
+
+  def recovery_source_step_for(target)
+    return target unless target.succeeded?
+
+    candidates = Workflows::StepPreloader.sorted(
+      workflow.steps.where(state: "failed").where("position >= ?", target.position), descending: true
+    )
+    candidates.find do |candidate|
+      self.class.send(:declared_recovery_target, candidate).id == target.id
+    end || target
   end
 
   def retryable_cancelled_grade_loop_step?(step)
@@ -688,6 +734,11 @@ class RetryFailedStepEnqueuer
   # Goes through update_details_columns! so externalized keys (grader output)
   # stay in the side table instead of being written back inline.
   def revive_cancelled_step!(step)
+    attributes = revived_cancelled_step_attributes(step)
+    step.update_details_columns!(attributes.delete(:details), **attributes)
+  end
+
+  def revive_terminal_step!(step)
     attributes = revived_cancelled_step_attributes(step)
     step.update_details_columns!(attributes.delete(:details), **attributes)
   end
