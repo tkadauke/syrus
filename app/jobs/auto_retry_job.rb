@@ -325,6 +325,7 @@ class AutoRetryJob < ApplicationJob
   end
 
   def perform_retry(attempt)
+    plan = Recovery::Plan.for(attempt.workflow)
     # A preserved merge train relaunches its own failed step; a fresh workflow
     # for the anchor Job is never right (see below), and a Job in a train is
     # landing, which RetryWorkflowEligibility always refuses. Failures whose
@@ -337,6 +338,15 @@ class AutoRetryJob < ApplicationJob
       fresh_workflow_required: attempt.retry_kind != AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND &&
         fresh_workflow_required?(attempt)
     )
+    provider_specific = attempt.failure_classification.in?(
+      [ ProviderAuthFailure::CLASSIFICATION, ProviderContentRefusal::CLASSIFICATION ]
+    )
+    if action == :retry_workflow && !provider_specific && plan.mode == "failed_step" && plan.automatic? &&
+        attempt.workflow.retry_available? && !fresh_workflow_required?(attempt)
+      mode = RetryJobs::Modes::FailedStep.new(job: attempt.job, source_workflow_id: attempt.workflow_id)
+      return record_automatic_intervention(attempt, plan.recommended_action) { mode.execute(plan:) }
+    end
+
     send(action, attempt)
   end
 

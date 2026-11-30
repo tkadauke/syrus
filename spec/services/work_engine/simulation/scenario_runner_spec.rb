@@ -6,6 +6,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     active_run_on_terminal_step
     active_work_unit_without_workflow
     already_landed_stack_rebase
+    automatic_recovers_failed_implement
     cancelled_retry_until_barrier_blocks_tail
     checkpoint_backed_blocked_stack_recovery
     closed_job_active_work_unit
@@ -33,6 +34,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     merge_train_unverified_member_reconciles_after_land
     non_agentic_claim_without_process_retries
     operator_recovers_failed_prepare
+    operator_recovers_failed_implement
     operator_restarts_from_base
     linear_epic_siblings_implement_in_turn
     parallel_grader_worker_loss_retries
@@ -161,6 +163,21 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
       origin: "simulation",
       recovery_kind: "timeout"
     )
+  end
+
+  it "reopens the same next step for operator and automatic recovery" do
+    operator_result = run_scenario("operator_recovers_failed_implement")
+    operator_job = Job.find(operator_result.job_ids.first)
+    operator_step = operator_job.recovery_interventions.last.resulting_step.kind
+
+    automatic_result = run_scenario("automatic_recovers_failed_implement")
+    automatic_job = Job.find(automatic_result.job_ids.first)
+    automatic_step = automatic_job.recovery_interventions.last.resulting_step.kind
+
+    expect(operator_result).to be_success
+    expect(automatic_result).to be_success
+    expect(operator_step).to eq("implement")
+    expect(automatic_step).to eq(operator_step)
   end
 
   it "does not invent a replacement Job when recovery is undeclared" do

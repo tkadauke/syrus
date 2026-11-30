@@ -214,8 +214,8 @@ module Api
             action: mode.recovery_action,
             mode: "failed_step", actor_type: "operator", actor: Current.user,
             origin: "job_page", reason: params[:reason], guidance: params[:retry_context]
-          ) do
-            mode.execute
+          ) do |plan|
+            mode.execute(plan:)
           end
           unless result.success?
             if result.active_work_lock?

@@ -57,7 +57,7 @@ module Api
             job: workflow.job, source_workflow: workflow, action: mode.recovery_action,
             mode: "failed_step", actor_type: "operator", actor: current_api_user,
             origin: "admin_api", reason: params[:reason], guidance: params[:retry_context]
-          ) { mode.execute }
+          ) { |plan| mode.execute(plan:) }
           unless result.success?
             render_error("retry_failed_step_unavailable", result.error, status: :unprocessable_content)
             return

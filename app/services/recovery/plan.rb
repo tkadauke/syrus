@@ -15,6 +15,18 @@ module Recovery
       def declared? = declared
       def operator_only? = recommended_action == "operator_only"
 
+      # The plan is also the execution contract. Keep these predicates here so
+      # operator and automatic callers cannot reconstruct subtly different
+      # commands from the presentation action.
+      def disable_session_resume?
+        return declaration.session == :fresh if declaration.respond_to?(:session)
+
+        recommended_action.in?(%w[retry_fresh_session repair_with_guidance restart_grade_loop rerun_unchanged run_branch rebuild_unit])
+      end
+
+      def restart_grade_loop? = recommended_action == "restart_grade_loop"
+      def automatic? = declaration.respond_to?(:automatic) && declaration.automatic
+
       def evidence
         base = {
           source_workflow_id: workflow&.id, source_loop_id: step&.loop_id,
