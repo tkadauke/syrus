@@ -26,13 +26,18 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   if (!decision || !["failed", "blocked", "cancelled"].includes(payload.job.state)) return null
   const action =
     payload.actions.recovery_action ||
-    (decision.mode === "failed_step" ? payload.actions.retry_failed_step_action : payload.actions.retry_implementation_action)
+    (decision.mode === "failed_step"
+      ? payload.actions.retry_failed_step_action
+      : decision.mode === "implementation"
+        ? payload.actions.retry_implementation_action
+        : null)
   const failures = decision.measured_failures ?? []
   const inconclusive = (decision.inconclusive_infrastructure_failures ?? []).map(
     (failure) => failure.name || failure.classification || t("recovery_unnamed_infrastructure_failure")
   )
   const timeline = payload.actions.recovery_timeline ?? []
   const resumesCapturedSession = ["resume", "answer_question"].includes(decision.recommended_action)
+  const nonActionable = ["operator_only", "wait"].includes(decision.recommended_action)
   const required = decision.guidance === "required"
   const prefill = [
     decision.guidance && decision.guidance !== "required" && decision.guidance !== "optional" ? decision.guidance : null,
@@ -73,9 +78,13 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
         </div>
         <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm font-medium text-text-primary">{t("recovery_next_step", { action: actionLabel })}</p>
-          <Button disabled={!action || command.isPending} onClick={() => setDialogOpen(true)} variant="primary">
-            {actionLabel}
-          </Button>
+          {nonActionable ? (
+            <span className="text-sm font-medium text-text-secondary">{actionLabel}</span>
+          ) : (
+            <Button disabled={!action || command.isPending} onClick={() => setDialogOpen(true)} variant="primary">
+              {actionLabel}
+            </Button>
+          )}
         </div>
         {blocker && payload.actions.can_write ? (
           <p className="text-xs text-text-muted">{blocker.message}</p>

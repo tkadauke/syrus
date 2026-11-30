@@ -1187,9 +1187,14 @@ export type JobRecoveryDecision = {
   }>
   evidence: {
     source_workflow_id?: number
+    source_loop_id?: string
+    source_step_id?: number
+    source_run_id?: number
     source_revision?: string
     failure_classification?: string
     compared_iterations?: Record<string, number>
+    measured_failure_identities?: string[]
+    rounds?: number
   }
 }
 
