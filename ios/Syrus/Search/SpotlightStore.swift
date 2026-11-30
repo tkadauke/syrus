@@ -21,6 +21,12 @@ struct SpotlightRepository: Codable, Equatable {
     let slug: String
 }
 
+struct SpotlightWriteToken: Equatable {
+    fileprivate let serverOrigin: String
+    fileprivate let serverGeneration: Int
+    fileprivate let globalGeneration: Int
+}
+
 protocol SpotlightIndexing {
     func index(_ entities: [SpotlightEntity]) async throws
     func delete(identifiers: [String]) async throws
@@ -62,6 +68,9 @@ final class SpotlightStore {
     private let defaults: UserDefaults
     private let index: SpotlightIndexing
     private let now: () -> Date
+    private var serverWriteGenerations: [String: Int] = [:]
+    private var globalWriteGeneration = 0
+    private var indexOperationTail: Task<Void, Never>?
     private(set) var entities: [SpotlightEntity]
 
     init(defaults: UserDefaults = .standard, index: SpotlightIndexing = SystemSpotlightIndex(), now: @escaping () -> Date = Date.init) {
@@ -71,7 +80,21 @@ final class SpotlightStore {
         entities = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode([SpotlightEntity].self, from: $0) } ?? []
     }
 
-    func record(server: ServerURL, path: String, pageTitle: String?) async {
+    func writeToken(for server: ServerURL) -> SpotlightWriteToken {
+        SpotlightWriteToken(
+            serverOrigin: server.description,
+            serverGeneration: serverWriteGenerations[server.description, default: 0],
+            globalGeneration: globalWriteGeneration
+        )
+    }
+
+    func invalidateWrites(for server: ServerURL) {
+        serverWriteGenerations[server.description, default: 0] &+= 1
+    }
+
+    func record(server: ServerURL, path: String, pageTitle: String?, token: SpotlightWriteToken? = nil) async {
+        let token = token ?? writeToken(for: server)
+        guard isCurrent(token) else { return }
         guard let entity = Self.entity(server: server, path: path, pageTitle: pageTitle, visitedAt: now()) else { return }
         entities.removeAll { $0.id == entity.id }
         entities.insert(entity, at: 0)
@@ -80,13 +103,18 @@ final class SpotlightStore {
         let overflow = Array(entities.dropFirst(Self.maximumCount))
         entities = Array(entities.prefix(Self.maximumCount))
         persist()
-        try? await index.delete(identifiers: (expired + overflow).map(\.id))
-        try? await index.index([entity])
+        await performIndexOperation { [index] in
+            try? await index.delete(identifiers: (expired + overflow).map(\.id))
+            guard self.isCurrent(token) else { return }
+            try? await index.index([entity])
+        }
     }
 
     /// Reconciles the authenticated server's configured repositories without
     /// retaining any of the richer repository API response on device.
-    func syncRepositories(server: ServerURL, repositories: [SpotlightRepository]) async {
+    func syncRepositories(server: ServerURL, repositories: [SpotlightRepository], token: SpotlightWriteToken? = nil) async {
+        let token = token ?? writeToken(for: server)
+        guard isCurrent(token) else { return }
         let previous = entities
         let timestamp = now()
         let configured = repositories.compactMap { repository in
@@ -100,8 +128,12 @@ final class SpotlightStore {
         let retainedIDs = Set(entities.map(\.id))
         let configuredIDs = Set(configured.map(\.id))
         let deletedIDs = previous.map(\.id).filter { !retainedIDs.contains($0) }
-        try? await index.delete(identifiers: deletedIDs)
-        try? await index.index(entities.filter { configuredIDs.contains($0.id) })
+        let retainedConfigured = entities.filter { configuredIDs.contains($0.id) }
+        await performIndexOperation { [index] in
+            try? await index.delete(identifiers: deletedIDs)
+            guard self.isCurrent(token) else { return }
+            try? await index.index(retainedConfigured)
+        }
     }
 
     func results(matching input: String, server: ServerURL?) -> [SearchDestination] {
@@ -125,16 +157,35 @@ final class SpotlightStore {
     }
 
     func remove(server: ServerURL) async {
+        invalidateWrites(for: server)
         let removed = entities.filter { $0.serverOrigin == server.description }
         entities.removeAll { $0.serverOrigin == server.description }
         persist()
-        try? await index.delete(identifiers: removed.map(\.id))
+        await performIndexOperation { [index] in try? await index.delete(identifiers: removed.map(\.id)) }
     }
 
     func removeAll() async {
+        globalWriteGeneration &+= 1
         entities = []
         persist()
-        try? await index.deleteAll()
+        await performIndexOperation { [index] in try? await index.deleteAll() }
+    }
+
+    private func isCurrent(_ token: SpotlightWriteToken) -> Bool {
+        token.globalGeneration == globalWriteGeneration
+            && token.serverGeneration == serverWriteGenerations[token.serverOrigin, default: 0]
+    }
+
+    /// Core Spotlight calls are serialized so a cleanup enqueued after an
+    /// admitted write is always the final external operation for that write.
+    private func performIndexOperation(_ operation: @escaping @MainActor () async -> Void) async {
+        let previous = indexOperationTail
+        let task = Task { @MainActor in
+            await previous?.value
+            await operation()
+        }
+        indexOperationTail = task
+        await task.value
     }
 
     private func persist() {

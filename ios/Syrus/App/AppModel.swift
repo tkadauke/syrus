@@ -28,19 +28,29 @@ final class AppModel: ObservableObject {
         web.openAppSettings = { [weak self] in self?.openAppSettings() }
         web.onPageVisited = { [weak self] server, path, title in
             guard let self, self.servers.recent.contains(server) else { return }
-            Task { await self.spotlight.record(server: server, path: path, pageTitle: title) }
+            let token = self.spotlight.writeToken(for: server)
+            Task {
+                guard self.servers.recent.contains(server) else { return }
+                await self.spotlight.record(server: server, path: path, pageTitle: title, token: token)
+            }
         }
         web.onConfiguredRepositories = { [weak self] server, repositories in
             guard let self, self.servers.recent.contains(server) else { return }
-            Task { await self.spotlight.syncRepositories(server: server, repositories: repositories) }
+            let token = self.spotlight.writeToken(for: server)
+            Task {
+                guard self.servers.recent.contains(server) else { return }
+                await self.spotlight.syncRepositories(server: server, repositories: repositories, token: token)
+            }
         }
         web.onSignedOut = { [weak self] server in
             guard let self else { return }
+            self.spotlight.invalidateWrites(for: server)
             Task { await self.spotlight.remove(server: server) }
         }
         self.servers.onForget = { [weak self] server in
             guard let self else { return }
             self.web.invalidateConfiguredRepositorySync(for: server)
+            self.spotlight.invalidateWrites(for: server)
             Task { await self.spotlight.remove(server: server) }
         }
     }

@@ -12,6 +12,36 @@ final class RecordingSpotlightIndex: SpotlightIndexing {
 }
 
 @MainActor
+final class PausingSpotlightIndex: SpotlightIndexing {
+    private(set) var identifiers: Set<String> = []
+    private var pausedDelete: CheckedContinuation<Void, Never>?
+    private var pausesNextDelete = true
+    var onDeletePaused: (() -> Void)?
+
+    func index(_ entities: [SpotlightEntity]) async throws {
+        identifiers.formUnion(entities.map(\.id))
+    }
+
+    func delete(identifiers: [String]) async throws {
+        if pausesNextDelete {
+            pausesNextDelete = false
+            await withCheckedContinuation { continuation in
+                pausedDelete = continuation
+                onDeletePaused?()
+            }
+        }
+        self.identifiers.subtract(identifiers)
+    }
+
+    func deleteAll() async throws { identifiers = [] }
+
+    func resumeDelete() {
+        pausedDelete?.resume()
+        pausedDelete = nil
+    }
+}
+
+@MainActor
 final class SearchTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suite: String!
@@ -109,6 +139,28 @@ final class SearchTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: SpotlightStore.storageKey))
         await store.removeAll()
         XCTAssertTrue(index.deletedAll)
+    }
+
+    func testCleanupWinsWhenAnAdmittedWriteIsSuspendedInsideTheIndex() async {
+        let pausingIndex = PausingSpotlightIndex()
+        let deletePaused = expectation(description: "record delete paused")
+        pausingIndex.onDeletePaused = { deletePaused.fulfill() }
+        let store = SpotlightStore(defaults: defaults, index: pausingIndex)
+        let record = Task {
+            await store.record(server: server, path: "/jobs/JOB-9", pageTitle: "Private title")
+        }
+        await fulfillment(of: [deletePaused])
+
+        store.invalidateWrites(for: server)
+        let cleanup = Task { await store.remove(server: server) }
+        await Task.yield()
+        pausingIndex.resumeDelete()
+        await record.value
+        await cleanup.value
+
+        XCTAssertTrue(store.entities.isEmpty)
+        XCTAssertTrue(pausingIndex.identifiers.isEmpty)
+        XCTAssertNil(defaults.data(forKey: SpotlightStore.storageKey))
     }
 
     func testStaleSpotlightResultCannotReAddRemovedServer() {
