@@ -73,7 +73,9 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
                 {item.reason || item.guidance ? <p className="mt-0.5 text-xs text-text-muted">{item.reason || item.guidance}</p> : null}
               </li>
             ))}
-            <li className="font-medium text-text-primary">{t("recovery_terminal_decision", { decision: decision.headline || t(`recovery_title_${decision.kind}`) })}</li>
+            <li className="font-medium text-text-primary">
+              {t("recovery_terminal_decision", { decision: decision.headline || t(`recovery_title_${decision.kind}`) })}
+            </li>
           </ol>
         </div>
         <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
