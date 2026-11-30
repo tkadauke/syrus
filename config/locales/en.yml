@@ -529,6 +529,7 @@ en:
       errors:
         feedback_requires_open_job_with_pr: "Can only check feedback on open Jobs that have a PR."
         source_run_not_found: "Source Run not found."
+        unsupported_recovery_action: "This recovery action cannot resume a captured session."
         no_pr_to_check: "No PR on this Job to check."
         no_pr_to_recheck: "No PR on this Job to recheck."
         no_pr_to_rebase: "No PR on this Job to rebase."

@@ -97,7 +97,7 @@ module App
 
         return {
           key: action, label: recovery_action_label, path: "/api/v1/app/jobs/#{job.id}/resume",
-          body: { source_run_id: source_run_id }
+          body: { source_run_id: source_run_id, recovery_action: action }
         }
       end
 

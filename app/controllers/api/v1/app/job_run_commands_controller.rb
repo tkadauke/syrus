@@ -2,6 +2,8 @@ module Api
   module V1
     module App
       class JobRunCommandsController < BaseController
+        RESUME_RECOVERY_ACTIONS = %w[resume answer_question].freeze
+
         before_action :load_job
         before_action :authorize_job_command
 
@@ -31,6 +33,11 @@ module Api
 
         def resume
           job = @job
+          recovery_action = params[:recovery_action].to_s.presence || "resume"
+          unless RESUME_RECOVERY_ACTIONS.include?(recovery_action)
+            render_error("validation_failed", t("api.job_run_commands.errors.unsupported_recovery_action"), status: :unprocessable_content)
+            return
+          end
           guidance = params[:guidance].to_s.strip.presence || params[:retry_context].to_s.strip.presence
           source_run = job.runs.find_by(id: params[:source_run_id])
           unless source_run
@@ -38,7 +45,7 @@ module Api
             return
           end
           result = RecoveryInterventions::Perform.call(
-            job:, source_workflow: source_run.workflow, action: "resume", mode: "resume",
+            job:, source_workflow: source_run.workflow, action: recovery_action, mode: "resume",
             actor_type: "operator", actor: Current.user, origin: "job_page",
             reason: params[:reason], guidance:
           ) { ResumeWorkflowEnqueuer.call(job: job, source_run: source_run, guidance:) }

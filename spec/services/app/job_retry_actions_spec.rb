@@ -81,6 +81,15 @@ RSpec.describe App::JobRetryActions do
     expect(service.send(:recovery_action)).to be_nil
   end
 
+  it "identifies an answer-question resume in the request body" do
+    service = described_class.new(Factories.job_record(user: user, repository: repo, state: "failed"))
+    allow(service).to receive(:recovery_decision).and_return(recovery_decision("answer_question"))
+
+    expect(service.send(:recovery_action)).to include(
+      body: { source_run_id: 123, recovery_action: "answer_question" }
+    )
+  end
+
   describe "when the declaration conflicts with the work-definition retry gate" do
     it "requires an operator decision and hides the doomed retry-in-place action" do
       job = Factories.job_record(user: user, repository: repo, state: "failed")
