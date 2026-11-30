@@ -99,6 +99,7 @@ module Runs
     def scheduled_in_place_step_retry?
       classification = RunFailureClassifier.classify(run)
       return false unless self.class.in_place_retry_classification?(classification, step: step)
+      return false if Runs::RepeatedFailure.stop_in_place?(run)
 
       workflow = step.workflow
       return false unless workflow

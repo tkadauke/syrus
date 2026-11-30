@@ -66,8 +66,6 @@ expect:
   events:
     - "pr_open -> success"
   absent_events:
-    - "retryable_run_failure"
-    - "retry_failed_step"
     - "retry_workflow"
   queues:
     active_runs: empty

@@ -87,6 +87,40 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(failed_step.runs.sole).to eq(first_result.run)
   end
 
+  it "retries a queued Step whose latest Run failed before the failure cascade restored the Step state" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")
+    step = Step.create!(workflow: workflow, kind: "auto_merge", position: 1, state: "queued")
+    failed_run = step.runs.create!(job: job, trigger_kind: "initial", state: "failed")
+    failed_run.create_run_failure_classification!(
+      classification: "database_lock",
+      retryable: true,
+      confidence: 1.0,
+      classified_at: Time.current
+    )
+
+    result = described_class.call(workflow: workflow, failed_step: step)
+
+    expect(result).to be_success
+    expect(result.step).to eq(step)
+    expect(step.reload).to be_queued
+    expect(step.runs.where(state: "queued").count).to eq(1)
+  end
+
+  it "executes the recovery plan's stranded-step shape instead of re-resolving the failed Run" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")
+    step = Step.create!(workflow: workflow, kind: "pr_open", position: 1, state: "queued")
+    step.runs.create!(job: job, trigger_kind: "initial", state: "failed")
+    step.runs.create!(job: job, trigger_kind: "initial", state: "cancelled")
+
+    result = described_class.call(workflow: workflow, failed_step: step)
+
+    expect(result).to be_success
+    expect(result.step).to eq(step)
+    expect(step.runs.where(state: "queued").count).to eq(1)
+  end
+
   it "retries a preflight grader without applying grade-loop collector handling" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job: job, trigger_kind: "main_grader", state: "failed")

@@ -119,6 +119,7 @@ class StackedPublicationRedrive
     return result(:skipped, "#{job.slug} has a pending auto-retry") if blocking.any?
 
     ensure_repair_branch!
+    declare_branch_recovery_override!
     superseded.each { |attempt| attempt.skip_stale_pending!(SUPERSEDED_RETRY_REASON) }
     retried = RetryFailedStepEnqueuer.call(workflow: workflow, failed_step: @candidate.step, restart_grade_loop: false)
     return result(:skipped, retried.error) unless retried.success?
@@ -154,6 +155,16 @@ class StackedPublicationRedrive
         node["on_failure"] = node["on_failure"].to_h.merge(code => branch)
       end
     end
+  end
+
+  # The failed Run carries the legacy awaiting-stable-base classification,
+  # whose normal plan is to wait. This redrive is entered only after proving
+  # that the old validation failure needs the newly materialized repair
+  # branch, so bind that one-shot operator repair to the Step explicitly.
+  # RetryFailedStepEnqueuer consumes the override after it starts the branch.
+  def declare_branch_recovery_override!
+    details = @candidate.step.details.to_h
+    @candidate.step.update!(details: details.merge("remediation" => "branch"))
   end
 
   def result(status, message, run: nil)

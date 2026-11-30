@@ -32,7 +32,10 @@ class AutoRetryAttempt < ApplicationRecord
   OUTAGE_CLASSIFICATIONS = %w[github_api_transient provider_transient prepare_network_transient].freeze
   OUTAGE_RETRY_HORIZON = 90.minutes
   OUTAGE_BACKOFFS = [ 5.minutes, 10.minutes, 20.minutes ].freeze
-  MAX_OUTAGE_ATTEMPTS = 8
+  # A high emergency ceiling behind the time horizon. Production backoff
+  # reaches OUTAGE_RETRY_HORIZON after only a handful of attempts; the count
+  # exists to bound clocks/test harnesses that fast-forward scheduled work.
+  MAX_OUTAGE_ATTEMPTS = 100
   # Reasons a skipped attempt should NOT consume the retry budget: each names a
   # condition outside the Job's control that is expected to clear, so charging
   # the Job for it would spend its retries on the weather.
@@ -164,21 +167,28 @@ class AutoRetryAttempt < ApplicationRecord
   def self.pending_in_place_step_retry_in?(workflow)
     return false unless workflow
 
-    pending.where(
-      run_id: Run.where(step_id: workflow.steps.active.select(:id)).select(:id),
-      retry_kind: "failed_step",
-      failure_classification: IN_PLACE_STEP_CLASSIFICATIONS
-    ).exists?
+    pending_in_place_step_retries
+      .where(run_id: Run.where(step_id: workflow.steps.active.select(:id)).select(:id))
+      .any? { |attempt| attempt.in_place_step_retry? }
   end
 
   def self.pending_in_place_step_retry_for?(step)
     return false unless step
 
-    pending.where(
-      run_id: step.runs.select(:id),
-      retry_kind: "failed_step",
-      failure_classification: IN_PLACE_STEP_CLASSIFICATIONS
-    ).exists?
+    pending_in_place_step_retries
+      .where(run_id: step.runs.select(:id))
+      .any? { |attempt| attempt.in_place_step_retry? }
+  end
+
+  def self.pending_in_place_step_retries
+    pending.where(retry_kind: "failed_step").includes(run: [ :run_failure_classification, :step ])
+  end
+  private_class_method :pending_in_place_step_retries
+
+  def in_place_step_retry?
+    classification = run&.run_failure_classification
+    step = run&.step
+    classification && step && Runs::LifecyclePropagation.in_place_retry_classification?(classification, step: step)
   end
 
   def self.retry_budget_limit_for(classification)

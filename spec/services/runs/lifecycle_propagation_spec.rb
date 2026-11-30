@@ -1,6 +1,24 @@
 require "rails_helper"
 
 RSpec.describe Runs::LifecyclePropagation, :ci_only do
+  it "hands a repeated declaration-eligible failure back to workflow recovery" do
+    job = Factories.job
+    run = job.initial_run
+    run.step.update_columns(kind: "grader", state: "running")
+    classification = AutoRetryFailureClassifier::Result.new(
+      classification: "database_lock",
+      retryable: true,
+      reason: "synthetic database lock"
+    )
+    allow(RunFailureClassifier).to receive(:classify).with(run).and_return(classification)
+    allow(Runs::RepeatedFailure).to receive(:stop_in_place?).with(run).and_return(true)
+
+    scheduled = described_class.new(run).send(:scheduled_in_place_step_retry?)
+
+    expect(scheduled).to be(false)
+    expect(job.auto_retry_attempts).to be_empty
+  end
+
   it "clears stale failure evidence when a run is later reconciled to succeeded" do
     job = Factories.job
     run = job.initial_run

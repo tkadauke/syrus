@@ -24,6 +24,9 @@ jobs:
             diagnostic:
               error_class: ActiveRecord::StatementInvalid
               error_message: "Mysql2::Error: Duplicate entry 'job:4655:initial' for key 'work_units.idx_work_units_active_dedup_key_unique'"
+            classification:
+              classification: database_lock
+              retryable: true
         - kind: implement
           state: queued
         - kind: summarize

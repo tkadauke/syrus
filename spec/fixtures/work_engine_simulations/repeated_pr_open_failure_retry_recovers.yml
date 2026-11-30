@@ -62,8 +62,14 @@ jobs:
           runs:
             - state: failed
               created_at: "2026-01-01 00:00:00 UTC"
+              classification:
+                classification: database_lock
+                retryable: true
             - state: failed
               created_at: "2026-01-01 00:01:00 UTC"
+              classification:
+                classification: database_lock
+                retryable: true
             - state: queued
               created_at: "2026-01-01 00:02:00 UTC"
 outcomes:

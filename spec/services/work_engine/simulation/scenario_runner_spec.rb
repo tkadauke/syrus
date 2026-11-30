@@ -560,7 +560,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     job = Job.find(result.job_ids.first)
     expect(job).to be_implemented
     expect(result.events.join("\n")).to include("queued_workflow_with_failed_step")
-    expect(result.events.join("\n")).to include("retry #{job.slug}")
+    expect(result.events.join("\n")).to include("fail_workflow_from_failed_step", "prepare -> success")
   end
 
   # This scenario's implement step never completes (`outcomes.implement:

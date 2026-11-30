@@ -69,6 +69,33 @@ RSpec.describe AutoRetryAttempt, type: :model do
     expect(described_class.new(valid_attrs(run: nil))).to be_valid
   end
 
+  describe "declaration-driven in-place retry detection" do
+    before do
+      run.step.update_columns(kind: "grader", state: "running")
+      run.create_run_failure_classification!(
+        classification: "database_lock",
+        retryable: true,
+        confidence: 1.0,
+        classified_at: Time.current
+      )
+    end
+
+    it "recognizes a pending declaration-eligible retry for its Step and Workflow" do
+      described_class.create!(valid_attrs(failure_classification: "database_lock"))
+
+      expect(described_class.pending_in_place_step_retry_for?(run.step)).to be(true)
+      expect(described_class.pending_in_place_step_retry_in?(workflow)).to be(true)
+    end
+
+    it "keeps non-idempotent fanout retries out of the in-place hold" do
+      run.step.update_columns(kind: "grader_fanout")
+      described_class.create!(valid_attrs(failure_classification: "database_lock"))
+
+      expect(described_class.pending_in_place_step_retry_for?(run.step)).to be(false)
+      expect(described_class.pending_in_place_step_retry_in?(workflow)).to be(false)
+    end
+  end
+
   describe ".budget_scope_for" do
     it "returns attempts matching job, provider, and failure classification" do
       attempt = described_class.create!(valid_attrs)

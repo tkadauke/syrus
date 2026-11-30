@@ -20,7 +20,7 @@ class Remediation
 
   # Where a remediation came from, in precedence order. Recorded so an
   # unexpected action can be traced to the tier that produced it.
-  SOURCES = %i[step_override step_declaration template_override work_definition problem_default].freeze
+  SOURCES = %i[step_override recovery_plan step_declaration template_override work_definition problem_default].freeze
 
   attr_reader :action, :args, :source
 

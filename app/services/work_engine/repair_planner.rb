@@ -974,7 +974,10 @@ module WorkEngine
             retry_budget_available: -> { retry_budget_available? },
             rebuild_unit_retry: -> { rebuild_unit_retry? },
             branch_rewritten: -> { branch_rewritten? },
-            retryable_step: -> { workspace_available? },
+            retryable_step: -> {
+              workspace_available? && same_step_retry_budget_available? &&
+                !Runs::RepeatedFailure.stop_in_place?(primary_run)
+            },
             retryable_workflow: -> { retry_whole_workflow_safe? }
           )
         end
@@ -1007,6 +1010,24 @@ module WorkEngine
 
         def delayed_provider_retry?
           classification&.classification.in?([ "rate_limited", ProviderUsageLimit::CLASSIFICATION ])
+        end
+
+        def same_step_retry_budget_available?
+          run = primary_run
+          return false unless run&.step
+
+          classification = retry_classification_for(run)
+          limit = if classification == AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
+            Run::WORKER_DIED_STEP_MAX_RETRIES
+          else
+            AutoRetryAttempt::MAX_ATTEMPTS
+          end
+          attempts = AutoRetryAttempt.where(
+            run_id: run.step.runs.select(:id),
+            retry_kind: "failed_step",
+            failure_classification: classification
+          ).unskipped.count
+          attempts < limit
         end
 
         def resume_failed_step

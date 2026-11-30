@@ -80,7 +80,7 @@ class RetryFailedStepEnqueuer
     queued_ids = workflow.steps.where(state: "queued").pluck(:id)
     return if queued_ids.empty?
 
-    candidate_ids = Run.where(step_id: queued_ids, state: "cancelled", started_at: nil).distinct.pluck(:step_id)
+    candidate_ids = Run.where(step_id: queued_ids, state: %w[failed cancelled]).distinct.pluck(:step_id)
     return if candidate_ids.empty?
 
     candidates = workflow.steps.where(id: candidate_ids)
@@ -93,7 +93,7 @@ class RetryFailedStepEnqueuer
     return false unless step&.queued?
 
     latest, previous = step.runs.reorder(id: :desc).limit(2).to_a
-    unstarted_cancelled_retry?(latest) && previous&.failed? == true
+    latest&.failed? == true || (unstarted_cancelled_retry?(latest) && previous&.failed? == true)
   end
 
   def self.unstarted_cancelled_retry?(run)
@@ -371,10 +371,14 @@ class RetryFailedStepEnqueuer
     end
 
     plan = Recovery::Plan.for(workflow)
+    if plan.declared? && plan.remediation_action
+      return Remediation[:fail, source: :recovery_plan] unless plan.step&.id == target.id
+
+      source = plan.declaration ? :step_declaration : :recovery_plan
+      return Remediation[plan.remediation_action, source: source]
+    end
     if plan.declaration
       return Remediation[:fail, source: :step_declaration] unless plan.declared?
-      return Remediation[:fail, source: :step_declaration] unless plan.step&.id == target.id
-      return Remediation[plan.declaration.with, source: :step_declaration]
     end
 
     Remediation::Resolver.call(
