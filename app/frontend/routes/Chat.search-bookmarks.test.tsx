@@ -69,10 +69,10 @@ describe("App chat search and bookmarks", () => {
 
       expect(await screen.findByText("Search your chats or filter by repository, epic, or job.")).toBeInTheDocument()
       fireEvent.click(screen.getByRole("button", { name: "+ Add filter" }))
-      expect(screen.getByRole("button", { name: "Search text" })).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Repository select" })).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Epic select" })).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Job select" })).toBeInTheDocument()
+      expect(await screen.findByRole("button", { name: "Search text" })).toBeInTheDocument()
+      expect(await screen.findByRole("button", { name: "Repository select" })).toBeInTheDocument()
+      expect(await screen.findByRole("button", { name: "Epic select" })).toBeInTheDocument()
+      expect(await screen.findByRole("button", { name: "Job select" })).toBeInTheDocument()
     } finally {
       fetchSpy.mockRestore()
       script.remove()
