@@ -975,8 +975,7 @@ module WorkEngine
             rebuild_unit_retry: -> { rebuild_unit_retry? },
             branch_rewritten: -> { branch_rewritten? },
             retryable_step: -> {
-              workspace_available? && same_step_retry_budget_available? &&
-                !Runs::RepeatedFailure.stop_in_place?(primary_run)
+              workspace_available? && same_step_retry_budget_available?
             },
             retryable_workflow: -> { retry_whole_workflow_safe? }
           )
