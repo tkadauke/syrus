@@ -6,6 +6,8 @@ runner:
   # and is exempt from the identical-failure budget (the retry runs on another
   # worker), so this scenario fails with timeouts.
   auto_retry_failed_jobs: false
+wait_states:
+  first: [queued, failed]
 jobs:
   first:
     title: First job
