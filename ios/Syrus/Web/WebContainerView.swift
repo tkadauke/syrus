@@ -9,6 +9,7 @@ struct WebContainerView: View {
     let onOpenSettings: () -> Void
     let onEnableNotifications: () -> Void
     let onShowDiagnostics: () -> Void
+    let onOpenSearch: () -> Void
     let notificationsStatus: String
 
     var body: some View {
@@ -74,6 +75,7 @@ struct WebContainerView: View {
     private var menu: some View {
         Menu {
             Button("Reload", systemImage: "arrow.clockwise", action: model.reload)
+            Button("Search", systemImage: "magnifyingglass", action: onOpenSearch)
             Button(notificationsStatus, systemImage: "bell", action: onEnableNotifications)
             Button("Diagnostics", systemImage: "stethoscope", action: onShowDiagnostics)
             Button("Server settings", systemImage: "server.rack", action: onOpenSettings)

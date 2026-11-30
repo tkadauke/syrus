@@ -24,6 +24,37 @@ Team ID, key ID, and one of the key variables are required. When they are
 missing, push delivery is skipped silently; device registration still works.
 Debug builds register against the APNs sandbox, release builds against production.
 
+## Universal links
+
+To advertise supported iOS links, set `SYRUS_IOS_ASSOCIATED_APP_IDS` on the
+web process to a comma-separated list of signed application identifiers in
+`TEAMID.bundle.identifier` form. Syrus then serves the public, unauthenticated
+`/.well-known/apple-app-site-association` response for Jobs, chats, Epics,
+Workflows, repositories, the approval inbox, and notifications. The endpoint
+returns 404 when the setting is absent or invalid.
+
+The signed app must carry a matching `applinks:` Associated Domains entitlement,
+and the origin must use trusted HTTPS reachable by Apple. The app confirms a
+switch to a different known server, offers to add unknown servers without
+reusing their web data, and leaves unsupported links in Safari.
+
+## Native search and Spotlight
+
+The iOS app's native **Search** entry accepts canonical Job, Epic, Workflow,
+and Chat identifiers, pull request numbers, repository names, and free text.
+Exact identifiers open their authenticated pages; other input is forwarded to
+the authenticated web search. Search and Spotlight selections use the same
+allowlisted multi-server link router described above.
+
+The app keeps at most 50 entries for 14 days. It indexes recently visited
+Jobs, Epics, Workflows, and Chats plus repositories returned by the signed-in
+user's configured-repository list. On-device metadata is limited to server
+origin, entity kind and canonical identifier, allowlisted path, display name,
+and visit/expiration dates. It does not store prompts, message bodies, Chat or
+Job titles, diffs, search queries, secrets, credentials, or private attachment
+metadata or content. Signing out or removing a server deletes that server's
+entries, and stale Spotlight results cannot restore a removed server.
+
 ## Diagnosing push setup
 
 `GET /api/v1/app/mobile_devices` returns the signed-in user's registered

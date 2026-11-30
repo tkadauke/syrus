@@ -1,0 +1,10 @@
+"Open approvals in ${applicationName}" = "Genehmigungen in ${applicationName} öffnen";
+"Show my ${applicationName} approvals" = "Meine Genehmigungen in ${applicationName} anzeigen";
+"Open running Jobs in ${applicationName}" = "Laufende Jobs in ${applicationName} öffnen";
+"Show running ${applicationName} Jobs" = "Laufende Jobs in ${applicationName} anzeigen";
+"Open repository health in ${applicationName}" = "Repository-Zustand in ${applicationName} öffnen";
+"Show ${applicationName} repository health" = "Repository-Zustand in ${applicationName} anzeigen";
+"Open a Job in ${applicationName}" = "Einen Job in ${applicationName} öffnen";
+"Show a Job in ${applicationName}" = "Einen Job in ${applicationName} anzeigen";
+"Start a new chat in ${applicationName}" = "Einen neuen Chat in ${applicationName} starten";
+"Open a new ${applicationName} chat" = "Einen neuen Chat in ${applicationName} öffnen";

@@ -87,6 +87,87 @@ disabled, then reconnect and retry. Also verify an interrupted recording and a
 nearly-full device report an error, and that Discard, editor cancellation, and
 a successful upload remove the temporary recording.
 
+## Universal links
+
+The shell accepts HTTPS universal links for Jobs, chats, Epics, Workflows,
+repositories, the approval inbox, and notifications. Unsupported routes and
+non-HTTPS URLs keep ordinary Safari behavior. The router removes query
+parameters that are not explicitly supported by the destination and rejects
+credentials and fragments. A link for the selected server opens immediately;
+a known different server requires confirmation, and an unknown server must be
+added explicitly with a fresh web session.
+
+Universal links require matching configuration on both sides:
+
+1. Add the Associated Domains capability to the Apple App ID and provisioning
+   profile. Set `SYRUS_IOS_ASSOCIATED_DOMAIN` to `applinks:host.example.com`,
+   or to a wildcard such as `applinks:*.syrus.example.com` when an installation
+   uses multiple server subdomains. Put it in `Config/Local.xcconfig` for local
+   device builds or export it for `make archive`.
+2. On every linked Syrus server, set `SYRUS_IOS_ASSOCIATED_APP_IDS` to a
+   comma-separated list of `TEAMID.bundle.identifier` values, then restart the
+   web process. Syrus serves those identifiers at
+   `/.well-known/apple-app-site-association`; until configured, that endpoint
+   returns 404 instead of claiming links for an unknown application.
+3. Serve the Syrus origin directly over trusted HTTPS. Apple must be able to
+   fetch the association file without authentication or redirects. Reinstall
+   the signed app after changing its Associated Domains entitlement.
+
+For unrelated domains that cannot share a wildcard, add another string to the
+`com.apple.developer.associated-domains` array in both entitlement files and
+ensure the provisioning profile permits every entry.
+
+## Siri Shortcuts and App Intents
+
+Syrus donates read-only App Shortcuts for opening approvals, running Jobs,
+repository health, a canonical `JOB-<id>`, and a new chat. Each shortcut opens
+an HTTPS universal link through the same allowlisted router as links from Mail
+or Safari. Shortcuts never approve, retry, cancel, or otherwise mutate work in
+the background; authentication remains in the server's web session.
+
+The currently selected server is the default. A shortcut may name another
+recent server, which is especially important when two servers contain the same
+Job ID. An unconfigured app explains that a server must be added first, and
+plain-HTTP development servers are intentionally unavailable to system
+shortcuts because they cannot provide universal links.
+
+No Siri transcript, shortcut invocation, Job ID, or server choice is collected
+by the app. Server configuration continues to use `UserDefaults` as declared in
+`PrivacyInfo.xcprivacy`; invoking a shortcut adds no new data collection.
+
+App Intents metadata is generated during normal Debug and Release builds. Test
+the donated phrases on a signed physical-device build because Siri and the
+Shortcuts app do not expose their full integration in the unit-test runner.
+
+## Native search and Spotlight privacy
+
+**App settings → Search** accepts canonical Job, Epic, Workflow, and Chat
+identifiers, pull request numbers, repository names, and free text. Exact
+identifiers open their authenticated web page; pull requests and other terms
+open the existing authenticated `/search` surface. Every result is passed
+through the universal-link allowlist, including the normal confirmation before
+switching servers.
+
+The app keeps at most 50 recently visited items for 14 days in `UserDefaults`
+and Core Spotlight. Each item contains only:
+
+- the server origin;
+- entity kind and canonical identifier;
+- allowlisted entity path;
+- last-visited and expiration dates; and
+- a display name. Jobs and Epics use their canonical identifier, Workflows and
+  Chats use their type and numeric ID, and only Repositories may use the web
+  page's display name.
+
+The index never stores prompts, Chat titles or message bodies, Job or Epic
+titles, diffs, search queries, secrets, credentials, attachment names, or
+attachment content. Selecting a Spotlight item opens its stored HTTPS URL
+through the same multi-server router. A stale item for a removed server is
+ignored instead of offering to add that server again. Items for a server are
+deleted on logout and when that server is removed; all entries are confined to
+the app's Spotlight domain so they can be cleared without affecting other
+apps.
+
 ## Push notifications
 
 Flow: the app asks for notification permission (**App settings** → *Enable notifications*),
@@ -148,6 +229,7 @@ Create an App Store Connect API key (.p8) with App Manager access, then:
 
 ```sh
 export SYRUS_IOS_TEAM_ID=ABCDE12345
+export SYRUS_IOS_ASSOCIATED_DOMAIN='applinks:*.syrus.example.com'
 export ASC_KEY_PATH=$HOME/.appstoreconnect/AuthKey_XXXX.p8
 export ASC_KEY_ID=XXXXXXXXXX
 export ASC_ISSUER_ID=00000000-0000-0000-0000-000000000000

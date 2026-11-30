@@ -5,5 +5,7 @@ SYRUS_IOS_BUNDLE_ID = app.syrus.ios
 PRODUCT_BUNDLE_IDENTIFIER = $(SYRUS_IOS_BUNDLE_ID)
 DEVELOPMENT_TEAM =
 CODE_SIGN_STYLE = Automatic
+// Set to applinks:your.syrus.example when signing a device build.
+SYRUS_IOS_ASSOCIATED_DOMAIN =
 
 #include? "Local.xcconfig"

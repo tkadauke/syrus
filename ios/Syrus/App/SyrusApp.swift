@@ -1,3 +1,4 @@
+import CoreSpotlight
 import SwiftUI
 
 @main
@@ -10,7 +11,16 @@ struct SyrusApp: App {
         WindowGroup {
             RootView(model: model)
                 .task { await model.push.refreshAuthorization() }
-                .onOpenURL { url in Task { await model.openIntakeURL(url) } }
+                .onOpenURL { url in
+                    if url.scheme == "syrus" {
+                        Task { await model.openIntakeURL(url) }
+                    } else if !model.open(url: url) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    if let url = activity.contentAttributeSet?.contentURL { _ = model.openSpotlight(url: url) }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
                     Task { await model.push.refreshAuthorization() }
@@ -32,6 +42,7 @@ struct RootView: View {
                 onOpenSettings: model.openServerSettings,
                 onEnableNotifications: { Task { await model.push.enableNotifications() } },
                 onShowDiagnostics: { model.showsDiagnostics = true },
+                onOpenSearch: model.openSearch,
                 notificationsStatus: model.push.statusLabel
             )
             .task(id: server) { model.connect() }
@@ -49,8 +60,12 @@ struct RootView: View {
                         model.showsAppSettings = false
                         model.showsDiagnostics = true
                     },
+                    onOpenSearch: model.openSearch,
                     onOpenServerSettings: model.openServerSettings
                 )
+            }
+            .sheet(isPresented: $model.showsSearch) {
+                NativeSearchView(server: server, spotlight: model.spotlight) { url in _ = model.open(url: url) }
             }
             .sheet(isPresented: $model.showsServerSettings) {
                 ServerSettingsView(
@@ -58,8 +73,37 @@ struct RootView: View {
                     onSelect: { server in Task { await model.changeServer(to: server) } }
                 )
             }
+            .alert(item: $model.deepLinkPrompt) { prompt in
+                switch prompt.kind {
+                case .switchServer:
+                    Alert(
+                        title: Text("Switch Syrus server?"),
+                        message: Text("This link opens on \(prompt.route.server.host). Your current server session will be disconnected."),
+                        primaryButton: .default(Text("Switch Server"), action: model.confirmDeepLink),
+                        secondaryButton: .cancel(model.cancelDeepLink)
+                    )
+                case .addServer:
+                    Alert(
+                        title: Text("Add Syrus server?"),
+                        message: Text("This link is from \(prompt.route.server.host), which is not in your server list. It will be added with a fresh web session."),
+                        primaryButton: .default(Text("Add and Open"), action: model.confirmDeepLink),
+                        secondaryButton: .cancel(model.cancelDeepLink)
+                    )
+                }
+            }
         } else {
             ConnectionView(store: model.servers)
+                .onOpenURL { url in
+                    if !model.open(url: url) { UIApplication.shared.open(url) }
+                }
+                .alert(item: $model.deepLinkPrompt) { prompt in
+                    Alert(
+                        title: Text("Add Syrus server?"),
+                        message: Text("Open this link on \(prompt.route.server.host) with a fresh web session?"),
+                        primaryButton: .default(Text("Add and Open"), action: model.confirmDeepLink),
+                        secondaryButton: .cancel(model.cancelDeepLink)
+                    )
+                }
         }
     }
 }
@@ -70,6 +114,7 @@ private struct AppSettingsView: View {
     let onReload: () -> Void
     let onEnableNotifications: () -> Void
     let onShowDiagnostics: () -> Void
+    let onOpenSearch: () -> Void
     let onOpenServerSettings: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -78,6 +123,7 @@ private struct AppSettingsView: View {
         NavigationStack {
             Form {
                 Section("App") {
+                    Button("Search", systemImage: "magnifyingglass", action: onOpenSearch)
                     Button("Reload", systemImage: "arrow.clockwise", action: onReload)
                     Button(notificationsStatus, systemImage: "bell", action: onEnableNotifications)
                     Button("Diagnostics", systemImage: "stethoscope", action: onShowDiagnostics)

@@ -91,6 +91,48 @@ the old server's local web session and push registration, reconnects the web
 view, and repeats registration after you sign in. Credentials and all other
 Syrus settings remain in the web application.
 
+## Universal links and server routing
+
+Signed builds can open HTTPS links to Jobs, chats, Epics, Workflows,
+repositories, approvals, and notifications in the existing web view. Links to
+the selected server open directly. The app asks before switching to another
+known server, and offers to add an unknown server with a fresh web session.
+Unsupported paths continue in Safari, and the app strips query parameters that
+are not allowlisted for the destination.
+
+Configure both halves before distributing the build:
+
+- Enable Associated Domains for the App ID and profile. Set the build setting
+  `SYRUS_IOS_ASSOCIATED_DOMAIN` to `applinks:your.syrus.example` or a wildcard
+  such as `applinks:*.syrus.example` for several server subdomains.
+- Set `SYRUS_IOS_ASSOCIATED_APP_IDS` on each Syrus web server to the signed
+  application's `TEAMID.bundle.identifier` (comma-separate multiple apps).
+  The server then publishes `/.well-known/apple-app-site-association` without
+  authentication. It returns 404 while no app identifier is configured.
+- Use a publicly reachable, trusted HTTPS origin for Apple's association-file
+  fetch, and reinstall the app after entitlement changes.
+
+If linked servers use unrelated domains, add each `applinks:` entry to the
+Debug and Release entitlement arrays before signing.
+
+## Native search and Spotlight
+
+Open **Search** from the native app controls to enter a canonical Job, Epic,
+Workflow, or Chat identifier, a pull request number, a repository name, or
+free text. Exact identifiers open their authenticated web pages; other terms
+continue to the existing authenticated Syrus search. Results use the same
+universal-link routing and server-switch confirmation as links opened outside
+the app.
+
+Syrus keeps a local, 14-day Spotlight index of at most 50 recently visited
+Jobs, Epics, Workflows, Chats, and configured repositories. Stored metadata is
+limited to the server origin, entity kind and canonical identifier, allowlisted
+path, display name, and visit/expiration dates. Chat titles, prompts, message
+bodies, Job and Epic titles, diffs, searches, secrets, credentials, attachment
+names, and attachment content are never indexed. Signing out of or removing a
+server deletes its entries; an expired system result cannot silently add a
+removed server again.
+
 ## Versioning and release automation
 
 The marketing version is set in `ios/project.yml`; the build number defaults

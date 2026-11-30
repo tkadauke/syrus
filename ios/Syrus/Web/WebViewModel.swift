@@ -33,6 +33,9 @@ final class WebViewModel: NSObject, ObservableObject {
     private let network: NetworkMonitor?
     private var consecutiveContentCrashes = 0
     private var downloadDestinations: [ObjectIdentifier: URL] = [:]
+    private var repositorySyncDates: [ServerURL: Date] = [:]
+    private var repositorySyncsInFlight: [ServerURL: Int] = [:]
+    private var repositorySyncGenerations: [ServerURL: Int] = [:]
     private let intakeBridge: IntakeBridge
     private let captureCoordinator: NativeCaptureCoordinator
     private let shareConfiguration = ShareConfiguration()
@@ -40,6 +43,9 @@ final class WebViewModel: NSObject, ObservableObject {
     /// Called after a main-frame load finishes or the URL changes, so push
     /// registration can retry once the user has signed in.
     var onPageActivity: (() -> Void)?
+    var onPageVisited: ((ServerURL, String, String?) -> Void)?
+    var onConfiguredRepositories: ((ServerURL, [SpotlightRepository]) -> Void)?
+    var onSignedOut: ((ServerURL) -> Void)?
     var openAppSettings: () -> Void = {}
 
     init(monitorsNetwork: Bool = true) {
@@ -168,7 +174,10 @@ final class WebViewModel: NSObject, ObservableObject {
     }
 
     func mainFrameResponded(statusCode: Int) {
-        if let failure = WebFailure.classify(statusCode: statusCode) { state = .failed(failure) }
+        if let failure = WebFailure.classify(statusCode: statusCode) {
+            state = .failed(failure)
+            if case .authExpired = failure.kind, let server { signedOut(of: server) }
+        }
     }
 
     /// Drops cookies and storage for a server the operator is leaving, so the
@@ -183,6 +192,7 @@ final class WebViewModel: NSObject, ObservableObject {
     }
 
     func tearDown() {
+        if let server { invalidateConfiguredRepositorySync(for: server) }
         webView.stopLoading()
         webView.loadHTMLString("", baseURL: nil)
         server = nil
@@ -191,6 +201,66 @@ final class WebViewModel: NSObject, ObservableObject {
         consecutiveContentCrashes = 0
         completedDownload = nil
         downloadError = nil
+    }
+
+    /// Prevents an authenticated response that started before logout or server
+    /// removal from restoring metadata after the corresponding cleanup.
+    func invalidateConfiguredRepositorySync(for server: ServerURL) {
+        repositorySyncGenerations[server, default: 0] &+= 1
+        repositorySyncDates.removeValue(forKey: server)
+        repositorySyncsInFlight.removeValue(forKey: server)
+    }
+
+    private func signedOut(of server: ServerURL) {
+        invalidateConfiguredRepositorySync(for: server)
+        onSignedOut?(server)
+    }
+
+    private func syncConfiguredRepositories(for server: ServerURL) {
+        let script = """
+        const response = await fetch('/api/v1/app/repositories', { headers: { Accept: 'application/json' } });
+        if (!response.ok) return null;
+        const payload = await response.json();
+        return JSON.stringify((payload.active_repositories || []).map(({ id, slug }) => ({ id, slug })));
+        """
+        startConfiguredRepositorySync(for: server) { [weak self] in
+            guard let self else { return nil }
+            return try await self.webView.callAsyncJavaScript(
+                script,
+                arguments: [:],
+                in: nil,
+                contentWorld: .page
+            ) as? String
+        }
+    }
+
+    /// Starts one bounded repository metadata read. Internal so tests can
+    /// deterministically finish an old response after invalidation.
+    @discardableResult
+    func startConfiguredRepositorySync(
+        for server: ServerURL,
+        load: @escaping () async throws -> String?
+    ) -> Task<Void, Never>? {
+        let now = Date()
+        guard repositorySyncsInFlight[server] == nil else { return nil }
+        if let lastSync = repositorySyncDates[server], now.timeIntervalSince(lastSync) < 15 * 60 { return nil }
+        let generation = repositorySyncGenerations[server, default: 0]
+        repositorySyncsInFlight[server] = generation
+        return Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.repositorySyncsInFlight[server] == generation {
+                    self.repositorySyncsInFlight.removeValue(forKey: server)
+                }
+            }
+            guard let json = try? await load(), self.server == server,
+                self.repositorySyncGenerations[server, default: 0] == generation,
+                let data = json.data(using: .utf8),
+                let repositories = try? JSONDecoder().decode([SpotlightRepository].self, from: data)
+            else { return }
+            self.repositorySyncDates[server] = Date()
+            self.onConfiguredRepositories?(server, repositories)
+        }
     }
 }
 
@@ -251,6 +321,13 @@ extension WebViewModel: WKNavigationDelegate {
         consecutiveContentCrashes = 0
         state = .loaded
         onPageActivity?()
+        if let server, let url = webView.url {
+            if url.path == "/session/new" { signedOut(of: server) }
+            else {
+                onPageVisited?(server, url.path, webView.title)
+                syncConfiguredRepositories(for: server)
+            }
+        }
         intakeBridge.notifyPage(webView)
         if let server, let path = webView.url?.path {
             shareConfiguration.rememberChat(serverOrigin: server.description, path: path, title: webView.title ?? "Chat")

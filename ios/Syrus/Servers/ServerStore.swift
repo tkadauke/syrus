@@ -9,10 +9,10 @@ import Foundation
 /// selection for development and UI automation.
 @MainActor
 final class ServerStore: ObservableObject {
-    static let selectedKey = "syrus.server.selected"
-    static let recentKey = "syrus.server.recent"
-    static let launchOverrideKey = "SyrusServerURL"
-    static let maxRecent = 5
+    nonisolated static let selectedKey = "syrus.server.selected"
+    nonisolated static let recentKey = "syrus.server.recent"
+    nonisolated static let launchOverrideKey = "SyrusServerURL"
+    nonisolated static let maxRecent = 5
 
     /// Suggested value for the connection screen in debug builds.
     static var developmentDefault: String? {
@@ -28,6 +28,7 @@ final class ServerStore: ObservableObject {
 
     private let defaults: UserDefaults
     private let shareConfiguration: ShareConfiguration
+    var onForget: ((ServerURL) -> Void)?
 
     init(defaults: UserDefaults = .standard, shareConfiguration: ShareConfiguration = ShareConfiguration()) {
         self.defaults = defaults
@@ -61,6 +62,7 @@ final class ServerStore: ObservableObject {
         if selected == server { selected = nil }
         persistSelection()
         persistRecent()
+        onForget?(server)
     }
 
     private func remember(_ server: ServerURL) {
