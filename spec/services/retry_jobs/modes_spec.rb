@@ -16,8 +16,9 @@ RSpec.describe "RetryJobs modes" do
       })
       .and_return(implementation_result)
 
-    expect(RetryJobs::Modes::Auto.new(job: job).execute).to eq(auto_result)
-    expect(RetryJobs::Modes::Implementation.new(job: job).execute).to eq(implementation_result)
+    plan = instance_double(Recovery::Plan::Result)
+    expect(RetryJobs::Modes::Auto.new(job: job).execute(plan:)).to eq(auto_result)
+    expect(RetryJobs::Modes::Implementation.new(job: job).execute(plan:)).to eq(implementation_result)
   end
 
   it "executes failed_step against the selected failed Workflow" do
@@ -100,7 +101,7 @@ RSpec.describe "RetryJobs modes" do
       problem_code: ProviderContentRefusal::CLASSIFICATION)
     candidate = Struct.new(:provider).new("codex")
     allow(ProviderRouting::Resolver).to receive(:call).with(job:, task_key: "retry").and_return([ candidate ])
-    allow(App::ProviderAvailability).to receive(:for_user).with(job.user, "codex").and_return(open: false)
+    allow(App::ProviderAvailability).to receive(:for_user).with(job.user, "codex").and_return(nil)
     result = RetryFailedStepEnqueuer::Result.new(run:, workflow:, step: target, error: nil)
     allow(RetryFailedStepEnqueuer).to receive(:call).with(
       workflow:, failed_step: target, disable_session_resume: true, restart_grade_loop: false,
@@ -121,6 +122,6 @@ RSpec.describe "RetryJobs modes" do
 
     mode = RetryJobs::Modes::RefreshBase.new(job: job, source_workflow_id: workflow.id,
       reason: "Emergency fix landed")
-    expect(mode.execute).to eq(result)
+    expect(mode.execute(plan: instance_double(Recovery::Plan::Result))).to eq(result)
   end
 end
