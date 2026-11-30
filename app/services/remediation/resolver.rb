@@ -12,10 +12,11 @@ class Remediation
     # `problem`   -- the Problem being remediated, if one was classified
     # `step`      -- the Step that failed, when there is one
     # `workflow`  -- the Workflow the step belongs to
-    def initialize(problem: nil, step: nil, workflow: nil)
+    def initialize(problem: nil, step: nil, workflow: nil, retry_policy: nil)
       @problem = problem
       @step = step
       @workflow = workflow
+      @retry_policy = retry_policy
     end
 
     def call
@@ -93,6 +94,7 @@ class Remediation
     # routing that reconciliation-plane decision through this resolver doesn't
     # change which retry policy answers.
     def work_definition_retry_policy
+      return @retry_policy if @retry_policy
       return nil unless workflow
 
       WorkDefinitions.for(workflow.work_unit&.kind || workflow.trigger_kind).retry_policy

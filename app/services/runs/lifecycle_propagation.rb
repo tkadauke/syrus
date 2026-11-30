@@ -1,9 +1,9 @@
 module Runs
   class LifecyclePropagation
-    def self.in_place_retry_classification?(classification, step: nil, run: nil)
+    def self.in_place_retry_classification?(classification, step: nil, run: nil, plan: nil)
       return false unless classification.retryable && step
 
-      Recovery::Plan.for(step.workflow, step:, run:).declaration&.in_place? == true
+      (plan || Recovery::Plan.for(step.workflow, step:, run:)).declaration&.in_place? == true
     end
 
     def self.cancelled!(run) = new(run).cancelled!

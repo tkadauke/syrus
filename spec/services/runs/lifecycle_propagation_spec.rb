@@ -1,6 +1,30 @@
 require "rails_helper"
 
 RSpec.describe Runs::LifecyclePropagation, :ci_only do
+  describe ".in_place_retry_classification?" do
+    let(:job) { Factories.job }
+    let(:run) { job.initial_run }
+    let(:step) { run.step }
+
+    it "uses the recovery declaration for a retryable failure" do
+      step.update!(details: step.details.to_h.merge("failure_code" => "timeout"))
+      classification = AutoRetryFailureClassifier::Result.new(
+        classification: "timeout", retryable: true, reason: "timed out"
+      )
+
+      expect(described_class.in_place_retry_classification?(classification, step:, run:)).to be(true)
+    end
+
+    it "does not retry in place when the classifier says the failure is not retryable" do
+      step.update!(details: step.details.to_h.merge("failure_code" => "timeout"))
+      classification = AutoRetryFailureClassifier::Result.new(
+        classification: "timeout", retryable: false, reason: "not retryable"
+      )
+
+      expect(described_class.in_place_retry_classification?(classification, step:, run:)).to be(false)
+    end
+  end
+
   it "clears stale failure evidence when a run is later reconciled to succeeded" do
     job = Factories.job
     run = job.initial_run
