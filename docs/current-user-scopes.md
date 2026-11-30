@@ -187,6 +187,8 @@ per-user/private:
   - app/controllers/api/v1/app/agent_questions_controller.rb
   - app/controllers/api/v1/app/notification_preferences_controller.rb
   - app/controllers/api/v1/app/notifications_controller.rb
+  - app/controllers/api/v1/app/live_activities_controller.rb
+  - app/controllers/api/v1/app/widget_snapshots_controller.rb
   - app/controllers/api/v1/app/permission_hub_preferences_controller.rb
   - app/controllers/api/v1/app/permission_requests_controller.rb
   - app/controllers/api/v1/app/permission_rules_controller.rb
@@ -440,6 +442,8 @@ instead of broader model scopes.
 | `app/controllers/api/v1/app/notification_preferences_controller.rb` | per-user/private | Reads and updates only `Current.user.notification_preferences`. |
 | `app/controllers/api/v1/app/pending_feedback_controller.rb` | per-user/private | Pending feedback actions (apply/ignore/replace) find the parent job through `Current.user.jobs` and serialize a full `App::JobDetailPayload` for that user. |
 | `app/controllers/api/v1/app/notifications_controller.rb` | per-user/private | Notification listing and mark-read commands operate only on `Current.user.notifications`. |
+| `app/controllers/api/v1/app/live_activities_controller.rb` | per-user/private | Live Activity registration and removal are scoped to the signed-in user's visible Jobs, active mobile devices, and activity rows. |
+| `app/controllers/api/v1/app/widget_snapshots_controller.rb` | per-user/private | Widget snapshots include only Jobs visible through policy scope and unread notifications belonging to the signed-in user. |
 | `app/controllers/api/v1/app/passkeys_controller.rb` | per-user/private | Passkey registration options and credential verification use `Current.user` to scope the challenge and passkey rows to the authenticated user. |
 | `app/controllers/api/v1/app/platform_identities_controller.rb` | per-user/private | Platform identity listing, unlinking, and linking-token generation are scoped to `Current.user.platform_identities`. |
 | `app/controllers/api/v1/app/review_diff_settings_controller.rb` | per-user/private | Reads and updates only `Current.user.review_diff_settings`, which are stored in that user's UI preferences. |

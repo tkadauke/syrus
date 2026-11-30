@@ -12,6 +12,9 @@ declare global {
           postMessage(message: null): void
         }
         syrusIntake?: NativeIntakeHandler
+        syrusLiveActivity?: {
+          postMessage(message: { action: "start"; job_id: number }): void
+        }
       }
     }
   }
