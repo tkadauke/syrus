@@ -347,11 +347,12 @@ RSpec.describe Syrus::Plugin::Declarations do
   describe "problem_provider kinds" do
     it "register through the same validated registry as a legacy provider" do
       with_registry do
-        Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "acme_problems", declarations: {
+        Syrus::PluginRegistry.register(default_enabled: true, disableable: false, experimental: false, requires_syrus: nil, name: "acme_problems", declarations: {
           problem_provider: [ { namespace: "acme_problems", kinds: [
             { code: "acme_problems.stale", scope: "run", retryable: true, default_remediation: "restart_workflow" }
           ] } ]
         })
+        expect(PluginRecord.find_by!(name: "acme_problems")).to be_enabled
         Syrus::Installer.sync!
 
         expect(Problem::Kind.fetch("acme_problems.stale")).to have_attributes(scope: :run, default_remediation: :restart_workflow)
