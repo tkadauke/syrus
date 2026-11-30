@@ -5481,6 +5481,25 @@ since. Specs first: "skips a Run that heartbeated after the plan observed it
 stale" failed with the Run failed; "still fails a Run whose heartbeat has not
 moved since the plan" passes both before and after.
 
+## L30. A stack_rebase Workflow waited 2.5 hours, then superseded itself as stale — lead, not fixed
+
+Production, 2026-11-30. A `stack_rebase` Workflow was created at 08:12 and
+stayed queued with no first Run until 10:46. No reconciler issue named it in
+that time, so something was holding it on purpose. At 10:46 the reconciler
+classed it `queued_workflow_without_first_run` and started it (`start_workflow`
+applied). Within six seconds its `stack_auto_rebase` Step rejected its own
+plan ("rejected stale plan (epic_not_fully_materialized); superseding before
+branch mutation") and the Workflow was cancelled. The safeguard worked: no
+branch was touched.
+
+Open: (1) what held the Workflow, and whether that hold's release should have
+started it without the reconciler (a lost wake-up, like F187's start block);
+(2) why a stack rebase was planned while the Epic was not fully materialized,
+since the plan could only ever be rejected. The admin API exposes neither
+the Workflow's start-block artifacts nor its WorkUnit block, so this needs
+the operator's read of the WorkUnit (`blocked_reason`, `blocked_until`) and
+the Workflow's `start_blocked_*` artifacts.
+
 ## L29. Landing Workflows reported workspace_missing with no owner recorded — lead, not fixed
 
 Found with F185. Of three `recover_missing_workspace` repairs in ten hours, one
