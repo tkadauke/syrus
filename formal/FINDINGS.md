@@ -5165,6 +5165,24 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F181. A Live Activity kept delivering a Job's state after its user lost access — fixed
+
+**Invariant.** Job state reaches a user only while that user can see the Job,
+and only on a device that user still has signed in.
+
+**Counterexample.** Main's Live Activities (Epic #587) authorize at
+registration (`policy_scope(Job)`, `authorize :show?`, the user's own active
+device), but `LiveActivityUpdateJob` then delivered every active activity on
+the Job for its whole lifetime (8 hours) without asking again. A user removed
+from the repository, a Job made owner-only, or a device signed out
+(`disabled_at`) kept receiving the Job's phase and outcome.
+
+**Fix.** Before each delivery the update job checks the device is the user's
+and still enabled, and that the Job is in the user's `policy_scope`; otherwise
+the activity is ended. Specs first: "ends instead of delivering an activity
+whose user can no longer see the Job" and "... whose device was signed out"
+both delivered.
+
 ## F180. A coding relay refresh could stay "queued" or "running" forever — fixed
 
 **Invariant.** As F171: a status that says work is in progress has something
@@ -9761,7 +9779,11 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   (public by Apple's design, validated against `TEAMID.bundle`) and fixed path
   patterns, and 404s when none is configured.
 
-Checked through main `b8180ae708`. Each loop iteration continues from there:
+- Main through `f7152ef4e8` (Epic #587: iOS widgets, opt-in Live Activities,
+  notification reconciliation). Fixed: F181. The widget snapshot reads only
+  the user's `policy_scope(Job)` and the user's own notifications.
+
+Checked through main `f7152ef4e8`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
