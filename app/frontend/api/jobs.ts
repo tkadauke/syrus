@@ -1117,6 +1117,7 @@ export type JobActions = {
   can_write: boolean
   recovery_decision?: JobRecoveryDecision | null
   recovery_timeline?: JobRecoveryIntervention[]
+  recovery_action?: JobRetryAction | null
   can_override_planned_execution?: boolean
   planned_execution_override_blocked_reason?: string | null
   can_submit_feedback?: boolean
@@ -1172,9 +1173,9 @@ export type JobActions = {
 
 export type JobRecoveryDecision = {
   kind: string
-  outcome?: "measured_failure" | "no_verdict" | "interrupted" | "restart_required"
+  outcome?: "measured_failure" | "no_verdict" | "interrupted" | "restart_required" | "operator_needed"
   headline?: string
-  recommended_action: "rerun_unchanged" | "retry_pr_publication" | "resume" | "repair_with_guidance" | "fresh_implementation" | "restart"
+  recommended_action: "rerun_unchanged" | "retry_fresh_session" | "resume" | "repair_with_guidance" | "restart_grade_loop" | "answer_question" | "run_branch" | "rebuild_unit" | "fresh_implementation" | "wait" | "operator_only"
   mode: string
   explanation: string
   guidance?: string | null
@@ -1214,6 +1215,7 @@ export type JobRetryAction = {
   key: string
   label: string
   path: string
+  body?: Record<string, unknown>
   workflow_id?: number
   step_id?: number
   step_kind?: string
