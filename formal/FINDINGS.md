@@ -5239,9 +5239,14 @@ trigger kind, which cannot change. `CancelWorkflowForClosedJob` rechecks under
 `Lineage.lock!` (which locks the Job; the reload clears the cached Job).
 `CancelEpicWorkflowConflict` repeats the classifier's own conflict rule under
 `lock_all!`; it does not recheck that both Jobs are still in the same Epic (a
-Job leaving its Epic in that window is rare; noted, not changed). Not yet
-audited: `CancelSupersededCiRepair`, `CancelTerminalWorkUnitActiveChildren`,
-`CancelStaleAutoRetryWorkflow`, and the WorkIntent cancellations.
+Job leaving its Epic in that window is rare; noted, not changed).
+`CancelTerminalWorkUnitActiveChildren` reads the parent without a lock, but a
+terminal WorkUnit is absorbing, and each child Workflow is rechecked under
+`Lineage.lock!`. `CancelStaleAutoRetryWorkflow` checks `queued?` without a lock,
+so it can cancel a retry that has just started; that is still the intended
+outcome, because it acts only on a retry whose source is superseded
+(`AttemptSupersession`), whose work is wasted either way. Not yet audited:
+`CancelSupersededCiRepair` and the WorkIntent cancellations.
 
 ## F178. The worker-died repair could fail a Run whose worker had just heartbeated — fixed
 
