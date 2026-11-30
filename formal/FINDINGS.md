@@ -5584,6 +5584,21 @@ Open: the producer of these drifts is not yet identified; finding it needs the
 affected Jobs' state transition history. The reconciler repairs each case
 within a pass.
 
+Recheck 2026-11-30, 2,000 events (about 16 hours): seven
+`unambiguous_job_state_drift` plans, and all seven skipped by the repair's own
+re-read ("Job state drift is no longer present"); none applied. Their
+evidence contradicts the plan it came with, for example a plan "latest
+workflow :running but Job stuck at :queued" beside evidence showing that
+Workflow `queued`, or "Job stuck at :queued" beside a Job already `closed`.
+`ReconcileJobStatesJob::Plan.for` and the evidence read Job and Workflow in
+separate statements under READ COMMITTED (NY45), so these are torn reads of
+transitions in flight, not drift. The executor's recheck makes them harmless.
+A time gate on the classifier would stop the noise, but it would also
+diverge from the Lean oracle's timeless canonical world (the conformance
+specs compare the two), so it is left as is. No real drift has been seen
+since the six repairs in the first sample; the producer may be gone, but
+there is no proof.
+
 ## F177. Deep pages of the reconciler activity log failed with "Out of sort memory" — fixed
 
 **Invariant.** Every page the activity endpoint advertises (`total_pages`)
