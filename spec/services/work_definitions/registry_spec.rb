@@ -129,6 +129,7 @@ RSpec.describe WorkDefinitions do
       expect(definition.retry_policy).to respond_to(:continuation?)
       expect(definition.retry_policy).to respond_to(:new_attempt?)
       expect(definition.retry_policy).to respond_to(:rebuild_unit?)
+      expect(definition.retry_policy).to respond_to(:allows_recovery?)
       expect(definition.recoverable_cancelled_workflow?).to be_in([ true, false ])
       expect(definition.suppresses_layered_auto_repair?).to be_in([ true, false ])
       expect(definition.manages_own_job_lifecycle?).to be_in([ true, false ])
