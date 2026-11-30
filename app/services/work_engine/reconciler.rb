@@ -1064,6 +1064,9 @@ module WorkEngine
         terminal_run = projection.latest_terminal_run
         next unless terminal_run
         next if step.queued? && reopened_since?(step, terminal_run.finished_at)
+        # A finishing Run propagates to its Step just after it commits; inside
+        # that gap the repair could only race the propagation (F191).
+        next if terminal_run.finished_at && !older_than?(terminal_run.finished_at, ORPHAN_RUN_GRACE_PERIOD)
 
         issue(
           kind: :running_step_with_terminal_runs,

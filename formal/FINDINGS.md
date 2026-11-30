@@ -5165,6 +5165,25 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F191. running_step_with_terminal_runs raced the Run-to-Step propagation -- fixed
+
+**Invariant.** `running_step_with_terminal_runs` names a Step that nothing will
+settle. A Step whose last Run has just committed is not one: the Run's
+lifecycle propagation settles it a moment later.
+
+**Counterexample.** Production, 2,000 events (about 16 hours): twenty
+`reconcile_step_from_terminal_run` plans, all skipped as "Step is succeeded,
+not active". The classifier flagged a Step the instant all its Runs were
+terminal, with no grace on the last Run's `finished_at`. This is the same race
+as F183 (Workflow) and F189 (queued Step), one level down.
+
+**Fix.** The classifier also requires the latest terminal Run to have been
+finished for `ORPHAN_RUN_GRACE_PERIOD` (a missing `finished_at` counts as
+settled, as in F183). Spec first: "does not flag a running Step whose last
+Run only just finished, and does once it has settled" (flagged at once).
+`ReopenedStepLiveness.after_live` is unaffected; it is stated for an elapsed
+grace, which time only ever brings about.
+
 ## F190. Two classifiers claimed the same stale intent wait -- fixed
 
 **Invariant.** Each abnormal state has exactly one classification, so one

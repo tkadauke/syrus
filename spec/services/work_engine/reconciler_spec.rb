@@ -2999,6 +2999,24 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
   # "no Run was created" must mean "no Run since the reopen". Otherwise a
   # reopened Step whose scheduled resume never created its Run was skipped by
   # every check: queued_step_without_run wanted no Runs at all, and
+  # A finishing Run propagates to its Step a moment after it commits. The
+  # classifier flagged the Step inside that gap: in production twenty
+  # reconcile_step_from_terminal_run plans in sixteen hours were all skipped
+  # as "Step is succeeded, not active". A Step is stranded only once its last
+  # Run has been finished for the grace period.
+  it "does not flag a running Step whose last Run only just finished, and does once it has settled" do
+    workflow.update_columns(state: "running", started_at: 10.minutes.ago)
+    step.update_columns(state: "running", started_at: 10.minutes.ago, finished_at: nil)
+    run.update_columns(state: "succeeded", started_at: 10.minutes.ago, last_heartbeat_at: 5.seconds.ago,
+                       finished_at: 2.seconds.ago)
+
+    expect(kind(reconcile(workflow_id: workflow.id), :running_step_with_terminal_runs)).to be_nil
+
+    run.update_columns(finished_at: (described_class::ORPHAN_RUN_GRACE_PERIOD * 2).ago)
+
+    expect(kind(reconcile(workflow_id: workflow.id), :running_step_with_terminal_runs)).to be_present
+  end
+
   # running_step_with_terminal_runs leaves a reopened Step to its retry.
   def reopened_step_after_backoff(state: "failed")
     held_job = Factories.job_record(state: "running")
