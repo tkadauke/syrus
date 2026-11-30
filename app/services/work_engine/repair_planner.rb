@@ -1047,7 +1047,6 @@ module WorkEngine
             retry_after: retry_after_for_retryable_failure
           )
         end
-
       end
 
       class StrandedStackedPublication < Base
