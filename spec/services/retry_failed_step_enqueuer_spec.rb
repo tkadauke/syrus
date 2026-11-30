@@ -462,6 +462,41 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(result.step.next_step.next_step).to eq(summarize)
   end
 
+  # grader_collect fails "due to infrastructure" when every failing required
+  # grader failed for a transient reason (a timeout, a dead worker). Retrying
+  # that collect only re-read the same failed grader and failed again within
+  # a second: in production one grader timeout bought fifty minutes of such
+  # retries and then a failed Job. Outside a retry-until loop (which regrades
+  # on its own) the retry has to run the failed graders again.
+  it "retries the failed graders, not the collect, when collect failed only on grader infrastructure" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "initial")
+    workflow.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago)
+    fanout = Step.create!(workflow: workflow, kind: "grader_fanout", position: 4, state: "succeeded")
+    timed_out = Step.create!(workflow: workflow, kind: "grader", position: 5, state: "failed",
+                             details: { "name" => "rspec-focused", "required" => true })
+    passing = Step.create!(workflow: workflow, kind: "grader", position: 6, state: "succeeded",
+                           details: { "name" => "lint", "required" => true })
+    collect = Step.create!(workflow: workflow, kind: "grader_collect", position: 7, state: "failed",
+                           details: { Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true })
+    fanout.update!(next_step: timed_out)
+    timed_out.update!(next_step: collect)
+    passing.update!(next_step: collect)
+    [ fanout, timed_out, passing, collect ].each do |step|
+      step.runs.create!(job: job, trigger_kind: "initial", state: step.succeeded? ? "succeeded" : "failed")
+    end
+
+    result = described_class.call(workflow: workflow, failed_step: collect)
+
+    expect(result).to be_success
+    expect(result.step).to eq(timed_out)
+    expect(timed_out.reload).to be_queued
+    expect(timed_out.runs.where(state: "queued")).to exist
+    expect(collect.reload).to be_queued
+    expect(collect.runs.where(state: "queued")).not_to exist
+    expect(passing.reload).to be_succeeded
+  end
+
   it "resets every grader in the batch under distributed-projection wiring" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job: job, trigger_kind: "retry", chain_template: grade_retry_chain_template)

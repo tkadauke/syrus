@@ -5165,6 +5165,31 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F186. Retrying an infrastructure-only grader_collect failure re-ran the collect, not the grader -- fixed
+
+**Invariant.** A retry of a failed Step can succeed without anything else
+changing. For a `grader_collect` that failed only because its failing
+required graders failed for transient reasons (`TRANSIENT_ONLY_FAILURE`),
+that means running those graders again.
+
+**Counterexample.** Production, tonight. A required grader (`rspec-focused`)
+timed out once (exit 124). The plain (not retry-until) `grader_collect`
+failed "required graders failed due to infrastructure". Over the next fifty
+minutes the reconciler scheduled seven `failed_step` retries, several pending
+at once (production lacks F171's pending guard). The one that ran went through
+`RetryFailedStepEnqueuer` with the collect as `failed_step`. It re-ran the
+collect, which re-read the same failed grader and failed within a second. The
+Workflow failed and the Job is now waiting on an operator. A manual "retry
+from failed step" would have done the same: `failed_step_for` picks the
+highest failed Step, the collect.
+
+**Fix.** `RetryFailedStepEnqueuer` retargets such a collect to its highest
+failed grader (`infrastructure_failed_grader_for`). The existing grader path
+then reopens the failed sibling graders and the collect barrier. Retry-until
+loops are untouched; they regrade on their own. Spec first: "retries the
+failed graders, not the collect, when collect failed only on grader
+infrastructure" (retried the collect).
+
 ## F185. A distributed grader's deferrals dropped its Workflow's workspace ownership -- fixed
 
 **Invariant.** Only a Run pinned to the Workflow's storage can exhaust the

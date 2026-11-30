@@ -147,6 +147,24 @@ class RetryFailedStepEnqueuer
   end
   private_class_method :grade_loop_failure?, :grade_loop_restart_step_for, :cancelled_grade_loop_restart_step_for
 
+  # grader_collect fails "due to infrastructure" (TRANSIENT_ONLY_FAILURE) when
+  # every failing required grader failed for a transient reason. Re-running the
+  # collect only re-reads those same failed graders and fails again at once;
+  # the retry has to run the graders. Inside a retry-until loop the loop
+  # regrades on its own (grade_loop_failure?), so this is for a plain collect.
+  # Returns the highest failed grader; failed_grader_siblings and
+  # reopen_collect_barrier_after_grader! take care of the rest.
+  def self.infrastructure_failed_grader_for(step)
+    return unless step&.kind == "grader_collect"
+    return unless step.details.to_h[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY] == true
+    return if grade_loop_failure?(step)
+
+    Workflows::StepPreloader.sorted(
+      step.workflow.steps.where(kind: "grader", state: "failed", loop_id: step.loop_id, iteration: step.iteration),
+      descending: true
+    ).first
+  end
+
   # A fanout batch can fail more than one required grader at once; retrying
   # only the single Step returned by failed_step_for left every sibling
   # sitting in state: "failed" with no new Run, so grader_collect immediately
@@ -253,6 +271,7 @@ class RetryFailedStepEnqueuer
 
     failed_step = targeted_failed_step || self.class.failed_step_for(workflow)
     return failure("No failed step to retry.") unless failed_step
+    failed_step = self.class.infrastructure_failed_grader_for(failed_step) || failed_step
     return rebuild_merge_train if terminal_merge_train_rebuild_required?
 
     remediation = remediation_for(failed_step)
