@@ -76,7 +76,7 @@ class Remediation
       return nil unless policy
       return Remediation[:rebuild_unit, source: :work_definition] if policy.respond_to?(:rebuild_unit?) && policy.rebuild_unit?(step)
       return Remediation[:resume_step, source: :work_definition] if policy.respond_to?(:continuation?) && policy.continuation?(step)
-      return Remediation[:restart_workflow, source: :work_definition] if policy.respond_to?(:new_attempt?) && policy.new_attempt?(step)
+      Remediation[:restart_workflow, source: :work_definition] if policy.respond_to?(:new_attempt?) && policy.new_attempt?(step)
     end
 
     def gate(remediation)
