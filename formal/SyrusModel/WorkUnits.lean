@@ -70,7 +70,8 @@ inductive Reason where
   deriving DecidableEq, Repr
 
 inductive BlockReason where
-  /-- `ci_repair_disabled`, `no_capable_worker`, urgent pre-start landing:
+  /-- An externally cleared reason (`WorkUnit::EXTERNALLY_CLEARED_BLOCKED_REASONS`, including
+      `provider_availability` since NY49) or any pre-start landing block:
       `block!` surrenders the unit's `landing:*` locks. -/
   | surrendersLanding
   | ordinary

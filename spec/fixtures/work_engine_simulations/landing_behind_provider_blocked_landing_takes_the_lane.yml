@@ -1,10 +1,11 @@
 # Found by the simulator fuzzer: the provider's usage runs out while the first
-# of two approved Jobs is landing. Its landing WorkUnit blocks on
-# provider_availability and keeps the repository's landing lane, so the second
-# Job waits for the lane -- which the landing queue does not record as a
-# blocker. landing_progress read the waiting Job as stranded once the outage
-# outlasted its threshold. Both land, in order, once usage is back.
-name: landing behind provider blocked landing waits
+# of two approved Jobs is landing, and its landing WorkUnit blocks on
+# provider_availability. That block clears only when the provider recovers, an
+# outside event, so since NY49 the blocked landing gives the repository's
+# landing lane back instead of holding it for the whole outage: the second Job
+# is dispatched during the outage rather than waiting behind the first. (Here
+# it needs the same provider, so it blocks too.) Both land once usage is back.
+name: landing behind provider blocked landing takes the lane
 repository:
   owner: simulation
   name: landing-behind-provider-blocked-landing
@@ -60,5 +61,5 @@ expect:
     landing: empty
   events_ordered:
     - "provider usage runs out mid-landing"
-    - "provider usage is back much later"
     - "auto_merge for Second job"
+    - "provider usage is back much later"

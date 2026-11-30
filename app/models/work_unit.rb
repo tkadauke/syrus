@@ -60,11 +60,16 @@ class WorkUnit < ApplicationRecord
   # `manual_pause` too (NY27): a person paused it and only a person unpauses
   # it. Unpausing takes the slot back, or waits its turn when another landing
   # took it meanwhile (JobManualPause.unpause!).
+  # provider_availability (NY49): a started landing whose agent's provider is
+  # out waits on the provider recovering, an outside event, and can have no
+  # retry time at all; holding the slot through the outage stalled every
+  # other landing in the repository, including ones that need no agent.
   EXTERNALLY_CLEARED_BLOCKED_REASONS = %w[
     agent_cannot_proceed
     ci_repair_disabled
     manual_pause
     no_capable_worker
+    provider_availability
   ].freeze
 
   # Only the repository-wide landing slot is surrendered. Job- and epic-scoped

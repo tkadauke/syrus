@@ -5165,6 +5165,46 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F192. A started landing blocked on its agent provider held the landing slot through the outage -- fixed (NY49: A)
+
+**Invariant.** A landing lane is held only by a unit that will run again
+without an outside event (`SlotCapacity.LaneHoldingReasonsClear`): every
+reason that keeps a lane has its own wake-up.
+
+**Counterexample.** An audit of every in-flight block source. Auto-retry
+backoff, the active-work lock, admission control, CI-repair safety, patient
+rebase and work-gate vetoes all set a retry time. `agent_cannot_proceed`,
+`ci_repair_disabled`, `manual_pause` and `no_capable_worker` give the lane
+back. `provider_availability` did neither: its `retry_at` is the provider's
+reset time, missing for an auth failure or an open-ended usage limit. So a
+started landing whose `landing_fix` agent's provider was out kept
+`landing:repository:<id>` for the whole outage, and every other landing in
+the repository waited, including landings that need no agent. The model even
+used it as its example of an in-flight block that keeps the lane
+(`inflight_blocked_holds_lane`), and the fairness assumption claimed it
+rechecks at `retry_at`, which is false when there is none.
+
+**Fix.** Operator decision NY49 (A): `provider_availability` joins
+`WorkUnit::EXTERNALLY_CLEARED_BLOCKED_REASONS`. The blocked landing gives up
+the repository slot (its Job and Epic locks stay). On provider recovery,
+`ProviderAvailabilityWakeup` re-admits it through `WorkflowPhaseAdmissionJob`,
+which re-acquires the slot or waits for it (`ensure_active_locks!`), as for
+the other reasons on the list. The reconciler's
+`classify_externally_blocked_landing_slot` repairs units already parked on
+the slot. Spec first: "surrenders the landing slot when a started landing is
+blocked on its agent provider" (the slot was kept).
+The fuzzer scenario that pinned the old policy
+(`landing_behind_provider_blocked_landing_waits`: the second Job waits for the
+lane until the provider is back) now pins the new one as
+`landing_behind_provider_blocked_landing_takes_the_lane`: the second Job is
+dispatched during the outage. Both Jobs return to `approved` while their units
+are provider-blocked (`stranded_landing_job`) and are put back to `landing` on
+recovery (`landing_work_job_state_drift`), the existing handling for every
+externally cleared reason.
+`SlotCapacity.externallyCleared` now includes `providerAvailability`; the
+lane-holding example is `admissionControl`, which always has a retry time; the
+fairness note is corrected. The full Lean build passes.
+
 ## F191. running_step_with_terminal_runs raced the Run-to-Step propagation -- fixed
 
 **Invariant.** `running_step_with_terminal_runs` names a Step that nothing will

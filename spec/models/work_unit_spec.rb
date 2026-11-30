@@ -269,6 +269,23 @@ RSpec.describe WorkUnit do
       expect(other_locks.map { |lock| lock.reload.active? }).to all(be(true))
     end
 
+    # NY49 (decided A): a started landing whose agent's provider is out -- an
+    # auth failure, or a usage limit with no reset time -- waits on an outside
+    # event, like a capable worker returning. It used to keep the repository's
+    # landing slot for the whole outage, so every other landing in the
+    # repository waited behind it, including landings that need no agent.
+    it "surrenders the landing slot when a started landing is blocked on its agent provider" do
+      unit = described_class.create!(work_intent: intent, kind: "auto_merge", state: "running",
+                                     scope_type: "job", scope_id: 123)
+      landing = unit.work_unit_locks.create!(lock_key: "landing:repository:7")
+      job_lock = unit.work_unit_locks.create!(lock_key: "job:123")
+
+      unit.block!(reason: "provider_availability")
+
+      expect(landing.reload.released_at).to be_present
+      expect(job_lock.reload.released_at).to be_nil
+    end
+
     it "keeps the landing slot for reasons that clear on their own" do
       unit = described_class.create!(work_intent: intent, kind: "auto_merge", state: "running",
                                      scope_type: "job", scope_id: 123)

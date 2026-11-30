@@ -2083,8 +2083,8 @@
         "agent_insight_sweep_does_not_block_job_bundle"
       ],
       "status": "partial",
-      "done_by": "PrestartSlot.lean · NY7 (A)",
-      "notes": "Fixed three separate times after production starvation; allowlists mean any new externally-cleared reason squats. PrestartSlot.lean states the structural rule (a landing blocked before its first Run never holds the slot) that would end the allowlist; decision queued as NY7. NY7 implemented: a pre-start landing block surrenders the slot for every reason, so a new block reason can no longer squat it before the first Run. In-flight (post-first-Run) blocks still keep it unless externally cleared. F92: agent_cannot_proceed was an externally cleared reason missing from the allowlist, so a started landing blocked on it kept the repository slot; added. Audit 2026-11-30: of the in-flight block sources, auto_retry_backoff, active_work_lock, admission control, ci_repair_safety, patient_rebase and work-gate vetoes all set a retry time; agent_cannot_proceed, manual_pause and no_capable_worker are allowlisted. The one open-ended reason not on the list is provider_availability, which can hold the slot for a whole provider outage: NY49."
+      "done_by": "PrestartSlot.lean · NY7 (A), F192",
+      "notes": "Fixed three separate times after production starvation; allowlists mean any new externally-cleared reason squats. PrestartSlot.lean states the structural rule (a landing blocked before its first Run never holds the slot) that would end the allowlist; decision queued as NY7. NY7 implemented: a pre-start landing block surrenders the slot for every reason, so a new block reason can no longer squat it before the first Run. In-flight (post-first-Run) blocks still keep it unless externally cleared. F92: agent_cannot_proceed was an externally cleared reason missing from the allowlist, so a started landing blocked on it kept the repository slot; added. Audit 2026-11-30: of the in-flight block sources, auto_retry_backoff, active_work_lock, admission control, ci_repair_safety, patient_rebase and work-gate vetoes all set a retry time; agent_cannot_proceed, manual_pause and no_capable_worker are allowlisted. The one open-ended reason not on the list is provider_availability, which can hold the slot for a whole provider outage: NY49. F192 (NY49: A): provider_availability is now externally cleared, so every in-flight reason that keeps a lane has its own wake-up."
     },
     {
       "id": "provider-pause-readmits",
@@ -4076,7 +4076,7 @@
         "C. Keep it as is: a landing that has started should finish before the next one begins, outage or not."
       ],
       "recommendation": "A. It follows NY7's rule (a block that only an outside event clears must not hold the slot), and the landing resumes its place once the provider is back.",
-      "decision": null
+      "decision": "A (2026-11-30, answered on the lean-plan site). Implemented as F192."
     }
   ]
 }

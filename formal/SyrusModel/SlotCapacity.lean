@@ -14,7 +14,8 @@ Two capacities gate work per repository:
   repository's `landing_concurrency`. Which blocked units still hold their
   lane is decided by `WorkUnit#block!`: it releases the `landing:` keys for an
   externally cleared reason (`manual_pause`, `no_capable_worker`,
-  `agent_cannot_proceed`, `ci_repair_disabled`) and for any block before the
+  `agent_cannot_proceed`, `ci_repair_disabled`, `provider_availability`) and
+  for any block before the
   Workflow's first Run (`prestart_landing_block?`, PrestartSlot.lean); every
   terminal transition releases all keys.
 
@@ -198,7 +199,8 @@ inductive Reason where
 
 /-- `WorkUnit::EXTERNALLY_CLEARED_BLOCKED_REASONS`. -/
 def externallyCleared : Reason → Bool
-  | .manualPause | .noCapableWorker | .agentCannotProceed | .ciRepairDisabled => true
+  | .manualPause | .noCapableWorker | .agentCannotProceed | .ciRepairDisabled
+  | .providerAvailability => true
   | _ => false
 
 structure LUnit where
@@ -300,7 +302,7 @@ theorem lane_count_sound (us : List LUnit) (hs : ∀ u ∈ us, LaneSound u) :
     capacity is full and no other approved Job gets a lane. -/
 theorem inflight_blocked_holds_lane :
     let fresh : LUnit := { state := .running, reason := none, started := true, holdsLane := true }
-    let u := block fresh .providerAvailability
+    let u := block fresh .admissionControl
     u.holdsLane = true ∧ runnable u.state = false ∧ capacityFull 1 [u] = true := by
   decide
 
@@ -311,8 +313,10 @@ theorem paused_inflight_frees_lane :
   decide
 
 /-- **Fairness assumption** for lane liveness: every reason that keeps a lane has
-    an automatic wake-up (`provider_availability` and `admission_control`
-    recheck at their `retry_at`; `auto_retry_backoff` at `blocked_until`;
+    an automatic wake-up (`admission_control` rechecks at its `retry_at`;
+    `auto_retry_backoff` at `blocked_until`; `provider_availability` no longer
+    keeps a lane (NY49): its `retry_at` can be missing, so it could not meet
+    this assumption;
     `main_branch_health` and `urgent_job_active` are released by the landing
     queue for the repair or urgent Job). Stated, not proved: it is a property
     of the wake-up jobs, outside this model. -/
