@@ -204,6 +204,13 @@ module Steps
       )
     end
 
+    # Shared handler helpers can emit these even when a concrete handler does
+    # not otherwise advertise the whole git or GitHub capability family.
+    recovers :git_state_corrupt, with: :restart_workflow, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+    recovers :github_push_protection, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+
     class << self
       # Recovery families override this to resolve a declaration's symbolic
       # target without teaching callers the concrete kinds in that family.

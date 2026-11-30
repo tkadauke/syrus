@@ -1,9 +1,5 @@
 require "rails_helper"
 
-# Report-only while the recovery inventory is being migrated. The report is
-# deliberately complete and stable enough to turn into an enforcement gate
-# once every handler has declarations; until then it must not block unrelated
-# step-kind additions.
 RSpec.describe "step recovery declaration exhaustiveness" do
   DECLARATION = /(?:fail_with!\(|problem_code )[:\s]*:([a-z0-9_]+)/
 
@@ -15,8 +11,8 @@ RSpec.describe "step recovery declaration exhaustiveness" do
     end.uniq.flat_map { |path| File.read(path).scan(DECLARATION).flatten }.uniq
   end
 
-  it "reports every registered handler and problem pair that remains undeclared" do
-    undeclared = Step::Kind.entries.flat_map do |entry|
+  it "declares every problem a core handler can produce" do
+    undeclared = Step::Kind::BUILT_IN_ENTRIES.flat_map do |entry|
       handler = entry.handler_class
       origins = [ :any_run ]
       origins << :agentic if entry.agentic
@@ -29,7 +25,7 @@ RSpec.describe "step recovery declaration exhaustiveness" do
       end
     end.sort
 
-    warn("[step recovery declarations] undeclared pairs:\n  #{undeclared.join("\n  ")}") if undeclared.any?
-    expect(undeclared).to all(match(/\A[^:]+:[a-z0-9_]+\z/))
+    expect(undeclared).to be_empty,
+      "undeclared core handler/problem pairs:\n  #{undeclared.join("\n  ")}"
   end
 end

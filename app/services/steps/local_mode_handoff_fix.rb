@@ -2,6 +2,7 @@ module Steps
   # Agentic repair pass for Local Mode handoffs. Runs inside the
   # local_mode_handoff grade retry loop after required graders fail.
   class LocalModeHandoffFix < Base
+    include AgenticAuthor
     def call
       perform_agentic_change_step(
         log_message: "invoking agent for local_mode_handoff_fix step (#{workflow.slug}, local_mode_handoff)",

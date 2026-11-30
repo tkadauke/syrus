@@ -3,6 +3,7 @@ module Steps
   # Closes the Job on success; raises StepFailed on merge failures
   # (conflicts, failing required status checks, etc.).
   class ExternalPrMerge < Base
+    include PublicationStep
     include AutoMergeControl
     include MergeLockControl
 

@@ -1,5 +1,6 @@
 module Steps
   class AdversarialReview < Base
+    include ReviewGate
     include ReviewExecutionPolicy
 
     class EvidenceMismatch < StepFailed

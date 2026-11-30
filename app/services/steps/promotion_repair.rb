@@ -13,6 +13,7 @@ module Steps
   # (Skills.for — the same repo-local-override-else-built-in resolution
   # Steps::RunSkill uses), commit the fix, and let the chain continue.
   class PromotionRepair < Base
+    include AgenticAuthor
     def call
       skill_name = repair_skill_name
       raise StepFailed, "promotion_repair: no delivery.promotion.repair_skill configured for #{repository.slug}" if skill_name.blank?
