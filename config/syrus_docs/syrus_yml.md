@@ -616,6 +616,23 @@ grade:
       - spec/architecture/
 ```
 
+Set `focused_exclude` on a `type: rspec` grader to keep spec paths out of the
+focused review run even when the changed files select them. Use it for a slow
+spec file that another review grader already runs with a budget sized for it:
+RSpec parallelism splits work by file, so a single file that takes longer than
+`focused_timeout_minutes` would time the focused grader out on every attempt.
+A path ending in `/` excludes everything under it. The grader log names each
+excluded file, and the full RSpec graders still run them before landing. When
+every selected spec is excluded, the focused run behaves as if no spec covered
+the change: it runs only `focused_always_include` paths, or skips.
+
+```yaml
+grade:
+  - type: rspec
+    focused_exclude:
+      - spec/services/simulation/scenario_runner_spec.rb
+```
+
 `parallel_rspec` is opt-in because repositories differ in database setup and
 result-shard merging. A repository can ask the Ruby plugin to use
 `parallel_rspec` for selected RSpec modes (`full`, `focused`, `ci`) and, when

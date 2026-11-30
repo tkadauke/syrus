@@ -506,6 +506,128 @@ RSpec.describe Ruby::RspecGraderType do
     end
   end
 
+  # Regression: one indivisible spec file owned by a dedicated grader was
+  # stem-selected whenever it changed, and on its own outlasted the focused
+  # budget -- the focused grader timed out on every attempt while the
+  # dedicated grader passed the same file in the same round.
+  describe "focused_exclude" do
+    def commit_change(dir, changed:, existing: {})
+      run_git = ->(*args) { Open3.capture3("git", "-C", dir, *args) }
+      run_git.call("init", "-q", "-b", "main")
+      run_git.call("config", "user.email", "test@example.com")
+      run_git.call("config", "user.name", "Test")
+      run_git.call("config", "commit.gpgsign", "false")
+      FileUtils.mkdir_p(File.join(dir, ".syrus"))
+      write = ->(files) do
+        files.each do |path, body|
+          FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
+          File.write(File.join(dir, path), body)
+        end
+      end
+      write.call({ "README.md" => "base\n" }.merge(existing))
+      run_git.call("add", "-A")
+      run_git.call("commit", "-q", "-m", "base")
+      run_git.call("checkout", "-q", "-b", "feature")
+      write.call(changed)
+      run_git.call("add", "-A")
+      run_git.call("commit", "-q", "-m", "feature")
+    end
+
+    def command_with(config)
+      described_class.grade_steps(config: config, default_failures: "strict").second.run
+    end
+
+    let(:slow_spec) { "spec/services/simulation/scenario_runner_spec.rb" }
+
+    it "drops excluded spec files from the selection and names them in the log" do
+      command = command_with("focused_exclude" => [ slow_spec ])
+
+      Dir.mktmpdir do |dir|
+        commit_change(dir, changed: {
+          slow_spec => "RSpec.describe(:slow) { it { } }\n",
+          "spec/services/retry_spec.rb" => "RSpec.describe(:retry) {}\n"
+        })
+        stdout, stderr, status = Open3.capture3({ "SYRUS_BASE_REF" => "main" }, "ruby", "-e", focused_selector_from(command),
+          chdir: dir)
+
+        expect(status).to be_success, stderr
+        expect(stdout.lines.map(&:strip)).to eq([ "spec/services/retry_spec.rb" ])
+        expect(stderr).to include("not running 1 spec file(s) listed in focused_exclude", slow_spec)
+      end
+    end
+
+    it "excludes every spec under a directory entry" do
+      command = command_with("focused_exclude" => [ "spec/services/simulation/" ])
+
+      Dir.mktmpdir do |dir|
+        commit_change(dir, changed: {
+          slow_spec => "RSpec.describe(:slow) {}\n",
+          "spec/services/simulation_helper_spec.rb" => "RSpec.describe(:helper) {}\n"
+        })
+        stdout, stderr, status = Open3.capture3({ "SYRUS_BASE_REF" => "main" }, "ruby", "-e", focused_selector_from(command),
+          chdir: dir)
+
+        expect(status).to be_success, stderr
+        expect(stdout.lines.map(&:strip)).to eq([ "spec/services/simulation_helper_spec.rb" ])
+      end
+    end
+
+    it "still selects the file when it is not excluded" do
+      Dir.mktmpdir do |dir|
+        commit_change(dir, changed: { slow_spec => "RSpec.describe(:slow) {}\n" })
+        stdout, stderr, status = Open3.capture3({ "SYRUS_BASE_REF" => "main" }, "ruby", "-e",
+          focused_selector_from(command_with({})), chdir: dir)
+
+        expect(status).to be_success, stderr
+        expect(stdout.lines.map(&:strip)).to eq([ slow_spec ])
+      end
+    end
+
+    # Excluding the whole selection must not fall through to the empty-list
+    # branch, which runs the full suite -- the one run that can never finish
+    # inside the focused budget.
+    it "runs only the always-included specs when every selected spec is excluded" do
+      command = command_with("focused_exclude" => [ slow_spec ], "focused_always_include" => [ "spec/architecture/" ])
+      args_file = Tempfile.new("focused-rspec-args")
+
+      stdout, stderr, status = run_generated_rspec_command(command, parallel_status: 7, serial_status: 0,
+        extra_env: { "SYRUS_BASE_REF" => "main" }) do |dir|
+        commit_change(dir, changed: { slow_spec => "RSpec.describe(:slow) {}\n" },
+          existing: { "spec/architecture/layers_spec.rb" => "RSpec.describe(:layers) {}\n" })
+        File.write(File.join(dir, "bin/rspec"), "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" > #{args_file.path}\nexit 0\n")
+      end
+
+      expect(status).to be_success, stderr
+      expect(stdout).to include("running only the always-included specs")
+      expect(stdout).not_to include("falling back to full RSpec suite")
+      args = File.read(args_file.path)
+      expect(args).to include("spec/architecture/")
+      expect(args).not_to include("scenario_runner_spec.rb")
+    ensure
+      args_file&.close!
+    end
+
+    it "skips the focused run when every selected spec is excluded and nothing is always included" do
+      command = command_with("focused_exclude" => [ slow_spec ])
+
+      stdout, _stderr, status = run_generated_rspec_command(command, parallel_status: 7, serial_status: 7,
+        extra_env: { "SYRUS_BASE_REF" => "main" }) do |dir|
+        commit_change(dir, changed: { slow_spec => "RSpec.describe(:slow) {}\n" })
+      end
+
+      expect(stdout).to include("skipping the focused run")
+      expect(stdout).not_to include("falling back to full RSpec suite")
+      expect(status).to be_success
+    end
+
+    it "does not change the full or CI graders" do
+      steps = described_class.grade_steps(config: { "focused_exclude" => [ slow_spec ] }, default_failures: "strict")
+
+      expect(steps.first.run).not_to include("scenario_runner_spec")
+      expect(steps.third.run).not_to include("scenario_runner_spec")
+    end
+  end
+
   # Regression: a change with no covering spec fell back to the full suite
   # under the 10-minute focused budget, which it can never finish -- the
   # grader timed out on every attempt and failed the workflow.

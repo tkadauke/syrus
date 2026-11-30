@@ -509,6 +509,17 @@ module Ruby
       Array(config["focused_always_include"]).map(&:to_s).map(&:strip).reject(&:empty?).map { |path| project_relative(path) }
     end
 
+    # Spec paths the focused review run never executes, because another
+    # grader in the same round already runs them under a budget sized for
+    # them. parallel_rspec splits work by file, so one indivisible spec file
+    # that takes longer than the focused budget times the focused grader out
+    # on every attempt -- and a timeout is retried unchanged as an
+    # infrastructure failure -- while the dedicated grader passes the very
+    # same file. The full RSpec graders still run these before landing.
+    def focused_exclude
+      Array(config["focused_exclude"]).map(&:to_s).map(&:strip).reject(&:empty?).map { |path| project_relative(path) }
+    end
+
     def focused_always_include_snippet
       return ":;" if focused_always_include.empty?
 
@@ -1032,7 +1043,16 @@ module Ruby
     end
 
     def focused_selector_ruby
-      <<~'RUBY'.sub("__SYRUS_SCOPE__", focused_scope.inspect).sub("__SYRUS_PROJECT_PATH__", project_path.to_s.inspect)
+      replacements = {
+        "__SYRUS_SCOPE__" => focused_scope.inspect,
+        "__SYRUS_PROJECT_PATH__" => project_path.to_s.inspect,
+        "__SYRUS_FOCUSED_EXCLUDE__" => focused_exclude.inspect
+      }
+      replacements.reduce(focused_selector_template) { |script, (marker, value)| script.sub(marker) { value } }
+    end
+
+    def focused_selector_template
+      <<~'RUBY'
         current_branch = `git rev-parse --abbrev-ref HEAD 2>/dev/null`.strip
         origin_head = `git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null`.strip
         explicit_base_refs = [
@@ -1112,6 +1132,20 @@ module Ruby
               false
             end
           end
+        end
+        excluded_paths = __SYRUS_FOCUSED_EXCLUDE__
+        excluded = ->(spec) do
+          normalized = spec.delete_prefix("./")
+          excluded_paths.any? do |path|
+            path = path.delete_prefix("./")
+            path.end_with?("/") ? normalized.start_with?(path) : (normalized == path || normalized.start_with?("#{path}/"))
+          end
+        end
+        skipped = selected.select { |spec| excluded.call(spec) }
+        if skipped.any?
+          warn "[rspec] focused selection: not running #{skipped.size} spec file(s) listed in focused_exclude " \
+               "(another grader runs them; the full RSpec graders cover them before landing): #{skipped.join(", ")}"
+          selected -= skipped
         end
         # The base is known and Ruby changed, but no spec covers it. The full
         # suite cannot finish inside a focused grader's budget, so say so and

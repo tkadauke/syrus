@@ -689,6 +689,15 @@ grade:
       - spec/architecture/
       - spec/i18n/
       - spec/lib/syrus/plugin_documentation_spec.rb
+    # The scenario runner is one spec file that runs every WorkEngine
+    # simulation in series: 6-14 minutes on its own, and parallel_rspec cannot
+    # split a file. Any change to it (or to the runner) put it in the focused
+    # selection, where it alone outlasted the 10-minute focused budget; the
+    # timeout was retried unchanged as an infrastructure failure, round after
+    # round, while `work-engine-simulations` passed the same file in the same
+    # round under its 30-minute budget. That grader owns the file in review.
+    focused_exclude:
+      - spec/services/work_engine/simulation/scenario_runner_spec.rb
     parallel_rspec:
       enabled: true
       rspec_modes: [full, focused, ci]

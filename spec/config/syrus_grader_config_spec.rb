@@ -193,6 +193,25 @@ RSpec.describe "Syrus grader configuration" do
     shards.each { |grader| expect(grader).to have_attributes(phases: [ "ci" ], timeout_minutes: 150) }
   end
 
+  # The scenario runner is one spec file that outlasts the focused RSpec
+  # budget on its own. Focused review left it to work-engine-simulations, which
+  # runs the same file in the same phase under a budget sized for it; otherwise
+  # every change to it timed the focused grader out on every retry.
+  it "leaves the WorkEngine scenario runner to its dedicated review grader" do
+    runner = "spec/services/work_engine/simulation/scenario_runner_spec.rb"
+    graders = RepoGradePlan.for(Rails.root).graders
+    focused = graders.find { |entry| entry.name == "rspec-focused" }
+    simulations = graders.find { |entry| entry.name == "work-engine-simulations" }
+
+    expect(focused.command).to include("focused_exclude", runner)
+    expect(simulations.command).to include(runner)
+    expect(simulations.phases).to include("review")
+    expect(simulations.timeout_minutes).to be > focused.timeout_minutes
+    %w[spec/services/work_engine/simulation/scenario_runner_spec.rb app/services/work_engine/simulation/runner.rb].each do |path|
+      expect(RepositoryContent::Glob.match?(simulations.when_files_changed, path)).to be(true), path
+    end
+  end
+
   it "selects the core RSpec suite for plugin boot-time Ruby but not plugin app code" do
     rspec = SyrusYml.new(Rails.root.join(".syrus.yml").read).parse.grade.steps.find { |step| step.name == "rspec" }
 
