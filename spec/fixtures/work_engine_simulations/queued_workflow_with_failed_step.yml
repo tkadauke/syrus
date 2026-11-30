@@ -32,6 +32,8 @@ jobs:
           state: queued
 outcomes:
   default: success
+wait_states:
+  wedged: [failed]
 success_states:
   wedged:
     - implemented

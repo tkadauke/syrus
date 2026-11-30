@@ -32,6 +32,9 @@ jobs:
           state: queued
 outcomes:
   default: success
+runtime:
+  workspace:
+    exists: true
 success_states:
   job:
     - implemented
