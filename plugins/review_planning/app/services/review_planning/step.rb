@@ -7,7 +7,7 @@ module ReviewPlanning
   # Best-effort: this step must never fail the parent Job/Workflow, even if the
   # agent errors, gives up after retries, or the MCP sidecar is unavailable. Any
   # StepFailed raised anywhere in #call is caught, logged, and swallowed.
-  class Step < Steps::Base
+  class Step < Syrus::Host::StepBase
     # Short prompt, but turns may be spent waiting on the MCP sidecar/tool list.
     REVIEW_PLAN_TURN_BUDGET = 25
 
