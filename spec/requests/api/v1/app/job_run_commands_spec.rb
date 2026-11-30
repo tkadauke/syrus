@@ -344,7 +344,10 @@ RSpec.describe "App API job run commands", type: :request do
 
     expect {
       post app_job_path("/resume"),
-        params: { source_run_id: failed_run.id, retry_context: "Use the PostgreSQL-compatible option." }, as: :json
+        params: {
+          source_run_id: failed_run.id, recovery_action: "answer_question",
+          retry_context: "Use the PostgreSQL-compatible option."
+        }, as: :json
     }.to have_enqueued_job(RunJob)
 
     expect(response).to have_http_status(:ok)
@@ -353,9 +356,17 @@ RSpec.describe "App API job run commands", type: :request do
     expect(run.parent_session_id).to eq("uuid-deadbeef")
     expect(run.prompt).to include("Use the PostgreSQL-compatible option.")
     expect(job.recovery_interventions.last).to have_attributes(
-      action: "resume", guidance: "Use the PostgreSQL-compatible option."
+      action: "answer_question", guidance: "Use the PostgreSQL-compatible option."
     )
     expect(parse_body).to include("message" => "Resume workflow enqueued.")
+  end
+
+  it "rejects an unsupported captured-session recovery action" do
+    post app_job_path("/resume"),
+      params: { source_run_id: job.initial_run.id, recovery_action: "run_branch" }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "message")).to eq("This recovery action cannot resume a captured session.")
   end
 
   it "rejects resume when the source run has no captured session" do
