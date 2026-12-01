@@ -779,7 +779,7 @@ class WorkflowWorkspace
       branch: clone_checkout_branch,
       expected_sha: @clone_checkout_sha,
       captured_at: Time.current.iso8601,
-      command: error.command
+      command: [ "clone", "--branch", clone_checkout_branch, "--no-tags", @repository.remote_url, path.to_s ]
     ))
     worktree = attempt.join("worktree")
     FileUtils.mv(path.to_s, worktree.to_s)

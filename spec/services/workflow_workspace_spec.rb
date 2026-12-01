@@ -372,6 +372,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
 
       it "reconstructs a transient checkout failure from the downloaded objects and retains diagnostics" do
         expected_sha = sh("git --git-dir=#{bare_remote_dir} rev-parse main").strip
+        sentinel_secret = "diagnostic-secret-must-not-persist"
         delegate = GitRunner.new
         interrupted = false
         git = Object.new
@@ -383,7 +384,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
             source = args[-2]
             delegate.run("clone", "--no-checkout", "--no-tags", source, destination, **options)
             raise GitRunner::GitError.new(
-              args,
+              args[0...-2] + [ "https://x-access-token:#{sentinel_secret}@github.com/acme/widgets.git", destination ],
               128,
               "error: unable to create file app.rb: Resource temporarily unavailable\n" \
                 "warning: Clone succeeded, but checkout failed."
@@ -401,8 +402,14 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         expect(failure_root.join("clone-output.log").read).to include("Resource temporarily unavailable")
         expect(JSON.parse(failure_root.join("metadata.json").read)).to include(
           "branch" => "main",
-          "expected_sha" => expected_sha
+          "expected_sha" => expected_sha,
+          "command" => [ "clone", "--branch", "main", "--no-tags", repository.remote_url, ws.path.to_s ]
         )
+        retained_diagnostics = failure_root.glob("**/*", File::FNM_DOTMATCH)
+          .select(&:file?)
+          .filter_map { |file| file.binread if file.size <= 1.megabyte }
+          .join
+        expect(retained_diagnostics).not_to include(sentinel_secret)
         expect(workflow.reload.artifact(described_class::CLONE_CHECKOUT_RECOVERY_ARTIFACT)).to include(
           "status" => "recovered",
           "expected_sha" => expected_sha
