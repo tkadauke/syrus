@@ -42,7 +42,7 @@ module Steps
         freeze
       end
 
-      def in_place? = automatic && with == :retry_step
+      def in_place? = automatic && with.in?(%i[retry_step rerun_iteration])
     end
 
     Undeclared = Data.define
@@ -209,6 +209,8 @@ module Steps
     # Shared handler helpers can emit these even when a concrete handler does
     # not otherwise advertise the whole git or GitHub capability family.
     recovers :git_state_corrupt, with: :restart_workflow, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+    recovers :git_transport_transient, with: :retry_step, automatic: true,
              session: :fresh, target: :self, guidance: :none
     recovers :github_push_protection, with: :escalate, automatic: false,
              session: :fresh, target: :self, guidance: :none

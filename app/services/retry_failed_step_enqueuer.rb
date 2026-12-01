@@ -230,7 +230,7 @@ class RetryFailedStepEnqueuer
   end
 
   def initialize(workflow:, parent_session_id: nil, prompt: nil, agent_provider: nil, disable_session_resume: false,
-                 restart_grade_loop: true, failed_step: nil)
+                 restart_grade_loop: true, failed_step: nil, remediation: nil)
     @workflow = workflow
     @parent_session_id = parent_session_id
     @prompt = prompt
@@ -238,6 +238,7 @@ class RetryFailedStepEnqueuer
     @disable_session_resume = disable_session_resume
     @restart_grade_loop = restart_grade_loop
     @failed_step = failed_step
+    @remediation = remediation
   end
 
   def call
@@ -263,7 +264,7 @@ class RetryFailedStepEnqueuer
   private
 
   attr_reader :workflow, :parent_session_id, :prompt, :agent_provider, :disable_session_resume,
-    :restart_grade_loop, :failed_step
+    :restart_grade_loop, :failed_step, :remediation
 
   def call_with_locked_job
     return failure("Workflow is not in a failed state.") unless workflow.failed?
@@ -364,6 +365,8 @@ class RetryFailedStepEnqueuer
   # step or template override take precedence later without this call site
   # learning about them.
   def remediation_for(failed_step)
+    return self.class.normalize_declared_remediation(remediation) if remediation
+
     remediation = Remediation::Resolver.call(
       problem: problem_for(failed_step),
       step: failed_step,

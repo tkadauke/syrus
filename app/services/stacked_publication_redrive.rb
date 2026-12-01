@@ -49,7 +49,9 @@ class StackedPublicationRedrive
     workflow = job.latest_workflow
     return nil unless workflow&.failed? && workflow.retry_available?
 
-    step = RetryFailedStepEnqueuer.failed_step_for(workflow)
+    step = Workflows::StepPreloader.sorted(
+      workflow.steps.where(kind: "pr_open", state: "failed"), descending: true
+    ).first
     return nil unless step&.kind == "pr_open" && step.failed?
 
     run = step.latest_run

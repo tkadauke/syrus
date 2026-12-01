@@ -45,7 +45,8 @@ module RetryJobs
             workflow:,
             failed_step: plan.step,
             disable_session_resume: plan.disable_session_resume?,
-            restart_grade_loop: plan.restart_grade_loop?
+            restart_grade_loop: plan.restart_grade_loop?,
+            remediation: plan.declaration && Remediation[plan.declaration.with, source: :step_declaration]
           }
           arguments[:agent_provider] = alternate_provider(plan) if alternate_provider_recovery?(plan)
           RetryFailedStepEnqueuer.call(**arguments)

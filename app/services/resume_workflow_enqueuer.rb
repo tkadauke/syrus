@@ -26,7 +26,8 @@ class ResumeWorkflowEnqueuer
     retry_result = RetryFailedStepEnqueuer.call(
       workflow: failed_workflow,
       parent_session_id: session.session_id,
-      prompt: Prompts::Resume.new(guidance:).to_s
+      prompt: Prompts::Resume.new(guidance:).to_s,
+      remediation: Remediation[:resume_step, source: :step_override]
     )
 
     return failure(retry_result.error) unless retry_result.success?

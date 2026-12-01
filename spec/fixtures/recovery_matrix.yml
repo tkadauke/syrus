@@ -1,7 +1,7 @@
 ---
 meta:
   step_kinds: 78
-  failure_codes: 77
+  failure_codes: 78
   synthetic_context:
     trigger_kind: initial
     workspace_available: true
@@ -371,18 +371,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -1435,6 +1435,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -3058,6 +3079,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -3607,18 +3649,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -4671,6 +4713,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -4879,7 +4942,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -4942,7 +5005,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -5026,7 +5089,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -5047,7 +5110,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -5068,7 +5131,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -5225,18 +5288,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -5509,7 +5572,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -5572,7 +5635,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -5761,7 +5824,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -5824,7 +5887,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -5908,7 +5971,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -5992,7 +6055,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -6055,7 +6118,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -6118,7 +6181,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -6139,7 +6202,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -6244,7 +6307,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -6286,9 +6349,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -6349,7 +6433,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -6370,7 +6454,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -6412,7 +6496,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -6433,7 +6517,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -7907,6 +7991,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -9530,6 +9635,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -11143,6 +11269,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -12766,6 +12913,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -12969,7 +13137,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -13032,7 +13200,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -13116,7 +13284,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -13137,7 +13305,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -13158,7 +13326,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -13315,18 +13483,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -13599,7 +13767,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -13662,7 +13830,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -13851,7 +14019,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -13914,7 +14082,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -13998,7 +14166,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -14082,7 +14250,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -14145,7 +14313,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -14208,7 +14376,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -14229,7 +14397,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -14334,7 +14502,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -14376,9 +14544,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -14439,7 +14628,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -14460,7 +14649,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -14502,7 +14691,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -14523,7 +14712,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -14933,18 +15122,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -15997,6 +16186,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -16551,18 +16761,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -17615,6 +17825,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -18169,18 +18400,18 @@ matrix:
         step_repair_semantics: publication
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -19233,6 +19464,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -19441,7 +19693,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -19504,7 +19756,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -19588,7 +19840,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -19609,7 +19861,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -19630,7 +19882,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -19787,18 +20039,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -20071,7 +20323,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -20134,7 +20386,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -20323,7 +20575,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -20386,7 +20638,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -20470,7 +20722,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -20554,7 +20806,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -20617,7 +20869,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -20680,7 +20932,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -20701,7 +20953,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -20806,7 +21058,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -20848,9 +21100,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -20911,7 +21184,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -20932,7 +21205,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -20974,7 +21247,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -20995,7 +21268,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -21405,18 +21678,18 @@ matrix:
         step_repair_semantics: publication
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -22469,6 +22742,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -23023,18 +23317,18 @@ matrix:
         step_repair_semantics: operator_review
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -24087,6 +24381,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: operator_review
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -25710,6 +26025,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -27328,6 +27664,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -27531,7 +27888,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -27594,7 +27951,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -27678,7 +28035,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -27699,7 +28056,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -27720,7 +28077,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -27877,18 +28234,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -28161,7 +28518,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -28224,7 +28581,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -28413,7 +28770,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -28476,7 +28833,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -28560,7 +28917,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -28644,7 +29001,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -28707,7 +29064,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -28770,7 +29127,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -28791,7 +29148,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -28896,7 +29253,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -28938,9 +29295,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -29001,7 +29379,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -29022,7 +29400,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -29064,7 +29442,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -29085,7 +29463,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -29149,7 +29527,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -29212,7 +29590,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -29296,7 +29674,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -29317,7 +29695,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -29338,7 +29716,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -29495,18 +29873,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -29779,7 +30157,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -29842,7 +30220,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -30031,7 +30409,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -30094,7 +30472,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -30178,7 +30556,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -30262,7 +30640,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -30325,7 +30703,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -30388,7 +30766,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -30409,7 +30787,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -30514,7 +30892,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -30556,9 +30934,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -30619,7 +31018,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -30640,7 +31039,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -30682,7 +31081,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -30703,7 +31102,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -30767,7 +31166,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -30830,7 +31229,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -30914,7 +31313,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -30935,7 +31334,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -30956,7 +31355,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -31113,18 +31512,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -31397,7 +31796,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -31460,7 +31859,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -31649,7 +32048,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -31712,7 +32111,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -31796,7 +32195,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -31880,7 +32279,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -31943,7 +32342,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -32006,7 +32405,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -32027,7 +32426,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -32132,7 +32531,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -32174,9 +32573,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -32237,7 +32657,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -32258,7 +32678,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -32300,7 +32720,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -32321,7 +32741,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -32385,7 +32805,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -32448,7 +32868,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -32532,7 +32952,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -32553,7 +32973,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -32574,7 +32994,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -32731,18 +33151,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -33015,7 +33435,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -33078,7 +33498,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -33267,7 +33687,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -33330,7 +33750,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -33414,7 +33834,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -33498,7 +33918,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -33561,7 +33981,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -33624,7 +34044,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -33645,7 +34065,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -33750,7 +34170,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -33792,9 +34212,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -33855,7 +34296,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -33876,7 +34317,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -33918,7 +34359,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -33939,7 +34380,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -34003,7 +34444,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -34066,7 +34507,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -34150,7 +34591,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -34171,7 +34612,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -34192,7 +34633,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -34349,18 +34790,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -34633,7 +35074,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -34696,7 +35137,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -34885,7 +35326,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -34948,7 +35389,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -35032,7 +35473,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -35116,7 +35557,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -35179,7 +35620,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -35242,7 +35683,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -35263,7 +35704,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -35368,7 +35809,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -35410,9 +35851,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -35473,7 +35935,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -35494,7 +35956,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -35536,7 +35998,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -35557,7 +36019,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -35621,7 +36083,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -35684,7 +36146,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -35768,7 +36230,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -35789,7 +36251,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -35810,7 +36272,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -35967,18 +36429,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -36251,7 +36713,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -36314,7 +36776,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -36503,7 +36965,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -36566,7 +37028,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -36650,7 +37112,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -36734,7 +37196,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -36797,7 +37259,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -36860,7 +37322,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -36881,7 +37343,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -36986,7 +37448,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -37028,9 +37490,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -37091,7 +37574,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -37112,7 +37595,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -37154,7 +37637,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -37175,7 +37658,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -37585,18 +38068,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -38649,6 +39132,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -40272,6 +40776,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -40821,18 +41346,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -41885,6 +42410,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -42439,18 +42985,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -43503,6 +44049,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -44057,18 +44624,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -45121,6 +45688,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -45675,18 +46263,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -46739,6 +47327,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -47293,18 +47902,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -48357,6 +48966,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -48911,18 +49541,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -49975,6 +50605,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -50529,18 +51180,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -51593,6 +52244,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -52147,18 +52819,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -53211,6 +53883,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -54834,6 +55527,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -55383,18 +56097,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -56447,6 +57161,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -57001,18 +57736,18 @@ matrix:
         step_repair_semantics: rebuild
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -58065,6 +58800,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: rebuild
+    transient_process_failure:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: fail
+        source: work_definition
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -58619,18 +59375,18 @@ matrix:
         step_repair_semantics: publication
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -59683,6 +60439,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -60237,18 +61014,18 @@ matrix:
         step_repair_semantics: publication
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -61301,6 +62078,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -61855,18 +62653,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -62919,6 +63717,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -63473,18 +64292,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -64537,6 +65356,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -65091,18 +65931,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -66155,6 +66995,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -66709,18 +67570,18 @@ matrix:
         step_repair_semantics: publication
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -67773,6 +68634,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -68327,18 +69209,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -69391,6 +70273,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -71014,6 +71917,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -71563,18 +72487,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -72627,6 +73551,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -74250,6 +75195,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -74453,7 +75419,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -74516,7 +75482,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -74600,7 +75566,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -74621,7 +75587,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -74642,7 +75608,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -74799,18 +75765,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -75083,7 +76049,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -75146,7 +76112,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -75335,7 +76301,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -75398,7 +76364,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -75482,7 +76448,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -75566,7 +76532,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -75629,7 +76595,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -75692,7 +76658,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -75713,7 +76679,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -75818,7 +76784,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -75860,9 +76826,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -75923,7 +76910,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -75944,7 +76931,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -75986,7 +76973,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -76007,7 +76994,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -76071,7 +77058,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -76134,7 +77121,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -76218,7 +77205,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -76239,7 +77226,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -76260,7 +77247,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -76417,18 +77404,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -76701,7 +77688,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -76764,7 +77751,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -76953,7 +77940,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -77016,7 +78003,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -77100,7 +78087,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -77184,7 +78171,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -77247,7 +78234,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -77310,7 +78297,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -77331,7 +78318,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -77436,7 +78423,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -77478,9 +78465,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -77541,7 +78549,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -77562,7 +78570,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -77604,7 +78612,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -77625,7 +78633,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -77689,7 +78697,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_gave_up_waiting
         retryable: true
@@ -77752,7 +78760,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: agent_resume_unavailable
         retryable: true
@@ -77836,7 +78844,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: coworker_memory_persistence_failed
         retryable: true
@@ -77857,7 +78865,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_capacity
         retryable: true
@@ -77878,7 +78886,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: database_lock
         retryable: true
@@ -78035,18 +79043,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -78319,7 +79327,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: mcp_sidecar_failure
         retryable: true
@@ -78382,7 +79390,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: missing_required_tool_call
         retryable: true
@@ -78571,7 +79579,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: process_memory_limit_exceeded
         retryable: true
@@ -78634,7 +79642,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_content_refused
         retryable: true
@@ -78718,7 +79726,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: provider_transient
         retryable: true
@@ -78802,7 +79810,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_capture_failed
         retryable: true
@@ -78865,7 +79873,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: review_evidence_verification_failed
         retryable: true
@@ -78928,7 +79936,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: run_job_crashed
         retryable: true
@@ -78949,7 +79957,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: schema_version_skew
         retryable: true
@@ -79054,7 +80062,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: stdin_race_failed
         retryable: true
@@ -79096,9 +80104,30 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -79159,7 +80188,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died
         retryable: true
@@ -79180,7 +80209,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_died_under_resource_pressure
         retryable: true
@@ -79222,7 +80251,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_checkout_invalid
         retryable: true
@@ -79243,7 +80272,7 @@ matrix:
         action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
         retryable: true
@@ -79653,18 +80682,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -80722,6 +81751,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -80808,18 +81858,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     worker_environment_missing:
       recovery_decision:
-        action: wait
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
+        action: resume_step
         source: step_declaration
       auto_retry_job:
-        action: wait
+        action: retry_fresh_session
       repair_planner:
-        action: retry_workflow
+        action: retry_failed_step
         automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: worker_environment_missing
         retryable: true
@@ -81271,18 +82321,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -82335,6 +83385,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -83958,6 +85029,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -84507,18 +85599,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -85571,6 +86663,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -86125,18 +87238,18 @@ matrix:
         step_repair_semantics: publication
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -87189,6 +88302,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -88812,6 +89946,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -90425,6 +91580,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -92048,6 +93224,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -92597,18 +93794,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -93661,6 +94858,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -94215,18 +95433,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -95279,6 +96497,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -95833,18 +97072,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -96897,6 +98136,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -97451,18 +98711,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -98515,6 +99775,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -99069,18 +100350,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -100133,6 +101414,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -100687,18 +101989,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -101751,6 +103053,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -102305,18 +103628,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -103369,6 +104692,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -103923,18 +105267,18 @@ matrix:
         step_repair_semantics: deterministic_idempotent
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -104987,6 +106331,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -106610,6 +107975,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -108223,6 +109609,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -109846,6 +111253,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -111464,6 +112892,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -112013,18 +113462,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -113077,6 +114526,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -113631,18 +115101,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -114695,6 +116165,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -115249,18 +116740,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -116313,6 +117804,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -116867,18 +118379,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -117931,6 +119443,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -118485,18 +120018,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -119549,6 +121082,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -121172,6 +122726,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -122790,6 +124365,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     uncleared_retry_until_barrier_after_success:
       recovery_decision:
         action: operator_only
@@ -123339,18 +124935,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -124403,6 +125999,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -124957,18 +126574,18 @@ matrix:
         step_repair_semantics: agentic
     git_transport_transient:
       recovery_decision:
-        action: operator_only
-        mode: operator_only
+        action: retry_fresh_session
+        mode: failed_step
       retry_failed_step_enqueuer:
-        action: defer
-        source: problem_default
+        action: resume_step
+        source: step_declaration
       auto_retry_job:
-        action: operator_only
+        action: retry_fresh_session
       repair_planner:
-        action: operator_review_retryable_failure
-        automatic: false
+        action: retry_failed_step
+        automatic: true
       lifecycle_in_place_retry:
-        scheduled: false
+        scheduled: true
       auto_retry_failure_classifier:
         classification: git_transport_transient
         retryable: true
@@ -126021,6 +127638,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    transient_process_failure:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: transient_process_failure
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker

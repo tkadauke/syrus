@@ -294,7 +294,7 @@ RSpec.describe "coworker Job lifecycle tools" do
       capability: "coworker.jobs.retry", approval_policy: "auto", scope: repository.id, actor: owner, constraints: { "mode" => "enabled" }
     )
 
-    response = Mcp::Tools::RetryJobTool.call(job_id: job.id, server_context:)
+    response = Mcp::Tools::RetryJobTool.call(job_id: job.id, mode: "implementation", server_context:)
 
     expect(response).not_to be_error
     expect(chat.pending_actions.last).to be_confirmed
