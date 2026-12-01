@@ -764,6 +764,12 @@ class WorkflowWorkspace
   end
 
   def retain_clone_checkout_failure!(error)
+    # Sanitize the clone before any diagnostic filesystem operation. The same
+    # disk or permission failure that interrupted checkout may also prevent
+    # scratch directory creation, and that failure must not strand an
+    # authenticated origin in the live workspace.
+    sanitize_retained_clone_origin!
+
     root = self.class.scratch_path_for(@workflow).join("clone-checkout-failures")
     FileUtils.mkdir_p(root)
     sequence = 1
@@ -771,7 +777,6 @@ class WorkflowWorkspace
     attempt = root.join("attempt-#{sequence}")
     FileUtils.mkdir(attempt)
 
-    sanitize_retained_clone_origin!
     File.binwrite(attempt.join("clone-output.log"), error.output.to_s)
     File.write(attempt.join("metadata.json"), JSON.pretty_generate(
       workflow_id: @workflow.id,

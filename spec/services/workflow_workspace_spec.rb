@@ -496,6 +496,48 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         expect(retained_files).not_to include(sentinel_secret)
       end
 
+      it "sanitizes the authenticated origin before diagnostic directory creation" do
+        sentinel_secret = "pre-diagnostic-secret-must-not-persist"
+        authenticated_source = "file://x-access-token:#{sentinel_secret}@localhost#{bare_remote_dir}"
+        allow(repository).to receive(:authenticated_url).and_return(authenticated_source)
+        failure_root = described_class.scratch_path_for(workflow).join("clone-checkout-failures")
+        allow(FileUtils).to receive(:mkdir_p).and_wrap_original do |original, target, *args|
+          raise Errno::ENOSPC, target.to_s if Pathname.new(target) == failure_root
+
+          original.call(target, *args)
+        end
+
+        delegate = GitRunner.new
+        interrupted = false
+        git = Object.new
+        git.define_singleton_method(:configure_author) { |*args, **options| delegate.configure_author(*args, **options) }
+        git.define_singleton_method(:run) do |*args, **options|
+          if args.first == "clone" && args.include?("--branch") && !interrupted
+            interrupted = true
+            delegate.run("clone", "--no-checkout", "--no-tags", args[-2], args.last, **options)
+            raise GitRunner::GitError.new(
+              args,
+              128,
+              "error: unable to create file app.rb: No space left on device\n" \
+                "warning: Clone succeeded, but checkout failed."
+            )
+          end
+
+          delegate.run(*args, **options)
+        end
+
+        ws = described_class.new(workflow, git: git)
+        expect { ws.setup }.to raise_error(GitRunner::GitError, /could not safely retain.*ENOSPC/m)
+
+        expect(ws.path.join(".git", "objects")).to be_directory
+        expect(sh("git -C #{ws.path} remote get-url origin").strip).to eq(repository.remote_url)
+        retained_files = ws.path.glob("**/*", File::FNM_DOTMATCH)
+          .select(&:file?)
+          .filter_map { |file| file.binread if file.size <= 1.megabyte }
+          .join
+        expect(retained_files).not_to include(sentinel_secret)
+      end
+
       it "recovers a checkout interrupted by a worker restart without another remote clone" do
         ws = described_class.new(workflow)
         FileUtils.mkdir_p(ws.path.dirname)
