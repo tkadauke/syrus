@@ -28,7 +28,7 @@ class RepoDefaultBranchSyrusYmlCache
   end
 
   def write(result:, revision:)
-    return result unless result.determined?
+    return result unless result.cacheable?
 
     Rails.cache.write(entry_key(revision), result, expires_in: ENTRY_TTL)
     Rails.cache.write(pointer_key, { "revision" => revision }, expires_in: FRESHNESS_INTERVAL)

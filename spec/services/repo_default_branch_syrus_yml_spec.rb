@@ -5,6 +5,14 @@ RSpec.describe RepoDefaultBranchSyrusYml do
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
   def resolve = described_class.new(repository: repository, user: user).resolve
 
+  around do |example|
+    previous_cache = Rails.cache
+    Rails.cache = ActiveSupport::Cache::MemoryStore.new
+    example.run
+  ensure
+    Rails.cache = previous_cache
+  end
+
   it "is unavailable when no content provider serves the repository" do
     RepositoryContent.provider_classes_override = []
 
@@ -57,6 +65,12 @@ RSpec.describe RepoDefaultBranchSyrusYml do
     expect(result.note).to match(/adversarial_review\.rounds: must be an integer/)
     expect(result.outcome).to eq(:invalid)
     expect(result).not_to be_determined
+    expect(result).to be_cacheable
+
+    cached = RepoDefaultBranchSyrusYmlCache.new(repository: repository, user: user).lookup
+    expect(cached.source).to eq(:cache_hit)
+    expect(cached.result.outcome).to eq(:invalid)
+    expect(cached.result.note).to match(/adversarial_review\.rounds: must be an integer/)
   end
 
   # The bug this distinction exists for: a failed read used to look exactly
@@ -72,6 +86,7 @@ RSpec.describe RepoDefaultBranchSyrusYml do
     expect(result.note).to eq("rate limited")
     expect(result.outcome).to eq(:unavailable)
     expect(result).not_to be_determined
+    expect(result).not_to be_cacheable
   end
 
   it "is unavailable, not absent, when the default branch cannot be resolved" do

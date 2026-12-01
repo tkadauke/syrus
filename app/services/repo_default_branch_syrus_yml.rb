@@ -38,6 +38,12 @@ class RepoDefaultBranchSyrusYml
     def loaded? = outcome == :loaded
     def absent? = outcome == :absent
 
+    # Invalid content is safe to snapshot because it is an answer about one
+    # immutable revision, even though callers must not treat it as usable
+    # configuration. Only transient inability to read the repository should
+    # leave the cache cold.
+    def cacheable? = outcome != :unavailable
+
     # True when we positively know what the repository has: a parsed config,
     # or a confirmed absence. False when we could not read it or it did not
     # parse -- the cases where acting on `config: nil` would be a guess.
@@ -64,7 +70,7 @@ class RepoDefaultBranchSyrusYml
     config = SyrusYml.new(blob.text).parse
     cache(Result.new(config: config, source: ".syrus.yml", note: nil, outcome: :loaded), revision)
   rescue SyrusYml::ParseError => e
-    Result.new(config: nil, source: ".syrus.yml", note: e.message, outcome: :invalid)
+    cache(Result.new(config: nil, source: ".syrus.yml", note: e.message, outcome: :invalid), revision)
   rescue StandardError => e
     Rails.logger.warn("[RepoDefaultBranchSyrusYml] unavailable for #{repository.slug}: #{e.class}: #{e.message}")
     unavailable(note: e.message)

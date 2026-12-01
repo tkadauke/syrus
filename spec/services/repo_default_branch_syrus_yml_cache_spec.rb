@@ -38,6 +38,20 @@ RSpec.describe RepoDefaultBranchSyrusYmlCache do
     expect(cache.lookup.result).to be_nil
   end
 
+  it "snapshots an invalid config without treating it as determined" do
+    invalid = RepoDefaultBranchSyrusYml::Result.new(
+      config: nil, source: ".syrus.yml", note: "bad config", outcome: :invalid
+    )
+
+    cache.write(result: invalid, revision: "abc123")
+
+    lookup = cache.lookup
+    expect(lookup.source).to eq(:cache_hit)
+    expect(lookup.revision).to eq("abc123")
+    expect(lookup.result.outcome).to eq(:invalid)
+    expect(lookup.result).not_to be_determined
+  end
+
   it "scopes snapshots to the reading user's authorization" do
     other_user = Factories.user(github_token: "ghp_other")
     result = RepoDefaultBranchSyrusYml::Result.new(config: SyrusYml.new("").parse, source: ".syrus.yml", note: nil)
