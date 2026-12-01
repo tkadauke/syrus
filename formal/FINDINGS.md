@@ -5165,6 +5165,26 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F193. An interrupted read crashed a running command -- fixed
+
+**Invariant.** A command's outcome is decided by the command (its exit status,
+a timeout, a kill), never by a signal that happened to land while
+`ProcessRunner` was reading its output.
+
+**Counterexample.** The full parallel suite before the push to main: one
+grader spec failed with `Errno::EINTR` raised from `output.read_nonblock` in
+`ProcessRunner#stream_output`, and passed alone and on three repeats. A
+non-blocking read of the output pipe can be interrupted by a signal, such as
+SIGCHLD from another child in a forking supervisor (where main's environment
+checks now fork) or a parallel test run. Ruby raises that instead of
+retrying, and only `IO::WaitReadable` and `EOFError` were rescued, so the
+command crashed mid-run. `drain_output` had the same gap.
+
+**Fix.** Both loops retry an interrupted read. Nothing was consumed, so the
+next iteration reads the same bytes. Spec first: "keeps streaming a command's
+output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
+delivers the output and succeeds.
+
 ## M93. One owner for every stale intent wait — proved (IntentWaitExclusive.lean)
 
 **Invariant.** A WorkIntent still `waiting` after its gates pass is claimed by

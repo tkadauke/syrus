@@ -69,6 +69,32 @@ RSpec.describe ProcessRunner, :ci_only do
     expect(Rails.logger).to have_received(:warn).with(/reaped by another waiter; its exit status is unknown/)
   end
 
+  # A non-blocking read of the output pipe can be interrupted by a signal --
+  # in a forking supervisor or a parallel test run, SIGCHLD from some other
+  # child -- and Ruby raises that as Errno::EINTR instead of retrying. The
+  # stream loop let it escape, so the whole command crashed (a flaky grader
+  # spec in the full parallel suite). An interrupted read is retried.
+  it "keeps streaming a command's output when a read is interrupted by a signal" do
+    interrupted = false
+    allow_any_instance_of(IO).to receive(:read_nonblock).and_wrap_original do |original, *args, **kwargs|
+      unless interrupted
+        interrupted = true
+        raise Errno::EINTR
+      end
+      original.call(*args, **kwargs)
+    end
+    lines = []
+
+    result = described_class.new(
+      env: {}, command: [ ruby, "-e", "sleep 0.2; puts 'hello'" ], mounts: described_class.mounts(@dir),
+      network: "grader", timeout: 5, on_output_line: ->(line) { lines << line }
+    ).run
+
+    expect(interrupted).to be(true)
+    expect(result).to be_success
+    expect(lines.join).to include("hello")
+  end
+
   it "terminates an agent process when its chat reaches an authorization checkpoint" do
     user = Factories.user
     chat = ChatSession.create!(user: user)

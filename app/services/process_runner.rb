@@ -1485,6 +1485,10 @@ class ProcessRunner
         fragmented_line = stream_lines(chunk, line_buffer, fragmented_line)
       rescue IO::WaitReadable
         next
+      rescue Errno::EINTR
+        # A signal (SIGCHLD from another child, in a forking supervisor or a
+        # parallel test run) interrupted the read; nothing was consumed.
+        next
       rescue EOFError
         break
       end
@@ -1505,6 +1509,8 @@ class ProcessRunner
       ready, = IO.select([ output ], nil, nil, 0)
       next if ready
       break
+    rescue Errno::EINTR
+      next
     rescue EOFError
       break
     end
