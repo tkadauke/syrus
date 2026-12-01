@@ -10190,7 +10190,26 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   table now carries only ids, as F177 did for activity pages, so MySQL no
   longer sorts whole evidence rows. No new invariant.
 
-Checked through main `8ed155698a`. Each loop iteration continues from there:
+- Main through `eba21a7e1b` (Mac worker environment checks published again;
+  idle iOS simulators shut down). Invariants checked:
+  - A worker is live only by its own heartbeat. The macOS updater's status
+    report had refreshed `last_heartbeat_at` every minute, so a dead Mac
+    worker looked live and a live one rarely published its capabilities or
+    environment checks. That is one source of the `no_capable_worker` holds
+    F187 now leaves to their recheck. The report now only seeds a new row.
+  - `IosSimulatorReaper` shuts a simulator down only while its host has no
+    work: no unfinished `SpawnedProcess` (agents and graders all run through
+    `ProcessRunner`) and none finished in the last ten minutes, re-checked
+    before each device. Host identity agrees: the leg runs on the host's own
+    `worker-<hostname>` queue and reads `Socket.gethostname`, which is what
+    `ProcessRunner` records. Accepted gap: a Run that starts in the
+    milliseconds between the last re-check and `simctl shutdown`, and has
+    already reached its booted simulator, can lose it, an infrastructure
+    flake, not a correctness hole.
+  - `ProcessRunner` fails a command whose child another waiter reaped,
+    instead of crashing.
+
+Checked through main `eba21a7e1b`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
