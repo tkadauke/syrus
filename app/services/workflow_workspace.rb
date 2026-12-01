@@ -37,6 +37,7 @@ class WorkflowWorkspace
   LOCK_SENTINEL = ".workspace.lock".freeze
   # Sibling directory holding the per-workflow lock files.
   LOCK_DIR = ".locks".freeze
+  PREPARATION_LOCK_DIR = ".preparation-locks".freeze
 
   # Per-workflow scratch that is derived from the workspace but is not part
   # of it: grader checkouts, prepare caches, archive staging. See
@@ -60,6 +61,7 @@ class WorkflowWorkspace
   # branch while reporting on the train. Recording the branch here makes that
   # requirement explicit, so it is either honored or raised, never guessed.
   REQUIRED_BRANCH_ARTIFACT = "workspace_required_branch".freeze
+  CLONE_CHECKOUT_RECOVERY_ARTIFACT = "clone_checkout_recovery".freeze
 
   # Raised when the workspace cannot be put on the Workflow's required
   # branch. Callers should treat this as fatal for the Step: continuing means
@@ -113,6 +115,10 @@ class WorkflowWorkspace
   # needs no .git/info/exclude entry to stay invisible.
   def self.lock_path_for(workflow)
     data_root.join("workflows", LOCK_DIR, "#{workflow.id}.lock")
+  end
+
+  def self.preparation_lock_path_for(workflow)
+    data_root.join("workflows", PREPARATION_LOCK_DIR, "#{workflow.id}.lock")
   end
 
   def self.agent_home_for(workflow, provider)
@@ -346,6 +352,11 @@ class WorkflowWorkspace
   # so no live workspace is touched. This caps disk at one workspace
   # per Job — the largest contributor to PVC fill on wedged stacks.
   def setup
+    with_preparation_lock { setup_locked }
+  end
+
+  def setup_locked
+    refuse_exhausted_clone_checkout_recovery!
     if path.exist?
       recover_invalid_checkout_if_safe!
       ensure_exclude_entry
@@ -434,6 +445,21 @@ class WorkflowWorkspace
   end
 
   private
+
+  # Solid Queue normally serializes Runs for one Job, but retries and manual
+  # repair can still enter workspace preparation concurrently. Keep the lock
+  # outside the checkout: clone is allowed to create the destination, and a
+  # worker crash releases the flock without leaving an in-workspace sentinel.
+  def with_preparation_lock
+    lock_path = self.class.preparation_lock_path_for(@workflow)
+    FileUtils.mkdir_p(lock_path.dirname)
+    File.open(lock_path, File::CREAT | File::RDWR) do |lock|
+      lock.flock(File::LOCK_EX)
+      yield
+    ensure
+      lock.flock(File::LOCK_UN)
+    end
+  end
 
   def durable_refs_containing(shas)
     checkpoint_refs = RunCheckpoint.published.where(job_id: @job.id)
@@ -571,15 +597,23 @@ class WorkflowWorkspace
         repository: @repository, user: @job.user, dest: path,
         clone_args: [ "--branch", clone_checkout_branch, "--no-tags" ], env: @env
       ) do |retry_env|
-        @git.run("clone", "--branch", clone_checkout_branch, "--no-tags", authenticated_url, path.to_s, env: @env.merge(retry_env.to_h))
+        clone_from_host!(retry_env)
       end
     rescue GitRunner::GitError => e
-      raise e unless remote_repo_empty?
-
-      notify("remote #{@repository.slug} has no branches — auto-initializing '#{clone_checkout_branch}' before continuing")
-      initialize_empty_remote!
+      if clone_checkout_failure?(e)
+        recover_clone_checkout_failure!(e)
+      elsif remote_repo_empty?
+        notify("remote #{@repository.slug} has no branches — auto-initializing '#{clone_checkout_branch}' before continuing")
+        initialize_empty_remote!
+      else
+        raise e
+      end
     end
 
+    finish_remote_clone_checkout!
+  end
+
+  def finish_remote_clone_checkout!
     @git.run("remote", "set-url", "origin", @repository.remote_url, chdir: path.to_s)
 
     if commit_sha_revision?
@@ -684,6 +718,128 @@ class WorkflowWorkspace
     checkout_main_sha!
   end
 
+  CLONE_CHECKOUT_FAILURE_PATTERN = /clone succeeded, but checkout failed/i
+  PERMANENT_CHECKOUT_FAILURE_PATTERN =
+    /no space left on device|permission denied|operation not permitted|read-only file system|invalid path|file(?:name)? too long|filename collision|would overwrite/i
+
+  def clone_from_host!(retry_env)
+    @git.run(
+      "clone", "--branch", clone_checkout_branch, "--no-tags", authenticated_url, path.to_s,
+      env: @env.merge(retry_env.to_h)
+    )
+  end
+
+  def recover_clone_checkout_failure!(error)
+    diagnostic = retain_clone_checkout_failure!(error)
+    unless transient_clone_checkout_failure?(error)
+      raise clone_checkout_terminal_error(error, diagnostic, "checkout failure is not safely retryable")
+    end
+
+    begin
+      reconstruct_checkout_from!(diagnostic.fetch(:worktree))
+    rescue StandardError => recovery_error
+      FileUtils.rm_rf(path.to_s) if path.exist?
+      raise clone_checkout_terminal_error(
+        error,
+        diagnostic,
+        "the single local recovery attempt failed: #{recovery_error.class}: #{recovery_error.message}"
+      )
+    end
+
+    notify("recovered clone checkout locally from retained objects at #{diagnostic.fetch(:worktree)}")
+    record_clone_checkout_recovery!(
+      "status" => "recovered",
+      "expected_sha" => @clone_checkout_sha,
+      "diagnostic_path" => diagnostic.fetch(:root).to_s
+    )
+  end
+
+  def clone_checkout_failure?(error)
+    error.output.to_s.match?(CLONE_CHECKOUT_FAILURE_PATTERN)
+  end
+
+  def transient_clone_checkout_failure?(error)
+    output = error.output.to_s
+    !output.match?(PERMANENT_CHECKOUT_FAILURE_PATTERN) && !output.match?(GitTransportErrors::PERMANENT_PATTERN)
+  end
+
+  def retain_clone_checkout_failure!(error)
+    root = self.class.scratch_path_for(@workflow).join("clone-checkout-failures")
+    FileUtils.mkdir_p(root)
+    sequence = 1
+    sequence += 1 while root.join("attempt-#{sequence}").exist?
+    attempt = root.join("attempt-#{sequence}")
+    FileUtils.mkdir(attempt)
+
+    # Never retain an authenticated origin URL in diagnostic state.
+    @git.run("remote", "set-url", "origin", @repository.remote_url, chdir: path.to_s)
+    File.binwrite(attempt.join("clone-output.log"), error.output.to_s)
+    File.write(attempt.join("metadata.json"), JSON.pretty_generate(
+      workflow_id: @workflow.id,
+      branch: clone_checkout_branch,
+      expected_sha: @clone_checkout_sha,
+      captured_at: Time.current.iso8601,
+      command: error.command
+    ))
+    worktree = attempt.join("worktree")
+    FileUtils.mv(path.to_s, worktree.to_s)
+    { root: attempt, worktree: worktree }
+  rescue StandardError => diagnostic_error
+    raise clone_checkout_terminal_error(
+      error,
+      { root: path, worktree: path },
+      "could not safely retain the failed checkout: #{diagnostic_error.class}: #{diagnostic_error.message}"
+    )
+  end
+
+  def reconstruct_checkout_from!(failed_worktree)
+    expected_sha = @clone_checkout_sha.presence
+    raise "the requested branch SHA was not recorded" unless expected_sha
+
+    @git.run("cat-file", "-e", "#{expected_sha}^{commit}", chdir: failed_worktree.to_s)
+    @git.run("fsck", "--connectivity-only", "--no-dangling", chdir: failed_worktree.to_s)
+    FileUtils.mkdir_p(path)
+    @git.run("init", chdir: path.to_s)
+    @git.run("remote", "add", "origin", @repository.remote_url, chdir: path.to_s)
+    @git.run("fetch", "--no-tags", failed_worktree.to_s, expected_sha, chdir: path.to_s, env: @env)
+    @git.run("checkout", "-B", clone_checkout_branch, expected_sha, chdir: path.to_s)
+    actual_sha = @git.run("rev-parse", "HEAD", chdir: path.to_s).strip
+    raise "reconstructed HEAD #{actual_sha} does not match requested #{expected_sha}" unless actual_sha == expected_sha
+  end
+
+  def clone_checkout_terminal_error(original, diagnostic, reason)
+    record_clone_checkout_recovery!(
+      "status" => "failed",
+      "reason" => reason,
+      "expected_sha" => @clone_checkout_sha,
+      "diagnostic_path" => diagnostic.fetch(:root).to_s
+    )
+    output = "#{original.output}\n\nSyrus clone-checkout recovery: #{reason}. " \
+      "Original checkout retained at #{diagnostic.fetch(:worktree)}; output retained at " \
+      "#{diagnostic.fetch(:root).join('clone-output.log')}."
+    GitRunner::GitError.new(original.command, original.exit_status, output)
+  end
+
+  def record_clone_checkout_recovery!(attributes)
+    @workflow.set_artifact!(CLONE_CHECKOUT_RECOVERY_ARTIFACT, attributes.merge("recorded_at" => Time.current.iso8601))
+  rescue StandardError => error
+    Rails.logger.warn("[WorkflowWorkspace] could not record clone checkout recovery: #{error.class}: #{error.message}")
+  end
+
+  def refuse_exhausted_clone_checkout_recovery!
+    recovery = @workflow.artifact(CLONE_CHECKOUT_RECOVERY_ARTIFACT)
+    return unless recovery.is_a?(Hash) && recovery["status"] == "failed"
+
+    reason = recovery["reason"].presence || "the recovery budget was exhausted"
+    diagnostic_path = recovery["diagnostic_path"].presence || self.class.scratch_path_for(@workflow)
+    raise GitRunner::GitError.new(
+      [ "clone", "--branch", clone_checkout_branch, "origin", path.to_s ],
+      128,
+      "Syrus clone-checkout recovery previously failed: #{reason}. " \
+        "No further clone was attempted; inspect retained diagnostics at #{diagnostic_path}."
+    )
+  end
+
   # Until pr_open pushes it, a new Job branch exists only in the workspace and
   # in the checkpoints this Workflow's own mutation Runs published. A Run
   # placed on a worker without the workspace lands here with no remote branch,
@@ -763,7 +919,9 @@ class WorkflowWorkspace
         chdir: path.dirname.to_s, env: @env
       )
     end
-    ls_remote_ref_sha(refs, "refs/heads/#{branch}").present?
+    sha = ls_remote_ref_sha(refs, "refs/heads/#{branch}")
+    @clone_checkout_sha = sha if branch == clone_checkout_branch || @clone_checkout_branch.nil?
+    sha.present?
   end
 
   def recoverable_missing_direct_base_branch?(branch)
@@ -927,6 +1085,18 @@ class WorkflowWorkspace
         128,
         "#{message}; refusing to discard possible agent work"
       )
+    end
+    if path.join(".git").directory? && local_source_path.blank?
+      validate_clone_checkout_branch!
+      interrupted = GitRunner::GitError.new(
+        [ "clone", "--branch", clone_checkout_branch, "origin", path.to_s ],
+        128,
+        "Resource temporarily unavailable after object transfer; worker restarted before checkout completed. " \
+          "Clone succeeded, but checkout failed."
+      )
+      recover_clone_checkout_failure!(interrupted)
+      finish_remote_clone_checkout!
+      return
     end
 
     recovery_ref = published_workspace_recovery_ref

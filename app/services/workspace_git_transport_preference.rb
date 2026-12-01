@@ -37,7 +37,11 @@ module WorkspaceGitTransportPreference
         op.call(transport.url, transport.env)
         verified = verify ? verify.call : (verify_sha.blank? || git_object_present?(verify_sha))
         return true if verified
-      rescue GitRunner::GitError, RepositoryContent::Error
+      rescue GitRunner::GitError => error
+        # Object transfer completed; the workspace owns a bounded local
+        # checkout recovery and must retain this destination for diagnostics.
+        raise if error.output.to_s.match?(/clone succeeded, but checkout failed/i)
+      rescue RepositoryContent::Error
         nil
       end
     end
@@ -88,6 +92,11 @@ module WorkspaceGitTransportPreference
       FileUtils.rm_rf(dest.to_s) if dest.exist?
       fallback.call(attempt.zero? ? {} : HTTP1_GIT_ENV)
     rescue GitRunner::GitError => e
+      # A clone whose transfer completed is handled by the workspace using
+      # its on-disk object database. A second remote clone would discard the
+      # most useful diagnostic state and bypass that recovery's strict budget.
+      raise if e.output.to_s.match?(/clone succeeded, but checkout failed/i)
+
       delay = HOSTING_PLATFORM_CLONE_RETRY_DELAYS[attempt]
       raise unless delay && GitTransportErrors.transient?(e.message)
 
