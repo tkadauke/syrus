@@ -5165,6 +5165,32 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F195. A full disk during clone checkout blocked the Workflow's workspace for good -- fixed (NY50: A)
+
+**Invariant.** A Workflow's workspace setup is refused for good only after a
+failure that is a property of the work. A condition of the host that clears on
+its own never blocks it permanently.
+
+**Counterexample.** Main's clone-checkout recovery (`ad10d2e4f5`) listed "no
+space left on device" among the permanent checkout failures. A clone that ran
+out of disk was therefore marked `clone_checkout_recovery: failed`, and every
+later `setup` of that Workflow refused without cloning. The prune job usually
+frees the disk within the hour, but retrying the failed step or the
+reconciler's workspace recovery could never succeed for that Workflow; only a
+fresh Workflow could.
+
+**Fix.** Operator decision NY50 (A). Disk exhaustion ("no space left on
+device", "disk quota exceeded") is a capacity failure, transient for
+classification, so it gets the one local reconstruction. A recovery that
+fails for capacity reasons is recorded as `capacity`, which does not block
+later setups, and its retained partial clone is dropped (the output log and
+metadata stay) so repeated attempts do not keep filling a full disk.
+Deterministic failures (invalid paths, permission errors, name collisions)
+still record `failed` and block. Specs first: "treats disk exhaustion as
+transient" (main's "does not retry disk exhaustion" reversed) and "does not
+block later setups after a capacity failure, and keeps only its logs" (status
+was `failed`, worktree retained); the deterministic cases still block.
+
 ## F194. Workspace cleanup left each Workflow's preparation lock file behind -- fixed
 
 **Invariant.** Cleaning up a terminal Workflow's workspace removes everything

@@ -2203,8 +2203,8 @@
         "merge_train_invalid_workspace_rebuilds"
       ],
       "status": "partial",
-      "done_by": "F26, F185",
-      "notes": "Production: 1,275 executions all-time; 113 of the latest 150 skipped 'Workflow is no longer active' -- the classifier also flagged failed Workflows awaiting retry, which the repair never acts on. Fixed F26 (Agreement.ws_after_actionable). Still open: modelling storage loss as an environment action and proving recovery leaves no Run pinned to the lost storage key. Lead L7: recovery rebuilds on the current worker and records it as owner, then requeues stranded Runs with ignore_workflow_affinity, so they may run on a worker without the rebuilt workspace and rebuild again (converges, wasteful). Code reading: requeued Runs are unpinned and a still-running mutation returns retry_required, so no Run stays pinned to the lost key; not yet modelled. F185 (2026-11-30): a distributed grader's host-admission deferrals exhausted the pinned budget and cleared the Workflow's affinity (storage marked lost), so the next pass rebuilt an intact workspace. Pinned-budget checks now exclude distributed parallel Runs. Lead L29: two more landing Workflows flagged with no owner recorded and no budget repair first. Main's clone-checkout recovery (2026-12-01): a failed recovery marks the Workflow so every later setup refuses, including after a transient disk-full: NY50."
+      "done_by": "F26, F185, F195",
+      "notes": "Production: 1,275 executions all-time; 113 of the latest 150 skipped 'Workflow is no longer active' -- the classifier also flagged failed Workflows awaiting retry, which the repair never acts on. Fixed F26 (Agreement.ws_after_actionable). Still open: modelling storage loss as an environment action and proving recovery leaves no Run pinned to the lost storage key. Lead L7: recovery rebuilds on the current worker and records it as owner, then requeues stranded Runs with ignore_workflow_affinity, so they may run on a worker without the rebuilt workspace and rebuild again (converges, wasteful). Code reading: requeued Runs are unpinned and a still-running mutation returns retry_required, so no Run stays pinned to the lost key; not yet modelled. F185 (2026-11-30): a distributed grader's host-admission deferrals exhausted the pinned budget and cleared the Workflow's affinity (storage marked lost), so the next pass rebuilt an intact workspace. Pinned-budget checks now exclude distributed parallel Runs. Lead L29: two more landing Workflows flagged with no owner recorded and no budget repair first. Main's clone-checkout recovery (2026-12-01): a failed recovery marks the Workflow so every later setup refuses, including after a transient disk-full: NY50. F195 (NY50: A): a capacity failure no longer blocks the Workflow's later setups."
     },
     {
       "id": "workspace-prune-risk",
@@ -4089,7 +4089,7 @@
         "C. Keep it as is: a Workflow whose checkout failed is replaced by a fresh Workflow, never retried in place."
       ],
       "recommendation": "A. The refusal exists so a deterministic failure is not retried forever; disk-full is not deterministic, and the prune job is the thing that fixes it.",
-      "decision": null
+      "decision": "A (2026-12-01, answered on the lean-plan site). Implemented as F195."
     }
   ]
 }

@@ -724,7 +724,12 @@ class WorkflowWorkspace
 
   CLONE_CHECKOUT_FAILURE_PATTERN = /clone succeeded, but checkout failed/i
   PERMANENT_CHECKOUT_FAILURE_PATTERN =
-    /no space left on device|permission denied|operation not permitted|read-only file system|invalid path|file(?:name)? too long|filename collision|would overwrite/i
+    /permission denied|operation not permitted|read-only file system|invalid path|file(?:name)? too long|filename collision|would overwrite/i
+  # A full disk is a property of the host, not of the work: the prune job
+  # frees it. It gets the one local reconstruction like any transient failure,
+  # and a failure caused by it never blocks the Workflow's later setups
+  # (NY50).
+  CAPACITY_CHECKOUT_FAILURE_PATTERN = /no space left on device|disk quota exceeded/i
 
   def clone_from_host!(retry_env)
     @git.run(
@@ -837,8 +842,13 @@ class WorkflowWorkspace
   end
 
   def clone_checkout_terminal_error(original, diagnostic, reason)
+    capacity = capacity_clone_checkout_failure?(original, reason)
+    # Retained partial clones are diagnostics; on a full disk they are also
+    # the problem. Keep the logs and metadata, drop the worktree, so repeated
+    # attempts do not keep filling the disk they are waiting on.
+    discard_retained_worktree!(diagnostic) if capacity
     record_clone_checkout_recovery!(
-      "status" => "failed",
+      "status" => capacity ? "capacity" : "failed",
       "reason" => reason,
       "expected_sha" => @clone_checkout_sha,
       "diagnostic_path" => diagnostic.fetch(:root).to_s
@@ -851,6 +861,19 @@ class WorkflowWorkspace
     end
     output = "#{original.output}\n\nSyrus clone-checkout recovery: #{reason}. #{retained_output}"
     GitRunner::GitError.new(original.command, original.exit_status, output)
+  end
+
+  def capacity_clone_checkout_failure?(original, reason)
+    original.output.to_s.match?(CAPACITY_CHECKOUT_FAILURE_PATTERN) || reason.to_s.match?(CAPACITY_CHECKOUT_FAILURE_PATTERN)
+  end
+
+  def discard_retained_worktree!(diagnostic)
+    worktree = diagnostic.fetch(:worktree)
+    return if worktree == path || !worktree.exist?
+
+    FileUtils.rm_rf(worktree.to_s)
+  rescue StandardError => error
+    Rails.logger.warn("[WorkflowWorkspace] could not discard retained clone after a capacity failure: #{error.class}: #{error.message}")
   end
 
   def record_clone_checkout_recovery!(attributes)

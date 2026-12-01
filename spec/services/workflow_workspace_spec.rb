@@ -248,13 +248,63 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(true)
     end
 
-    it "does not retry disk exhaustion" do
+    # NY50 (decided A): a full disk is not a property of the work -- the prune
+    # job frees it -- so it gets the one local reconstruction like any other
+    # transient checkout failure.
+    it "treats disk exhaustion as transient" do
       error = GitRunner::GitError.new(
         %w[clone origin workspace], 128,
         "fatal: cannot create file: No space left on device\nwarning: Clone succeeded, but checkout failed."
       )
 
+      expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(true)
+    end
+
+    it "still does not retry a deterministic checkout failure" do
+      error = GitRunner::GitError.new(
+        %w[clone origin workspace], 128,
+        "error: invalid path 'con/aux'\nwarning: Clone succeeded, but checkout failed."
+      )
+
       expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(false)
+    end
+
+    # NY50 (decided A): a failed recovery used to mark the Workflow so every
+    # later setup refused without cloning -- for a full disk too, which the
+    # prune job usually clears. A capacity failure is recorded without that
+    # block, and its retained partial clone is dropped (only the logs stay), so
+    # repeated attempts on a full disk do not keep filling it.
+    it "does not block later setups after a capacity failure, and keeps only its logs" do
+      attempt = described_class.scratch_path_for(workflow).join("clone-checkout-failures", "attempt-1")
+      worktree = attempt.join("worktree")
+      FileUtils.mkdir_p(worktree)
+      File.write(attempt.join("clone-output.log"), "No space left on device")
+      error = GitRunner::GitError.new(
+        %w[clone origin workspace], 128,
+        "fatal: write error: No space left on device\nwarning: Clone succeeded, but checkout failed."
+      )
+
+      raised = workspace.send(:clone_checkout_terminal_error, error, { root: attempt, worktree: worktree }, "disk full")
+
+      expect(raised).to be_a(GitRunner::GitError)
+      expect(workflow.reload.artifact(described_class::CLONE_CHECKOUT_RECOVERY_ARTIFACT)["status"]).to eq("capacity")
+      expect(worktree).not_to exist
+      expect(attempt.join("clone-output.log")).to exist
+      expect { described_class.new(workflow).send(:refuse_exhausted_clone_checkout_recovery!) }.not_to raise_error
+    end
+
+    it "still blocks later setups after a deterministic failure" do
+      attempt = described_class.scratch_path_for(workflow).join("clone-checkout-failures", "attempt-1")
+      FileUtils.mkdir_p(attempt.join("worktree"))
+      error = GitRunner::GitError.new(
+        %w[clone origin workspace], 128,
+        "error: invalid path 'con/aux'\nwarning: Clone succeeded, but checkout failed."
+      )
+
+      workspace.send(:clone_checkout_terminal_error, error, { root: attempt, worktree: attempt.join("worktree") }, "invalid path")
+
+      expect { described_class.new(workflow).send(:refuse_exhausted_clone_checkout_recovery!) }
+        .to raise_error(GitRunner::GitError, /previously failed/)
     end
   end
 
