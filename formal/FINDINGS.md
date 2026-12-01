@@ -10321,7 +10321,16 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   (`stranded_landing_job`, 06:22). The unit keeps its member Job locks, so no
   second bundle can take them, and it resumes when the provider recovers.
 
-Checked through main `e756deb684`. Each loop iteration continues from there:
+- Main through `50a4bd9a69` (Job detail reads a cached default-branch
+  `.syrus.yml` and refreshes it in the background; design-doc tab fix; spec
+  isolation). Checked: the cache is read only by the Job detail payload.
+  Execution-affecting readers (`ExternalPrBotPolicy`, deploy and preview
+  availability) still call `resolve`, which reads fresh and only writes the
+  cache. Keys carry the repository, the user and the default branch, so a
+  snapshot is never served across users, and `:unavailable` is never cached
+  as an answer. No new invariant.
+
+Checked through main `50a4bd9a69`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
