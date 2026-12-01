@@ -37,6 +37,15 @@ RSpec.describe DesignDocs::WorkspaceTabs do
     expect(described_class).not_to have_received(:referenced_design_doc_ids)
   end
 
+  it "does not scan chat messages when the user can see no design docs" do
+    chat_session.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "See DOC-1" } ])
+    allow(described_class).to receive(:referenced_design_doc_ids).and_call_original
+
+    expect(described_class.available_for?(chat_session)).to be(false)
+    expect(described_class.workspace_data(chat_session)).to include(design_doc_ids: [])
+    expect(described_class).not_to have_received(:referenced_design_doc_ids)
+  end
+
   it "is available for visible DOC references mentioned in chat messages" do
     doc = DesignDoc.create!(owner_user: user, title: "Referenced", markdown: "Body", visibility: "private")
     chat_session.messages.create!(role: "user", content: { "text" => "Discuss #{doc.display_id}" })
