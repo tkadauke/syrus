@@ -63,19 +63,20 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
-  it "auto-detects from the source checkout before a product runtime checkout exists" do
+  it "auto-detects from current source instead of an existing stale product runtime checkout" do
     product_repository = Factories.repository(user: user, owner: "acme", name: "product")
     chat_session.chat_attachments.create!(attachable: product_repository)
 
     Dir.mktmpdir do |source_workspace|
-      runtime_workspace = File.join(source_workspace, "missing-runtime-checkout")
+      runtime_workspace = File.join(source_workspace, "stale-runtime-checkout")
+      FileUtils.mkdir_p(runtime_workspace)
       allow(ChatWorkspace).to receive(:repo_path_for)
         .with(chat_session, product_repository).and_return(Pathname.new(source_workspace))
       allow(ChatWorkspace).to receive(:runtime_workspace_path_for)
         .with(chat_session, product_repository).and_return(Pathname.new(runtime_workspace))
       stub_source_refresh(product_repository, runtime_workspace)
       expect(stub_runtime_provider_class).to receive(:detect)
-        .with(product_repository, hash_including(workspace_path: source_workspace)).and_call_original
+        .with(product_repository, hash_including(workspace_path: source_workspace)).and_return(true)
       expect_any_instance_of(stub_runtime_provider_class).to receive(:start_session)
         .with(runtime_workspace, hash_including(workspace_path: runtime_workspace)).and_call_original
 
