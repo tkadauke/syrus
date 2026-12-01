@@ -2949,6 +2949,32 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(reconcile(job_id: gated_job.id).issues.map(&:kind)).to include("queued_step_without_run")
   end
 
+  # Regression: a low-usage provider pause blocked a merge train's WorkUnit
+  # for a day in front of its grader_collect, after every grader had finished.
+  # The pause does not gate a started Workflow's non-agentic Step, so that
+  # block is no deliberate wait for it; it still is for an agentic Step.
+  it "flags a non-agentic Step behind a provider-availability block, but not an agentic one" do
+    held_job = Factories.job_record(state: "running")
+    held = WorkUnits::Launcher.instantiate(kind: "initial", job: held_job)
+    held.update_columns(state: "running", started_at: 2.hours.ago)
+    first, second = held.steps.order(:position).first(2)
+    first.update_columns(state: "succeeded", started_at: 2.hours.ago, finished_at: 1.hour.ago)
+    first.runs.create!(job: held_job, trigger_kind: "initial", state: "succeeded", started_at: 2.hours.ago, finished_at: 1.hour.ago)
+    second.update_columns(kind: "grader_collect", state: "queued", created_at: 2.hours.ago, updated_at: 2.hours.ago)
+    held.work_unit.block!(
+      reason: WorkUnits::Gates::ProviderAvailability::REASON,
+      blocked_until: 1.day.from_now,
+      details: { "phase_step_id" => second.id }
+    )
+
+    issue = kind(reconcile(job_id: held_job.id), :queued_step_without_run)
+    expect(issue).to have_attributes(recommended_repair_action: "resume_queued_step")
+    expect(issue.affected_ids).to include(step_ids: [ second.id ])
+
+    second.update_columns(kind: "implement")
+    expect(reconcile(job_id: held_job.id).issues.map(&:kind)).not_to include("queued_step_without_run")
+  end
+
   # Grader fan-out admission holds ready graders back until fleet capacity
   # frees up. Production: a 100-grader fan-out drew 44 "no Run was created"
   # errors in one pass while its graders were being released steadily.

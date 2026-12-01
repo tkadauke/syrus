@@ -1217,7 +1217,10 @@ module WorkEngine
         # A pause, or a gate whose own recheck is still due, holds the next
         # phase on purpose; resuming it can only be refused (classifier/executor
         # agreement, formal/SyrusModel/Agreement.lean `Actionable`).
-        next if workflow.work_unit&.deliberate_wait?
+        # A provider pause blocking the unit is no hold on a Step it does not
+        # gate (a started Workflow's non-agentic Step): that Step sat queued
+        # behind a day-long low-usage pause with nothing left to wake it.
+        next if workflow.work_unit&.deliberate_wait_for?(step)
         next if grader_admission_holding?(workflow, step)
         next if retry_backoff_pending?(step)
 

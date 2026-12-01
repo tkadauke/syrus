@@ -165,7 +165,10 @@ setting a provider's threshold to 0 only stops Syrus from pausing early on low
 remaining usage, not from pausing when the provider is already provably down.
 When any of those conditions hold, Syrus records `pause_reason:
 provider_availability` and schedules a recheck instead of creating the next
-Run. Running steps finish first. Codex and
+Run. Running steps finish first. Once a Workflow has started, the pause holds
+only Steps that call the agent: deterministic Steps such as graders, the grader
+collect, publishing, and landing keep running on a paused provider, and the
+Workflow pauses when it reaches its next agentic Step. Codex and
 Claude rechecks refresh the usage snapshot when stale so Workflows resume
 automatically once usage is above threshold; providers without a usage probe,
 including Muse, still participate in credential/configuration checks and in

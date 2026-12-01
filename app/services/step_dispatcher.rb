@@ -958,8 +958,12 @@ class StepDispatcher
   def self.provider_availability_deferred?(step, workflow, candidate: nil)
     return false if step.runs.any?
     return false if step.details.to_h["panel_execution"]
+    unless ProviderAvailabilityPause.gates_step?(step, workflow: workflow)
+      clear_start_blocked!(workflow, PROVIDER_AVAILABILITY_BLOCK_REASON)
+      return false
+    end
 
-    provider_pause = ProviderAvailabilityPause.call(
+    provider_pause =ProviderAvailabilityPause.call(
       workflow: workflow,
       task_key: provider_task_key_for(step, workflow),
       trigger: step_specific_provider_task_key?(step, workflow) ? provider_invocation_for(step) : nil,

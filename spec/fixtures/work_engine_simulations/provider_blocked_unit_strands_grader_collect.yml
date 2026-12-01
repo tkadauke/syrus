@@ -1,0 +1,86 @@
+# The stranded state a misapplied provider pause left in production: a running
+# merge-train grade loop whose graders are all terminal, a `grader_collect`
+# queued with no Run, and a WorkUnit blocked on `provider_availability` until
+# the provider's usage resets a day later. Nothing but that far-off recheck was
+# set to wake the collect, and the reconciler skipped the Step because the
+# block looked like a deliberate wait.
+#
+# The collect never calls an agent, so the pause does not hold it: the
+# reconciler must flag `queued_step_without_run` and resume the Step.
+name: provider-blocked unit strands a grader collect
+features:
+  distributed_workflow_dag: true
+user:
+  agent_provider: codex
+repository:
+  owner: simulation
+  name: provider-blocked-unit-strands-grader-collect
+  distributed_workflow_dag_enabled: true
+max_ticks: 40
+jobs:
+  job:
+    title: Provider-blocked unit strands a grader collect
+    state: running
+    agent_provider: codex
+    workflow:
+      kind: initial
+      state: running
+      work_unit:
+        state: blocked
+        blocked_reason: provider_availability
+        blocked_until: "2099-01-01T09:00:00Z"
+      steps:
+        - key: fanout
+          kind: grader_fanout
+          state: succeeded
+          iteration: 1
+          loop_id: grade-loop
+          created_at: "2026-09-18T16:00:00Z"
+          run:
+            state: succeeded
+        - key: lint
+          kind: grader
+          state: failed
+          iteration: 1
+          loop_id: grade-loop
+          created_at: "2026-09-18T16:00:00Z"
+          depends_on:
+            - fanout
+          next_step: collect
+          details:
+            name: lint
+            required: true
+          run:
+            state: failed
+        - key: collect
+          kind: grader_collect
+          state: queued
+          iteration: 1
+          loop_id: grade-loop
+          created_at: "2026-09-18T16:00:00Z"
+          depends_on:
+            - lint
+        - key: pr_open
+          kind: pr_open
+          state: queued
+outcomes:
+  default: success
+events:
+  - name: exhaust codex usage
+    once: true
+    when:
+      workflow:
+        job: job
+        state: running
+    do:
+      exhaust_provider_usage: codex
+expect:
+  jobs:
+    job:
+      - implemented
+  queues:
+    active_runs: empty
+  events:
+    - queued_step_without_run
+    - "grader_collect -> success"
+    - "pr_open -> success"

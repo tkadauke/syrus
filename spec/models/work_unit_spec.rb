@@ -14,6 +14,24 @@ RSpec.describe WorkUnit do
     expect(unit).not_to be_terminal
   end
 
+  # A provider-availability block is a deliberate wait only for a Step the
+  # provider pause gates; a merge train's grader_collect was left queued
+  # behind one for a day because the reconciler treated it as a wait.
+  it "does not treat a provider-availability block as a wait for a step the pause does not gate" do
+    unit = described_class.new(state: "blocked", blocked_reason: "provider_availability", blocked_until: 1.day.from_now)
+    step = Step.new(kind: "grader_collect")
+
+    allow(ProviderAvailabilityPause).to receive(:gates_step?).with(step).and_return(false)
+    expect(unit.deliberate_wait_for?(step)).to be(false)
+
+    allow(ProviderAvailabilityPause).to receive(:gates_step?).with(step).and_return(true)
+    expect(unit.deliberate_wait_for?(step)).to be(true)
+
+    unit.blocked_reason = "ci_repair_safety"
+    allow(ProviderAvailabilityPause).to receive(:gates_step?).with(step).and_return(false)
+    expect(unit.deliberate_wait_for?(step)).to be(true)
+  end
+
   it "validates state and blocked reason vocabularies" do
     unit = described_class.new(work_intent: intent, kind: "initial", state: "bogus", scope_type: "job",
                                blocked_reason: "mystery")

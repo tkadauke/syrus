@@ -190,7 +190,10 @@ historical workflow stays immutable.
 Provider availability is tracked per user/provider/account. Usage-limit
 signals can pause matching work, while successful evidence can clear a hard
 rate-limit circuit. Low remaining quota is a warning unless it crosses the
-configured per-agent threshold.
+configured per-agent threshold. A pause holds new work and the agent steps of
+work already running; a started workflow's deterministic steps (graders, the
+grader collect, landing) keep running and the workflow waits at its next agent
+step.
 
 Operators can recheck usage and, when appropriate, override a provider pause.
 Overrides should be used when the account situation changed outside Syrus,

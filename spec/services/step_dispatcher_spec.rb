@@ -1244,6 +1244,37 @@ RSpec.describe StepDispatcher, :ci_only do
       )
     end
 
+    # Regression: a merge train's last grader failed while the provider was
+    # below its low-usage threshold. The pause blocked the WorkUnit until the
+    # usage reset a day later in front of grader_collect, which never calls an
+    # agent, so the grade loop and the landing lane behind it stalled.
+    it "dispatches a started workflow's non-agentic step while provider usage is exhausted" do
+      unit = attach_work_unit(workflow, state: "running")
+      workflow.update!(state: "running", started_at: 1.minute.ago, agent_provider: "codex")
+      s1.update_columns(kind: "grader", state: "failed", started_at: 1.minute.ago, finished_at: Time.current)
+      s1.runs.create!(job: job, trigger_kind: "initial", state: "failed", started_at: 1.minute.ago, finished_at: Time.current)
+      s2.update_columns(kind: "grader_collect")
+      allow(App::ProviderAvailability).to receive(:for_user).and_return(
+        {
+          provider: "codex",
+          label: "Codex",
+          state: "exhausted",
+          usage_exhausted: true,
+          retry_after: 1.day.from_now.iso8601,
+          message: "Codex usage limit has been reached.",
+          usage: { remaining_percent: 0.0, observed_at: Time.current.iso8601 }
+        }
+      )
+      expect(ProviderAvailabilityPause.call(workflow: workflow)).to be_pause
+
+      expect {
+        described_class.advance_from(s1)
+      }.to change { s2.runs.count }.by(1)
+
+      expect(unit.reload).not_to be_blocked
+      expect(workflow.reload.artifact("pause_reason")).to be_nil
+    end
+
     it "uses an adversarial_review task-key override for that step without changing the workflow default" do
       allow(AgentProviders.for("claude")).to receive(:available_models).and_return([])
       allow(AgentProviders.for("codex")).to receive(:available_models).and_return([])

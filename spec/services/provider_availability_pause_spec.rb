@@ -1,6 +1,39 @@
 require "rails_helper"
 
 RSpec.describe ProviderAvailabilityPause do
+  # The pause protects the provider's usage. A non-agentic Step of a Workflow
+  # that already started spends none of it; holding one stalled a merge
+  # train's grader_collect for a day behind a low-usage pause.
+  describe ".gates_step?" do
+    let(:owner) { Factories.job }
+    let(:fresh) { Workflow.create!(job: owner, trigger_kind: "initial") }
+
+    def step_on(target, kind)
+      Step.create!(workflow: target, kind: kind, position: target.steps.maximum(:position).to_i + 1)
+    end
+
+    it "exempts only a started workflow's non-agentic step" do
+      collect = step_on(fresh, "grader_collect")
+      implement = step_on(fresh, "implement")
+
+      expect(described_class.gates_step?(collect)).to be(true)
+      expect(described_class.gates_step?(implement)).to be(true)
+
+      collect.runs.create!(job: owner, trigger_kind: "initial", state: "failed", finished_at: Time.current)
+
+      expect(described_class.gates_step?(collect)).to be(false)
+      expect(described_class.gates_step?(implement)).to be(true)
+    end
+
+    it "gates a step whose kind is no longer registered" do
+      step = step_on(fresh, "grader_collect")
+      step.runs.create!(job: owner, trigger_kind: "initial", state: "failed", finished_at: Time.current)
+      step.update_columns(kind: "unregistered_plugin_kind")
+
+      expect(described_class.gates_step?(step.reload)).to be(true)
+    end
+  end
+
   let(:user) { Factories.user(claude_oauth_token: "sk-ant-oat01-abc") }
   let(:job) { Factories.job(user: user, repository: Factories.repository(user: user)) }
   let(:workflow) { job.latest_workflow.tap { |w| w.update!(agent_provider: "claude") } }

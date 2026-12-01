@@ -39,7 +39,10 @@ structure QueuedStep where
   graceElapsed : Bool     -- the grace since creation (or the reopen) and since the upstream handoff
                           -- settled has passed (F189); time only moves it from false to true
   handoffReady : Bool     -- `deferred_phase_handoff_ready?`
-  held : Bool             -- a deliberate wait, grader admission or a pending backoff
+  held : Bool             -- a deliberate wait, grader admission or a pending backoff;
+                          -- a WorkUnit's provider-availability block is a deliberate wait
+                          -- only for a Step the provider pause gates
+                          -- (`WorkUnit#deliberate_wait_for?`)
   deriving DecidableEq, Repr
 
 def all : List QueuedStep := Id.run do
