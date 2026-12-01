@@ -23,8 +23,18 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
   def with_workspace
     Dir.mktmpdir do |dir|
       allow(ChatWorkspace).to receive(:repo_path_for).with(chat_session, repository).and_return(Pathname.new(dir))
+      allow(ChatWorkspace).to receive(:refresh_runtime_source!).with(chat_session, repository).and_return(
+        workspace_path: dir, source_revision: "current-sha", source_target_ref: "main", source_target_revision: "current-sha"
+      )
       yield dir
     end
+  end
+
+  def stub_source_refresh(target_repository, workspace)
+    allow(ChatWorkspace).to receive(:refresh_runtime_source!).with(chat_session, target_repository).and_return(
+      workspace_path: workspace, source_revision: "current-sha",
+      source_target_ref: target_repository.default_branch, source_target_revision: "current-sha"
+    )
   end
 
   it "starts a session with an explicit provider and marks it primary and running" do
@@ -39,6 +49,9 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       session = RuntimeSession.find(body[:id])
       expect(session.chat_session).to eq(chat_session)
       expect(session.metadata).to include("pid" => 123, "port" => 4000)
+      expect(body[:metadata]).to include(
+        source_revision: "current-sha", source_target_ref: "main", source_target_revision: "current-sha"
+      )
     end
   end
 
@@ -50,6 +63,29 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
+  it "auto-detects from current source instead of an existing stale product runtime checkout" do
+    product_repository = Factories.repository(user: user, owner: "acme", name: "product")
+    chat_session.chat_attachments.create!(attachable: product_repository)
+
+    Dir.mktmpdir do |source_workspace|
+      runtime_workspace = File.join(source_workspace, "stale-runtime-checkout")
+      FileUtils.mkdir_p(runtime_workspace)
+      allow(ChatWorkspace).to receive(:repo_path_for)
+        .with(chat_session, product_repository).and_return(Pathname.new(source_workspace))
+      allow(ChatWorkspace).to receive(:runtime_workspace_path_for)
+        .with(chat_session, product_repository).and_return(Pathname.new(runtime_workspace))
+      stub_source_refresh(product_repository, runtime_workspace)
+      expect(stub_runtime_provider_class).to receive(:detect)
+        .with(product_repository, hash_including(workspace_path: source_workspace)).and_return(true)
+      expect_any_instance_of(stub_runtime_provider_class).to receive(:start_session)
+        .with(runtime_workspace, hash_including(workspace_path: runtime_workspace)).and_call_original
+
+      body = payload(call(repository_slug: product_repository.slug))
+
+      expect(body).to include(provider_key: "stub", state: "running", workspace_ref: runtime_workspace)
+    end
+  end
+
   it "starts against an explicitly selected attached repository and persists its runtime workspace" do
     product_repository = Factories.repository(user: user, owner: "acme", name: "product")
     chat_session.chat_attachments.create!(attachable: product_repository)
@@ -57,6 +93,13 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     Dir.mktmpdir do |runtime_workspace|
       allow(ChatWorkspace).to receive(:runtime_workspace_for!)
         .with(chat_session, product_repository).and_return(Pathname.new(runtime_workspace))
+      allow(ChatWorkspace).to receive(:runtime_workspace_path_for)
+        .with(chat_session, product_repository).and_return(Pathname.new(runtime_workspace))
+      allow(ChatWorkspace).to receive(:refresh_runtime_source!)
+        .with(chat_session, product_repository).and_return(
+          workspace_path: runtime_workspace, source_revision: "product-sha",
+          source_target_ref: "main", source_target_revision: "product-sha"
+        )
       expect_any_instance_of(stub_runtime_provider_class).to receive(:start_session)
         .with(runtime_workspace, hash_including(chat_session: chat_session, workspace_path: runtime_workspace))
         .and_call_original
@@ -96,6 +139,9 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     Dir.mktmpdir do |runtime_workspace|
       allow(ChatWorkspace).to receive(:runtime_workspace_for!)
         .with(chat_session, other_repository).and_return(Pathname.new(runtime_workspace))
+      allow(ChatWorkspace).to receive(:runtime_workspace_path_for)
+        .with(chat_session, other_repository).and_return(Pathname.new(runtime_workspace))
+      stub_source_refresh(other_repository, runtime_workspace)
 
       body = payload(call(provider: "stub", repository_id: other_repository.id))
 
@@ -150,6 +196,9 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
 
     Dir.mktmpdir do |workspace|
       allow(ChatWorkspace).to receive(:runtime_workspace_for!).and_return(Pathname.new(workspace))
+      allow(ChatWorkspace).to receive(:runtime_workspace_path_for).and_return(Pathname.new(workspace))
+      stub_source_refresh(repository, workspace)
+      stub_source_refresh(other_repository, workspace)
       first = payload(call(provider: "stub", repository_id: repository.id))
       second = payload(call(provider: "stub", repository_id: other_repository.id))
 
@@ -233,7 +282,8 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     with_workspace do
       existing = RuntimeSession.create!(
         repository: repository, chat_session: chat_session, workspace_ref: ChatWorkspace.runtime_workspace_for!(chat_session, repository).to_s,
-        provider_key: "stub", display_name: "Stub Provider", state: "failed", last_error: "timeout"
+        provider_key: "stub", display_name: "Stub Provider", state: "failed", last_error: "timeout",
+        metadata: { "source_revision" => "old-sha", "runtime_operation" => { "state" => "timed_out", "outcome" => "retryable_timeout" } }
       )
 
       body = payload(call(provider: "stub"))
@@ -241,6 +291,58 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       expect(body[:id]).to eq(existing.id)
       expect(RuntimeSession.count).to eq(1)
       expect(existing.reload.state).to eq("running")
+      expect(existing.metadata).to include("source_revision" => "current-sha")
+    end
+  end
+
+  it "refreshes source before replacing a stopped session" do
+    with_workspace do |workspace|
+      stopped = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "stopped",
+        metadata: { "source_revision" => "old-sha" }
+      )
+
+      body = payload(call(provider: "stub"))
+
+      expect(body).to include(state: "running")
+      expect(body[:id]).not_to eq(stopped.id)
+      expect(body[:metadata]).to include(source_revision: "current-sha", source_target_ref: "main")
+    end
+  end
+
+  it "restarts a live provider when refreshing advances its checkout" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running",
+        metadata: { "source_revision" => "old-sha" }
+      )
+      provider = instance_double(stub_runtime_provider_class)
+      allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+      expect(provider).to receive(:session_live?).with(session.id).and_return(true)
+      expect(provider).to receive(:stop_session).with(session.id).ordered
+      expect(provider).to receive(:start_session).ordered.and_return(pid: 456, port: 4001)
+
+      body = payload(call(provider: "stub"))
+
+      expect(body).to include(id: session.id, state: "running")
+      expect(body[:metadata]).to include(source_revision: "current-sha", pid: 456)
+    end
+  end
+
+  it "fails startup actionably when source refresh fails" do
+    with_workspace do
+      allow(ChatWorkspace).to receive(:refresh_runtime_source!)
+        .and_raise(RuntimeSessionProviders::ConfigurationError, "could not fetch main")
+      expect_any_instance_of(stub_runtime_provider_class).not_to receive(:start_session)
+
+      response = call(provider: "stub")
+
+      expect(response).to be_error
+      expect(response.content.first[:text]).to include("could not fetch main")
+      expect(RuntimeSession.last).to have_attributes(state: "failed")
+      expect(RuntimeSession.last.last_error).to include("could not fetch main")
     end
   end
 
@@ -286,7 +388,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       session = RuntimeSession.create!(
         repository: repository, chat_session: chat_session, workspace_ref: workspace,
         provider_key: "stub", display_name: "Stub Provider", state: "running",
-        metadata: { "pid" => 999, "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
+        metadata: { "pid" => 999, "source_revision" => "old-sha", "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
       )
       provider = instance_double(stub_runtime_provider_class)
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)

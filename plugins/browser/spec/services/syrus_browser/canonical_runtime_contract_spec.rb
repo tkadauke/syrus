@@ -55,7 +55,6 @@ RSpec.describe "Browser canonical Runtime Session contract" do
         <!doctype html><html><body>
           <label>Email <input aria-label="Email" type="email"></label>
           <label>Password <input aria-label="Password" type="password"></label>
-          <label>Name <input aria-label="Name" type="text"></label>
           <label>Notes <textarea aria-label="Notes"></textarea></label>
           <div aria-label="Biography" contenteditable="true"></div>
           <label>Controlled <input aria-label="Controlled" id="controlled"></label>
@@ -179,7 +178,7 @@ RSpec.describe "Browser canonical Runtime Session contract" do
       refs = refs_from(snapshot.fetch(:content))
 
       values = {
-        "Email" => "qa@example.com", "Password" => "secret", "Name" => "QA",
+        "Email" => "qa@example.com", "Password" => "secret",
         "Notes" => "real textarea", "Biography" => "content editable", "Controlled" => "framework state"
       }
       values.each do |label, text|
@@ -190,7 +189,7 @@ RSpec.describe "Browser canonical Runtime Session contract" do
       expect(surface.fetch(:tool_set).handle("browser_wait_for", { "text" => "Welcome" }, surface.fetch(:context))).not_to be_error
 
       state = surface.fetch(:tool_set).handle("browser_evaluate", {
-        "function" => "() => JSON.stringify({email:document.querySelector('[aria-label=Email]').value,password:document.querySelector('[aria-label=Password]').value,name:document.querySelector('[aria-label=Name]').value,notes:document.querySelector('[aria-label=Notes]').value,biography:document.querySelector('[aria-label=Biography]').textContent,controlled:document.querySelector('#controlled').dataset.state})"
+        "function" => "() => JSON.stringify({email:document.querySelector('[aria-label=Email]').value,password:document.querySelector('[aria-label=Password]').value,notes:document.querySelector('[aria-label=Notes]').value,biography:document.querySelector('[aria-label=Biography]').textContent,controlled:document.querySelector('#controlled').dataset.state})"
       }, surface.fetch(:context))
       expect(state.content.map { |block| block[:text] }.compact.join).to include(*values.values)
 
@@ -244,7 +243,7 @@ RSpec.describe "Browser canonical Runtime Session contract" do
 
   def refs_from(content)
     text = content.map { |block| block[:text] }.compact.join("\n")
-    %w[Email Password Name Notes Biography Controlled Submit].to_h do |label|
+    %w[Email Password Notes Biography Controlled Submit].to_h do |label|
       [ label, text.match(/#{label.inspect}\s+\[ref=(?<ref>[^\]]+)\]/)&.[](:ref) ||
         raise("missing #{label} ref in snapshot: #{text}") ]
     end

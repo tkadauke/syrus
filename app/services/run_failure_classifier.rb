@@ -32,11 +32,11 @@ class RunFailureClassifier
   # declared, then inference from text. The last two are ordered inside
   # #classify; the first is kept here, because only the record knows who
   # wrote it.
-  def self.persist!(run)
+  def self.persist!(run, result: nil)
     record = run.run_failure_classification || run.build_run_failure_classification
     return record if record.persisted? && record.written_by_repair?
 
-    result = classify(run)
+    result ||= classify(run)
     return record if record.persisted? && superseded_by_unclassified?(record, result)
 
     record.assign_attributes(

@@ -102,6 +102,23 @@ RSpec.describe ChatWorkspace, :ci_only do
 
       expect(runtime.join("README.md").read).to include("second")
     end
+
+    it "refreshes a coworker product checkout and reports the exact runtime source" do
+      allow_any_instance_of(described_class).to receive(:coworker_product_repository?).and_return(true)
+      described_class.attach_repository!(chat_session, repository)
+      first_revision = described_class.refresh_runtime_source!(chat_session, repository).fetch(:source_revision)
+      add_remote_commit("landed")
+
+      snapshot = described_class.refresh_runtime_source!(chat_session, repository)
+
+      expect(snapshot).to include(
+        workspace_path: described_class.runtime_checkout_path_for(chat_session, repository).to_s,
+        source_target_ref: "main",
+        source_target_revision: snapshot.fetch(:source_revision)
+      )
+      expect(snapshot.fetch(:source_revision)).not_to eq(first_revision)
+      expect(described_class.runtime_checkout_path_for(chat_session, repository).join("README.md").read).to include("landed")
+    end
   end
 
   describe ".attach_repository!" do
