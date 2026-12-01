@@ -34,6 +34,18 @@ RSpec.describe FailureCorpus::Replay do
   end
 
   describe "comparison" do
+    it "reuses each case's classification when persisting the replayed verdict" do
+      unchanged = kase(id: "same", recorded: "application_error", retryable: false)
+      result = RunFailureClassifier::Result.new(
+        classification: "application_error", confidence: 0.4, retryable: false,
+        reason: "No known failure signal matched.", diagnostic_summary: "", classifier_inputs: {}
+      )
+
+      allow(RunFailureClassifier).to receive(:classify).once.and_return(result)
+
+      expect(described_class.new(cases: [ unchanged ]).call).to be_ok
+    end
+
     it "fails on an unacknowledged retryability flip" do
       flipped = kase(id: "exited", error_message: "agent exited 1", recorded: "application_error", retryable: false)
 
