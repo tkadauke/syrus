@@ -315,7 +315,11 @@ module FailureCorpus
           created_at: Time.current,
           updated_at: Time.current
         })
-        persisted = RunFailureClassifier.persist!(Run.find(@run.id))
+        # Classification depends on the Run evidence, not the classification
+        # row seeded immediately above. Reuse the verdict already computed for
+        # this exact evidence while still exercising persist!'s precedence and
+        # supersession rules.
+        persisted = RunFailureClassifier.persist!(Run.find(@run.id), result: fresh)
         [ fresh, persisted ]
       end
 
