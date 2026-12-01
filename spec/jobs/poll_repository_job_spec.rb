@@ -197,9 +197,13 @@ RSpec.describe PollRepositoryJob, :ci_only do
       allow_any_instance_of(GithubClient).to receive(:issues_with_label)
         .and_return([ issue(number: 88, body: "Classify me, consul.") ])
 
+      # Earlier examples in the same process can leave jobs in the test queue
+      # adapter; start from an empty queue so the count below is ours alone.
+      ActiveJob::Base.queue_adapter.enqueued_jobs.clear
+
       expect {
         described_class.perform_now(repository.id)
-      }.to have_enqueued_job(ClassifyIssueJob).with(kind_of(Integer))
+      }.to have_enqueued_job(ClassifyIssueJob).with(kind_of(Integer)).exactly(:once)
 
       job = Job.find_by!(repository: repository, issue_number: 88)
       expect(ClassifyIssueJob).to have_been_enqueued.with(job.id)
