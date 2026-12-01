@@ -5195,6 +5195,20 @@ F189, F191's) cannot fire inside a run. A fuzzer "stall" can therefore be a
 recovery that would happen after the grace in production. This one was a real
 loss of the in-place retry either way.
 
+**Follow-up: the fuzzer now skips the clock once.** Seed 20261203 then
+reported `stalled_intake_reclassifies` stuck in triaging after an injected
+pause and unpause. Touching the Job restarts the stalled-intake clock, which
+measures from `updated_at`; with the clock frozen the reclassification never
+came. That was a false positive. Every perturbed run now carries
+`runner: { quiet_time_skip_seconds: 3600 }`. On the first tick where nothing
+changes and no Run is active, the runner moves the clock forward once, past
+every grace period, and continues. Only a stall that time does not cure fails.
+The clock is restored when the run ends. Scripted scenarios are unchanged
+unless they opt in. Specs: "asks every perturbed run to skip the clock once
+when it goes quiet" (fuzz) and the `quiet_time_skip_seconds` pair in the
+ScenarioRunner spec, which covers both stuck without the skip and recovered
+with it. A replay of seed 20261203 (50 iterations) now has 0 failures.
+
 ## F195. A full disk during clone checkout blocked the Workflow's workspace for good -- fixed (NY50: A)
 
 **Invariant.** A Workflow's workspace setup is refused for good only after a

@@ -1,6 +1,40 @@
 require "rails_helper"
 
 RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_assertions do
+  # A pause and unpause touch the Job, which restarts the stalled-intake
+  # clock (it measures from updated_at). With the clock frozen the
+  # reclassification never came; skipped once past the grace, it does.
+  describe "quiet_time_skip_seconds" do
+    def stalled_intake_with_pause(runner_options)
+      data = YAML.safe_load(Rails.root.join("spec/fixtures/work_engine_simulations/stalled_intake_reclassifies.yml").read, aliases: false)
+      data["events"] = [
+        { "name" => "pause", "once" => true, "when" => { "tick" => { "at_least" => 0 } }, "do" => { "pause_work" => "job" } },
+        { "name" => "unpause", "once" => true, "when" => { "tick" => { "at_least" => 1 } }, "do" => { "unpause_work" => "job" } }
+      ]
+      data["runner"] = runner_options if runner_options
+      path = Rails.root.join("tmp", "quiet_time_skip_#{SecureRandom.hex(4)}.yml")
+      path.write(data.to_yaml)
+      path
+    end
+
+    it "stays stuck on a grace-gated recovery without it" do
+      path = stalled_intake_with_pause(nil)
+      expect(described_class.call(path: path).status).to eq("stuck")
+    ensure
+      FileUtils.rm_f(path) if path
+    end
+
+    it "skips the clock once when the run goes quiet, so the recovery fires" do
+      path = stalled_intake_with_pause("quiet_time_skip_seconds" => 3600)
+      result = described_class.call(path: path)
+
+      expect(result.status).to eq("success")
+      expect(result.events.join("\n")).to include("clock skipped")
+    ensure
+      FileUtils.rm_f(path) if path
+    end
+  end
+
   SCENARIO_FIXTURE_ROOT = Rails.root.join("spec/fixtures/work_engine_simulations")
   SCENARIOS_WITH_SPECIFIC_ASSERTIONS = %w[
     active_run_on_terminal_step

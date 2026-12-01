@@ -28,6 +28,13 @@ module WorkEngine
       DEFAULT_OUTPUT_DIR = Rails.root.join("tmp/simulator_fuzz")
       DEFAULT_SEED = 1
       DEFAULT_ITERATIONS = 50
+      # The simulator's clock is frozen, so recoveries gated on a grace period
+      # (a stalled intake, a Step stranded behind a settled Run) never fire
+      # inside a run. A perturbation that merely touches a Job (a pause and
+      # unpause) restarts such a clock and read as a stall. Every perturbed
+      # run skips the clock forward once when it goes quiet, past every
+      # grace period, so only a stall that time does not cure fails.
+      QUIET_TIME_SKIP_SECONDS = 3600
 
       # Judges one perturbed run. A perturbation legitimately changes how a
       # story ends -- a PR closed externally never reaches the seed's
@@ -386,7 +393,10 @@ module WorkEngine
         end
 
         def perturbed(data, events)
-          data.merge("events" => Array(data["events"]) + events)
+          data.merge(
+            "events" => Array(data["events"]) + events,
+            "runner" => data["runner"].to_h.merge("quiet_time_skip_seconds" => QUIET_TIME_SKIP_SECONDS)
+          )
         end
 
         def run(data, events)

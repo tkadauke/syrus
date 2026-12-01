@@ -57,6 +57,26 @@ RSpec.describe WorkEngine::Simulation::Fuzz do
     described_class::Fuzzer.new(paths: [ seed_path ], output_dir: @dir.join("out"), out: out, runner: runner, **options)
   end
 
+  # The simulator's clock does not move, so a recovery that waits out a grace
+  # period (a stalled intake reclassified once its Job has been idle, a
+  # stranded Step reconciled once its last Run has settled) never fires
+  # inside a run, and a perturbation that merely touched a Job read as a
+  # stall. Perturbed runs skip the clock forward once when they go quiet, so
+  # only a stall that time does not cure fails.
+  it "asks every perturbed run to skip the clock once when it goes quiet" do
+    seen = []
+    recording = lambda do |file|
+      seen << YAML.safe_load(file.read, aliases: false).fetch("runner", {})
+      result(status: "success")
+    end
+
+    described_class::Fuzzer.new(paths: [ seed_path ], output_dir: @dir.join("out"), out: out, runner: recording,
+                                seed: 1, iterations: 2).call
+
+    expect(seen).not_to be_empty
+    expect(seen).to all(include("quiet_time_skip_seconds" => described_class::QUIET_TIME_SKIP_SECONDS))
+  end
+
   describe "deterministic replay" do
     it "plans the same perturbations for the same seed and iteration" do
       first = fuzzer(seed: 7).plan(3, [ seed_path ])

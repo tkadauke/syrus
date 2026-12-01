@@ -1,10 +1,13 @@
 require "digest/sha1"
 require "fileutils"
 require "ostruct"
+require "active_support/testing/time_helpers"
 
 module WorkEngine
   module Simulation
     class Runner
+      include ActiveSupport::Testing::TimeHelpers
+
       TERMINAL_JOB_STATES = %w[implemented approved landing closed failed no_change_needed].freeze
       SUCCESS_JOB_STATES = %w[implemented approved landing closed no_change_needed].freeze
       DEFAULT_IGNORED_RECONCILER_ISSUE_KINDS = %w[workspace_missing].freeze
@@ -142,9 +145,12 @@ module WorkEngine
         ignored_reconciler_issue_kinds: DEFAULT_IGNORED_RECONCILER_ISSUE_KINDS,
         tick_observer: nil,
         invariant_assertions: nil,
-        git_world: nil
+        git_world: nil,
+        quiet_time_skip: nil
       )
         @job_ids = Array(job_ids).map(&:to_i)
+        @quiet_time_skip = quiet_time_skip.presence&.to_i
+        @quiet_time_skipped = false
         @work_intent_ids = Array(work_intent_ids).map(&:to_i)
         @scenario = scenario
         @outcomes = outcomes.to_h
@@ -188,6 +194,8 @@ module WorkEngine
 
       def call
         with_lock_order_recording { run_ticks }
+      ensure
+        restore_clock!
       end
 
       def run_ticks
@@ -230,6 +238,8 @@ module WorkEngine
 
                 after = fingerprint
                 if after == before && no_active_runs? && !pending_scheduled_events?
+                  next if skip_clock_once!(tick)
+
                   return finish(stuck(tick + 1, "no state changed"), quiescent: true)
                 end
               end
@@ -243,6 +253,31 @@ module WorkEngine
       end
 
       private
+
+      # The simulated clock does not move, so a recovery that waits out a grace
+      # period (a stalled intake, a stranded Step whose last Run must settle)
+      # can never fire once the world goes quiet. With quiet_time_skip set
+      # (the fuzzer sets it on every perturbed run), the first quiet tick
+      # moves the clock forward once and the run continues; only a stall that
+      # time does not cure is reported. The clock is restored when the run
+      # ends (#call).
+      def skip_clock_once!(tick)
+        return false unless @quiet_time_skip&.positive?
+        return false if @quiet_time_skipped
+
+        @quiet_time_skipped = true
+        @clock_offset = @quiet_time_skip.seconds
+        travel_to(Time.current + @clock_offset)
+        events << "tick #{tick}: clock skipped #{@quiet_time_skip}s while quiet"
+        true
+      end
+
+      def restore_clock!
+        return unless @clock_offset
+
+        travel_back
+        @clock_offset = nil
+      end
 
       # Agentic *steps* never reach a real agent here -- the harness decides
       # their outcome from the scenario's `outcomes:`. But some production
