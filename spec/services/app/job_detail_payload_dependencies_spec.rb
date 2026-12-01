@@ -178,12 +178,21 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     let(:user) { Factories.user(github_token: "ghp_test") }
     let(:client) { instance_double(GithubClient) }
 
+    around do |example|
+      previous_cache = Rails.cache
+      Rails.cache = ActiveSupport::Cache::MemoryStore.new
+      example.run
+    ensure
+      Rails.cache = previous_cache
+    end
+
     def payload_for(job)
       described_class.build(job: job, user: user, client: client)
     end
 
     def stub_syrus_yml(content)
       stub_repository_content(repo, files: content ? { SyrusYml::CONFIG_FILE => content } : {})
+      RepoDefaultBranchSyrusYml.new(repository: repo, user: user).resolve
     end
 
     it "is true for an implemented job when .syrus.yml enables visual_review" do
@@ -251,7 +260,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       expect(payload_for(job).dig(:actions, :can_run_visual_review)).to be(false)
     end
 
-    it "reuses one .syrus.yml load for deploy and visual-review action gates" do
+    it "reuses one cached .syrus.yml load for deploy and visual-review action gates" do
       allow(RepoDefaultBranchSyrusYml).to receive(:new).and_call_original
       stub_syrus_yml(<<~YAML)
         deploy:
@@ -282,12 +291,21 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     let(:user) { Factories.user(github_token: "ghp_test") }
     let(:client) { instance_double(GithubClient) }
 
+    around do |example|
+      previous_cache = Rails.cache
+      Rails.cache = ActiveSupport::Cache::MemoryStore.new
+      example.run
+    ensure
+      Rails.cache = previous_cache
+    end
+
     def payload_for(job)
       described_class.build(job: job, user: user, client: client)
     end
 
     def stub_syrus_yml(content)
       stub_repository_content(repo, files: content ? { SyrusYml::CONFIG_FILE => content } : {})
+      RepoDefaultBranchSyrusYml.new(repository: repo, user: user).resolve
     end
 
     it "is true for an implemented job when .syrus.yml configures deploy" do

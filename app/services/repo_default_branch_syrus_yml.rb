@@ -55,13 +55,14 @@ class RepoDefaultBranchSyrusYml
 
   def resolve
     content = RepositoryContent.for(repository, user: user)
-    blob = content.read_if_present(content.resolve(repository.default_branch), CONFIG_FILE)
+    revision = content.resolve(repository.default_branch)
+    blob = content.read_if_present(revision, CONFIG_FILE)
     # nil is a provider answering "no such file at this revision" -- the one
     # case that is a real absence rather than a failure to look.
-    return Result.new(config: nil, source: "none", note: "no .syrus.yml", outcome: :absent) unless blob
+    return cache(Result.new(config: nil, source: "none", note: "no .syrus.yml", outcome: :absent), revision) unless blob
 
     config = SyrusYml.new(blob.text).parse
-    Result.new(config: config, source: ".syrus.yml", note: nil, outcome: :loaded)
+    cache(Result.new(config: config, source: ".syrus.yml", note: nil, outcome: :loaded), revision)
   rescue SyrusYml::ParseError => e
     Result.new(config: nil, source: ".syrus.yml", note: e.message, outcome: :invalid)
   rescue StandardError => e
@@ -75,5 +76,10 @@ class RepoDefaultBranchSyrusYml
 
   def unavailable(note:)
     Result.new(config: nil, source: "none", note: note, outcome: :unavailable)
+  end
+
+  def cache(result, revision)
+    RepoDefaultBranchSyrusYmlCache.new(repository: repository, user: user)
+      .write(result: result, revision: revision.id)
   end
 end
