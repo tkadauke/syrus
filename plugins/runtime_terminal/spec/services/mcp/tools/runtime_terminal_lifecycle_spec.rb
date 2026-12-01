@@ -29,6 +29,14 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
 
   after { Syrus::PluginRegistry.reset! }
 
+  # refresh_runtime_source! requires the runtime workspace to be a real git
+  # checkout with a HEAD revision.
+  def init_git_checkout(path)
+    git = ["git", "-C", path, "-c", "user.name=Spec", "-c", "user.email=spec@example.com"]
+    system(*git, "init", "-q", exception: true)
+    system(*git, "commit", "-q", "--allow-empty", "-m", "init", exception: true)
+  end
+
   def parse_tool_response(response)
     JSON.parse(response.content.first[:text])
   end
@@ -36,6 +44,7 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
   it "starts and stops a mapped terminal session without using the terminal HTTP API" do
     clear_enqueued_jobs
     Dir.mktmpdir do |workspace|
+      init_git_checkout(workspace)
       allow(ChatWorkspace).to receive(:repo_path_for).with(chat_session, repository).and_return(Pathname.new(workspace))
 
       start_response = Mcp::Tools::RuntimeStartTool.call(
@@ -79,6 +88,7 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
     relay = RuntimeTerminalFakeRelay.new(replay: "ready\n")
 
     Dir.mktmpdir do |workspace|
+      init_git_checkout(workspace)
       allow(ChatWorkspace).to receive(:repo_path_for).with(chat_session, repository).and_return(Pathname.new(workspace))
 
       start_response = Mcp::Tools::RuntimeStartTool.call(
@@ -139,6 +149,7 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
     relay = RuntimeTerminalFakeRelay.new(replay: TerminalAppTranscripts::PLAIN_INITIAL)
 
     Dir.mktmpdir do |workspace|
+      init_git_checkout(workspace)
       allow(ChatWorkspace).to receive(:repo_path_for).with(chat_session, repository).and_return(Pathname.new(workspace))
       started = Mcp::Tools::RuntimeStartTool.call(
         provider: "cli_tui", options: { columns: 96, rows: 30 }, server_context: { chat_session: chat_session }
