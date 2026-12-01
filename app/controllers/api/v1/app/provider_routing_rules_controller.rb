@@ -28,7 +28,7 @@ module Api
           return unless scope
 
           rule = ProviderRoutingRule.find_by!(scope.merge(id: params[:id]))
-          if rule.update(provider_routing_rule_attrs)
+          if rule.update(provider_routing_rule_attrs(updating: rule))
             head :no_content
           else
             render_error("validation_failed", rule.errors.full_messages.to_sentence, status: :unprocessable_content)

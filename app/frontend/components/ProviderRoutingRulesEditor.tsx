@@ -33,6 +33,7 @@ import {
   type ProviderRoutingOptions,
   type ProviderRoutingRule,
   type ProviderRoutingRuleInput,
+  type ProviderRoutingRuleUpdate,
   type ProviderRoutingTrigger
 } from "../api/providerRoutingRules"
 
@@ -117,8 +118,10 @@ export function ProviderRoutingRulesEditor({
   useEffect(() => setDisplayRules(rules || []), [rules])
 
   const save = useMutation({
-    mutationFn: ({ rule, input }: { rule?: ProviderRoutingRule; input: ProviderRoutingRuleInput }) =>
-      rule ? updateProviderRoutingRule(`${basePath}/${rule.id}`, input) : createProviderRoutingRule(basePath, input),
+    mutationFn: (variables: { rule: ProviderRoutingRule; input: ProviderRoutingRuleUpdate } | { rule?: undefined; input: ProviderRoutingRuleInput }) =>
+      variables.rule
+        ? updateProviderRoutingRule(`${basePath}/${variables.rule.id}`, variables.input)
+        : createProviderRoutingRule(basePath, variables.input),
     onSuccess: () => {
       onSaved?.()
       void queryClient.invalidateQueries({ queryKey })
@@ -156,7 +159,7 @@ export function ProviderRoutingRulesEditor({
       onDeleteRule={(rule) => destroy.mutateAsync(rule)}
       onExplain={(input) => explainProviderRouting(basePath, input)}
       onReorderRules={reorderOptimistically}
-      onToggleRule={(rule, enabled) => save.mutateAsync({ rule, input: ruleToInput(rule, { enabled }) })}
+      onToggleRule={(rule, enabled) => save.mutateAsync({ rule, input: { enabled } })}
       onUpdateRule={(rule, input) => save.mutateAsync({ rule, input })}
       options={options}
       reorderError={reorder.error}
@@ -1147,18 +1150,6 @@ function draftToInput(draft: DraftRule): ProviderRoutingRuleInput {
     conditions,
     action,
     candidates: draft.actionType === "route" ? candidates : []
-  }
-}
-
-function ruleToInput(rule: ProviderRoutingRule, overrides: Partial<ProviderRoutingRuleInput> = {}): ProviderRoutingRuleInput {
-  return {
-    task_key: rule.task_key,
-    enabled: rule.enabled !== false,
-    trigger: rule.trigger,
-    conditions: rule.conditions || {},
-    action: rule.action,
-    candidates: rule.candidates,
-    ...overrides
   }
 }
 

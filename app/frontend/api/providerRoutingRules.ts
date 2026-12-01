@@ -144,7 +144,10 @@ export function createProviderRoutingRule(path: string, values: ProviderRoutingR
   return postJson<void>(path, { provider_routing_rule: values })
 }
 
-export function updateProviderRoutingRule(path: string, values: ProviderRoutingRuleInput) {
+// Updates are partial: the server changes only the fields sent.
+export type ProviderRoutingRuleUpdate = Partial<ProviderRoutingRuleInput>
+
+export function updateProviderRoutingRule(path: string, values: ProviderRoutingRuleUpdate) {
   return patchJson<void>(path, { provider_routing_rule: values })
 }
 

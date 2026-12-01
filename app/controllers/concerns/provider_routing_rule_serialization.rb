@@ -154,7 +154,10 @@ module ProviderRoutingRuleSerialization
     }.compact
   end
 
-  def provider_routing_rule_attrs
+  # Create fills every omitted field with its default. An update is partial:
+  # only the fields the request sent change, so toggling `enabled` never
+  # resets the rule's task key, trigger, conditions, action, or candidates.
+  def provider_routing_rule_attrs(updating: nil)
     attrs = params.require(:provider_routing_rule).permit(
       :task_key,
       :position,
@@ -164,6 +167,7 @@ module ProviderRoutingRuleSerialization
       action: {},
       candidates: [ :provider, :model, :effort_level, reviewer_target: {} ]
     )
+    return provider_routing_partial_rule_attrs(attrs, updating) if updating
 
     task_key = attrs[:task_key].to_s.strip.presence || ProviderRoutingRule::DEFAULT_TASK_KEY
     candidates = provider_routing_candidates_from(attrs[:candidates])
@@ -179,6 +183,48 @@ module ProviderRoutingRuleSerialization
       action: action || { strategy: "fallback_order", candidates: candidates },
       candidates: candidates
     }.compact
+  end
+
+  def provider_routing_legacy_trigger?(trigger)
+    trigger.blank? || %w[default legacy_task].include?(trigger.to_h.stringify_keys["type"])
+  end
+
+  def provider_routing_partial_rule_attrs(attrs, rule)
+    sent = provider_routing_sent_keys
+    result = {}
+    result[:position] = attrs[:position] if sent.include?("position")
+    result[:enabled] = attrs[:enabled] if sent.include?("enabled")
+    if sent.include?("task_key")
+      result[:task_key] = attrs[:task_key].to_s.strip.presence || ProviderRoutingRule::DEFAULT_TASK_KEY
+    end
+    if sent.include?("trigger")
+      result[:trigger] = provider_routing_payload_hash(attrs[:trigger]) ||
+        provider_routing_legacy_trigger_for(result[:task_key] || rule.task_key)
+    elsif result.key?(:task_key) && provider_routing_legacy_trigger?(rule.trigger)
+      # A legacy trigger is derived from task_key, so it follows a new task_key.
+      result[:trigger] = provider_routing_legacy_trigger_for(result[:task_key])
+    end
+    result[:conditions] = provider_routing_payload_hash(attrs[:conditions]) || {} if sent.include?("conditions")
+    result[:candidates] = provider_routing_candidates_from(attrs[:candidates]) if sent.include?("candidates")
+    if sent.include?("action")
+      # A new action carries its own candidates; clear the legacy column as
+      # create does, so stale candidates cannot resurface behind it.
+      result[:candidates] ||= []
+      result[:action] = provider_routing_payload_hash(attrs[:action]) ||
+        { strategy: "fallback_order", candidates: result[:candidates] }
+    elsif result.key?(:candidates)
+      # An explicit candidate list without an action replaces the route.
+      result[:action] = { strategy: "fallback_order", candidates: result[:candidates] }
+    end
+    result
+  end
+
+  # Keys the request actually sent (explicit nulls and empty values included),
+  # so an omitted field stays distinguishable from a cleared one.
+  def provider_routing_sent_keys
+    raw = params[:provider_routing_rule]
+    raw = raw.to_unsafe_h if raw.respond_to?(:to_unsafe_h)
+    raw.respond_to?(:keys) ? raw.keys.map(&:to_s) : []
   end
 
   def provider_routing_reorder_ids

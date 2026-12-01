@@ -847,6 +847,17 @@ describe("ProviderRoutingRulesEditor", () => {
     expect(reorderBody.provider_routing_rule_ids).toEqual([12, 11])
   })
 
+  it("toggles a rule by sending only enabled, leaving its route untouched", async () => {
+    const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", fetchMock)
+    renderEditor({ rules })
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Enable CI fast path" }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/test/provider_routing_rules/11", expect.objectContaining({ method: "PATCH" })))
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ provider_routing_rule: { enabled: false } })
+  })
+
   it("rolls an optimistic reorder back when persistence fails", async () => {
     let rejectReorder: ((reason?: unknown) => void) | undefined
     vi.stubGlobal(

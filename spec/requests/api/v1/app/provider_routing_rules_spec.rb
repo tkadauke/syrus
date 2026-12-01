@@ -142,6 +142,89 @@ RSpec.describe "API: /api/v1/app/provider_routing_rules", type: :request do
     expect(ProviderRoutingRule.where(id: rule.id)).to be_empty
   end
 
+  describe "partial updates" do
+    def routed_rule(**attrs)
+      ProviderRoutingRule.create!(
+        scope_type: "user",
+        scope_id: user.id,
+        task_key: "ci_failure",
+        trigger: { type: "step", kind: "implement" },
+        conditions: { workflow_trigger_kind: [ "initial" ] },
+        action: {
+          strategy: "fallback_order",
+          candidates: [ { provider: "claude" }, { provider: "codex", model: "gpt-5.2-codex" } ]
+        },
+        **attrs
+      )
+    end
+
+    def routing_snapshot(rule)
+      rule.reload.attributes.slice("task_key", "trigger", "conditions", "action", "candidates")
+    end
+
+    it "changes only enabled when the request sends only enabled" do
+      rule = routed_rule(enabled: false)
+      before = routing_snapshot(rule)
+
+      patch "/api/v1/app/credentials/provider_routing_rules/#{rule.id}", params: { enabled: true }, as: :json
+
+      expect(response).to have_http_status(:no_content)
+      expect(rule.reload.enabled).to be(true)
+      expect(routing_snapshot(rule)).to eq(before)
+      expect(rule.action_candidates.map { |candidate| candidate["provider"] }).to eq(%w[claude codex])
+
+      patch "/api/v1/app/credentials/provider_routing_rules/#{rule.id}",
+        params: { provider_routing_rule: { enabled: false } }, as: :json
+
+      expect(response).to have_http_status(:no_content)
+      expect(rule.reload.enabled).to be(false)
+      expect(routing_snapshot(rule)).to eq(before)
+    end
+
+    it "keeps omitted fields on the job-scoped route" do
+      rule = ProviderRoutingRule.create!(
+        scope_type: "job",
+        scope_id: job.id,
+        task_key: "default",
+        conditions: { workflow_trigger_kind: [ "initial" ] },
+        action: { strategy: "fallback_order", candidates: [ { provider: "claude" }, { provider: "codex" } ] }
+      )
+      before = routing_snapshot(rule)
+
+      patch "/api/v1/app/jobs/#{job.id}/provider_routing_rules/#{rule.id}", params: { enabled: false }, as: :json
+
+      expect(response).to have_http_status(:no_content)
+      expect(rule.reload.enabled).to be(false)
+      expect(routing_snapshot(rule)).to eq(before)
+    end
+
+    it "still replaces the route when the request sends an explicit candidate list" do
+      rule = routed_rule
+
+      patch "/api/v1/app/credentials/provider_routing_rules/#{rule.id}",
+        params: { provider_routing_rule: { candidates: [ { provider: "codex" } ] } }, as: :json
+
+      expect(response).to have_http_status(:no_content)
+      rule.reload
+      expect(rule.action).to eq("strategy" => "fallback_order", "candidates" => [ { "provider" => "codex" } ])
+      expect(rule.candidates).to eq([ { "provider" => "codex" } ])
+      expect(rule.trigger).to eq("type" => "step", "kind" => "implement")
+      expect(rule.conditions).to eq("workflow_trigger_kind" => [ "initial" ])
+      expect(rule.task_key).to eq("ci_failure")
+    end
+
+    it "clears conditions only when the request sends them empty" do
+      rule = routed_rule
+
+      patch "/api/v1/app/credentials/provider_routing_rules/#{rule.id}",
+        params: { provider_routing_rule: { conditions: {} } }, as: :json
+
+      expect(response).to have_http_status(:no_content)
+      expect(rule.reload.conditions).to eq({})
+      expect(rule.action_candidates.map { |candidate| candidate["provider"] }).to eq(%w[claude codex])
+    end
+  end
+
   it "returns inherited context for repository and job scopes" do
     user_rule = create_rule(scope_type: "user", scope_id: user.id, task_key: "default")
     repository_rule = create_rule(scope_type: "repository", scope_id: repository.id, task_key: "initial", provider: "claude")
