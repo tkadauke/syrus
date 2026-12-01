@@ -399,7 +399,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
   end
 
-  def assert_retry_workflow_reconcile_idempotent!(step_kind:, provider:, classification:, reason:)
+  def assert_reconcile_retry_policy!(step_kind:, provider:, classification:, reason:, expected_retry_kind: nil)
     failed_at = Time.current
     job.user.update_columns(agent_provider: provider)
     job.update_columns(state: "failed")
@@ -427,21 +427,15 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
 
     result = reconcile_and_execute(run_id: run.id)
-    first_attempt = AutoRetryAttempt.find_by!(
-      workflow: workflow,
-      retry_kind: "retry_workflow",
-      failure_classification: classification
-    )
-    first_attempt.update!(performed_at: failed_at + 1.second)
-
     3.times { reconcile_and_execute(run_id: run.id) }
 
-    expect(plan(result, :retry_workflow)).to have_attributes(auto_executable: true)
-    expect(AutoRetryAttempt.where(workflow: workflow, retry_kind: "retry_workflow").count).to eq(1)
-    expect(first_attempt.reload).to have_attributes(
-      performed_at: be_present,
-      skipped_reason: nil
-    )
+    expect(kind(result, :retryable_run_failure)).to be_present
+    attempts = AutoRetryAttempt.where(workflow: workflow)
+    if expected_retry_kind
+      expect(attempts.pluck(:retry_kind)).to eq([ expected_retry_kind ])
+    else
+      expect(attempts).to be_empty
+    end
   end
 
   def ready_main_repair_job!(repository)
@@ -8617,7 +8611,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       result = nil
       expect {
         result = reconcile_and_execute(job_id: target_job.id)
-      }.to change { AutoRetryAttempt.where(retry_kind: "retry_workflow").count }.by(1)
+      }.to change { AutoRetryAttempt.where(retry_kind: "failed_step").count }.by(1)
         .and have_enqueued_job(AutoRetryJob)
       attempt = AutoRetryAttempt.order(:id).last
 
@@ -8625,7 +8619,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         safe_to_auto_repair: true,
         recommended_repair_action: "plan_retry"
       )
-      expect(plan(result, :retry_workflow)).to have_attributes(
+      expect(plan(result, :retry_failed_step)).to have_attributes(
         auto_executable: true,
         target_type: "Workflow",
         target_id: ci_workflow.id
@@ -8635,10 +8629,10 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         retryable: true
       )
 
-      expect {
-        perform_enqueued_jobs(only: AutoRetryJob)
-      }.to change { target_job.workflows.count }.by(1)
+      workflow_count = target_job.workflows.count
+      perform_enqueued_jobs(only: AutoRetryJob)
       expect(attempt.reload).to have_attributes(performed_at: be_present, skipped_reason: nil)
+      expect(target_job.workflows.count).to eq(workflow_count + 1)
       expect(target_job.workflows.order(:id).last).to have_attributes(trigger_kind: "retry")
     end
   end
@@ -9249,7 +9243,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(AutoRetryAttempt.where(workflow: workflow).pluck(:retry_kind)).to eq([ "failed_step" ])
   end
 
-  it "still retries the workflow when an implement step fails the same retryable way" do
+  it "retries the declared implement step when it fails the same retryable way" do
     failed_at = Time.current
     job.update_columns(state: "running")
     workflow.update_columns(state: "failed", finished_at: failed_at, cleaned_up_at: nil)
@@ -9268,12 +9262,12 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
 
     result = reconcile_and_execute(run_id: run.id)
 
-    expect(plan(result, :retry_failed_step)).to be_nil
-    expect(plan(result, :retry_workflow)).to have_attributes(auto_executable: true)
+    expect(plan(result, :retry_failed_step)).to have_attributes(auto_executable: true)
+    expect(plan(result, :retry_workflow)).to be_nil
   end
 
-  it "does not schedule duplicate retry_workflow attempts for repeated grader failure repair ticks" do
-    assert_retry_workflow_reconcile_idempotent!(
+  it "does not automatically retry grader failures under an operator policy" do
+    assert_reconcile_retry_policy!(
       step_kind: "preflight_grader_collect",
       provider: "claude",
       classification: "grader_failure",
@@ -9281,12 +9275,13 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
   end
 
-  it "does not schedule duplicate retry_workflow attempts for repeated Codex resume failure repair ticks" do
-    assert_retry_workflow_reconcile_idempotent!(
+  it "schedules one declared fresh-session retry for repeated resume failures" do
+    assert_reconcile_retry_policy!(
       step_kind: "summarize",
       provider: "codex",
       classification: "agent_resume_unavailable",
-      reason: "Codex resume state was unavailable"
+      reason: "Codex resume state was unavailable",
+      expected_retry_kind: "failed_step"
     )
   end
 
@@ -9543,10 +9538,10 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
 
     result = reconcile(run_id: run.id)
-    repair_plan = plan(result, :retry_workflow)
+    repair_plan = plan(result, :operator_review_retryable_failure)
 
     expect(kind(result, :retryable_run_failure)).to be_present
-    expect(repair_plan).to be_present
+    expect(repair_plan).to have_attributes(auto_executable: false)
     expect(run.reload.run_failure_classification).to have_attributes(
       classification: "pr_open_no_commits_between",
       retryable: true

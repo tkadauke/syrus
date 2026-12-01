@@ -106,7 +106,7 @@ RSpec.describe Mcp::Tools::ReadJobTool do
 
     recovery = response_payload(call_tool(job_id: job.id)).fetch(:recovery)
 
-    expect(recovery[:decision]).to include(outcome: "measured_failure", headline: be_present)
+    expect(recovery[:decision]).to include(outcome: "operator_needed", headline: be_present)
     expect(recovery.dig(:decision, :references)).to include(job: "JOB-#{job.id}", source_workflow: "WF-#{workflow.id}")
     expect(recovery.dig(:interventions, :items, 0)).to include(
       recovery_kind: "measured_failure", origin: "mcp_retry_job",

@@ -4,6 +4,7 @@ RSpec.describe Problem::Kind do
   describe "the vocabulary is closed" do
     def emitted_classifications
       classifier_source = Rails.root.join("app/services/run_failure_classifier.rb").read
+      auto_retry_classifier_source = Rails.root.join("app/services/auto_retry_failure_classifier.rb").read
       repair_executor_source = Rails.root.join("app/services/work_engine/repair_executor.rb").read
       step_sources = Step::Kind.entries.flat_map do |entry|
         entry.handler_class.ancestors.take_while { |ancestor| ancestor != Object }.flat_map do |ancestor|
@@ -19,6 +20,7 @@ RSpec.describe Problem::Kind do
 
       classifier_source.scan(/result\(\s*"([a-z_]+)"/).flatten + classifier_constants +
         repair_executor_source.scan(/classification:\s*"([a-z_]+)"/).flatten +
+        auto_retry_classifier_source.scan(/"([a-z_]+)"/).flatten.grep(/\Atransient_process_failure\z/) +
         step_sources.flat_map { |path| File.read(path).scan(/(?:fail_with!\(|problem_code )[:\s]*:([a-z0-9_]+)/).flatten } +
         Dir[Rails.root.join("app/services/failure_problems/**/*.rb")].flat_map { |path| File.read(path).scan(/declare\(:([a-z0-9_]+)/).flatten } +
         described_class.entries.select { |entry| entry.origin == :workflow }.map(&:code) +

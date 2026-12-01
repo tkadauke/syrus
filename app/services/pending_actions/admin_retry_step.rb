@@ -13,7 +13,7 @@ module PendingActions
       progress!("Retrying #{step_slug} in #{workflow.slug}...")
       mode = RetryJobs::Modes::FailedStep.new(job: workflow.job, source_workflow_id: workflow.id)
       result = RecoveryInterventions::Perform.call(
-        job: workflow.job, source_workflow: workflow, action: mode.recovery_action, mode: "failed_step",
+        job: workflow.job, source_workflow: workflow, action: "repair", mode: "failed_step",
         actor_type: action.requested_by.presence || "unknown", actor: user,
         origin: "mcp_admin_retry_step", reason:
       ) { |plan| mode.execute(plan:) }

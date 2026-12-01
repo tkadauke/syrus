@@ -5,7 +5,10 @@ module Recovery
     module_function
 
     def for(job, workflow: nil)
-      workflow || job.workflows.where(state: STATES).reorder(created_at: :desc, id: :desc).first
+      return workflow if workflow
+
+      id = job.workflows.where(state: STATES).reorder(created_at: :desc, id: :desc).limit(1).pick(:id)
+      job.workflows.find_by(id:)
     end
   end
 end

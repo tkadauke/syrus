@@ -177,7 +177,7 @@ RSpec.describe "Mcp::Tools workflow inspection tools", :full_chat_access do
 
       recovery = response_payload(call_tool("read_workflow", workflow_id: workflow.id)).dig(:workflow, :recovery)
 
-      expect(recovery[:decision]).to include(outcome: "measured_failure", stop_reason: GraderLoopProgress::NO_PROGRESS_REASON)
+      expect(recovery[:decision]).to include(outcome: "operator_needed", stop_reason: GraderLoopProgress::NO_PROGRESS_REASON)
       expect(recovery.dig(:repair_loops, :items)).to contain_exactly(include(loop_id: "grade-loop", repaired_revision: "repair-sha"))
       expect(recovery.dig(:repair_loops, :stop)).to include(reason: GraderLoopProgress::NO_PROGRESS_REASON)
     end

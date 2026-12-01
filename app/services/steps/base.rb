@@ -42,7 +42,7 @@ module Steps
         freeze
       end
 
-      def in_place? = automatic && with.in?(%i[retry_step rerun_iteration])
+      def in_place? = automatic && with == :retry_step
     end
 
     Undeclared = Data.define
@@ -211,6 +211,8 @@ module Steps
     recovers :git_state_corrupt, with: :restart_workflow, automatic: false,
              session: :fresh, target: :self, guidance: :none
     recovers :git_transport_transient, with: :retry_step, automatic: true,
+             session: :fresh, target: :self, guidance: :none
+    recovers :provider_transient, with: :defer, automatic: true,
              session: :fresh, target: :self, guidance: :none
     recovers :github_push_protection, with: :escalate, automatic: false,
              session: :fresh, target: :self, guidance: :none

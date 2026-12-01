@@ -12,7 +12,14 @@ RSpec.describe WorkEngine::Simulation::Runner do
       @dir = Pathname(dir)
       Rails.logger.silence do
         PerformanceLogging.suppress do
-          WorkEngine::Simulation::ScenarioExecution.wrap { example.run }
+          WorkEngine::Simulation::ScenarioExecution.wrap do
+            example.run
+          ensure
+            Workflow.find_each do |workflow|
+              path = WorkflowWorkspace.path_for(workflow)
+              FileUtils.remove_entry(path) if path.exist?
+            end
+          end
         end
       end
     end
