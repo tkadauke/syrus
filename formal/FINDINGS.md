@@ -10209,7 +10209,20 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   - `ProcessRunner` fails a command whose child another waiter reaped,
     instead of crashing.
 
-Checked through main `eba21a7e1b`. Each loop iteration continues from there:
+- Main through `7710fa3e19` (grader timeouts that repeat on the same tree
+  escalate to the repair step; grade-loop failures the loop is still repairing
+  are no longer reported; conflict-resolved merge-train members are recognised
+  after landing; dependency, CLI, filter-bar and e2e upkeep). Checked against
+  this branch: a repeated timeout fails the collect as
+  `grader_timeout_repeated`, without the transient-only marker, so F186's
+  retarget to the graders still covers only a single infrastructure timeout,
+  and main's `failure_consumed_by_live_loop?` guard sits beside F184-F191 in
+  the reconciler. On 2026-11-30 the branch (F182-F192, M93) was pushed to main
+  on the operator's instruction after a full parallel run (29,035 examples;
+  the one failure, an `Errno::EINTR` from `IO.select` in main's own
+  `ProcessRunner#stream_output`, passes alone and on three repeats).
+
+Checked through main `7710fa3e19`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
