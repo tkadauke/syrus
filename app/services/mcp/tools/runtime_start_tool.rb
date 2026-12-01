@@ -61,7 +61,10 @@ module Mcp::Tools
         end
 
         config = normalize_options(options).merge(chat_session: chat_session, workspace_path: workspace_path)
-        provider_class, error = resolve_provider_class(provider, repository, config)
+        detection_workspace_path = File.directory?(workspace_path) ? workspace_path : source_path.to_s
+        provider_class, error = resolve_provider_class(
+          provider, repository, config.merge(workspace_path: detection_workspace_path)
+        )
         return error if error
 
         runtime_session = chat_session.runtime_sessions

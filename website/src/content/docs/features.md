@@ -453,7 +453,11 @@ an attached repository workspace. When multiple repositories are attached,
 `runtime_start` requires the target's `repository_id` or `repository_slug`;
 this lets a coworker keep its persistent home repository while running an
 attached product repository. The selected product checkout remains read-only,
-while the runtime uses a separate writable scratch clone. The tools let the
+while the runtime uses a separate writable scratch clone. Startup refreshes
+that scratch clone to the current repository default-branch revision before
+starting or reusing the provider. Runtime status metadata reports the resolved
+source revision plus its intended target ref and revision, and a failed refresh
+leaves the session failed instead of serving stale source. The tools let the
 agent (or a coworker doing acceptance
 testing) start it, build or
 reload it, snapshot or inspect what's running, page through its logs, and
