@@ -57,7 +57,9 @@ module DesignDocs
 
     def self.visible_design_docs_for(chat_session)
       visible = DesignDoc.visible_to(chat_session.user)
-      referenced_ids = referenced_design_doc_ids(chat_session)
+      # Scanning every chat message body for DOC- references is expensive on
+      # long chats; it is pointless when the user can see no doc at all.
+      referenced_ids = visible.exists? ? referenced_design_doc_ids(chat_session) : []
 
       visible_originated_design_docs_for(chat_session, visible:)
         .or(visible.where(id: referenced_ids))
@@ -72,10 +74,13 @@ module DesignDocs
     end
 
     def self.visible_referenced_design_doc_exists?(chat_session)
+      visible = DesignDoc.visible_to(chat_session.user)
+      return false unless visible.exists?
+
       referenced_ids = referenced_design_doc_ids(chat_session)
       return false if referenced_ids.empty?
 
-      DesignDoc.visible_to(chat_session.user).where(id: referenced_ids).exists?
+      visible.where(id: referenced_ids).exists?
     end
 
     def self.referenced_design_doc_ids(chat_session)
