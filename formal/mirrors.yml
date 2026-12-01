@@ -161,6 +161,24 @@ models:
     owner: ResumeQueuedStep
     method: perform
     sha: 176ed25cd8cdcd8b
+- model: IntentWaitExclusive.lean
+  mirrors:
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_waiting_work_intents_ready_for_recheck
+    sha: 5c97d31fe4c1b021
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_waiting_work_intents_with_active_units
+    sha: 98abf98a288d62d8
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RecheckWaitingWorkIntent
+    method: perform
+    sha: 5ffb45df1c9a8060
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ClearWaitingWorkIntentActiveUnit
+    method: perform
+    sha: 1ea71399e9e0713a
 - model: LockOrder.lean
   mirrors:
   - path: app/services/provider_routing/availability_selector.rb

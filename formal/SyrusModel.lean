@@ -109,3 +109,4 @@ import SyrusModel.SlotCapacity
 import SyrusModel.ApprovedProgress
 import SyrusModel.RetryTermination
 import SyrusModel.BundleSelection
+import SyrusModel.IntentWaitExclusive

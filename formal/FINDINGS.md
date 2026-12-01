@@ -5165,6 +5165,22 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## M93. One owner for every stale intent wait — proved (IntentWaitExclusive.lean)
+
+**Invariant.** A WorkIntent still `waiting` after its gates pass is claimed by
+exactly one reconciler check, and that check's repair clears it.
+
+**Proof.** `formal/SyrusModel/IntentWaitExclusive.lean` enumerates every
+combination of what the two checks and their repairs read (waiting, gates pass,
+an active unit, a gate-managed wait reason). `before_double` is the production
+case F190 fixed, an intent claimed by both checks. `after_exclusive` and
+`after_complete` show that, after F190, every stale wait has exactly one
+owner. `recheck_agrees` and `clear_agrees` show each executor re-checks with
+its classifier's own predicate. The recheck clears only a gate-managed reason,
+which the model states as its limit. Mirrors:
+`classify_waiting_work_intents_ready_for_recheck`,
+`classify_waiting_work_intents_with_active_units` and both executors.
+
 ## F192. A started landing blocked on its agent provider held the landing slot through the outage -- fixed (NY49: A)
 
 **Invariant.** A landing lane is held only by a unit that will run again
