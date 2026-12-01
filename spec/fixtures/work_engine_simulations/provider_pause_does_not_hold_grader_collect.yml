@@ -1,0 +1,81 @@
+# Production shape: a merge train's grade loop finished its last grader while
+# the workflow's agent provider crossed its low-usage threshold. The
+# ProviderAvailability gate then blocked the WorkUnit until the provider's
+# usage reset a day later -- in front of `grader_collect`, which never calls
+# an agent. Every grader was terminal, the collect sat queued with no Run, and
+# the reconciler read the block as a deliberate wait.
+#
+# A provider pause protects the provider's remaining usage. A started
+# workflow's non-agentic steps spend none of it, so the collect (and the
+# non-agentic tail after it) must still run.
+name: provider pause does not hold a grader collect
+features:
+  distributed_workflow_dag: true
+user:
+  agent_provider: codex
+repository:
+  owner: simulation
+  name: provider-pause-does-not-hold-grader-collect
+  distributed_workflow_dag_enabled: true
+max_ticks: 40
+jobs:
+  job:
+    title: Provider pause does not hold a grader collect
+    state: running
+    agent_provider: codex
+    workflow:
+      kind: initial
+      state: running
+      work_unit:
+        state: running
+      steps:
+        - key: fanout
+          kind: grader_fanout
+          state: succeeded
+          iteration: 1
+          loop_id: grade-loop
+        - key: lint
+          kind: grader
+          state: queued
+          iteration: 1
+          loop_id: grade-loop
+          depends_on:
+            - fanout
+          next_step: collect
+          details:
+            name: lint
+            required: true
+          run:
+            state: queued
+        - key: collect
+          kind: grader_collect
+          state: queued
+          iteration: 1
+          loop_id: grade-loop
+          depends_on:
+            - lint
+        - key: pr_open
+          kind: pr_open
+          state: queued
+outcomes:
+  default: success
+events:
+  - name: exhaust codex usage while the grader runs
+    once: true
+    when:
+      workflow:
+        job: job
+        state: running
+    do:
+      exhaust_provider_usage: codex
+expect:
+  jobs:
+    job:
+      - implemented
+  queues:
+    active_runs: empty
+  events:
+    - "event exhaust codex usage while the grader runs"
+    - "grader -> success"
+    - "grader_collect -> success"
+    - "pr_open -> success"

@@ -12,6 +12,7 @@ module WorkUnits
 
       def call
         return GateResult.pass unless workflow
+        return GateResult.pass if step && !::ProviderAvailabilityPause.gates_step?(step, workflow: workflow)
 
         decision = ::ProviderAvailabilityPause.call(workflow: workflow)
         apply_failover!(decision) if decision.failover?

@@ -68,6 +68,34 @@ RSpec.describe "WorkUnit runtime gates" do
       )
     end
 
+    # A provider pause protects the provider's usage. A started workflow's
+    # non-agentic step spends none of it, and holding one stalled a merge
+    # train's grade loop for a day.
+    it "passes a started workflow's non-agentic step without consulting the provider pause" do
+      first = workflow.steps.order(:position).first
+      first.runs.create!(job: job, trigger_kind: "initial", state: "succeeded", finished_at: Time.current)
+      collect = Step.create!(workflow: workflow, kind: "grader_collect", position: workflow.steps.maximum(:position) + 1)
+      allow(ProviderAvailabilityPause).to receive(:call)
+
+      expect(described_class.call(unit, step: collect)).to be_pass
+      expect(ProviderAvailabilityPause).not_to have_received(:call)
+    end
+
+    it "still gates an agentic step, and a non-agentic step before the workflow starts" do
+      decision = ProviderAvailabilityPause::Decision.new(
+        pause: true, reason: "provider_usage_low", provider: "codex", threshold_percent: 10,
+        remaining_percent: 7.0, retry_at: 1.day.from_now, availability: nil, failover: nil
+      )
+      allow(ProviderAvailabilityPause).to receive(:call).with(workflow: workflow).and_return(decision)
+      collect = Step.create!(workflow: workflow, kind: "grader_collect", position: workflow.steps.maximum(:position) + 1)
+      implement = Step.create!(workflow: workflow, kind: "implement", position: workflow.steps.maximum(:position) + 1)
+
+      expect(described_class.call(unit, step: collect)).to be_blocked
+
+      workflow.steps.order(:position).first.runs.create!(job: job, trigger_kind: "initial", state: "succeeded", finished_at: Time.current)
+      expect(described_class.call(unit, step: implement)).to be_blocked
+    end
+
     it "passes when provider availability allows the workflow" do
       decision = ProviderAvailabilityPause::Decision.new(
         pause: false,

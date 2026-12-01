@@ -164,6 +164,18 @@ class WorkUnit < ApplicationRecord
     PAUSE_BLOCKED_REASONS.include?(blocked_reason.to_s) || blocked_until&.future? || false
   end
 
+  # deliberate_wait?, for the one Step about to start. A provider-availability
+  # block does not hold a Step the provider pause does not gate
+  # (ProviderAvailabilityPause.gates_step?), so it is no wait for that Step:
+  # its gate passes, and the only thing left to wake it is a recheck at the
+  # provider's usage reset, which can be a day away.
+  def deliberate_wait_for?(step)
+    return false if blocked_reason.to_s == WorkUnits::Gates::ProviderAvailability::REASON &&
+      !ProviderAvailabilityPause.gates_step?(step)
+
+    deliberate_wait?
+  end
+
   def unblock!
     transaction do
       reactivate_work_intent!

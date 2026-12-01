@@ -29,6 +29,25 @@ class ProviderAvailabilityPause
     end
   end
 
+  # Whether a provider pause may hold `step`. The pause protects the provider's
+  # remaining usage, so it holds the start of a Workflow (whose steps will
+  # need the agent) and every agentic step. A non-agentic step of a Workflow
+  # that has already started spends none of that usage: holding it only stalls
+  # work that could finish without the agent. A merge train's `grader_collect`
+  # sat queued for a day behind a low-usage pause that way, after every grader
+  # had finished, and the landing lane with it. The next agentic step is still
+  # held when the Workflow gets there.
+  #
+  # Unknown step kinds (a disabled plugin's, say) stay held: fail closed.
+  def self.gates_step?(step, workflow: step&.workflow)
+    return true if step.nil? || workflow.nil?
+    return true if Step::Kind.fetch(step.kind).agentic
+
+    !workflow.runs.exists?
+  rescue ArgumentError
+    true
+  end
+
   def self.call(workflow:, now: Time.current, task_key: nil, trigger: nil, workflow_trigger_kind: nil, candidate: nil)
     new(workflow: workflow, now: now, task_key: task_key, trigger: trigger, workflow_trigger_kind: workflow_trigger_kind, candidate: candidate).call
   end
