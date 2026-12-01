@@ -67,11 +67,20 @@ module Syrus
           plugin = syrus_plugin(root, name:)
           snapshot = Syrus::PluginRegistry.snapshot
           boot_snapshot = Syrus::PluginRegistry.boot_snapshot
+          loaded_plugins = Syrus::PluginLoader.plugins_by_name
           load_path = $LOAD_PATH.dup
           application_root = Dir.mktmpdir("syrus-plugin-test-host")
           roots = Syrus::PluginRoots.new(application_root:, external_path: plugin.root.dirname)
           Syrus::PluginRegistry.reset!
-          Syrus::PluginLoader.load!(plugin_roots: roots)
+          # An isolated load is not a host boot. It gets its own empty boot
+          # ledger and records no boot attempt: the host's ledger (crash-loop
+          # history, local quarantines, SYRUS_SAFE_MODE) must never decide
+          # whether the plugin under test loads, and this load must never add
+          # an attempt the host would later count as a failed boot.
+          isolated_boot_safety = Syrus::PluginBootSafety.new(
+            path: File.join(application_root, "plugin-boot-safety.json"), env: {}
+          )
+          Syrus::PluginLoader.new(plugin_roots: roots, boot_safety: isolated_boot_safety).load!
           definition = ObjectSpace.each_object(Module).filter_map do |namespace|
             plugin_definition_of(namespace)
           end.find { |candidate| candidate&.name == plugin.name }
@@ -80,6 +89,7 @@ module Syrus
         ensure
           Syrus::PluginRegistry.restore(snapshot) if snapshot
           Syrus::PluginRegistry.boot_snapshot = boot_snapshot
+          Syrus::PluginLoader.remember_plugins(loaded_plugins.to_h.values) if load_path
           $LOAD_PATH.replace(load_path) if load_path
           FileUtils.remove_entry(application_root) if application_root && File.exist?(application_root)
         end

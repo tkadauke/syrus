@@ -1,3 +1,5 @@
+require "fileutils"
+require "pathname"
 require "tmpdir"
 
 # Give every spec process its own $SYRUS_DATA_ROOT, outside the checkout.
@@ -19,12 +21,25 @@ require "tmpdir"
 # production keeps clones outside the operator's checkout.
 #
 # Keyed by parallel worker and pid so two suites running at once cannot collide.
+#
+# The root is assigned unconditionally, and spec/rails_helper.rb loads this
+# file before booting Rails. Booting loads plugins through the plugin boot
+# ledger at $SYRUS_DATA_ROOT/plugin-boot-safety.json, so a root assigned any
+# later -- or an exported SYRUS_DATA_ROOT honored with ||=, as on a worker host
+# or in an operator shell -- let the suite read and write a real data root's
+# ledger, where boot attempts from spec processes accumulate into a crash loop
+# that quarantines changed external plugins.
+#
+# rails_helper requires this file early and the support glob requires it
+# again; only the first load counts.
+return if defined?(SPEC_DATA_ROOT)
+
 SPEC_DATA_ROOT = Pathname.new(Dir.tmpdir).join(
   "syrus-spec-data-root",
-  "worker#{ENV['TEST_ENV_NUMBER'].presence || '1'}-#{Process.pid}"
+  "worker#{ENV['TEST_ENV_NUMBER'].to_s.empty? ? '1' : ENV['TEST_ENV_NUMBER']}-#{Process.pid}"
 ).freeze
 
-ENV["SYRUS_DATA_ROOT"] ||= SPEC_DATA_ROOT.to_s
+ENV["SYRUS_DATA_ROOT"] = SPEC_DATA_ROOT.to_s
 
 RSpec.configure do |config|
   config.before(:suite) do

@@ -74,6 +74,105 @@ RSpec.describe Syrus::Plugin::TestKit do
     expect(Syrus::PluginRegistry.all_plugins.map(&:name)).to eq(original_names)
   end
 
+  # Regression: the isolated load used to go through the host's boot ledger
+  # and record a boot attempt there that nothing marked good. Once enough of
+  # those accumulated (from this process's earlier examples or another
+  # process sharing the data root), the ledger declared a crash loop and
+  # quarantined the external plugin under test.
+  it "loads the plugin even when the host boot ledger is in a crash loop, without touching that ledger" do
+    host_ledger = Syrus::PluginBootSafety.default
+    previous = host_ledger.path.file? ? host_ledger.path.read : nil
+    failed_attempts = Array.new(5) { |index| { "id" => "dead-boot-#{index}", "at" => Time.now.utc.iso8601 } }
+    host_ledger.path.dirname.mkpath
+    host_ledger.path.write(JSON.generate(
+      "attempts" => failed_attempts,
+      "quarantines" => { "crash_loop_test_kit_plugin" => "changed since the last good boot after a crash loop" },
+      "last_good_plugins" => {}
+    ))
+    seeded = host_ledger.path.read
+
+    Dir.mktmpdir("test-kit-crash-loop") do |parent|
+      root = Pathname.new(parent).join("crash_loop_test_kit_plugin")
+      root.join("lib").mkpath
+      root.join("crash_loop_test_kit_plugin.gemspec").write(<<~RUBY)
+        Gem::Specification.new do |spec|
+          spec.name = "crash_loop_test_kit_plugin"
+          spec.version = "1.0.0"
+          spec.summary = "Test kit fixture"
+          spec.authors = ["Syrus"]
+          spec.files = []
+          spec.add_dependency "rails", ">= 8.1"
+          spec.metadata["requires_syrus"] = ">= 0.1.0"
+        end
+      RUBY
+      root.join("lib/crash_loop_test_kit_plugin.rb").write(<<~RUBY)
+        module CrashLoopTestKitPlugin
+          extend Syrus::PluginApi
+          syrus_plugin "crash_loop_test_kit_plugin" do
+            default_enabled true
+            disableable true
+            experimental false
+            requires_syrus ">= 0.1.0"
+            provides callbacks: "CrashLoopTestKitPlugin::Callbacks"
+          end
+          class Callbacks; end
+        end
+      RUBY
+
+      3.times do
+        with_syrus_plugin(root) do |loaded|
+          expect(loaded).to be_plugin_loaded
+          expect(loaded.manifest.metadata.to_h).not_to include(:load_state)
+        end
+      end
+    end
+
+    expect(host_ledger.path.read).to eq(seeded)
+  ensure
+    Object.send(:remove_const, :CrashLoopTestKitPlugin) if defined?(CrashLoopTestKitPlugin)
+    if host_ledger
+      previous ? host_ledger.path.write(previous) : FileUtils.rm_f(host_ledger.path)
+    end
+  end
+
+  it "restores the host loader's discovered plugins after an isolated load" do
+    host_plugins = Syrus::PluginLoader.plugins_by_name
+
+    Dir.mktmpdir("test-kit-restore") do |parent|
+      root = Pathname.new(parent).join("restore_test_kit_plugin")
+      root.join("lib").mkpath
+      root.join("restore_test_kit_plugin.gemspec").write(<<~RUBY)
+        Gem::Specification.new do |spec|
+          spec.name = "restore_test_kit_plugin"
+          spec.version = "1.0.0"
+          spec.summary = "Test kit fixture"
+          spec.authors = ["Syrus"]
+          spec.files = []
+          spec.metadata["requires_syrus"] = ">= 0.1.0"
+        end
+      RUBY
+      root.join("lib/restore_test_kit_plugin.rb").write(<<~RUBY)
+        module RestoreTestKitPlugin
+          extend Syrus::PluginApi
+          syrus_plugin "restore_test_kit_plugin" do
+            default_enabled true
+            disableable true
+            experimental false
+            requires_syrus ">= 0.1.0"
+          end
+        end
+      RUBY
+
+      with_syrus_plugin(root) do
+        expect(Syrus::PluginLoader.plugins_by_name.keys).to include("restore_test_kit_plugin")
+      end
+    end
+
+    expect(Syrus::PluginLoader.plugins_by_name).to eq(host_plugins)
+  ensure
+    Object.send(:remove_const, :RestoreTestKitPlugin) if defined?(RestoreTestKitPlugin)
+  end
+
   # with_syrus_plugin finds the loaded plugin's definition by probing every
   # module in ObjectSpace. Any of them can answer respond_to? by raising (a
   # singleton class whose lookup reaches a `new`-calling respond_to_missing?
