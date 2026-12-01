@@ -51,6 +51,20 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       expect(response).to have_http_status(:service_unavailable)
     end
   end
+
+  describe "default-branch configuration on job detail" do
+    it "does not resolve repository content inline when the snapshot is cold" do
+      job.update!(state: "implemented")
+      allow(RefreshRepoDefaultBranchSyrusYmlJob).to receive(:perform_later)
+      expect(RepoDefaultBranchSyrusYml).not_to receive(:new)
+
+      get "/api/v1/app/jobs/#{job.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(RefreshRepoDefaultBranchSyrusYmlJob).to have_received(:perform_later).with(repo.id, user.id)
+      expect(parse_body.dig("actions", "can_deploy")).to be(false)
+    end
+  end
   def app_job_chat_feedback_path(job_record) = "/api/v1/app/jobs/#{job_record.id}/chat_feedback"
   def capture_sql
     queries = []
