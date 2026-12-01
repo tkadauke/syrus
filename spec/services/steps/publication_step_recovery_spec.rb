@@ -25,4 +25,10 @@ RSpec.describe Steps::PublicationStep, "recovery declarations" do
                           target: :branch_head, guidance: :none)
     expect(Steps::PrOpen.recovery_for(:stack_base_validation_failed).target).to eq(:branch_head)
   end
+
+  it "restarts pr_open from the current branch after a safe branch divergence" do
+    expect(Steps::PrOpen.recovery_for(:branch_diverged))
+      .to have_attributes(with: :restart_workflow, automatic: true, session: :fresh,
+                          target: :self, guidance: :none)
+  end
 end

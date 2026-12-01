@@ -497,8 +497,8 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
 
     expect(result).to be_success
     job = Job.find(result.job_ids.first)
-    failed_workflow = job.workflows.find_by!(state: "failed")
-    failed_run = failed_workflow.steps.find_by!(kind: "adversarial_review").runs.find_by!(state: "failed")
+    source_workflow = job.workflows.find_by!(trigger_kind: "initial")
+    failed_run = source_workflow.steps.find_by!(kind: "adversarial_review").runs.find_by!(state: "failed")
 
     expect(job).to be_implemented
     expect(failed_run.run_failure_classification).to have_attributes(
@@ -506,7 +506,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
       retryable: true
     )
     expect(AutoRetryAttempt.where(run: failed_run).count).to eq(1)
-    expect(job.workflows.where(trigger_kind: "retry").count).to eq(1)
+    expect(job.workflows.where(trigger_kind: "retry")).to be_empty
     expect(result.events.join("\n")).to include("retryable_run_failure", "auto retry")
   end
 

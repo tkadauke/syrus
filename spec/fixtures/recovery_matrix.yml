@@ -72950,13 +72950,13 @@ matrix:
         step_repair_semantics: publication
     branch_diverged:
       recovery_decision:
-        action: run_branch
-        mode: failed_step
+        action: operator_only
+        mode: operator_only
       retry_failed_step_enqueuer:
-        action: resume_step
-        source: step_declaration
+        action: fail
+        source: work_definition
       auto_retry_job:
-        action: run_branch
+        action: operator_only
       repair_planner:
         action: operator_review_retryable_failure
         automatic: false
