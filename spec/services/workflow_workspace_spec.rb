@@ -1949,6 +1949,22 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       expect(workflow.reload.cleaned_up_at).to be_present
     end
 
+    # setup takes a per-Workflow preparation lock beside the workspaces. Cleanup
+    # removed the workspace and its advisory lock file but left this one, so
+    # every Workflow that ever prepared a workspace kept an empty file under
+    # .preparation-locks forever: unbounded inode growth on every worker.
+    it "removes the Workflow's preparation lock file with its workspace" do
+      ws = described_class.new(workflow)
+      ws.setup
+      preparation_lock = described_class.preparation_lock_path_for(workflow)
+      expect(preparation_lock).to exist
+
+      expect(described_class.cleanup_for(workflow)).not_to eq(false)
+
+      expect(ws.path).not_to exist
+      expect(preparation_lock).not_to exist
+    end
+
     it "holds the exclusive lock through rm_rf itself, not just the pre-delete check" do
       # Closes a check-then-act gap: if cleanup_for released the lock right
       # after confirming no one held it, a new ProcessRunner could acquire

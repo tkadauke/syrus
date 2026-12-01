@@ -287,6 +287,10 @@ class WorkflowWorkspace
     # longer removes it. Unlink the path while still holding the fd -- POSIX
     # keeps the inode (and the flock) alive until we close it below.
     FileUtils.rm_f(lock_path_for(workflow).to_s)
+    # The preparation lock lives beside the workspaces too; a terminal
+    # Workflow prepares nothing more, so its file is only clutter -- one per
+    # Workflow, forever, if left.
+    FileUtils.rm_f(preparation_lock_path_for(workflow).to_s)
 
     if p.exist?
       Rails.logger.warn("[WorkflowWorkspace] rm_rf completed but #{p} still present for Workflow ##{workflow.id} — will retry on next prune pass")

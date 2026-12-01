@@ -5165,6 +5165,24 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F194. Workspace cleanup left each Workflow's preparation lock file behind -- fixed
+
+**Invariant.** Cleaning up a terminal Workflow's workspace removes everything
+on the worker's disk that exists only for that Workflow.
+
+**Counterexample.** Main's `ad10d2e4f5` (deterministic clone-checkout
+recovery) serializes `WorkflowWorkspace#setup` with a per-Workflow flock at
+`workflows/.preparation-locks/<id>.lock`, beside the workspaces. Cleanup
+already unlinked the advisory lock file in `.locks`, but not this one. Every
+Workflow that ever prepared a workspace therefore left an empty file behind
+for good: unbounded inode growth on every worker's data root. The prune
+job's sweep only takes integer-named entries, so the directory itself is
+never mistaken for a Workflow, and it is never emptied either.
+
+**Fix.** `WorkflowWorkspace.cleanup_for` also unlinks the preparation lock. A
+terminal Workflow prepares nothing more. Spec first: "removes the Workflow's
+preparation lock file with its workspace" (the file was left).
+
 ## F193. An interrupted read crashed a running command -- fixed
 
 **Invariant.** A command's outcome is decided by the command (its exit status,
@@ -10242,7 +10260,16 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   the one failure, an `Errno::EINTR` from `IO.select` in main's own
   `ProcessRunner#stream_output`, passes alone and on three repeats).
 
-Checked through main `7710fa3e19`. Each loop iteration continues from there:
+- Main through `86203c038a` (deterministic clone-checkout recovery, the
+  credential scrub before diagnostics are retained, the macOS checkout path).
+  Invariants checked: the authenticated origin is scrubbed before anything is
+  retained, and the partial clone is discarded if scrubbing fails; recovery
+  is attempted once and then recorded as failed; setup is serialized per
+  Workflow. Found: F194 (preparation lock files leak). Raised: NY50 (a failed
+  recovery refuses that Workflow's setup forever, including after a
+  transient disk-full).
+
+Checked through main `86203c038a`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
