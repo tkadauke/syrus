@@ -25,11 +25,7 @@ module Recovery
       end
 
       def restart_grade_loop? = recommended_action == "restart_grade_loop"
-      def automatic?
-        return true if declared && shape&.kind == "cleaned_up"
-
-        declared && declaration.respond_to?(:automatic) && declaration.automatic
-      end
+      def automatic? = declared && declaration.respond_to?(:automatic) && declaration.automatic
 
       def evidence
         base = {
@@ -64,7 +60,7 @@ module Recovery
     def resolve
       if shape && !@explicit_step
         target = Shapes.target_for(workflow)
-        return gated(shape, target, shape:) unless shape.kind == "cleaned_up" || permitted?(shape, target)
+        return gated(shape, target, shape:) unless permitted?(shape, target)
 
         return from_shape(shape, target)
       end
@@ -116,8 +112,7 @@ module Recovery
         workflow.artifact(GraderLoopProgress::STOP_ARTIFACT_KEY).to_h["explanation"].presence
       end
       Result.new(
-        kind: value.kind == "no_progress" ? GraderLoopProgress::NO_PROGRESS_REASON : value.kind,
-        recommended_action: action, mode: mode_for(action),
+        kind: value.kind, recommended_action: action, mode: mode_for(action),
         headline: value.copy["headline"], explanation: shape_explanation || value.copy["explanation"],
         guidance: value.guidance, workflow:, step: target, run: shape_run,
         problem_code:, declaration: nil, shape: value, declared: true

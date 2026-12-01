@@ -9150,12 +9150,13 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(audit_chunks.grep(/\[work-engine reconciler\] skipped retry_failed_step: retry already pending/).size).to eq(1)
   end
 
-  it "does not schedule duplicate retry_workflow attempts for repeated worker_died repair ticks" do
-    assert_retry_workflow_reconcile_idempotent!(
+  it "schedules one workflow retry for repeated worker_died repair ticks" do
+    assert_reconcile_retry_policy!(
       step_kind: "implement",
       provider: "claude",
       classification: AutoRetryAttempt::WORKER_DIED_CLASSIFICATION,
-      reason: "worker process disappeared"
+      reason: "worker process disappeared",
+      expected_retry_kind: "retry_workflow"
     )
   end
 

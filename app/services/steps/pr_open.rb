@@ -14,6 +14,8 @@ module Steps
 
     recovers :branch_diverged, with: :restart_workflow, automatic: true, session: :fresh,
              target: :self, guidance: :none
+    recovers :provider_transient, with: :retry_step, automatic: true, session: :fresh,
+             target: :self, guidance: :none
     recovers :stack_base_rebase_conflict, with: :branch, automatic: false, session: :fresh,
              target: :branch_head, guidance: :none
     recovers :stack_base_validation_failed, with: :branch, automatic: false, session: :fresh,
