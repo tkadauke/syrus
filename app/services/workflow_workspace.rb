@@ -771,8 +771,7 @@ class WorkflowWorkspace
     attempt = root.join("attempt-#{sequence}")
     FileUtils.mkdir(attempt)
 
-    # Never retain an authenticated origin URL in diagnostic state.
-    @git.run("remote", "set-url", "origin", @repository.remote_url, chdir: path.to_s)
+    sanitize_retained_clone_origin!
     File.binwrite(attempt.join("clone-output.log"), error.output.to_s)
     File.write(attempt.join("metadata.json"), JSON.pretty_generate(
       workflow_id: @workflow.id,
@@ -790,6 +789,27 @@ class WorkflowWorkspace
       { root: path, worktree: path },
       "could not safely retain the failed checkout: #{diagnostic_error.class}: #{diagnostic_error.message}"
     )
+  end
+
+  # A checkout failure can be caused by the same filesystem condition that
+  # prevents git from rewriting .git/config. Keep the downloaded object
+  # database for diagnosis, but fail closed by removing the config that holds
+  # the authenticated clone URL. If even unlinking it is unsafe, discard only
+  # this workflow's partial clone rather than retaining a credential.
+  def sanitize_retained_clone_origin!
+    @git.run("remote", "set-url", "origin", @repository.remote_url, chdir: path.to_s)
+  rescue StandardError => scrub_error
+    config = path.join(".git", "config")
+    begin
+      FileUtils.rm_f(config)
+    rescue StandardError
+      FileUtils.rm_rf(path)
+      raise "could not remove credential-bearing clone config after #{scrub_error.class}"
+    end
+    return unless config.exist?
+
+    FileUtils.rm_rf(path)
+    raise "could not remove credential-bearing clone config after #{scrub_error.class}"
   end
 
   def reconstruct_checkout_from!(failed_worktree)
@@ -814,9 +834,13 @@ class WorkflowWorkspace
       "expected_sha" => @clone_checkout_sha,
       "diagnostic_path" => diagnostic.fetch(:root).to_s
     )
-    output = "#{original.output}\n\nSyrus clone-checkout recovery: #{reason}. " \
+    retained_output = if diagnostic.fetch(:worktree).exist?
       "Original checkout retained at #{diagnostic.fetch(:worktree)}; output retained at " \
-      "#{diagnostic.fetch(:root).join('clone-output.log')}."
+        "#{diagnostic.fetch(:root).join('clone-output.log')}."
+    else
+      "The partial checkout was discarded because it could not be retained without credentials."
+    end
+    output = "#{original.output}\n\nSyrus clone-checkout recovery: #{reason}. #{retained_output}"
     GitRunner::GitError.new(original.command, original.exit_status, output)
   end
 
