@@ -54,8 +54,9 @@ module Mcp::Tools
         )
         return repository_error if repository_error
 
-        workspace_path = ChatWorkspace.runtime_workspace_for!(chat_session, repository).to_s
-        unless workspace_path.present? && File.directory?(workspace_path)
+        workspace_path = ChatWorkspace.runtime_workspace_path_for(chat_session, repository).to_s
+        source_path = ChatWorkspace.repo_path_for(chat_session, repository)
+        unless workspace_path.present? && (source_path.directory? || File.directory?(workspace_path))
           return Mcp::Tools.invalid("no repository workspace for this chat yet: attach the repository first, or wait for the Coding Mode checkout to finish preparing")
         end
 
@@ -88,20 +89,27 @@ module Mcp::Tools
         runtime_session.update!(state: "starting", last_error: nil) unless was_running
         operation = RuntimeSessions::Operation.new(session: runtime_session, kind: :startup)
         result = operation.call do
+          source = ChatWorkspace.refresh_runtime_source!(chat_session, repository)
+          previous_revision = runtime_session.metadata["source_revision"]
+          source_changed = previous_revision.present? && previous_revision != source.fetch(:source_revision)
           provider = provider_class.new
           if was_running
             begin
-              next {} if provider.session_live?(runtime_session.id)
+              provider_live = provider.session_live?(runtime_session.id)
+              next source if provider_live && !source_changed
 
-              raise RuntimeSessionProviders::ConfigurationError,
-                    "#{provider_class.display_name} provider session is no longer live"
+              unless provider_live
+                raise RuntimeSessionProviders::ConfigurationError,
+                      "#{provider_class.display_name} provider session is no longer live"
+              end
             rescue StandardError => error
               operation.record_stale!(error)
             end
             stop_stale_provider_resource(provider, runtime_session)
           end
 
-          provider.start_session(workspace_path, config.merge(runtime_session: runtime_session))
+          provider_result = provider.start_session(workspace_path, config.merge(runtime_session: runtime_session))
+          source.merge(provider_result.respond_to?(:to_h) ? provider_result.to_h : {})
         end
         return Mcp::Tools.invalid("failed to start runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?
