@@ -5616,8 +5616,31 @@ outcome, because it acts only on a retry whose source is superseded
 `CancelSupersededCiRepair` repeats its state and mootness checks under
 `Lineage.lock!`. That completes the Workflow and Run repairs: each either
 rechecks under the lock its competitor takes (fixed where it did not: F178,
-F179) or is harmless when acting on a slightly newer state. Not yet audited:
-the WorkIntent cancellations (intents record wanted work; they run nothing).
+F179) or is harmless when acting on a slightly newer state.
+
+WorkIntent settlements (audited 2026-12-01). Every repair that settles an
+intent re-reads its preconditions fresh just before acting, never from the
+plan's snapshot:
+- `SatisfyWorkIntentFromSucceededWorkUnit`, `CancelWorkIntentFromSupersededWorkUnit`
+  and `FailWorkIntentFromFailedWorkUnit` re-read the intent's state, the
+  unit's state and ownership, `settled_by?` (the unit is still the latest
+  finished one), the preemption reason where it matters, and that no sibling
+  unit is active.
+- `CancelWorkIntentForClosedJob` re-reads the Job's closure, that no unit is
+  active, and every member Job for a non-Job scope.
+- `LaunchRequestedWorkIntent`'s closed-Job cancel and the reconciler's
+  `cancel_requesting_intent!` re-read the intent's state and that its unit is
+  terminal.
+- `RecheckWaitingWorkIntent` and `ClearWaitingWorkIntentActiveUnit` re-read
+  the wait and the gates (and are now exclusive, M93).
+
+None takes the intent's row lock, and the launcher locks an intent only when
+it has an idempotency key. So a unit launched for the same intent between a
+repair's sibling check and its `cancel!`/`fail!` would leave a terminal intent
+with an active unit. That is a narrow check-then-act window, and its outcome
+is a state the unit/intent agreement classifiers already detect and repair
+(`unit-intent-outcome-agreement`). Noted, not changed. That completes the
+repair recheck audit.
 
 ## F178. The worker-died repair could fail a Run whose worker had just heartbeated — fixed
 
