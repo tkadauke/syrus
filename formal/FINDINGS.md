@@ -10397,7 +10397,10 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   snapshot is never served across users, and `:unavailable` is never cached
   as an answer. No new invariant.
 
-Checked through main `50a4bd9a69`. Each loop iteration continues from there:
+- Main through `2bc48b662b`: a spec-only workspace isolation fix for the
+  runtime terminal lifecycle spec. No behavior change, no new invariant.
+
+Checked through main `2bc48b662b`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
