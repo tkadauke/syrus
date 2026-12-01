@@ -1861,22 +1861,23 @@ module App
       end
     end
 
-    # Reads `.syrus.yml` from the repository's default branch through GitHub
-    # (RepoDefaultBranchSyrusYml) rather than the local bare clone: job-detail
-    # payloads are built on the web tier, and web pods don't mount the
-    # worker's on-disk bare clone (see "Deploy target" in CLAUDE.md — "Web
-    # pods don't need this volume"). Reading local disk here always saw "no
-    # config," so every check below it always fell back to its
-    # never-configured default. Mirrors the fix RepositoryFeatureRecommendations
-    # already applied for its own local-bare-clone reads.
-    # Memoized per reader, because who reads it is part of the answer: the
-    # action gates below read as the viewer, while the repository's
-    # coworker-review configuration is read as the Job's owner, the way it was
-    # before this payload shared the load. Same reader, one load.
+    # Job detail is a latency-sensitive request path. It reads an
+    # authorization-scoped durable snapshot and schedules a refresh on a miss;
+    # it never resolves a remote repository ref inline.
     def local_syrus_yml(user = @user || @job.user)
       @local_syrus_yml ||= {}
       @local_syrus_yml.fetch(user&.id) do
-        @local_syrus_yml[user&.id] = RepoDefaultBranchSyrusYml.new(repository: @job.repository, user: user).resolve
+        metadata = { job_id: @job.id, repository_id: @job.repository_id }
+        @local_syrus_yml[user&.id] = PerformanceLogging.phase("job_detail.repository_config", metadata) do
+          cache = RepoDefaultBranchSyrusYmlCache.new(repository: @job.repository, user: user)
+          lookup = cache.lookup
+          metadata[:source] = lookup.source
+          metadata[:revision] = lookup.revision
+          metadata[:refresh_enqueued] = cache.enqueue_refresh unless lookup.result
+          lookup.result || RepoDefaultBranchSyrusYml::Result.new(
+            config: nil, source: "none", note: "refresh pending", outcome: :unavailable
+          )
+        end
       end
     end
 
