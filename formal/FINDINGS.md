@@ -10295,7 +10295,19 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   recovery refuses that Workflow's setup forever, including after a
   transient disk-full).
 
-Checked through main `86203c038a`. Each loop iteration continues from there:
+- Main through `309b91b2c1` (a provider pause gates only a Workflow's start and
+  its agentic Steps). Invariant: a started Workflow's non-agentic Step
+  (`grader_collect`) is never held by a provider pause, so a landing's grade
+  loop does not stall for a day behind a usage threshold, and
+  `WorkUnit#deliberate_wait_for?` makes the reconciler flag such a Step if it
+  was stranded before. This composes with this branch: F189's upstream-settled
+  guard and the new deliberate-wait guard both sit in
+  `classify_queued_steps_without_runs`, and F192 still releases the landing
+  slot for a provider block that does reach a started landing's agentic Step.
+  Production now runs `309b91b2c1`, so F171-F192 are deployed (2026-12-01
+  05:41); F193-F195 are not.
+
+Checked through main `309b91b2c1`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
