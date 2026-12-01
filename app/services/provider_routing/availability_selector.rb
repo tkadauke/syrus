@@ -271,7 +271,11 @@ module ProviderRouting
     def select_account(candidate)
       accounts = user.enabled_provider_accounts(candidate.provider)
       accounts = accounts.where(public_id: candidate.account_id) if candidate.account_id.present?
-      if workflow&.runs&.exists? && workflow.provider_account_id.present?
+      # A started Workflow stays on the account it started with -- for that
+      # account's provider. A candidate of another provider (a started
+      # Workflow's Step failing over) has no pinned account to stay on.
+      if workflow&.runs&.exists? && workflow.provider_account_id.present? &&
+          workflow.provider_account&.provider_key == candidate.provider
         accounts = accounts.where(id: workflow.provider_account_id)
       end
       accounts = accounts.to_a

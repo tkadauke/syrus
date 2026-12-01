@@ -168,7 +168,13 @@ provider_availability` and schedules a recheck instead of creating the next
 Run. Running steps finish first. Once a Workflow has started, the pause holds
 only Steps that call the agent: deterministic Steps such as graders, the grader
 collect, publishing, and landing keep running on a paused provider, and the
-Workflow pauses when it reaches its next agentic Step. Codex and
+Workflow pauses when it reaches its next agentic Step -- but only if that Step
+would really use the paused provider. When the owner's routing rules for the
+Step (default rules included) name a fallback that is available, for example
+"Claude first while Codex is under 25%", the Step runs on that fallback and the
+Workflow keeps its own provider. The pause holds the Step only when routing has
+nowhere else to send it: a single-provider route, every candidate unavailable,
+an explicit provider choice for the Workflow, or a routing hold. Codex and
 Claude rechecks refresh the usage snapshot when stale so Workflows resume
 automatically once usage is above threshold; providers without a usage probe,
 including Muse, still participate in credential/configuration checks and in

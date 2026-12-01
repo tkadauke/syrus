@@ -1,9 +1,20 @@
 class ProviderAvailabilityPause
   RECHECK_INTERVAL = 10.minutes
 
-  Decision = Data.define(:pause, :reason, :provider, :threshold_percent, :remaining_percent, :retry_at, :availability, :failover) do
+  # `scope` says what a failover applies to. "workflow": the Workflow has
+  # not started, so the failover re-pins its provider. "step": it applies to
+  # one Step only -- a step-specific routing rule, or a started Workflow whose
+  # next agentic Step routing sends to another provider -- and the Workflow's
+  # own provider stays as it is.
+  Decision = Data.define(:pause, :reason, :provider, :threshold_percent, :remaining_percent, :retry_at, :availability, :failover, :scope) do
+    def initialize(pause:, reason:, provider:, threshold_percent:, remaining_percent:, retry_at:, availability:, failover:, scope: "workflow")
+      super
+    end
+
     def pause? = pause
     def failover? = failover&.failover? == true
+    def workflow_failover? = failover? && scope != "step"
+    def step_failover_candidate = (failover.candidate if failover? && scope == "step")
 
     def details
       usage = availability&.dig(:usage) || {}
@@ -48,17 +59,54 @@ class ProviderAvailabilityPause
     true
   end
 
-  def self.call(workflow:, now: Time.current, task_key: nil, trigger: nil, workflow_trigger_kind: nil, candidate: nil)
-    new(workflow: workflow, now: now, task_key: task_key, trigger: trigger, workflow_trigger_kind: workflow_trigger_kind, candidate: candidate).call
+  # The decision for starting `step`, resolved the way the dispatcher
+  # resolves the Step's provider: a step-specific routing rule decides by the
+  # Step's own kind, anything else by the Workflow's trigger kind. Passing
+  # the Step also lets a started Workflow's agentic Step fail over to the
+  # provider routing would pick for it (see #routed_step_failover), so the
+  # pause holds only work that would really spend the unavailable provider.
+  def self.for_step(step, workflow: step.workflow, candidate: nil, now: Time.current)
+    step_specific = StepDispatcher.step_specific_provider_task_key?(step, workflow)
+    call(
+      workflow: workflow,
+      now: now,
+      task_key: step_specific ? step.kind : workflow.trigger_kind,
+      trigger: step_specific ? StepDispatcher.provider_invocation_for(step) : nil,
+      workflow_trigger_kind: workflow.trigger_kind,
+      candidate: candidate,
+      step: step
+    )
   end
 
-  def initialize(workflow:, now: Time.current, task_key: nil, trigger: nil, workflow_trigger_kind: nil, candidate: nil)
+  # Whether a provider pause holds `step`: it gates the Step, and routing has
+  # no available provider to send it to instead. A provider_availability
+  # block is a deliberate wait only for a Step this answers true for. A
+  # provider that simply recovered is left to the provider admission wakeup,
+  # as before; this only releases Steps the pause never should have held.
+  # Fails closed.
+  def self.holds_step?(step, workflow: step&.workflow)
+    return true if step.nil? || workflow.nil?
+    return false unless gates_step?(step, workflow: workflow)
+
+    decision = for_step(step, workflow: workflow)
+    decision.pause? || !decision.failover?
+  rescue StandardError => e
+    Rails.logger.warn("[ProviderAvailabilityPause] holds_step? failed for step #{step&.id}: #{e.class}: #{e.message}")
+    true
+  end
+
+  def self.call(workflow:, now: Time.current, task_key: nil, trigger: nil, workflow_trigger_kind: nil, candidate: nil, step: nil)
+    new(workflow: workflow, now: now, task_key: task_key, trigger: trigger, workflow_trigger_kind: workflow_trigger_kind, candidate: candidate, step: step).call
+  end
+
+  def initialize(workflow:, now: Time.current, task_key: nil, trigger: nil, workflow_trigger_kind: nil, candidate: nil, step: nil)
     @workflow = workflow
     @now = now
     @task_key = task_key || workflow.trigger_kind
     @trigger = trigger
     @workflow_trigger_kind = workflow_trigger_kind || workflow.trigger_kind
     @candidate = candidate
+    @step = step
   end
 
   # Basic availability (actively exhausted/rate-limited/erroring/open) always
@@ -91,7 +139,7 @@ class ProviderAvailabilityPause
 
   private
 
-  attr_reader :workflow, :now, :task_key, :trigger, :workflow_trigger_kind, :candidate
+  attr_reader :workflow, :now, :task_key, :trigger, :workflow_trigger_kind, :candidate, :step
 
   def user = workflow.user
   def provider = current_candidate.provider
@@ -131,7 +179,9 @@ class ProviderAvailabilityPause
   end
 
   def decide_unavailable(reason, availability)
-    return pause(reason, availability) if workflow_started? && task_key.to_s == workflow.trigger_kind.to_s
+    if workflow_started? && task_key.to_s == workflow.trigger_kind.to_s
+      return routed_step_failover(reason, availability) || pause(reason, availability)
+    end
     return pause(reason, availability) unless ProviderRouting::Resolver.rule_configured?(
       job: workflow.job,
       task_key: task_key,
@@ -158,10 +208,71 @@ class ProviderAvailabilityPause
       remaining_percent: remaining_percent(availability),
       retry_at: nil,
       availability: availability,
-      failover: failover
+      failover: failover,
+      scope: failover_scope
     ) if failover.failover?
 
     pause(reason, availability, failover: failover)
+  end
+
+  # A started Workflow keeps its provider: its later Steps are not re-routed
+  # wholesale. But a Step that starts a fresh agent session does not have to
+  # spend that provider either. When the Workflow's provider is unavailable
+  # and the owner's routing rules for this Step (default rules included) name
+  # an available fallback -- say "Claude first while Codex is under 25%" --
+  # the Step runs there, the way it would have been routed at the start. The
+  # pause holds only when routing has nowhere else to send it: no rule, a
+  # single-provider route, every candidate unavailable, an explicit provider
+  # choice, or a hold.
+  def routed_step_failover(reason, availability)
+    return nil unless step && agentic_step?
+    return nil if workflow.artifact("agent_provider_selection") == "explicit"
+
+    step_trigger = StepDispatcher.provider_invocation_for(step)
+    return nil unless ProviderRouting::Resolver.rule_configured?(
+      job: workflow.job,
+      task_key: step.kind,
+      trigger: step_trigger,
+      workflow_trigger_kind: workflow_trigger_kind
+    )
+
+    selection = ProviderRouting::AvailabilitySelector.call(
+      job: workflow.job,
+      task_key: step.kind,
+      trigger: step_trigger,
+      workflow_trigger_kind: workflow_trigger_kind,
+      original_candidate: current_candidate,
+      reason: reason,
+      availability: availability,
+      now: now,
+      released_hold_rule_ids: workflow.artifact("released_provider_routing_hold_rule_ids"),
+      workflow: workflow
+    )
+    return nil if selection.held? || selection.exhausted? || !selection.failover?
+
+    Decision.new(
+      pause: false,
+      reason: reason,
+      provider: provider,
+      threshold_percent: threshold,
+      remaining_percent: remaining_percent(availability),
+      retry_at: nil,
+      availability: availability,
+      failover: selection,
+      scope: "step"
+    )
+  rescue ProviderRouting::Resolver::PanelResolutionRequired, ReviewerTargets::TargetRequired
+    nil
+  end
+
+  def agentic_step?
+    Step::Kind.fetch(step.kind).agentic
+  rescue ArgumentError
+    false
+  end
+
+  def failover_scope
+    step && task_key.to_s != workflow.trigger_kind.to_s ? "step" : "workflow"
   end
 
   def workflow_started?

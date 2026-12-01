@@ -1529,7 +1529,10 @@ server time zone and must not cross midnight (start after end is rejected by the
 editor and the API; use two rules instead). Job type matches kinds, priorities,
 and investigation Jobs. The repository condition is only offered for user-level
 rules, since repository and Job rule sets already apply to one repository.
-Existing workflow pins are not rewritten.
+Existing workflow pins are not rewritten. A low-usage or unavailable provider
+pauses a started workflow's next agent step only when routing has no available
+fallback for it: if the matching rule lists another provider that is available,
+that step runs there while the workflow keeps its original provider.
 Chat agents can inspect those same user, repository, and Job rule sets, explain
 the effective first-match decision, and prepare atomic rule changes for operator
 confirmation. Every change requires the latest rule-set revision, displays a

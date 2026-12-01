@@ -264,6 +264,59 @@ RSpec.describe ProviderAvailabilityPause do
       expect(App::ProviderAvailability).not_to have_received(:for_user).with(user, "codex", now: anything)
     end
 
+    # Regression: a started workflow's agentic step was held behind its
+    # provider's low-usage pause although the owner's routing rules send work
+    # to another, available provider while that one is low.
+    describe ".for_step on a started workflow" do
+      let(:step) { Step.create!(workflow: workflow, kind: "landing_fix", position: workflow.steps.maximum(:position).to_i + 1) }
+
+      before do
+        user.update!(codex_auth_mode: "api_key", codex_api_key: "sk-test", provider_availability_pause_thresholds: { "claude" => 10 })
+        workflow.first_step.runs.create!(job: job, user: user, trigger_kind: workflow.trigger_kind, agent_provider: "claude")
+        allow(AgentProviders::Claude).to receive(:refresh_stale_usage!)
+        allow(AgentProviders::Codex).to receive(:refresh_stale_usage!)
+        allow(App::ProviderAvailability).to receive(:for_user) do |_user, provider, **|
+          if provider == "claude"
+            { provider: "claude", state: "available", usage: { remaining_percent: 4.0 } }
+          else
+            { provider: provider, state: "available" }
+          end
+        end
+      end
+
+      def route!(*providers)
+        ProviderRoutingRule.create!(
+          scope_type: "user", scope_id: user.id, trigger: { type: "default" },
+          action: { type: "route", strategy: "fallback_order", candidates: providers.map { |provider| { provider: provider } } }
+        )
+      end
+
+      it "fails the step over to the available provider routing names, without repinning the workflow" do
+        route!("claude", "codex")
+
+        decision = described_class.for_step(step)
+
+        expect(decision).not_to be_pause
+        expect(decision.step_failover_candidate.provider).to eq("codex")
+        expect(decision).not_to be_workflow_failover
+        expect(described_class.holds_step?(step)).to be(false)
+        expect(workflow.reload.agent_provider).to eq("claude")
+      end
+
+      it "still pauses under single-provider routing, without a step, or after an explicit provider choice" do
+        route!("claude")
+        expect(described_class.for_step(step)).to be_pause
+        expect(described_class.holds_step?(step)).to be(true)
+
+        ProviderRoutingRule.delete_all
+        route!("claude", "codex")
+        expect(described_class.call(workflow: workflow)).to be_pause
+
+        workflow.update!(artifacts: workflow.artifacts.to_h.merge("agent_provider_selection" => "explicit"))
+        expect(described_class.for_step(step)).to be_pause
+      end
+    end
+
     it "does not pause a healthy account when a sibling account is exhausted" do
       first = workflow.provider_account
       second = ProviderAccount.create!(

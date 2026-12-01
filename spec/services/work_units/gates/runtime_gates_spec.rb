@@ -86,14 +86,75 @@ RSpec.describe "WorkUnit runtime gates" do
         pause: true, reason: "provider_usage_low", provider: "codex", threshold_percent: 10,
         remaining_percent: 7.0, retry_at: 1.day.from_now, availability: nil, failover: nil
       )
-      allow(ProviderAvailabilityPause).to receive(:call).with(workflow: workflow).and_return(decision)
       collect = Step.create!(workflow: workflow, kind: "grader_collect", position: workflow.steps.maximum(:position) + 1)
       implement = Step.create!(workflow: workflow, kind: "implement", position: workflow.steps.maximum(:position) + 1)
+      allow(ProviderAvailabilityPause).to receive(:for_step).and_return(decision)
 
       expect(described_class.call(unit, step: collect)).to be_blocked
 
       workflow.steps.order(:position).first.runs.create!(job: job, trigger_kind: "initial", state: "succeeded", finished_at: Time.current)
       expect(described_class.call(unit, step: implement)).to be_blocked
+      expect(ProviderAvailabilityPause).to have_received(:for_step).with(implement, workflow: workflow)
+    end
+
+    # Regression: a started Codex merge train's landing fix sat behind a
+    # Codex low-usage pause for a day although the owner's routing rules send
+    # work to Claude while Codex is under 25%, and Claude was available. The
+    # gate judged the workflow's provider, not the one routing picks for the
+    # step, so it held work that would never spend Codex.
+    context "when a started workflow's agentic step is routed away from the paused provider" do
+      let(:user) { Factories.user(claude_oauth_token: "sk-ant-oat01-abc", codex_auth_mode: "api_key", codex_api_key: "sk-test") }
+      let(:low_codex) do
+        { provider: "codex", state: "available", usage: { remaining_percent: 7.0, observed_at: Time.current.iso8601 } }
+      end
+
+      before do
+        user.update!(agent_provider: "codex", provider_availability_pause_thresholds: { "codex" => 10 })
+        workflow.update!(agent_provider: "codex")
+        workflow.steps.order(:position).first.runs.create!(job: job, trigger_kind: "initial", agent_provider: "codex", state: "succeeded", finished_at: Time.current)
+        allow(AgentProviders::Codex).to receive(:refresh_stale_usage!)
+        allow(AgentProviders::Claude).to receive(:refresh_stale_usage!)
+        allow(App::ProviderAvailability).to receive(:for_user) do |_user, provider, **|
+          provider == "codex" ? low_codex : { provider: provider, state: "available" }
+        end
+      end
+
+      def route_rule!(position:, candidates:, conditions: {})
+        ProviderRoutingRule.create!(
+          scope_type: "user", scope_id: user.id, position: position,
+          trigger: { type: "default" }, conditions: conditions,
+          action: { type: "route", strategy: "fallback_order", candidates: candidates.map { |provider| { provider: provider } } }
+        )
+      end
+
+      it "passes when routing fails the step over to an available provider" do
+        route_rule!(position: 1, conditions: { usage: { provider: "codex", remaining_percent_less_than: 25 } }, candidates: %w[claude codex])
+        route_rule!(position: 2, candidates: %w[codex claude])
+        step = Step.create!(workflow: workflow, kind: "landing_fix", position: workflow.steps.maximum(:position) + 1)
+
+        expect(described_class.call(unit, step: step)).to be_pass
+        expect(workflow.reload.agent_provider).to eq("codex")
+      end
+
+      it "still blocks under single-provider routing" do
+        route_rule!(position: 1, candidates: %w[codex])
+        step = Step.create!(workflow: workflow, kind: "landing_fix", position: workflow.steps.maximum(:position) + 1)
+
+        result = described_class.call(unit, step: step)
+
+        expect(result).to be_blocked
+        expect(result.details).to include("reason" => "provider_usage_low", "provider" => "codex")
+      end
+
+      it "still blocks when every routed candidate is unavailable" do
+        route_rule!(position: 1, candidates: %w[claude codex])
+        allow(App::ProviderAvailability).to receive(:for_user) do |_user, provider, **|
+          provider == "codex" ? low_codex : { provider: provider, state: "rate_limited", open: true }
+        end
+        step = Step.create!(workflow: workflow, kind: "landing_fix", position: workflow.steps.maximum(:position) + 1)
+
+        expect(described_class.call(unit, step: step)).to be_blocked
+      end
     end
 
     it "passes when provider availability allows the workflow" do

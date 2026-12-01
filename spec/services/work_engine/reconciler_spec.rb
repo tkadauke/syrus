@@ -2975,6 +2975,61 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(reconcile(job_id: held_job.id).issues.map(&:kind)).not_to include("queued_step_without_run")
   end
 
+  # Regression: a started Codex merge train's landing fix sat behind a
+  # low-usage Codex pause until the next day's usage reset, though the
+  # owner's routing rules send work to Claude while Codex is under 25% and
+  # Claude was available. A block the routed step would not be held by is no
+  # deliberate wait, so the stranded step is resumed -- on Claude.
+  it "flags and resumes an agentic Step behind a provider block when routing sends it to an available provider" do
+    owner = Factories.user(agent_provider: "codex", claude_oauth_token: "sk-ant-oat01-abc", codex_auth_mode: "api_key", codex_api_key: "sk-test")
+    owner.update!(provider_availability_pause_thresholds: { "codex" => 10 })
+    held_job = Factories.job_record(state: "running", user: owner, repository: Factories.repository(user: owner))
+    held = WorkUnits::Launcher.instantiate(kind: "initial", job: held_job)
+    held.update_columns(state: "running", started_at: 2.hours.ago, agent_provider: "codex")
+    first, second = held.steps.order(:position).first(2)
+    first.update_columns(kind: "implement", state: "succeeded", started_at: 2.hours.ago, finished_at: 1.hour.ago)
+    first.runs.create!(job: held_job, trigger_kind: "initial", agent_provider: "codex", state: "succeeded", started_at: 2.hours.ago, finished_at: 1.hour.ago)
+    second.update_columns(kind: "landing_fix", state: "queued", created_at: 2.hours.ago, updated_at: 2.hours.ago)
+    held.work_unit.block!(
+      reason: WorkUnits::Gates::ProviderAvailability::REASON,
+      blocked_until: 1.day.from_now,
+      details: { "phase_step_id" => second.id }
+    )
+    allow(AgentProviders::Codex).to receive(:refresh_stale_usage!)
+    allow(AgentProviders::Claude).to receive(:refresh_stale_usage!)
+    allow(App::ProviderAvailability).to receive(:for_user) do |_user, provider, **|
+      if provider == "codex"
+        { provider: "codex", state: "available", usage: { remaining_percent: 7.0, observed_at: Time.current.iso8601 } }
+      else
+        { provider: provider, state: "available" }
+      end
+    end
+    route = ->(position, providers, conditions = {}) do
+      ProviderRoutingRule.create!(
+        scope_type: "user", scope_id: owner.id, position: position,
+        trigger: { type: "default" }, conditions: conditions,
+        action: { type: "route", strategy: "fallback_order", candidates: providers.map { |provider| { provider: provider } } }
+      )
+    end
+
+    # Single-provider routing: the pause really holds the step.
+    single = route.call(1, %w[codex])
+    expect(reconcile(job_id: held_job.id).issues.map(&:kind)).not_to include("queued_step_without_run")
+
+    single.destroy!
+    route.call(1, %w[claude codex], { usage: { provider: "codex", remaining_percent_less_than: 25 } })
+    route.call(2, %w[codex claude])
+    issue = kind(reconcile(job_id: held_job.id), :queued_step_without_run)
+    expect(issue).to have_attributes(recommended_repair_action: "resume_queued_step")
+    expect(issue.affected_ids).to include(step_ids: [ second.id ])
+
+    reconcile_and_execute(job_id: held_job.id)
+
+    expect(second.reload.runs.sole.agent_provider).to eq("claude")
+    expect(held.reload.agent_provider).to eq("codex")
+    expect(held.work_unit.reload).not_to be_blocked
+  end
+
   # Grader fan-out admission holds ready graders back until fleet capacity
   # frees up. Production: a 100-grader fan-out drew 44 "no Run was created"
   # errors in one pass while its graders were being released steadily.

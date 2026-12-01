@@ -41,8 +41,9 @@ structure QueuedStep where
   handoffReady : Bool     -- `deferred_phase_handoff_ready?`
   held : Bool             -- a deliberate wait, grader admission or a pending backoff;
                           -- a WorkUnit's provider-availability block is a deliberate wait
-                          -- only for a Step the provider pause gates
-                          -- (`WorkUnit#deliberate_wait_for?`)
+                          -- only for a Step the provider pause holds: it gates the Step
+                          -- and routing has no available provider to send it to
+                          -- (`WorkUnit#deliberate_wait_for?`, `ProviderAvailabilityPause.holds_step?`)
   deriving DecidableEq, Repr
 
 def all : List QueuedStep := Id.run do

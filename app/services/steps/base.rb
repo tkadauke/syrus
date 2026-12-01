@@ -546,12 +546,20 @@ module Steps
       run.agent_provider.presence || workflow.agent_provider.presence || job.user.agent_provider
     end
 
+    # The Workflow's model and effort belong to the Workflow's provider. A Run
+    # routed to another provider (step-specific routing, or a failover away
+    # from an unavailable provider) must not inherit a model name that
+    # provider does not know.
     def model
-      run.model.presence || workflow.model.presence
+      run.model.presence || (workflow.model.presence if workflow_provider_run?)
     end
 
     def effort_level
-      run.effort_level.presence || workflow.effort_level.presence
+      run.effort_level.presence || (workflow.effort_level.presence if workflow_provider_run?)
+    end
+
+    def workflow_provider_run?
+      run.agent_provider.blank? || workflow.agent_provider.blank? || run.agent_provider.to_s == workflow.agent_provider.to_s
     end
 
     def agent_adapter

@@ -1,0 +1,101 @@
+# Production shape: a started Codex workflow's next agentic step was queued
+# while Codex sat under its 10% low-usage threshold, and its WorkUnit was
+# blocked on `provider_availability` until Codex's usage reset the next day.
+# But the owner's routing rules send work to Claude first while Codex is
+# under 25%, and Claude was available: the step would never have spent Codex.
+# The pause judged the workflow's provider instead of the provider routing
+# picks for the step, so it held -- and the reconciler read the block as a
+# deliberate wait.
+#
+# The pause must hold only work that would use the unavailable provider: the
+# reconciler resumes the step, it runs on Claude, and the workflow finishes.
+name: provider pause routes an agentic step to its failover
+user:
+  agent_provider: codex
+  provider_availability_pause_thresholds:
+    codex: 10
+  provider_routing_rules:
+    - trigger: { type: default }
+      conditions:
+        usage: { provider: codex, remaining_percent_less_than: 25 }
+      action:
+        type: route
+        strategy: fallback_order
+        candidates:
+          - { provider: claude }
+          - { provider: codex }
+    - trigger: { type: default }
+      action:
+        type: route
+        strategy: fallback_order
+        candidates:
+          - { provider: codex }
+          - { provider: claude }
+repository:
+  owner: simulation
+  name: provider-pause-routes-agentic-step-to-failover
+max_ticks: 40
+jobs:
+  job:
+    title: Provider pause routes an agentic step to its failover
+    state: running
+    agent_provider: codex
+    workflow:
+      kind: initial
+      state: running
+      work_unit:
+        state: blocked
+        blocked_reason: provider_availability
+        blocked_until: "2099-01-01T09:00:00Z"
+      steps:
+        - key: implement
+          kind: implement
+          state: succeeded
+          created_at: "2026-09-18T16:00:00Z"
+          run:
+            state: succeeded
+        - key: summarize
+          kind: summarize
+          state: queued
+          created_at: "2026-09-18T16:00:00Z"
+        - key: pr_open
+          kind: pr_open
+          state: queued
+outcomes:
+  default: success
+events:
+  - name: codex usage drops under its pause threshold
+    once: true
+    when:
+      workflow:
+        job: job
+        state: running
+    do:
+      set_provider_status:
+        provider: codex
+        status: available
+        remaining_percent: 7
+expect:
+  jobs:
+    job:
+      - implemented
+  queues:
+    active_runs: empty
+  run_evidence:
+    # The step ran on the provider routing picked; the workflow itself
+    # stays on Codex, which its earlier agentic step already used.
+    - job: job
+      step: summarize
+      agent_provider: claude
+      state: succeeded
+    - job: job
+      step: summarize
+      agent_provider: codex
+      count: 0
+    - job: job
+      step: pr_open
+      agent_provider: codex
+  events:
+    - "event codex usage drops under its pause threshold"
+    - "summarize -> success"
+    - "pr_open -> success"

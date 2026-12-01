@@ -165,13 +165,15 @@ class WorkUnit < ApplicationRecord
   end
 
   # deliberate_wait?, for the one Step about to start. A provider-availability
-  # block does not hold a Step the provider pause does not gate
-  # (ProviderAvailabilityPause.gates_step?), so it is no wait for that Step:
-  # its gate passes, and the only thing left to wake it is a recheck at the
-  # provider's usage reset, which can be a day away.
+  # block does not hold a Step the provider pause does not hold now
+  # (ProviderAvailabilityPause.holds_step?): a started Workflow's non-agentic
+  # Step, or an agentic Step that routing sends to an available fallback
+  # provider. It is no wait for that Step: its gate passes, and the only
+  # thing left to wake it is a recheck at the provider's usage reset, which
+  # can be a day away.
   def deliberate_wait_for?(step)
     return false if blocked_reason.to_s == WorkUnits::Gates::ProviderAvailability::REASON &&
-      !ProviderAvailabilityPause.gates_step?(step)
+      !ProviderAvailabilityPause.holds_step?(step)
 
     deliberate_wait?
   end

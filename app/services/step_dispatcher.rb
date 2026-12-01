@@ -728,12 +728,15 @@ class StepDispatcher
       run_provider_candidate = run_provider_candidate_for(step, workflow)
       return nil if run_provider_candidate.nil?
 
-      if check_phase_admission && provider_availability_deferred?(step, workflow, candidate: run_provider_candidate)
-        return nil
-      end
+      provider_decision = provider_availability_decision(step, workflow, candidate: run_provider_candidate) if check_phase_admission
+      return nil if provider_decision&.pause?
+
       workflow.reload(lock: true)
       run_provider_candidate = run_provider_candidate_for(step, workflow)
       return nil if run_provider_candidate.nil?
+
+      run_provider_candidate = routed_step_failover_candidate(step, workflow, run_provider_candidate, decision: provider_decision) ||
+        run_provider_candidate
 
       if check_phase_admission && capability_worker_deferred?(step, workflow, backoff: PHASE_ADMISSION_RECHECK_DELAY)
         return nil
@@ -956,24 +959,24 @@ class StepDispatcher
   end
 
   def self.provider_availability_deferred?(step, workflow, candidate: nil)
-    return false if step.runs.any?
-    return false if step.details.to_h["panel_execution"]
+    provider_availability_decision(step, workflow, candidate: candidate)&.pause? || false
+  end
+
+  # The provider pause's decision for starting `step`, or nil when the pause
+  # does not gate it. A pausing decision has already recorded the deferral
+  # and scheduled its recheck.
+  def self.provider_availability_decision(step, workflow, candidate: nil)
+    return nil unless provider_pause_applies?(step)
     unless ProviderAvailabilityPause.gates_step?(step, workflow: workflow)
       clear_start_blocked!(workflow, PROVIDER_AVAILABILITY_BLOCK_REASON)
-      return false
+      return nil
     end
 
-    provider_pause =ProviderAvailabilityPause.call(
-      workflow: workflow,
-      task_key: provider_task_key_for(step, workflow),
-      trigger: step_specific_provider_task_key?(step, workflow) ? provider_invocation_for(step) : nil,
-      workflow_trigger_kind: workflow.trigger_kind,
-      candidate: candidate
-    )
-    apply_provider_failover!(workflow, provider_pause) if provider_pause.failover? && !step_specific_provider_task_key?(step, workflow)
+    provider_pause = ProviderAvailabilityPause.for_step(step, workflow: workflow, candidate: candidate)
+    apply_provider_failover!(workflow, provider_pause) if provider_pause.workflow_failover? && !step_specific_provider_task_key?(step, workflow)
     unless provider_pause.pause?
       clear_start_blocked!(workflow, PROVIDER_AVAILABILITY_BLOCK_REASON)
-      return false
+      return provider_pause
     end
 
     backoff = provider_pause.retry_at ? provider_pause.retry_at - Time.current : PHASE_ADMISSION_RECHECK_DELAY
@@ -990,7 +993,46 @@ class StepDispatcher
     )
     append_provider_availability_deferral_log!(workflow, step, provider_pause)
     WorkflowPhaseAdmissionJob.enqueue_once(workflow.id, step.id, wait_until: provider_pause.retry_at, priority: workflow.solid_queue_priority)
-    true
+    provider_pause
+  end
+
+  def self.provider_pause_applies?(step)
+    step.runs.none? && !step.details.to_h["panel_execution"]
+  end
+
+  # The provider a started Workflow's agentic Step fails over to when the
+  # Workflow's provider is unavailable and routing names an available
+  # fallback (ProviderAvailabilityPause#routed_step_failover). The gate
+  # admits such a Step because it will not spend the paused provider, so the
+  # Run must really go to the fallback -- also on a resume that skips phase
+  # admission after the WorkUnit gate passed. Step-specific routing chooses
+  # its provider in run_provider_candidate_for and needs nothing here.
+  def self.routed_step_failover_candidate(step, workflow, candidate, decision: nil)
+    return nil unless provider_pause_applies?(step)
+    return nil unless Step::AGENTIC_KINDS.include?(step.kind)
+    return nil if step.details.to_h["panel_member"]
+    return nil unless workflow.runs.exists?
+    return nil if step_specific_provider_task_key?(step, workflow)
+
+    decision ||= ProviderAvailabilityPause.for_step(step, workflow: workflow, candidate: candidate)
+    selected = decision.step_failover_candidate
+    return nil unless selected
+
+    append_provider_step_failover_log!(workflow, step, candidate, selected, decision)
+    selected
+  end
+
+  def self.append_provider_step_failover_log!(workflow, step, original, selected, decision)
+    run = step.previous_step&.latest_run ||
+      Run.joins(:step).where(steps: { workflow_id: workflow.id }).order(:created_at).last
+    return unless run
+
+    JobLog.append!(
+      run: run,
+      kind: "system",
+      chunk: "provider availability: #{original.provider} unavailable before #{step.kind} (#{decision.reason}); " \
+        "routing sends this step to #{selected.provider}"
+    )
   end
 
   def self.panel_execution_payload(panel)

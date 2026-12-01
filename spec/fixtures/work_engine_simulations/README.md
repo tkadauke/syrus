@@ -100,6 +100,15 @@ events:
       exhaust_provider_usage: codex
 ```
 
+`set_provider_status` records any provider state (`{ provider:, status: }`)
+and, with `remaining_percent:`, a usage-probe reading of the usage left, which
+the low-usage pause and usage routing conditions read. A scenario's `user:`
+block may set `provider_availability_pause_thresholds` and list
+`provider_routing_rules` (user-scoped, in order, with the `trigger`,
+`conditions`, and `action` the routing rules API takes), and
+`expect.run_evidence` entries may filter by `agent_provider:` to pin which
+provider a Step's Run went to.
+
 Other external events: `merge_pr` runs the real closed-PR resolution with
 the merged flag as the injected fact (`{ job:, merged: }`, default true);
 `report_pr_feedback` ingests a fabricated review comment through the real

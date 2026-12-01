@@ -1275,6 +1275,82 @@ RSpec.describe StepDispatcher, :ci_only do
       expect(workflow.reload.artifact("pause_reason")).to be_nil
     end
 
+    # Regression: a started Codex workflow's next agentic step was held behind
+    # a Codex low-usage pause for a day, although the owner's routing rules
+    # send work to Claude while Codex is under 25% and Claude was available.
+    # The step must run on the provider routing picks for it -- under phase
+    # admission, and on a resume that skips it after the WorkUnit gate passed.
+    context "when routing fails a started workflow's agentic step over to an available provider" do
+      let(:owner) { job.owner_user || job.user }
+
+      before do
+        owner.update!(
+          agent_provider: "codex",
+          claude_oauth_token: "sk-ant-oat01-abc",
+          codex_auth_mode: "api_key",
+          codex_api_key: "sk-test",
+          provider_availability_pause_thresholds: { "codex" => 10 }
+        )
+        [
+          [ { usage: { provider: "codex", remaining_percent_less_than: 25 } }, %w[claude codex] ],
+          [ {}, %w[codex claude] ]
+        ].each_with_index do |(conditions, providers), index|
+          ProviderRoutingRule.create!(
+            scope_type: "user", scope_id: owner.id, position: index + 1,
+            trigger: { type: "default" }, conditions: conditions,
+            action: { type: "route", strategy: "fallback_order", candidates: providers.map { |provider| { provider: provider } } }
+          )
+        end
+        workflow.update!(state: "running", started_at: 1.minute.ago, agent_provider: "codex")
+        s1.update_columns(state: "succeeded", started_at: 1.minute.ago, finished_at: Time.current)
+        s1.runs.create!(job: job, trigger_kind: "initial", agent_provider: "codex", state: "succeeded", started_at: 1.minute.ago, finished_at: Time.current)
+        allow(AgentProviders::Codex).to receive(:refresh_stale_usage!)
+        allow(AgentProviders::Claude).to receive(:refresh_stale_usage!)
+        allow(App::ProviderAvailability).to receive(:for_user) do |_user, provider, **|
+          if provider == "codex"
+            { provider: "codex", state: "available", usage: { remaining_percent: 7.0, observed_at: Time.current.iso8601 } }
+          else
+            { provider: provider, state: "available" }
+          end
+        end
+      end
+
+      it "runs the step on the routed provider and keeps the workflow's provider" do
+        unit = attach_work_unit(workflow, state: "running")
+
+        expect {
+          described_class.advance_from(s1)
+        }.to change { s2.runs.count }.by(1)
+
+        expect(s2.runs.last.agent_provider).to eq("claude")
+        expect(workflow.reload.agent_provider).to eq("codex")
+        expect(workflow.artifact("pause_reason")).to be_nil
+        expect(unit.reload).not_to be_blocked
+      end
+
+      it "routes the step on a resume that skips phase admission" do
+        described_class.resume_deferred_phase(workflow.id, s2.id, check_phase_admission: false)
+
+        expect(s2.runs.sole.agent_provider).to eq("claude")
+      end
+
+      it "still pauses the step under single-provider routing" do
+        ProviderRoutingRule.where(scope_type: "user", scope_id: owner.id).delete_all
+        ProviderRoutingRule.create!(
+          scope_type: "user", scope_id: owner.id, position: 1,
+          trigger: { type: "default" },
+          action: { type: "route", strategy: "fallback_order", candidates: [ { provider: "codex" } ] }
+        )
+
+        expect {
+          described_class.advance_from(s1)
+        }.not_to change { s2.runs.count }
+
+        expect(workflow.reload.artifact("pause_reason")).to eq(StepDispatcher::PROVIDER_AVAILABILITY_BLOCK_REASON)
+        expect(workflow.artifact("start_blocked_details")).to include("reason" => "provider_usage_low", "phase_step_id" => s2.id)
+      end
+    end
+
     it "uses an adversarial_review task-key override for that step without changing the workflow default" do
       allow(AgentProviders.for("claude")).to receive(:available_models).and_return([])
       allow(AgentProviders.for("codex")).to receive(:available_models).and_return([])

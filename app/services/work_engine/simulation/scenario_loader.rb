@@ -109,15 +109,26 @@ module WorkEngine
       # comments and a PR-feedback scenario stalls for a reason unrelated to
       # what it tests. These values are never used to reach a provider -- the
       # runner seam answers first (see Runner#with_stubbed_judgment_runner).
+      # `provider_availability_pause_thresholds` sets the low-usage pause
+      # thresholds; `provider_routing_rules` creates user-scoped routing rules,
+      # in order, from the attributes the routing rules API takes (`trigger`,
+      # `conditions`, `action`, ...).
       def create_user!(attrs)
-        User.create!(
+        user = User.create!(
           email_address: attrs.fetch("email", "simulation-#{SecureRandom.hex(6)}@example.com"),
           password: attrs.fetch("password", "supersecret"),
           agent_provider: attrs.fetch("agent_provider", "codex"),
           github_handle: attrs["github_handle"],
           codex_api_key: attrs.fetch("codex_api_key", "simulation-codex-key"),
-          claude_oauth_token: attrs.fetch("claude_oauth_token", "simulation-claude-token")
+          claude_oauth_token: attrs.fetch("claude_oauth_token", "simulation-claude-token"),
+          provider_availability_pause_thresholds: attrs["provider_availability_pause_thresholds"]
         )
+        Array(attrs["provider_routing_rules"]).each_with_index do |rule, index|
+          ProviderRoutingRule.create!(
+            rule.to_h.merge("scope_type" => "user", "scope_id" => user.id, "position" => index + 1)
+          )
+        end
+        user
       end
 
       # The placeholder credentials in create_user! are only safe while every

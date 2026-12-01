@@ -217,6 +217,21 @@ RSpec.describe Steps::Base, :ci_only do
     it "is nil when neither Run nor Workflow has one set" do
       expect(handler.model).to be_nil
     end
+
+    # A Run routed to another provider than its Workflow's (a failover away
+    # from an unavailable provider) must not inherit a model that belongs to
+    # the Workflow's provider.
+    it "does not inherit the Workflow model or effort for a Run on another provider" do
+      workflow.update!(agent_provider: "codex", model: "gpt-5.1", effort_level: "high")
+      run.update!(agent_provider: "claude")
+
+      expect(handler.model).to be_nil
+      expect(handler.effort_level).to be_nil
+
+      run.update!(agent_provider: "codex")
+      expect(handler_class.new(run).model).to eq("gpt-5.1")
+      expect(handler_class.new(run).effort_level).to eq("high")
+    end
   end
 
   describe "#effort_level" do

@@ -716,11 +716,17 @@ module WorkEngine
 
       # Generic form of the two above, for provider states beyond the
       # usage-quota axis (auth_error, rate_limited, ...). Takes
-      # `{ provider:, status: }`; a bare provider name records "available".
+      # `{ provider:, status:, remaining_percent: }`; a bare provider name
+      # records "available". `remaining_percent` is the usage left, as a usage
+      # probe reports it, for low-usage pauses and usage routing conditions.
       def set_provider_status!(value)
         attrs = value.is_a?(Hash) ? value : {}
         provider = attrs["provider"].presence || (value.is_a?(String) ? value : nil) || "codex"
-        record_simulated_provider_usage!(provider, status: attrs["status"].presence || "available")
+        record_simulated_provider_usage!(
+          provider,
+          status: attrs["status"].presence || "available",
+          remaining_percent: attrs["remaining_percent"]
+        )
       end
 
       def wake_provider_admission!(value)
@@ -1122,17 +1128,31 @@ module WorkEngine
         jobs.first&.user
       end
 
-      def record_simulated_provider_usage!(provider, status:)
+      # A `remaining_percent` is recorded the way a usage probe records it
+      # (probe evidence with a usage snapshot, and the user's own snapshot
+      # columns for a provider that keeps them), since only probe readings
+      # carry the remaining usage the low-usage pause and usage routing
+      # conditions read.
+      def record_simulated_provider_usage!(provider, status:, remaining_percent: nil)
         user = simulation_user
         provider_account = user.default_provider_account(provider)
+        snapshot = { "remaining_percent" => remaining_percent } unless remaining_percent.nil?
         ProviderAvailabilityEvidence.create!(
           user: user,
           provider: provider.to_s,
           account_id: provider_account&.public_id,
           status: status,
-          source: "simulation",
-          observed_at: Time.current
+          source: snapshot ? ProviderAvailabilityEvidence::PROBE_SOURCES.first : "simulation",
+          observed_at: Time.current,
+          details: snapshot && { "snapshot" => snapshot }
         )
+        if snapshot && user.has_attribute?("#{provider}_usage_snapshot")
+          user.update_columns(
+            "#{provider}_usage_snapshot" => snapshot,
+            "#{provider}_usage_status" => "ok",
+            "#{provider}_usage_observed_at" => Time.current
+          )
+        end
         App::ProviderAvailability.clear_cache!(user: user, provider: provider.to_s)
         ProviderCircuitBreaker.clear_read_cache!
       end
@@ -2279,6 +2299,7 @@ module WorkEngine
           scope = scope.joins(:step).where(steps: { kind: attrs["step"] }) if attrs["step"].present?
           scope = scope.where(agent_outcome: attrs["agent_outcome"]) if attrs["agent_outcome"].present?
           scope = scope.where(state: attrs["state"]) if attrs["state"].present?
+          scope = scope.where(agent_provider: attrs["agent_provider"]) if attrs["agent_provider"].present?
           if attrs["classification"].present?
             scope = scope.joins(:run_failure_classification)
               .where(run_failure_classifications: { classification: attrs["classification"] })
