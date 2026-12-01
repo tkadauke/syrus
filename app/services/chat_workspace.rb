@@ -81,6 +81,14 @@ class ChatWorkspace
     new(chat_session).runtime_workspace_for!(repository)
   end
 
+  def self.runtime_workspace_path_for(chat_session, repository)
+    new(chat_session).runtime_workspace_path_for(repository)
+  end
+
+  def self.refresh_runtime_source!(chat_session, repository)
+    new(chat_session).refresh_runtime_source!(repository)
+  end
+
   def self.agent_home_for(chat_session, provider)
     agent_homes_root_for_id(chat_session.id).join(provider.to_s)
   end
@@ -533,6 +541,36 @@ class ChatWorkspace
     @git.run("checkout", "--force", "--detach", head, chdir: dest.to_s)
     GitInfoExclude.ensure_entry!(dest, EXCLUDE_ENTRY)
     dest
+  end
+
+  def runtime_workspace_path_for(repository)
+    if coworker_product_repository?(repository)
+      self.class.runtime_checkout_path_for(@chat_session, repository)
+    else
+      self.class.repo_path_for(@chat_session, repository)
+    end
+  end
+
+  # Resolve the exact source a provider is about to run. Product checkouts are
+  # refreshed from the repository default branch before their disposable
+  # runtime clone is reset; writable Coding Mode checkouts intentionally keep
+  # their current branch/HEAD so previewing in-progress work remains possible.
+  def refresh_runtime_source!(repository)
+    product_checkout = coworker_product_repository?(repository)
+    attach_repository!(repository) if product_checkout
+    path = runtime_workspace_for!(repository)
+    unless path&.join(".git")&.directory?
+      raise RuntimeSessionProviders::ConfigurationError, "runtime checkout is unavailable"
+    end
+
+    revision = @git.run("rev-parse", "HEAD", chdir: path.to_s, env: @env).strip
+    branch = @git.run("branch", "--show-current", chdir: path.to_s, env: @env).strip.presence
+    {
+      workspace_path: path.to_s,
+      source_revision: revision,
+      source_target_ref: product_checkout ? repository.default_branch : (branch || "HEAD"),
+      source_target_revision: revision
+    }
   end
 
   # Coworker product checkouts share an OS user with the native agent process,
