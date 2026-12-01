@@ -207,6 +207,57 @@ RSpec.describe WorkflowWorkspace, :ci_only do
     end
   end
 
+  describe "workspace preparation locking" do
+    it "serializes concurrent preparation for the same workflow" do
+      first_entered = Queue.new
+      release_first = Queue.new
+      second_entered = Queue.new
+      first = described_class.new(workflow)
+      second = described_class.new(workflow)
+
+      first_thread = Thread.new do
+        first.send(:with_preparation_lock) do
+          first_entered << true
+          release_first.pop
+        end
+      end
+      first_entered.pop
+      second_thread = Thread.new do
+        second.send(:with_preparation_lock) { second_entered << true }
+      end
+
+      expect { Timeout.timeout(0.1) { second_entered.pop } }.to raise_error(Timeout::Error)
+      release_first << true
+      expect(Timeout.timeout(2) { second_entered.pop }).to be(true)
+      [ first_thread, second_thread ].each(&:join)
+    ensure
+      release_first << true if first_thread&.alive?
+      [ first_thread, second_thread ].compact.each(&:join)
+    end
+  end
+
+  describe "clone checkout failure classification" do
+    let(:workspace) { described_class.new(workflow) }
+
+    it "permits one local reconstruction for a corrupt derived index" do
+      error = GitRunner::GitError.new(
+        %w[clone origin workspace], 128,
+        "fatal: index file smaller than expected\nwarning: Clone succeeded, but checkout failed."
+      )
+
+      expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(true)
+    end
+
+    it "does not retry disk exhaustion" do
+      error = GitRunner::GitError.new(
+        %w[clone origin workspace], 128,
+        "fatal: cannot create file: No space left on device\nwarning: Clone succeeded, but checkout failed."
+      )
+
+      expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(false)
+    end
+  end
+
   # Workspaces live on node-local disk while every Run is claimed by whichever
   # worker is free, so a Workflow resumes on a machine with no workspace all
   # the time. For an ordinary Job the re-clone reproduces the work from the
@@ -317,6 +368,100 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         expect(ws.path).to exist
         head_branch = `git -C #{ws.path} rev-parse --abbrev-ref HEAD`.strip
         expect(head_branch).to eq("syrus/issue-7-#{job.id}")
+      end
+
+      it "reconstructs a transient checkout failure from the downloaded objects and retains diagnostics" do
+        expected_sha = sh("git --git-dir=#{bare_remote_dir} rev-parse main").strip
+        delegate = GitRunner.new
+        interrupted = false
+        git = Object.new
+        git.define_singleton_method(:configure_author) { |*args, **options| delegate.configure_author(*args, **options) }
+        git.define_singleton_method(:run) do |*args, **options|
+          if args.first == "clone" && args.include?("--branch") && !interrupted
+            interrupted = true
+            destination = args.last
+            source = args[-2]
+            delegate.run("clone", "--no-checkout", "--no-tags", source, destination, **options)
+            raise GitRunner::GitError.new(
+              args,
+              128,
+              "error: unable to create file app.rb: Resource temporarily unavailable\n" \
+                "warning: Clone succeeded, but checkout failed."
+            )
+          end
+          delegate.run(*args, **options)
+        end
+
+        ws = described_class.new(workflow, git: git)
+        ws.setup
+
+        expect(sh("git -C #{ws.path} rev-parse HEAD").strip).to eq(expected_sha)
+        failure_root = described_class.scratch_path_for(workflow).join("clone-checkout-failures", "attempt-1")
+        expect(failure_root.join("worktree", ".git")).to exist
+        expect(failure_root.join("clone-output.log").read).to include("Resource temporarily unavailable")
+        expect(JSON.parse(failure_root.join("metadata.json").read)).to include(
+          "branch" => "main",
+          "expected_sha" => expected_sha
+        )
+        expect(workflow.reload.artifact(described_class::CLONE_CHECKOUT_RECOVERY_ARTIFACT)).to include(
+          "status" => "recovered",
+          "expected_sha" => expected_sha
+        )
+        expect(sh("git -C #{failure_root.join('worktree')} remote get-url origin").strip).to eq(repository.remote_url)
+      end
+
+      it "retains and surfaces a non-retryable checkout failure without cloning again" do
+        delegate = GitRunner.new
+        clone_calls = 0
+        git = Object.new
+        git.define_singleton_method(:configure_author) { |*args, **options| delegate.configure_author(*args, **options) }
+        git.define_singleton_method(:run) do |*args, **options|
+          if args.first == "clone"
+            clone_calls += 1
+            destination = args.last
+            source = args[-2]
+            delegate.run("clone", "--no-checkout", "--no-tags", source, destination, **options)
+            raise GitRunner::GitError.new(
+              args,
+              128,
+              "error: unable to create file app.rb: Permission denied\n" \
+                "warning: Clone succeeded, but checkout failed."
+            )
+          end
+          delegate.run(*args, **options)
+        end
+
+        ws = described_class.new(workflow, git: git)
+        expect { ws.setup }.to raise_error(GitRunner::GitError, /not safely retryable.*Original checkout retained/m)
+
+        expect(clone_calls).to eq(1)
+        failure_root = described_class.scratch_path_for(workflow).join("clone-checkout-failures", "attempt-1")
+        expect(failure_root.join("worktree", ".git")).to exist
+        expect(ws.path).not_to exist
+        expect(workflow.reload.artifact(described_class::CLONE_CHECKOUT_RECOVERY_ARTIFACT)).to include(
+          "status" => "failed",
+          "reason" => "checkout failure is not safely retryable"
+        )
+
+        expect { described_class.new(workflow, git: git).setup }
+          .to raise_error(GitRunner::GitError, /previously failed.*No further clone was attempted/m)
+        expect(clone_calls).to eq(1)
+      end
+
+      it "recovers a checkout interrupted by a worker restart without another remote clone" do
+        ws = described_class.new(workflow)
+        FileUtils.mkdir_p(ws.path.dirname)
+        sh("git clone -q --no-checkout #{bare_remote_dir} #{ws.path}")
+        expected_sha = sh("git --git-dir=#{bare_remote_dir} rev-parse main").strip
+        sh("git -C #{ws.path} update-ref -d refs/heads/main")
+
+        expect { ws.setup }.not_to raise_error
+
+        expect(sh("git -C #{ws.path} rev-parse HEAD").strip).to eq(expected_sha)
+        expect(sh("git -C #{ws.path} rev-parse --abbrev-ref HEAD").strip).to eq("syrus/issue-7-#{job.id}")
+        retained = described_class.scratch_path_for(workflow).join("clone-checkout-failures", "attempt-1")
+        expect(retained.join("worktree", ".git")).to exist
+        expect(retained.join("clone-output.log").read).to include("worker restarted")
       end
 
       it "reclones an existing partial workspace before any step has succeeded" do
