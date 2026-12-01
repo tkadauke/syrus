@@ -34,6 +34,7 @@ class AutoRetryJob < ApplicationJob
     return if reschedule_if_provider_blocked(attempt)
     return if reschedule_if_failed_worker_host_still_critical(attempt)
     return if reschedule_if_active_work_owns_failed_step_retry(attempt)
+    return if reschedule_if_manually_paused(attempt)
 
     result = perform_retry(attempt)
 
@@ -83,6 +84,24 @@ class AutoRetryJob < ApplicationJob
   FAILED_WORKER_RETRY_DELAY = 5.minutes
 
   private
+
+  # A manual pause holds the Job's work; an automatic retry is work. Running it
+  # anyway either started a Run on a paused Job or, where the pause stopped the
+  # replacement from being queued, skipped the attempt for good, so nothing
+  # retried once the Job was unpaused. Wait the pause out instead, as for an
+  # open provider circuit.
+  MANUAL_PAUSE_RETRY_DELAY = 5.minutes
+
+  def reschedule_if_manually_paused(attempt)
+    workflow = attempt.workflow
+    return false unless workflow && StepDispatcher.manually_paused?(workflow)
+
+    retry_after = Time.current + MANUAL_PAUSE_RETRY_DELAY
+    attempt.update!(scheduled_at: retry_after)
+    attempt.enqueue_retry_job!(wait_until: retry_after)
+    log(attempt, "auto-retry waits while the Job is paused; next check #{retry_after.iso8601}")
+    true
+  end
 
   def reschedule_if_provider_blocked(attempt)
     return false if attempt.retry_kind == "retry_workflow" && provider_failover_candidate?(attempt)

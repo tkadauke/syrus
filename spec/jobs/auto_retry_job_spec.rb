@@ -178,6 +178,43 @@ RSpec.describe AutoRetryJob do
     expect(workflow.workflow_workspace_events.last.event_type).to eq("storage_lost")
   end
 
+  # Found by the simulator fuzzer: a grader's worker died, the Job was paused
+  # by hand, and the in-place retry ran while the pause held. The pause stops
+  # the replacement Run from being queued, so the attempt was skipped for good
+  # ("replacement run could not be queued") and, once the Job was unpaused,
+  # nothing reran the grader: the Step stayed running behind a failed Run
+  # until a reconciler repair failed it. A pause is a hold, not a refusal: the
+  # attempt waits for it and reruns the Step in place once it lifts.
+  it "waits out a manual pause instead of skipping a running in-place retry" do
+    workflow.update_columns(state: "running")
+    step.update_columns(kind: "grader", state: "running")
+    run.update_columns(state: "failed", agent_outcome: "worker_died", agent_provider: "claude", finished_at: Time.current)
+    run.create_run_failure_classification!(
+      classification: "worker_died", retryable: true, confidence: 0.95, classified_at: Time.current
+    )
+    attempt = AutoRetryAttempt.create!(
+      job: job, workflow: workflow, run: run, agent_provider: "claude",
+      failure_classification: "worker_died", retry_kind: "failed_step", attempt_number: 1, scheduled_at: Time.current
+    )
+    job.update_columns(manual_paused: true, manual_paused_at: Time.current)
+
+    expect {
+      described_class.perform_now(attempt.id)
+    }.not_to change { step.runs.count }
+
+    expect(attempt.reload.skipped_reason).to be_nil
+    expect(attempt.performed_at).to be_nil
+    expect(attempt.scheduled_at).to be > Time.current
+    expect(enqueued_jobs.map { |enqueued| enqueued["job_class"] }).to include("AutoRetryJob")
+
+    job.update_columns(manual_paused: false, manual_paused_at: nil)
+
+    expect {
+      described_class.perform_now(attempt.id)
+    }.to change { step.runs.where(state: "queued").count }.by(1)
+    expect(attempt.reload.performed_at).to be_present
+  end
+
   it "reruns a running idempotent grader after transient Git transport failure without clearing healthy affinity" do
     workflow.update_columns(state: "running", worker_hostname: "worker-current", worker_storage_key: "storage-current")
     step.update_columns(kind: "grader", state: "running")

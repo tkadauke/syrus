@@ -5165,6 +5165,36 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F196. An automatic retry ignored a manual pause -- fixed
+
+**Invariant.** A manual pause holds all of a Job's work, automatic retries
+included, and work held by a pause resumes once it lifts.
+
+**Counterexample.** Found by the simulator fuzzer (seed 20261201, iterations 9
+and 14 of `grader_fanout_workspace_loss_reconstructs`, shrunk to a pause and an
+unpause). A grader's worker died and the in-place `failed_step` retry was
+scheduled; the operator paused the Job before it ran. `AutoRetryJob` did not
+look at the pause. Where the pause stopped the replacement Run from being
+queued, the attempt was skipped for good ("replacement run could not be
+queued"). After the unpause nothing reran the grader: the Step stayed
+`running` behind a failed Run, and the graders waiting on it deferred forever.
+In production `running_step_with_terminal_runs` would eventually fail the
+Step, but the in-place retry was lost. Where the pause did not stop the
+queueing (the unit-level spec), the retry started a Run on a paused Job.
+
+**Fix.** `AutoRetryJob` checks `StepDispatcher.manually_paused?` before
+performing any retry. While the Job is paused it reschedules the attempt five
+minutes on, as it already does for an open provider circuit; the attempt
+stays pending, so the reconciler keeps leaving the Step to it. Spec first:
+"waits out a manual pause instead of skipping a running in-place retry"
+(a Run was started while paused); it now waits, then reruns the Step once
+unpaused. Both fuzz reproductions now succeed.
+
+The simulator never advances the clock, so grace-gated recoveries (F183,
+F189, F191's) cannot fire inside a run. A fuzzer "stall" can therefore be a
+recovery that would happen after the grace in production. This one was a real
+loss of the in-place retry either way.
+
 ## F195. A full disk during clone checkout blocked the Workflow's workspace for good -- fixed (NY50: A)
 
 **Invariant.** A Workflow's workspace setup is refused for good only after a
