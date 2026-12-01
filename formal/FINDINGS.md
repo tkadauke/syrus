@@ -10307,7 +10307,21 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   Production now runs `309b91b2c1`, so F171-F192 are deployed (2026-12-01
   05:41); F193-F195 are not.
 
-Checked through main `309b91b2c1`. Each loop iteration continues from there:
+- Main through `e756deb684` (runtime sessions refresh their source before
+  starting; a live runtime whose source changed is restarted; the failure
+  classifier accepts a precomputed result; preview checkout refresh; spec
+  speedups). Invariant: a runtime restart stops the stale provider resource
+  first (F167), now also when the source changed under a live session; the
+  flow still reaches `stop_stale_provider_resource` before `start_session`.
+  No new invariant otherwise.
+- Production after the 2026-12-01 05:41 deploy (F171-F192 live): F192 at work.
+  An Epic bundle unit holding thirteen member Jobs blocked on
+  `provider_availability` (a provider usage pause). It now gives up the
+  landing slot, and the reconciler returned all thirteen Jobs to `approved`
+  (`stranded_landing_job`, 06:22). The unit keeps its member Job locks, so no
+  second bundle can take them, and it resumes when the provider recovers.
+
+Checked through main `e756deb684`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
