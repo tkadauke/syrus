@@ -36,25 +36,37 @@ module CognitionMemory
         capabilities: {},
         clientInfo: { name: "syrus-cognition-memory", version: Syrus::Host::PluginApi.default_version }
       }, id: 1)
-      response.fetch(:session_id)
+      session_id = response.fetch(:session_id)
+      notify("notifications/initialized", {}, session_id:)
+      session_id
     end
 
     def request(method, params, id:, session_id: nil)
+      response = post({ jsonrpc: "2.0", id:, method:, params: }, session_id:)
+      payload = parse_payload(response.body)
+      raise MalformedResult, "Cognition returned an MCP error" if payload["error"].present?
+
+      { payload:, session_id: response["Mcp-Session-Id"].presence || session_id }
+    end
+
+    def notify(method, params, session_id:)
+      post({ jsonrpc: "2.0", method:, params: }, session_id:)
+      nil
+    end
+
+    def post(payload, session_id: nil)
       request = Net::HTTP::Post.new(ENDPOINT)
       request["Authorization"] = "Bearer #{token}"
       request["Accept"] = "application/json, text/event-stream"
       request["Content-Type"] = "application/json"
       request["Mcp-Session-Id"] = session_id if session_id.present?
-      request.body = JSON.generate(jsonrpc: "2.0", id:, method:, params:)
+      request.body = JSON.generate(payload)
       http = http_factory.call(ENDPOINT)
       http.open_timeout = OPEN_TIMEOUT
       http.read_timeout = READ_TIMEOUT
       response = http.start { |connection| connection.request(request) }
       raise_for_status!(response)
-      payload = parse_payload(response.body)
-      raise MalformedResult, "Cognition returned an MCP error" if payload["error"].present?
-
-      { payload:, session_id: response["Mcp-Session-Id"].presence || session_id }
+      response
     rescue AuthenticationError, RateLimited, MalformedResult
       raise
     rescue Timeout::Error, SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError
