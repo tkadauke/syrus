@@ -3,7 +3,7 @@ class MemoryPurgeJob < ApplicationJob
 
   retry_on StandardError, wait: :polynomially_longer, attempts: 10 do |job, error|
     operation = MemoryPurgeOperation.find_by(id: job.arguments.first)
-    operation&.update!(state: "failed", last_error: "#{error.class}: #{error.message}") unless operation&.resolved?
+    operation&.update!(state: "failed", last_error: MemoryPurgeOperation.safe_error(error)) unless operation&.resolved?
   end
 
   def perform(operation_id)
@@ -20,7 +20,7 @@ class MemoryPurgeJob < ApplicationJob
         operation.update!(state: "completed", completed_at: Time.current, last_error: nil)
       rescue StandardError => caught
         error = caught
-        operation.update!(state: "enqueued", last_error: "#{caught.class}: #{caught.message}")
+        operation.update!(state: "enqueued", last_error: MemoryPurgeOperation.safe_error(caught))
       end
     end
     raise error if error
@@ -33,7 +33,7 @@ class MemoryPurgeJob < ApplicationJob
     enqueued
   rescue StandardError => error
     operation = MemoryPurgeOperation.find_by(id: arguments.first)
-    operation&.update!(state: "failed", last_error: "#{error.class}: #{error.message}") unless operation&.resolved?
+    operation&.update!(state: "failed", last_error: MemoryPurgeOperation.safe_error(error)) unless operation&.resolved?
     raise
   end
 end

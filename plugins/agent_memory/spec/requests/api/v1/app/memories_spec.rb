@@ -24,6 +24,8 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
   end
 
   it "downloads and previews a backup before a confirmed import" do
+    preview_cache = ActiveSupport::Cache::MemoryStore.new
+    allow(Rails).to receive(:cache).and_return(preview_cache)
     sign_in_as(user)
     original = memory_for(user, scope: "global", scope_id: nil, content: "Portable fact")
 
@@ -41,11 +43,35 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
     expect(preview).to include("dry_run" => true)
     expect(preview["counts"]).to include("created" => 1, "failed" => 0)
     expect(AgentMemory::Entry.where(user:, content: "Portable fact")).to be_empty
+    token_payload = Rails.application.message_verifier("memory-backup-preview")
+      .verify(preview.fetch("preview_token")).symbolize_keys
+    expect(token_payload).to include(user_id: user.id, conflict_policy: "skip")
+    expect(token_payload).to include(preview_id: a_string_matching(/\A[0-9a-f]{64}\z/))
+    expect(token_payload).not_to have_key(:bytes)
+    expect(preview.fetch("preview_token").bytesize).to be < 1.kilobyte
 
     post "/api/v1/app/memories/backup/import", params: { preview_token: preview.fetch("preview_token") }
     expect(response).to have_http_status(:ok)
     expect(parse_body["counts"]).to include("created" => 1)
     expect(AgentMemory::Entry.where(user:, content: "Portable fact")).to exist
+
+    post "/api/v1/app/memories/backup/import", params: { preview_token: preview.fetch("preview_token") }
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "code")).to eq("preview_expired")
+  end
+
+  it "rejects an oversized backup before reading or validating it" do
+    sign_in_as(user)
+    stub_const("Syrus::MemoryBackup::DEFAULT_MAX_BYTES", 16)
+    file = Tempfile.new([ "oversized-memory", ".jsonl" ]).tap { |io| io.write("x" * 17); io.rewind }
+    upload = Rack::Test::UploadedFile.new(file.path, "application/x-ndjson", original_filename: "memory.jsonl")
+    expect(Syrus::Host::Memory).not_to receive(:backup_validate)
+
+    post "/api/v1/app/memories/backup/preview", params: { backup: upload }
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "code")).to eq("invalid_backup")
+    expect(parse_body.dig("error", "message")).to include("exceeds 16 bytes")
   end
 
   it "401s with a JSON error when signed out" do
