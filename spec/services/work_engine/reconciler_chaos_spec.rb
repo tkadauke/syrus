@@ -1345,6 +1345,11 @@ RSpec.describe "Work engine reconciler chaos simulation" do
     def stale_main_broken_artifact_after_recovery
       job, workflow, step, run = graph
       fail_run!(workflow, step, run)
+      # This scenario isolates stale main-health evidence. Keep the ownership
+      # projection coherent with the directly-written terminal Workflow so a
+      # deferred lifecycle sync cannot introduce a second degradation between
+      # the reconciler's repeated reads.
+      workflow.work_unit&.update_columns(state: "failed", finished_at: workflow.finished_at)
       job.repository.update!(main_branch_health_enabled: true, ci_health: "healthy", grader_health: "healthy", landing_paused: false)
       workflow.update!(artifacts: { "main_broken" => true })
       trace << "main_health=recovered stale_artifact=true"
