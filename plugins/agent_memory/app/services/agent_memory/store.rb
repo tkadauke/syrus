@@ -122,14 +122,7 @@ module AgentMemory
     def self.backup_import(context)
       return if context.user.blank?
 
-      buckets = { created: [], skipped: [], conflicted: [], transformed: [], failed: [] }
-      context.records.each do |record|
-        import_record(context, record.stringify_keys, buckets)
-        break if context.conflict_policy == :fail && buckets[:conflicted].any?
-      rescue StandardError => error
-        buckets[:failed] << { portable_id: record["portable_id"], error: error.message }
-      end
-      Syrus::Host::MemoryBackup::ImportResult.new(dry_run: context.dry_run, **buckets)
+      Importer.new(context).call
     end
 
     def self.selective_deletion(context)
@@ -169,72 +162,6 @@ module AgentMemory
       }
     end
     private_class_method :portable_record
-
-    def self.import_record(context, record, buckets)
-      existing = Entry.find_by(user_id: context.user.id, portable_id: record.fetch("portable_id"))
-      attributes, transformations = import_attributes(context.user, record)
-      if existing
-        return buckets[:skipped] << identity(record) if equivalent?(existing, attributes)
-        return buckets[:conflicted] << identity(record).merge(reason: "portable_id already exists") unless context.conflict_policy == :overwrite
-
-        existing.assign_attributes(attributes)
-        existing.save! unless context.dry_run
-        buckets[:transformed] << identity(record).merge(changes: [ "overwritten" ] + transformations)
-      else
-        Entry.create!(attributes.merge(user: context.user, portable_id: record.fetch("portable_id"))) unless context.dry_run
-        buckets[:created] << identity(record)
-        buckets[:transformed] << identity(record).merge(changes: transformations) if transformations.any?
-      end
-    end
-    private_class_method :import_record
-
-    def self.import_attributes(user, record)
-      repository = resolve_repository(user, record["repository"])
-      metadata = record.dig("provider_metadata", "org.syrus.agent_memory") || {}
-      visibility = record.fetch("visibility")
-      transformations = []
-      published = visibility == "repository"
-      if published && record["scope"] != "repository"
-        published = false
-        visibility = "private"
-        transformations << "visibility reduced to private"
-      end
-      attributes = {
-        kind: record.fetch("kind"), scope: record.fetch("scope"), scope_id: repository&.id,
-        content: record.fetch("content"), published:, visibility:, confidence: record["confidence"],
-        source_type: record.dig("provenance", "source_type"), author: metadata["author"],
-        last_verified_at: metadata["last_verified_at"], expires_at: metadata["expires_at"],
-        created_at: record.fetch("created_at"), updated_at: record.fetch("updated_at")
-      }
-      [ attributes, transformations ]
-    end
-    private_class_method :import_attributes
-
-    def self.resolve_repository(user, reference)
-      return unless reference
-
-      repository = user.repositories.where("LOWER(owner) = ? AND LOWER(name) = ?",
-        reference.fetch("owner").downcase, reference.fetch("name").downcase).first
-      raise ActiveRecord::RecordNotFound, "repository #{reference.fetch('owner')}/#{reference.fetch('name')} is not available" unless repository
-
-      repository
-    end
-    private_class_method :resolve_repository
-
-    def self.equivalent?(entry, attributes)
-      attributes.except(:created_at, :updated_at).all? do |name, value|
-        current = if name == :visibility
-          entry.visibility.presence || (entry.published? ? "repository" : "private")
-        else
-          entry.public_send(name)
-        end
-        current.to_s == value.to_s
-      end
-    end
-    private_class_method :equivalent?
-
-    def self.identity(record) = { portable_id: record.fetch("portable_id") }
-    private_class_method :identity
 
     def self.label_for(entry)
       scope_suffix = entry.scope == "repository" ? "/#{entry.scope_id}" : ""
