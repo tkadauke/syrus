@@ -11,6 +11,28 @@ RSpec.describe MaintenanceTasks::Definitions::ChatAttachmentBackfill do
     expect(definition.pending_reason).to eq("3 chat record(s) contain legacy inline attachment data.")
   end
 
+  it "only scans records newer than the last successful backfill bounds" do
+    old_message = create_legacy_message(inline_content("old.txt", Base64.strict_encode64("old")))
+    successful_task = build_task
+    successful_task.state = "succeeded"
+    successful_task.finished_at = 1.hour.ago
+    successful_task.checkpoint["upper_bounds"] = {
+      "chat_messages" => old_message.id,
+      "queued_messages" => 0,
+      "scratchpad_items" => 0
+    }
+    successful_task.save!
+
+    expect(definition.estimate_total_units).to eq(0)
+    expect(definition.revival_checkpoint(successful_task)).to eq(
+      "cursors" => successful_task.checkpoint.fetch("upper_bounds")
+    )
+
+    create_legacy_message(inline_content("new.txt", Base64.strict_encode64("new")))
+
+    expect(definition.estimate_total_units).to eq(1)
+  end
+
   it "is batched, resumable, idempotent, and retries a partial failure" do
     good = create_legacy_message(inline_content("good.txt", Base64.strict_encode64("good")))
     bad = chat.queued_messages.create!(content: inline_content("bad.txt", "%%%"))
