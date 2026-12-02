@@ -131,5 +131,19 @@ RSpec.describe "Connected account settings", type: :request do
       expect(response.body).not_to include("personal-secret-token")
       expect(ConnectedAccounts::Account.where(provider: "personal_example")).not_to exist
     end
+
+    it "redacts the submitted token from provider validation errors" do
+      allow(ConnectedAccounts::FakeProvider).to receive(:validate).and_return(
+        healthy: false, message: "Token personal-secret-token was rejected"
+      )
+
+      post "/api/v1/app/connected_accounts/personal_tokens", params: {
+        account: { provider: "personal_example", token: "personal-secret-token" }
+      }, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).not_to include("personal-secret-token")
+      expect(ConnectedAccounts::Account.where(provider: "personal_example")).not_to exist
+    end
   end
 end
