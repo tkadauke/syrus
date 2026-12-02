@@ -133,6 +133,7 @@ module Api
 
         def memories_metadata
           {
+            provider: Syrus::Host::Memory.provider,
             kinds: ::AgentMemory::Entry::KIND,
             scopes: ::AgentMemory::Entry::SCOPE,
             repositories: Syrus::Host::Current.user.repositories.active.order(:owner, :name).map { |repository| repository_json(repository) },

@@ -9,7 +9,12 @@ module AgentMemory
     def self.install_into(scope)
       scope.effect("user memories") do
         Syrus::Host::DataCleanup.register("User", "agent_memory.entries") do |user|
-          AgentMemory::Entry.for_user(user).find_each(&:destroy)
+          # Enabled providers purge through the durable operation. This local
+          # fallback only covers uninstall/disable cleanup, where the provider
+          # is intentionally absent from capability dispatch.
+          next if Syrus::Host::Memory.purge_operation_pending?(user:)
+
+          AgentMemory::Entry.for_user(user).find_each(&:destroy!)
         end
       end
     end
