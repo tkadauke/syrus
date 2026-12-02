@@ -931,11 +931,11 @@ class RunJob < ApplicationJob
       max_attempts: max_attempts,
       exhausted: exhausted,
       error_class: error.class.name,
-      error_message: error.message,
+      error_message: CommandRedactor.redact(error.message),
       sql_fingerprint: (PerformanceLogging.fingerprint_sql(sql) if sql.present?),
       causal_exception_class: causal_exception&.class&.name,
       causal_exception_message: (CommandRedactor.redact(causal_exception.message) if causal_exception),
-      error_backtrace: (error.backtrace if exhausted)
+      error_backtrace: (Array(error.backtrace).map { |line| CommandRedactor.redact(line) } if exhausted)
     }.compact.to_json)
   end
 
