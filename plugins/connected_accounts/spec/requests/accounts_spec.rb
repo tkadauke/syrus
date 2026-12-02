@@ -42,6 +42,18 @@ RSpec.describe "Connected account settings", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "lists an existing account when its provider is no longer registered" do
+    allow(ConnectedAccounts::ProviderRegistry).to receive(:all).and_return([])
+    allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("fake").and_raise(KeyError)
+
+    get "/api/v1/app/connected_accounts/accounts"
+
+    expect(response).to have_http_status(:ok), response.body
+    expect(response.parsed_body.dig("accounts", 0)).to include(
+      "id" => account.id, "authorization_kind" => "unknown", "status" => "connected"
+    )
+  end
+
 
   context "with a personal-token provider" do
     let(:declaration) do
