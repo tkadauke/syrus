@@ -14,6 +14,16 @@ RSpec.describe MemoryPurgeJob do
     expect(operation.last_error).to include("did not confirm")
   end
 
+  it "records a failed operation when the automatic retry cannot be enqueued" do
+    job = described_class.new(operation.id)
+    allow(job).to receive(:enqueue).and_return(false)
+    allow(Syrus::Memory).to receive(:user_purge).and_return(false)
+
+    expect { job.perform_now }.to raise_error("Could not enqueue memory purge retry")
+    expect(operation.reload).to have_attributes(state: "failed", attempts: 1)
+    expect(operation.last_error).to include("Could not enqueue memory purge retry")
+  end
+
   it "records a completed purge so offboarding can finish" do
     allow(Syrus::Memory).to receive(:user_purge).with(user:, provider_key: "remote").and_return(true)
 
