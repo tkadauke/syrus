@@ -49,11 +49,12 @@ RSpec.describe RunJob, "recording a successful step" do
   # overwrite it from the pre-lock attributes.
   # The Run has done all its work by now; losing the commit to row-lock
   # contention from a fan-out finishing together threw away a passing grader.
-  it "keeps retrying a contended success commit past the ordinary lifecycle budget" do
+  it "keeps retrying a contended success commit through the shared lifecycle budget" do
     attempts = 0
+    lock_failures = RunJob::LIFECYCLE_LOCK_RETRY_ATTEMPTS - 2
     allow(Lineage).to receive(:lock!).and_wrap_original do |original, *args, &block|
       attempts += 1
-      raise ActiveRecord::LockWaitTimeout, "lock wait timeout" if attempts <= RunJob::LIFECYCLE_LOCK_RETRY_ATTEMPTS + 2
+      raise ActiveRecord::LockWaitTimeout, "lock wait timeout" if attempts <= lock_failures
 
       original.call(*args, &block)
     end
@@ -66,6 +67,7 @@ RSpec.describe RunJob, "recording a successful step" do
 
     expect(run.reload).to be_succeeded
     expect(step.reload).to be_succeeded
+    expect(attempts).to be > lock_failures
   end
 
   it "keeps a cancel that committed before the success took its lock" do
