@@ -59,7 +59,18 @@
   "memory": {
     "title": "Speicheranbieter",
     "description": "Wähle, welcher aktivierte Anbieter Speicherkontext für deine Chats und Workflows liefert. Nicht verfügbare oder nicht unterstützte Vorgänge lassen deine Arbeit nicht fehlschlagen.",
-    "supported": "Unterstützt: {{operations}}", "unsupported": "Nicht unterstützt: {{operations}}", "none": "Keine",
-    "capabilities": { "prompt_context": "Workflow-Kontext", "chat_context_lines": "Chat-Kontext", "chat_instructions": "Chat-Hinweise", "selected_review_memories": "Speicherauswahl für Reviews", "selective_deletion": "gezieltes Entfernen", "user_purge": "vollständiges Entfernen", "backup_export": "Backup-Export", "backup_import": "Backup-Import" }
+    "supported": "Unterstützt: {{operations}}",
+    "unsupported": "Nicht unterstützt: {{operations}}",
+    "none": "Keine",
+    "capabilities": {
+      "prompt_context": "Workflow-Kontext",
+      "chat_context_lines": "Chat-Kontext",
+      "chat_instructions": "Chat-Hinweise",
+      "selected_review_memories": "Speicherauswahl für Reviews",
+      "selective_deletion": "gezieltes Entfernen",
+      "user_purge": "vollständiges Entfernen",
+      "backup_export": "Backup-Export",
+      "backup_import": "Backup-Import"
+    }
   }
 }

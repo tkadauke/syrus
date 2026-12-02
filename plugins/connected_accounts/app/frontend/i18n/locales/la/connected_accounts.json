@@ -59,7 +59,18 @@
   "memory": {
     "title": "Provisor memoriae",
     "description": "Elige provisorem activum qui contextum memoriae colloquiis et operibus praebet. Operationes absentes aut non sustentatae opus non frangunt.",
-    "supported": "Sustentatur: {{operations}}", "unsupported": "Non sustentatur: {{operations}}", "none": "Nulla",
-    "capabilities": { "prompt_context": "contextus operis", "chat_context_lines": "contextus colloquii", "chat_instructions": "praecepta colloquii", "selected_review_memories": "electio memoriae recognitionis", "selective_deletion": "remotio selectiva", "user_purge": "remotio universa", "backup_export": "exportatio exemplaris", "backup_import": "importatio exemplaris" }
+    "supported": "Sustentatur: {{operations}}",
+    "unsupported": "Non sustentatur: {{operations}}",
+    "none": "Nulla",
+    "capabilities": {
+      "prompt_context": "contextus operis",
+      "chat_context_lines": "contextus colloquii",
+      "chat_instructions": "praecepta colloquii",
+      "selected_review_memories": "electio memoriae recognitionis",
+      "selective_deletion": "remotio selectiva",
+      "user_purge": "remotio universa",
+      "backup_export": "exportatio exemplaris",
+      "backup_import": "importatio exemplaris"
+    }
   }
 }
