@@ -77,8 +77,8 @@ with the Job slug before a stored fallback is served.
 
 Closed Jobs may also have a final `"All changes"` `DiffReviewVersion` with
 `reason: "source_diff"` and `metadata.final_snapshot: true`. Syrus creates or
-reuses that immutable snapshot before `ReapStaleBranchesJob` deletes a closed
-Job's branch, so the Review tab can keep rendering after GitHub removes the
+reuses that immutable snapshot before `BranchCleanup::JobBranch` (run by
+`ReapStaleBranchesJob` and `AbandonedJobCleanup`) deletes a closed Job's branch, so the Review tab can keep rendering after GitHub removes the
 branch. When the branch still exists, the final snapshot is computed from the
 repository compare for the Job's full base-to-head range. For legacy closed
 Jobs whose branch is already gone, operators can run:

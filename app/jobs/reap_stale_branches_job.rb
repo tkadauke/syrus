@@ -16,20 +16,7 @@ class ReapStaleBranchesJob < ApplicationJob
 
     scope.includes(:repository, :user).each do |job|
       job.update_column(:branch_cleanup_attempted_at, Time.current) unless dry_run
-      unless dry_run
-        snapshot = DiffReviewVersions::FinalSnapshot.materialize(job: job, user: job.user)
-        unless snapshot.materialized?
-          Rails.logger.warn("[ReapStaleBranchesJob] skipped #{job.repository.slug}@#{job.branch_name}: final review snapshot unavailable (#{snapshot.reason})")
-          next
-        end
-      end
-
-      result = BranchCleanup::Reconciler.new(
-        repository: job.repository, user: job.user, branch_name: job.branch_name,
-        recorded_sha: job.head_sha, require_recorded_sha: true,
-        owner_job: job, dry_run: dry_run
-      ).call
-      job.update_column(:branch_deleted_at, Time.current) if result.deleted? && !dry_run
+      BranchCleanup::JobBranch.call(job: job, dry_run: dry_run)
     rescue => e
       Rails.logger.warn("[ReapStaleBranchesJob] failed to delete #{job.repository.slug}@#{job.branch_name}: #{e.message}")
     end

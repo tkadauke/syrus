@@ -3,6 +3,7 @@ module MaintenanceTasks
     class << self
       def definitions
         @definitions ||= [
+          Definitions::AbandonedJobPullRequestCleanup.new,
           Definitions::AgentsBackfill.new,
           Definitions::BareCloneRemoteScrub.new,
           Definitions::ChatAttachmentBackfill.new,

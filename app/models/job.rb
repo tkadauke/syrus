@@ -1005,6 +1005,7 @@ class Job < ApplicationRecord
   after_update_commit :finish_stale_work_units_after_close, if: :saved_change_to_closed?
   after_update_commit :cancel_stale_work_intents_after_close, if: :saved_change_to_closed?
   after_update_commit :enqueue_close_external_pr, if: :saved_change_to_closed_external_pr_to_close?
+  after_update_commit :enqueue_abandoned_work_cleanup, if: :saved_change_to_closed_abandoned_work?
   after_update_commit :ensure_main_branch_repair_after_close, if: :saved_change_to_closed_main_branch_repair?
   after_update_commit :enqueue_urgent_job_closed, if: :saved_change_to_closed_urgent_job?
   after_update_commit :start_dependent_jobs_after_successful_close, if: :saved_change_to_successful_closed_dependency?
@@ -1871,6 +1872,14 @@ class Job < ApplicationRecord
 
   def enqueue_close_external_pr
     CloseExternalPrJob.perform_later(id)
+  end
+
+  def saved_change_to_closed_abandoned_work?
+    saved_change_to_closed? && AbandonedJobCleanup.applicable?(self)
+  end
+
+  def enqueue_abandoned_work_cleanup
+    AbandonedJobCleanupJob.set(wait: AbandonedJobCleanupJob::DELAY).perform_later(id)
   end
 
   def cancel_queued_retry_workflows_after_approval

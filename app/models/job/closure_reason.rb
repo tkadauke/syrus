@@ -4,6 +4,11 @@ class Job
   # that owns their Job and Workflow kinds, keeping plugin vocabulary removable.
   module ClosureReason
     CATEGORIES = %w[delivered replaced declined gave_up external bookkeeping cancelled].freeze
+    # Categories that mean Syrus walked away from the Job's work: its open PR
+    # is closed and its Syrus branch deleted (AbandonedJobCleanup). Delivered
+    # work is cleaned up by the landing paths; external closes already closed
+    # the PR; bookkeeping Jobs carry no review PR.
+    ABANDONING_CATEGORIES = %w[replaced declined gave_up cancelled].freeze
 
     Entry = Data.define(:reason, :category, :success, :requires_reference, :requires_note,
                         :agent_without_confirmation, :tracks_external_pr_terminal_state) do
@@ -74,6 +79,8 @@ class Job
     def successful_values = entries.select(&:success).map(&:reason).freeze
     def external_pr_tracker_values = entries.select(&:tracks_external_pr_terminal_state).map(&:reason).freeze
     def grouped = entries.group_by(&:category)
+    def abandoning_values = entries.select { |entry| ABANDONING_CATEGORIES.include?(entry.category) }.map(&:reason).freeze
+    def abandoning?(reason) = ABANDONING_CATEGORIES.include?(find(normalize(reason))&.category)
     def normalize(reason) = LEGACY_ALIASES.fetch(reason.to_s, reason.to_s)
   end
 end

@@ -11,6 +11,18 @@ confirmation. Human UI and CLI closes may omit a reason; Syrus records those
 as `cancelled` with human provenance. System automation always supplies a
 registered reason.
 
+Closing a Job as cancelled, replaced, declined, or gave up also cleans up
+after it on GitHub, best-effort: Syrus closes the Job's open pull request with
+a short comment and deletes the Job's `syrus/*` branch. It only closes a pull
+request whose head is that Job's own Syrus branch in the same repository, and
+never one another open Job still tracks; a branch that an open stacked child,
+dependent Job, Workflow, merge train, or open pull request still uses is kept.
+A failure here never reopens the Job; the outcome is recorded in the Job's
+closure history. Delivered closes are cleaned up by landing, external
+closes (`pr_closed`, `issue_closed`, ...) leave the pull request as found,
+and an ingested outside pull request (`external_pr`) is closed by its own
+rules.
+
 The Job page shows the current reason, actor, route, references, and note.
 Reopening clears the current reason while the `StateTransition` history keeps
 the prior closure audit record.

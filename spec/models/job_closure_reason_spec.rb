@@ -28,3 +28,17 @@ RSpec.describe Job::ClosureActor do
     expect(described_class.type_for(coworker, requested_by: "agent")).to eq("coworker")
   end
 end
+
+RSpec.describe Job::ClosureReason, ".abandoning?" do
+  it "marks the categories that walk away from a Job's work, including legacy names" do
+    expect(described_class.abandoning?("cancelled")).to be(true)
+    expect(described_class.abandoning?("operator_cancelled")).to be(true)
+    expect(described_class.abandoning?("duplicate")).to be(true)
+    expect(described_class.abandoning?("infeasible")).to be(true)
+    expect(described_class.abandoning?("repair_exhausted")).to be(true)
+    expect(described_class.abandoning?("pr_merged")).to be(false)
+    expect(described_class.abandoning?("pr_closed")).to be(false)
+    expect(described_class.abandoning?("local_mode_cancelled")).to be(false)
+    expect(described_class.abandoning?(nil)).to be(false)
+  end
+end
