@@ -27,7 +27,7 @@ class MemoryOffboarding
     enqueued = MemoryPurgeJob.perform_later(operation.id)
     raise "Could not enqueue memory purge" unless enqueued
   rescue StandardError => error
-    operation.update!(state: "failed", last_error: "#{error.class}: #{error.message}")
+    operation.update!(state: "failed", last_error: MemoryPurgeOperation.safe_error(error))
     raise
   end
   private_class_method :enqueue_operation

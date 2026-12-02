@@ -3,6 +3,7 @@ module Api
     module App
       class MemoryBackupsController < Syrus::Host::AppController
         PREVIEW_TTL = 30.minutes
+        PREVIEW_CACHE_PREFIX = "agent-memory:backup-preview".freeze
 
         def show
           return unsupported(:backup_export) unless Syrus::Host::Memory.capability_available?(:backup_export)
@@ -18,14 +19,18 @@ module Api
           return unsupported(:backup_import) unless Syrus::Host::Memory.capability_available?(:backup_import)
           return render_error("validation_failed", "Choose a backup file.", status: :unprocessable_content) unless params[:backup]
 
-          bytes = params[:backup].read
+          bytes = read_bounded_upload(params[:backup])
           validation = Syrus::Host::Memory.backup_validate(source: StringIO.new(bytes))
           policy = conflict_policy
           dry_run = Syrus::Host::Memory.backup_dry_run_import(
             user: Syrus::Host::Current.user, source: StringIO.new(bytes), conflict_policy: policy
           )
+          preview_id = SecureRandom.hex(32)
+          stored = Rails.cache.write(preview_cache_key(preview_id), bytes, expires_in: PREVIEW_TTL)
+          raise "Could not retain memory backup preview" unless stored
+
           token = verifier.generate({ user_id: Syrus::Host::Current.user.id,
-            bytes: Base64.strict_encode64(bytes), conflict_policy: policy }, expires_in: PREVIEW_TTL)
+            preview_id:, conflict_policy: policy }, expires_in: PREVIEW_TTL)
           render json: payload(validation:, result: dry_run).merge(preview_token: token)
         rescue Syrus::MemoryBackup::Error, ArgumentError => error
           render_error("invalid_backup", error.message, status: :unprocessable_content)
@@ -36,8 +41,12 @@ module Api
           cached = nil unless cached[:user_id] == Syrus::Host::Current.user.id
           return render_error("preview_expired", "Preview expired. Validate the backup again.", status: :unprocessable_content) unless cached
 
+          bytes = Rails.cache.read(preview_cache_key(cached.fetch(:preview_id)))
+          return render_error("preview_expired", "Preview expired. Validate the backup again.", status: :unprocessable_content) unless bytes
+
           result = Syrus::Host::Memory.backup_import(user: Syrus::Host::Current.user,
-            source: StringIO.new(Base64.strict_decode64(cached.fetch(:bytes))), conflict_policy: cached.fetch(:conflict_policy))
+            source: StringIO.new(bytes), conflict_policy: cached.fetch(:conflict_policy))
+          Rails.cache.delete(preview_cache_key(cached.fetch(:preview_id)))
           render json: payload(result:)
         rescue ActiveSupport::MessageVerifier::InvalidSignature
           render_error("preview_expired", "Preview expired. Validate the backup again.", status: :unprocessable_content)
@@ -52,6 +61,20 @@ module Api
         end
 
         def verifier = Rails.application.message_verifier("memory-backup-preview")
+
+        def preview_cache_key(preview_id)
+          "#{PREVIEW_CACHE_PREFIX}:#{preview_id}"
+        end
+
+        def read_bounded_upload(upload)
+          limit = Syrus::MemoryBackup::DEFAULT_MAX_BYTES
+          raise Syrus::MemoryBackup::LimitExceeded, "backup exceeds #{limit} bytes" if upload.size.to_i > limit
+
+          bytes = upload.read(limit + 1)
+          raise Syrus::MemoryBackup::LimitExceeded, "backup exceeds #{limit} bytes" if bytes.bytesize > limit
+
+          bytes
+        end
 
         def payload(result:, validation: nil)
           { provider: Syrus::Host::Memory.provider, validation: validation&.to_h,
