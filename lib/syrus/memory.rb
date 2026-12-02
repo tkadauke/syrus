@@ -22,6 +22,10 @@ module Syrus
       end.sort_by { |provider| provider.fetch(:display_name) }
     end
 
+    def selected_provider(user: nil)
+      user&.memory_store_provider.presence || providers.first&.fetch(:key)
+    end
+
     def capability_available?(operation) = capabilities.include?(operation.to_sym)
     def available? = capabilities.any?
 
@@ -64,8 +68,7 @@ module Syrus
     end
 
     def dispatch(operation, context, user: nil)
-      selected = user&.memory_store_provider.presence
-      Syrus::Plugin::Dispatch.call(:memory_store, operation, context, provider_key: selected)
+      Syrus::Plugin::Dispatch.call(:memory_store, operation, context, provider_key: selected_provider(user:))
     end
     private_class_method :dispatch
   end
