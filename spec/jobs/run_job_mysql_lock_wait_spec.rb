@@ -1,4 +1,5 @@
 require "rails_helper"
+require "ostruct"
 
 RSpec.describe RunJob, "MySQL lifecycle lock waits", :ci_only do
   self.use_transactional_tests = false
@@ -13,9 +14,26 @@ RSpec.describe RunJob, "MySQL lifecycle lock waits", :ci_only do
   end
 
   %w[runs merges].each do |queue|
-    it "retries execution acquisition on the #{queue} queue without invoking a handler" do
+    it "runs the #{queue} queue handler once after acquisition contention clears" do
       job = Factories.job_record(issue_title: "RunJob lock-wait reproduction")
       run = job.initial_run
+      handler_calls = 0
+      handler_class = Class.new(Steps::Base) do
+        define_method(:call) do
+          handler_calls += 1
+          workflow.set_artifact!("lock_wait_handler", { "calls" => handler_calls })
+        end
+      end
+      allow(Steps).to receive(:handler_for).and_return(handler_class)
+      allow(RunHostAdmission).to receive(:call) do |run:, **|
+        RunHostAdmission::Decision.new(
+          action: "admit",
+          reason: "mysql_lock_wait_regression",
+          delay: nil,
+          details: { "run_id" => run.id }
+        )
+      end
+      allow_any_instance_of(described_class).to receive(:next_inline_run).and_return(nil)
       ready_reader, ready_writer = IO.pipe
       holder = fork do
         ready_reader.close
@@ -43,19 +61,17 @@ RSpec.describe RunJob, "MySQL lifecycle lock waits", :ci_only do
         connection.execute("SET SESSION innodb_lock_wait_timeout = 1")
         executor = described_class.new
         executor.queue_name = queue
-        executor.instance_variable_set(:@run, Run.find(run.id))
-        executor.instance_variable_set(:@step, run.step)
-        executor.instance_variable_set(:@workflow, run.workflow)
-        executor.instance_variable_set(:@job, job)
-
-        expect(executor.send(:acquire_run_execution!)).to be(true)
+        executor.perform(run.id)
       ensure
         connection.execute("SET SESSION innodb_lock_wait_timeout = #{previous_timeout}") if previous_timeout
       end
 
       Process.wait(holder)
       holder = nil
-      expect(run.reload).to be_running
+      expect(handler_calls).to eq(1)
+      expect(run.reload).to be_succeeded
+      expect(run.workflow.reload.artifact("lock_wait_handler")).to eq("calls" => 1)
+      expect(run.workflow.workflow_artifact_values.where(key: "lock_wait_handler").count).to eq(1)
       expect(Run.where(id: run.id).count).to eq(1)
       expect(run.step.runs.count).to eq(1)
       expect(StateTransition.where(subject: run, to_state: "running").count).to eq(1)
@@ -72,6 +88,28 @@ RSpec.describe RunJob, "MySQL lifecycle lock waits", :ci_only do
 
   it "retries a merge-state Job-row write past the former lock-wait budget" do
     job = Factories.job_record(issue_title: "RunJob lock-wait reproduction", pr_number: 17)
+    pull_request_calls = 0
+    close_calls = 0
+    pull_request = OpenStruct.new(
+      merged: true,
+      merge_commit_sha: "abc123",
+      state: "closed",
+      mergeable: true,
+      mergeable_state: "clean",
+      labels: [],
+      head: OpenStruct.new(repo: OpenStruct.new(full_name: job.repository.slug), sha: "head"),
+      base: OpenStruct.new(repo: OpenStruct.new(full_name: job.repository.slug), ref: "main", sha: "base")
+    )
+    allow_any_instance_of(GithubClient).to receive(:pull_request) do
+      pull_request_calls += 1
+      pull_request
+    end
+    allow_any_instance_of(GithubClient).to receive(:clear_api_blocked!)
+    allow(PullRequestMergeCloser).to receive(:call) do
+      close_calls += 1
+    end
+    allow(WorkUnits::Ownership).to receive(:active_for_job?).and_return(false)
+    allow(RebaseWorkflowSelector).to receive(:active_for_stack?).and_return(false)
     ready_reader, ready_writer = IO.pipe
     holder = fork do
       ready_reader.close
@@ -81,7 +119,11 @@ RSpec.describe RunJob, "MySQL lifecycle lock waits", :ci_only do
           Job.lock.find(job.id)
           ready_writer.write("1")
           ready_writer.close
-          sleep 4.2
+          # MergeabilityRecorder has its own three-attempt persistence retry.
+          # Hold the row beyond the former three outer poll attempts, each of
+          # which exhausts that inner budget, so only the expanded outer
+          # PollMergeStateJob budget can recover.
+          sleep 10.2
         end
       end
       exit! 0
@@ -90,12 +132,7 @@ RSpec.describe RunJob, "MySQL lifecycle lock waits", :ci_only do
     expect(ready_reader.read(1)).to eq("1")
     ready_reader.close
 
-    attempts = 0
     executor = PollMergeStateJob.new
-    allow(executor).to receive(:poll_merge_state) do |job_id|
-      attempts += 1
-      Job.find(job_id).update!(mergeability_checked_at: Time.current)
-    end
 
     ActiveRecord::Base.connection_handler.clear_all_connections!
     ActiveRecord::Base.connection_pool.with_connection do |connection|
@@ -108,7 +145,8 @@ RSpec.describe RunJob, "MySQL lifecycle lock waits", :ci_only do
 
     Process.wait(holder)
     holder = nil
-    expect(attempts).to be > 3
+    expect(pull_request_calls).to be > 3
+    expect(close_calls).to eq(1)
     expect(job.reload.mergeability_checked_at).to be_present
     expect(Job.where(id: job.id).count).to eq(1)
     expect(job.workflows.count).to eq(1)

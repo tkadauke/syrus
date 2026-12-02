@@ -338,6 +338,36 @@ RSpec.describe RunJob, :ci_only do
         .to eq(described_class::RECORD_SUCCESS_LOCK_RETRY_ATTEMPTS)
     end
 
+    it "redacts the lock error and exhausted backtrace in lifecycle diagnostics" do
+      run = job.initial_run
+      run_job = RunJob.new
+      run_job.instance_variable_set(:@run, run)
+      run_job.instance_variable_set(:@step, run.step)
+      run_job.instance_variable_set(:@workflow, run.workflow)
+      run_job.instance_variable_set(:@job, job)
+      secret = "github_pat_secret123"
+      error = ActiveRecord::LockWaitTimeout.new(
+        "waiting for https://x-access-token:#{secret}@github.com"
+      )
+      error.set_backtrace([ "app/jobs/run_job.rb:1: https://x-access-token:#{secret}@github.com" ])
+      messages = []
+      allow(Rails.logger).to receive(:warn) { |message| messages << JSON.parse(message) }
+
+      run_job.send(
+        :log_lifecycle_lock_conflict,
+        "record_success",
+        error,
+        attempts: described_class::RECORD_SUCCESS_LOCK_RETRY_ATTEMPTS,
+        exhausted: true,
+        max_attempts: described_class::RECORD_SUCCESS_LOCK_RETRY_ATTEMPTS
+      )
+
+      diagnostic = messages.fetch(0)
+      expect(diagnostic.fetch("error_message")).to include("[REDACTED]")
+      expect(diagnostic.fetch("error_backtrace").join).to include("[REDACTED]")
+      expect(diagnostic.to_json).not_to include(secret)
+    end
+
     it "records exhausted lifecycle contention before deferring the still-queued run" do
       run = job.initial_run
       run_job = RunJob.new
