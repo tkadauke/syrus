@@ -128,4 +128,19 @@ describe("ConnectedAccountsSettings", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ account: { token: "rotated-secret" } })
     expect(screen.queryByDisplayValue("rotated-secret")).not.toBeInTheDocument()
   })
+
+  it("does not offer reauthorization or rotation for an account whose provider is unavailable", async () => {
+    vi.spyOn(window, "fetch").mockResolvedValueOnce(jsonResponse({
+      accounts: [{ id: 9, provider: "missing", display_label: "Unavailable provider", status: "connected", granted_scopes: [],
+        read_only: false, acting_modes: ["as_owner"], last_used_at: null, reauthorize_url: "", authorization_kind: "unknown" }],
+      providers: []
+    }))
+
+    renderPage()
+
+    expect(await screen.findByText("Unavailable provider")).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "accounts.reauthorize" })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("accounts.personal_token.rotate_label")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "accounts.disconnect" })).toBeInTheDocument()
+  })
 })
