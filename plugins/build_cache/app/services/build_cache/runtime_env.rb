@@ -17,7 +17,6 @@ module BuildCache
       if (repository = scope.repository)
         env["SYRUS_XCODE_CACHE_TENANT_KEY"] = repository.owner.to_s
         env["SYRUS_XCODE_CACHE_REPOSITORY_KEY"] = repository.id.to_s
-        env["SYRUS_XCODE_CACHE_PARTITION_SCRIPT"] = XcodeCompilerCas::Provider.partition_script
       end
       env
     end

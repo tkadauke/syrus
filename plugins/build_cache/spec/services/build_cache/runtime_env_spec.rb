@@ -18,9 +18,9 @@ RSpec.describe BuildCache::RuntimeEnv do
 
       expect(env).to include(
         "SYRUS_XCODE_CACHE_TENANT_KEY" => job.repository.owner,
-        "SYRUS_XCODE_CACHE_REPOSITORY_KEY" => job.repository.id.to_s,
-        "SYRUS_XCODE_CACHE_PARTITION_SCRIPT" => BuildCache::XcodeCompilerCas::Provider.partition_script
+        "SYRUS_XCODE_CACHE_REPOSITORY_KEY" => job.repository.id.to_s
       )
+      expect(env).not_to have_key("SYRUS_XCODE_CACHE_PARTITION_SCRIPT")
     end
 
     it "does not forward SCCACHE_BASEDIRS when the repository has not opted in" do
