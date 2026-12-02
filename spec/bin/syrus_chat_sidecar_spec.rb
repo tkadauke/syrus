@@ -154,7 +154,7 @@ RSpec.describe "bin/syrus-chat-sidecar", :ci_only do
   def cleanup_records(records)
     records.fetch(:chat).destroy! if records[:chat]&.persisted?
     records.fetch(:repository).destroy! if records[:repository]&.persisted?
-    records.fetch(:user).destroy! if records[:user]&.persisted?
+    complete_memory_offboarding!(records.fetch(:user)) if records[:user]&.persisted?
   end
 
   def with_env(values)

@@ -16,7 +16,7 @@ RSpec.describe Achievements::DataCleanup do
     instance_unlock.acknowledge!(user.id)
     instance_unlock.acknowledge!(other.id)
 
-    user.destroy!
+    complete_memory_offboarding!(user)
 
     expect(Achievements::Unlock.exists?(user_unlock.id)).to be(false)
     expect(Achievements::Unlock.exists?(instance_unlock.id)).to be(true)
@@ -38,7 +38,7 @@ RSpec.describe Achievements::DataCleanup do
     user = Factories.user
     unlock, = Achievements::Unlock.record!("example.first_job_landed", user_id: user.id)
 
-    user.destroy!
+    complete_memory_offboarding!(user)
 
     expect(Achievements::Unlock.exists?(unlock.id)).to be(false)
   end

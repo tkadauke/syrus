@@ -14,6 +14,15 @@ RSpec.describe MemoryPurgeJob do
     expect(operation.last_error).to include("did not confirm")
   end
 
+  it "records a completed purge so offboarding can finish" do
+    allow(Syrus::Memory).to receive(:user_purge).with(user:).and_return(true)
+
+    described_class.perform_now(operation.id)
+
+    expect(operation.reload).to have_attributes(state: "completed", attempts: 1, last_error: nil)
+    expect(operation.completed_at).to be_present
+  end
+
   it "is idempotent after completion" do
     operation.update!(state: "completed", completed_at: Time.current)
     expect(Syrus::Memory).not_to receive(:user_purge)

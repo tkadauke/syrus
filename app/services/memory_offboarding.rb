@@ -15,7 +15,6 @@ class MemoryOffboarding
   end
 
   def self.deletion_allowed?(user)
-    operations = MemoryPurgeOperation.where(user_id: user.id)
-    !operations.exists? || !operations.unresolved.exists?
+    !MemoryPurgeOperation.where(user_id: user.id).unresolved.exists?
   end
 end

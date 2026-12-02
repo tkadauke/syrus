@@ -9,7 +9,7 @@ RSpec.describe WorkflowOutcomeOverrides::Resumer, "MySQL review supersession con
 
   after do
     @job&.destroy!
-    @user&.destroy!
+    complete_memory_offboarding!(@user)
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 

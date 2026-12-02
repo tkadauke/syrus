@@ -248,6 +248,16 @@ class User < ApplicationRecord
 
   def begin_memory_offboarding! = MemoryOffboarding.prepare!(self)
 
+  # Start capability-declared memory purges before Active Record opens the
+  # destroy transaction. Creating the operation from a before_destroy callback
+  # would roll it back when that callback aborts the first destroy attempt.
+  def destroy
+    return super unless persisted?
+    return false unless begin_memory_offboarding!
+
+    super
+  end
+
   # Accepts either a bare Muse API key or the JSON credential document, and
   # answers the key either way. Anything unparseable is returned untouched so a
   # malformed paste surfaces as a credential-probe failure the operator can read,
