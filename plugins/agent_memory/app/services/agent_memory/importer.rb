@@ -39,10 +39,11 @@ module AgentMemory
         return unless context.conflict_policy == :overwrite
 
         existing.assign_attributes(attributes)
-        existing.save! unless context.dry_run
+        context.dry_run ? validate!(existing) : existing.save!
         buckets[:transformed] << identity(record).merge(changes: [ "overwritten", *transformations ])
       else
-        Entry.create!(attributes.merge(user: context.user, portable_id: record.fetch("portable_id"))) unless context.dry_run
+        entry = Entry.new(attributes.merge(user: context.user, portable_id: record.fetch("portable_id")))
+        context.dry_run ? validate!(entry) : entry.save!
         buckets[:created] << identity(record)
         buckets[:transformed] << identity(record).merge(changes: transformations) if transformations.any?
       end
@@ -113,9 +114,14 @@ module AgentMemory
     def fail_import(error)
       buckets[:created].clear
       buckets[:transformed].clear
+      buckets[:conflicted].clear unless error.is_a?(Rollback)
       return if error.is_a?(Rollback) && buckets[:conflicted].any?
 
       buckets[:failed] << { portable_id: @current_record&.fetch("portable_id", nil), error: error.message }
+    end
+
+    def validate!(entry)
+      raise ActiveRecord::RecordInvalid, entry unless entry.valid?
     end
 
     def identity(record) = { portable_id: record.fetch("portable_id") }
