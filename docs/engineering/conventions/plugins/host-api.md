@@ -2751,18 +2751,40 @@ Supported members:
 
 Since: `0.1.16`
 
-Reads agent-memory availability and the memories selected for a review; memory storage and ranking are not promised. Only the listed members are supported.
+Discovers and safely invokes declared agent-memory capabilities; storage formats and ranking are not promised. Only the listed members are supported.
 
 Supported members:
 
 - `available?`
+- `backup_export`
+- `backup_import`
+- `capabilities`
+- `capability_available?`
+- `chat_context_lines`
+- `chat_instructions`
+- `contract_version`
+- `prompt_context`
 - `selected_review_memories`
+- `selective_deletion`
+- `user_purge`
 
 ### `Syrus::Host::MemoryStore`
 
 Since: `0.1.16`
 
-Marks a class as the plugin-provided agent memory store; store orchestration is not promised. Only the listed members are supported.
+Defines memory-store contract version 1, capability contexts, and provider declarations; storage formats are not promised. Only the listed members are supported.
+
+Supported members:
+
+- `BackupExportContext`
+- `BackupImportContext`
+- `CONTRACT_VERSION`
+- `ChatContext`
+- `ChatInstructionsContext`
+- `PromptContext`
+- `ReviewSelectionContext`
+- `SelectiveDeletionContext`
+- `UserPurgeContext`
 
 ### `Syrus::Host::Mentionable`
 

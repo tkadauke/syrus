@@ -2557,16 +2557,18 @@ end
 
 syrus_plugin "my_plugin" do
   provides memory_store: "MyPlugin::Store",
-    implements: %i[prompt_context chat_context_lines chat_instructions]
+    provisional: %i[prompt_context chat_context_lines chat_instructions]
 end
 ```
 
-The stable prompt/chat/reviewer capabilities are `prompt_context`,
+The provisional prompt/chat/reviewer capabilities are `prompt_context`,
 `chat_context_lines`, `chat_instructions`, and `selected_review_memories`.
 The data-management capabilities are `selective_deletion` and `user_purge`.
 Portable `backup_export` and `backup_import` are provisional declarations;
 their presence is discoverable, but this contract does not define a backup
-format. Do not declare a capability until the provider implements its method.
+format. All memory-store capabilities remain provisional while `agent_memory`
+is their only independent in-tree implementation. Do not declare a capability
+until the provider implements its method.
 
 `Syrus::Host::Memory.contract_version`, `.capabilities`, and
 `.capability_available?` provide discovery. Operation helpers return empty

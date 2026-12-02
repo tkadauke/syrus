@@ -35,6 +35,9 @@ their safe absent/failure values. Consequently, disabling a store, installing
 a narrower store, or losing one operation never causes core to call an
 undeclared method or pretend that a mutation succeeded.
 
+The operation contracts remain provisional while `agent_memory` is their only
+independent in-tree implementation.
+
 `agent_memory` is the bundled reference for the complete current runtime
 surface. It deliberately does not declare backup import/export: the family
 reserves those discovery names, while the portable backup format remains a

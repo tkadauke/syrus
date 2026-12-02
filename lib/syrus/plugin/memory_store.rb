@@ -29,21 +29,21 @@ module Syrus
     MemoryStore::DEFINITION = Family.define(:memory_store, built_in: true) do
       shape :facet
       migrated
-      capability :prompt_context, composition: :first_claim, absent: "", tier: :stable,
+      capability :prompt_context, composition: :first_claim, absent: "", tier: :provisional,
         context: MemoryStore::PromptContext, returns: String
-      capability :chat_context_lines, composition: :first_claim, absent: [], tier: :stable,
+      capability :chat_context_lines, composition: :first_claim, absent: [], tier: :provisional,
         context: MemoryStore::ChatContext, returns: MemoryStore::STRING_ARRAY
-      capability :chat_instructions, composition: :first_claim, absent: "", tier: :stable,
+      capability :chat_instructions, composition: :first_claim, absent: "", tier: :provisional,
         context: MemoryStore::ChatInstructionsContext, returns: String
-      capability :selected_review_memories, composition: :first_claim, absent: [], tier: :stable,
+      capability :selected_review_memories, composition: :first_claim, absent: [], tier: :provisional,
         context: MemoryStore::ReviewSelectionContext, returns: MemoryStore::REVIEW_MEMORIES
       capability :backup_export, composition: :first_claim, absent: nil, tier: :provisional,
         context: MemoryStore::BackupExportContext, returns: Object
       capability :backup_import, composition: :first_claim, absent: false, tier: :provisional,
         context: MemoryStore::BackupImportContext, returns: [ TrueClass, FalseClass ]
-      capability :selective_deletion, composition: :first_claim, absent: false, tier: :stable,
+      capability :selective_deletion, composition: :first_claim, absent: false, tier: :provisional,
         context: MemoryStore::SelectiveDeletionContext, returns: [ TrueClass, FalseClass ]
-      capability :user_purge, composition: :first_claim, absent: false, tier: :stable,
+      capability :user_purge, composition: :first_claim, absent: false, tier: :provisional,
         context: MemoryStore::UserPurgeContext, returns: [ TrueClass, FalseClass ]
     end
   end
