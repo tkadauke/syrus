@@ -14,7 +14,7 @@ type Account = {
   acting_modes: string[]
   last_used_at: string | null
   reauthorize_url: string
-  authorization_kind: "oauth" | "personal_token"
+  authorization_kind: "oauth" | "personal_token" | "unknown"
 }
 type Provider = { key: string; display_name: string; scopes: string[]; supports_read_only: boolean; authorization_kind: "oauth" | "personal_token" }
 type Payload = { accounts: Account[]; providers: Provider[] }
@@ -82,14 +82,15 @@ export default function ConnectedAccountsSettings() {
               onChange={(event) => toggle.mutate({ id: account.id, readOnly: event.target.checked })}
             />
             <div className="flex flex-wrap gap-2">
-              {account.authorization_kind === "oauth" ? (
+              {account.authorization_kind === "oauth" && (
                 <a
                   className="rounded-md border border-border px-3 py-2 text-sm font-medium text-text-primary hover:bg-surface-muted"
                   href={account.reauthorize_url}
                 >
                   {t("accounts.reauthorize")}
                 </a>
-              ) : (
+              )}
+              {account.authorization_kind === "personal_token" && (
                 <div className="flex flex-wrap gap-2">
                   <Input
                     aria-label={t("accounts.personal_token.rotate_label", { provider: account.display_label })}

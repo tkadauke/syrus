@@ -68,11 +68,17 @@ module Api::V1::App::ConnectedAccounts
         id: account.id, provider: account.provider, display_label: account.display_label,
         status: account.status, granted_scopes: account.granted_scopes, read_only: account.read_only,
         acting_modes: account.acting_modes, last_used_at: last_used_at&.iso8601,
-        authorization_kind: ::ConnectedAccounts::ProviderRegistry.fetch(account.provider).authorization_kind,
+        authorization_kind: authorization_kind_for(account),
         reauthorize_url: "/api/v1/app/connected_accounts/connect/#{CGI.escape(account.provider)}?#{URI.encode_www_form(
           scopes: account.granted_scopes.join(","), read_only: account.read_only
         )}"
       }
+    end
+
+    def authorization_kind_for(account)
+      ::ConnectedAccounts::ProviderRegistry.fetch(account.provider).authorization_kind
+    rescue KeyError
+      "unknown"
     end
   end
 end
