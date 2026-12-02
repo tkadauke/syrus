@@ -349,6 +349,9 @@ RSpec.describe RunJob, :ci_only do
       error = ActiveRecord::LockWaitTimeout.new(
         "waiting for https://x-access-token:#{secret}@github.com"
       )
+      allow(error).to receive(:sql).and_return(
+        "UPDATE jobs SET state = 'running' /* token=#{secret} */ WHERE id = 42"
+      )
       error.set_backtrace([ "app/jobs/run_job.rb:1: https://x-access-token:#{secret}@github.com" ])
       messages = []
       allow(Rails.logger).to receive(:warn) { |message| messages << JSON.parse(message) }
@@ -365,6 +368,7 @@ RSpec.describe RunJob, :ci_only do
       diagnostic = messages.fetch(0)
       expect(diagnostic.fetch("error_message")).to include("[REDACTED]")
       expect(diagnostic.fetch("error_backtrace").join).to include("[REDACTED]")
+      expect(diagnostic.fetch("sql_fingerprint")).to include("[REDACTED]")
       expect(diagnostic.to_json).not_to include(secret)
     end
 
