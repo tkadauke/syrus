@@ -39,6 +39,29 @@ RSpec.describe ConnectedAccounts::TokenMaintenance do
     expect(account.last_error_at).to be_present
   end
 
+  it "redacts a rotated token from transient validation errors" do
+    allow(declaration).to receive(:call).with("refresh", anything).and_return(access_token: "new-secret", expires_in: 3600)
+    allow(declaration).to receive(:call).with("validate", anything)
+      .and_raise(ConnectedAccounts::Provider::TransientError, "validation failed for new-secret")
+
+    expect { described_class.call(account) }.to raise_error(ConnectedAccounts::Provider::TransientError)
+
+    expect(account.reload.last_error).to include("validation failed")
+    expect(account.last_error).not_to include("new-secret")
+  end
+
+  it "redacts a rotated token from permanent validation errors" do
+    allow(declaration).to receive(:call).with("refresh", anything).and_return(access_token: "new-secret", expires_in: 3600)
+    allow(declaration).to receive(:call).with("validate", anything)
+      .and_raise(ConnectedAccounts::Provider::PermanentError, "validation rejected new-secret")
+
+    described_class.call(account)
+
+    expect(account.reload).to be_needs_reauth
+    expect(account.last_error).to include("validation rejected")
+    expect(account.last_error).not_to include("new-secret")
+  end
+
   it "validates a non-expiring provider token without trying to refresh it" do
     credential.update!(payload: { access_token: "static-secret" }.to_json, safe_metadata: { "refreshable" => false })
     expect(declaration).not_to receive(:call).with("refresh", anything)
