@@ -1,4 +1,5 @@
 class MemoryPurgeOperation < ApplicationRecord
+  LAST_ERROR_MAX_BYTES = 4.kilobytes
   STATES = %w[pending enqueued running failed completed overridden].freeze
 
   belongs_to :user, optional: true
@@ -17,6 +18,10 @@ class MemoryPurgeOperation < ApplicationRecord
   def overridden? = state == "overridden"
   def running? = state == "running"
   def enqueued? = state == "enqueued"
+
+  def self.safe_error(error)
+    "#{error.class}: #{CommandRedactor.redact(error.message)}".safe_byteslice(0, LAST_ERROR_MAX_BYTES)
+  end
 
   def override!(actor:, reason:)
     raise ArgumentError, "override reason is required" if reason.to_s.strip.blank?

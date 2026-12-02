@@ -16,4 +16,15 @@ RSpec.describe MemoryPurgeOperation do
     operation = described_class.create!(user: Factories.user, provider_key: "remote", provider_name: "Remote")
     expect { operation.override!(actor: Factories.user, reason: "Trust me") }.to raise_error(/administrator required/)
   end
+
+  it "redacts and bounds provider errors before persistence" do
+    error = StandardError.new("token=super-secret #{'é' * 5_000}")
+
+    message = described_class.safe_error(error)
+
+    expect(message).to include("StandardError", CommandRedactor::REDACTED)
+    expect(message).not_to include("super-secret")
+    expect(message.bytesize).to be <= described_class::LAST_ERROR_MAX_BYTES
+    expect(message).to be_valid_encoding
+  end
 end
