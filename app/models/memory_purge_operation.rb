@@ -1,5 +1,5 @@
 class MemoryPurgeOperation < ApplicationRecord
-  STATES = %w[pending running failed completed overridden].freeze
+  STATES = %w[pending enqueued running failed completed overridden].freeze
 
   belongs_to :user, optional: true
   belongs_to :overridden_by_user, class_name: "User", optional: true
@@ -16,6 +16,7 @@ class MemoryPurgeOperation < ApplicationRecord
   def completed? = state == "completed"
   def overridden? = state == "overridden"
   def running? = state == "running"
+  def enqueued? = state == "enqueued"
 
   def override!(actor:, reason:)
     raise ArgumentError, "override reason is required" if reason.to_s.strip.blank?
