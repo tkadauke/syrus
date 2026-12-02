@@ -1,36 +1,50 @@
 module Syrus
   module Plugin
-    # Interface for the durable memory an agent carries between runs.
-    #
-    # Memory used to be `ChatMemory` plus nine MCP tools plus seven prompt
-    # injection sites, all core -- which made "remember things" a fixed part
-    # of what Syrus is rather than a choice. This extension point makes the
-    # store *swappable*, not merely optional: core prompts ask whoever is
-    # registered for their context and render nothing when nobody is, so a
-    # different implementation (a vector store, a hosted memory service) can
-    # take over by registering here.
-    #
-    # Providers implement, at the class level:
-    #
-    #   # Memory context appended to an implementing agent's prompt.
-    #   def self.prompt_context(user:, repository_ids:) -> String
-    #
-    #   # Pinned-context lines for a chat's system prompt. `byte_budget` is
-    #   # the space the caller has left; a provider must not exceed it.
-    #   def self.chat_context_lines(user:, repository_ids:, byte_budget:) -> Array<String>
-    #
-    #   # The "how to use memory" section of the chat system prompt. The tool
-    #   # names belong to whoever provides the tools, so the copy does too.
-    #   def self.chat_instructions -> String
-    #
-    #   # Explicitly selected, published repository memories for protected
-    #   # reviewer context. Returns hashes with id, revision, and content.
-    #   def self.selected_review_memories(user:, repository_id:, ids:) -> Array<Hash>
-    #
-    # Every method is optional; a provider that omits one contributes nothing
-    # for it. Core reaches the registered provider through `Syrus::Memory`,
-    # never directly.
+    # Versioned capability family for the durable memory an agent carries
+    # between runs. Providers declare only the operations they implement.
     module MemoryStore
+      CONTRACT_VERSION = 1
+
+      PromptContext = Data.define(:user, :repository_ids)
+      ChatContext = Data.define(:user, :repository_ids, :byte_budget)
+      ChatInstructionsContext = Data.define(:request_id)
+      ReviewSelectionContext = Data.define(:user, :repository_id, :ids)
+      BackupExportContext = Data.define(:user)
+      BackupImportContext = Data.define(:user, :source)
+      SelectiveDeletionContext = Data.define(:user, :ids)
+      UserPurgeContext = Data.define(:user)
+
+      STRING_ARRAY = Struct.new(:description) do
+        def valid?(value) = value.is_a?(Array) && value.all?(String)
+      end.new("Array<String>").freeze
+      REVIEW_MEMORIES = Struct.new(:description) do
+        def valid?(value)
+          value.is_a?(Array) && value.all? do |entry|
+            entry.is_a?(Hash) && %i[id revision content].all? { |key| entry.key?(key) || entry.key?(key.to_s) }
+          end
+        end
+      end.new("Array<Hash> containing id, revision, and content").freeze
+    end
+
+    MemoryStore::DEFINITION = Family.define(:memory_store, built_in: true) do
+      shape :facet
+      migrated
+      capability :prompt_context, composition: :first_claim, absent: "", tier: :stable,
+        context: MemoryStore::PromptContext, returns: String
+      capability :chat_context_lines, composition: :first_claim, absent: [], tier: :stable,
+        context: MemoryStore::ChatContext, returns: MemoryStore::STRING_ARRAY
+      capability :chat_instructions, composition: :first_claim, absent: "", tier: :stable,
+        context: MemoryStore::ChatInstructionsContext, returns: String
+      capability :selected_review_memories, composition: :first_claim, absent: [], tier: :stable,
+        context: MemoryStore::ReviewSelectionContext, returns: MemoryStore::REVIEW_MEMORIES
+      capability :backup_export, composition: :first_claim, absent: nil, tier: :provisional,
+        context: MemoryStore::BackupExportContext, returns: Object
+      capability :backup_import, composition: :first_claim, absent: false, tier: :provisional,
+        context: MemoryStore::BackupImportContext, returns: [ TrueClass, FalseClass ]
+      capability :selective_deletion, composition: :first_claim, absent: false, tier: :stable,
+        context: MemoryStore::SelectiveDeletionContext, returns: [ TrueClass, FalseClass ]
+      capability :user_purge, composition: :first_claim, absent: false, tier: :stable,
+        context: MemoryStore::UserPurgeContext, returns: [ TrueClass, FalseClass ]
     end
   end
 end
