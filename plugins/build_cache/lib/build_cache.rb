@@ -21,7 +21,8 @@ module BuildCache
       ]
     lifecycle domain_subscribers: "BuildCache::Subscribers"
     provides admin_pages: "BuildCache::AdminPages",
-             ui_slots: "BuildCache::UiSlots"
+             ui_slots: "BuildCache::UiSlots",
+             "ios:xcode_compiler_cache" => "BuildCache::XcodeCompilerCas::Provider"
     # sccache reaches the shared S3 bucket through these names; values come from
     # the worker's own environment. SCCACHE_BASEDIRS is deliberately absent --
     # see BuildCache::StepEnvironment for why forwarding it would corrupt

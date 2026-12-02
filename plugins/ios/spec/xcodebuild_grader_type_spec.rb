@@ -3,6 +3,13 @@ require "open3"
 require "tmpdir"
 
 RSpec.describe Ios::XcodebuildGraderType do
+  before do
+    allow(Syrus::Host::PluginRegistry).to receive(:providers_for).and_call_original
+    allow(Syrus::Host::PluginRegistry).to receive(:providers_for)
+      .with("ios:xcode_compiler_cache")
+      .and_return([ BuildCache::XcodeCompilerCas::Provider ])
+  end
+
   it "registers the xcodebuild type name" do
     expect(described_class.type_name).to eq("xcodebuild")
   end
@@ -160,6 +167,20 @@ RSpec.describe Ios::XcodebuildGraderType do
     end
   end
 
+  it "runs uncached when the optional cache provider is unavailable" do
+    allow(Syrus::Host::PluginRegistry).to receive(:providers_for)
+      .with("ios:xcode_compiler_cache")
+      .and_return([])
+
+    with_fake_xcode do |dir, env, calls|
+      output, status = run_generated_grader(dir, env)
+
+      expect(status).to be_success
+      expect(output).to include("unsupported or probe unhealthy")
+      expect(File.read(calls)).not_to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
+    end
+  end
+
   it "uses a persistent toolchain generation path and preserves active cache generations during cleanup" do
     with_fake_xcode do |dir, env, calls|
       cache_root = Pathname(env.fetch("SYRUS_XCODE_COMPILATION_CACHE_ROOT"))
@@ -205,6 +226,32 @@ RSpec.describe Ios::XcodebuildGraderType do
     end
   end
 
+  it "does not execute an environment-supplied partition script" do
+    with_fake_xcode do |dir, env, _calls|
+      marker = Pathname.new(dir).join("injected")
+      env["SYRUS_XCODE_CACHE_PARTITION_SCRIPT"] = "touch #{marker}"
+
+      _output, status = run_generated_grader(dir, env)
+
+      expect(status).to be_success
+      expect(marker).not_to exist
+    end
+  end
+
+  it "removes remote CAS settings from every Xcode subprocess" do
+    with_fake_xcode do |dir, env, calls|
+      BuildCache::XcodeCompilerCas::Provider::FORBIDDEN_REMOTE_KEYS.each do |key|
+        env[key] = "attacker-controlled-remote-service"
+      end
+
+      output, status = run_generated_grader(dir, env)
+
+      expect(status).to be_success
+      expect(output).not_to include("remote CAS setting leaked")
+      expect(File.read(calls)).to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
+    end
+  end
+
   it "refuses a broad cache root rather than risking broad cleanup" do
     with_fake_xcode do |dir, env, calls|
       env["SYRUS_XCODE_COMPILATION_CACHE_ROOT"] = "/tmp"
@@ -232,6 +279,10 @@ RSpec.describe Ios::XcodebuildGraderType do
       FileUtils.mkdir_p(bin)
       File.write(File.join(bin, "xcodebuild"), <<~BASH)
         #!/usr/bin/env bash
+        if [ -n "$LLVM_CACHE_REMOTE_SERVICE_PLUGIN_PATH" ] || [ -n "$LLVM_CACHE_REMOTE_SERVICE_PLUGIN_OPTION" ] || [ -n "$COMPILATION_CACHE_REMOTE_SERVICE" ]; then
+          echo 'remote CAS setting leaked'
+          exit 88
+        fi
         if [ "$1" = "-version" ]; then printf '#{version.gsub("'", %q('\\''))}'; exit 0; fi
         if [ "$1" = "-showBuildSettings" ]; then
           echo '    CURRENT_ARCH = arm64'
@@ -269,7 +320,6 @@ RSpec.describe Ios::XcodebuildGraderType do
         "MISSING_IDENTITY_PROBE" => missing_identity_probe.to_s,
         "SYRUS_XCODE_CACHE_TENANT_KEY" => "tenant",
         "SYRUS_XCODE_CACHE_REPOSITORY_KEY" => "repository",
-        "SYRUS_XCODE_CACHE_PARTITION_SCRIPT" => BuildCache::XcodeCompilerCas::Provider.partition_script,
         "SYRUS_XCODE_COMPILATION_CACHE_ROOT" => File.join(dir, "persistent-cache")
       }
       yield dir, env, calls

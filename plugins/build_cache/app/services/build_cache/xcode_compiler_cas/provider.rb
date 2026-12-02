@@ -41,6 +41,8 @@ module BuildCache
         BASH
       end
 
+      def self.forbidden_remote_keys = FORBIDDEN_REMOTE_KEYS
+
       def initialize(root:)
         @root = Pathname.new(root.to_s).cleanpath
       end

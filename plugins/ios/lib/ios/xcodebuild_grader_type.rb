@@ -31,17 +31,20 @@ module Ios
     end
 
     def command
+      cache_provider = xcode_cache_provider
       cached_command = "#{shell_join(command_parts + compilation_cache_build_settings)} COMPILATION_CACHE_CAS_PATH=\"$syrus_xcode_cache_path\""
       uncached_command = shell_join(command_parts)
 
       <<~BASH
         set -o pipefail
+        unset #{xcode_cache_forbidden_remote_keys.join(" ")}
         rm -rf #{shell_join([ result_bundle_path ])}
         mkdir -p #{shell_join([ File.dirname(derived_data_path), File.dirname(result_bundle_path), File.dirname(cache_diagnostic_path) ])}
         : > #{shell_join([ cache_diagnostic_path ])}
         syrus_xcode_cache_note() { printf 'Syrus Xcode compilation cache: %s\n' "$1" | tee -a #{shell_join([ cache_diagnostic_path ])}; }
         syrus_xcode_cache_probe() { perl -e '$SIG{ALRM}=sub { exit 124 }; alarm shift; exec @ARGV' 10 "$@"; }
         syrus_xcode_cache_enabled=#{compilation_cache_enabled?}
+        syrus_xcode_cache_provider_available=#{cache_provider.present?}
         syrus_xcode_cache_supported=false
         syrus_xcode_version_output="$(syrus_xcode_cache_probe xcodebuild -version 2>/dev/null || true)"
         syrus_xcode_version="$(printf '%s\n' "$syrus_xcode_version_output" | awk '/^Xcode / { print $2; exit }')"
@@ -56,7 +59,7 @@ module Ios
           syrus_xcode_cache_note 'disabled by grader configuration; running uncached'
           #{uncached_command} 2>&1 | tee -a #{shell_join([ cache_diagnostic_path ])}
           exit ${PIPESTATUS[0]}
-        elif [ "$syrus_xcode_cache_supported" != true ]; then
+        elif [ "$syrus_xcode_cache_provider_available" != true ] || [ "$syrus_xcode_cache_supported" != true ]; then
           syrus_xcode_cache_note "unsupported or probe unhealthy (${syrus_xcode_version_output:-version unavailable}); running uncached"
           #{uncached_command} 2>&1 | tee -a #{shell_join([ cache_diagnostic_path ])}
           exit ${PIPESTATUS[0]}
@@ -91,13 +94,12 @@ module Ios
         syrus_xcode_deployment_target="$(printf '%s\n' "$syrus_xcode_build_settings" | awk -F ' = ' '/^[[:space:]]*(IPHONEOS_DEPLOYMENT_TARGET|MACOSX_DEPLOYMENT_TARGET) = / { print $2; exit }')"
         syrus_xcode_tenant="${SYRUS_XCODE_CACHE_TENANT_KEY:-}"
         syrus_xcode_repository="${SYRUS_XCODE_CACHE_REPOSITORY_KEY:-}"
-        syrus_xcode_partition_script="${SYRUS_XCODE_CACHE_PARTITION_SCRIPT:-}"
-        if [ "${syrus_xcode_identity_incomplete:-false}" = true ] || [ -z "$syrus_xcode_tenant" ] || [ -z "$syrus_xcode_repository" ] || [ -z "$syrus_xcode_partition_script" ] || [ -z "$syrus_xcode_build" ] || [ -z "$syrus_xcode_arch" ] || [ -z "$syrus_xcode_deployment_target" ]; then
+        if [ "${syrus_xcode_identity_incomplete:-false}" = true ] || [ -z "$syrus_xcode_tenant" ] || [ -z "$syrus_xcode_repository" ] || [ -z "$syrus_xcode_build" ] || [ -z "$syrus_xcode_arch" ] || [ -z "$syrus_xcode_deployment_target" ]; then
           syrus_xcode_cache_note 'incomplete trust or toolchain identity; running uncached'
           #{uncached_command} 2>&1 | tee -a #{shell_join([ cache_diagnostic_path ])}
           exit ${PIPESTATUS[0]}
         fi
-        eval "$syrus_xcode_partition_script"
+        #{cache_provider&.partition_script}
         syrus_xcode_generation="$(date +%Y-%U)"
         syrus_xcode_cache_path="$syrus_xcode_cache_root/trust-$syrus_xcode_trust/toolchain-$syrus_xcode_toolchain/$syrus_xcode_generation"
         if ! mkdir -p "$syrus_xcode_cache_path" 2>/dev/null || [ ! -w "$syrus_xcode_cache_path" ]; then
@@ -196,6 +198,17 @@ module Ios
       [
         "COMPILATION_CACHE_ENABLE_CACHING=YES",
         "COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES"
+      ]
+    end
+
+    def xcode_cache_provider
+      Syrus::Host::PluginRegistry.providers_for("ios:xcode_compiler_cache").first
+    end
+
+    def xcode_cache_forbidden_remote_keys
+      xcode_cache_provider&.forbidden_remote_keys || %w[
+        LLVM_CACHE_REMOTE_SERVICE_PLUGIN_PATH LLVM_CACHE_REMOTE_SERVICE_PLUGIN_OPTION
+        COMPILATION_CACHE_REMOTE_SERVICE
       ]
     end
 
