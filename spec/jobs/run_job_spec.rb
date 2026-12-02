@@ -333,6 +333,11 @@ RSpec.describe RunJob, :ci_only do
       expect(samples.fetch(kind: "acquire_execution", queue: "merges", outcome: "recovered")).to eq(1)
     end
 
+    it "uses the production-shaped retry budget for failure persistence" do
+      expect(described_class::LIFECYCLE_LOCK_RETRY_ATTEMPTS)
+        .to eq(described_class::RECORD_SUCCESS_LOCK_RETRY_ATTEMPTS)
+    end
+
     it "records exhausted lifecycle contention before deferring the still-queued run" do
       run = job.initial_run
       run_job = RunJob.new
