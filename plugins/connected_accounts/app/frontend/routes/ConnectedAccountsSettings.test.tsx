@@ -88,11 +88,25 @@ describe("ConnectedAccountsSettings", () => {
   it("submits personal tokens without rendering their values", async () => {
     const fetchMock = vi
       .spyOn(window, "fetch")
-      .mockResolvedValueOnce(jsonResponse({
-        accounts: [{ id: 9, provider: "memory", display_label: "My memory", status: "connected", granted_scopes: ["memory.write"],
-          read_only: false, acting_modes: ["as_owner"], last_used_at: null, reauthorize_url: "", authorization_kind: "personal_token" }],
-        providers: [{ key: "memory", display_name: "Memory", scopes: ["memory.write"], supports_read_only: false, authorization_kind: "personal_token" }]
-      }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          accounts: [
+            {
+              id: 9,
+              provider: "memory",
+              display_label: "My memory",
+              status: "connected",
+              granted_scopes: ["memory.write"],
+              read_only: false,
+              acting_modes: ["as_owner"],
+              last_used_at: null,
+              reauthorize_url: "",
+              authorization_kind: "personal_token"
+            }
+          ],
+          providers: [{ key: "memory", display_name: "Memory", scopes: ["memory.write"], supports_read_only: false, authorization_kind: "personal_token" }]
+        })
+      )
       .mockResolvedValueOnce(jsonResponse({ account: { id: 9 } }))
       .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [] }))
 
@@ -111,11 +125,25 @@ describe("ConnectedAccountsSettings", () => {
   it("rotates a personal token through the owner account endpoint", async () => {
     const fetchMock = vi
       .spyOn(window, "fetch")
-      .mockResolvedValueOnce(jsonResponse({
-        accounts: [{ id: 9, provider: "memory", display_label: "My memory", status: "connected", granted_scopes: ["memory.write"],
-          read_only: false, acting_modes: ["as_owner"], last_used_at: null, reauthorize_url: "", authorization_kind: "personal_token" }],
-        providers: []
-      }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          accounts: [
+            {
+              id: 9,
+              provider: "memory",
+              display_label: "My memory",
+              status: "connected",
+              granted_scopes: ["memory.write"],
+              read_only: false,
+              acting_modes: ["as_owner"],
+              last_used_at: null,
+              reauthorize_url: "",
+              authorization_kind: "personal_token"
+            }
+          ],
+          providers: []
+        })
+      )
       .mockResolvedValueOnce(jsonResponse({ account: { id: 9 } }))
       .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [] }))
 
@@ -130,11 +158,25 @@ describe("ConnectedAccountsSettings", () => {
   })
 
   it("does not offer reauthorization or rotation for an account whose provider is unavailable", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValueOnce(jsonResponse({
-      accounts: [{ id: 9, provider: "missing", display_label: "Unavailable provider", status: "connected", granted_scopes: [],
-        read_only: false, acting_modes: ["as_owner"], last_used_at: null, reauthorize_url: "", authorization_kind: "unknown" }],
-      providers: []
-    }))
+    vi.spyOn(window, "fetch").mockResolvedValueOnce(
+      jsonResponse({
+        accounts: [
+          {
+            id: 9,
+            provider: "missing",
+            display_label: "Unavailable provider",
+            status: "connected",
+            granted_scopes: [],
+            read_only: false,
+            acting_modes: ["as_owner"],
+            last_used_at: null,
+            reauthorize_url: "",
+            authorization_kind: "unknown"
+          }
+        ],
+        providers: []
+      })
+    )
 
     renderPage()
 
