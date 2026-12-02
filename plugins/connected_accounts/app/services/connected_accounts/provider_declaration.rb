@@ -36,7 +36,7 @@ module ConnectedAccounts
       errors << "unknown capabilities: #{unknown.join(', ')}" if unknown.any?
       errors << "callback_route must be an absolute path" unless callback_route.start_with?("/")
       errors << "supports_read_only must be true or false" unless [ true, false ].include?(supports_read_only)
-      errors << "authorization_kind must be oauth or token" unless %w[oauth token].include?(authorization_kind)
+      errors << "authorization_kind must be oauth, token, or personal_token" unless %w[oauth token personal_token].include?(authorization_kind)
       invalid_services = system_service_identities.reject { |identity| identity.match?(/\A[a-z][a-z0-9_.:-]*\z/) }
       errors << "system service identities are invalid: #{invalid_services.join(', ')}" if invalid_services.any?
       errors.concat(scope_errors)
@@ -60,6 +60,8 @@ module ConnectedAccounts
     end
 
     def token_authorization? = authorization_kind == "token"
+    def personal_token_authorization? = authorization_kind == "personal_token"
+    def oauth_authorization? = authorization_kind == "oauth"
 
     # Manifest-pinned API origins. A provider that declares them owns the
     # credential's target constraint; instance configuration cannot widen it.
