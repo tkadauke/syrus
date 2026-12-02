@@ -25,4 +25,15 @@ class MemoryPurgeJob < ApplicationJob
     end
     raise error if error
   end
+
+  def retry_job(options = {})
+    enqueued = super
+    raise(enqueue_error || "Could not enqueue memory purge retry") unless enqueued
+
+    enqueued
+  rescue StandardError => error
+    operation = MemoryPurgeOperation.find_by(id: arguments.first)
+    operation&.update!(state: "failed", last_error: "#{error.class}: #{error.message}") unless operation&.resolved?
+    raise
+  end
 end
