@@ -32,4 +32,29 @@ RSpec.describe BuildCache::XcodeCompilerCas::Provider do
     expect(described_class.new(root: "/tmp").resolve(enabled: true, identity: identity)).not_to be_available
     expect(described_class.new(root: "/tmp/cache/xcode").resolve(enabled: false, identity: identity)).not_to be_available
   end
+
+
+  it "generates partitions identical to the Ruby identity" do
+    script = described_class.partition_script
+    values = identity.toolchain
+    env = {
+      "syrus_xcode_tenant" => identity.tenant_key,
+      "syrus_xcode_repository" => identity.repository_key,
+      "syrus_xcode_version" => values.fetch("xcode_version"),
+      "syrus_xcode_build" => values.fetch("xcode_build"),
+      "syrus_xcode_swift_driver" => values.fetch("swift_driver"),
+      "syrus_xcode_swift_frontend" => values.fetch("swift_frontend"),
+      "syrus_xcode_clang" => values.fetch("clang"),
+      "syrus_xcode_clang_cache" => values.fetch("clang_cache"),
+      "syrus_xcode_cas_plugin" => values.fetch("cas_plugin"),
+      "syrus_xcode_sdk" => values.fetch("sdk"),
+      "syrus_xcode_sdk_build" => values.fetch("sdk_build"),
+      "syrus_xcode_arch" => values.fetch("architecture"),
+      "syrus_xcode_deployment_target" => values.fetch("deployment_target")
+    }
+    output, status = Open3.capture2(env, "bash", "-c", "#{script}\nprintf '%s %s' \"$syrus_xcode_trust\" \"$syrus_xcode_toolchain\"")
+
+    expect(status).to be_success
+    expect(output).to eq("#{identity.trust_partition} #{identity.toolchain_partition}")
+  end
 end

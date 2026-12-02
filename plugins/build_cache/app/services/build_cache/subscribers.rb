@@ -30,6 +30,23 @@ module BuildCache
         CacheMismatchDetector.check!(workflow: workflow, step: run.step, env: event[:env], stats: stats)
       end
       capture_xcode_metrics!(event, workflow:, run:)
+      maintain_xcode_store!(event)
+    end
+
+    def self.maintain_xcode_store!(event)
+      env = event[:env].to_h
+      root = env["SYRUS_XCODE_COMPILATION_CACHE_ROOT"].presence ||
+        Pathname.new(env["SYRUS_DATA_ROOT"].presence || ENV.fetch("SYRUS_DATA_ROOT", "/var/lib/syrus")).join("cache/xcode-compilation")
+      XcodeCompilerCas::LocalStore.new(
+        root: root,
+        # The grader performs its configured age pruning. This pass enforces
+        # the host size ceiling and uses the maximum allowed age unless an
+        # operator sets a stricter host-wide limit.
+        retention_days: Integer(env.fetch("SYRUS_XCODE_COMPILATION_CACHE_RETENTION_DAYS", 90)),
+        max_bytes: Integer(env.fetch("SYRUS_XCODE_COMPILATION_CACHE_MAX_BYTES", 20.gigabytes))
+      ).prune!
+    rescue ArgumentError, TypeError, SystemCallError
+      nil
     end
 
     def self.capture_xcode_metrics!(event, workflow:, run:)

@@ -15,7 +15,7 @@ export type BuildCacheStats = {
   truncated: boolean
 }
 
-export type BuildCacheClearRequestScope = "full" | "partial"
+export type BuildCacheClearRequestScope = "full" | "partial" | "xcode_local"
 
 export type BuildCacheClearRequest = {
   id: number

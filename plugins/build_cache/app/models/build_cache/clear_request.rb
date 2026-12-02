@@ -10,9 +10,10 @@ module BuildCache
   class ClearRequest < Syrus::Host::Record
     self.table_name = "build_cache_clear_requests"
 
-    SCOPES = %w[ full partial ].freeze
+    SCOPES = %w[ full partial xcode_local ].freeze
     STATES = %w[ pending confirmed cancelled ].freeze
     PENDING_UNIQUENESS_KEY = "pending".freeze
+    EmptyOutcome = Data.define(:deleted_count, :bytes_freed, :truncated, :delete_error_count)
 
     belongs_to :user
 
@@ -31,13 +32,16 @@ module BuildCache
       scope == "partial"
     end
 
-    # Executes the actual S3 deletion. Only legal from `pending` — this is the
-    # one place the underlying bucket is actually mutated. `user:` is the admin
-    # confirming the action (recorded on AdminAction even if it differs from
-    # the original requester).
+    def xcode_local?
+      scope == "xcode_local"
+    end
+
+    # Executes the selected provider clear. Only legal from `pending`.
+    # `user:` is the operator confirming the action (recorded on AdminAction
+    # even if it differs from the original requester).
     def confirm!(user:)
       return false unless pending?
-      return false unless BuildCache::Client.configured?
+      return false unless xcode_local? || BuildCache::Client.configured?
 
       outcome = execute_clear!
 
@@ -68,6 +72,12 @@ module BuildCache
         }
       )
 
+      if xcode_local?
+        BuildCache::XcodeCompilerCas::MaintenanceJob.perform_later(
+          "fan_out_clear", reason, user.id, id
+        )
+      end
+
       true
     end
 
@@ -80,6 +90,8 @@ module BuildCache
     private
 
     def execute_clear!
+      return EmptyOutcome.new(0, 0, false, 0) if xcode_local?
+
       client = BuildCache::Client.new
       partial? ? client.clear_older_than!(older_than_days) : client.clear_all!
     end
@@ -93,7 +105,7 @@ module BuildCache
     end
 
     def bucket_configured
-      errors.add(:base, "build cache bucket is not configured") unless BuildCache::Client.configured?
+      errors.add(:base, "build cache bucket is not configured") unless xcode_local? || BuildCache::Client.configured?
     end
 
     def no_other_pending_request

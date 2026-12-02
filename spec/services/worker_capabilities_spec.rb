@@ -339,6 +339,51 @@ RSpec.describe WorkerCapabilities do
       )
     end
 
+    it "reports exact Xcode cache tool versions and cache-setting availability" do
+      allow(described_class).to receive(:command_result) do |command|
+        output = {
+          [ "xcrun", "swiftc", "--version" ] => "Swift driver 6.2\nTarget: arm64\n",
+          [ "xcrun", "swift-frontend", "--version" ] => "Swift frontend 6.2\n",
+          [ "xcrun", "clang", "--version" ] => "Apple clang 17\n",
+          [ "xcrun", "clang-cache", "--version" ] => "clang-cache 1.0\n",
+          [ "xcrun", "--find", "libToolchainCASPlugin.dylib" ] => "/Xcode/libToolchainCASPlugin.dylib\n",
+          [ "xcrun", "swiftc", "-help-hidden" ] => "-cache-compile-job emit cache diagnostic remarks\n"
+        }[command]
+        output ? probe_result(success: true, output:) : probe_result(success: false, status: "not_found")
+      end
+
+      diagnostics = described_class.current.fetch(:diagnostics)
+
+      expect(diagnostics).to include(
+        "swift_driver_version" => "Swift driver 6.2",
+        "swift_frontend_version" => "Swift frontend 6.2",
+        "apple_clang_version" => "Apple clang 17",
+        "clang_cache_version" => "clang-cache 1.0",
+        "toolchain_cas_plugin_version" => "/Xcode/libToolchainCASPlugin.dylib",
+        "xcode_compilation_cache_setting_available" => true,
+        "xcode_compilation_cache_diagnostic_remarks_available" => true
+      )
+    end
+
+    it "keeps timeout and command absence distinct for Xcode cache probes" do
+      allow(described_class).to receive(:command_result) do |command|
+        status = command == [ "xcrun", "clang-cache", "--version" ] ? "timed_out" : "not_found"
+        probe_result(success: false, status:)
+      end
+
+      diagnostics = described_class.current.fetch(:diagnostics)
+
+      expect(diagnostics).to include(
+        "clang_cache" => false,
+        "clang_cache_probe_status" => "timed_out",
+        "toolchain_cas_plugin" => false,
+        "toolchain_cas_plugin_probe_status" => "not_found",
+        "xcode_compilation_cache" => false,
+        "xcode_compilation_cache_probe_status" => "not_found"
+      )
+      expect(diagnostics).not_to include("xcode_compilation_cache_setting_available")
+    end
+
     it "reports the overlayfs capability and reason in diagnostics" do
       allow(described_class).to receive(:command_result).and_return(probe_result(success: false))
       capability = ImmutableSourceCheckoutOverlay::Capability.new(:unavailable, "overlay mount failed: nope", { "effective_uid" => 1000 })
