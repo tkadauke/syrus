@@ -187,9 +187,10 @@ The worker env file keeps host-local state outside release directories:
 caches remain in stable paths across releases. Old release directories are
 kept only inside a bounded retention window for rollback.
 
-Typed Xcode graders keep Xcode's native content-addressable compilation cache
-under `$SYRUS_DATA_ROOT/cache/xcode-compilation` by default. The worker account
-must be able to create and write this directory. Syrus uses toolchain-specific
+Typed Xcode graders can keep Xcode's native content-addressable compilation
+cache under `$SYRUS_DATA_ROOT/cache/xcode-compilation` when a repository opts
+in through the Build Cache plugin with `compilation_cache: true`. The worker
+account must be able to create and write this directory. Syrus uses toolchain-specific
 weekly generations and removes only inactive generations older than the
 grader's bounded retention; it never cleans Workflow workspaces or copies
 DerivedData. Concurrent graders share the CAS using Xcode's own concurrency

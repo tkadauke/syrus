@@ -18,17 +18,37 @@ module BuildCache
       return if workflow.nil? || run.nil?
 
       stats = StatsCapture.capture(env: event[:env], chdir: Pathname.new(event[:workspace_path].to_s))
-      return if stats.nil?
+      if stats
+        StatsArtifact.record!(
+          workflow,
+          run: run,
+          step_kind: event[:step_kind],
+          label: event[:label],
+          stats: stats
+        )
 
-      StatsArtifact.record!(
-        workflow,
-        run: run,
-        step_kind: event[:step_kind],
-        label: event[:label],
-        stats: stats
-      )
+        CacheMismatchDetector.check!(workflow: workflow, step: run.step, env: event[:env], stats: stats)
+      end
+      capture_xcode_metrics!(event, workflow:, run:)
+    end
 
-      CacheMismatchDetector.check!(workflow: workflow, step: run.step, env: event[:env], stats: stats)
+    def self.capture_xcode_metrics!(event, workflow:, run:)
+      workspace = Pathname.new(event[:workspace_path].to_s)
+      workspace.glob("build/syrus/*-compilation-cache.log").sort.each do |path|
+        relative = path.relative_path_from(workspace).to_s
+        next if XcodeCompilerCas::Artifact.read(workflow).any? { |entry| entry["run_id"] == run.id && entry["source_path"] == relative }
+
+        XcodeCompilerCas::Artifact.record!(
+          workflow,
+          run: run,
+          step_kind: event[:step_kind],
+          label: event[:label],
+          source_path: relative,
+          metrics: XcodeCompilerCas::Metrics.parse(path.read)
+        )
+      rescue Errno::ENOENT, Errno::EACCES
+        next
+      end
     end
   end
 end
