@@ -410,13 +410,44 @@ RSpec.describe PollMergeStateJob, :ci_only do
 
       described_class.new.perform(job.id)
 
-      persisted = messages.find { |m| m.include?("lock conflict persisted") }
-      expect(persisted).to include("Lock wait timeout exceeded", "lock_holders=", "UPDATE jobs")
+      persisted = messages.filter_map do |message|
+        JSON.parse(message)
+      rescue JSON::ParserError
+        nil
+      end.find { |message| message["event"] == "poll_merge_state_persistence_contention" }
+      expect(persisted).to include(
+        "transaction_boundary" => "PollMergeStateJob#poll_merge_state",
+        "job_id" => job.id,
+        "attempt" => described_class::LOCK_RETRY_ATTEMPTS + 1,
+        "max_attempts" => described_class::LOCK_RETRY_ATTEMPTS + 1,
+        "exhausted" => true,
+        "error_class" => "ActiveRecord::LockWaitTimeout",
+        "error_message" => "Lock wait timeout exceeded"
+      )
+      expect(persisted.dig("lock_holders", 0, "statement")).to eq("UPDATE jobs")
 
       event = BackendExceptionEvent.where(job_class: "PollMergeStateJob").last
       expect(event).to be_present
       expect(event.exception_class).to eq("ActiveRecord::LockWaitTimeout")
       expect(event.backtrace).to be_present
+      expect(event.job_id).to eq(job.id)
+      expect(event.metadata).to include("transaction_boundary" => "PollMergeStateJob#poll_merge_state")
+    end
+
+    it "redacts credentials from exhausted lock diagnostics" do
+      allow_any_instance_of(described_class).to receive(:poll_merge_state)
+        .and_raise(ActiveRecord::LockWaitTimeout, "waiting for https://x-access-token:github_pat_secret123@github.com")
+      allow(MysqlLockDiagnostics).to receive(:snapshot).and_return([
+        { "statement" => "UPDATE jobs /* https://x-access-token:github_pat_secret123@github.com */" }
+      ])
+      messages = []
+      allow(Rails.logger).to receive(:warn) { |message| messages << message.to_s }
+
+      described_class.new.perform(job.id)
+
+      diagnostic = messages.find { |message| message.include?("poll_merge_state_persistence_contention") }
+      expect(diagnostic).to include("[REDACTED]")
+      expect(diagnostic).not_to include("github_pat_secret123")
     end
   end
 
