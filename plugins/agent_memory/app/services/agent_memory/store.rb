@@ -196,6 +196,7 @@ module AgentMemory
       published = visibility == "repository"
       if published && record["scope"] != "repository"
         published = false
+        visibility = "private"
         transformations << "visibility reduced to private"
       end
       attributes = {
