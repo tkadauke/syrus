@@ -20,6 +20,10 @@ RSpec.describe "grade and preflight recovery families" do
     expect(Steps::GraderCollect.recovery_for(:landing_repair_flaky_retry_exhausted)).to have_attributes(
       with: :rerun_iteration, target: :iteration, guidance: :none
     )
+    expect(Steps::GraderCollect.recovery_for(:grader_timeout_repeated)).to have_attributes(
+      with: :repair_with, automatic: false, session: :fresh,
+      target: :loop_start, guidance: :required
+    )
   end
 
   it "resolves a grade-loop member to its iteration fanout without kind-name dispatch" do
