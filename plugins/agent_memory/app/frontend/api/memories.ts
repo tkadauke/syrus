@@ -1,4 +1,4 @@
-import { ApiError, deleteJson, getJson, patchJson, postJson } from "@app/api/client"
+import { deleteJson, getJson, patchJson, postForm, postJson } from "@app/api/client"
 import type { FilterSchemaField } from "@app/components/FilterBar"
 
 export type MemoryKind = "user_pref" | "project_fact" | "feedback" | "reference" | "decision"
@@ -140,16 +140,7 @@ export async function previewMemoryBackup(file: File, conflictPolicy: string) {
   const body = new FormData()
   body.append("backup", file)
   body.append("conflict_policy", conflictPolicy)
-  const response = await fetch("/api/v1/app/memories/backup/preview", { method: "POST", body, headers: { Accept: "application/json" } })
-  if (!response.ok) {
-    const payload = (await response.json()) as { error?: { message?: string; code?: string } }
-    throw new ApiError(payload.error?.message || `Request failed (${response.status})`, {
-      status: response.status,
-      code: payload.error?.code,
-      payload
-    })
-  }
-  return response.json() as Promise<MemoryBackupPreview>
+  return postForm<MemoryBackupPreview>("/api/v1/app/memories/backup/preview", body)
 }
 
 export function importMemoryBackup(previewToken: string) {
