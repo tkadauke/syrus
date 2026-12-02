@@ -1,6 +1,6 @@
 # Connected accounts
 
-Connected Accounts is an experimental, default-disabled plugin that stores safe metadata for user-owned external accounts and keeps OAuth token payloads encrypted in Credential Store.
+Connected Accounts is an experimental, default-disabled plugin that stores safe metadata for user-owned external accounts and keeps OAuth or personal API-token payloads encrypted in Credential Store.
 
 Tool plugins request block-scoped access through `ConnectedAccounts::AccountClient`. Access is refused unless the account is connected, belongs to the invoking user, permits the requested acting mode and scopes, and the permission system supplied an authorized invocation reference. Tokens are held in memory only and are redacted from results and errors.
 
@@ -11,6 +11,8 @@ A token provider pins its API origin in its manifest (`configuration.api_origins
 Named platform services can use an instance account without an agent invocation only through the broker's system path. The provider or core must register the exact service identity and a fixed `system_invoke` implementation; during registration the broker injects an opaque binding into that service. The service must present that binding, a non-empty purpose, and its requested scopes, target, and input for each block-scoped lease. The broker invokes the registered implementation and never yields credential access to caller-supplied code. Identity strings alone grant nothing, every lease records the registered identity and purpose, and other plugins cannot use the public broker API as a confused deputy. This path does not accept user-owned accounts, coworker calls, interactive agents, other acting modes, or direct Credential Store access. Syrus plugins execute in-process and are trusted installation-time code: reflection, monkey-patching, and process-memory attacks are deliberately outside this API boundary's threat model.
 
 Users manage their accounts under **Settings → Connected accounts**. The page shows connection status, granted scopes, the read-only ceiling, last use, disconnect, and reauthorization controls. The administrator can enable `as_owner` separately in the Connected Accounts provider configuration; it is off by default. `as_self` and `as_service` remain the normal acting modes.
+
+A provider may declare `authorization_kind: "personal_token"` when each user supplies their own API token. The settings page validates the token through the provider, resolves a safe identity label when available, and stores the credential with user scope and provider-manifest API origins. Users can rotate or disconnect only their own token. The raw value is accepted only in the create or rotation request and is absent from responses and audit metadata. Personal-token providers are never offered by the administrator's instance-account flow; `authorization_kind: "token"` remains reserved for instance-owned service accounts.
 
 Coworker access has an additional instance-wide `coworker_connected_accounts` feature gate, off by default. Enabling it is appropriate only after coworker sandboxing, confirmation for edits to standing instruction files, and unified permission enforcement for coworkers are deployed. The broker checks this gate at credential-use time, so a direct or plugin caller cannot bypass it.
 
@@ -34,6 +36,7 @@ provides "connected_accounts:provider" => [
     display_name: "Example Service",
     capabilities: %w[authorization exchange_code refresh revoke identity validate events],
     callback_route: "/connected_accounts/callback/example",
+    authorization_kind: "oauth",
     supports_read_only: true,
     scopes: [
       { key: "records.read", label: "Read records", risk: "low", read_only: true, syrus_capabilities: [ "records.read@v1" ] }
@@ -43,6 +46,8 @@ provides "connected_accounts:provider" => [
 ```
 
 The provider implements one class method per declared capability. Each method accepts exactly one context object from `ConnectedAccounts::Provider`; positional argument lists are not part of the contract. `authorization`, `exchange_code`, `refresh`, `revoke`, `identity`, and `validate` are required. `events` is provisional and optional, but must be implemented when declared. Invalid declarations and missing methods are withheld and degrade the contributing plugin in plugin health.
+
+`authorization_kind` is `oauth` by default. Use `personal_token` for user-owned API keys entered in user settings, or `token` only for an instance-owned service identity managed by an administrator. These modes are separate provider contracts and cannot be converted into one another by either settings surface.
 
 The capability contexts and results are:
 

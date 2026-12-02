@@ -5,7 +5,7 @@ import { jsonResponse } from "@app/testSupport"
 import ConnectedAccountsSettings from "./ConnectedAccountsSettings"
 
 vi.mock("@app/hooks/useT", () => ({
-  useT: () => ({ t: (key: string, values?: Record<string, string>) => (values?.provider ? `Connect ${values.provider}` : key) })
+  useT: () => ({ t: (key: string, values?: Record<string, string>) => (key === "accounts.connect_provider" ? `Connect ${values?.provider}` : key) })
 }))
 
 function renderPage() {
@@ -32,10 +32,11 @@ describe("ConnectedAccountsSettings", () => {
             read_only: false,
             acting_modes: ["as_self"],
             last_used_at: null,
-            reauthorize_url: "/reauthorize"
+            reauthorize_url: "/reauthorize",
+            authorization_kind: "oauth"
           }
         ],
-        providers: [{ key: "mail", display_name: "Mail", scopes: ["mail.read"], supports_read_only: true }]
+        providers: [{ key: "mail", display_name: "Mail", scopes: ["mail.read"], supports_read_only: true, authorization_kind: "oauth" }]
       })
     )
 
@@ -67,7 +68,8 @@ describe("ConnectedAccountsSettings", () => {
               read_only: false,
               acting_modes: ["as_self"],
               last_used_at: null,
-              reauthorize_url: "/reauthorize"
+              reauthorize_url: "/reauthorize",
+              authorization_kind: "oauth"
             }
           ],
           providers: []
@@ -81,5 +83,49 @@ describe("ConnectedAccountsSettings", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ account: { read_only: true } })
+  })
+
+  it("submits personal tokens without rendering their values", async () => {
+    const fetchMock = vi
+      .spyOn(window, "fetch")
+      .mockResolvedValueOnce(jsonResponse({
+        accounts: [{ id: 9, provider: "memory", display_label: "My memory", status: "connected", granted_scopes: ["memory.write"],
+          read_only: false, acting_modes: ["as_owner"], last_used_at: null, reauthorize_url: "", authorization_kind: "personal_token" }],
+        providers: [{ key: "memory", display_name: "Memory", scopes: ["memory.write"], supports_read_only: false, authorization_kind: "personal_token" }]
+      }))
+      .mockResolvedValueOnce(jsonResponse({ account: { id: 9 } }))
+      .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [] }))
+
+    renderPage()
+    fireEvent.change(await screen.findByRole("textbox", { name: "accounts.personal_token.label" }), { target: { value: "Work memory" } })
+    fireEvent.change(screen.getByLabelText("accounts.personal_token.token"), { target: { value: "new-secret" } })
+    fireEvent.click(screen.getByRole("button", { name: "Connect Memory" }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      account: { provider: "memory", token: "new-secret", display_label: "Work memory" }
+    })
+    expect(screen.queryByDisplayValue("new-secret")).not.toBeInTheDocument()
+  })
+
+  it("rotates a personal token through the owner account endpoint", async () => {
+    const fetchMock = vi
+      .spyOn(window, "fetch")
+      .mockResolvedValueOnce(jsonResponse({
+        accounts: [{ id: 9, provider: "memory", display_label: "My memory", status: "connected", granted_scopes: ["memory.write"],
+          read_only: false, acting_modes: ["as_owner"], last_used_at: null, reauthorize_url: "", authorization_kind: "personal_token" }],
+        providers: []
+      }))
+      .mockResolvedValueOnce(jsonResponse({ account: { id: 9 } }))
+      .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [] }))
+
+    renderPage()
+    fireEvent.change(await screen.findByLabelText("accounts.personal_token.rotate_label"), { target: { value: "rotated-secret" } })
+    fireEvent.click(screen.getByRole("button", { name: "accounts.personal_token.rotate" }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/app/connected_accounts/accounts/9/personal_token")
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ account: { token: "rotated-secret" } })
+    expect(screen.queryByDisplayValue("rotated-secret")).not.toBeInTheDocument()
   })
 })

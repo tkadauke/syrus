@@ -45,6 +45,13 @@
     "never": "Nie",
     "read_only": "Dieses Konto auf schreibgeschützte Bereiche beschränken",
     "reauthorize": "Erneut autorisieren",
-    "disconnect": "Trennen"
+    "disconnect": "Trennen",
+    "personal_token": {
+      "description": "Verwende ein persönliches API-Token, das dir gehört. Es wird geprüft, verschlüsselt und nie wieder angezeigt.",
+      "label": "Sichere Kontobezeichnung",
+      "token": "Persönliches API-Token",
+      "rotate": "Token rotieren",
+      "rotate_label": "Neues persönliches API-Token für {{provider}}"
+    }
   }
 }
