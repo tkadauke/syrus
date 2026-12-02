@@ -129,6 +129,27 @@ RSpec.describe AgentMemory::Store do
       expect(entry.audit_events.pluck(:event_type)).to eq(%w[created updated updated])
     end
 
+    it "applies model validation to new and overwritten records during dry runs" do
+      existing = AgentMemory::Entry.create!(user: owner, kind: "decision", scope: "global", content: "Original")
+      invalid_create = portable_record("content" => "x" * (AgentMemory::Entry::CONTENT_MAX_LENGTH + 1))
+      invalid_overwrite = portable_record("portable_id" => existing.portable_id,
+        "content" => "x" * (AgentMemory::Entry::CONTENT_MAX_LENGTH + 1))
+
+      create_result = import_records(invalid_create, dry_run: true)
+      create_import = import_records(invalid_create)
+      overwrite_result = import_records(invalid_overwrite, dry_run: true, conflict_policy: :overwrite)
+      overwrite_import = import_records(invalid_overwrite, conflict_policy: :overwrite)
+
+      expect(create_result.counts).to eq(created: 0, skipped: 0, conflicted: 0, transformed: 0, failed: 1)
+      expect(create_import.counts).to eq(create_result.counts)
+      expect(overwrite_result.counts).to eq(created: 0, skipped: 0, conflicted: 0, transformed: 0, failed: 1)
+      expect(overwrite_import.counts).to eq(overwrite_result.counts)
+      expect(create_result.failed.first.fetch(:error)).to include("Content is too long")
+      expect(overwrite_result.failed.first.fetch(:error)).to include("Content is too long")
+      expect(AgentMemory::Entry.find_by(portable_id: invalid_create.fetch("portable_id"))).to be_nil
+      expect(existing.reload.content).to eq("Original")
+    end
+
     it "persists and re-exports downgraded repository visibility as private" do
       record = portable_record("content" => "Keep this private", "visibility" => "repository")
 
@@ -211,6 +232,18 @@ RSpec.describe AgentMemory::Store do
         reason: "portable_id already exists")
       expect(AgentMemory::Entry.find_by(portable_id: valid.fetch("portable_id"))).to be_nil
       expect(conflict.reload.content).to eq("Local")
+    end
+
+    it "clears resolved overwrite conflicts when a later record rolls back the import" do
+      conflict = AgentMemory::Entry.create!(user: owner, kind: "decision", scope: "global", content: "Local")
+      overwrite = portable_record("portable_id" => conflict.portable_id, "content" => "Imported")
+      invalid = portable_record("content" => "x" * (AgentMemory::Entry::CONTENT_MAX_LENGTH + 1))
+
+      imported = import_records(overwrite, invalid, conflict_policy: :overwrite)
+
+      expect(imported.counts).to eq(created: 0, skipped: 0, conflicted: 0, transformed: 0, failed: 1)
+      expect(conflict.reload.content).to eq("Local")
+      expect(conflict.audit_events.pluck(:event_type)).to eq([ "created" ])
     end
 
     it "fully validates the stream before calling the mutating provider" do
