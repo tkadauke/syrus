@@ -1772,7 +1772,11 @@ one user's active memories with stable identities, checksums, bounded record
 and byte counts, and explicit conflict handling. It excludes credentials,
 local database identifiers, audit history, and deleted records. This portable
 interchange is separate from Local Backups, which creates whole-installation
-recovery artifacts.
+recovery artifacts. The **Memories** settings panel shows the active provider,
+allows supported backups to be downloaded, and requires validation plus a
+dry-run preview before an import can be confirmed. User offboarding waits for
+an auditable, retryable provider purge instead of treating a failed remote
+cleanup as complete.
 Workflow reviewer agents can read, search, and list memories for context, but
 they cannot write or delete durable memories; review runs are intentionally
 read-only.

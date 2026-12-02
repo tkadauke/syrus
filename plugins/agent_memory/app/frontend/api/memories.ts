@@ -1,4 +1,4 @@
-import { deleteJson, getJson, patchJson, postJson } from "@app/api/client"
+import { ApiError, deleteJson, getJson, patchJson, postJson } from "@app/api/client"
 import type { FilterSchemaField } from "@app/components/FilterBar"
 
 export type MemoryKind = "user_pref" | "project_fact" | "feedback" | "reference" | "decision"
@@ -52,10 +52,22 @@ export type MemoryRepository = {
 }
 
 export type MemoriesMetadata = {
+  provider: { key: string; name: string; plugin: string; capabilities: string[] } | null
   kinds: MemoryKind[]
   scopes: MemoryScope[]
   repositories: MemoryRepository[]
   controls: { filter_schema: FilterSchemaField[] }
+}
+
+export type MemoryBackupPreview = {
+  provider: MemoriesMetadata["provider"]
+  preview_token?: string
+  dry_run: boolean
+  counts: Record<"created" | "skipped" | "conflicted" | "transformed" | "failed", number>
+  transformations: Array<{ portable_id: string; changes: string[] }>
+  conflicts: Array<{ portable_id: string; reason: string }>
+  failures: Array<{ portable_id: string | null; error: string }>
+  validation?: { record_count: number; byte_count: number; checksum: string }
 }
 
 export type MemoriesPagePayload = {
@@ -122,4 +134,24 @@ export function unpublishMemory(id: number) {
 export function fetchMemoryAuditEvents(id: number, before?: number) {
   const cursor = before ? `?before=${before}` : ""
   return getJson<MemoryAuditEventsPayload>(`/api/v1/app/memories/${id}/audit_events${cursor}`)
+}
+
+export async function previewMemoryBackup(file: File, conflictPolicy: string) {
+  const body = new FormData()
+  body.append("backup", file)
+  body.append("conflict_policy", conflictPolicy)
+  const response = await fetch("/api/v1/app/memories/backup/preview", { method: "POST", body, headers: { Accept: "application/json" } })
+  if (!response.ok) {
+    const payload = (await response.json()) as { error?: { message?: string; code?: string } }
+    throw new ApiError(payload.error?.message || `Request failed (${response.status})`, {
+      status: response.status,
+      code: payload.error?.code,
+      payload
+    })
+  }
+  return response.json() as Promise<MemoryBackupPreview>
+}
+
+export function importMemoryBackup(previewToken: string) {
+  return postJson<MemoryBackupPreview>("/api/v1/app/memories/backup/import", { preview_token: previewToken })
 }
