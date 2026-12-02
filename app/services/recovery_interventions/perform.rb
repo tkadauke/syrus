@@ -26,8 +26,10 @@ module RecoveryInterventions
     end
 
     def call
-      decision = RecoveryDecision.for(job: @job, workflow: @source_workflow)
-      result = yield
+      selected_workflow = Recovery::WorkflowSelection.for(@job, workflow: @source_workflow)
+      plan = Recovery::Plan.for(selected_workflow) if selected_workflow
+      decision = RecoveryDecision.new(plan).decision
+      result = yield(plan)
       return result unless result.respond_to?(:success?) && result.success?
 
       workflow = result.workflow

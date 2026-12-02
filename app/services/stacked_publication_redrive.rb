@@ -49,7 +49,12 @@ class StackedPublicationRedrive
     workflow = job.latest_workflow
     return nil unless workflow&.failed? && workflow.retry_available?
 
-    step = RetryFailedStepEnqueuer.failed_step_for(workflow)
+    # This classifier needs the failure source, not the declaration's retry
+    # target. A branch recovery may target an earlier successful rebase step,
+    # but the stranded-publication evidence still lives on the failed pr_open.
+    step = Workflows::StepPreloader.sorted(
+      workflow.steps.where(kind: "pr_open", state: "failed"), descending: true
+    ).first
     return nil unless step&.kind == "pr_open" && step.failed?
 
     run = step.latest_run
@@ -142,6 +147,7 @@ class StackedPublicationRedrive
     return result(:skipped, "#{job.slug} has a pending auto-retry") if blocking.any?
 
     ensure_repair_branch!
+    @candidate.step.update!(details: @candidate.step.details.to_h.merge("remediation" => "resume_step"))
     superseded.each { |attempt| attempt.skip_stale_pending!(SUPERSEDED_RETRY_REASON) }
     retried = RetryFailedStepEnqueuer.call(workflow: workflow, failed_step: @candidate.step, restart_grade_loop: false)
     return result(:skipped, retried.error) unless retried.success?

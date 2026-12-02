@@ -18,6 +18,7 @@ module Steps
   # "pr_merged"); a PR left open for manual/gated merge leaves the
   # Job open so the operator sees it's still awaiting action.
   class PromotionPublish < Base
+    include PublicationStep
     include MergeLockControl
     def call
       workspace.setup

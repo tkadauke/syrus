@@ -87,6 +87,33 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(failed_step.runs.sole).to eq(first_result.run)
   end
 
+  it "retries a preflight grader without applying grade-loop collector handling" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "main_grader", state: "failed")
+    fanout = Step.create!(workflow: workflow, kind: "preflight_grader_fanout", position: 1, state: "succeeded")
+    grader = Step.create!(
+      workflow: workflow,
+      kind: "preflight_grader",
+      position: 2,
+      state: "failed",
+      details: { "remediation" => "resume_step" }
+    )
+    collect = Step.create!(workflow: workflow, kind: "preflight_grader_collect", position: 3, state: "cancelled")
+    summarize = Step.create!(workflow: workflow, kind: "summarize", position: 4, state: "cancelled")
+    fanout.update!(next_step: grader)
+    grader.update!(next_step: collect)
+    collect.update!(next_step: summarize)
+
+    result = described_class.call(workflow: workflow, failed_step: grader, restart_grade_loop: false)
+
+    expect(result).to be_success
+    expect(result.step).to eq(grader)
+    expect(grader.reload).to be_queued
+    expect(collect.reload).to be_queued
+    expect(summarize.reload).to be_queued
+    expect(workflow.steps.where(kind: "grader")).to be_empty
+  end
+
   # Run creation in the dispatcher refuses a Step that already has an active
   # Run; the retry path did not. A Step marked failed while its Run is still
   # live (e.g. reconciled from a terminal run record) got a second active Run.
@@ -1022,7 +1049,7 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(described_class.failure_evidence_run(review)).to eq(cancelled_run)
   end
 
-  it "retries the first cancelled publication step after a recovered workflow lost its publication tail" do
+  it "reruns cancelled publication unchanged after a recovered workflow lost its publication tail" do
     job = Factories.job_record(state: "failed", pr_number: nil, branch_name: "syrus/direct-134")
     workflow = Workflow.create!(job: job, trigger_kind: "initial")
     workflow.update_columns(
@@ -1047,15 +1074,14 @@ RSpec.describe RetryFailedStepEnqueuer do
     result = described_class.call(workflow: workflow)
 
     expect(result).to be_success
-    expect(result.step).to eq(test_plan)
+    expect(result.step).to eq(pr_open)
     expect(workflow.reload).to be_running
-    expect(test_plan.reload).to be_queued
-    expect(test_plan.cancellation_reason).to be_nil
+    expect(test_plan.reload).to be_cancelled
     expect(pr_open.reload).to be_queued
-    expect(result.run.step).to eq(test_plan)
+    expect(result.run.step).to eq(pr_open)
   end
 
-  it "does not treat cancelled publication steps with historical runs as retryable" do
+  it "ignores historical runs on an earlier cancelled tail step when publication never ran" do
     job = Factories.job_record(state: "failed", pr_number: nil, branch_name: "syrus/direct-134")
     workflow = Workflow.create!(job: job, trigger_kind: "initial")
     workflow.update_columns(
@@ -1068,8 +1094,64 @@ RSpec.describe RetryFailedStepEnqueuer do
     test_plan = Step.create!(workflow: workflow, kind: "test_plan", position: 3)
     test_plan.update_columns(state: "cancelled", started_at: 1.minute.ago, finished_at: 1.minute.ago)
     test_plan.runs.create!(job: job, trigger_kind: "initial")
+    pr_open = Step.create!(workflow: workflow, kind: "pr_open", position: 4, state: "cancelled")
 
-    expect(described_class.failed_step_for(workflow)).to be_nil
+    expect(described_class.failed_step_for(workflow)).to eq(pr_open)
+  end
+
+  it "re-enters the stack-base rebase branch when its trailing publication fails again" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")
+    rebase = workflow.steps.create!(kind: "stack_base_agent_rebase", position: 3, state: "succeeded")
+    validation = workflow.steps.create!(kind: "grader_collect", position: 4, state: "succeeded")
+    publication = workflow.steps.create!(
+      kind: "pr_open", position: 8, state: "failed", details: { "failure_code" => "stack_base_rebase_conflict" }
+    )
+    rebase.update!(next_step: validation)
+    validation.update!(next_step: publication)
+    run = publication.runs.create!(job: job, trigger_kind: "initial", state: "failed")
+    run.create_run_failure_classification!(
+      classification: "stack_base_rebase_conflict", retryable: false, confidence: 1.0,
+      reason: "the parent moved again", classified_at: Time.current
+    )
+
+    result = described_class.call(workflow: workflow, failed_step: rebase)
+
+    expect(result).to be_success
+    expect(result.step).to eq(rebase)
+    expect(result.run.step).to eq(rebase)
+    expect(workflow.reload).to be_running
+    expect(rebase.reload).to be_queued
+    expect(validation.reload).to be_queued
+    expect(publication.reload).to be_queued
+    expect(validation.runs.active.count).to eq(1)
+    expect(publication.runs.active.count).to eq(1)
+  end
+
+  it "waits when any step in a stack-base recovery branch still has an active Run" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")
+    rebase = workflow.steps.create!(kind: "stack_base_agent_rebase", position: 3, state: "succeeded")
+    publication = workflow.steps.create!(
+      kind: "pr_open", position: 4, state: "failed", details: { "failure_code" => "stack_base_rebase_conflict" }
+    )
+    rebase.update!(next_step: publication)
+    live_run = publication.runs.create!(
+      job: job, trigger_kind: "initial", state: "running", started_at: 1.minute.ago
+    )
+    live_run.create_run_failure_classification!(
+      classification: "stack_base_rebase_conflict", retryable: false, confidence: 1.0,
+      reason: "the parent moved again", classified_at: Time.current
+    )
+
+    result = described_class.call(workflow: workflow)
+
+    expect(result).not_to be_success
+    expect(result.error).to eq("Step ##{publication.id} still has an active Run; wait for it to finish before retrying.")
+    expect(workflow.reload).to be_failed
+    expect(rebase.reload).to be_succeeded
+    expect(publication.reload).to be_failed
+    expect(rebase.runs).to be_empty
   end
 
   it "selects the causal workspace-recovery failure before an unstarted cancelled grade loop and tail" do

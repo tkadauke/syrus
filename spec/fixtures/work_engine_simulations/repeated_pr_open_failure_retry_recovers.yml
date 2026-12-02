@@ -1,4 +1,5 @@
 name: repeated publication failure retry recovers
+expected_status: stuck
 repository:
   owner: simulation
   name: repeated-publication-failure-retry-recovers

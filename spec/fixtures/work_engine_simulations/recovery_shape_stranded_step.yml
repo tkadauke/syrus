@@ -1,0 +1,25 @@
+name: stranded step recovery shape
+repository: { owner: simulation, name: recovery-shape-stranded-step }
+jobs:
+  feature:
+    title: Resume a retry cancelled before it started
+    state: failed
+    workflow:
+      kind: initial
+      state: failed
+      work_unit: { state: failed }
+      steps:
+        - kind: implement
+          state: queued
+          runs:
+            - state: failed
+              agent_provider: codex
+              classification: { classification: worker_died, retryable: true }
+            - state: cancelled
+              agent_provider: codex
+runner: { auto_retry_failed_jobs: false }
+success_states: { feature: [failed] }
+expect:
+  jobs: { feature: [failed] }
+  recovery:
+    feature: { shape: stranded_step }

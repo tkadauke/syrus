@@ -1,0 +1,52 @@
+name: undeclared recovery needs an operator
+max_ticks: 40
+repository:
+  owner: simulation
+  name: operator-restarts-from-base
+jobs:
+  source:
+    title: Work without a declared recovery
+    state: failed
+    workflow:
+      kind: initial
+      state: failed
+      work_unit:
+        state: failed
+      steps:
+        - kind: prepare
+          state: succeeded
+          run: { state: succeeded }
+        - kind: implement
+          state: failed
+          run:
+            state: failed
+            classification:
+              classification: agent_interrupted
+              retryable: false
+              reason: simulated undeclared failure
+  dependent:
+    title: Wait for the replacement
+    state: backlog
+    depends_on: [source]
+events:
+  - name: inspect the Job page recommendation
+    once: true
+    when:
+      job: { id: source, state: failed }
+    do:
+      operator_recover: source
+runner:
+  auto_retry_failed_jobs: false
+outcomes:
+  default: success
+success_states:
+  dependent: [backlog]
+expect:
+  jobs:
+    source: [failed]
+    dependent: [backlog]
+  events:
+    - operator recovery operator_only
+  queues:
+    active_runs: empty
+    active_work_units: empty

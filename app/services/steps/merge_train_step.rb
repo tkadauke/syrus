@@ -3,6 +3,10 @@ module Steps
   # created by the dispatcher (LandingQueueProcessor) and referenced from
   # the Workflow's artifacts under "merge_train_id".
   module MergeTrainStep
+    def self.included(handler)
+      handler.include(MergeTrainUnit)
+    end
+
     private
 
     def merge_train

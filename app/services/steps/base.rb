@@ -25,7 +25,205 @@ module Steps
   class Base
     include PushProtectionRecovery
 
+    # Pure data describing how a failed handler can be recovered. Consumers
+    # deliberately do not live here: declarations are the shared vocabulary
+    # that the recovery planner and presentation layers will consume.
+    Declaration = Data.define(:code, :with, :automatic, :session, :target, :guidance, :copy) do
+      def initialize(code:, with:, automatic:, session:, target:, guidance:, copy: nil)
+        super(
+          code: code.to_s.freeze,
+          with: with.to_sym,
+          automatic: !!automatic,
+          session: session.to_sym,
+          target: target.to_sym,
+          guidance: guidance.to_sym,
+          copy: Steps::Base::RecoveryDeclarations.deep_freeze(copy)
+        )
+        freeze
+      end
+
+      def in_place? = automatic && with.in?(%i[retry_step rerun_iteration defer])
+    end
+
+    Undeclared = Data.define
+    UNDECLARED = Undeclared.new.freeze
+    UNDECLARED_RECOVERY = UNDECLARED
+
+    module RecoveryDeclarations
+      ACTIONS = Problem::Kind::REMEDIATIONS
+      SESSIONS = %i[resume fresh].freeze
+      TARGETS = %i[self loop_start branch_head iteration].freeze
+      GUIDANCE = %i[required optional none].freeze
+      USES = %i[git github_api prepare].freeze
+
+      ScopeRule = Data.define(:scope, :retryable, :attributes) do
+        def initialize(scope:, retryable:, attributes:)
+          super(scope: scope.to_sym, retryable: !!retryable, attributes: attributes.freeze)
+          freeze
+        end
+      end
+
+      module FamilyInclusion
+        def append_features(base)
+          super
+          base.__send__(:register_recovery_family, self) if base.respond_to?(:register_recovery_family, true)
+        end
+      end
+
+      def self.extended(receiver)
+        receiver.singleton_class.prepend(FamilyInclusion) if receiver.is_a?(Module) && !receiver.is_a?(Class)
+      end
+
+      def self.deep_freeze(value)
+        case value
+        when Hash
+          value.each { |key, item| deep_freeze(key); deep_freeze(item) }
+        when Array
+          value.each { |item| deep_freeze(item) }
+        when String, Symbol, Numeric, TrueClass, FalseClass, NilClass
+          # JSON-like values and symbol keys are the complete copy vocabulary.
+        else
+          raise ArgumentError, "recovery copy must contain only pure data"
+        end
+        value.freeze
+      end
+
+      def recovery_family
+        raise ArgumentError, "recovery_family is only valid on modules" unless is_a?(Module) && !is_a?(Class)
+
+        @recovery_family = true
+        self
+      end
+
+      def recovery_family? = !!@recovery_family
+
+      def recovers(code, with:, automatic:, session:, target:, guidance:, copy: nil)
+        problem = Problem::Kind.resolve(code)
+        raise ArgumentError, "unknown recovery problem code=#{code.inspect}" unless problem
+        validate_automatic!(automatic)
+
+        declaration = Declaration.new(
+          code: problem.code, with: validate_recovery_value!(:action, with, ACTIONS), automatic: automatic,
+          session: validate_recovery_value!(:session, session, SESSIONS),
+          target: validate_recovery_value!(:target, target, TARGETS),
+          guidance: validate_recovery_value!(:guidance, guidance, GUIDANCE), copy: copy
+        )
+        own_recovery_declarations[problem.code] = declaration
+      end
+
+      def recovers_scope(scope, retryable:, with:, automatic: retryable,
+                         session: default_recovery_session(with), target: :self,
+                         guidance: :none, copy: nil)
+        unless self == Steps::Base || recovery_family?
+          raise ArgumentError, "recovers_scope is only valid on Steps::Base and recovery family modules"
+        end
+        raise ArgumentError, "unknown problem scope=#{scope.inspect}" unless Problem::Kind::SCOPES.include?(scope.to_sym)
+        validate_automatic!(automatic)
+
+        attributes = {
+          with: validate_recovery_value!(:action, with, ACTIONS), automatic: automatic,
+          session: validate_recovery_value!(:session, session, SESSIONS),
+          target: validate_recovery_value!(:target, target, TARGETS),
+          guidance: validate_recovery_value!(:guidance, guidance, GUIDANCE),
+          copy: RecoveryDeclarations.deep_freeze(copy)
+        }.freeze
+        own_recovery_scope_rules << ScopeRule.new(scope: scope, retryable: retryable, attributes: attributes)
+      end
+
+      def recovery_uses(*uses)
+        return inherited_recovery_uses if uses.empty?
+
+        unknown = uses.map(&:to_sym) - USES
+        raise ArgumentError, "unknown recovery capability=#{unknown.first.inspect}" if unknown.any?
+
+        @recovery_uses = (own_recovery_uses + uses.map(&:to_sym)).uniq.freeze
+      end
+
+      def recovery_for(code)
+        problem = Problem::Kind.resolve(code)
+        return UNDECLARED unless problem
+
+        recovery_sources.each do |source|
+          declaration = source.__send__(:own_recovery_declarations)[problem.code]
+          return declaration if declaration
+
+          rule = source.__send__(:own_recovery_scope_rules).reverse.find do |candidate|
+            candidate.scope == problem.scope && candidate.retryable == problem.retryable
+          end
+          return Declaration.new(code: problem.code, **rule.attributes) if rule
+        end
+        UNDECLARED
+      end
+
+      private
+
+      def register_recovery_family(family)
+        raise ArgumentError, "#{family} is not a recovery family" unless family.recovery_family?
+
+        @recovery_families = (Array(@recovery_families) + [ family ]).uniq.freeze
+      end
+
+      def recovery_sources
+        sources = [ self ] + Array(@recovery_families).reverse
+        sources + (is_a?(Class) && superclass.respond_to?(:recovery_sources, true) ? superclass.__send__(:recovery_sources) : [])
+      end
+
+      def own_recovery_declarations = (@recovery_declarations ||= {})
+      def own_recovery_scope_rules = (@recovery_scope_rules ||= [])
+      def own_recovery_uses = (@recovery_uses ||= [].freeze)
+
+      def inherited_recovery_uses
+        sources = recovery_sources
+        sources.flat_map { |source| source.__send__(:own_recovery_uses) }.uniq.freeze
+      end
+
+      def default_recovery_session(action) = action.to_sym == :resume_step ? :resume : :fresh
+
+      def validate_recovery_value!(name, value, allowed)
+        normalized = value.to_sym
+        return normalized if allowed.include?(normalized)
+
+        raise ArgumentError, "unknown recovery #{name}=#{value.inspect}"
+      end
+
+      def validate_automatic!(value)
+        return value if value == true || value == false
+
+        raise ArgumentError, "recovery automatic must be true or false"
+      end
+    end
+
+    extend RecoveryDeclarations
+
+    Problem::Kind.entries.select { |problem| %i[any_run agentic].include?(problem.origin) }.each do |problem|
+      recovers(
+        problem.code,
+        with: problem.default_remediation,
+        automatic: problem.retryable,
+        session: problem.default_remediation == :resume_step ? :resume : :fresh,
+        target: :self,
+        guidance: :none
+      )
+    end
+
+    # Shared handler helpers can emit these even when a concrete handler does
+    # not otherwise advertise the whole git or GitHub capability family.
+    recovers :git_state_corrupt, with: :restart_workflow, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+    recovers :github_push_protection, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+
     class << self
+      # Recovery families override this to resolve a declaration's symbolic
+      # target without teaching callers the concrete kinds in that family.
+      def recovery_target_for(step, target:)
+        step
+      end
+
+      def recovery_loop_role = nil
+      def recovery_loop_family = nil
+      def recovery_publication_role = nil
+
       # Step handlers opt into implementation-question observability through
       # this polymorphic hook. Generic MCP tooling never dispatches on kind.
       def record_operator_question(run:, resolution:, question_count:)

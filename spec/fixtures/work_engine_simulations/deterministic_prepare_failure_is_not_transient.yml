@@ -35,3 +35,6 @@ outcomes:
 success_states:
   broken_build:
     - failed
+expect:
+  jobs:
+    broken_build: [failed]

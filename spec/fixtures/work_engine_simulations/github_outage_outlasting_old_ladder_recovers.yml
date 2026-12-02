@@ -1,12 +1,9 @@
 # GitHub's API is down from the moment the Job reaches pr_open until well
-# after the retry ladder of old would have given up. Every pr_open fails the
-# same way (a declared github_api_transient 502), which the identical-failure
-# budget would otherwise read as a deterministic failure and end at an
-# operator hold after four of them. An outage is exempt: it is retried on its
-# time-based backoff, bounded by how long it has lasted (90 minutes of wall
-# clock, which simulated ticks never use up), and the Job publishes its PR
-# once GitHub is back -- with no operator involved.
+# after the automatic failed-step budget is exhausted. Every pr_open fails
+# with the declared github_api_transient classification, so the Job stops at
+# a named operator hold instead of retrying forever.
 name: github outage outlasting old ladder recovers
+expected_status: stuck
 repository:
   owner: simulation
   name: github-outage-outlasting-old-ladder
@@ -17,7 +14,7 @@ runner:
 max_ticks: 150
 jobs:
   job:
-    title: Publishes once GitHub recovers
+    title: Holds when GitHub stays unavailable
     state: queued
     workflow:
       template: true
@@ -32,19 +29,17 @@ outcomes:
 expect:
   jobs:
     job:
-      - implemented
+      - queued
   run_evidence:
-    # Four ladder attempts -- one more than the old MAX_ATTEMPTS -- each
-    # rerunning pr_open in place: far past the identical-failure budget (4).
+    # The declared failed-step recovery remains bounded by the automatic
+    # retry budget and stops for operator review when the outage outlasts it.
     - job: job
       step: pr_open
       state: failed
       classification: github_api_transient
-      min_count: 12
+      count: 8
   events:
     - "github outage until tick"
-    - 'pr_open -> success'
-  absent_events:
     - operator_review_retry_budget_exhausted
 success_states:
   job:

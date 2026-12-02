@@ -18,6 +18,7 @@ module Steps
   # iteration's diff being non-empty (plugin providers don't declare their
   # own file globs the way explicit `.syrus.yml` formatters do).
   class Format < Base
+    include GradeLoopMember
     include DiffScopedAutofix
 
     def call

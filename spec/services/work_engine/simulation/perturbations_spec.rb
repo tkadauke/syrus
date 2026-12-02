@@ -218,15 +218,15 @@ RSpec.describe WorkEngine::Simulation::Runner do
           steps:
             job:prepare:
               - status: failure
-                failure_code: rate_limited
-                error_message: simulated transient rate_limited
+                failure_code: provider_transient
+                error_message: simulated provider transient failure
               - success
         success_states:
           job: [implemented]
       YAML
 
       expect(result.status).to eq("success")
-      expect(result.events).to include(a_string_matching(/phase admission ran for workflow/))
+      expect(result.events).to include(a_string_matching(/auto retry .* failed_step -> started/))
       expect(result.events.grep(/retry .* via/)).to be_empty
     end
 

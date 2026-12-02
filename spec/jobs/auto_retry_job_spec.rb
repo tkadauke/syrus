@@ -86,9 +86,52 @@ RSpec.describe AutoRetryJob do
     expect(workflow.reload).to be_running
     expect(step.reload).to be_queued
     expect(RecoveryIntervention.last).to have_attributes(
-      actor_type: "system", origin: "auto_retry_job", action: "rerun_check",
+      actor_type: "system", origin: "auto_retry_job", action: "retry_fresh_session",
       source_workflow: workflow, resulting_workflow: workflow, resulting_step: step
     )
+  end
+
+  it "clears dead-worker affinity before a plan-driven failed-step retry" do
+    attempt = failed_attempt!(retry_kind: "failed_step")
+    workflow.update!(worker_hostname: "worker-dead", worker_storage_key: "storage-dead")
+    allow(WorkflowWorkspaceLifecycle).to receive(:clear_routing_affinity!).and_call_original
+
+    described_class.perform_now(attempt.id)
+
+    expect(WorkflowWorkspaceLifecycle).to have_received(:clear_routing_affinity!).with(
+      workflow,
+      actor: "auto_retry_job",
+      reason: "owning worker died"
+    )
+    expect(workflow.reload).to have_attributes(worker_hostname: nil, worker_storage_key: nil)
+  end
+
+  it "clears unprovisioned-worker affinity before a plan-driven prepare retry" do
+    attempt = failed_attempt!(retry_kind: "failed_step")
+    attempt.update!(failure_classification: AutoRetryAttempt::WORKER_ENVIRONMENT_MISSING_CLASSIFICATION)
+    run.create_run_failure_classification!(
+      classification: AutoRetryAttempt::WORKER_ENVIRONMENT_MISSING_CLASSIFICATION,
+      retryable: true,
+      confidence: 1.0,
+      classified_at: Time.current
+    )
+    run.create_run_diagnostic!(
+      error_class: "Steps::Prepare::PrepareFailed",
+      error_message: "worker is missing a required system dependency",
+      problem_code: AutoRetryAttempt::WORKER_ENVIRONMENT_MISSING_CLASSIFICATION
+    )
+    workflow.update!(worker_hostname: "worker-unprovisioned", worker_storage_key: "storage-unprovisioned")
+    allow(WorkflowWorkspaceLifecycle).to receive(:clear_routing_affinity!).and_call_original
+
+    described_class.perform_now(attempt.id)
+
+    expect(WorkflowWorkspaceLifecycle).to have_received(:clear_routing_affinity!).with(
+      workflow,
+      actor: "auto_retry_job",
+      reason: "worker is missing a system dependency prepare needs",
+      storage_lost: false
+    )
+    expect(workflow.reload).to have_attributes(worker_hostname: nil, worker_storage_key: nil)
   end
 
   it "re-places a running worker_died grader retry through queue placement on a fresh host" do
@@ -178,7 +221,7 @@ RSpec.describe AutoRetryJob do
     expect(RetryFailedStepEnqueuer).to have_received(:call).with(
       workflow: workflow,
       agent_provider: "claude",
-      disable_session_resume: false,
+      disable_session_resume: true,
       restart_grade_loop: false,
       failed_step: step
     )
@@ -205,28 +248,27 @@ RSpec.describe AutoRetryJob do
     expect(retry_run.parent_session_id).to eq(Steps::Base::DISABLE_AGENT_RESUME)
   end
 
-  # The provider is the broken part of a provider-auth failure, so the retry
-  # must not inherit it: leaving it blank lets routing resolve again against
-  # the auth-error evidence the failure just wrote. And it retries the whole
-  # workflow rather than a step inside the failed one, which still has the
-  # expired provider pinned to it.
-  it "lets routing re-resolve the provider for a provider-auth failure" do
+  it "honors the operator-only recovery plan for a provider-auth failure" do
     attempt = failed_attempt!(retry_kind: "failed_step")
     attempt.update!(failure_classification: ProviderAuthFailure::CLASSIFICATION)
-    result = RetryWorkflowEnqueuer::Result.new(workflow: instance_double(Workflow), error: nil, circuit: nil)
-    allow(RetryWorkflowEnqueuer).to receive(:call).and_return(result)
+    attempt.run.create_run_failure_classification!(
+      classification: ProviderAuthFailure::CLASSIFICATION,
+      retryable: false, confidence: 1.0, classified_at: Time.current
+    )
+    attempt.run.create_run_diagnostic!(
+      error_class: "CodexInvocation::Error",
+      error_message: "provider authentication expired",
+      problem_code: ProviderAuthFailure::CLASSIFICATION
+    )
+    attempt.run.association(:run_failure_classification).reset
+    allow(RetryWorkflowEnqueuer).to receive(:call)
     allow(RetryFailedStepEnqueuer).to receive(:call)
 
     described_class.perform_now(attempt.id)
 
-    expect(RetryWorkflowEnqueuer).to have_received(:call).with(
-      job: job,
-      agent_provider: nil,
-      artifacts: { "auto_retry_attempt_id" => attempt.id },
-      provider_validation: :none,
-      automatic: true
-    )
+    expect(RetryWorkflowEnqueuer).not_to have_received(:call)
     expect(RetryFailedStepEnqueuer).not_to have_received(:call)
+    expect(attempt.reload.skipped_reason).to eq("failure is not retryable: provider_auth_expired")
   end
 
   # Regression: a reviewer's content refusal was resumed in the same provider
@@ -236,13 +278,23 @@ RSpec.describe AutoRetryJob do
       failed_attempt!(retry_kind: "resume_failed_step").tap do |a|
         a.update!(failure_classification: ProviderContentRefusal::CLASSIFICATION)
         a.run.update!(agent_provider: "codex")
+        a.run.create_run_failure_classification!(
+          classification: ProviderContentRefusal::CLASSIFICATION,
+          retryable: true, confidence: 1.0, classified_at: Time.current
+        )
+        a.run.create_run_diagnostic!(
+          error_class: "AgentInvocation::Error",
+          error_message: "provider refused this content",
+          problem_code: ProviderContentRefusal::CLASSIFICATION
+        )
+        a.run.association(:run_failure_classification).reset
       end
     end
 
     it "reruns the failed step on another provider in a fresh session" do
       allow(ProviderRouting::Resolver).to receive(:call)
         .and_return([ double(provider: "codex"), double(provider: "claude") ])
-      allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+      allow(App::ProviderAvailability).to receive(:for_user).and_return(nil)
       allow(RetryFailedStepEnqueuer).to receive(:call)
         .and_return(RetryFailedStepEnqueuer::Result.new(run: nil, workflow: workflow, step: nil, error: nil))
 
@@ -302,6 +354,27 @@ RSpec.describe AutoRetryJob do
     expect(attempt.reload.performed_at).to be_present
   end
 
+  it "records a plan-driven in-place retry as failed_step and releases the fresh-workflow slot" do
+    attempt = failed_attempt!(retry_kind: "retry_workflow")
+    workflow.update!(cleaned_up_at: nil)
+    run.update!(agent_outcome: "timeout")
+    run.create_run_failure_classification!(
+      classification: "timeout", retryable: true, confidence: 1.0,
+      reason: "execution timed out", classified_at: Time.current
+    )
+
+    described_class.perform_now(attempt.id)
+
+    expect(attempt.reload).to have_attributes(
+      retry_kind: "failed_step", retry_workflow_uniqueness_key: nil
+    )
+    expect(attempt.performed_at).to be_present
+    expect(job.reload).to be_running
+    expect(RecoveryIntervention.last).to have_attributes(
+      source_workflow: workflow, resulting_workflow: workflow, recovery_mode: "failed_step"
+    )
+  end
+
   # Regression: the reconciler repairs a PR branch that moved before pr_open
   # pushed by retrying the workflow, but the retryability recheck skipped the
   # attempt as "not retryable: branch_diverged" and the Job stayed failed.
@@ -320,7 +393,7 @@ RSpec.describe AutoRetryJob do
     expect(attempt.performed_at).to be_present
   end
 
-  it "resumes the failed agentic step in the original workflow" do
+  it "uses the plan's fresh-session recovery for the failed agentic step" do
     attempt, agent_step, _agent_run = failed_agentic_attempt!(retry_kind: "resume_failed_step")
 
     expect {
@@ -332,8 +405,7 @@ RSpec.describe AutoRetryJob do
     expect(agent_step.reload).to be_queued
 
     resumed_run = agent_step.runs.order(:created_at).last
-    expect(resumed_run.parent_session_id).to eq("claude-thread")
-    expect(resumed_run.prompt).to eq(Prompts::Resume.new.to_s)
+    expect(resumed_run.parent_session_id).to eq(Steps::Base::DISABLE_AGENT_RESUME)
     expect(resumed_run.agent_provider).to eq("claude")
     expect(resumed_run.workflow_id).to eq(workflow.id)
   end
@@ -460,7 +532,7 @@ RSpec.describe AutoRetryJob do
     expect(RetryFailedStepEnqueuer).to have_received(:call).with(
       workflow: workflow,
       agent_provider: "codex",
-      disable_session_resume: false,
+      disable_session_resume: true,
       restart_grade_loop: false,
       failed_step: step
     )

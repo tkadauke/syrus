@@ -2,6 +2,9 @@ module Coworkers
   class RunStep < Syrus::Host::StepBase
     class PersistenceFailed < StepFailed; end
 
+    recovers :coworker_memory_persistence_failed, with: :retry_step, automatic: true,
+             session: :fresh, target: :self, guidance: :none
+
     def call
       workspace.setup
       @base_sha = workspace_head
@@ -98,7 +101,7 @@ module Coworkers
     def fail_persistence!(message)
       workflow.set_artifact!(Coworkers::PostToChat::MERGE_ARTIFACT, "failed")
       run.update!(agent_summary: message)
-      raise PersistenceFailed, message
+      raise PersistenceFailed.new(message, problem_code: :coworker_memory_persistence_failed)
     end
 
     def prompt

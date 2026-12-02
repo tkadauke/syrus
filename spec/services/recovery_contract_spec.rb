@@ -35,7 +35,7 @@ RSpec.describe RecoveryContract do
     expect(payload.dig(:decision, :compared_repair_iterations).map { |round| round[:repaired_revision] })
       .to eq(%w[repair-one repair-two])
     expect(payload.dig(:decision, :references)).to include(job: "JOB-#{job.id}", source_workflow: "WF-#{workflow.id}",
-      source_step: "STEP-#{collect.id}", source_run: "RUN-#{collect_run.id}")
+      source_step: "STEP-#{infrastructure.id}", source_run: "RUN-#{infrastructure_run.id}")
   end
 
   it "bounds intervention history and operator-authored text" do
@@ -58,6 +58,10 @@ RSpec.describe RecoveryContract do
   it "bounds raw repair-loop evidence and failure identity text" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job:, trigger_kind: "initial", state: "failed")
+    collect = workflow.steps.create!(
+      kind: "grader_collect", position: 1, state: "failed", loop_id: "grade-loop", iteration: 49
+    )
+    collect.runs.create!(job:, trigger_kind: "initial", state: "failed")
     oversized = "x" * 5_000
     rounds = Array.new(50) do |index|
       { "loop_id" => oversized, "iteration" => index, "failing_set" => [ oversized ],

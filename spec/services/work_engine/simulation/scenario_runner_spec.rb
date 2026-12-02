@@ -6,6 +6,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     active_run_on_terminal_step
     active_work_unit_without_workflow
     already_landed_stack_rebase
+    automatic_recovers_failed_implement
     cancelled_retry_until_barrier_blocks_tail
     checkpoint_backed_blocked_stack_recovery
     closed_job_active_work_unit
@@ -32,6 +33,9 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     manual_grade_loop_restart_ignores_superseded_failures
     merge_train_unverified_member_reconciles_after_land
     non_agentic_claim_without_process_retries
+    operator_recovers_failed_prepare
+    operator_recovers_failed_implement
+    operator_restarts_from_base
     linear_epic_siblings_implement_in_turn
     parallel_grader_worker_loss_retries
     parallel_landing_lanes_survive_a_failed_unit
@@ -146,6 +150,45 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     expect(result).to be_success
     expect(Job.find(result.job_ids.first)).to be_implemented
     expect(reconciler_scopes).to all(include(job_id: result.job_ids.first))
+  end
+
+  it "executes the recommended recovery through the Job page retry mode" do
+    result = run_scenario("operator_recovers_failed_prepare")
+
+    expect(result).to be_success
+    job = Job.find(result.job_ids.first)
+    expect(job).to be_implemented
+    expect(job.recovery_interventions.last).to have_attributes(
+      actor_type: "operator",
+      origin: "simulation",
+      recovery_kind: "timeout"
+    )
+  end
+
+  it "reopens the same next step for operator and automatic recovery" do
+    operator_result = run_scenario("operator_recovers_failed_implement")
+    operator_job = Job.find(operator_result.job_ids.first)
+    operator_step = operator_job.recovery_interventions.last.resulting_step.kind
+
+    automatic_result = run_scenario("automatic_recovers_failed_implement")
+    automatic_job = Job.find(automatic_result.job_ids.first)
+    automatic_step = Step.joins(:workflow, :runs)
+      .where(workflows: { job_id: automatic_job.id }, kind: "implement", runs: { state: "succeeded" }).last.kind
+
+    expect(operator_result).to be_success
+    expect(automatic_result).to be_success
+    expect(operator_step).to eq("implement")
+    expect(automatic_step).to eq(operator_step)
+  end
+
+  it "does not invent a replacement Job when recovery is undeclared" do
+    result = run_scenario("operator_restarts_from_base")
+
+    expect(result).to be_success
+    original, dependent = Job.where(id: result.job_ids.first(2)).order(:id)
+    expect(original.reload).to be_failed
+    expect(dependent.dependencies.sole.depends_on_job).to eq(original)
+    expect(original.recovery_interventions).to be_empty
   end
 
   it "cancels an unsafe persisted tail while a required review barrier is unresolved" do
@@ -454,8 +497,8 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
 
     expect(result).to be_success
     job = Job.find(result.job_ids.first)
-    failed_workflow = job.workflows.find_by!(state: "failed")
-    failed_run = failed_workflow.steps.find_by!(kind: "adversarial_review").runs.find_by!(state: "failed")
+    recovered_workflow = job.workflows.find_by!(trigger_kind: "initial")
+    failed_run = recovered_workflow.steps.find_by!(kind: "adversarial_review").runs.find_by!(state: "failed")
 
     expect(job).to be_implemented
     expect(failed_run.run_failure_classification).to have_attributes(
@@ -463,26 +506,27 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
       retryable: true
     )
     expect(AutoRetryAttempt.where(run: failed_run).count).to eq(1)
-    expect(job.workflows.where(trigger_kind: "retry").count).to eq(1)
+    expect(job.workflows.where(trigger_kind: "retry").count).to eq(0)
     expect(result.events.join("\n")).to include("retryable_run_failure", "auto retry")
   end
 
-  it "retries repeated publication failures without restarting a repaired grade loop" do
+  it "holds repeated publication failures for operator review without restarting a repaired grade loop" do
     result = run_scenario("repeated_pr_open_failure_retry_recovers")
 
-    expect(result).to be_success
+    expect(result).to be_stuck
     job = Job.find(result.job_ids.first)
     workflow = job.workflows.find_by!(trigger_kind: "initial")
     publication = workflow.steps.find_by!(kind: "pr_open")
 
-    expect(job).to be_implemented
-    expect(workflow).to be_succeeded
-    expect(publication).to be_succeeded
+    expect(job).to be_failed
+    expect(workflow).to be_failed
+    expect(publication).to be_failed
     expect(publication.runs.where(state: "failed").count).to eq(2)
     expect(publication.runs.where(state: "cancelled").count).to eq(1)
-    expect(publication.runs.where(state: "succeeded").count).to eq(1)
+    expect(publication.runs.where(state: "succeeded")).to be_empty
     expect(workflow.steps.where(kind: "grader_fanout").count).to eq(2)
     expect(workflow.runs.active).to be_empty
+    expect(result.events.join("\n")).to include("operator_review_nonretryable_failure")
   end
 
   {
@@ -511,14 +555,14 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     end
   end
 
-  it "normalizes a queued workflow with a failed step and retries it" do
+  it "normalizes a queued workflow with a nonretryable failed step and waits for an operator" do
     result = run_scenario("queued_workflow_with_failed_step")
 
-    expect(result).to be_success
+    expect(result).to be_waiting
     job = Job.find(result.job_ids.first)
-    expect(job).to be_implemented
+    expect(job).to be_failed
     expect(result.events.join("\n")).to include("queued_workflow_with_failed_step")
-    expect(result.events.join("\n")).to include("retry #{job.slug}")
+    expect(result.events.join("\n")).to include("operator_review_nonretryable_failure")
   end
 
   # This scenario's implement step never completes (`outcomes.implement:
@@ -615,7 +659,6 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
 
   {
     "queued_step_without_run" => "queued_step_without_run",
-    "running_workflow_with_failed_step" => "running_workflow_with_failed_step",
     "codex_overload_initial_retries" => "auto retry",
     # The dispatcher reruns a step whose worker died in place.
     "worker_died_retries_once" => "implement -> worker_died",

@@ -2,11 +2,16 @@ module App
   class JobRetryActions
     RECOVERY_ACTION_LABELS = {
       "rerun_unchanged" => "Rerun check",
-      "retry_pr_publication" => "Retry PR publication",
+      "retry_fresh_session" => "Retry in a fresh session",
       "resume" => "Resume execution",
       "repair_with_guidance" => "Repair with guidance",
+      "restart_grade_loop" => "Restart grade loop",
+      "answer_question" => "Answer question",
+      "run_branch" => "Run recovery branch",
+      "rebuild_unit" => "Rebuild work unit",
       "fresh_implementation" => "Restart implementation",
-      "restart" => "Restart implementation"
+      "wait" => "Wait",
+      "operator_only" => "Operator decision needed"
     }.freeze
 
     def self.for(job)
@@ -21,6 +26,7 @@ module App
       {
         recovery_decision: RecoveryContract.for_job(job, workflow: latest_workflow)[:decision],
         recovery_timeline: recovery_timeline,
+        recovery: recovery_action,
         failed_step: failed_step_action,
         failed_step_blocker: failed_step_blocker&.as_json,
         implementation: implementation_action
@@ -36,7 +42,7 @@ module App
     end
 
     def latest_workflow
-      @latest_workflow ||= job.latest_workflow
+      @latest_workflow ||= Recovery::WorkflowSelection.for(job)
     end
 
     def recovery_timeline
@@ -77,6 +83,28 @@ module App
       }
     end
 
+    def recovery_action
+      action = recovery_decision.recommended_action
+      return if action.in?(%w[operator_only wait])
+
+      if action == "fresh_implementation"
+        return implementation_action&.merge(label: recovery_action_label)
+      end
+
+      source_run_id = recovery_decision.evidence[:source_run_id]
+      if action.in?(%w[resume answer_question])
+        return unless source_run_id
+
+        return {
+          key: action, label: recovery_action_label, path: "/api/v1/app/jobs/#{job.id}/resume",
+          body: { source_run_id: source_run_id, recovery_action: action }
+        }
+      end
+
+      base = failed_step_action
+      base&.merge(key: action, label: recovery_action_label, body: { recovery_action: action })
+    end
+
     def failed_step_blocker
       @failed_step_blocker ||= RetryFailedStepEnqueuer.preflight(workflow: latest_workflow) if failed_step
     end
@@ -105,7 +133,7 @@ module App
     end
 
     def failed_step_label
-      return recovery_action_label if recovery_decision.recommended_action == "retry_pr_publication"
+      return recovery_action_label if recovery_decision.recommended_action == "retry_fresh_session"
       return recovery_action_label if failed_step&.kind == "grader_fanout" && failed_step.loop_id.present?
       return "Retry merge train now" if latest_workflow&.trigger_kind == "merge_train"
 
@@ -113,7 +141,7 @@ module App
     end
 
     def implementation_action_label
-      if job.failed? && recovery_decision.recommended_action.in?(%w[fresh_implementation restart])
+      if job.failed? && recovery_decision.recommended_action == "fresh_implementation"
         return recovery_action_label
       end
 

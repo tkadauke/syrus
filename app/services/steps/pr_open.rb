@@ -10,6 +10,14 @@ module Steps
   # Job that already opened a PR), skip PR creation and just push
   # the new commits.
   class PrOpen < Base
+    include PublicationStep
+
+    recovers :branch_diverged, with: :branch, automatic: true, session: :fresh,
+             target: :self, guidance: :none
+    recovers :stack_base_rebase_conflict, with: :branch, automatic: false, session: :fresh,
+             target: :branch_head, guidance: :none
+    recovers :stack_base_validation_failed, with: :branch, automatic: false, session: :fresh,
+             target: :branch_head, guidance: :none
     PUBLILIUS_SYRUS_QUOTES = [
       { latin: "Bis dat qui cito dat.", english: "He gives twice who gives quickly." },
       { latin: "Malum est consilium quod mutari non potest.", english: "It is a bad plan that admits of no modification." },

@@ -9,6 +9,11 @@ module WorkEngine
       SUCCESS_JOB_STATES = %w[implemented approved landing closed no_change_needed].freeze
       DEFAULT_IGNORED_RECONCILER_ISSUE_KINDS = %w[workspace_missing].freeze
       SIMULATED_ALTERNATE_PROVIDER = "claude".freeze
+      OPERATOR_RECOVERY_HANDLERS = {
+        "failed_step" => :operator_recover_failed_step!,
+        "implementation" => :operator_recover_implementation!,
+        "operator_only" => :operator_recover_operator_only!
+      }.freeze
 
       module SideEffects
         class Base
@@ -446,6 +451,7 @@ module WorkEngine
           when "close" then close_job!(value)
           when "complete_epic" then complete_epic!(value)
           when "fail" then fail_job!(value)
+          when "operator_recover" then operator_recover!(value)
           when "set_pr_checks" then set_pr_checks!(value)
           when "advance_main" then advance_main!(value)
           when "exhaust_provider_usage" then exhaust_provider_usage!(value)
@@ -491,6 +497,62 @@ module WorkEngine
       def wake_jobs_event!(tick, value)
         explicit_wake_ticks << tick
         wake_all_jobs!(only: value == "all" ? nil : value)
+      end
+
+      # Exercise the same decision-to-command handoff as the Job page. The
+      # simulator deliberately uses those production modes rather than
+      # reopening records itself.
+      def operator_recover!(value)
+        job = Job.find(value)
+        workflow = job.latest_workflow
+        decision = RecoveryDecision.for(job: job, workflow: workflow)
+        handler = OPERATOR_RECOVERY_HANDLERS.fetch(decision.mode) do
+          raise ArgumentError, "unsupported recovery mode #{decision.mode.inspect} for #{job.slug}"
+        end
+        send(handler, job:, workflow:, decision:)
+        events << "tick #{@current_tick}: operator recovery #{decision.recommended_action} for #{job.slug}"
+      end
+
+      def operator_recover_failed_step!(job:, workflow:, decision:)
+        page_actions = App::JobRetryActions.for(job)
+        raise ArgumentError, "the Job page has no failed-step recovery for #{job.slug}" unless page_actions[:failed_step]
+
+        perform_operator_recovery!(
+          job:, workflow:, decision:,
+          mode: RetryJobs::Modes::FailedStep.new(job:, source_workflow_id: workflow&.id)
+        )
+      end
+
+      def operator_recover_operator_only!(job:, workflow:, decision:)
+        page_actions = App::JobRetryActions.for(job)
+        raise ArgumentError, "the Job page unexpectedly offered executable recovery for #{job.slug}" if page_actions[:recovery]
+      end
+
+      def operator_recover_implementation!(job:, workflow:, decision:)
+        page_actions = App::JobRetryActions.for(job)
+        raise ArgumentError, "the Job page has no implementation recovery for #{job.slug}" unless page_actions[:implementation]
+
+        perform_operator_recovery!(
+          job:, workflow:, decision:,
+          mode: RetryJobs::Modes::Implementation.new(
+            job:, source_workflow_id: workflow&.id, explicit_operator_intent: true
+          )
+        )
+      end
+
+      def perform_operator_recovery!(job:, workflow:, decision:, mode:)
+        preflight = mode.preflight
+        raise ArgumentError, preflight.message unless preflight.eligible?
+
+        result = RecoveryInterventions::Perform.call(
+          job: job,
+          source_workflow: workflow,
+          action: mode.recovery_action,
+          mode: decision.mode,
+          actor_type: "operator",
+          origin: "simulation"
+        ) { |plan| mode.execute(plan:) }
+        raise ArgumentError, result.error unless result.success?
       end
 
       # Overrides the scripted outcome of the next Run of `job` (optionally of
@@ -1629,8 +1691,7 @@ module WorkEngine
       def in_place_step_retry_scheduled?(run)
         AutoRetryAttempt.pending.where(
           run_id: run.id,
-          retry_kind: "failed_step",
-          failure_classification: AutoRetryAttempt::IN_PLACE_STEP_CLASSIFICATIONS
+          retry_kind: "failed_step"
         ).exists?
       end
 
@@ -2197,6 +2258,7 @@ module WorkEngine
 
       def expectations_complete?
         expected_jobs_match? &&
+          expected_recovery_match? &&
           expected_epics_match? &&
           expected_merge_train_counts_match? &&
           expected_queues_match? &&
@@ -2209,6 +2271,40 @@ module WorkEngine
           expected_absent_events_match? &&
           expected_ordered_events_match? &&
           expected_git_match?
+      end
+
+      # `recovery` is keyed by Job and pins the operator-facing answer for the
+      # current failed/blocked/cancelled workflow. `automatic` records whether
+      # the declared failure classification is eligible for automatic retry;
+      # it is policy evidence, independent of whether this scenario enables
+      # the runner's automatic retry loop.
+      def expected_recovery_match?
+        expectations.fetch("recovery", {}).all? do |id, expected|
+          job = Job.find(id)
+          workflow = job.latest_workflow
+          decision = RecoveryDecision.for(job: job, workflow: workflow)
+          plan = Recovery::Plan.for(workflow) if workflow
+          classification = plan&.problem_code
+          actual = {
+            "kind" => decision.kind,
+            "decision_kind" => decision.kind,
+            "action" => decision.recommended_action,
+            "recommended_action" => decision.recommended_action,
+            "target_step" => plan&.step&.kind,
+            "target_step_kind" => plan&.step&.kind,
+            "automatic" => recovery_classification_automatic?(classification),
+            "shape" => Recovery::Shapes.for(workflow)&.kind
+          }
+          expected.to_h.all? { |key, value| actual.fetch(key.to_s) == value }
+        end
+      end
+
+      def recovery_classification_automatic?(classification)
+        return false if classification.blank?
+
+        Problem::Kind.fetch(classification).retryable
+      rescue ArgumentError
+        false
       end
 
       def expected_git_match?

@@ -1,9 +1,10 @@
 module RetryJobs
   module Modes
     class FailedStep < Mode
-      def initialize(retry_context: nil, **arguments)
+      def initialize(retry_context: nil, recovery_action: nil, **arguments)
         super(**arguments)
         @retry_context = retry_context.to_s.strip.presence
+        @recovery_action = recovery_action.to_s.presence
       end
 
       def preflight
@@ -19,32 +20,63 @@ module RetryJobs
         return failure("No failed step or grader loop is available to retry.") unless step
 
         decision = RecoveryDecision.for(job: job, workflow: workflow)
-        if decision.kind == "grader_loop_no_progress" && @retry_context.blank?
+        if guidance_required?(decision) && @retry_context.blank?
           return failure("Guidance is required to repair a grader loop that stopped for no measurable progress.")
         end
+        return failure("The requested recovery action is no longer recommended.") if @recovery_action && @recovery_action != decision.recommended_action
 
         success("source_workflow_id" => workflow.id, "failed_step_id" => step.id,
           "failed_step_kind" => step.kind, "source_snapshot_id" => WorkflowSourceSnapshots.current_for(workflow)&.id,
           "recovery_decision" => decision.as_json)
       end
 
-      def execute
+      def execute(plan: nil)
         workflow = source_workflow
-        decision = RecoveryDecision.for(job: job, workflow: workflow)
-        if decision.kind == "grader_loop_no_progress" && @retry_context.blank?
+        plan ||= Recovery::Plan.for(workflow)
+        decision = RecoveryDecision.new(plan).decision
+        if guidance_required?(decision) && @retry_context.blank?
           return RetryFailedStepEnqueuer::Result.new(
             run: nil, workflow: nil, step: nil,
             error: "Guidance is required to repair a grader loop that stopped for no measurable progress."
           )
         end
         OperatorRetryContext.with_context(workflow, @retry_context) do
-          RetryFailedStepEnqueuer.call(workflow: workflow)
+          arguments = {
+            workflow:,
+            failed_step: plan.step,
+            disable_session_resume: plan.disable_session_resume?,
+            restart_grade_loop: plan.restart_grade_loop?
+          }
+          arguments[:agent_provider] = alternate_provider(plan) if alternate_provider_recovery?(plan)
+          RetryFailedStepEnqueuer.call(**arguments)
         end
       end
 
       def recovery_action
-        step = source_workflow && RetryFailedStepEnqueuer.failed_step_for(source_workflow)
-        step&.kind == "grader_fanout" ? "restart_grade_loop" : "repair"
+        action = RecoveryDecision.for(job: job, workflow: source_workflow).recommended_action
+        action == "operator_only" ? "repair" : action
+      end
+
+      private
+
+      def guidance_required?(decision)
+        decision.guidance == "required" && !decision.recommended_action.in?(%w[operator_only wait])
+      end
+
+      def alternate_provider_recovery?(plan)
+        plan.problem_code == ProviderContentRefusal::CLASSIFICATION
+      end
+
+      def alternate_provider(plan)
+        refused = plan.run&.agent_provider.presence || plan.workflow.agent_provider
+        ProviderRouting::Resolver.call(job:, task_key: "retry").each do |candidate|
+          provider = candidate.provider.to_s
+          next if provider.blank? || provider == refused.to_s
+          next if App::ProviderAvailability.for_user(job.user, provider)&.dig(:open) == true
+
+          return provider
+        end
+        nil
       end
     end
   end

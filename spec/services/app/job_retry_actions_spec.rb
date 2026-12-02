@@ -50,19 +50,56 @@ RSpec.describe App::JobRetryActions do
     run
   end
 
-  describe "when a post-implementation step fails with a git_state_corrupt workspace" do
-    it "offers Restart implementation and hides the doomed retry-in-place action" do
+  def recovery_decision(action, source_run_id: 123)
+    RecoveryDecision::Decision.new(
+      kind: action, outcome: "measured_failure", headline: action.humanize,
+      recommended_action: action, mode: "failed_step", explanation: "Recover the failed step.",
+      guidance: nil, evidence: { source_run_id: }
+    )
+  end
+
+  it "builds failed-step executions for branch and work-unit recovery" do
+    job = Factories.job_record(user: user, repository: repo, state: "failed")
+    service = described_class.new(job)
+    base = { key: "retry_failed_step", label: "Retry", path: "/retry_step" }
+    allow(service).to receive(:failed_step_action).and_return(base)
+
+    %w[run_branch rebuild_unit].each do |action|
+      allow(service).to receive(:recovery_decision).and_return(recovery_decision(action))
+
+      expect(service.send(:recovery_action)).to include(
+        key: action, path: "/retry_step", body: { recovery_action: action }
+      )
+    end
+  end
+
+  it "does not route a resume-like recovery without a source run to failed-step retry" do
+    service = described_class.new(Factories.job_record(user: user, repository: repo, state: "failed"))
+    allow(service).to receive(:recovery_decision).and_return(recovery_decision("answer_question", source_run_id: nil))
+    allow(service).to receive(:failed_step_action).and_return(path: "/retry_step")
+
+    expect(service.send(:recovery_action)).to be_nil
+  end
+
+  it "identifies an answer-question resume in the request body" do
+    service = described_class.new(Factories.job_record(user: user, repository: repo, state: "failed"))
+    allow(service).to receive(:recovery_decision).and_return(recovery_decision("answer_question"))
+
+    expect(service.send(:recovery_action)).to include(
+      body: { source_run_id: 123, recovery_action: "answer_question" }
+    )
+  end
+
+  describe "when the declaration conflicts with the work-definition retry gate" do
+    it "requires an operator decision and hides the doomed retry-in-place action" do
       job = Factories.job_record(user: user, repository: repo, state: "failed")
-      _workflow, step = build_failed_workflow(job, failed_step_kind: "coverage_analyze")
+      _workflow, step = build_failed_workflow(job, trigger_kind: "replay", failed_step_kind: "coverage_analyze")
       classify_failure(step, classification: "git_state_corrupt")
 
       actions = actions_for(job)
 
-      expect(actions[:implementation]).to include(
-        key: "retry_implementation",
-        label: "Restart implementation",
-        path: "/api/v1/app/jobs/#{job.id}/retry_implementation"
-      )
+      expect(actions[:recovery_decision]).to include(recommended_action: "operator_only")
+      expect(actions[:recovery]).to be_nil
       expect(actions[:failed_step]).to be_nil
     end
   end
@@ -88,7 +125,7 @@ RSpec.describe App::JobRetryActions do
   end
 
   describe "when a post-implementation step fails with a retryable, non-git classification" do
-    it "keeps today's behavior: no implementation retry, retry-in-place is offered" do
+    it "offers the handler's declared fresh-session retry" do
       job = Factories.job_record(user: user, repository: repo, state: "failed")
       workflow, step = build_failed_workflow(job, failed_step_kind: "coverage_analyze")
       classify_failure(step, classification: "timeout", retryable: true)
@@ -96,7 +133,7 @@ RSpec.describe App::JobRetryActions do
       actions = actions_for(job)
 
       expect(actions[:recovery_decision]).to include(
-        kind: "infrastructure_only", recommended_action: "rerun_unchanged",
+        kind: "timeout", recommended_action: "retry_fresh_session",
         measured_failures: [], inconclusive_infrastructure_failures: []
       )
       expect(actions[:implementation]).to be_nil
@@ -108,7 +145,7 @@ RSpec.describe App::JobRetryActions do
     end
   end
 
-  it "labels legacy validated-head recovery as Retry PR publication through the failed-step path" do
+  it "labels legacy validated-head recovery as a fresh-session retry through the failed-step path" do
     job = Factories.job_record(user: user, repository: repo, state: "failed")
     workflow, step = build_failed_workflow(job, failed_step_kind: "pr_open")
     classify_failure(step, classification: "pr_open_validated_head_lost", retryable: true)
@@ -117,7 +154,7 @@ RSpec.describe App::JobRetryActions do
 
     expect(actions[:failed_step]).to include(
       key: "retry_failed_step",
-      label: "Retry PR publication",
+      label: "Retry in a fresh session",
       workflow_id: workflow.id,
       step_kind: "pr_open"
     )
@@ -162,7 +199,7 @@ RSpec.describe App::JobRetryActions do
   end
 
   describe "when a grade loop failed" do
-    it "labels the action as a guided repair" do
+    it "requires an operator decision when no problem was declared" do
       job = Factories.job_record(user: user, repository: repo, state: "failed")
       workflow = Workflow.create!(
         job: job,
@@ -189,12 +226,12 @@ RSpec.describe App::JobRetryActions do
 
       expect(actions[:failed_step]).to include(
         key: "retry_failed_step",
-        label: "Repair with guidance",
+        label: "Operator decision needed",
         step_kind: "grader_fanout"
       )
     end
 
-    it "offers a guided repair when required graders were cancelled before a downstream failure" do
+    it "requires an operator decision when cancelled graders have no declared problem" do
       job = Factories.job_record(user: user, repository: repo, state: "failed")
       workflow = Workflow.create!(
         job: job,
@@ -234,7 +271,7 @@ RSpec.describe App::JobRetryActions do
 
       expect(actions[:failed_step]).to include(
         key: "retry_failed_step",
-        label: "Repair with guidance",
+        label: "Operator decision needed",
         step_kind: "grader_fanout"
       )
     end

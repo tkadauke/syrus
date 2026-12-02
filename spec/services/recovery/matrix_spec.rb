@@ -1,0 +1,49 @@
+require "rails_helper"
+
+RSpec.describe Recovery::Matrix do
+  subject(:matrix) { described_class.generate.fetch("matrix") }
+
+  it "matches the checked-in golden matrix" do
+    expect(described_class::FIXTURE_PATH.read).to eq(described_class.dump),
+      "recovery policy answers changed; review the diff from bin/recovery-matrix --update"
+  end
+
+  it "covers every registered step kind and canonical failure code" do
+    expect(matrix.keys).to eq(Step::Kind.values.sort)
+    expect(matrix.values).to all(satisfy { |rows| rows.keys == Problem::Kind.values.sort })
+  end
+
+  it "is read-only when the instance setting row does not exist" do
+    AppSetting.delete_all
+
+    expect { described_class.generate }.not_to change(AppSetting, :count)
+  end
+
+  it "pins the synthetic merge-train policy instead of reading the instance setting" do
+    AppSetting.current.update!(merge_train_failure_policy: "keep_assembly")
+
+    answers = described_class.generate.fetch("matrix").fetch("implement").fetch("worker_died")
+
+    expect(answers.fetch("landing_merge_train").fetch("merge_train_rung")).to eq("restart")
+  end
+
+  it "keeps every migrated recovery consumer in parity with the plan" do
+    matrix.each_value do |problems|
+      problems.each_value do |answers|
+        expect(answers.fetch("auto_retry_job").fetch("action"))
+          .to eq(answers.fetch("recovery_decision").fetch("action"))
+      end
+    end
+  end
+
+  it "keeps reviewer run-scope and provider refusal, auth, and usage answers reviewable" do
+    reviewer = matrix.fetch("adversarial_review")
+
+    expect(reviewer.fetch("worker_died").fetch("lifecycle_in_place_retry").fetch("scheduled")).to be(true)
+    expect(reviewer.fetch("provider_content_refused").fetch("auto_retry_job").fetch("action"))
+      .to eq("retry_fresh_session")
+    expect(reviewer.fetch("provider_auth_expired").fetch("auto_retry_failure_classifier").fetch("retryable")).to be(true)
+    expect(reviewer.fetch("provider_usage_limit").fetch("repair_planner").fetch("action"))
+      .to eq("schedule_delayed_provider_retry")
+  end
+end

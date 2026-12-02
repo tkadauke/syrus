@@ -70,7 +70,7 @@ describe("RecoveryCard", () => {
             recommended_action: "repair_with_guidance",
             mode: "failed_step",
             explanation: "No progress.",
-            guidance: "Inspect the persistent assertion.",
+            guidance: "required",
             measured_failures: ["frontend\0assertion"],
             evidence: {}
           },
@@ -79,14 +79,15 @@ describe("RecoveryCard", () => {
       />
     )
     fireEvent.click(screen.getByRole("button", { name: "Repair with guidance" }))
-    expect((screen.getByLabelText("Feedback") as HTMLTextAreaElement).value).toContain("Inspect the persistent assertion.")
+    expect((screen.getByLabelText("Feedback") as HTMLTextAreaElement).value).toContain("Persistent failures to address")
     expect(screen.getByLabelText("Feedback")).toBeRequired()
   })
 
   it("labels infrastructure-only recovery as an unchanged check rerun", () => {
+    const recoveryCommand = command()
     render(
       <RecoveryCard
-        command={command()}
+        command={recoveryCommand}
         payload={payload({
           recovery_decision: {
             kind: "infrastructure_only",
@@ -95,21 +96,65 @@ describe("RecoveryCard", () => {
             explanation: "No trustworthy verdict.",
             evidence: {}
           },
+          recovery_action: { key: "rerun_unchanged", label: "Rerun check", path: "/retry", body: { recovery_action: "rerun_unchanged" } },
           retry_failed_step_action: { key: "retry_failed_step", label: "Retry", path: "/retry" }
         })}
       />
     )
     expect(screen.getByRole("button", { name: "Rerun check" })).toBeEnabled()
+    fireEvent.click(screen.getByRole("button", { name: "Rerun check" }))
+    fireEvent.click(screen.getAllByRole("button", { name: "Rerun check" }).at(-1)!)
+    expect(recoveryCommand.mutate).toHaveBeenCalledWith({ method: "post", path: "/retry", body: { recovery_action: "rerun_unchanged" } }, expect.any(Object))
   })
 
-  it("explains lost validated-head publication and offers a publication retry", () => {
+  it("hides provider selection and preserves the semantic action when answering a question", () => {
+    const recoveryCommand = command()
+    render(
+      <RecoveryCard
+        command={recoveryCommand}
+        payload={payload({
+          recovery_decision: {
+            kind: "blocked",
+            recommended_action: "answer_question",
+            mode: "failed_step",
+            explanation: "The agent needs an answer.",
+            guidance: "required",
+            evidence: { source_run_id: 42 }
+          },
+          recovery_action: {
+            key: "answer_question",
+            label: "Answer question",
+            path: "/resume",
+            body: { source_run_id: 42, recovery_action: "answer_question" }
+          }
+        })}
+      />
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Answer question" }))
+    expect(screen.queryByLabelText("Agent provider")).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Use PostgreSQL." } })
+    fireEvent.click(screen.getAllByRole("button", { name: "Answer question" }).at(-1)!)
+
+    expect(recoveryCommand.mutate).toHaveBeenCalledWith(
+      {
+        method: "post",
+        path: "/resume",
+        body: { source_run_id: 42, recovery_action: "answer_question", retry_context: "Use PostgreSQL." }
+      },
+      expect.any(Object)
+    )
+  })
+
+  it("explains lost validated-head publication and offers the declared fresh-session retry", () => {
     render(
       <RecoveryCard
         command={command()}
         payload={payload({
           recovery_decision: {
-            kind: "publication_recovery",
-            recommended_action: "retry_pr_publication",
+            kind: "pr_open_validated_head_lost",
+            headline: "Retry PR publication",
+            recommended_action: "retry_fresh_session",
             mode: "failed_step",
             explanation: "Implementation and validation succeeded, but publication lost the validated implementation head.",
             evidence: { failure_classification: "pr_open_validated_head_lost" }
@@ -121,7 +166,7 @@ describe("RecoveryCard", () => {
 
     expect(screen.getByRole("heading", { name: "Retry PR publication" })).toBeVisible()
     expect(screen.getByText(/Implementation and validation succeeded/)).toBeVisible()
-    expect(screen.getByRole("button", { name: "Retry PR publication" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Retry in a fresh session" })).toBeEnabled()
   })
 
   it("shows provenance and disables actions without permission", () => {
@@ -144,6 +189,32 @@ describe("RecoveryCard", () => {
     expect(screen.getByText(/Operator · job page/)).toBeVisible()
     expect(screen.getByRole("button", { name: "Repair with guidance" })).toBeDisabled()
     expect(screen.getByText(/do not have permission/)).toBeVisible()
+  })
+
+  it("presents operator-only recovery as status without opening a retry dialog", () => {
+    render(
+      <RecoveryCard
+        command={command()}
+        payload={payload({
+          recovery_decision: {
+            kind: "undeclared",
+            headline: "Operator decision needed",
+            recommended_action: "operator_only",
+            mode: "operator_only",
+            explanation: "No recovery is declared for this failure.",
+            guidance: "required",
+            evidence: {}
+          },
+          recovery_action: null,
+          retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/restart" }
+        })}
+      />
+    )
+
+    expect(screen.getByText("No recovery is declared for this failure.")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Operator decision needed" })).not.toBeInTheDocument()
+    expect(screen.getByText("Operator decision needed", { selector: "span" })).toBeVisible()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("keeps recovery evidence visible and explains a temporary work blocker", () => {

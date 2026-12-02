@@ -940,41 +940,64 @@ module WorkEngine
       end
 
       class RetryableRunFailure < Base
+        def self.action_for_plan(plan:, delayed_provider_retry:, retry_budget_available:, retry_whole_workflow_safe:,
+                                 branch_rewritten:, session_available:, workspace_available:)
+          return :operator_review_retryable_failure unless plan.automatic?
+          return :rebuild_work_unit if plan.recommended_action == "rebuild_unit"
+          return :retry_budget_exhausted_plan unless retry_budget_available
+          return :schedule_delayed_provider_retry if plan.recommended_action == "wait" && delayed_provider_retry
+          return :retry_workflow if plan.recommended_action == "fresh_implementation" && retry_whole_workflow_safe
+          unless branch_rewritten
+            return :resume_failed_step if plan.recommended_action == "resume" && session_available
+            if plan.recommended_action.in?(%w[retry_fresh_session rerun_unchanged restart_grade_loop run_branch]) && workspace_available
+              return :retry_failed_step
+            end
+          end
+          return :retry_workflow if retry_whole_workflow_safe
+
+          :operator_review_retryable_failure
+        end
+
         def plan
-          if delayed_provider_retry?
-            return retry_budget_exhausted_plan unless retry_budget_available?
+          send(policy_action)
+        end
 
-            return automatic_plan(
-              "schedule_retry_after_rate_limit",
-              primary_run,
-              "The failed Run is rate-limited, so retry must wait for the reset/backoff window.",
-              execution_steps: [ "AutoRetryAttempt.create!", "AutoRetryJob.perform_later" ],
-              preconditions: {
-                run_state: "failed",
-                classification: classification&.classification,
-                retry_budget_available: retry_budget_available?
-              },
-              retry_after: retry_after_for_retryable_failure
-            )
-          end
+        private
 
-          return rebuild_work_unit if rebuild_unit_retry?
-          # A rewritten branch makes the source Run's workspace stale: reuse
-          # it and AutoRetryJob skips the attempt (budget-exempt) every time.
-          # Retry from the current branch instead (F44).
-          unless branch_rewritten?
-            return resume_failed_step if primary_step&.agentic? && primary_run&.provider_session_metadata.present?
-            return retry_failed_step if workspace_available? && safe_step_retry?
-          end
-          return retry_workflow if retry_whole_workflow_safe?
+        def policy_action
+          plan = Recovery::Plan.for(primary_workflow, step: primary_step, run: primary_run)
+          self.class.action_for_plan(
+            plan:,
+            delayed_provider_retry: delayed_provider_retry?,
+            retry_budget_available: retry_budget_available?,
+            retry_whole_workflow_safe: retry_whole_workflow_safe?,
+            branch_rewritten: branch_rewritten?,
+            session_available: primary_run&.provider_session_metadata.present?,
+            workspace_available: workspace_available?
+          )
+        end
 
+        def schedule_delayed_provider_retry
+          automatic_plan(
+            "schedule_retry_after_rate_limit",
+            primary_run,
+            "The failed Run is rate-limited, so retry must wait for the reset/backoff window.",
+            execution_steps: [ "AutoRetryAttempt.create!", "AutoRetryJob.perform_later" ],
+            preconditions: {
+              run_state: "failed",
+              classification: classification&.classification,
+              retry_budget_available: retry_budget_available?
+            },
+            retry_after: retry_after_for_retryable_failure
+          )
+        end
+
+        def operator_review_retryable_failure
           operator_plan(
             "operator_review_retryable_failure",
             "The failure is retryable, but the available step/workflow context is not safe for automatic repair."
           )
         end
-
-        private
 
         def branch_rewritten?
           AutoRetryAttempt.branch_rewritten_since?(primary_run&.job, primary_run)
@@ -1026,28 +1049,6 @@ module WorkEngine
             preconditions: { retry_workflow_safe: true, retry_budget_available: true },
             retry_after: retry_after_for_retryable_failure
           )
-        end
-
-        def safe_step_retry?
-          return false unless primary_workflow&.retry_available?
-          return true if classification&.classification == AutoRetryAttempt::WORKER_DIED_CLASSIFICATION
-          return true if review_rerun_in_place?
-
-          step_kind&.deterministic_idempotent_repair?
-        end
-
-        # A reviewer step that failed for a run-scoped reason its problem
-        # says to retry (its preview or browser would not start, the agent
-        # never called its submit tool) judged nothing and leaves the
-        # workspace as it found it: rerunning the review is the whole repair.
-        # Without this a review step -- agentic, so not "deterministic" --
-        # fell through to retry_workflow, and a visual review whose preview
-        # would not start re-implemented the Job from scratch.
-        def review_rerun_in_place?
-          return false unless step_kind&.review_gate.present?
-
-          problem = Problem::Kind.resolve(classification&.classification)
-          problem.present? && problem.scope == :run && problem.default_remediation == :retry_step
         end
       end
 

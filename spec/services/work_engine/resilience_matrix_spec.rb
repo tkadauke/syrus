@@ -362,7 +362,7 @@ RSpec.describe "Work engine resilience regression matrix" do
       auto_executable: true,
       setup: lambda {
         _job, workflow, step, run = matrix_graph
-        fail_run!(workflow, step, run, classification: "transient_process_failure", retryable: true, step_kind: "prepare")
+        fail_run!(workflow, step, run, classification: "git_transport_transient", retryable: true, step_kind: "prepare")
         { run_id: run.id }
       }
     },

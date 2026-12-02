@@ -6,7 +6,7 @@ module AgentInsights
   #
   # Unlike Implement, this step does NOT commit changes — the insight agent
   # is read-only. No diff is captured; `auto_close` follows on success.
-  class RunStep < Syrus::Host::StepHandlerBase
+  class RunStep < Syrus::Host::StepBase
     KNOWN_PENDING_INSIGHT_LIMIT = 50
     KNOWN_RESOLVED_INSIGHT_LIMIT = 25
     RECENT_JOB_LIMIT = 50

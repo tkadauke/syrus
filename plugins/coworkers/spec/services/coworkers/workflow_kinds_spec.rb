@@ -5,6 +5,12 @@ RSpec.describe "Coworkers workflow kinds declaration" do
     PluginRecord.find_or_create_by!(name: "coworkers").update!(enabled: enabled, disableable: true)
   end
 
+  it "declares a fresh retry when coworker memory persistence fails" do
+    expect(Coworkers::RunStep.recovery_for(:coworker_memory_persistence_failed)).to have_attributes(
+      with: :retry_step, automatic: true, session: :fresh, target: :self
+    )
+  end
+
   it "loads and unloads the coworker Job, trigger, step, and work-definition entries with the plugin" do
     enable!(true)
 

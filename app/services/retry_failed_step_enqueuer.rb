@@ -47,11 +47,11 @@ class RetryFailedStepEnqueuer
       .detect { |candidate| !candidate.retry_until_barrier_superseded? } ||
       unstarted_retry_step_for(workflow) ||
       cancelled_publication_step_for(workflow)
-    step = grade_loop_restart_step_for(step) if grade_loop_failure?(step)
+    step = recovery_target_for(step, target: :iteration) if grade_loop_failure?(step)
     return unless step
     return if crosses_uncleared_retry_until_barrier?(step)
 
-    step
+    declared_recovery_target(step)
   end
 
   # The Run that speaks for the Step's failure: its latest Run, unless that
@@ -102,16 +102,20 @@ class RetryFailedStepEnqueuer
   private_class_method :unstarted_cancelled_retry?
 
   def self.grade_loop_failure?(step)
-    step&.loop_id.present? &&
-      step.workflow.steps.where(loop_id: step.loop_id, kind: "grader_collect").exists?
+    step&.loop_id.present? && Step::Kind.handler_for(step.kind).recovery_loop_family == :grade
   end
 
-  def self.grade_loop_restart_step_for(step)
-    return step if step.kind == "grader_fanout"
+  def self.recovery_target_for(step, target:)
+    Step::Kind.handler_for(step.kind).recovery_target_for(step, target: target)
+  end
 
-    Workflows::StepPreloader.sorted(
-      step.workflow.steps.where(kind: "grader_fanout", loop_id: step.loop_id, iteration: step.iteration)
-    ).first || step
+  def self.declared_recovery_target(step)
+    run = failure_evidence_run(step)
+    code = run&.run_failure_classification&.classification || step.details.to_h["failure_code"]
+    declaration = Step::Kind.recovery_handler_for(step.kind).recovery_for(code)
+    return step if declaration.equal?(Steps::Base::UNDECLARED)
+
+    recovery_target_for(step, target: declaration.target)
   end
 
   def self.cancelled_grade_loop_restart_step_for(workflow)
@@ -119,7 +123,8 @@ class RetryFailedStepEnqueuer
     # cannot use an index and MySQL would filesort whole rows; this runs on
     # every Job page load. Sort in Ruby (Workflows::StepPreloader.sorted).
     collectors = Workflows::StepPreloader.sorted(
-      workflow.steps.where(kind: "grader_collect").where.not(loop_id: nil), descending: true
+      workflow.steps.where(kind: recovery_loop_kinds(Steps::GradeLoopMember, role: :collector)).where.not(loop_id: nil),
+      descending: true
     )
     inspected_loop_ids = {}
 
@@ -135,17 +140,20 @@ class RetryFailedStepEnqueuer
       next unless iteration_steps.any? { |candidate| candidate.runs.any? || candidate.failed? || candidate.succeeded? }
 
       cancelled_required = iteration_steps.any? do |candidate|
-        candidate.cancelled? && (candidate.kind != "grader" || candidate.details.to_h.fetch("required", true))
+        candidate.cancelled? &&
+          (Step::Kind.handler_for(candidate.kind).recovery_loop_role != :fanout_member ||
+            candidate.details.to_h.fetch("required", true))
       end
       next unless cancelled_required
 
-      fanout = iteration_steps.find { |candidate| candidate.kind == "grader_fanout" }
+      fanout = recovery_target_for(collector, target: :iteration)
       return fanout if fanout
     end
 
     nil
   end
-  private_class_method :grade_loop_failure?, :grade_loop_restart_step_for, :cancelled_grade_loop_restart_step_for
+  private_class_method :grade_loop_failure?, :recovery_target_for, :declared_recovery_target,
+    :cancelled_grade_loop_restart_step_for
 
   # grader_collect fails "due to infrastructure" (TRANSIENT_ONLY_FAILURE) when
   # every failing required grader failed for a transient reason. Re-running the
@@ -172,13 +180,28 @@ class RetryFailedStepEnqueuer
   # finished -- a dead-end retry. Every other "grader" Step sharing this
   # one's loop_id/iteration and still failed needs the same reopen + Run.
   def self.failed_grader_siblings(step)
-    return [] unless step&.kind == "grader"
+    return [] unless recovery_loop_member?(step, Steps::GradeLoopMember, role: :fanout_member)
 
     Workflows::StepPreloader.sorted(
       step.workflow.steps
-        .where(kind: "grader", state: "failed", loop_id: step.loop_id, iteration: step.iteration)
+        .where(kind: recovery_loop_kinds(Steps::GradeLoopMember, role: :fanout_member), state: "failed",
+          loop_id: step.loop_id, iteration: step.iteration)
         .where.not(id: step.id)
     )
+  end
+
+  def self.recovery_loop_kinds(family, role:)
+    Step::Kind.entries.filter_map do |entry|
+      handler = entry.handler_class
+      entry.kind if handler.recovery_loop_family == family.recovery_loop_family && handler.recovery_loop_role == role
+    end
+  end
+
+  def self.recovery_loop_member?(step, family, role:)
+    return false unless step
+
+    handler = Step::Kind.handler_for(step.kind)
+    handler.recovery_loop_family == family.recovery_loop_family && handler.recovery_loop_role == role
   end
 
   def self.crosses_uncleared_retry_until_barrier?(step)
@@ -221,12 +244,7 @@ class RetryFailedStepEnqueuer
       .first
     return unless publication_step&.cancelled? && publication_step.runs.none?
 
-    workflow.steps
-      .where(state: "cancelled")
-      .where("position <= ?", publication_step.position)
-      .where.missing(:runs)
-      .reorder(:position, :id)
-      .first
+    publication_step
   end
 
   def initialize(workflow:, parent_session_id: nil, prompt: nil, agent_provider: nil, disable_session_resume: false,
@@ -272,9 +290,15 @@ class RetryFailedStepEnqueuer
     failed_step = targeted_failed_step || self.class.failed_step_for(workflow)
     return failure("No failed step to retry.") unless failed_step
     failed_step = self.class.infrastructure_failed_grader_for(failed_step) || failed_step
+    recovery_source_step = recovery_source_step_for(failed_step)
+    recovery_branch = if recovery_source_step != failed_step
+      recovery_branch_for(failed_step, through: recovery_source_step)
+    else
+      [ failed_step ]
+    end
     return rebuild_merge_train if terminal_merge_train_rebuild_required?
 
-    remediation = remediation_for(failed_step)
+    remediation = remediation_for(recovery_source_step)
     return rebuild_merge_train if remediation.rebuild_unit?
     return failure("Failed step requires a new workflow attempt.") unless remediation.resume_step?
     if (blocker = active_work_blocker)
@@ -286,11 +310,12 @@ class RetryFailedStepEnqueuer
     # reschedules instead of giving up.
     # One active Run per Step. A Step can be failed while its Run is still
     # live; retrying it would run the Step twice at once.
-    if failed_step.runs.active.exists?
-      return failure("Step ##{failed_step.id} still has an active Run; wait for it to finish before retrying.")
+    active_step_id = Run.active.where(step_id: recovery_branch.map(&:id)).pick(:step_id)
+    if active_step_id
+      return failure("Step ##{active_step_id} still has an active Run; wait for it to finish before retrying.")
     end
 
-    consume_step_remediation_override!(failed_step)
+    consume_step_remediation_override!(recovery_source_step)
     reopen_workflow_for_retry!
     if grade_loop_restart_retry?(failed_step)
       restart_step = restart_grade_loop!(failed_step)
@@ -311,7 +336,12 @@ class RetryFailedStepEnqueuer
 
     sibling_graders = self.class.failed_grader_siblings(failed_step)
 
-    reopen_step!(failed_step)
+    rewound_branch = if recovery_source_step != failed_step
+      rewind_recovery_branch!(recovery_branch)
+    else
+      reopen_step!(failed_step)
+      [ failed_step ]
+    end
     sibling_graders.each { |sibling| reopen_step!(sibling) }
     reopen_collect_barrier_after_grader!(failed_step)
     revive_cancelled_downstream_steps!(failed_step)
@@ -322,6 +352,7 @@ class RetryFailedStepEnqueuer
     end
 
     run = create_run_for!(failed_step)
+    rewound_branch.drop(1).each { |step| create_run_for!(step) }
     sibling_graders.each { |sibling| create_run_for!(sibling) }
 
     Result.new(run: run, workflow: workflow, step: failed_step, error: nil)
@@ -330,9 +361,14 @@ class RetryFailedStepEnqueuer
   def targeted_failed_step
     return unless failed_step
     return failed_step if failed_step.workflow_id == workflow.id &&
-      (failed_step.failed? || failed_step.cancelled? || self.class.unstarted_retry_behind_failure?(failed_step))
+      (failed_step.failed? || failed_step.cancelled? || declared_recovery_target?(failed_step) ||
+        self.class.unstarted_retry_behind_failure?(failed_step))
 
-    raise ArgumentError, "targeted retry Step must be a failed or cancelled Step in Workflow ##{workflow.id}"
+    raise ArgumentError, "targeted retry Step must be failed, cancelled, or a declared recovery target in Workflow ##{workflow.id}"
+  end
+
+  def declared_recovery_target?(step)
+    step.succeeded? && recovery_source_step_for(step) != step
   end
 
   def retry_parent_session_id
@@ -347,11 +383,21 @@ class RetryFailedStepEnqueuer
   # step or template override take precedence later without this call site
   # learning about them.
   def remediation_for(failed_step)
-    Remediation::Resolver.call(
+    return Remediation[:resume_step, source: :step_override] if parent_session_id.present?
+
+    remediation = Remediation::Resolver.call(
       problem: problem_for(failed_step),
       step: failed_step,
       workflow: workflow
     )
+    self.class.normalize_declared_remediation(remediation)
+  end
+
+  def self.normalize_declared_remediation(remediation)
+    return remediation unless remediation.source == :step_declaration
+    return remediation if remediation.action.in?(%i[restart_workflow rebuild_unit defer escalate fail])
+
+    Remediation[:resume_step, source: :step_declaration]
   end
 
   # A step-instance remediation override (Remediation::Resolver tier 1) is a
@@ -369,7 +415,9 @@ class RetryFailedStepEnqueuer
   end
 
   def problem_for(failed_step)
-    Problem::Kind.resolve(failed_step.details.to_h["failure_code"])&.then { |entry| Problem[entry.code] }
+    code = self.class.failure_evidence_run(failed_step)&.run_failure_classification&.classification ||
+      failed_step.details.to_h["failure_code"]
+    Problem::Kind.resolve(code)&.then { |entry| Problem[entry.code] }
   end
 
   public
@@ -443,6 +491,49 @@ class RetryFailedStepEnqueuer
     end
   end
 
+  # A branch recovery target can precede the Step that recorded the failure.
+  # Re-enter the whole completed branch so every validation step judges the
+  # new branch head, then let the trailing publication run again. The failed
+  # publication remains the source of remediation evidence even though the
+  # new Run starts at the earlier branch-head Step.
+  def recovery_branch_for(target, through:)
+    branch = []
+    cursor = target
+    while cursor
+      branch << cursor
+      break if cursor.id == through.id
+
+      cursor = cursor.next_step
+    end
+    unless branch.last&.id == through.id
+      raise Error, "Recovery target Step #{target.id} does not lead to source Step #{through.id}"
+    end
+    if branch.any? { |step| !step.terminal? }
+      states = branch.to_h { |step| [ step.id, step.state ] }
+      raise Error, "Recovery branch contains active Steps: #{states.inspect}"
+    end
+
+    branch
+  end
+
+  def rewind_recovery_branch!(branch)
+    Step.transaction do
+      branch.each { |step| revive_terminal_step!(step) }
+    end
+    branch
+  end
+
+  def recovery_source_step_for(target)
+    return target unless target.succeeded?
+
+    candidates = Workflows::StepPreloader.sorted(
+      workflow.steps.where(state: "failed").where("position >= ?", target.position), descending: true
+    )
+    candidates.find do |candidate|
+      self.class.send(:declared_recovery_target, candidate).id == target.id
+    end || target
+  end
+
   def retryable_cancelled_grade_loop_step?(step)
     latest_run = step.latest_run
     grade_loop_failure?(step) && (latest_run&.failed? || latest_run&.cancelled?)
@@ -465,7 +556,8 @@ class RetryFailedStepEnqueuer
     reopen_step!(fanout)
     workflow.steps
       .where(loop_id: fanout.loop_id, iteration: fanout.iteration, state: "cancelled")
-      .where(kind: %w[grader grader_collect])
+      .where(kind: self.class.recovery_loop_kinds(Steps::GradeLoopMember, role: :fanout_member) +
+        self.class.recovery_loop_kinds(Steps::GradeLoopMember, role: :collector))
       .find_each do |step|
         revive_cancelled_step!(step)
       end
@@ -518,7 +610,10 @@ class RetryFailedStepEnqueuer
     dispatcher = StepDispatcher.new(workflow, advancing_from: step)
     loop_node = dispatcher.send(:loop_node_for, step)
     return unless loop_node&.fetch("type", nil) == "retry_until"
-    return unless Array(loop_node["check"]).map(&:to_s).include?("grader_collect")
+    return unless Array(loop_node["check"]).map(&:to_s).any? do |kind|
+      handler = Step::Kind.handler_for(kind)
+      handler.recovery_loop_family == :grade && handler.recovery_loop_role == :collector
+    end
 
     loop_node
   end
@@ -689,6 +784,11 @@ class RetryFailedStepEnqueuer
     step.update_details_columns!(attributes.delete(:details), **attributes)
   end
 
+  def revive_terminal_step!(step)
+    attributes = revived_cancelled_step_attributes(step)
+    step.update_details_columns!(attributes.delete(:details), **attributes)
+  end
+
   def revived_cancelled_step_attributes(step)
     {
       state: "queued",
@@ -711,21 +811,23 @@ class RetryFailedStepEnqueuer
   # Looking the collect step up directly by loop_id/iteration is correct
   # under either topology.
   def downstream_start_after(failed_step)
-    return failed_step.next_step unless failed_step.kind == "grader"
+    unless self.class.recovery_loop_member?(failed_step, Steps::GradeLoopMember, role: :fanout_member)
+      return failed_step.next_step
+    end
 
     collect_step_for(failed_step)&.next_step
   end
 
   def collect_step_for(failed_step)
     workflow.steps.find_by(
-      kind: "grader_collect",
+      kind: self.class.recovery_loop_kinds(Steps::GradeLoopMember, role: :collector),
       loop_id: failed_step.loop_id,
       iteration: failed_step.iteration
     )
   end
 
   def reopen_collect_barrier_after_grader!(failed_step)
-    return unless failed_step.kind == "grader"
+    return unless self.class.recovery_loop_member?(failed_step, Steps::GradeLoopMember, role: :fanout_member)
 
     collect = collect_step_for(failed_step)
     return unless collect&.failed? || (collect&.cancelled? && collect.runs.none?)

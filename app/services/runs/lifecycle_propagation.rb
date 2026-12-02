@@ -1,5 +1,17 @@
 module Runs
   class LifecyclePropagation
+    def self.in_place_retry_classification?(classification, step: nil, run: nil)
+      return false unless classification.retryable && step
+
+      declaration = Step::Kind.recovery_handler_for(step.kind).recovery_for(classification.classification)
+      return false if declaration.equal?(Steps::Base::UNDECLARED) || !declaration.in_place?
+
+      # A retry-until loop owns iteration recovery. Let its collector observe
+      # the failed member and decide whether to regrade, repair, or stop;
+      # intercepting the failure here bypasses repeated-timeout escalation.
+      !(declaration.target == :iteration && step.respond_to?(:loop_id) && step.loop_id.present?)
+    end
+
     def self.cancelled!(run) = new(run).cancelled!
     def self.failed!(run) = new(run).failed!
     def self.cascade_failure!(run) = new(run).cascade_failure!
@@ -146,7 +158,7 @@ module Runs
     end
 
     def in_place_retry_classification?(classification)
-      classification.retryable && classification.classification.in?(AutoRetryAttempt::IN_PLACE_STEP_CLASSIFICATIONS)
+      self.class.in_place_retry_classification?(classification, step:, run:)
     end
 
     def in_place_step_retry_limit(classification)

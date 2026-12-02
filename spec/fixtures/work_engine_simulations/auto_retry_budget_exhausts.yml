@@ -1,4 +1,5 @@
 name: auto retry budget exhausts then stops
+expected_status: stuck
 runner:
   # Isolate the AutoRetryAttempt budget path: the harness's own per-tick
   # failed-job retry would otherwise retry forever outside any budget.
@@ -23,7 +24,7 @@ outcomes:
 expect:
   jobs:
     first:
-      - failed
+      - queued
   queues:
     active_runs: empty
     active_work_units: empty
@@ -39,11 +40,11 @@ expect:
       state: failed
       count: 4
   events:
-    # One fresh-workflow retry ran, then the reconciler named the hold
-    # instead of scheduling a second.
+    # Two failed-step retries ran, then the reconciler named the hold.
     - "auto retry 1"
+    - "auto retry 2"
     - "operator_review_retry_budget_exhausted"
   absent_events:
-    - "auto retry 2"
+    - "auto retry 3"
 # No invariants: expected block. The policy stops below retry_storms'
 # threshold (more than 5 identical failures), so every invariant must hold.

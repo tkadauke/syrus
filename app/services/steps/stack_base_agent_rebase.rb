@@ -16,6 +16,9 @@ module Steps
   # replay then applies without the agent, and the grade loop after this
   # step repairs the tree with landing_fix.
   class StackBaseAgentRebase < Base
+    include PublicationStep
+
+    def self.recovery_publication_role = :branch_head
     def call
       workspace.setup
       git = streaming_git(env: { "GIT_TERMINAL_PROMPT" => "0", "GIT_EDITOR" => "true" })

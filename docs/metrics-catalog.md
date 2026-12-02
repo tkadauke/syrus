@@ -51,6 +51,7 @@ are computed at read time with `rate()`.
 | `syrus_provider_sessions_rows` | gauge | — | no | Total provider_sessions row count (GLOBAL -- aggregate with max by, never sum) |
 | `syrus_queue_completed_total` | counter | — | no | Solid Queue executions that finished -- pairs with syrus_global_queue_ready_count for the queue-starved alert |
 | `syrus_queue_table_rows` | gauge | — | no | Total Solid Queue row count across every table, the table-level companion to syrus_global_queue_orphaned_rows (GLOBAL -- aggregate with max by, never sum) |
+| `syrus_recovery_undeclared_total` | counter | — | no | Terminal workflow recovery plans requiring an operator because no handler recovery was declared |
 | `syrus_recurring_job_last_success_seconds` | gauge | `job` | no | Seconds since a config/recurring.yml job last completed successfully -- a job that stops succeeding grows this instead of vanishing (GLOBAL -- aggregate with max by, never sum) |
 | `syrus_repositories_main_branch_broken_count` | gauge | — | no | Repositories whose default branch health is currently broken -- StepDispatcher pauses every workflow instance-wide, including landing, while this is nonzero (GLOBAL -- aggregate with max by, never sum) |
 | `syrus_repository_commit_distance_lookups_total` | counter | `outcome` | no | Repository commit-distance lookups by outcome (cache_hit, cache_miss, refreshed, coalesced_wait), from every process (GLOBAL -- aggregate with max by, never sum) |

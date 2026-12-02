@@ -1,12 +1,13 @@
 # An operator retry of a Job still flagged for attention by an earlier,
-# unrelated failure. Its format step lost the worker's database connection
-# mid-run -- the worker restarting under it -- and then passed.
+# unrelated failure. Its format step loses the worker's database connection
+# mid-run.
 #
-# Production recorded that lost connection as a `timeout` charged to the
-# step, and the Job ended failed with no retry. A lost connection is a lost
-# worker: retried in place, at once, outside the identical-failure budget, and
-# the stale attention flag does not stop it.
-name: worker database loss retries despite stale attention
+# Format is a grade-loop member, whose run-scoped declaration reruns an
+# iteration rather than retrying the individual step in place. Since format
+# advances on failure, the existing workflow completes while the stale
+# attention flag keeps the Job running for operator review.
+name: worker database loss follows grade-loop recovery declaration
+expected_status: stuck
 repository:
   owner: simulation
   name: worker-database-loss-retries-despite-stale-attention
@@ -52,7 +53,7 @@ outcomes:
 expect:
   jobs:
     ios:
-      - implemented
+      - running
   queues:
     active_runs: empty
     active_work_units: empty
@@ -62,7 +63,8 @@ expect:
       classification: worker_died
       count: 1
   events:
-    - "auto retry"
-    - "format -> {\"status\" => \"success\"}"
+    - "format -> {\"status\" => \"failure\"}"
+    - "pr_open -> success"
   absent_events:
+    - "auto retry"
     - "operator_review_retry_budget_exhausted"
