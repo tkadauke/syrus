@@ -39,12 +39,43 @@ module Syrus
       )))
     end
 
-    def backup_export(user:)
-      dispatch(:backup_export, Syrus::Plugin::MemoryStore::BackupExportContext.new(user:))
+    def backup_export(user:, output:, max_records: Syrus::MemoryBackup::DEFAULT_MAX_RECORDS,
+                      max_bytes: Syrus::MemoryBackup::DEFAULT_MAX_BYTES)
+      return unless capability_available?(:backup_export)
+
+      records = dispatch(:backup_export, Syrus::Plugin::MemoryStore::BackupExportContext.new(user:))
+      return unless records
+
+      Syrus::MemoryBackup::Writer.new(output, max_records:, max_bytes:).write(records)
     end
 
-    def backup_import(user:, source:)
-      dispatch(:backup_import, Syrus::Plugin::MemoryStore::BackupImportContext.new(user:, source:))
+    def backup_validate(source:, max_records: Syrus::MemoryBackup::DEFAULT_MAX_RECORDS,
+                        max_bytes: Syrus::MemoryBackup::DEFAULT_MAX_BYTES)
+      reader = Syrus::MemoryBackup::Reader.new(source, max_records:, max_bytes:)
+      reader.validate
+    ensure
+      reader&.close
+    end
+
+    def backup_dry_run_import(user:, source:, conflict_policy: :skip, **limits)
+      backup_import(user:, source:, conflict_policy:, dry_run: true, **limits)
+    end
+
+    def backup_import(user:, source:, conflict_policy: :skip, dry_run: false,
+                      max_records: Syrus::MemoryBackup::DEFAULT_MAX_RECORDS,
+                      max_bytes: Syrus::MemoryBackup::DEFAULT_MAX_BYTES)
+      return unless capability_available?(:backup_import)
+
+      policy = conflict_policy.to_sym
+      raise ArgumentError, "unsupported conflict policy #{conflict_policy.inspect}" unless Syrus::MemoryBackup::CONFLICT_POLICIES.include?(policy)
+
+      reader = Syrus::MemoryBackup::Reader.new(source, max_records:, max_bytes:)
+      reader.validate # The provider cannot mutate until the entire stream is valid.
+      dispatch(:backup_import, Syrus::Plugin::MemoryStore::BackupImportContext.new(
+        user:, records: reader.each_record, conflict_policy: policy, dry_run:
+      ))
+    ensure
+      reader&.close
     end
 
     def selective_deletion(user:, ids:)
@@ -53,6 +84,10 @@ module Syrus
 
     def user_purge(user:)
       dispatch(:user_purge, Syrus::Plugin::MemoryStore::UserPurgeContext.new(user:))
+    end
+
+    class << self
+      alias_method :backup_purge, :user_purge
     end
 
     def dispatch(operation, context)

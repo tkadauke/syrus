@@ -155,6 +155,7 @@ module Syrus
         PendingActionAuthorizedToolCall: "PendingActions::AuthorizedToolCall",
         PendingActionPermissionManagement: "PendingActions::PermissionManagement",
         Memory: "Syrus::Memory",
+        MemoryBackup: "Syrus::MemoryBackup",
         PromptsMemoryContext: "Prompts::MemoryContext",
         PromptsAdversarialReview: "Prompts::AdversarialReview",
         McpAuthorizationSupport: "Mcp::Tools::AuthorizationSupport",
@@ -652,7 +653,8 @@ module Syrus
         BaseBranchHealth: [ "Core constant used by the main-branch health plugin; the value itself is the supported contract.", %w[] ],
         RepairClassifier: [ "Core constant used by the main-branch health plugin; the value itself is the supported contract.", %w[] ],
         WorkPolicyVeto: [ "Main-branch health plugin access to a core workflow/landing internal; only the listed members are supported and everything else on it is internal.", %w[new] ],
-        Memory: [ "Discovers and safely invokes declared agent-memory capabilities; storage formats and ranking are not promised.", %w[contract_version capabilities capability_available? available? prompt_context chat_context_lines chat_instructions selected_review_memories backup_export backup_import selective_deletion user_purge] ],
+        Memory: [ "Discovers and safely invokes declared agent-memory capabilities, including the portable backup lifecycle; provider ranking is not promised.", %w[contract_version capabilities capability_available? available? prompt_context chat_context_lines chat_instructions selected_review_memories backup_export backup_validate backup_dry_run_import backup_import backup_purge selective_deletion user_purge] ],
+        MemoryBackup: [ "Defines and validates the versioned streaming syrus.memory-backup interchange format; provider-private storage is not promised.", %w[FORMAT VERSION CONFLICT_POLICIES Result ImportResult Error UnsupportedVersion InvalidBackup LimitExceeded] ],
         PromptsMemoryContext: [ "Renders the agent-memory prompt context for a user and repositories; ranking and prompt wording are not promised.", %w[new to_s] ],
         PromptsAdversarialReview: [ "Bases plugin review prompts that reuse the adversarial-review prompt; overridable hooks beyond new are not promised.", %w[new] ],
         McpAuthorizationSupport: [ "Raises AuthorizationError and creates pending coworker approvals for plugin tool calls; permission evaluation is not promised.", %w[AuthorizationError pending_coworker_approval pending_coworker_plugin_approval with_server_context] ],
@@ -845,7 +847,7 @@ module Syrus
         ExecutionLocal: [ "Runs an execution request on the local worker; process implementation details are not promised.", %w[new run] ],
         BackendExceptionLogging: [ "Records a background-job exception through the host error pipeline; storage and reporting are not promised.", %w[ingest_job] ],
         SkipIfPending: [ "Prevents duplicate queued instances of a plugin job; queue-lock implementation details are not promised.", %w[] ],
-        MemoryStore: [ "Defines memory-store contract version 1, capability contexts, and provider declarations; storage formats are not promised.", %w[CONTRACT_VERSION PromptContext ChatContext ChatInstructionsContext ReviewSelectionContext BackupExportContext BackupImportContext SelectiveDeletionContext UserPurgeContext] ]
+        MemoryStore: [ "Defines memory-store contract version 1, capability contexts, and provider declarations; provider-private storage is not promised.", %w[CONTRACT_VERSION PromptContext ChatContext ChatInstructionsContext ReviewSelectionContext BackupExportContext BackupImportContext SelectiveDeletionContext UserPurgeContext] ]
       }.freeze
 
       DOMAIN_CONTRACTS = {

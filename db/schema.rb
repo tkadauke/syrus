@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_140639) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_212015) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -180,8 +180,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_140639) do
     t.datetime "last_verified_at"
     t.datetime "expires_at"
     t.string "visibility"
+    t.string "portable_id", null: false
     t.index ["deleted_at"], name: "index_agent_memory_entries_on_deleted_at"
     t.index ["deleted_by_user_id"], name: "index_agent_memory_entries_on_deleted_by_user_id"
+    t.index ["portable_id"], name: "index_agent_memory_entries_on_portable_id", unique: true
     t.index ["scope_id", "published", "scope"], name: "index_agent_memory_entries_on_scope_id_and_published_and_scope"
     t.index ["user_id", "scope", "scope_id"], name: "index_agent_memory_entries_on_user_id_and_scope_and_scope_id"
   end

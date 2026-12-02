@@ -2529,11 +2529,15 @@ end
 The provisional prompt/chat/reviewer capabilities are `prompt_context`,
 `chat_context_lines`, `chat_instructions`, and `selected_review_memories`.
 The data-management capabilities are `selective_deletion` and `user_purge`.
-Portable `backup_export` and `backup_import` are provisional declarations;
-their presence is discoverable, but this contract does not define a backup
-format. All memory-store capabilities remain provisional while `agent_memory`
-is their only independent in-tree implementation. Do not declare a capability
-until the provider implements its method.
+Portable `backup_export` and `backup_import` are provisional declarations.
+Core wraps exported records in the versioned, checksummed
+`syrus.memory-backup` JSONL envelope and fully validates a bounded input stream
+before dispatching an import. Import providers receive an enumerator of
+validated portable records, an explicit `skip`, `overwrite`, or `fail`
+conflict policy, and a dry-run flag. All memory-store capabilities remain
+provisional while `agent_memory` is their only independent in-tree
+implementation. Do not declare a capability until the provider implements its
+method.
 
 `Syrus::Host::Memory.contract_version`, `.capabilities`, and
 `.capability_available?` provide discovery. Operation helpers return empty
@@ -2543,9 +2547,10 @@ provider fails. Run `it_behaves_like "a valid memory_store provider"` from
 a declared method or has the wrong one-context-argument signature.
 
 The bundled `agent_memory` plugin is the full reference implementation for the
-current prompt, chat, reviewer-selection, selective-deletion, and per-user
-purge surface. Backup capabilities remain undeclared until a portable format
-exists. The tools
+current prompt, chat, reviewer-selection, portable backup, selective-deletion,
+and per-user purge surface. Portable memory backup is per-user interchange,
+not a whole-instance Local Backups snapshot: credentials, database ids, audit
+rows, soft-deleted entries, and other installation state are excluded. The tools
 (`write_memory`, `read_memory`, `search_memories`, `list_memories`,
 `delete_memory`, `publish_memory`, `unpublish_memory`,
 `admin_read_memory_audit_history`) come from its own `mcp_tool_set` and

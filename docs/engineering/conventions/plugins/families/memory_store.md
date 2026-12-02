@@ -19,11 +19,11 @@ Use `it_behaves_like "a valid memory_store provider"` from `syrus/plugin/test_ki
 ### `backup_import`
 
 - Composition: `first_claim`
-- Absent result: `false`
+- Absent result: `nil`
 - Provider decline: `nil`
 - Tier: `provisional`
 - Context: `Syrus::Plugin::MemoryStore::BackupImportContext`
-- Return shape: `TrueClass or FalseClass`
+- Return shape: `Object`
 
 ### `chat_context_lines`
 
