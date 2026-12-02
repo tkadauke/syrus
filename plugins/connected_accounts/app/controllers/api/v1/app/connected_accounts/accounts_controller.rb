@@ -25,7 +25,7 @@ module Api::V1::App::ConnectedAccounts
       provider = params.require(:memory_store).require(:provider).to_s
       available = Syrus::Host::Memory.providers.pluck(:key)
       unless available.include?(provider)
-        return render_error("unknown_memory_store", "The selected memory provider is unavailable", status: :unprocessable_content)
+        return render_error("unknown_memory_store", I18n.t("connected_accounts.errors.unknown_memory_store"), status: :unprocessable_content)
       end
 
       Syrus::Host::Current.user.update!(memory_store_provider: provider)
