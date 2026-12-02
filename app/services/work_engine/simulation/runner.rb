@@ -1691,8 +1691,7 @@ module WorkEngine
       def in_place_step_retry_scheduled?(run)
         AutoRetryAttempt.pending.where(
           run_id: run.id,
-          retry_kind: "failed_step",
-          failure_classification: AutoRetryAttempt::IN_PLACE_STEP_CLASSIFICATIONS
+          retry_kind: "failed_step"
         ).exists?
       end
 

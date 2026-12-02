@@ -93,7 +93,7 @@ RSpec.describe App::JobRetryActions do
   describe "when the declaration conflicts with the work-definition retry gate" do
     it "requires an operator decision and hides the doomed retry-in-place action" do
       job = Factories.job_record(user: user, repository: repo, state: "failed")
-      _workflow, step = build_failed_workflow(job, failed_step_kind: "coverage_analyze")
+      _workflow, step = build_failed_workflow(job, trigger_kind: "replay", failed_step_kind: "coverage_analyze")
       classify_failure(step, classification: "git_state_corrupt")
 
       actions = actions_for(job)
