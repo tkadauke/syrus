@@ -1,3 +1,5 @@
+require "set"
+
 module BuildCache
   module XcodeCompilerCas
     class MaintenanceJob < Syrus::Host::PluginJob
@@ -15,7 +17,8 @@ module BuildCache
 
       def fan_out(mode, reason, user_id, request_id)
         queues = live_resume_queues
-        return maintain_local(mode, reason, user_id, request_id) if queues.empty?
+        return maintain_local(mode, reason, user_id, request_id) if queues.empty? && macos_host?
+        return { "dispatched_roots" => 0 } if queues.empty?
 
         queues.each do |queue|
           self.class.set(queue: queue).perform_later(mode, reason, user_id, request_id)
@@ -34,13 +37,26 @@ module BuildCache
       end
 
       def live_resume_queues
+        mac_hostnames = mac_worker_hostnames
         SolidQueue::Process.where.not(last_heartbeat_at: nil).flat_map do |process|
-          next [] unless process.last_heartbeat_at >= InstanceVersion::HEARTBEAT_STALE_THRESHOLD.ago
+          next [] unless mac_hostnames.include?(process.hostname.to_s)
+          next [] unless process.last_heartbeat_at >= Syrus::Host::InstanceVersion::HEARTBEAT_STALE_THRESHOLD.ago
 
-          InstanceVersion.queue_names(process.metadata&.dig("queues")).grep(/\Aresume-/)
+          Syrus::Host::InstanceVersion.queue_names(process.metadata&.dig("queues")).grep(/\Aresume-/)
         end.uniq
       rescue NameError, ActiveRecord::StatementInvalid
         []
+      end
+
+      def mac_worker_hostnames
+        Syrus::Host::InstanceVersion.fresh.where(role: "worker").filter_map do |worker|
+          os_values = Array(worker.capabilities.to_h["os"] || worker.capabilities.to_h[:os]).map(&:to_s)
+          worker.hostname.to_s if os_values.include?("macos")
+        end.to_set
+      end
+
+      def macos_host?
+        RbConfig::CONFIG.fetch("host_os", RUBY_PLATFORM).match?(/darwin/i)
       end
 
       def cache_root
