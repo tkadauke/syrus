@@ -11,7 +11,10 @@ module ConnectedAccounts
       secret = token.to_s
       raise Error, "token is required" if secret.blank?
       validation = declaration.call("validate", Provider::ValidateContext.new(access_token: secret)).to_h.stringify_keys
-      raise Error, validation["message"].presence || "provider rejected the token" unless validation["healthy"]
+      unless validation["healthy"]
+        message = validation["message"].presence || "provider rejected the token"
+        raise Error, CredentialStore::Broker.redact(message, extra_secrets: [ secret ])
+      end
       origins = declaration.api_origins
       raise Error, "provider API origins are not configured" if origins.empty?
       display_label = identity_label(declaration, secret) || safe_label(label, secret)
