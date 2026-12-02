@@ -1,0 +1,12 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"skills\":[{\"summary\":\"Run the focused regression before changing the implementation.\"}],\"requires_confirmation\":false}"
+      }
+    ]
+  }
+}

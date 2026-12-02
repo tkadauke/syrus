@@ -1,0 +1,9 @@
+project:
+  id: cognition_memory
+  label: "Cognition memory plugin"
+  kind: plugin
+
+grade:
+  - type: rspec
+    deps:
+      - "//:plugin-api"
