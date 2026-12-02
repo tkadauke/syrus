@@ -45,6 +45,13 @@
     "never": "Numquam",
     "read_only": "Hanc rationem ad ambitus solos legendos restringe",
     "reauthorize": "Iterum auctoriza",
-    "disconnect": "Disiunge"
+    "disconnect": "Disiunge",
+    "personal_token": {
+      "description": "Indicium API personale a te possessum adhibe. Probatur, encryptatur, neque iterum ostenditur.",
+      "label": "Titulus rationis tutus",
+      "token": "Indicium API personale",
+      "rotate": "Indicium renova",
+      "rotate_label": "Novum indicium API personale pro {{provider}}"
+    }
   }
 }

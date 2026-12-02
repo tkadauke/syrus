@@ -45,6 +45,13 @@
     "never": "Never",
     "read_only": "Restrict this account to read-only scopes",
     "reauthorize": "Reauthorize",
-    "disconnect": "Disconnect"
+    "disconnect": "Disconnect",
+    "personal_token": {
+      "description": "Use a personal API token owned by you. It is validated, encrypted, and never displayed again.",
+      "label": "Safe account label",
+      "token": "Personal API token",
+      "rotate": "Rotate token",
+      "rotate_label": "New personal API token for {{provider}}"
+    }
   }
 }
