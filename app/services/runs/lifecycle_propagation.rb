@@ -4,7 +4,12 @@ module Runs
       return false unless classification.retryable && step
 
       declaration = Step::Kind.recovery_handler_for(step.kind).recovery_for(classification.classification)
-      !declaration.equal?(Steps::Base::UNDECLARED) && declaration.in_place?
+      return false if declaration.equal?(Steps::Base::UNDECLARED) || !declaration.in_place?
+
+      # A retry-until loop owns iteration recovery. Let its collector observe
+      # the failed member and decide whether to regrade, repair, or stop;
+      # intercepting the failure here bypasses repeated-timeout escalation.
+      !(declaration.target == :iteration && step.loop_id.present?)
     end
 
     def self.cancelled!(run) = new(run).cancelled!

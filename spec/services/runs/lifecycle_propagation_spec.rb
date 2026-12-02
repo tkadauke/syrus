@@ -32,6 +32,16 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
 
       expect(described_class.in_place_retry_classification?(classification, step:, run:)).to be(true)
     end
+
+    it "leaves iteration recovery to an active retry-until loop" do
+      step.update!(kind: "grader", loop_id: "grade-loop", iteration: 1,
+        details: step.details.to_h.merge("failure_code" => "timeout"))
+      classification = AutoRetryFailureClassifier::Result.new(
+        classification: "timeout", retryable: true, reason: "timed out"
+      )
+
+      expect(described_class.in_place_retry_classification?(classification, step:, run:)).to be(false)
+    end
   end
 
   it "clears stale failure evidence when a run is later reconciled to succeeded" do
