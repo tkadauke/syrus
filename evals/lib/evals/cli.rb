@@ -4,7 +4,8 @@ module Evals
   class CLI
     class UsageError < StandardError; end
 
-    def initialize(argv)
+    def initialize(argv, stderr: $stderr)
+      @stderr = stderr
       @options = { provider: nil, user: nil, verbose: false, keep_workspace: false, list: false, results_path: ResultStore::HISTORY_PATH }
       @slugs = parse!(argv.dup)
     rescue UsageError => e
@@ -28,9 +29,9 @@ module Evals
       print_summary(results)
       results.all? { |r| r.passed && r.history_intact && r.verifier_error.blank? && r.agent_error.blank? }
     rescue UsageError => e
-      warn "evals: #{e.message}"
-      warn ""
-      warn usage
+      @stderr.puts "evals: #{e.message}"
+      @stderr.puts
+      @stderr.puts usage
       false
     end
 
