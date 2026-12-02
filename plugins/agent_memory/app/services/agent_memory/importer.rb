@@ -14,7 +14,7 @@ module AgentMemory
 
     def call
       begin
-        Entry.transaction do
+        Entry.transaction(requires_new: context.dry_run) do
           context.records.each { |record| import(record.stringify_keys) }
           raise ActiveRecord::Rollback if context.dry_run
         end
