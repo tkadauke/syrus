@@ -9600,11 +9600,12 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
   end
 
   it "does not schedule duplicate retry_workflow attempts for repeated worker_died repair ticks" do
-    assert_operator_reconcile_idempotent!(
+    assert_reconcile_idempotent!(
       step_kind: "implement",
       provider: "claude",
       classification: AutoRetryAttempt::WORKER_DIED_CLASSIFICATION,
-      reason: "worker process disappeared"
+      reason: "worker process disappeared",
+      expected_action: :retry_workflow
     )
   end
 
