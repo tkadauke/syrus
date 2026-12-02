@@ -14,6 +14,7 @@ la:
       saved: "Configuratio praebitoris servata est."
       read_only_scopes_not_in_catalog: "etiam in catalogo ambituum contineri debent"
     errors:
+      unknown_memory_store: "Praebitor memoriae electus praesto non est"
       array_of_strings: "series textuum esse debet"
       scope_ceiling_subset: "pars ambituum concessorum esse debet"
       unsupported_modes: "modos non sustentatos continet: %{modes}"
