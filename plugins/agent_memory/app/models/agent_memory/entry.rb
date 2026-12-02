@@ -26,12 +26,14 @@ module AgentMemory
     enum :scope, SCOPE.index_with(&:itself), validate: true
 
     validates :content, presence: true, length: { maximum: CONTENT_MAX_LENGTH }
+    validates :portable_id, presence: true, uniqueness: true
     validate :scope_id_matches_scope
     validate :published_only_for_repository_scope
     validate :deleted_by_requires_deleted_at
 
     after_create :emit_created_audit_event
     after_update :emit_updated_audit_event
+    before_validation :assign_portable_id, on: :create
 
     scope :active, -> { where(deleted_at: nil) }
     scope :deleted, -> { where.not(deleted_at: nil) }
@@ -69,6 +71,10 @@ module AgentMemory
     end
 
     private
+
+    def assign_portable_id
+      self.portable_id ||= SecureRandom.uuid
+    end
 
     def emit_created_audit_event
       AuditEvent.record!(

@@ -82,8 +82,8 @@ RSpec.describe Syrus::Memory, :reset_plugin_registry do
     expect(described_class.prompt_context(user: nil, repository_ids: [])).to eq("")
     expect(described_class.chat_context_lines(user: nil, repository_ids: [], byte_budget: 100)).to eq([])
     expect(described_class.selected_review_memories(user: nil, repository_id: nil, ids: [])).to eq([])
-    expect(described_class.backup_export(user: nil)).to be_nil
-    expect(described_class.backup_import(user: nil, source: Object.new)).to be(false)
+    expect(described_class.backup_export(user: nil, output: StringIO.new)).to be_nil
+    expect(described_class.backup_import(user: nil, source: StringIO.new)).to be_nil
     expect(described_class.selective_deletion(user: nil, ids: [])).to be(false)
     expect(described_class.user_purge(user: nil)).to be(false)
   end

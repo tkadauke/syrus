@@ -36,12 +36,15 @@ a narrower store, or losing one operation never causes core to call an
 undeclared method or pretend that a mutation succeeded.
 
 The operation contracts remain provisional while `agent_memory` is their only
-independent in-tree implementation.
+independent in-tree implementation. Core owns the versioned, checksummed
+`syrus.memory-backup` JSONL envelope and validates a complete bounded stream
+before passing records to a mutating provider. Providers own translation to and
+from that portable record shape and may implement export, import, or neither.
 
-`agent_memory` is the bundled reference for the complete current runtime
-surface. It deliberately does not declare backup import/export: the family
-reserves those discovery names, while the portable backup format remains a
-separate design and implementation concern.
+`agent_memory` is the bundled reference for the complete current runtime and
+portable-backup surface. Portable memory backups are per-user interchange;
+they are not Local Backups recovery artifacts and cannot restore an instance,
+database, credentials, audit history, or deleted records.
 
 ## Core host surface
 
