@@ -2751,7 +2751,7 @@ Supported members:
 
 Since: `0.1.16`
 
-Discovers and safely invokes declared agent-memory capabilities, including the portable backup lifecycle; provider ranking is not promised. Only the listed members are supported.
+Discovers and safely invokes declared agent-memory capabilities, including portable backup and durable purge lifecycle; provider ranking is not promised. Only the listed members are supported.
 
 Supported members:
 
@@ -2769,6 +2769,8 @@ Supported members:
 - `prompt_context`
 - `providers`
 - `selected_provider`
+- `provider`
+- `purge_operation_recorded?`
 - `selected_review_memories`
 - `selective_deletion`
 - `user_purge`
