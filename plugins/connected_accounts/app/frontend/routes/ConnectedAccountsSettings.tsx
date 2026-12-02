@@ -157,8 +157,17 @@ export default function ConnectedAccountsSettings() {
                   />
                   {store.display_name}
                 </label>
-                <Text className="text-sm">{t("memory.supported", { operations: store.capabilities.map((capability) => t(`memory.capabilities.${capability}`)).join(", ") })}</Text>
-                <Text className="text-sm">{t("memory.unsupported", { operations: unsupportedMemoryCapabilities(store.capabilities).map((capability) => t(`memory.capabilities.${capability}`)).join(", ") || t("memory.none") })}</Text>
+                <Text className="text-sm">
+                  {t("memory.supported", { operations: store.capabilities.map((capability) => t(`memory.capabilities.${capability}`)).join(", ") })}
+                </Text>
+                <Text className="text-sm">
+                  {t("memory.unsupported", {
+                    operations:
+                      unsupportedMemoryCapabilities(store.capabilities)
+                        .map((capability) => t(`memory.capabilities.${capability}`))
+                        .join(", ") || t("memory.none")
+                  })}
+                </Text>
               </Card>
             ))}
           </div>
@@ -211,7 +220,16 @@ export default function ConnectedAccountsSettings() {
   )
 }
 
-const memoryCapabilities = ["prompt_context", "chat_context_lines", "chat_instructions", "selected_review_memories", "selective_deletion", "user_purge", "backup_export", "backup_import"]
+const memoryCapabilities = [
+  "prompt_context",
+  "chat_context_lines",
+  "chat_instructions",
+  "selected_review_memories",
+  "selective_deletion",
+  "user_purge",
+  "backup_export",
+  "backup_import"
+]
 function unsupportedMemoryCapabilities(supported: string[]) {
   return memoryCapabilities.filter((capability) => !supported.includes(capability))
 }
