@@ -150,6 +150,25 @@ RSpec.describe AgentMemory::Store do
       expect(existing.reload.content).to eq("Original")
     end
 
+    it "matches real conflict handling for duplicate portable ids during dry runs" do
+      identical = portable_record("content" => "Repeated")
+      original = portable_record("content" => "First version")
+      replacement = original.merge("content" => "Second version")
+      records = [ identical, identical, original, replacement ]
+      audit_count = AgentMemory::AuditEvent.count
+
+      dry_run = import_records(*records, dry_run: true, conflict_policy: :overwrite)
+
+      expect(dry_run.counts).to eq(created: 2, skipped: 1, conflicted: 1, transformed: 1, failed: 0)
+      expect(AgentMemory::Entry.where(portable_id: records.pluck("portable_id"))).to be_empty
+      expect(AgentMemory::AuditEvent.count).to eq(audit_count)
+
+      imported = import_records(*records, conflict_policy: :overwrite)
+
+      expect(imported.counts).to eq(dry_run.counts)
+      expect(AgentMemory::Entry.find_by!(portable_id: original.fetch("portable_id")).content).to eq("Second version")
+    end
+
     it "persists and re-exports downgraded repository visibility as private" do
       record = portable_record("content" => "Keep this private", "visibility" => "repository")
 
