@@ -74,6 +74,17 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
     expect(parse_body.dig("error", "message")).to include("exceeds 16 bytes")
   end
 
+  it "localizes backup validation errors for the signed-in user" do
+    user.update!(locale: "de")
+    sign_in_as(user)
+
+    post "/api/v1/app/memories/backup/preview"
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "code")).to eq("validation_failed")
+    expect(parse_body.dig("error", "message")).to eq("Wähle eine Sicherungsdatei aus.")
+  end
+
   it "401s with a JSON error when signed out" do
     get "/api/v1/app/memories"
 

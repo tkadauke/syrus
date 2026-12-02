@@ -17,7 +17,8 @@ module Api
 
         def preview
           return unsupported(:backup_import) unless Syrus::Host::Memory.capability_available?(:backup_import)
-          return render_error("validation_failed", "Choose a backup file.", status: :unprocessable_content) unless params[:backup]
+          return render_error("validation_failed", I18n.t("server.agent_memory.memory_backups.choose_file"),
+            status: :unprocessable_content) unless params[:backup]
 
           bytes = read_bounded_upload(params[:backup])
           validation = Syrus::Host::Memory.backup_validate(source: StringIO.new(bytes))
@@ -39,17 +40,17 @@ module Api
         def create
           cached = verifier.verify(params[:preview_token].to_s).symbolize_keys
           cached = nil unless cached[:user_id] == Syrus::Host::Current.user.id
-          return render_error("preview_expired", "Preview expired. Validate the backup again.", status: :unprocessable_content) unless cached
+          return render_preview_expired unless cached
 
           bytes = Rails.cache.read(preview_cache_key(cached.fetch(:preview_id)))
-          return render_error("preview_expired", "Preview expired. Validate the backup again.", status: :unprocessable_content) unless bytes
+          return render_preview_expired unless bytes
 
           result = Syrus::Host::Memory.backup_import(user: Syrus::Host::Current.user,
             source: StringIO.new(bytes), conflict_policy: cached.fetch(:conflict_policy))
           Rails.cache.delete(preview_cache_key(cached.fetch(:preview_id)))
           render json: payload(result:)
         rescue ActiveSupport::MessageVerifier::InvalidSignature
-          render_error("preview_expired", "Preview expired. Validate the backup again.", status: :unprocessable_content)
+          render_preview_expired
         end
 
         private
@@ -84,7 +85,14 @@ module Api
 
         def unsupported(operation)
           provider = Syrus::Host::Memory.provider
-          render_error("unsupported", "#{provider&.fetch(:name, 'The configured memory provider')} does not support #{operation.to_s.humanize.downcase}.", status: :not_implemented)
+          render_error("unsupported", I18n.t("server.agent_memory.memory_backups.unsupported",
+            provider: provider&.fetch(:name, I18n.t("server.agent_memory.memory_backups.configured_provider")),
+            operation: I18n.t("server.agent_memory.memory_backups.operations.#{operation}")), status: :not_implemented)
+        end
+
+        def render_preview_expired
+          render_error("preview_expired", I18n.t("server.agent_memory.memory_backups.preview_expired"),
+            status: :unprocessable_content)
         end
       end
     end
