@@ -83,14 +83,17 @@ export function MemoriesRoute() {
       {memories.isSuccess && metadata.isSuccess ? (
         <>
           <MemoryBackupControls metadata={metadata.data} onNotice={setNotice} />
-          <MemoriesView onNotice={setNotice} payload={{
-            ...memories.data,
-            kinds: metadata.data.kinds,
-            scopes: metadata.data.scopes,
-            repositories: metadata.data.repositories,
-            provider: metadata.data.provider,
-            controls: metadata.data.controls
-          }} />
+          <MemoriesView
+            onNotice={setNotice}
+            payload={{
+              ...memories.data,
+              kinds: metadata.data.kinds,
+              scopes: metadata.data.scopes,
+              repositories: metadata.data.repositories,
+              provider: metadata.data.provider,
+              controls: metadata.data.controls
+            }}
+          />
         </>
       ) : null}
     </Page.Root>
@@ -123,14 +126,68 @@ function MemoryBackupControls({ metadata, onNotice }: { metadata: MemoriesMetada
       <SectionHeading>{t("backup_heading")}</SectionHeading>
       <Text>{t("backup_provider", { provider: metadata.provider?.name || t("backup_no_provider") })}</Text>
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        {supportsExport ? <a className={buttonClasses("secondary")} href="/api/v1/app/memories/backup">{t("backup_download")}</a> : <Button disabled title={t("backup_export_unsupported", { provider: metadata.provider?.name })}>{t("backup_download")}</Button>}
-        <label className="text-sm text-text-secondary">{t("backup_file")}<input className="mt-1 block" disabled={!supportsImport} onChange={(event) => { setFile(event.target.files?.[0] || null); setPreview(null) }} type="file" accept=".jsonl,application/x-ndjson" /></label>
-        <label className="text-sm text-text-secondary">{t("backup_conflict_policy")}<Select className="mt-1 block" disabled={!supportsImport} value={policy} onChange={(event) => { setPolicy(event.target.value); setPreview(null) }}><option value="skip">{t("backup_policy_skip")}</option><option value="overwrite">{t("backup_policy_overwrite")}</option><option value="fail">{t("backup_policy_fail")}</option></Select></label>
-        <Button disabled={!supportsImport || !file || previewMutation.isPending} onClick={() => previewMutation.mutate()} variant="secondary">{t("backup_preview")}</Button>
+        {supportsExport ? (
+          <a className={buttonClasses("secondary")} href="/api/v1/app/memories/backup">
+            {t("backup_download")}
+          </a>
+        ) : (
+          <Button disabled title={t("backup_export_unsupported", { provider: metadata.provider?.name })}>
+            {t("backup_download")}
+          </Button>
+        )}
+        <label className="text-sm text-text-secondary">
+          {t("backup_file")}
+          <input
+            className="mt-1 block"
+            disabled={!supportsImport}
+            onChange={(event) => {
+              setFile(event.target.files?.[0] || null)
+              setPreview(null)
+            }}
+            type="file"
+            accept=".jsonl,application/x-ndjson"
+          />
+        </label>
+        <label className="text-sm text-text-secondary">
+          {t("backup_conflict_policy")}
+          <Select
+            className="mt-1 block"
+            disabled={!supportsImport}
+            value={policy}
+            onChange={(event) => {
+              setPolicy(event.target.value)
+              setPreview(null)
+            }}
+          >
+            <option value="skip">{t("backup_policy_skip")}</option>
+            <option value="overwrite">{t("backup_policy_overwrite")}</option>
+            <option value="fail">{t("backup_policy_fail")}</option>
+          </Select>
+        </label>
+        <Button disabled={!supportsImport || !file || previewMutation.isPending} onClick={() => previewMutation.mutate()} variant="secondary">
+          {t("backup_preview")}
+        </Button>
       </div>
-      {!supportsImport ? <Text className="mt-2">{t("backup_import_unsupported", { provider: metadata.provider?.name || t("backup_no_provider") })}</Text> : null}
+      {!supportsImport ? (
+        <Text className="mt-2">{t("backup_import_unsupported", { provider: metadata.provider?.name || t("backup_no_provider") })}</Text>
+      ) : null}
       {previewMutation.error ? <Notice tone="danger">{String(previewMutation.error)}</Notice> : null}
-      {preview ? <div className="mt-4 space-y-2"><Text>{t("backup_preview_counts", preview.counts)}</Text>{preview.transformations.length ? <Text>{t("backup_transformations", { count: preview.transformations.length })}</Text> : null}{preview.failures.map((failure, index) => <Notice key={index} tone="danger">{failure.error}</Notice>)}{preview.preview_token ? <Button disabled={importMutation.isPending || preview.failures.length > 0} onClick={() => importMutation.mutate()} variant="primary">{t("backup_confirm_import")}</Button> : null}</div> : null}
+      {preview ? (
+        <div className="mt-4 space-y-2">
+          <Text>{t("backup_preview_counts", preview.counts)}</Text>
+          {preview.transformations.length ? <Text>{t("backup_transformations", { count: preview.transformations.length })}</Text> : null}
+          {preview.failures.map((failure, index) => (
+            <Notice key={index} tone="danger">
+              {failure.error}
+            </Notice>
+          ))}
+          {preview.preview_token ? (
+            <Button disabled={importMutation.isPending || preview.failures.length > 0} onClick={() => importMutation.mutate()} variant="primary">
+              {t("backup_confirm_import")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </Section.Root>
   )
 }
