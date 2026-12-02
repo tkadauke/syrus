@@ -932,7 +932,7 @@ class RunJob < ApplicationJob
       exhausted: exhausted,
       error_class: error.class.name,
       error_message: CommandRedactor.redact(error.message),
-      sql_fingerprint: (PerformanceLogging.fingerprint_sql(sql) if sql.present?),
+      sql_fingerprint: (CommandRedactor.redact(PerformanceLogging.fingerprint_sql(sql)) if sql.present?),
       causal_exception_class: causal_exception&.class&.name,
       causal_exception_message: (CommandRedactor.redact(causal_exception.message) if causal_exception),
       error_backtrace: (Array(error.backtrace).map { |line| CommandRedactor.redact(line) } if exhausted)
