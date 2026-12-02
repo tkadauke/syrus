@@ -76,9 +76,28 @@ module Ios
             exit ${PIPESTATUS[0]}
             ;;
         esac
-        syrus_xcode_toolchain="$(printf '%s' "$syrus_xcode_version" | shasum -a 256 | cut -c1-16)"
+        syrus_xcode_swift_driver="$(syrus_xcode_cache_probe xcrun swiftc --version 2>&1 || true)"
+        syrus_xcode_swift_frontend="$(syrus_xcode_cache_probe xcrun swift-frontend --version 2>&1 || true)"
+        syrus_xcode_clang="$(syrus_xcode_cache_probe xcrun clang --version 2>&1 || true)"
+        syrus_xcode_clang_cache="$(syrus_xcode_cache_probe xcrun clang-cache --version 2>&1 || true)"
+        syrus_xcode_cas_plugin="$(syrus_xcode_cache_probe xcrun --find libToolchainCASPlugin.dylib 2>&1 || true)"
+        syrus_xcode_sdk="$(syrus_xcode_cache_probe xcrun --sdk iphonesimulator --show-sdk-path 2>&1 || true)"
+        syrus_xcode_sdk_build="$(syrus_xcode_cache_probe xcrun --sdk iphonesimulator --show-sdk-build-version 2>&1 || true)"
+        syrus_xcode_build_settings="$(syrus_xcode_cache_probe #{shell_join([ "xcodebuild", "-showBuildSettings", *container_flags, "-scheme", scheme, "-destination", destination ])} 2>/dev/null || true)"
+        syrus_xcode_arch="$(printf '%s\n' "$syrus_xcode_build_settings" | awk -F ' = ' '/^[[:space:]]*(CURRENT_ARCH|ARCHS) = / { print $2; exit }')"
+        syrus_xcode_deployment_target="$(printf '%s\n' "$syrus_xcode_build_settings" | awk -F ' = ' '/^[[:space:]]*(IPHONEOS_DEPLOYMENT_TARGET|MACOSX_DEPLOYMENT_TARGET) = / { print $2; exit }')"
+        syrus_xcode_tenant="${SYRUS_XCODE_CACHE_TENANT_KEY:-}"
+        syrus_xcode_repository="${SYRUS_XCODE_CACHE_REPOSITORY_KEY:-}"
+        syrus_xcode_identity="$syrus_xcode_version|$syrus_xcode_swift_driver|$syrus_xcode_swift_frontend|$syrus_xcode_clang|$syrus_xcode_clang_cache|$syrus_xcode_cas_plugin|$syrus_xcode_sdk|$syrus_xcode_sdk_build|$syrus_xcode_arch|$syrus_xcode_deployment_target"
+        if [ -z "$syrus_xcode_tenant" ] || [ -z "$syrus_xcode_repository" ] || [ -z "$syrus_xcode_arch" ] || [ -z "$syrus_xcode_deployment_target" ]; then
+          syrus_xcode_cache_note 'incomplete trust or toolchain identity; running uncached'
+          #{uncached_command} 2>&1 | tee -a #{shell_join([ cache_diagnostic_path ])}
+          exit ${PIPESTATUS[0]}
+        fi
+        syrus_xcode_trust="$(printf '%s' "$syrus_xcode_tenant|$syrus_xcode_repository" | shasum -a 256 | cut -c1-24)"
+        syrus_xcode_toolchain="$(printf '%s' "$syrus_xcode_identity" | shasum -a 256 | cut -c1-24)"
         syrus_xcode_generation="$(date +%Y-%U)"
-        syrus_xcode_cache_path="$syrus_xcode_cache_root/$syrus_xcode_toolchain/$syrus_xcode_generation"
+        syrus_xcode_cache_path="$syrus_xcode_cache_root/trust-$syrus_xcode_trust/toolchain-$syrus_xcode_toolchain/$syrus_xcode_generation"
         if ! mkdir -p "$syrus_xcode_cache_path" 2>/dev/null || [ ! -w "$syrus_xcode_cache_path" ]; then
           syrus_xcode_cache_note "unavailable at $syrus_xcode_cache_path; running uncached"
           #{uncached_command} 2>&1 | tee -a #{shell_join([ cache_diagnostic_path ])}
@@ -89,7 +108,7 @@ module Ios
         : > "$syrus_xcode_active"
         trap 'rm -f "$syrus_xcode_active"' EXIT
         trap 'exit 130' HUP INT TERM
-        find "$syrus_xcode_cache_root" -mindepth 2 -maxdepth 2 -type d -mtime +#{cache_retention_days} -print 2>/dev/null |
+        find "$syrus_xcode_cache_root" -mindepth 3 -maxdepth 3 -type d -mtime +#{cache_retention_days} -print 2>/dev/null |
           while IFS= read -r syrus_xcode_stale; do
             if ! find "$syrus_xcode_stale" -maxdepth 1 -name '.syrus-active-*' -print -quit 2>/dev/null | grep -q .; then
               rm -rf -- "$syrus_xcode_stale"
@@ -155,7 +174,7 @@ module Ios
     end
 
     def compilation_cache_enabled?
-      return true unless config.key?("compilation_cache")
+      return false unless config.key?("compilation_cache")
       return config["compilation_cache"] if [ true, false ].include?(config["compilation_cache"])
 
       raise ArgumentError, "compilation_cache must be true or false"

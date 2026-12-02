@@ -14,6 +14,10 @@ module BuildCache
     def self.for(scope:, workspace_path:)
       env = { "SCCACHE_SERVER_PORT" => DaemonAddress.port_for(scope).to_s }
       env["SCCACHE_BASEDIRS"] = workspace_path.to_s if basedirs_safe?(scope)
+      if (repository = scope.repository)
+        env["SYRUS_XCODE_CACHE_TENANT_KEY"] = repository.owner.to_s
+        env["SYRUS_XCODE_CACHE_REPOSITORY_KEY"] = repository.id.to_s
+      end
       env
     end
 

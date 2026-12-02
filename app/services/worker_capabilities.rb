@@ -28,6 +28,12 @@ class WorkerCapabilities
 
   TOOL_PROBES = [
     ToolProbe.new(dimension: "toolchain", token: "xcode", diagnostic_key: "xcode", command: [ "xcodebuild", "-version" ], available_value: true, diagnostics: nil, timeout: nil),
+    ToolProbe.new(dimension: "feature", token: "swift_driver", diagnostic_key: "swift_driver", command: [ "xcrun", "swiftc", "--version" ], available_value: true, diagnostics: nil, timeout: nil),
+    ToolProbe.new(dimension: "feature", token: "swift_frontend", diagnostic_key: "swift_frontend", command: [ "xcrun", "swift-frontend", "--version" ], available_value: true, diagnostics: nil, timeout: nil),
+    ToolProbe.new(dimension: "feature", token: "apple_clang", diagnostic_key: "apple_clang", command: [ "xcrun", "clang", "--version" ], available_value: true, diagnostics: nil, timeout: nil),
+    ToolProbe.new(dimension: "feature", token: "clang_cache", diagnostic_key: "clang_cache", command: [ "xcrun", "clang-cache", "--version" ], available_value: true, diagnostics: nil, timeout: nil),
+    ToolProbe.new(dimension: "feature", token: "toolchain_cas_plugin", diagnostic_key: "toolchain_cas_plugin", command: [ "xcrun", "--find", "libToolchainCASPlugin.dylib" ], available_value: true, diagnostics: nil, timeout: nil),
+    ToolProbe.new(dimension: "feature", token: "xcode_compilation_cache", diagnostic_key: "xcode_compilation_cache", command: [ "xcrun", "swiftc", "-help-hidden" ], available_value: true, diagnostics: nil, timeout: nil),
     ToolProbe.new(dimension: "runtime", token: "ios_simulator", diagnostic_key: "ios_simulator", command: [ "xcrun", "simctl", "list", "runtimes", "-j" ], available_value: true, diagnostics: nil, timeout: nil),
     ToolProbe.new(dimension: "feature", token: "docker", diagnostic_key: "docker", command: [ "docker", "version", "--format", "{{.Server.Version}}" ], available_value: true, diagnostics: nil, timeout: nil)
   ].freeze
@@ -54,14 +60,26 @@ class WorkerCapabilities
     "go" => [ "go", "version" ],
     "python" => [ "python3", "--version" ],
     "cargo" => [ "cargo", "--version" ],
-    "xcode" => [ "xcodebuild", "-version" ]
+    "xcode" => [ "xcodebuild", "-version" ],
+    "swift_driver" => [ "xcrun", "swiftc", "--version" ],
+    "swift_frontend" => [ "xcrun", "swift-frontend", "--version" ],
+    "apple_clang" => [ "xcrun", "clang", "--version" ],
+    "clang_cache" => [ "xcrun", "clang-cache", "--version" ],
+    "toolchain_cas_plugin" => [ "xcrun", "--find", "libToolchainCASPlugin.dylib" ]
   }.freeze
   DIAGNOSTIC_BUILDERS = {
     "xcode" => :xcode_diagnostics,
-    "ios_simulator" => :ios_simulator_diagnostics
+    "ios_simulator" => :ios_simulator_diagnostics,
+    "swift_driver" => :first_line_version_diagnostics,
+    "swift_frontend" => :first_line_version_diagnostics,
+    "apple_clang" => :first_line_version_diagnostics,
+    "clang_cache" => :first_line_version_diagnostics,
+    "toolchain_cas_plugin" => :first_line_version_diagnostics,
+    "xcode_compilation_cache" => :xcode_compilation_cache_diagnostics
   }.freeze
   CAPABILITY_PREDICATES = {
-    "ios_simulator" => :ios_simulator_available?
+    "ios_simulator" => :ios_simulator_available?,
+    "xcode_compilation_cache" => :xcode_compilation_cache_available?
   }.freeze
 
   class << self
@@ -366,7 +384,7 @@ class WorkerCapabilities
       return {} unless result.success
 
       builder = DIAGNOSTIC_BUILDERS[probe.diagnostic_key]
-      builder ? send(builder, result.output) : {}
+      builder ? send(builder, result.output, probe.diagnostic_key) : {}
     end
 
     def capability_available?(probe, result, diagnostics)
@@ -378,6 +396,21 @@ class WorkerCapabilities
 
     def ios_simulator_available?(diagnostics)
       diagnostics["ios_simulator_runtime_count"].to_i.positive?
+    end
+
+    def xcode_compilation_cache_available?(diagnostics)
+      diagnostics["xcode_compilation_cache_setting_available"] == true
+    end
+
+    def first_line_version_diagnostics(output, diagnostic_key)
+      { "#{diagnostic_key}_version" => presence(output.to_s.lines.first.to_s.strip) }.compact
+    end
+
+    def xcode_compilation_cache_diagnostics(output, _diagnostic_key = nil)
+      {
+        "xcode_compilation_cache_setting_available" => output.to_s.include?("-cache-compile-job"),
+        "xcode_compilation_cache_diagnostic_remarks_available" => output.to_s.match?(/cache.*remark/i)
+      }
     end
 
     def host_diagnostics(os)
@@ -397,7 +430,7 @@ class WorkerCapabilities
       presence(result.output.lines.first.to_s.strip)
     end
 
-    def xcode_diagnostics(version_output)
+    def xcode_diagnostics(version_output, _diagnostic_key = nil)
       diagnostics = {
         "xcode_version" => parse_xcode_version(version_output),
         "xcode_build_version" => parse_xcode_build_version(version_output)
@@ -416,7 +449,7 @@ class WorkerCapabilities
       diagnostics.compact
     end
 
-    def ios_simulator_diagnostics(runtimes_output)
+    def ios_simulator_diagnostics(runtimes_output, _diagnostic_key = nil)
       runtimes = parse_available_ios_runtimes(runtimes_output)
       diagnostics = {
         "ios_simulator_runtimes" => runtimes,

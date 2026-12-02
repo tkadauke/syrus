@@ -34,6 +34,22 @@ RSpec.describe BuildCache::Subscribers do
     expect(BuildCache::StatsArtifact.read(workflow.reload)).to eq([])
   end
 
+  it "captures typed Xcode metrics even when sccache is unavailable" do
+    Dir.mktmpdir do |dir|
+      path = Pathname(dir).join("build/syrus/ios-compilation-cache.log")
+      path.dirname.mkpath
+      path.write("remark: compilation cache hit for SDK module UIKit\nremark: compilation cache miss for Sources/App.swift\n")
+      allow(BuildCache::StatsCapture).to receive(:capture).and_return(nil)
+
+      described_class.on_command_completed(event(workspace_path: dir))
+
+      artifact = workflow.reload.artifact("xcode_compilation_cache_metrics").last
+      expect(artifact["source_path"]).to eq("build/syrus/ios-compilation-cache.log")
+      expect(artifact.dig("metrics", "project", "misses")).to eq(1)
+      expect(artifact.dig("metrics", "sdk_module", "hits")).to eq(1)
+    end
+  end
+
   it "ignores an event whose run has gone away" do
     expect { described_class.on_command_completed(event(run_id: 0)) }.not_to raise_error
   end

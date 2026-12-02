@@ -3,6 +3,22 @@
 The Build Cache plugin is disabled by default on fresh installations. Enable it
 from **Admin → Plugins** to activate its workflow integration and admin surface.
 
+## Native Xcode compiler CAS
+
+The plugin also supplies the trust-scope environment used by an explicitly
+opted-in typed Xcode grader (`compilation_cache: true`). This provider is
+separate from sccache and its S3 protocol. It uses only a persistent local Mac
+worker path and never copies the CAS, mounts it from shared storage, uploads it
+to S3/MinIO, or configures a Toolchain CAS remote service.
+
+Each namespace is partitioned by repository/owner trust scope and an exact
+identity covering the Xcode build, Swift driver and frontend, Clang and
+clang-cache, CAS plugin, SDK/build, architecture, and deployment target. An
+incomplete identity, missing tool, timeout, unwritable root, or native CAS
+failure degrades to an uncached build. Diagnostic artifacts report typed
+project Swift/Clang/Objective-C hit and miss counts separately from SDK/module
+traffic so SDK warming cannot inflate the useful project hit rate.
+
 Syrus's worker image includes [sccache](https://github.com/mozilla/sccache) as a transparent compiler cache for C/C++ (and other sccache-supported) builds — repos like `tkadauke/raytracer` stop paying full cold-compile cost on every grader iteration. No `.syrus.yml` or `CMakeLists.txt` changes are required.
 
 ## How it's wired in
