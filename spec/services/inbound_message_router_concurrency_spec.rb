@@ -15,7 +15,7 @@ RSpec.describe "Inbound message router concurrency" do
     ChatIngressReceipt.where(sender_user: @user).destroy_all
     ChatSession.where(user: @user).destroy_all
     @identity.destroy!
-    @user.destroy!
+    complete_memory_offboarding!(@user)
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 

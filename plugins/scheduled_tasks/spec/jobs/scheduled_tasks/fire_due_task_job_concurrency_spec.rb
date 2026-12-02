@@ -26,7 +26,7 @@ RSpec.describe "scheduled-task occurrence concurrency" do
     @task.jobs.find_each(&:destroy!)
     @task.destroy!
     @repository.destroy!
-    @user.destroy!
+    complete_memory_offboarding!(@user)
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 

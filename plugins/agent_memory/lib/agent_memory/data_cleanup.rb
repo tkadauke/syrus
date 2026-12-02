@@ -12,7 +12,7 @@ module AgentMemory
           # Enabled providers purge through the durable operation. This local
           # fallback only covers uninstall/disable cleanup, where the provider
           # is intentionally absent from capability dispatch.
-          next if Syrus::Host::Memory.purge_operation_pending?(user:)
+          next if Syrus::Host::Memory.purge_operation_recorded?(user:)
 
           AgentMemory::Entry.for_user(user).find_each(&:destroy!)
         end

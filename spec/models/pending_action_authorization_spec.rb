@@ -96,7 +96,8 @@ RSpec.describe "surface-neutral pending action authorization", :ci_only do
       deduplication_key: "second-user-owned-request"
     )
 
-    expect { user.destroy! }.to change(ChatPendingAction.where(id: owned_request.id), :count).from(1).to(0)
+    expect { complete_memory_offboarding!(user) }
+      .to change(ChatPendingAction.where(id: owned_request.id), :count).from(1).to(0)
   end
 
   it "destroys legacy actions with their chat while preserving chat-origin authorization requests" do
