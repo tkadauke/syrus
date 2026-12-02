@@ -26,7 +26,7 @@ module AgentMemory
     default_enabled true
     disableable true
     provides memory_store: "AgentMemory::Store",
-      implements: %i[prompt_context chat_context_lines chat_instructions selected_review_memories selective_deletion user_purge]
+      provisional: %i[prompt_context chat_context_lines chat_instructions selected_review_memories selective_deletion user_purge]
     provides sidebar_pages: "AgentMemory::SidebarPages"
     toolkit workflow_tools: "AgentMemory::McpToolSet", chat_tools: "AgentMemory::ChatToolSet", permissions: "AgentMemory::PermissionProvider"
     surface filter_subjects: { memory: { model: "AgentMemory::Entry", chips: FILTER_CHIPS } }
