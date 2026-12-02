@@ -102,4 +102,17 @@ RSpec.describe Syrus::Memory, :reset_plugin_registry do
 
     expect(described_class.prompt_context(user: nil, repository_ids: [])).to eq("")
   end
+
+  it "purges through the provider identified by the recorded key" do
+    calls = []
+    register_provider("first_memory", "FirstMemoryStore", %i[user_purge], key: :first) do |provider|
+      provider.define_singleton_method(:user_purge) { |_context| calls << :first; true }
+    end
+    register_provider("recorded_memory", "RecordedMemoryStore", %i[user_purge], key: :recorded) do |provider|
+      provider.define_singleton_method(:user_purge) { |_context| calls << :recorded; true }
+    end
+
+    expect(described_class.user_purge(user: nil, provider_key: "recorded")).to be(true)
+    expect(calls).to eq([ :recorded ])
+  end
 end

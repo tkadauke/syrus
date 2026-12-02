@@ -112,16 +112,35 @@ module Syrus
       dispatch(:selective_deletion, Syrus::Plugin::MemoryStore::SelectiveDeletionContext.new(user:, ids: Array(ids)), user:)
     end
 
-    def user_purge(user:)
-      dispatch(:user_purge, Syrus::Plugin::MemoryStore::UserPurgeContext.new(user:), user:)
+    def user_purge(user:, provider_key: nil)
+      if provider_key
+        provider_name = provider_name_for(:user_purge, provider_key)
+        dispatch(:user_purge, Syrus::Plugin::MemoryStore::UserPurgeContext.new(user:), provider_name:)
+      else
+        dispatch(:user_purge, Syrus::Plugin::MemoryStore::UserPurgeContext.new(user:), user:)
+      end
     end
 
     class << self
       alias_method :backup_purge, :user_purge
     end
 
-    def dispatch(operation, context, user: nil)
-      Syrus::Plugin::Dispatch.call(:memory_store, operation, context, provider_key: selected_provider(user:))
+    def provider_name_for(capability, provider_key)
+      entry = Syrus::PluginRegistry.capability_catalog(:memory_store).find do |candidate|
+        next unless candidate.fetch(:capability) == capability
+
+        implementation = candidate.fetch(:provider).constantize
+        (candidate[:key] || implementation.key).to_s == provider_key.to_s
+      end
+      raise Syrus::Plugin::Dispatch::MissingKey, "No memory provider for key #{provider_key.inspect}" unless entry
+
+      entry.fetch(:provider)
+    end
+    private_class_method :provider_name_for
+
+    def dispatch(operation, context, user: nil, **options)
+      options[:provider_key] = selected_provider(user:) unless options[:provider_name]
+      Syrus::Plugin::Dispatch.call(:memory_store, operation, context, **options.compact)
     end
     private_class_method :dispatch
   end
