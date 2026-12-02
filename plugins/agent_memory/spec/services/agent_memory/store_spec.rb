@@ -62,4 +62,62 @@ RSpec.describe AgentMemory::Store do
       expect(AgentMemory::Entry.where(id: foreign.id)).to exist
     end
   end
+
+  describe "portable backups" do
+    let(:owner) { Factories.user }
+    let(:repository) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
+
+    it "round-trips active records without local ids, audit rows, or deleted records" do
+      exported = AgentMemory::Entry.create!(user: owner, kind: "decision", scope: "repository",
+        scope_id: repository.id, content: "Keep this", published: true, source_type: "chat", source_id: 123)
+      deleted = AgentMemory::Entry.create!(user: owner, kind: "feedback", scope: "global", content: "Remove this")
+      deleted.soft_delete_by!(owner)
+      output = StringIO.new
+
+      result = Syrus::Memory.backup_export(user: owner, output: output)
+      serialized = output.string
+      AgentMemory::Entry.where(user: owner).destroy_all
+      imported = Syrus::Memory.backup_import(user: owner, source: StringIO.new(serialized))
+
+      expect(result.record_count).to eq(1)
+      expect(serialized).not_to include("source_id", deleted.content)
+      expect(imported.counts).to eq(created: 1, skipped: 0, conflicted: 0, transformed: 0, failed: 0)
+      restored = AgentMemory::Entry.find_by!(portable_id: exported.portable_id)
+      expect(restored.attributes.slice("kind", "scope", "content", "published", "source_type"))
+        .to eq("kind" => "decision", "scope" => "repository", "content" => "Keep this",
+          "published" => true, "source_type" => "chat")
+      expect(restored.repository).to eq(repository)
+    end
+
+    it "dry-runs without mutation and applies explicit idempotency and conflict policies" do
+      entry = AgentMemory::Entry.create!(user: owner, kind: "decision", scope: "global", content: "Original")
+      output = StringIO.new
+      Syrus::Memory.backup_export(user: owner, output: output)
+      backup = output.string
+
+      dry_run = Syrus::Memory.backup_dry_run_import(user: owner, source: StringIO.new(backup), conflict_policy: :overwrite)
+      repeated = Syrus::Memory.backup_import(user: owner, source: StringIO.new(backup))
+      entry.update!(content: "Locally changed")
+      conflict = Syrus::Memory.backup_import(user: owner, source: StringIO.new(backup), conflict_policy: :skip)
+      overwritten = Syrus::Memory.backup_import(user: owner, source: StringIO.new(backup), conflict_policy: :overwrite)
+
+      expect(dry_run.dry_run).to be(true)
+      expect(repeated.counts[:skipped]).to eq(1)
+      expect(conflict.counts[:conflicted]).to eq(1)
+      expect(overwritten.counts[:transformed]).to eq(1)
+      expect(entry.reload.content).to eq("Original")
+    end
+
+    it "fully validates the stream before calling the mutating provider" do
+      output = StringIO.new
+      AgentMemory::Entry.create!(user: owner, kind: "decision", scope: "global", content: "Safe")
+      Syrus::Memory.backup_export(user: owner, output: output)
+      AgentMemory::Entry.where(user: owner).destroy_all
+      malformed = output.string.sub(/"value":"[0-9a-f]+"/, '"value":"bad"')
+
+      expect { Syrus::Memory.backup_import(user: owner, source: StringIO.new(malformed)) }
+        .to raise_error(Syrus::MemoryBackup::InvalidBackup)
+      expect(AgentMemory::Entry.where(user: owner)).to be_empty
+    end
+  end
 end
