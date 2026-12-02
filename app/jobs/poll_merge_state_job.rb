@@ -17,7 +17,10 @@ class PollMergeStateJob < ApplicationJob
     ActiveRecord::Deadlocked,
     ActiveRecord::LockWaitTimeout
   ].freeze
-  LOCK_RETRY_ATTEMPTS = 2
+  # Match RunJob's lifecycle persistence window. A poll attempt only repeats
+  # idempotent reads and state-guarded persistence; it never repeats a Run or
+  # an agent/provider invocation.
+  LOCK_RETRY_ATTEMPTS = 8
 
   # Bounded retry on MySQL lock contention. When it persists, skip this
   # poll: PollAllMergeStatesJob re-selects the Job on its next tick, so a
@@ -36,12 +39,21 @@ class PollMergeStateJob < ApplicationJob
 
       # The exception is swallowed, so BackendExceptionLogging never sees it;
       # keep the call site and the transactions holding locks in the log.
-      Rails.logger.warn(
-        "[PollMergeStateJob] job #{job_id} lock conflict persisted (#{e.class}: #{e.message}); " \
-        "skipping until next poll\n#{Array(e.backtrace).first(8).join("\n")}\n" \
-        "lock_holders=#{MysqlLockDiagnostics.snapshot.to_json}"
-      )
-      record_contention_event(e)
+      lock_holders = MysqlLockDiagnostics.snapshot
+      Rails.logger.warn({
+        event: "poll_merge_state_persistence_contention",
+        transaction_boundary: "PollMergeStateJob#poll_merge_state",
+        queue: queue_name.to_s,
+        job_id: job_id,
+        attempt: attempts,
+        max_attempts: LOCK_RETRY_ATTEMPTS + 1,
+        exhausted: true,
+        error_class: e.class.name,
+        error_message: CommandRedactor.redact(e.message),
+        error_backtrace: Array(e.backtrace).first(8),
+        lock_holders: redact_lock_holders(lock_holders)
+      }.to_json)
+      record_contention_event(e, job_id:, lock_holders:)
       nil
     end
   end
@@ -51,10 +63,24 @@ class PollMergeStateJob < ApplicationJob
   # The skip returns normally, so the perform.active_job notification carries
   # no exception; record the exhausted contention in the backend exception
   # event view (backtrace + lock holders) directly.
-  def record_contention_event(error)
-    BackendExceptionEvent.record_job!({ exception_object: error, job: self }, 0)
+  def record_contention_event(error, job_id:, lock_holders:)
+    BackendExceptionEvent.record_job!({
+      exception_object: error,
+      job: self,
+      domain_job_id: job_id,
+      metadata: {
+        "transaction_boundary" => "PollMergeStateJob#poll_merge_state",
+        "lock_holders" => redact_lock_holders(lock_holders)
+      }
+    }, 0)
   rescue StandardError => e
     Rails.logger.error("[PollMergeStateJob] contention event dropped: #{e.class}: #{e.message}")
+  end
+
+  def redact_lock_holders(lock_holders)
+    Array(lock_holders).map do |holder|
+      holder.to_h.transform_values { |value| CommandRedactor.redact(value.to_s) }
+    end
   end
 
   def poll_merge_state(job_id)

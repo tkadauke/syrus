@@ -65,12 +65,14 @@ class BackendExceptionEvent < ApplicationRecord
       active_job_id: job&.job_id,
       queue_name: job&.queue_name,
       executions: job&.executions,
-      job_id: current_run&.job_id,
-      workflow_id: current_run&.workflow_id,
-      run_id: current_run&.id,
+      job_id: current_run&.job_id || payload[:domain_job_id],
+      workflow_id: current_run&.workflow_id || payload[:workflow_id],
+      run_id: current_run&.id || payload[:run_id],
       metadata: {
         duration_ms: duration_ms.to_f.round(1)
       }.merge(lock_diagnostics_for(exception_class || exception.class.name))
+        .deep_stringify_keys
+        .merge(payload[:metadata].to_h.deep_stringify_keys)
     )
   end
 

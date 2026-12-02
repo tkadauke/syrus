@@ -34,7 +34,11 @@ class RunJob < ApplicationJob
     ActiveRecord::Deadlocked,
     ActiveRecord::LockWaitTimeout
   ].freeze
-  LIFECYCLE_LOCK_RETRY_ATTEMPTS = 3
+  # Production lock holders can outlive the original three-attempt burst.
+  # Use the same bounded budget as the success commit for every lifecycle
+  # write: all of these boundaries are state-guarded and reloaded between
+  # attempts, so a longer retry window does not repeat the step handler.
+  LIFECYCLE_LOCK_RETRY_ATTEMPTS = 8
   # Recording a success comes after the Run did all its work: losing it to
   # row-lock contention threw away a passing grader, and a grader fan-out
   # finishing together contends on the same Workflow and Job rows. The
