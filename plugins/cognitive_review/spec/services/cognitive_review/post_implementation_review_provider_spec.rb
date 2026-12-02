@@ -169,6 +169,15 @@ RSpec.describe CognitiveReview::PostImplementationReviewProvider do
     expect(prompt).to include("rely on the Job prompt, repository context, and final diff")
   end
 
+  it "reports prompt memory as unavailable when a store provides only a non-prompt capability" do
+    allow(Syrus::Host::Memory).to receive(:capabilities).and_return([ :user_purge ])
+
+    prompt = described_class.prompt_sections(job: job, workflow: workflow, run: run).join("\n\n")
+
+    expect(prompt).to include("Agent Memory context: unavailable")
+    expect(prompt).not_to include("enabled, but no relevant memories were found")
+  end
+
   it "requires the review-note submission tool" do
     expect(described_class.required_mcp_tools(job: job, workflow: workflow, run: run))
       .to eq([ "submit_review_notes" ])
