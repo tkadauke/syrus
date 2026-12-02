@@ -122,7 +122,8 @@ export default function ConnectedAccountsSettings() {
       <section className="mt-8 space-y-3">
         <h2 className="text-lg font-semibold text-text-primary">{t("accounts.connect")}</h2>
         <div className="flex flex-wrap gap-2">
-          {query.data?.providers.map((provider) => provider.authorization_kind === "oauth" ? (
+          {query.data?.providers.map((provider) =>
+            provider.authorization_kind === "oauth" ? (
               <a
                 className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand/90"
                 href={`/api/v1/app/connected_accounts/connect/${encodeURIComponent(provider.key)}?scopes=${encodeURIComponent(provider.scopes.join(","))}&read_only=${provider.supports_read_only ? "true" : "false"}`}
@@ -157,7 +158,8 @@ export default function ConnectedAccountsSettings() {
                   {t("accounts.connect_provider", { provider: provider.display_name })}
                 </Button>
               </Card>
-            ))}
+            )
+          )}
         </div>
       </section>
     </Page.Root>
