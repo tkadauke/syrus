@@ -35,6 +35,27 @@ RSpec.describe "Connected account settings", type: :request do
     expect(account.reload).to have_attributes(read_only: true, scope_ceiling: [ "fake.read" ])
   end
 
+  it "selects an available memory provider for only the signed-in user" do
+    allow(Syrus::Host::Memory).to receive(:providers).and_return([
+      { key: "agent_memory", display_name: "Agent Memory", capabilities: %w[prompt_context] },
+      { key: "cognition", display_name: "Cognition", capabilities: %w[prompt_context chat_context_lines] }
+    ])
+
+    patch "/api/v1/app/connected_accounts/memory_store", params: { memory_store: { provider: "cognition" } }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(user.reload.memory_store_provider).to eq("cognition")
+  end
+
+  it "rejects an unavailable memory provider" do
+    allow(Syrus::Host::Memory).to receive(:providers).and_return([])
+
+    patch "/api/v1/app/connected_accounts/memory_store", params: { memory_store: { provider: "cognition" } }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(user.reload.memory_store_provider).to be_nil
+  end
+
   it "does not disclose another user's account" do
     sign_in_as(Factories.user)
     patch "/api/v1/app/connected_accounts/accounts/#{account.id}", params: { account: { read_only: true } }, as: :json

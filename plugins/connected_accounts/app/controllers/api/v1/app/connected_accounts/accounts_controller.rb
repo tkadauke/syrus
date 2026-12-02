@@ -15,8 +15,21 @@ module Api::V1::App::ConnectedAccounts
       end
       render json: {
         accounts: accounts.map { |account| serialized(account, last_used[account.credential_store_credential_id]) },
-        providers:
+        providers:,
+        memory_stores: Syrus::Host::Memory.providers,
+        selected_memory_store: selected_memory_store
       }
+    end
+
+    def select_memory_store
+      provider = params.require(:memory_store).require(:provider).to_s
+      available = Syrus::Host::Memory.providers.pluck(:key)
+      unless available.include?(provider)
+        return render_error("unknown_memory_store", "The selected memory provider is unavailable", status: :unprocessable_content)
+      end
+
+      Syrus::Host::Current.user.update!(memory_store_provider: provider)
+      render json: { selected_memory_store: provider }
     end
 
     def update
@@ -68,11 +81,19 @@ module Api::V1::App::ConnectedAccounts
         id: account.id, provider: account.provider, display_label: account.display_label,
         status: account.status, granted_scopes: account.granted_scopes, read_only: account.read_only,
         acting_modes: account.acting_modes, last_used_at: last_used_at&.iso8601,
+        last_success_at: account.last_success_at&.iso8601, last_error_at: account.last_error_at&.iso8601,
+        last_error: account.last_error,
         authorization_kind: authorization_kind_for(account),
         reauthorize_url: "/api/v1/app/connected_accounts/connect/#{CGI.escape(account.provider)}?#{URI.encode_www_form(
           scopes: account.granted_scopes.join(","), read_only: account.read_only
         )}"
       }
+    end
+
+    def selected_memory_store
+      selected = Syrus::Host::Current.user.memory_store_provider.presence
+      available = Syrus::Host::Memory.providers.pluck(:key)
+      available.include?(selected) ? selected : available.first
     end
 
     def authorization_kind_for(account)

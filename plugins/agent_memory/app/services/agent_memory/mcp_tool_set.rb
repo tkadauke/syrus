@@ -38,7 +38,13 @@ module AgentMemory
     def self.available_for?(_repository) = AgentMemory.enabled?
 
     def self.available_for_context?(context)
-      AgentMemory.enabled? && handler_classes(context: context).any?
+      AgentMemory.enabled? && selected_for?(context.user) && handler_classes(context: context).any?
+    end
+
+    def self.selected_for?(user)
+      return true unless user&.respond_to?(:memory_store_provider)
+
+      user.memory_store_provider.blank? || user.memory_store_provider == "agent_memory"
     end
 
     def self.tool_definitions(context: nil)
@@ -63,6 +69,9 @@ module AgentMemory
 
     def handle(tool_name, params, server_context)
       context = Syrus::Host::ToolContext.from_server_context(server_context)
+      unless self.class.selected_for?(context.user)
+        return MCP::Tool::Response.new([ { type: "text", text: "Agent Memory tools are unavailable while another memory provider is selected" } ], error: true)
+      end
       klass = self.class.handler_classes(context: context).find { |candidate| candidate.tool_name == tool_name.to_s }
       unless klass
         return MCP::Tool::Response.new([ { type: "text", text: "Unknown Agent Memory tool: #{tool_name.inspect}" } ], error: true)

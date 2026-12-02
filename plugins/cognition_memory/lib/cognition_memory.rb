@@ -30,7 +30,7 @@ module CognitionMemory
         syrus_capabilities: [ "memory.read@v1" ]
       } ]
     } ]
-    provides memory_store: "CognitionMemory::Store",
+    provides memory_store: "CognitionMemory::Store", key: :cognition,
       provisional: %i[prompt_context chat_context_lines chat_instructions]
   end
 end

@@ -33,7 +33,8 @@ module ConnectedAccounts
         )
         account.update!(display_label:, credential_store_credential: credential,
           granted_scopes: declaration.connect_scope_keys, scope_ceiling: declaration.connect_scope_keys,
-          status: "connected", read_only: false, acting_modes: [ "as_owner" ])
+          status: "connected", read_only: false, acting_modes: [ "as_owner" ],
+          last_success_at: Time.current, last_error_at: nil, last_error: nil)
         revoke_previous(declaration, previous)
         previous&.update!(revoked_at: Time.current)
         CredentialStore::CredentialAccessEvent.record!(credential:, user:, surface: "api",

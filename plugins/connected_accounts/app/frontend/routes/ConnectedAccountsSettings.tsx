@@ -13,11 +13,15 @@ type Account = {
   read_only: boolean
   acting_modes: string[]
   last_used_at: string | null
+  last_success_at: string | null
+  last_error_at: string | null
+  last_error: string | null
   reauthorize_url: string
   authorization_kind: "oauth" | "personal_token" | "unknown"
 }
 type Provider = { key: string; display_name: string; scopes: string[]; supports_read_only: boolean; authorization_kind: "oauth" | "personal_token" }
-type Payload = { accounts: Account[]; providers: Provider[] }
+type MemoryStore = { key: string; display_name: string; capabilities: string[] }
+type Payload = { accounts: Account[]; providers: Provider[]; memory_stores: MemoryStore[]; selected_memory_store: string | null }
 
 export default function ConnectedAccountsSettings() {
   const { t } = useT("connected_accounts")
@@ -54,7 +58,13 @@ export default function ConnectedAccountsSettings() {
       refresh()
     }
   })
-  const error = query.error || toggle.error || disconnect.error || connectToken.error || rotateToken.error
+  const selectMemoryStore = useMutation({
+    mutationFn: (provider: string) => patchJson("/api/v1/app/connected_accounts/memory_store", { memory_store: { provider } }),
+    onSuccess: refresh
+  })
+  const error = query.error || toggle.error || disconnect.error || connectToken.error || rotateToken.error || selectMemoryStore.error
+  const memoryStores = query.data?.memory_stores || []
+  const selectedMemoryStore = query.data?.selected_memory_store || null
 
   return (
     <Page.Root gutter="responsive" size="narrow">
@@ -75,6 +85,17 @@ export default function ConnectedAccountsSettings() {
             <Text className="text-sm">
               {t("accounts.last_used", { value: account.last_used_at ? new Date(account.last_used_at).toLocaleString() : t("accounts.never") })}
             </Text>
+            <Text className="text-sm">
+              {t("accounts.last_success", { value: account.last_success_at ? new Date(account.last_success_at).toLocaleString() : t("accounts.never") })}
+            </Text>
+            {account.last_error && (
+              <Notice tone="danger">
+                {t("accounts.last_error", {
+                  value: account.last_error,
+                  time: account.last_error_at ? new Date(account.last_error_at).toLocaleString() : t("accounts.never")
+                })}
+              </Notice>
+            )}
             <Checkbox
               checked={account.read_only}
               disabled={toggle.isPending || account.status === "revoked"}
@@ -119,6 +140,30 @@ export default function ConnectedAccountsSettings() {
         ))}
         {query.data?.accounts.length === 0 && <Notice>{t("accounts.empty")}</Notice>}
       </div>
+      {memoryStores.length > 0 && (
+        <section className="mt-8 space-y-3">
+          <h2 className="text-lg font-semibold text-text-primary">{t("memory.title")}</h2>
+          <Text>{t("memory.description")}</Text>
+          <div className="space-y-3">
+            {memoryStores.map((store) => (
+              <Card className="space-y-2 p-4" key={store.key}>
+                <label className="flex items-center gap-2 font-semibold text-text-primary">
+                  <input
+                    checked={selectedMemoryStore === store.key}
+                    disabled={selectMemoryStore.isPending}
+                    name="memory-store"
+                    onChange={() => selectMemoryStore.mutate(store.key)}
+                    type="radio"
+                  />
+                  {store.display_name}
+                </label>
+                <Text className="text-sm">{t("memory.supported", { operations: store.capabilities.map((capability) => t(`memory.capabilities.${capability}`)).join(", ") })}</Text>
+                <Text className="text-sm">{t("memory.unsupported", { operations: unsupportedMemoryCapabilities(store.capabilities).map((capability) => t(`memory.capabilities.${capability}`)).join(", ") || t("memory.none") })}</Text>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
       <section className="mt-8 space-y-3">
         <h2 className="text-lg font-semibold text-text-primary">{t("accounts.connect")}</h2>
         <div className="flex flex-wrap gap-2">
@@ -164,4 +209,9 @@ export default function ConnectedAccountsSettings() {
       </section>
     </Page.Root>
   )
+}
+
+const memoryCapabilities = ["prompt_context", "chat_context_lines", "chat_instructions", "selected_review_memories", "selective_deletion", "user_purge", "backup_export", "backup_import"]
+function unsupportedMemoryCapabilities(supported: string[]) {
+  return memoryCapabilities.filter((capability) => !supported.includes(capability))
 }

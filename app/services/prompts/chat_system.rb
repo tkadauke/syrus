@@ -1062,7 +1062,7 @@ module Prompts
         TEXT
       end
 
-      Syrus::Memory.chat_instructions
+      Syrus::Memory.chat_instructions(user: @chat_session&.user)
     end
 
     def environment_snapshot

@@ -42,6 +42,8 @@
     "scopes": "Granted scopes: {{scopes}}",
     "none": "None",
     "last_used": "Last used: {{value}}",
+    "last_success": "Last successful check: {{value}}",
+    "last_error": "Last error ({{time}}): {{value}}",
     "never": "Never",
     "read_only": "Restrict this account to read-only scopes",
     "reauthorize": "Reauthorize",
@@ -52,6 +54,18 @@
       "token": "Personal API token",
       "rotate": "Rotate token",
       "rotate_label": "New personal API token for {{provider}}"
+    }
+  },
+  "memory": {
+    "title": "Memory provider",
+    "description": "Choose which enabled provider supplies memory context to your chats and workflows. Providers expose only the operations they support; unavailable or unsupported operations do not fail your work.",
+    "supported": "Supported: {{operations}}",
+    "unsupported": "Not supported: {{operations}}",
+    "none": "None",
+    "capabilities": {
+      "prompt_context": "workflow context", "chat_context_lines": "chat context", "chat_instructions": "chat guidance",
+      "selected_review_memories": "review memory selection", "selective_deletion": "selective removal", "user_purge": "bulk removal",
+      "backup_export": "backup export", "backup_import": "backup import"
     }
   }
 }
