@@ -24,6 +24,9 @@ RSpec.describe "grade and preflight recovery families" do
       with: :repair_with, automatic: false, session: :fresh,
       target: :loop_start, guidance: :required
     )
+    expect(Steps::Grader.recovery_for(:git_transport_transient)).to have_attributes(
+      with: :rerun_iteration, automatic: true, target: :iteration
+    )
   end
 
   it "resolves a grade-loop member to its iteration fanout without kind-name dispatch" do

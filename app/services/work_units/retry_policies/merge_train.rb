@@ -22,6 +22,7 @@ module WorkUnits
       end
 
       def allows_recovery?(action, step)
+        return true if action == :defer
         return rebuild_unit?(step) if action == :rebuild_unit
         return new_attempt?(step) if action == :restart_workflow
 

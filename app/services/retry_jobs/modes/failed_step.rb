@@ -53,7 +53,8 @@ module RetryJobs
       end
 
       def recovery_action
-        RecoveryDecision.for(job: job, workflow: source_workflow).recommended_action
+        action = RecoveryDecision.for(job: job, workflow: source_workflow).recommended_action
+        action == "operator_only" ? "repair" : action
       end
 
       private
