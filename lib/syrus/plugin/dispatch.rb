@@ -53,12 +53,14 @@ module Syrus
 
       module_function
 
-      def call(family, capability, context, key: nil, timeout: nil, with_provider: false, **args)
+      def call(family, capability, context, key: nil, provider_name: nil, timeout: nil, with_provider: false, **args)
         definition = Family.fetch(family)
         contract = definition.capabilities.fetch(capability.to_sym) do
           raise ArgumentError, "Unknown capability #{capability.inspect} for family #{family.inspect}"
         end
         providers = Syrus::PluginRegistry.capability_providers(definition.name, contract.name)
+        providers = providers.select { |provider| provider.provider_name == provider_name } if provider_name
+        raise MissingKey, "No capability provider named #{provider_name.inspect}" if provider_name && providers.empty?
         if providers.empty?
           handled, value = EMPTY_PROVIDERS[contract.composition].call(absent_value(contract))
           return value if handled

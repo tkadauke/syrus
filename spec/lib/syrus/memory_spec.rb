@@ -5,12 +5,12 @@ RSpec.describe Syrus::Memory, :reset_plugin_registry do
     PluginRecord.find_or_initialize_by(name: "agent_memory").update!(enabled: false)
   end
 
-  def register_provider(name, provider, capabilities)
+  def register_provider(name, provider, capabilities, key: :test_memory)
     stub_const(provider, Class.new do
-      def self.key = :test_memory
       def self.display_name = "Test memory"
     end)
     implementation = provider.constantize
+    implementation.define_singleton_method(:key) { key }
     yield implementation if block_given?
     stable = capabilities & Syrus::Plugin::Family.fetch(:memory_store).capabilities.filter_map do |capability, contract|
       capability if contract.tier == :stable
@@ -61,5 +61,18 @@ RSpec.describe Syrus::Memory, :reset_plugin_registry do
     end
 
     expect(described_class.prompt_context(user: nil, repository_ids: [])).to eq("")
+  end
+
+  it "purges through the provider identified by the recorded key" do
+    calls = []
+    register_provider("first_memory", "FirstMemoryStore", %i[user_purge], key: :first) do |provider|
+      provider.define_singleton_method(:user_purge) { |_context| calls << :first; true }
+    end
+    register_provider("recorded_memory", "RecordedMemoryStore", %i[user_purge], key: :recorded) do |provider|
+      provider.define_singleton_method(:user_purge) { |_context| calls << :recorded; true }
+    end
+
+    expect(described_class.user_purge(user: nil, provider_key: "recorded")).to be(true)
+    expect(calls).to eq([ :recorded ])
   end
 end

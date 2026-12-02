@@ -78,6 +78,16 @@ RSpec.describe Syrus::Plugin::Dispatch do
     expect(described_class.call(:dispatch_spec, :claim, context)).to eq(:healthy)
   end
 
+  it "can bind first-claim dispatch to one recorded provider" do
+    first = provider(:first_claim, Class.new { def self.claim(_context) = :first })
+    recorded = provider(:recorded_claim, Class.new { def self.claim(_context) = :recorded })
+    providers_for(claim: [ first, recorded ])
+
+    expect(described_class.call(:dispatch_spec, :claim, context, provider_name: recorded.provider_name)).to eq(:recorded)
+    expect { described_class.call(:dispatch_spec, :claim, context, provider_name: "MissingProvider") }
+      .to raise_error(described_class::MissingKey, /MissingProvider/)
+  end
+
   it "times out slow providers and opens their circuit" do
     calls = 0
     slow = Class.new do
