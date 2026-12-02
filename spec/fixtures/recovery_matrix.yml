@@ -1,7 +1,7 @@
 ---
 meta:
   step_kinds: 78
-  failure_codes: 77
+  failure_codes: 78
   synthetic_context:
     trigger_kind: initial
     workspace_available: true
@@ -511,6 +511,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -2134,6 +2155,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -3747,6 +3789,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -5370,6 +5433,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -6983,6 +7067,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -8606,6 +8711,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -10219,6 +10345,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -11842,6 +11989,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -13455,6 +13623,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -15078,6 +15267,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -16691,6 +16901,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -18314,6 +18545,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -19927,6 +20179,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -21550,6 +21823,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -23163,6 +23457,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: operator_review
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -24786,6 +25101,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -26399,6 +26735,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -28022,6 +28379,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -29635,6 +30013,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -31258,6 +31657,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -32871,6 +33291,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -34494,6 +34935,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: repair_with_guidance
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: repair_with_guidance
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -36107,6 +36569,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -37730,6 +38213,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -39343,6 +39847,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -40966,6 +41491,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -42579,6 +43125,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -44202,6 +44769,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -45815,6 +46403,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -47438,6 +48047,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -49051,6 +49681,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -50674,6 +51325,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -52287,6 +52959,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -53910,6 +54603,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -55523,6 +56237,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -57146,6 +57881,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: rebuild
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: rebuild
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -58759,6 +59515,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -60382,6 +61159,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -61995,6 +62793,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -63618,6 +64437,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -65231,6 +66071,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -66854,6 +67715,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -68467,6 +69349,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -70090,6 +70993,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -71703,6 +72627,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -73326,6 +74271,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -74939,6 +75905,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -76562,6 +77549,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -78175,6 +79183,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -79798,6 +80827,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -81411,6 +82461,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -83034,6 +84105,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -84647,6 +85739,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -86270,6 +87383,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -87883,6 +89017,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -89506,6 +90661,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -91119,6 +92295,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -92742,6 +93939,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -94355,6 +95573,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -95978,6 +97217,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -97591,6 +98851,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -99214,6 +100495,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -100827,6 +102129,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -102450,6 +103773,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -104063,6 +105407,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -105686,6 +107051,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -107299,6 +108685,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -108922,6 +110329,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -110535,6 +111963,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -112158,6 +113607,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -113771,6 +115241,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -115394,6 +116885,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -117007,6 +118519,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -118630,6 +120163,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -120243,6 +121797,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
@@ -121866,6 +123441,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     landing_base_moved_regrade:
       recovery_decision:
         action: run_branch
@@ -123484,6 +125080,27 @@ matrix:
         landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     landing_base_moved_regrade:
       recovery_decision:
         action: operator_only
@@ -125097,6 +126714,27 @@ matrix:
         scheduled: false
       auto_retry_failure_classifier:
         classification: grader_loop_no_progress
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    grader_timeout_repeated:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: repair_with
+        source: problem_default
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: grader_timeout_repeated
         retryable: false
       landing_merge_train:
         landing_failure_code:
