@@ -28,6 +28,7 @@ import {
 } from "../api/memories"
 import { CloseIcon } from "@app/components/CloseIcon"
 import { FilterBar } from "@app/components/FilterBar"
+import { Input } from "@app/components/Input"
 import { NoticeToast } from "@app/components/NoticeToast"
 import { Select } from "@app/components/Select"
 import { Markdown } from "@app/lib/Markdown"
@@ -137,9 +138,10 @@ function MemoryBackupControls({ metadata, onNotice }: { metadata: MemoriesMetada
         )}
         <label className="text-sm text-text-secondary">
           {t("backup_file")}
-          <input
+          <Input
             className="mt-1 block"
             disabled={!supportsImport}
+            fullWidth={false}
             onChange={(event) => {
               setFile(event.target.files?.[0] || null)
               setPreview(null)
