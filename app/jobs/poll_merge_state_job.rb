@@ -40,6 +40,7 @@ class PollMergeStateJob < ApplicationJob
       # The exception is swallowed, so BackendExceptionLogging never sees it;
       # keep the call site and the transactions holding locks in the log.
       lock_holders = MysqlLockDiagnostics.snapshot
+      redacted_backtrace = redact_backtrace(e.backtrace)
       Rails.logger.warn({
         event: "poll_merge_state_persistence_contention",
         transaction_boundary: "PollMergeStateJob#poll_merge_state",
@@ -50,10 +51,10 @@ class PollMergeStateJob < ApplicationJob
         exhausted: true,
         error_class: e.class.name,
         error_message: CommandRedactor.redact(e.message),
-        error_backtrace: Array(e.backtrace).first(8),
+        error_backtrace: redacted_backtrace.first(8),
         lock_holders: redact_lock_holders(lock_holders)
       }.to_json)
-      record_contention_event(e, job_id:, lock_holders:)
+      record_contention_event(redacted_exception(e, backtrace: redacted_backtrace), job_id:, lock_holders:)
       nil
     end
   end
@@ -74,7 +75,15 @@ class PollMergeStateJob < ApplicationJob
       }
     }, 0)
   rescue StandardError => e
-    Rails.logger.error("[PollMergeStateJob] contention event dropped: #{e.class}: #{e.message}")
+    Rails.logger.error("[PollMergeStateJob] contention event dropped: #{e.class}: #{CommandRedactor.redact(e.message)}")
+  end
+
+  def redacted_exception(error, backtrace: redact_backtrace(error.backtrace))
+    error.exception(CommandRedactor.redact(error.message)).tap { |copy| copy.set_backtrace(backtrace) }
+  end
+
+  def redact_backtrace(backtrace)
+    Array(backtrace).map { |line| CommandRedactor.redact(line) }
   end
 
   def redact_lock_holders(lock_holders)
