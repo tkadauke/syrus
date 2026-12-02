@@ -29,6 +29,24 @@ module Syrus
     def capability_available?(operation) = capabilities.include?(operation.to_sym)
     def available? = capabilities.any?
 
+    def provider
+      entries = Syrus::PluginRegistry.capability_catalog(:memory_store)
+      first = entries.first
+      return unless first
+
+      implementation = first.fetch(:provider).constantize
+      {
+        key: (first[:key] || implementation.key).to_s,
+        name: implementation.display_name,
+        plugin: first.fetch(:plugin),
+        capabilities: entries.select { |entry| entry[:provider] == first[:provider] }.map { |entry| entry.fetch(:capability) }.uniq
+      }
+    end
+
+    def purge_operation_pending?(user:)
+      MemoryPurgeOperation.where(user_id: user.id).exists?
+    end
+
     def prompt_context(user:, repository_ids:)
       dispatch(:prompt_context, Syrus::Plugin::MemoryStore::PromptContext.new(
         user:, repository_ids: Array(repository_ids).compact

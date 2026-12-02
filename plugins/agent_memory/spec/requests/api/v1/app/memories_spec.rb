@@ -23,6 +23,31 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
     }.merge(attrs))
   end
 
+  it "downloads and previews a backup before a confirmed import" do
+    sign_in_as(user)
+    original = memory_for(user, scope: "global", scope_id: nil, content: "Portable fact")
+
+    get "/api/v1/app/memories/backup"
+    expect(response).to have_http_status(:ok), response.body
+    backup = response.body
+    expect(response.headers["Content-Disposition"]).to include("attachment")
+
+    original.delete
+    file = Tempfile.new([ "memory", ".jsonl" ]).tap { |io| io.write(backup); io.rewind }
+    upload = Rack::Test::UploadedFile.new(file.path, "application/x-ndjson", original_filename: "memory.jsonl")
+    post "/api/v1/app/memories/backup/preview", params: { backup: upload, conflict_policy: "skip" }
+    expect(response).to have_http_status(:ok), response.body
+    preview = parse_body
+    expect(preview).to include("dry_run" => true)
+    expect(preview["counts"]).to include("created" => 1, "failed" => 0)
+    expect(AgentMemory::Entry.where(user:, content: "Portable fact")).to be_empty
+
+    post "/api/v1/app/memories/backup/import", params: { preview_token: preview.fetch("preview_token") }
+    expect(response).to have_http_status(:ok)
+    expect(parse_body["counts"]).to include("created" => 1)
+    expect(AgentMemory::Entry.where(user:, content: "Portable fact")).to exist
+  end
+
   it "401s with a JSON error when signed out" do
     get "/api/v1/app/memories"
 
@@ -426,7 +451,7 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
       get "/api/v1/app/memories/metadata"
 
       expect(response).to have_http_status(:ok)
-      expect(parse_body.keys).to contain_exactly("v", "controls", "kinds", "repositories", "scopes")
+      expect(parse_body.keys).to contain_exactly("v", "controls", "kinds", "provider", "repositories", "scopes")
       expect(parse_body).not_to have_key("memories")
     end
   end

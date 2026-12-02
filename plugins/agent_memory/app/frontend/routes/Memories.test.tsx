@@ -20,6 +20,17 @@ describe("MemoriesRoute", () => {
     expect(await screen.findByRole("main", { name: "Memories" })).toBeInTheDocument()
   })
 
+  it("shows provider-aware backup and restore controls", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(memoriesPayload())))
+
+    renderRoute(<MemoriesRoute />, "/app-shell/memories")
+
+    expect(await screen.findByText("Memory provider: Agent Memory")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Download backup" })).toHaveAttribute("href", "/api/v1/app/memories/backup")
+    expect(screen.getByRole("button", { name: "Validate and preview" })).toBeDisabled()
+    expect(screen.getByLabelText("Conflicts")).toHaveValue("skip")
+  })
+
   it("renders filters, admin owner column, rows, and pagination", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() =>
       Promise.resolve(
@@ -348,6 +359,7 @@ function memoriesPayload(overrides: Record<string, unknown> = {}) {
     kinds: ["user_pref", "project_fact", "feedback", "reference", "decision"],
     scopes: ["global", "repository"],
     repositories: [{ id: 3, name: "acme/widgets" }],
+    provider: { key: "agent_memory", name: "Agent Memory", plugin: "agent_memory", capabilities: ["backup_export", "backup_import", "user_purge"] },
     filter: { and: [] },
     deleted: false,
     controls: {
