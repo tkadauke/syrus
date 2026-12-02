@@ -23,6 +23,15 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
 
       expect(described_class.in_place_retry_classification?(classification, step:, run:)).to be(false)
     end
+
+    it "retries a grade-loop iteration in place when its declaration is automatic" do
+      step.update!(kind: "grader", details: step.details.to_h.merge("failure_code" => "worker_died"))
+      classification = AutoRetryFailureClassifier::Result.new(
+        classification: "worker_died", retryable: true, reason: "worker disappeared"
+      )
+
+      expect(described_class.in_place_retry_classification?(classification, step:, run:)).to be(true)
+    end
   end
 
   it "clears stale failure evidence when a run is later reconciled to succeeded" do
