@@ -13,6 +13,15 @@ RSpec.describe BuildCache::RuntimeEnv do
       expect(env["SCCACHE_SERVER_PORT"]).to eq(BuildCache::DaemonAddress.port_for(workflow_scope).to_s)
     end
 
+    it "provides repository and tenant trust keys for host-local Xcode CAS partitioning" do
+      env = described_class.for(scope: workflow_scope, workspace_path: workspace_path)
+
+      expect(env).to include(
+        "SYRUS_XCODE_CACHE_TENANT_KEY" => job.repository.owner,
+        "SYRUS_XCODE_CACHE_REPOSITORY_KEY" => job.repository.id.to_s
+      )
+    end
+
     it "does not forward SCCACHE_BASEDIRS when the repository has not opted in" do
       env = described_class.for(scope: workflow_scope, workspace_path: workspace_path)
 

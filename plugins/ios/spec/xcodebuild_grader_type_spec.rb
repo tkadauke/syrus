@@ -47,7 +47,7 @@ RSpec.describe Ios::XcodebuildGraderType do
       { "artifact" => "build/syrus/ios-tests-compilation-cache.log", "format" => "xcode_compilation_cache_log" }
     )
     expect(step.metadata["compilation_cache"]).to eq(
-      "requested" => true,
+      "requested" => false,
       "provider" => "xcode_native_cas",
       "diagnostic_artifact" => "build/syrus/ios-tests-compilation-cache.log",
       "retention_days" => 21
@@ -163,8 +163,8 @@ RSpec.describe Ios::XcodebuildGraderType do
   it "uses a persistent toolchain generation path and preserves active cache generations during cleanup" do
     with_fake_xcode do |dir, env, calls|
       cache_root = Pathname(env.fetch("SYRUS_XCODE_COMPILATION_CACHE_ROOT"))
-      stale = cache_root.join("old-toolchain", "old-generation")
-      active = cache_root.join("active-toolchain", "active-generation")
+      stale = cache_root.join("trust-old", "toolchain-old", "old-generation")
+      active = cache_root.join("trust-active", "toolchain-active", "active-generation")
       FileUtils.mkdir_p([ stale, active ])
       FileUtils.touch(active.join(".syrus-active-elsewhere"))
       old = 30.days.ago.to_time
@@ -174,7 +174,7 @@ RSpec.describe Ios::XcodebuildGraderType do
       output, status = run_generated_grader(dir, env)
 
       expect(status).to be_success
-      cache_path = output.match(%r{enabled; path=(#{Regexp.escape(cache_root.to_s)}/[0-9a-f]{16}/\d{4}-\d{2})}).captures.fetch(0)
+      cache_path = output.match(%r{enabled; path=(#{Regexp.escape(cache_root.to_s)}/trust-[0-9a-f]{24}/toolchain-[0-9a-f]{24}/\d{4}-\d{2})}).captures.fetch(0)
       invocation = File.read(calls)
       expect(invocation).to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
       expect(invocation).to include("COMPILATION_CACHE_CAS_PATH=#{cache_path}")
@@ -208,7 +208,7 @@ RSpec.describe Ios::XcodebuildGraderType do
 
   def run_generated_grader(dir, env)
     step = described_class.grade_steps(
-      config: { "project" => "MobileApp.xcodeproj", "scheme" => "MobileApp" },
+      config: { "project" => "MobileApp.xcodeproj", "scheme" => "MobileApp", "compilation_cache" => true },
       default_failures: "strict"
     ).first
     stdout, stderr, status = Open3.capture3(env, "bash", "-c", step.run, chdir: dir)
@@ -223,6 +223,11 @@ RSpec.describe Ios::XcodebuildGraderType do
       File.write(File.join(bin, "xcodebuild"), <<~BASH)
         #!/usr/bin/env bash
         if [ "$1" = "-version" ]; then printf '#{version.gsub("'", %q('\\''))}'; exit 0; fi
+        if [ "$1" = "-showBuildSettings" ]; then
+          echo '    CURRENT_ARCH = arm64'
+          echo '    IPHONEOS_DEPLOYMENT_TARGET = 18.0'
+          exit 0
+        fi
         printf '%s\n' "$*" >> "$FAKE_XCODE_CALLS"
         if [ "$FAIL_CACHED" = true ] && [[ "$*" == *COMPILATION_CACHE_ENABLE_CACHING=YES* ]]; then
           echo 'CAS error: cache unavailable'
@@ -236,6 +241,13 @@ RSpec.describe Ios::XcodebuildGraderType do
           #{swift_cache ? "echo '  -cache-compile-job'" : "echo 'Swift help'"}
           exit 0
         fi
+        if [ "$1" = swiftc ] || [ "$1" = swift-frontend ] || [ "$1" = clang ] || [ "$1" = clang-cache ]; then
+          echo "$1 version 1.0"
+          exit 0
+        fi
+        if [ "$1" = --find ]; then echo "/Applications/Xcode.app/$2"; exit 0; fi
+        if [ "$1" = --sdk ] && [ "$3" = --show-sdk-path ]; then echo "/SDKs/iPhoneSimulator.sdk"; exit 0; fi
+        if [ "$1" = --sdk ] && [ "$3" = --show-sdk-build-version ]; then echo "23B77"; exit 0; fi
         exit 1
       BASH
       FileUtils.chmod(0o755, [ File.join(bin, "xcodebuild"), File.join(bin, "xcrun") ])
@@ -243,6 +255,8 @@ RSpec.describe Ios::XcodebuildGraderType do
         "PATH" => "#{bin}:#{ENV.fetch('PATH')}",
         "FAKE_XCODE_CALLS" => calls,
         "FAIL_CACHED" => fail_cached.to_s,
+        "SYRUS_XCODE_CACHE_TENANT_KEY" => "tenant",
+        "SYRUS_XCODE_CACHE_REPOSITORY_KEY" => "repository",
         "SYRUS_XCODE_COMPILATION_CACHE_ROOT" => File.join(dir, "persistent-cache")
       }
       yield dir, env, calls

@@ -34,8 +34,9 @@ tests. If a repository needs signing, keep Keychain/provisioning setup in the
 macOS worker runbook and repository-owned scripts; do not put secrets in
 `.syrus.yml`.
 
-The typed grader enables Xcode's native compilation cache by default. Set
-`compilation_cache: false` to opt out. Syrus probes the selected Xcode and
+The typed grader leaves Xcode's native compilation cache disabled by default.
+Enable the Build Cache plugin and set `compilation_cache: true` to opt in.
+Syrus probes the selected Xcode and
 Swift compiler with a short timeout before enabling it; an older, unsupported,
 or unhealthy toolchain runs the same build without caching. A native CAS error
 also causes one uncached retry. This is not the `build_cache` plugin's sccache
