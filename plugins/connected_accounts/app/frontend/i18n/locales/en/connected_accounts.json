@@ -63,9 +63,14 @@
     "unsupported": "Not supported: {{operations}}",
     "none": "None",
     "capabilities": {
-      "prompt_context": "workflow context", "chat_context_lines": "chat context", "chat_instructions": "chat guidance",
-      "selected_review_memories": "review memory selection", "selective_deletion": "selective removal", "user_purge": "bulk removal",
-      "backup_export": "backup export", "backup_import": "backup import"
+      "prompt_context": "workflow context",
+      "chat_context_lines": "chat context",
+      "chat_instructions": "chat guidance",
+      "selected_review_memories": "review memory selection",
+      "selective_deletion": "selective removal",
+      "user_purge": "bulk removal",
+      "backup_export": "backup export",
+      "backup_import": "backup import"
     }
   }
 }
