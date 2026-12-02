@@ -169,6 +169,23 @@ RSpec.describe AgentMemory::Store do
       expect(AgentMemory::Entry.find_by!(portable_id: original.fetch("portable_id")).content).to eq("Second version")
     end
 
+    it "isolates a dry run from a caller transaction that commits" do
+      record = portable_record("content" => "Never persist")
+      audit_count = AgentMemory::AuditEvent.count
+      retained = nil
+
+      AgentMemory::Entry.transaction do
+        retained = AgentMemory::Entry.create!(user: owner, kind: "decision", scope: "global",
+          content: "Outer transaction")
+        result = import_records(record, dry_run: true)
+        expect(result.counts).to eq(created: 1, skipped: 0, conflicted: 0, transformed: 0, failed: 0)
+      end
+
+      expect(AgentMemory::Entry.where(id: retained.id)).to exist
+      expect(AgentMemory::Entry.find_by(portable_id: record.fetch("portable_id"))).to be_nil
+      expect(AgentMemory::AuditEvent.count).to eq(audit_count + 1)
+    end
+
     it "persists and re-exports downgraded repository visibility as private" do
       record = portable_record("content" => "Keep this private", "visibility" => "repository")
 
