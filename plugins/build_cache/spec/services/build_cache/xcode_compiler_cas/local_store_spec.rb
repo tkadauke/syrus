@@ -28,7 +28,7 @@ RSpec.describe BuildCache::XcodeCompilerCas::LocalStore do
       payload = nil
       store = described_class.new(root: root, retention_days: 7, max_bytes: 100)
 
-      expect { store.clear!(reason: "", audit: ->(_) {}) }.to raise_error(ArgumentError, /reason/)
+      expect { store.clear!(reason: "", audit: ->(_) { }) }.to raise_error(ArgumentError, /reason/)
       store.clear!(reason: "toolchain corruption", audit: ->(value) { payload = value })
       expect(payload).to include("reason" => "toolchain corruption", "removed_namespaces" => 1)
     end
