@@ -73,6 +73,7 @@ module ConnectedAccounts
     toolkit permissions: "ConnectedAccounts::PermissionProvider"
     route :get, "/api/v1/app/connected_accounts/accounts", to: "api/v1/app/connected_accounts/accounts#index"
     route :patch, "/api/v1/app/connected_accounts/accounts/:id", to: "api/v1/app/connected_accounts/accounts#update"
+    route :patch, "/api/v1/app/connected_accounts/memory_store", to: "api/v1/app/connected_accounts/accounts#select_memory_store"
     route :post, "/api/v1/app/connected_accounts/personal_tokens", to: "api/v1/app/connected_accounts/accounts#create_personal_token"
     route :patch, "/api/v1/app/connected_accounts/accounts/:id/personal_token", to: "api/v1/app/connected_accounts/accounts#rotate_personal_token"
     route :get, "/api/v1/app/connected_accounts/connect/:provider", to: "api/v1/app/connected_accounts/oauth#start"

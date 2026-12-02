@@ -5,12 +5,12 @@ RSpec.describe Syrus::Memory, :reset_plugin_registry do
     PluginRecord.find_or_initialize_by(name: "agent_memory").update!(enabled: false)
   end
 
-  def register_provider(name, provider, capabilities)
+  def register_provider(name, provider, capabilities, key: :test_memory)
     stub_const(provider, Class.new do
-      def self.key = :test_memory
       def self.display_name = "Test memory"
     end)
     implementation = provider.constantize
+    implementation.define_singleton_method(:key) { key }
     yield implementation if block_given?
     stable = capabilities & Syrus::Plugin::Family.fetch(:memory_store).capabilities.filter_map do |capability, contract|
       capability if contract.tier == :stable
@@ -19,9 +19,24 @@ RSpec.describe Syrus::Memory, :reset_plugin_registry do
     Syrus::PluginRegistry.register(
       name:, version: "1", default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
       family_provides: [ Syrus::Plugin::FamilyDeclaration.build(
-        family: :memory_store, provider:, implements: stable, provisional:
+        family: :memory_store, provider:, key:, implements: stable, provisional:
       ) ]
     )
+  end
+
+  it "dispatches through the provider selected by the user" do
+    user = Factories.user
+    register_provider("first_memory", "FirstMemoryStore", %i[prompt_context], key: :first) do |provider|
+      provider.define_singleton_method(:prompt_context) { |_context| "first" }
+    end
+    register_provider("second_memory", "SecondMemoryStore", %i[prompt_context], key: :second) do |provider|
+      provider.define_singleton_method(:prompt_context) { |_context| "second" }
+    end
+
+    user.update!(memory_store_provider: "second")
+
+    expect(described_class.prompt_context(user:, repository_ids: [])).to eq("second")
+    expect(described_class.providers.map { |provider| provider.fetch(:key) }).to contain_exactly("first", "second")
   end
 
   it "discovers the contract version and only declared partial-provider capabilities" do

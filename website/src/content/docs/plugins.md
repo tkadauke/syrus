@@ -396,8 +396,10 @@ snapshot calls out the launch-relevant groups:
 
 Cognition Memory is an optional alternative memory-store provider. It uses the
 current user's brokered Cognition connected account to retrieve matched,
-human-approved Cognition skills for workflow prompts and chats. Authentication
-or service failures degrade to no injected context. The plugin does not import
+human-approved Cognition skills for workflow prompts and chats. Each user connects
+and rotates their own key, then chooses Cognition or Agent Memory in Connected
+Accounts; the page reports account health and the operations each provider supports.
+Authentication or service failures degrade to no injected context. The plugin does not import
 Cognition material as Agent Memory, approve drafts, or claim unsupported
 backup, import, deletion, purge, or protected-review capabilities.
 
