@@ -148,9 +148,11 @@ export default function ConnectedAccountsSettings() {
             {memoryStores.map((store) => (
               <Card className="space-y-2 p-4" key={store.key}>
                 <label className="flex items-center gap-2 font-semibold text-text-primary">
-                  <input
+                  <Input
                     checked={selectedMemoryStore === store.key}
+                    className="h-4 w-4 px-0"
                     disabled={selectMemoryStore.isPending}
+                    fullWidth={false}
                     name="memory-store"
                     onChange={() => selectMemoryStore.mutate(store.key)}
                     type="radio"

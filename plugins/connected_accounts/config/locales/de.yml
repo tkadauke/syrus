@@ -14,6 +14,7 @@ de:
       saved: "Anbieterkonfiguration gespeichert."
       read_only_scopes_not_in_catalog: "müssen auch im Berechtigungskatalog enthalten sein"
     errors:
+      unknown_memory_store: "Der ausgewählte Speicheranbieter ist nicht verfügbar"
       array_of_strings: "muss ein Array aus Zeichenketten sein"
       scope_ceiling_subset: "muss eine Teilmenge der gewährten Berechtigungen sein"
       unsupported_modes: "enthält nicht unterstützte Modi: %{modes}"
