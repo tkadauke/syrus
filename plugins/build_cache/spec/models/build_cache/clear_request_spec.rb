@@ -57,6 +57,19 @@ RSpec.describe BuildCache::ClearRequest do
     expect(request.errors[:base]).to include("build cache bucket is not configured")
   end
 
+  it "allows an audited host-local Xcode clear without an S3 bucket" do
+    ENV["SCCACHE_BUCKET"] = nil
+    request = described_class.create!(user: user, scope: "xcode_local", reason: "toolchain cache corruption")
+
+    expect {
+      expect(request.confirm!(user: user)).to be(true)
+    }.to have_enqueued_job(BuildCache::XcodeCompilerCas::MaintenanceJob)
+      .with("fan_out_clear", "toolchain cache corruption", user.id, request.id)
+
+    expect(request.reload.result).to include("deleted_count" => 0, "bytes_freed" => 0)
+    expect(AdminAction.last.params).to include("scope" => "xcode_local", "reason" => "toolchain cache corruption")
+  end
+
   it "rejects a new request while one is already pending" do
     described_class.create!(user: user, scope: "full", reason: "first")
     second = described_class.new(user: user, scope: "full", reason: "second")

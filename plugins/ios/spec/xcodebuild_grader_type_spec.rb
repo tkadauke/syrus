@@ -195,6 +195,16 @@ RSpec.describe Ios::XcodebuildGraderType do
     end
   end
 
+  it "fails open when an exact toolchain identity probe is unavailable" do
+    with_fake_xcode(missing_identity_probe: true) do |dir, env, calls|
+      output, status = run_generated_grader(dir, env)
+
+      expect(status).to be_success
+      expect(output).to include("incomplete trust or toolchain identity; running uncached")
+      expect(File.read(calls)).not_to include("COMPILATION_CACHE_ENABLE_CACHING=YES")
+    end
+  end
+
   it "refuses a broad cache root rather than risking broad cleanup" do
     with_fake_xcode do |dir, env, calls|
       env["SYRUS_XCODE_COMPILATION_CACHE_ROOT"] = "/tmp"
@@ -215,7 +225,7 @@ RSpec.describe Ios::XcodebuildGraderType do
     [ stdout + stderr, status ]
   end
 
-  def with_fake_xcode(version: "Xcode 26.1\nBuild version 17B55\n", swift_cache: true, fail_cached: false)
+  def with_fake_xcode(version: "Xcode 26.1\nBuild version 17B55\n", swift_cache: true, fail_cached: false, missing_identity_probe: false)
     Dir.mktmpdir do |dir|
       bin = File.join(dir, "bin")
       calls = File.join(dir, "xcodebuild.calls")
@@ -242,6 +252,7 @@ RSpec.describe Ios::XcodebuildGraderType do
           exit 0
         fi
         if [ "$1" = swiftc ] || [ "$1" = swift-frontend ] || [ "$1" = clang ] || [ "$1" = clang-cache ]; then
+          if [ "$1" = clang-cache ] && [ "$MISSING_IDENTITY_PROBE" = true ]; then exit 127; fi
           echo "$1 version 1.0"
           exit 0
         fi
@@ -255,8 +266,10 @@ RSpec.describe Ios::XcodebuildGraderType do
         "PATH" => "#{bin}:#{ENV.fetch('PATH')}",
         "FAKE_XCODE_CALLS" => calls,
         "FAIL_CACHED" => fail_cached.to_s,
+        "MISSING_IDENTITY_PROBE" => missing_identity_probe.to_s,
         "SYRUS_XCODE_CACHE_TENANT_KEY" => "tenant",
         "SYRUS_XCODE_CACHE_REPOSITORY_KEY" => "repository",
+        "SYRUS_XCODE_CACHE_PARTITION_SCRIPT" => BuildCache::XcodeCompilerCas::Provider.partition_script,
         "SYRUS_XCODE_COMPILATION_CACHE_ROOT" => File.join(dir, "persistent-cache")
       }
       yield dir, env, calls

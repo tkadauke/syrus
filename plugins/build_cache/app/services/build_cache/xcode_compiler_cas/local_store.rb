@@ -48,7 +48,9 @@ module BuildCache
         return [] unless safe_root? && @root.directory?
 
         @root.children.select(&:directory?).reject(&:symlink?).flat_map do |trust|
-          trust.children.select(&:directory?).reject(&:symlink?)
+          trust.children.select(&:directory?).reject(&:symlink?).flat_map do |toolchain|
+            toolchain.children.select(&:directory?).reject(&:symlink?)
+          end
         end
       rescue Errno::ENOENT, Errno::EACCES
         []

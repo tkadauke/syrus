@@ -1,5 +1,4 @@
 require "digest"
-require "json"
 
 module BuildCache
   module XcodeCompilerCas
@@ -23,11 +22,11 @@ module BuildCache
       end
 
       def trust_partition
-        digest("tenant" => tenant_key, "repository" => repository_key)
+        digest(self.class.trust_payload(tenant_key:, repository_key:))
       end
 
       def toolchain_partition
-        digest(toolchain.sort.to_h)
+        digest(self.class.toolchain_payload(toolchain))
       end
 
       def relative_path
@@ -40,6 +39,17 @@ module BuildCache
 
       private
 
+      class << self
+        def trust_payload(tenant_key:, repository_key:)
+          "tenant=#{tenant_key}\nrepository=#{repository_key}\n"
+        end
+
+        def toolchain_payload(toolchain)
+          values = toolchain.to_h.transform_keys(&:to_s)
+          REQUIRED_TOOLCHAIN_KEYS.map { |key| "#{key}=#{values.fetch(key)}\n" }.join
+        end
+      end
+
       def present!(value, name)
         normalized = value.to_s.strip
         raise ArgumentError, "#{name} is required" if normalized.empty?
@@ -48,7 +58,7 @@ module BuildCache
       end
 
       def digest(value)
-        Digest::SHA256.hexdigest(JSON.generate(value))[0, 24]
+        Digest::SHA256.hexdigest(value)[0, 24]
       end
     end
   end

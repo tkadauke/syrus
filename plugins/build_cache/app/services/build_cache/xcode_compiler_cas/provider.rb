@@ -16,6 +16,31 @@ module BuildCache
         def available? = available
       end
 
+      # The grader executes in an arbitrary target repository, where loading
+      # the Syrus Rails process is neither safe nor possible. Keep the native
+      # shell adapter here at the provider boundary so it uses the identical
+      # canonical payload as Identity rather than inventing another namespace.
+      def self.partition_script
+        trust_format = "tenant=%s\\nrepository=%s\\n"
+        toolchain_values = {
+          "xcode_version" => "syrus_xcode_version", "xcode_build" => "syrus_xcode_build",
+          "swift_driver" => "syrus_xcode_swift_driver", "swift_frontend" => "syrus_xcode_swift_frontend",
+          "clang" => "syrus_xcode_clang", "clang_cache" => "syrus_xcode_clang_cache",
+          "cas_plugin" => "syrus_xcode_cas_plugin", "sdk" => "syrus_xcode_sdk",
+          "sdk_build" => "syrus_xcode_sdk_build", "architecture" => "syrus_xcode_arch",
+          "deployment_target" => "syrus_xcode_deployment_target"
+        }
+        toolchain_lines = Identity::REQUIRED_TOOLCHAIN_KEYS.map do |key|
+          "  printf '#{key}=%s\\n' \"$#{toolchain_values.fetch(key)}\""
+        end.join("\n")
+        <<~BASH
+          syrus_xcode_trust="$(printf '#{trust_format}' "$syrus_xcode_tenant" "$syrus_xcode_repository" | shasum -a 256 | cut -c1-24)"
+          syrus_xcode_toolchain="$({
+          #{toolchain_lines}
+          } | shasum -a 256 | cut -c1-24)"
+        BASH
+      end
+
       def initialize(root:)
         @root = Pathname.new(root.to_s).cleanpath
       end

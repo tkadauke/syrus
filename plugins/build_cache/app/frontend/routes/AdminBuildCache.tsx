@@ -78,14 +78,10 @@ export function AdminBuildCache() {
 function BuildCacheContent({ payload, search }: { payload: AdminBuildCachePayload; search: string }) {
   const { t } = useT("build_cache")
 
-  if (!payload.configured) {
-    return <Notice tone="warning">{t("build_cache.not_configured")}</Notice>
-  }
-
   return (
     <>
-      <StatsCard configured={payload.configured} initial={payload} />
-      {payload.pending_request ? <PendingRequestCard request={payload.pending_request} search={search} /> : <ClearRequestForm search={search} />}
+      {!payload.configured ? <Notice tone="warning">{t("build_cache.not_configured")}</Notice> : <StatsCard configured={payload.configured} initial={payload} />}
+      {payload.pending_request ? <PendingRequestCard request={payload.pending_request} search={search} /> : <ClearRequestForm search={search} sccacheConfigured={payload.configured} />}
       <AdminEventFilterBar
         buildLink={buildFlatFilterLink(FILTER_FIELDS)}
         clearLabel={t("build_cache.clear_filters")}
@@ -107,7 +103,7 @@ function buildCacheFilterFields(t: (key: string) => string): AdminEventFilterFie
       label: t("build_cache.filter_state"),
       options: ["pending", "confirmed", "cancelled"].map((value) => ({ label: t(`build_cache.state_${value}`), value }))
     },
-    { name: "scope", label: t("build_cache.filter_scope"), options: ["full", "partial"].map((value) => ({ label: t(`build_cache.scope_${value}`), value })) },
+    { name: "scope", label: t("build_cache.filter_scope"), options: ["full", "partial", "xcode_local"].map((value) => ({ label: t(`build_cache.scope_${value}`), value })) },
     { name: "older_than_days", label: t("build_cache.filter_older_than_days"), inputMode: "numeric" },
     { name: "reason", label: t("build_cache.filter_reason") },
     { name: "user_id", label: t("build_cache.filter_user"), inputMode: "numeric" },
@@ -195,10 +191,10 @@ function Stat({ label, value }: { label: string; value: ReactNode }) {
   )
 }
 
-function ClearRequestForm({ search }: { search: string }) {
+function ClearRequestForm({ search, sccacheConfigured }: { search: string; sccacheConfigured: boolean }) {
   const { t } = useT("build_cache")
   const queryClient = useQueryClient()
-  const [scope, setScope] = useState<BuildCacheClearRequestScope>("full")
+  const [scope, setScope] = useState<BuildCacheClearRequestScope>(sccacheConfigured ? "full" : "xcode_local")
   const [olderThanDays, setOlderThanDays] = useState("30")
   const [reason, setReason] = useState("")
 
@@ -230,6 +226,11 @@ function ClearRequestForm({ search }: { search: string }) {
 
         <fieldset className="space-y-2">
           <label className="flex items-center gap-2 text-sm text-text-primary">
+            <input checked={scope === "xcode_local"} className="h-4 w-4 accent-brand" name="scope" onChange={() => setScope("xcode_local")} type="radio" value="xcode_local" />
+            {t("build_cache.scope_xcode_local")}
+          </label>
+          {sccacheConfigured ? <>
+          <label className="flex items-center gap-2 text-sm text-text-primary">
             <input checked={scope === "full"} className="h-4 w-4 accent-brand" name="scope" onChange={() => setScope("full")} type="radio" value="full" />
             {t("build_cache.scope_full")}
           </label>
@@ -259,6 +260,7 @@ function ClearRequestForm({ search }: { search: string }) {
             </Form.Field>
             {t("build_cache.scope_partial_suffix")}
           </div>
+          </> : null}
         </fieldset>
 
         <Form.Field controlId="build-cache-clear-reason">
@@ -318,7 +320,7 @@ function PendingRequestCard({ request, search }: { request: BuildCacheClearReque
   })
 
   async function onConfirmClick() {
-    const message = request.scope === "full" ? t("build_cache.confirm_full") : t("build_cache.confirm_partial", { days: request.older_than_days })
+    const message = request.scope === "xcode_local" ? t("build_cache.confirm_xcode_local") : request.scope === "full" ? t("build_cache.confirm_full") : t("build_cache.confirm_partial", { days: request.older_than_days })
     if (await confirm({ message, destructive: true, confirmLabel: t("build_cache.confirm_button") })) {
       confirmMutation.mutate()
     }
@@ -330,7 +332,7 @@ function PendingRequestCard({ request, search }: { request: BuildCacheClearReque
       <h2 className="text-sm font-semibold text-amber-900 dark:text-amber-200">{t("build_cache.pending_heading")}</h2>
       <dl className="mt-2 grid grid-cols-1 gap-y-1 text-sm text-amber-900 dark:text-amber-100 sm:grid-cols-[8rem_1fr]">
         <dt className="text-amber-700 dark:text-amber-300">{t("build_cache.pending_scope")}</dt>
-        <dd>{request.scope === "full" ? t("build_cache.scope_full") : t("build_cache.pending_scope_partial_value", { days: request.older_than_days })}</dd>
+        <dd>{request.scope === "xcode_local" ? t("build_cache.scope_xcode_local") : request.scope === "full" ? t("build_cache.scope_full") : t("build_cache.pending_scope_partial_value", { days: request.older_than_days })}</dd>
         <dt className="text-amber-700 dark:text-amber-300">{t("build_cache.pending_reason")}</dt>
         <dd className="whitespace-pre-wrap">{request.reason}</dd>
         <dt className="text-amber-700 dark:text-amber-300">{t("build_cache.pending_requested_by")}</dt>
@@ -446,7 +448,7 @@ function recentRequestColumns(t: (key: string, options?: Record<string, unknown>
       cellClassName: "align-top font-medium",
       sortKey: "scope",
       renderCell: (request) =>
-        request.scope === "full" ? t("build_cache.scope_full") : t("build_cache.pending_scope_partial_value", { days: request.older_than_days })
+        request.scope === "xcode_local" ? t("build_cache.scope_xcode_local") : request.scope === "full" ? t("build_cache.scope_full") : t("build_cache.pending_scope_partial_value", { days: request.older_than_days })
     },
     {
       key: "state",

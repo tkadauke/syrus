@@ -18,7 +18,8 @@ RSpec.describe BuildCache::RuntimeEnv do
 
       expect(env).to include(
         "SYRUS_XCODE_CACHE_TENANT_KEY" => job.repository.owner,
-        "SYRUS_XCODE_CACHE_REPOSITORY_KEY" => job.repository.id.to_s
+        "SYRUS_XCODE_CACHE_REPOSITORY_KEY" => job.repository.id.to_s,
+        "SYRUS_XCODE_CACHE_PARTITION_SCRIPT" => BuildCache::XcodeCompilerCas::Provider.partition_script
       )
     end
 

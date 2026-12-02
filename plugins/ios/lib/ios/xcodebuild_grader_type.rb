@@ -43,8 +43,10 @@ module Ios
         syrus_xcode_cache_probe() { perl -e '$SIG{ALRM}=sub { exit 124 }; alarm shift; exec @ARGV' 10 "$@"; }
         syrus_xcode_cache_enabled=#{compilation_cache_enabled?}
         syrus_xcode_cache_supported=false
-        syrus_xcode_version="$(syrus_xcode_cache_probe xcodebuild -version 2>/dev/null || true)"
-        syrus_xcode_major="$(printf '%s\n' "$syrus_xcode_version" | awk '/^Xcode / { split($2, version, "."); print version[1]; exit }')"
+        syrus_xcode_version_output="$(syrus_xcode_cache_probe xcodebuild -version 2>/dev/null || true)"
+        syrus_xcode_version="$(printf '%s\n' "$syrus_xcode_version_output" | awk '/^Xcode / { print $2; exit }')"
+        syrus_xcode_build="$(printf '%s\n' "$syrus_xcode_version_output" | awk '/^Build version / { print $3; exit }')"
+        syrus_xcode_major="$(printf '%s\n' "$syrus_xcode_version" | awk -F. '{ print $1; exit }')"
         if [ "$syrus_xcode_cache_enabled" = true ] && [ "${syrus_xcode_major:-0}" -ge 26 ] 2>/dev/null &&
            syrus_xcode_cache_probe xcrun swiftc -help-hidden 2>&1 | grep -q -- '-cache-compile-job'; then
           syrus_xcode_cache_supported=true
@@ -55,7 +57,7 @@ module Ios
           #{uncached_command} 2>&1 | tee -a #{shell_join([ cache_diagnostic_path ])}
           exit ${PIPESTATUS[0]}
         elif [ "$syrus_xcode_cache_supported" != true ]; then
-          syrus_xcode_cache_note "unsupported or probe unhealthy (${syrus_xcode_version:-version unavailable}); running uncached"
+          syrus_xcode_cache_note "unsupported or probe unhealthy (${syrus_xcode_version_output:-version unavailable}); running uncached"
           #{uncached_command} 2>&1 | tee -a #{shell_join([ cache_diagnostic_path ])}
           exit ${PIPESTATUS[0]}
         fi
@@ -76,26 +78,26 @@ module Ios
             exit ${PIPESTATUS[0]}
             ;;
         esac
-        syrus_xcode_swift_driver="$(syrus_xcode_cache_probe xcrun swiftc --version 2>&1 || true)"
-        syrus_xcode_swift_frontend="$(syrus_xcode_cache_probe xcrun swift-frontend --version 2>&1 || true)"
-        syrus_xcode_clang="$(syrus_xcode_cache_probe xcrun clang --version 2>&1 || true)"
-        syrus_xcode_clang_cache="$(syrus_xcode_cache_probe xcrun clang-cache --version 2>&1 || true)"
-        syrus_xcode_cas_plugin="$(syrus_xcode_cache_probe xcrun --find libToolchainCASPlugin.dylib 2>&1 || true)"
-        syrus_xcode_sdk="$(syrus_xcode_cache_probe xcrun --sdk iphonesimulator --show-sdk-path 2>&1 || true)"
-        syrus_xcode_sdk_build="$(syrus_xcode_cache_probe xcrun --sdk iphonesimulator --show-sdk-build-version 2>&1 || true)"
+        syrus_xcode_probe_value() { syrus_xcode_cache_probe "$@" 2>/dev/null; }
+        syrus_xcode_swift_driver="$(syrus_xcode_probe_value xcrun swiftc --version)" || syrus_xcode_identity_incomplete=true
+        syrus_xcode_swift_frontend="$(syrus_xcode_probe_value xcrun swift-frontend --version)" || syrus_xcode_identity_incomplete=true
+        syrus_xcode_clang="$(syrus_xcode_probe_value xcrun clang --version)" || syrus_xcode_identity_incomplete=true
+        syrus_xcode_clang_cache="$(syrus_xcode_probe_value xcrun clang-cache --version)" || syrus_xcode_identity_incomplete=true
+        syrus_xcode_cas_plugin="$(syrus_xcode_probe_value xcrun --find libToolchainCASPlugin.dylib)" || syrus_xcode_identity_incomplete=true
+        syrus_xcode_sdk="$(syrus_xcode_probe_value xcrun --sdk iphonesimulator --show-sdk-path)" || syrus_xcode_identity_incomplete=true
+        syrus_xcode_sdk_build="$(syrus_xcode_probe_value xcrun --sdk iphonesimulator --show-sdk-build-version)" || syrus_xcode_identity_incomplete=true
         syrus_xcode_build_settings="$(syrus_xcode_cache_probe #{shell_join([ "xcodebuild", "-showBuildSettings", *container_flags, "-scheme", scheme, "-destination", destination ])} 2>/dev/null || true)"
         syrus_xcode_arch="$(printf '%s\n' "$syrus_xcode_build_settings" | awk -F ' = ' '/^[[:space:]]*(CURRENT_ARCH|ARCHS) = / { print $2; exit }')"
         syrus_xcode_deployment_target="$(printf '%s\n' "$syrus_xcode_build_settings" | awk -F ' = ' '/^[[:space:]]*(IPHONEOS_DEPLOYMENT_TARGET|MACOSX_DEPLOYMENT_TARGET) = / { print $2; exit }')"
         syrus_xcode_tenant="${SYRUS_XCODE_CACHE_TENANT_KEY:-}"
         syrus_xcode_repository="${SYRUS_XCODE_CACHE_REPOSITORY_KEY:-}"
-        syrus_xcode_identity="$syrus_xcode_version|$syrus_xcode_swift_driver|$syrus_xcode_swift_frontend|$syrus_xcode_clang|$syrus_xcode_clang_cache|$syrus_xcode_cas_plugin|$syrus_xcode_sdk|$syrus_xcode_sdk_build|$syrus_xcode_arch|$syrus_xcode_deployment_target"
-        if [ -z "$syrus_xcode_tenant" ] || [ -z "$syrus_xcode_repository" ] || [ -z "$syrus_xcode_arch" ] || [ -z "$syrus_xcode_deployment_target" ]; then
+        syrus_xcode_partition_script="${SYRUS_XCODE_CACHE_PARTITION_SCRIPT:-}"
+        if [ "${syrus_xcode_identity_incomplete:-false}" = true ] || [ -z "$syrus_xcode_tenant" ] || [ -z "$syrus_xcode_repository" ] || [ -z "$syrus_xcode_partition_script" ] || [ -z "$syrus_xcode_build" ] || [ -z "$syrus_xcode_arch" ] || [ -z "$syrus_xcode_deployment_target" ]; then
           syrus_xcode_cache_note 'incomplete trust or toolchain identity; running uncached'
           #{uncached_command} 2>&1 | tee -a #{shell_join([ cache_diagnostic_path ])}
           exit ${PIPESTATUS[0]}
         fi
-        syrus_xcode_trust="$(printf '%s' "$syrus_xcode_tenant|$syrus_xcode_repository" | shasum -a 256 | cut -c1-24)"
-        syrus_xcode_toolchain="$(printf '%s' "$syrus_xcode_identity" | shasum -a 256 | cut -c1-24)"
+        eval "$syrus_xcode_partition_script"
         syrus_xcode_generation="$(date +%Y-%U)"
         syrus_xcode_cache_path="$syrus_xcode_cache_root/trust-$syrus_xcode_trust/toolchain-$syrus_xcode_toolchain/$syrus_xcode_generation"
         if ! mkdir -p "$syrus_xcode_cache_path" 2>/dev/null || [ ! -w "$syrus_xcode_cache_path" ]; then

@@ -54,12 +54,14 @@ function renderPage(fetchImpl: (input: RequestInfo | URL, init?: RequestInit) =>
 describe("AdminBuildCache", () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it("shows a not-configured message when SCCACHE_BUCKET is unset", async () => {
+  it("keeps host-local Xcode clearing available when SCCACHE_BUCKET is unset", async () => {
     renderPage(() => Promise.resolve(jsonResponse(buildCachePayload({ configured: false, stats: null }))))
 
     expect(await screen.findByText(/not configured/i)).toBeInTheDocument()
     expect(screen.queryByTestId("build-cache-stats")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("build-cache-clear-form")).not.toBeInTheDocument()
+    expect(screen.getByTestId("build-cache-clear-form")).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: /host-local Xcode caches/i })).toBeChecked()
+    expect(screen.queryByRole("radio", { name: /Clear everything/i })).not.toBeInTheDocument()
   })
 
   it("shows bucket stats when configured", async () => {
