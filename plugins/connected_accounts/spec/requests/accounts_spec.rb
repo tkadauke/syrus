@@ -41,4 +41,83 @@ RSpec.describe "Connected account settings", type: :request do
 
     expect(response).to have_http_status(:not_found)
   end
+
+
+  context "with a personal-token provider" do
+    let(:declaration) do
+      ConnectedAccounts::ProviderDeclaration.build(plugin_name: "example_plugin", attributes: {
+        provider: "ConnectedAccounts::FakeProvider", key: "personal_example", display_name: "Personal example",
+        authorization_kind: "personal_token", capabilities: ConnectedAccounts::Provider::REQUIRED_CAPABILITIES,
+        callback_route: "/unused", supports_read_only: false,
+        configuration: { api_origins: [ "https://api.personal.example/" ] },
+        scopes: [ { key: "memory.write", label: "Write memories", risk: "high", syrus_capabilities: [ "memory.write@v1" ] } ]
+      })
+    end
+
+    before do
+      allow(ConnectedAccounts::ProviderRegistry).to receive(:all).and_return([ declaration ])
+      allow(ConnectedAccounts::ProviderRegistry).to receive(:fetch).with("personal_example").and_return(declaration)
+      allow(ConnectedAccounts::FakeProvider).to receive(:identity).and_return(label: "personal@example.com")
+    end
+
+    it "validates and stores a user-scoped token without returning or auditing the secret" do
+      post "/api/v1/app/connected_accounts/personal_tokens", params: {
+        account: { provider: "personal_example", token: "personal-secret-token", display_label: "ignored label" }
+      }, as: :json
+
+      expect(response).to have_http_status(:created), response.body
+      expect(response.body).not_to include("personal-secret-token")
+      created = ConnectedAccounts::Account.find(response.parsed_body.dig("account", "id"))
+      expect(created).to have_attributes(owner_kind: "user", owner_user: user, display_label: "personal@example.com",
+        acting_modes: [ "as_owner" ])
+      expect(created.credential_store_credential).to have_attributes(scope_type: "user", scope_id: user.id, owner_user: user)
+      expect(created.credential_store_credential.target_constraints).to eq("allowed_url_prefixes" => [ "https://api.personal.example/" ])
+      expect(created.credential_store_credential.access_events.map(&:attributes).to_s).not_to include("personal-secret-token")
+    end
+
+    it "rotates only an account owned by the signed-in user" do
+      post "/api/v1/app/connected_accounts/personal_tokens", params: {
+        account: { provider: "personal_example", token: "first-personal-secret" }
+      }, as: :json
+      created = ConnectedAccounts::Account.find(response.parsed_body.dig("account", "id"))
+      previous = created.credential_store_credential
+
+      patch "/api/v1/app/connected_accounts/accounts/#{created.id}/personal_token", params: {
+        account: { token: "rotated-personal-secret" }
+      }, as: :json
+      expect(response).to have_http_status(:ok), response.body
+      expect(response.body).not_to include("rotated-personal-secret")
+      expect(previous.reload).to be_revoked
+      expect(created.reload.credential_store_credential.access_events.where(action: "rotate", result: "allowed")).to exist
+
+      sign_in_as(Factories.user(global_role: "admin"))
+      patch "/api/v1/app/connected_accounts/accounts/#{created.id}/personal_token", params: {
+        account: { token: "administrator-secret" }
+      }, as: :json
+      expect(response).to have_http_status(:not_found)
+      expect(created.reload.credential_store_credential.payload).to include("rotated-personal-secret")
+    end
+
+    it "does not offer personal providers on the instance-token endpoint" do
+      sign_in_as(Factories.user(global_role: "admin"))
+      post "/api/v1/app/admin/connected_accounts/instance_accounts", params: {
+        account: { provider: "personal_example", token: "personal-secret-token" }
+      }, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(ConnectedAccounts::Account.where(owner_kind: "instance", provider: "personal_example")).not_to exist
+    end
+
+    it "rejects a display label containing the submitted token" do
+      allow(ConnectedAccounts::FakeProvider).to receive(:identity).and_return(label: nil)
+
+      post "/api/v1/app/connected_accounts/personal_tokens", params: {
+        account: { provider: "personal_example", token: "personal-secret-token", display_label: "personal-secret-token" }
+      }, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).not_to include("personal-secret-token")
+      expect(ConnectedAccounts::Account.where(provider: "personal_example")).not_to exist
+    end
+  end
 end

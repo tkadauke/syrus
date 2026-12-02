@@ -40,6 +40,16 @@ RSpec.describe ConnectedAccounts::ProviderDeclaration do
     expect(declaration.system_service_identities).to eq([ "platform.telegram_delivery" ])
   end
 
+  it "distinguishes personal tokens from instance service tokens" do
+    declaration = described_class.build(plugin_name: "example_plugin", attributes: valid_attributes.merge(
+      authorization_kind: "personal_token"
+    ))
+
+    expect(declaration).to be_personal_token_authorization
+    expect(declaration).not_to be_token_authorization
+    expect(declaration).not_to be_oauth_authorization
+  end
+
   it "requires a binding receiver for declared system identities" do
     provider = Class.new do
       class << self

@@ -6,8 +6,10 @@ module Api::V1::App::ConnectedAccounts
         credential_id: accounts.map(&:credential_store_credential_id), action: "lease", result: "allowed"
       ).group(:credential_id).maximum(:created_at)
       providers = ::ConnectedAccounts::ProviderRegistry.all.filter_map do |provider|
+        next if provider.token_authorization?
+
         { key: provider.key, display_name: provider.display_name, scopes: provider.connect_scope_keys,
-          supports_read_only: provider.supports_read_only }
+          supports_read_only: provider.supports_read_only, authorization_kind: provider.authorization_kind }
       rescue ActiveRecord::RecordNotFound
         nil
       end
@@ -36,15 +38,37 @@ module Api::V1::App::ConnectedAccounts
       render json: { account: serialized(account, account.last_used_at) }
     end
 
+    def create_personal_token
+      values = personal_token_params
+      account = ::ConnectedAccounts::PersonalTokenBroker.connect!(provider: values.fetch(:provider),
+        token: values.fetch(:token), label: values[:display_label], user: Syrus::Host::Current.user)
+      render json: { account: serialized(account, nil) }, status: :created
+    rescue ::ConnectedAccounts::PersonalTokenBroker::Error => error
+      render_error("validation_failed", error.message, status: :unprocessable_content)
+    end
+
+    def rotate_personal_token
+      account = owned_account
+      account = ::ConnectedAccounts::PersonalTokenBroker.connect!(provider: account.provider,
+        token: params.require(:account).require(:token), label: account.display_label,
+        user: Syrus::Host::Current.user, account:)
+      render json: { account: serialized(account, account.last_used_at) }
+    rescue ::ConnectedAccounts::PersonalTokenBroker::Error => error
+      render_error("validation_failed", error.message, status: :unprocessable_content)
+    end
+
     private
 
     def owned_account = ::ConnectedAccounts::Account.find_by!(id: params[:id], owner_kind: "user", owner_user: Syrus::Host::Current.user)
+
+    def personal_token_params = params.require(:account).permit(:provider, :token, :display_label)
 
     def serialized(account, last_used_at)
       {
         id: account.id, provider: account.provider, display_label: account.display_label,
         status: account.status, granted_scopes: account.granted_scopes, read_only: account.read_only,
         acting_modes: account.acting_modes, last_used_at: last_used_at&.iso8601,
+        authorization_kind: ::ConnectedAccounts::ProviderRegistry.fetch(account.provider).authorization_kind,
         reauthorize_url: "/api/v1/app/connected_accounts/connect/#{CGI.escape(account.provider)}?#{URI.encode_www_form(
           scopes: account.granted_scopes.join(","), read_only: account.read_only
         )}"
