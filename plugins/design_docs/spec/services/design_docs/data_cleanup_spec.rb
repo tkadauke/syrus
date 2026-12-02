@@ -11,7 +11,7 @@ RSpec.describe DesignDocs::DataCleanup do
   it "removes a user's documents when the user is destroyed" do
     create_doc
 
-    expect { user.destroy! }.to change(DesignDocs::DesignDoc, :count).by(-1)
+    expect { complete_memory_offboarding!(user) }.to change(DesignDocs::DesignDoc, :count).by(-1)
   end
 
   it "removes a repository's document links when the repository is destroyed" do

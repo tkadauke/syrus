@@ -43,7 +43,7 @@ module Syrus
       }
     end
 
-    def purge_operation_pending?(user:)
+    def purge_operation_recorded?(user:)
       MemoryPurgeOperation.where(user_id: user.id).exists?
     end
 

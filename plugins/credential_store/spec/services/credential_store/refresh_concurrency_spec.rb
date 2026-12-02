@@ -23,7 +23,7 @@ RSpec.describe "Credential Store refresh concurrency" do
 
     @credential.access_events.delete_all
     @credential.update_columns(revoked_at: Time.current)
-    @user.destroy!
+    complete_memory_offboarding!(@user)
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 

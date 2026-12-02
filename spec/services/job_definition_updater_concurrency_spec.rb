@@ -22,7 +22,7 @@ RSpec.describe "Job definition update concurrency" do
 
     @job&.destroy!
     @repository&.destroy!
-    @user&.destroy!
+    complete_memory_offboarding!(@user)
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 

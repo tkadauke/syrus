@@ -105,7 +105,7 @@ RSpec.describe NotificationService do
 
     it "short-circuits when the user does not exist" do
       user = Factories.user
-      user.destroy!
+      complete_memory_offboarding!(user)
       allow(ActionCable.server).to receive(:broadcast)
 
       expect {
