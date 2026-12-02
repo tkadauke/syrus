@@ -48,6 +48,13 @@ RSpec.describe AgentMemory::ChatToolSet do
       .to all(include(mutation: false))
   end
 
+  it "withholds Agent Memory tools when the chat owner selected another provider" do
+    user.update!(memory_store_provider: "cognition")
+
+    expect(described_class.available_for?(chat_session, tier: :essential)).to be(false)
+    expect(described_class.available_for?(chat_session, tier: :deferred)).to be(false)
+  end
+
   it "classifies every non-admin ordinary memory chat tool in the coworker catalog" do
     allow(McpToolContext).to receive(:from_chat_session).with(chat_session).and_return(
       instance_double(McpToolContext, role: AgentRole::COWORKER_CHAT)

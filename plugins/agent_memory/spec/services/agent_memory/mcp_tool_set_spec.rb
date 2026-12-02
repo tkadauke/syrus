@@ -8,7 +8,7 @@ RSpec.describe AgentMemory::McpToolSet do
   end
 
   def context_for(role)
-    instance_double(McpToolContext, role: role)
+    instance_double(McpToolContext, role: role, user: job.user)
   end
 
   def run_for_step(kind)
@@ -47,6 +47,12 @@ RSpec.describe AgentMemory::McpToolSet do
 
   it "advertises mutating memory tools to normal implementation runs" do
     expect(tool_names_for(AgentRole::WORKFLOW_IMPLEMENT)).to include("write_memory", "delete_memory")
+  end
+
+  it "withholds the tool set when the user selected another memory provider" do
+    job.user.update!(memory_store_provider: "cognition")
+
+    expect(described_class.available_for_context?(context_for(AgentRole::WORKFLOW_IMPLEMENT))).to be(false)
   end
 
   it "rejects denied reviewer calls before dispatching write_memory" do

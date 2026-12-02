@@ -18,9 +18,22 @@ module ConnectedAccounts
       end
       fresh = JSON.parse(credential.reload.payload)
       result = declaration.call("validate", Provider::ValidateContext.new(access_token: fresh.fetch("access_token")))
-      account.update!(status: "needs_reauth") unless result[:healthy] || result["healthy"]
-    rescue Provider::PermanentError, KeyError, JSON::ParserError, ArgumentError
-      account.update!(status: "needs_reauth")
+      if result[:healthy] || result["healthy"]
+        account.update!(status: "connected", last_success_at: Time.current, last_error_at: nil, last_error: nil)
+      else
+        account.update!(status: "needs_reauth", last_error_at: Time.current,
+          last_error: safe_error(result[:message] || result["message"] || "Account validation failed", fresh))
+      end
+    rescue Provider::TransientError => error
+      account.update!(last_error_at: Time.current, last_error: safe_error(error.message, tokens))
+      raise
+    rescue Provider::PermanentError, KeyError, JSON::ParserError, ArgumentError => error
+      account.update!(status: "needs_reauth", last_error_at: Time.current, last_error: safe_error(error.message, tokens))
     end
+
+    def self.safe_error(message, tokens)
+      CredentialStore::Broker.redact(message.to_s, extra_secrets: tokens.to_h.values.map(&:to_s)).safe_byteslice(0, 500)
+    end
+    private_class_method :safe_error
   end
 end

@@ -2556,7 +2556,7 @@ module MyPlugin
 end
 
 syrus_plugin "my_plugin" do
-  provides memory_store: "MyPlugin::Store",
+  provides memory_store: "MyPlugin::Store", key: :my_memory,
     provisional: %i[prompt_context chat_context_lines chat_instructions]
 end
 ```

@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_140639) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_223409) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -1183,6 +1183,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_140639) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "owner_kind", null: false
+    t.datetime "last_success_at"
+    t.datetime "last_error_at"
+    t.text "last_error"
     t.index ["credential_store_credential_id"], name: "idx_on_credential_store_credential_id_7b6d26bf18"
     t.index ["owner_kind"], name: "index_connected_accounts_accounts_on_owner_kind"
     t.index ["owner_user_id", "provider"], name: "idx_connected_accounts_owner_provider"
@@ -2377,6 +2380,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_140639) do
     t.json "landing_blocker_override_params"
     t.string "question_eagerness"
     t.integer "question_answer_timeout_seconds"
+    t.string "memory_store_provider"
     t.text "question_eagerness_reason"
     t.json "external_pr_bot_recovery"
     t.integer "filed_by_coworker_id"

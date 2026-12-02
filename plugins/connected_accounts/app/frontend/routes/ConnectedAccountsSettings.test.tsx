@@ -85,6 +85,35 @@ describe("ConnectedAccountsSettings", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ account: { read_only: true } })
   })
 
+  it("shows provider capabilities and persists the per-user memory selection", async () => {
+    const fetchMock = vi
+      .spyOn(window, "fetch")
+      .mockResolvedValueOnce(
+        jsonResponse({
+          accounts: [],
+          providers: [],
+          selected_memory_store: "agent_memory",
+          memory_stores: [
+            { key: "agent_memory", display_name: "Agent Memory", capabilities: ["prompt_context", "selective_deletion"] },
+            { key: "cognition", display_name: "Cognition", capabilities: ["prompt_context", "chat_context_lines", "chat_instructions"] }
+          ]
+        })
+      )
+      .mockResolvedValueOnce(jsonResponse({ selected_memory_store: "cognition" }))
+      .mockResolvedValueOnce(jsonResponse({ accounts: [], providers: [], selected_memory_store: "cognition", memory_stores: [] }))
+
+    renderPage()
+
+    expect(await screen.findByText("Cognition")).toBeInTheDocument()
+    expect(screen.getAllByText("memory.supported")).toHaveLength(2)
+    expect(screen.getAllByText("memory.unsupported")).toHaveLength(2)
+    fireEvent.click(screen.getByRole("radio", { name: "Cognition" }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/app/connected_accounts/memory_store")
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ memory_store: { provider: "cognition" } })
+  })
+
   it("submits personal tokens without rendering their values", async () => {
     const fetchMock = vi
       .spyOn(window, "fetch")

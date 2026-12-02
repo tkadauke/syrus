@@ -30,8 +30,13 @@ RSpec.describe ConnectedAccounts::TokenMaintenance do
   end
 
   it "lets transient failures reach Active Job's bounded retry policy" do
-    allow(declaration).to receive(:call).with("refresh", anything).and_raise(ConnectedAccounts::Provider::TransientError, "try later")
-    expect { described_class.call(account) }.to raise_error(ConnectedAccounts::Provider::TransientError, "try later")
+    allow(declaration).to receive(:call).with("refresh", anything)
+      .and_raise(ConnectedAccounts::Provider::TransientError, "try later with old-secret")
+    expect { described_class.call(account) }.to raise_error(ConnectedAccounts::Provider::TransientError, "try later with old-secret")
+    expect(account.reload.status).to eq("connected")
+    expect(account.last_error).to include("try later")
+    expect(account.last_error).not_to include("old-secret")
+    expect(account.last_error_at).to be_present
   end
 
   it "validates a non-expiring provider token without trying to refresh it" do
@@ -42,5 +47,7 @@ RSpec.describe ConnectedAccounts::TokenMaintenance do
     described_class.call(account)
 
     expect(account.reload).to be_connected
+    expect(account.last_success_at).to be_present
+    expect(account.last_error).to be_nil
   end
 end
