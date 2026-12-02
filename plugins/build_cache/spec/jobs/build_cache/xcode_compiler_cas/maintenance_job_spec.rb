@@ -1,19 +1,43 @@
 require "rails_helper"
 
 RSpec.describe BuildCache::XcodeCompilerCas::MaintenanceJob do
-  it "fans a reason-required clear out to every live storage root" do
+  include ActiveJob::TestHelper
+
+  it "fans a reason-required clear out to every live Mac storage root" do
     now = Time.current
     processes = [
-      double(last_heartbeat_at: now, metadata: { "queues" => [ "runs", "resume-storage-a" ] }),
-      double(last_heartbeat_at: now, metadata: { "queues" => [ "resume-storage-b" ] })
+      double(hostname: "mac-a", last_heartbeat_at: now, metadata: { "queues" => [ "runs", "resume-storage-a" ] }),
+      double(hostname: "mac-b", last_heartbeat_at: now, metadata: { "queues" => [ "resume-storage-b" ] }),
+      double(hostname: "linux-a", last_heartbeat_at: now, metadata: { "queues" => [ "resume-linux" ] })
     ]
     relation = double
     allow(SolidQueue::Process).to receive(:where).and_return(relation)
     allow(relation).to receive(:not).and_return(processes)
+    allow_any_instance_of(described_class).to receive(:mac_worker_hostnames).and_return(Set["mac-a", "mac-b"])
 
     expect {
       described_class.perform_now("fan_out_clear", "cache corruption", 7, 11)
     }.to have_enqueued_job(described_class).exactly(2).times
+    expect(enqueued_jobs.map { |job| job[:queue] }).to contain_exactly("resume-storage-a", "resume-storage-b")
+  end
+
+  it "does not clear the coordinator's local disk when no Mac storage root is live" do
+    allow_any_instance_of(described_class).to receive(:live_resume_queues).and_return([])
+    allow_any_instance_of(described_class).to receive(:macos_host?).and_return(false)
+
+    expect(described_class.perform_now("fan_out_clear", "cache corruption", 7, 11)).to eq("dispatched_roots" => 0)
+  end
+
+  it "selects only fresh workers advertising macOS" do
+    now = Time.current
+    Syrus::Host::InstanceVersion.create!(hostname: "xcode-mac", role: "worker", version: "abc", started_at: 1.hour.ago,
+      last_heartbeat_at: now, capabilities: { "os" => [ "macos" ] })
+    Syrus::Host::InstanceVersion.create!(hostname: "linux-worker", role: "worker", version: "abc", started_at: 1.hour.ago,
+      last_heartbeat_at: now, capabilities: { "os" => [ "linux" ] })
+    Syrus::Host::InstanceVersion.create!(hostname: "stale-mac", role: "worker", version: "abc", started_at: 2.hours.ago,
+      last_heartbeat_at: 1.hour.ago, capabilities: { "os" => [ "macos" ] })
+
+    expect(described_class.new.send(:mac_worker_hostnames)).to eq(Set["xcode-mac"])
   end
 
   it "clears the local root without touching active namespaces" do
