@@ -17,7 +17,7 @@ module Api::V1::App::ConnectedAccounts
         accounts: accounts.map { |account| serialized(account, last_used[account.credential_store_credential_id]) },
         providers:,
         memory_stores: Syrus::Host::Memory.providers,
-        selected_memory_store: selected_memory_store
+        selected_memory_store: Syrus::Host::Memory.selected_provider(user: Syrus::Host::Current.user)
       }
     end
 
@@ -88,12 +88,6 @@ module Api::V1::App::ConnectedAccounts
           scopes: account.granted_scopes.join(","), read_only: account.read_only
         )}"
       }
-    end
-
-    def selected_memory_store
-      selected = Syrus::Host::Current.user.memory_store_provider.presence
-      available = Syrus::Host::Memory.providers.pluck(:key)
-      available.include?(selected) ? selected : available.first
     end
 
     def authorization_kind_for(account)
