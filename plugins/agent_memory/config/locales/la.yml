@@ -1,0 +1,11 @@
+la:
+  server:
+    agent_memory:
+      memory_backups:
+        choose_file: "Fasciculum copiae elige."
+        preview_expired: "Praemonstratio exspiravit. Copiam iterum proba."
+        configured_provider: "Praebitor memoriae constitutus"
+        unsupported: "%{provider} %{operation} non sustinet."
+        operations:
+          backup_export: "copias deponere"
+          backup_import: "copias importare"
