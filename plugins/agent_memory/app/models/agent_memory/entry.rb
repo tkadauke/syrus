@@ -20,7 +20,8 @@ module AgentMemory
     scope :for_user, ->(user) { where(user_id: user.is_a?(Syrus::Host::UserRecord) ? user.id : user) }
     belongs_to :deleted_by_user, class_name: "::User", optional: true
     belongs_to :repository, class_name: "::Repository", optional: true, foreign_key: :scope_id
-    has_many :audit_events, -> { order(created_at: :asc, id: :asc) }, class_name: "AgentMemory::AuditEvent", foreign_key: :entry_id, inverse_of: :entry
+    has_many :audit_events, -> { order(created_at: :asc, id: :asc) }, class_name: "AgentMemory::AuditEvent",
+      foreign_key: :entry_id, inverse_of: :entry, dependent: :destroy
 
     enum :kind, KIND.index_with(&:itself), validate: true
     enum :scope, SCOPE.index_with(&:itself), validate: true

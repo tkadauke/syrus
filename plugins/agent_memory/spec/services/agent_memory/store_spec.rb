@@ -55,17 +55,36 @@ RSpec.describe AgentMemory::Store do
       first = memory(owner)
       second = memory(owner)
       foreign = memory(other_user)
+      purged_audit_ids = [ first, second ].flat_map { |entry| entry.audit_events.ids }
+      foreign_audit_ids = foreign.audit_events.ids
       context = Syrus::Plugin::MemoryStore::UserPurgeContext.new(user: owner)
 
       expect(described_class.user_purge(context)).to be(true)
       expect(AgentMemory::Entry.where(id: [ first.id, second.id ])).to be_empty
       expect(AgentMemory::Entry.where(id: foreign.id)).to exist
+      expect(AgentMemory::AuditEvent.where(id: purged_audit_ids)).to be_empty
+      expect(AgentMemory::AuditEvent.where(id: foreign_audit_ids)).to exist
     end
   end
 
   describe "portable backups" do
     let(:owner) { Factories.user }
     let(:repository) { Factories.repository(user: owner, owner: "acme", name: "widgets") }
+
+    def portable_record(**overrides)
+      {
+        "portable_id" => SecureRandom.uuid, "kind" => "decision", "scope" => "global",
+        "repository" => nil, "content" => "Portable fact", "visibility" => "private",
+        "confidence" => nil, "created_at" => Time.current.iso8601(6), "updated_at" => Time.current.iso8601(6),
+        "provenance" => { "provider" => "example" }
+      }.merge(overrides)
+    end
+
+    def import_records(*records, **options)
+      output = StringIO.new
+      Syrus::MemoryBackup::Writer.new(output).write(records)
+      Syrus::Memory.backup_import(user: owner, source: StringIO.new(output.string), **options)
+    end
 
     it "round-trips active records without local ids, audit rows, or deleted records" do
       exported = AgentMemory::Entry.create!(user: owner, kind: "decision", scope: "repository",
@@ -87,6 +106,7 @@ RSpec.describe AgentMemory::Store do
         .to eq("kind" => "decision", "scope" => "repository", "content" => "Keep this",
           "published" => true, "source_type" => "chat")
       expect(restored.repository).to eq(repository)
+      expect(restored.audit_events.pluck(:event_type)).to eq([ "created" ])
     end
 
     it "dry-runs without mutation and applies explicit idempotency and conflict policies" do
@@ -106,19 +126,13 @@ RSpec.describe AgentMemory::Store do
       expect(conflict.counts[:conflicted]).to eq(1)
       expect(overwritten.counts[:transformed]).to eq(1)
       expect(entry.reload.content).to eq("Original")
+      expect(entry.audit_events.pluck(:event_type)).to eq(%w[created updated updated])
     end
 
     it "persists and re-exports downgraded repository visibility as private" do
-      record = {
-        "portable_id" => SecureRandom.uuid, "kind" => "decision", "scope" => "global",
-        "repository" => nil, "content" => "Keep this private", "visibility" => "repository",
-        "confidence" => nil, "created_at" => Time.current.iso8601(6), "updated_at" => Time.current.iso8601(6),
-        "provenance" => { "provider" => "example" }
-      }
-      input = StringIO.new
-      Syrus::MemoryBackup::Writer.new(input).write([ record ])
+      record = portable_record("content" => "Keep this private", "visibility" => "repository")
 
-      imported = Syrus::Memory.backup_import(user: owner, source: StringIO.new(input.string))
+      imported = import_records(record)
 
       entry = AgentMemory::Entry.find_by!(portable_id: record.fetch("portable_id"))
       expect(imported.transformed).to contain_exactly(
@@ -133,6 +147,70 @@ RSpec.describe AgentMemory::Store do
       expect(reader.each_record.first.fetch("visibility")).to eq("private")
     ensure
       reader&.close
+    end
+
+    it "maps a repository by stable identity only when the importing user owns it" do
+      record = portable_record("scope" => "repository",
+        "repository" => { "owner" => repository.owner.upcase, "name" => repository.name.upcase },
+        "visibility" => "repository")
+
+      imported = import_records(record)
+
+      expect(imported).to be_success
+      expect(AgentMemory::Entry.find_by!(portable_id: record.fetch("portable_id")))
+        .to have_attributes(repository:, published: true)
+    end
+
+    it "rejects missing or foreign repository identities without importing anything" do
+      Factories.repository(user: Factories.user, owner: "elsewhere", name: "private")
+      valid = portable_record("content" => "Would otherwise import")
+      unavailable = portable_record("scope" => "repository",
+        "repository" => { "owner" => "elsewhere", "name" => "private" })
+
+      imported = import_records(valid, unavailable)
+
+      expect(imported.counts).to eq(created: 0, skipped: 0, conflicted: 0, transformed: 0, failed: 1)
+      expect(imported.failed.first.fetch(:error)).to include("not owned by the importing user")
+      expect(AgentMemory::Entry.where(portable_id: [ valid["portable_id"], unavailable["portable_id"] ])).to be_empty
+    end
+
+    it "accepts only supported kinds and scopes and validates native provider metadata" do
+      unsupported = portable_record("kind" => "provider_private")
+      malformed = portable_record("provider_metadata" => {
+        "org.syrus.agent_memory" => { "author" => "robot", "expires_at" => "eventually" }
+      })
+
+      kind_result = import_records(unsupported)
+      metadata_result = import_records(malformed)
+
+      expect(kind_result.failed.first.fetch(:error)).to include("unsupported memory kind")
+      expect(metadata_result.failed.first.fetch(:error)).to include("malformed org.syrus.agent_memory metadata")
+      expect(AgentMemory::Entry.where(portable_id: [ unsupported["portable_id"], malformed["portable_id"] ])).to be_empty
+    end
+
+    it "rolls back earlier writes on a later provider failure" do
+      valid = portable_record("content" => "Must roll back")
+      invalid = portable_record("scope" => "team")
+
+      imported = import_records(valid, invalid)
+
+      expect(imported.counts).to eq(created: 0, skipped: 0, conflicted: 0, transformed: 0, failed: 1)
+      expect(AgentMemory::Entry.find_by(portable_id: valid.fetch("portable_id"))).to be_nil
+      expect(AgentMemory::AuditEvent.joins(:entry).where(agent_memory_entries: { portable_id: valid.fetch("portable_id") })).to be_empty
+    end
+
+    it "rolls back earlier writes when the fail conflict policy finds a conflict" do
+      conflict = AgentMemory::Entry.create!(user: owner, kind: "decision", scope: "global", content: "Local")
+      valid = portable_record("content" => "Must roll back")
+      conflicting = portable_record("portable_id" => conflict.portable_id, "content" => "Imported")
+
+      imported = import_records(valid, conflicting, conflict_policy: :fail)
+
+      expect(imported.created).to be_empty
+      expect(imported.conflicted).to contain_exactly(portable_id: conflict.portable_id,
+        reason: "portable_id already exists")
+      expect(AgentMemory::Entry.find_by(portable_id: valid.fetch("portable_id"))).to be_nil
+      expect(conflict.reload.content).to eq("Local")
     end
 
     it "fully validates the stream before calling the mutating provider" do
