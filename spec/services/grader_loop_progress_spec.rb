@@ -54,7 +54,7 @@ RSpec.describe GraderLoopProgress do
       "failing_set" => [ "frontend renders recovery" ]
     )
     expect(RecoveryDecision.for(job:, workflow:)).to have_attributes(
-      kind: "grader_loop_no_progress", recommended_action: "repair_with_guidance"
+      kind: "no_progress", recommended_action: "repair_with_guidance"
     )
   end
 end
