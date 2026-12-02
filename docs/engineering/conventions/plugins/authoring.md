@@ -2527,10 +2527,11 @@ The durable facts an agent carries between runs. This was `ChatMemory` plus
 nine MCP tools plus seven prompt injection sites, all core, which made
 "remember things" a fixed part of what Syrus is rather than a choice.
 
-The point of the extension point is that memory is **swappable, not merely
-optional**: core prompts ask whoever is registered, and render nothing when
-nobody is, so a different implementation — a vector store, a hosted memory
-service — can take over by registering here.
+Memory stores use capability-family contract version 1. Memory is **swappable,
+not merely optional**: a provider declares only the operations it supports,
+core discovers those declarations, and unsupported operations use documented
+safe absent values. A narrow hosted store is therefore a valid provider; it
+does not need to imitate the bundled store.
 
 ```ruby
 # app/services/my_plugin/store.rb
@@ -2538,26 +2539,46 @@ module MyPlugin
   class Store
     include Syrus::Plugin::MemoryStore
 
+    def self.key = :my_memory
+    def self.display_name = "My memory"
+
     # Memory context appended to an implementing agent's prompt.
-    def self.prompt_context(user:, repository_ids:) = "..."
+    def self.prompt_context(context) = "..."
 
     # Pinned-context lines for a chat's system prompt, within the caller's
     # remaining byte budget.
-    def self.chat_context_lines(user:, repository_ids:, byte_budget:) = [ "  - ..." ]
+    def self.chat_context_lines(context) = [ "  - ..." ]
 
     # The "how to use memory" section of the chat system prompt. The tool
     # names belong to whoever provides the tools, so the copy does too.
-    def self.chat_instructions = "## Memory\n..."
+    def self.chat_instructions(context) = "## Memory\n..."
   end
+end
+
+syrus_plugin "my_plugin" do
+  provides memory_store: "MyPlugin::Store",
+    implements: %i[prompt_context chat_context_lines chat_instructions]
 end
 ```
 
-Every method is optional. Core never names a provider constant: it goes
-through `Syrus::Memory`, which returns empty context and empty instructions
-when no provider is registered, and logs-and-degrades when one raises. A
-broken memory store weakens a prompt; it does not fail a run.
+The stable prompt/chat/reviewer capabilities are `prompt_context`,
+`chat_context_lines`, `chat_instructions`, and `selected_review_memories`.
+The data-management capabilities are `selective_deletion` and `user_purge`.
+Portable `backup_export` and `backup_import` are provisional declarations;
+their presence is discoverable, but this contract does not define a backup
+format. Do not declare a capability until the provider implements its method.
 
-The bundled `agent_memory` plugin is the default provider. The tools
+`Syrus::Host::Memory.contract_version`, `.capabilities`, and
+`.capability_available?` provide discovery. Operation helpers return empty
+strings/arrays, `nil`, or `false` as appropriate when unsupported or when a
+provider fails. Run `it_behaves_like "a valid memory_store provider"` from
+`syrus/plugin/test_kit`; boot conformance also withholds a provider that omits
+a declared method or has the wrong one-context-argument signature.
+
+The bundled `agent_memory` plugin is the full reference implementation for the
+current prompt, chat, reviewer-selection, selective-deletion, and per-user
+purge surface. Backup capabilities remain undeclared until a portable format
+exists. The tools
 (`write_memory`, `read_memory`, `search_memories`, `list_memories`,
 `delete_memory`, `publish_memory`, `unpublish_memory`,
 `admin_read_memory_audit_history`) come from its own `mcp_tool_set` and

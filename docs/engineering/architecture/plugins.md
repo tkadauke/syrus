@@ -24,6 +24,22 @@ manifests under `plugins/`. Mandatory implementation and deletion-audit
 rules are in [Plugin conventions](../conventions/plugins.md); operator-facing
 plugin docs remain under `plugins/<name>/docs/`.
 
+## Memory-store capabilities
+
+The `memory_store` family is a versioned, partially implementable facet. Its
+required core is provider identity (`key` and `display_name`); prompt context,
+chat context and instructions, protected-review selection, selective deletion,
+per-user purge, and provisional backup import/export are separately declared
+capabilities. `Syrus::Memory` dispatches only declared capabilities and owns
+their safe absent/failure values. Consequently, disabling a store, installing
+a narrower store, or losing one operation never causes core to call an
+undeclared method or pretend that a mutation succeeded.
+
+`agent_memory` is the bundled reference for the complete current runtime
+surface. It deliberately does not declare backup import/export: the family
+reserves those discovery names, while the portable backup format remains a
+separate design and implementation concern.
+
 ## Core host surface
 
 Public plugin APIs are facades under `Syrus::Host` and declare their contract
