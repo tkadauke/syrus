@@ -55,6 +55,18 @@ RSpec.describe CognitionMemory::Store do
     expect(result).to eq("")
   end
 
+  it "bounds remote collections while rendering prompt context" do
+    create_account(owner)
+    allow(client).to receive(:assist).and_return(
+      "skills" => Array.new(described_class::MAX_CONTEXT_ITEMS + 1) { { "summary" => "é" * 1_000 } }
+    )
+
+    result = described_class.prompt_context(Syrus::Plugin::MemoryStore::PromptContext.new(user: owner, repository_ids: []))
+
+    expect(result.bytesize).to eq(described_class::MAX_CONTEXT_BYTES)
+    expect(result).to be_valid_encoding
+  end
+
   it "describes Cognition's approval boundary in chat instructions" do
     text = described_class.chat_instructions(Syrus::Plugin::MemoryStore::ChatInstructionsContext.new(request_id: nil))
 

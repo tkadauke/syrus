@@ -69,4 +69,25 @@ RSpec.describe CognitionMemory::Client do
     expect { described_class.new(token: "secret-key").assist(intent: "work") }
       .to raise_error(described_class::MalformedResult)
   end
+
+  it "rejects an oversized response from its declared content length" do
+    stub_request(:post, described_class::ENDPOINT.to_s).to_return(
+      status: 200,
+      headers: { "Content-Length" => (described_class::MAX_RESPONSE_BYTES + 1).to_s },
+      body: "{}"
+    )
+
+    expect { described_class.new(token: "secret-key").assist(intent: "work") }
+      .to raise_error(described_class::MalformedResult, "Cognition response exceeded the size limit")
+  end
+
+  it "stops streaming an oversized SSE response" do
+    oversized = "data: #{"x" * described_class::MAX_RESPONSE_BYTES}\n\n"
+    stub_request(:post, described_class::ENDPOINT.to_s).to_return(
+      status: 200, headers: { "Content-Type" => "text/event-stream" }, body: oversized
+    )
+
+    expect { described_class.new(token: "secret-key").assist(intent: "work") }
+      .to raise_error(described_class::MalformedResult, "Cognition response exceeded the size limit")
+  end
 end

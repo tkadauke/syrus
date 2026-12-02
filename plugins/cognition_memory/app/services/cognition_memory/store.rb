@@ -4,6 +4,7 @@ module CognitionMemory
 
     INTENT = "Retrieve human-approved preferences, decisions, and reusable skills relevant to the user's current Syrus work.".freeze
     MAX_CONTEXT_BYTES = 8.kilobytes
+    MAX_CONTEXT_ITEMS = 100
 
     def self.key = :cognition
     def self.display_name = "Cognition"
@@ -44,7 +45,7 @@ module CognitionMemory
       result = with_access(account, user) do |access|
         access.with_token { |token| Client.new(token:).assist(intent: INTENT) }
       end
-      render(result).safe_byteslice(0, [ byte_budget, MAX_CONTEXT_BYTES ].min)
+      render(result, byte_budget: [ byte_budget, MAX_CONTEXT_BYTES ].min)
     rescue ConnectedAccounts::AccountClient::Denied, Client::Error
       ""
     end
@@ -59,15 +60,24 @@ module CognitionMemory
     end
     private_class_method :with_access
 
-    def self.render(result)
+    def self.render(result, byte_budget:)
       return "" if result["requires_confirmation"]
 
-      values = Array(result["skills"]) + Array(result["decisions"]) + Array(result["memories"])
-      values += Array(result["skill_invocations"])
-      values.filter_map do |value|
+      rendered = String.new
+      values = %w[skills decisions memories skill_invocations].lazy.flat_map { |key| Array(result[key]) }
+      values.first(MAX_CONTEXT_ITEMS).each do |value|
         next unless value.is_a?(Hash)
-        value["content"].presence || value["body"].presence || value["summary"].presence || value["instructions"].presence
-      end.join("\n")
+
+        text = value["content"].presence || value["body"].presence || value["summary"].presence || value["instructions"].presence
+        next unless text
+
+        separator = rendered.empty? ? "" : "\n"
+        remaining = byte_budget - rendered.bytesize - separator.bytesize
+        break unless remaining.positive?
+
+        rendered << separator << text.to_s.safe_byteslice(0, remaining)
+      end
+      rendered
     end
     private_class_method :render
   end

@@ -6,12 +6,18 @@ module CognitionMemory
     PROTOCOL_VERSION = "2025-06-18".freeze
     OPEN_TIMEOUT = 2
     READ_TIMEOUT = 5
+    MAX_RESPONSE_BYTES = 64.kilobytes
+    MAX_CONTENT_ITEMS = 100
 
     class Error < StandardError; end
     class AuthenticationError < Error; end
     class RateLimited < Error; end
     class Unavailable < Error; end
     class MalformedResult < Error; end
+
+    Response = Data.define(:body, :headers) do
+      def [](name) = headers[name.downcase]
+    end
 
     class_attribute :http_factory, instance_writer: false,
       default: ->(uri) { Net::HTTP.new(uri.host, uri.port).tap { |http| http.use_ssl = uri.scheme == "https" } }
@@ -64,9 +70,19 @@ module CognitionMemory
       http = http_factory.call(ENDPOINT)
       http.open_timeout = OPEN_TIMEOUT
       http.read_timeout = READ_TIMEOUT
-      response = http.start { |connection| connection.request(request) }
-      raise_for_status!(response)
-      response
+      http.start do |connection|
+        connection.request(request) do |response|
+          raise_for_status!(response)
+          reject_oversized_content_length!(response)
+          body = String.new
+          response.read_body do |chunk|
+            raise MalformedResult, "Cognition response exceeded the size limit" if body.bytesize + chunk.bytesize > MAX_RESPONSE_BYTES
+
+            body << chunk
+          end
+          return Response.new(body:, headers: response.each_header.to_h)
+        end
+      end
     rescue AuthenticationError, RateLimited, MalformedResult
       raise
     rescue Timeout::Error, SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError
@@ -79,6 +95,11 @@ module CognitionMemory
       raise AuthenticationError, "Cognition account authorization is invalid or revoked" if [ 401, 403 ].include?(code)
       raise RateLimited, "Cognition rate limit was reached" if code == 429
       raise Unavailable, "Cognition is temporarily unavailable"
+    end
+
+    def reject_oversized_content_length!(response)
+      length = Integer(response["Content-Length"], exception: false)
+      raise MalformedResult, "Cognition response exceeded the size limit" if length && length > MAX_RESPONSE_BYTES
     end
 
     def parse_payload(body)
@@ -98,7 +119,17 @@ module CognitionMemory
       content = response.dig(:payload, "result", "content")
       raise MalformedResult, "Cognition returned an invalid assist result" unless content.is_a?(Array)
 
-      text = content.filter_map { |item| item["text"] if item.is_a?(Hash) && item["type"] == "text" }.join("\n")
+      text = String.new
+      content.first(MAX_CONTENT_ITEMS).each do |item|
+        next unless item.is_a?(Hash) && item["type"] == "text"
+
+        value = item["text"].to_s
+        separator = text.empty? ? "" : "\n"
+        if text.bytesize + separator.bytesize + value.bytesize > MAX_RESPONSE_BYTES
+          raise MalformedResult, "Cognition returned an oversized assist result"
+        end
+        text << separator << value
+      end
       parsed = JSON.parse(text)
       raise MalformedResult, "Cognition returned an invalid assist result" unless parsed.is_a?(Hash)
       parsed
