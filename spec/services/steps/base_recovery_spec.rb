@@ -98,4 +98,11 @@ RSpec.describe Steps::Base, "recovery declarations" do
     expect(plugin_handler.recovery_for(:grader_failure).target).to eq(:iteration)
     expect(Syrus::Host::StepBase::UNDECLARED).to equal(Steps::Base::UNDECLARED)
   end
+
+  it "keeps automatic iteration reruns eligible for in-place execution" do
+    declaration = Steps::Grader.recovery_for(:worker_died)
+
+    expect(declaration).to have_attributes(with: :rerun_iteration, automatic: true)
+    expect(declaration).to be_in_place
+  end
 end

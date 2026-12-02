@@ -383,6 +383,8 @@ class RetryFailedStepEnqueuer
   # step or template override take precedence later without this call site
   # learning about them.
   def remediation_for(failed_step)
+    return Remediation[:resume_step, source: :step_override] if parent_session_id.present?
+
     remediation = Remediation::Resolver.call(
       problem: problem_for(failed_step),
       step: failed_step,

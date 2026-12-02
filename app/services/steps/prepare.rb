@@ -15,7 +15,9 @@ module Steps
   # fail loudly instead of pegging the worker thread until the
   # reaper trips.
   class Prepare < Base
-    recovers :worker_environment_missing, with: :defer, automatic: true,
+    recovers :worker_environment_missing, with: :retry_step, automatic: true,
+             session: :fresh, target: :self, guidance: :none
+    recovers :git_transport_transient, with: :retry_step, automatic: true,
              session: :fresh, target: :self, guidance: :none
     recovers :validation_or_user_error, with: :escalate, automatic: false,
              session: :fresh, target: :self, guidance: :none

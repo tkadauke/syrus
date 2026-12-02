@@ -16,6 +16,9 @@ module Steps
   class Grader < Base
     include GradeLoopMember
 
+    recovers :git_transport_transient, with: :rerun_iteration, automatic: true,
+             session: :fresh, target: :iteration, guidance: :none
+
     def self.recovery_loop_role = :fanout_member
     include PrepareTargetExecution
 
