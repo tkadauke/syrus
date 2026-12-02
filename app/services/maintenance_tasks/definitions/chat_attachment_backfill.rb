@@ -19,8 +19,8 @@ module MaintenanceTasks
             .order(:id)
         end
 
-        def pending_count
-          candidate_scope(after_id: 0, up_to_id: upper_bound).reorder(nil).find_each.count { |record| inline_data?(record) }
+        def pending_count(after_id: 0)
+          candidate_scope(after_id: after_id, up_to_id: upper_bound).reorder(nil).find_each.count { |record| inline_data?(record) }
         end
 
         def inline_data?(record)
@@ -60,10 +60,17 @@ module MaintenanceTasks
       step "scan", "Store legacy inline attachments", "Processes Chat messages, queued messages, and scratchpad items in bounded ID batches."
       step "retry", "Retry failed records", "Retries records that could not be decoded, stored, verified, or rewritten during the first pass."
 
-      def estimate_total_units = SOURCES.sum(&:pending_count)
+      def estimate_total_units
+        lower_bounds = completed_upper_bounds
+        SOURCES.sum { |source| source.pending_count(after_id: lower_bounds.fetch(source.key, 0)) }
+      end
 
       def pending_reason
         "#{estimate_total_units} chat record(s) contain legacy inline attachment data."
+      end
+
+      def revival_checkpoint(task)
+        { CURSORS_KEY => task.checkpoint.fetch(UPPER_BOUNDS_KEY, {}).to_h }
       end
 
       def build_task_attributes(**)
@@ -83,6 +90,18 @@ module MaintenanceTasks
       end
 
       private
+
+      # Discovery runs frequently. Once this one-off backfill has succeeded,
+      # its recorded upper bounds prove that every earlier row was inspected.
+      # Only inspect rows created since that run instead of repeatedly casting
+      # and scanning the entire JSON column.
+      def completed_upper_bounds
+        task = MaintenanceTask
+          .where(definition_key: key, recurrence: recurrence, state: "succeeded")
+          .order(finished_at: :desc, id: :desc)
+          .first
+        task&.checkpoint&.fetch(UPPER_BOUNDS_KEY, nil).to_h
+      end
 
       def initialize_checkpoint(task)
         task.checkpoint_will_change!
