@@ -57,6 +57,11 @@ RSpec.describe PersistentMcpDaemon do
       end
 
       it "advertises chat_tools and workflow_tools once role-partitioned workflow servers are wired in" do
+        # This example asserts only the static capability and path advertisement.
+        # Enumerating every role's real plugin workflow tools is what makes
+        # /healthz slow (~10s) and is already covered by the example above.
+        allow(daemon).to receive(:workflow_tools).and_return([])
+
         response = call("/healthz")
 
         expect(json_body(response)["capabilities"]).to eq([ "chat_tools", "workflow_tools" ])
