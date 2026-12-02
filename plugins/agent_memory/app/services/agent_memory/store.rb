@@ -5,24 +5,29 @@ module AgentMemory
   class Store
     include Syrus::Host::MemoryStore
 
+    def self.key = :agent_memory
+    def self.display_name = "Agent Memory"
+
     ORDER = Arel.sql(
       "CASE WHEN scope = 'repository' THEN 0 ELSE 1 END, " \
       "confidence IS NULL ASC, confidence DESC, " \
       "last_verified_at IS NULL ASC, last_verified_at DESC, created_at DESC"
     ).freeze
 
-    def self.prompt_context(user:, repository_ids:)
-      PromptContext.new(user: user, repository_ids: repository_ids).to_s
+    def self.prompt_context(context)
+      return if context.user.blank?
+
+      PromptContext.new(user: context.user, repository_ids: context.repository_ids).to_s
     end
 
     # Pinned-context lines for a chat system prompt, clipped to the caller's
     # remaining byte budget. The last line reports what was left out, so a
     # truncated list never reads as a complete one.
-    def self.chat_context_lines(user:, repository_ids:, byte_budget:)
-      return [] if user.blank?
+    def self.chat_context_lines(context)
+      return if context.user.blank?
 
-      entries = Entry.visible_to(user, repository_ids).order(ORDER)
-      remaining = byte_budget.to_i
+      entries = Entry.visible_to(context.user, context.repository_ids).order(ORDER)
+      remaining = context.byte_budget.to_i
       rendered = 0
       total = entries.size
 
@@ -41,7 +46,9 @@ module AgentMemory
       lines
     end
 
-    def self.chat_instructions
+    def self.chat_instructions(context)
+      return if context.request_id == :decline
+
       <<~TEXT.strip
         ## Memory
 
@@ -92,13 +99,29 @@ module AgentMemory
       TEXT
     end
 
-    def self.selected_review_memories(user:, repository_id:, ids:)
-      normalized_ids = Array(ids).filter_map { |value| Integer(value, exception: false) }.uniq
-      return [] if user.blank? || normalized_ids.empty?
+    def self.selected_review_memories(context)
+      normalized_ids = Array(context.ids).filter_map { |value| Integer(value, exception: false) }.uniq
+      return if context.user.blank?
+      return [] if normalized_ids.empty?
 
-      Entry.active.repository_scope(repository_id)
-        .where(id: normalized_ids, user_id: user.id, published: true).order(:id)
+      Entry.active.repository_scope(context.repository_id)
+        .where(id: normalized_ids, user_id: context.user.id, published: true).order(:id)
         .map { |entry| { id: entry.id, revision: entry.updated_at.iso8601, content: entry.content } }
+    end
+
+    def self.selective_deletion(context)
+      return if context.user.blank?
+
+      entries = Entry.active.where(user_id: context.user&.id, id: Array(context.ids))
+      entries.find_each { |entry| entry.soft_delete_by!(context.user) }
+      true
+    end
+
+    def self.user_purge(context)
+      return if context.user.blank?
+
+      Entry.where(user_id: context.user&.id).find_each(&:destroy!)
+      true
     end
 
     def self.label_for(entry)
