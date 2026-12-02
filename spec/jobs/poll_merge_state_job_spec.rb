@@ -435,10 +435,15 @@ RSpec.describe PollMergeStateJob, :ci_only do
     end
 
     it "redacts credentials from exhausted lock diagnostics" do
+      secret = "github_pat_secret123"
+      error = ActiveRecord::LockWaitTimeout.new(
+        "waiting for https://x-access-token:#{secret}@github.com"
+      )
+      error.set_backtrace([ "app/jobs/poll_merge_state_job.rb:1: https://x-access-token:#{secret}@github.com" ])
       allow_any_instance_of(described_class).to receive(:poll_merge_state)
-        .and_raise(ActiveRecord::LockWaitTimeout, "waiting for https://x-access-token:github_pat_secret123@github.com")
+        .and_raise(error)
       allow(MysqlLockDiagnostics).to receive(:snapshot).and_return([
-        { "statement" => "UPDATE jobs /* https://x-access-token:github_pat_secret123@github.com */" }
+        { "statement" => "UPDATE jobs /* https://x-access-token:#{secret}@github.com */" }
       ])
       messages = []
       allow(Rails.logger).to receive(:warn) { |message| messages << message.to_s }
@@ -447,7 +452,13 @@ RSpec.describe PollMergeStateJob, :ci_only do
 
       diagnostic = messages.find { |message| message.include?("poll_merge_state_persistence_contention") }
       expect(diagnostic).to include("[REDACTED]")
-      expect(diagnostic).not_to include("github_pat_secret123")
+      expect(diagnostic).not_to include(secret)
+
+      event = BackendExceptionEvent.where(job_class: "PollMergeStateJob").last
+      expect(event.message).to include("[REDACTED]")
+      expect(event.backtrace).to include("[REDACTED]")
+      expect(event.metadata.to_json).to include("[REDACTED]")
+      expect(event.attributes.to_json).not_to include(secret)
     end
   end
 
