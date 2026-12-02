@@ -16,6 +16,9 @@ module Steps
   class GraderCollect < Base
     include GradeLoopMember
 
+    recovers :grader_timeout_repeated, with: :repair_with, automatic: false, session: :fresh,
+             target: :loop_start, guidance: :required
+
     def self.recovery_loop_role = :collector
     # Set on this Step's `details` when every failing required grader this
     # iteration was classified transient/infrastructure (worker_died, a full
