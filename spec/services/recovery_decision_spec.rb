@@ -59,12 +59,12 @@ RSpec.describe RecoveryDecision do
     )
   end
 
-  it "lets the work-definition policy gate a declared fresh implementation" do
+  it "presents a declared fresh implementation allowed by the work-definition policy" do
     job, workflow = failed_workflow
     add_failed_step(workflow, classification: "git_state_corrupt")
 
     expect(described_class.for(job:, workflow:)).to have_attributes(
-      kind: "git_state_corrupt", recommended_action: "operator_only", mode: "operator_only"
+      kind: "git_state_corrupt", recommended_action: "fresh_implementation", mode: "implementation"
     )
   end
 

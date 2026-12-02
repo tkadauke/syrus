@@ -9,7 +9,7 @@ module Runs
       # A retry-until loop owns iteration recovery. Let its collector observe
       # the failed member and decide whether to regrade, repair, or stop;
       # intercepting the failure here bypasses repeated-timeout escalation.
-      !(declaration.target == :iteration && step.loop_id.present?)
+      !(declaration.target == :iteration && step.respond_to?(:loop_id) && step.loop_id.present?)
     end
 
     def self.cancelled!(run) = new(run).cancelled!
