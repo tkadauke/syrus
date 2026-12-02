@@ -11,6 +11,8 @@ RSpec.describe AgentMemory::Store do
       chat_context_lines: Syrus::Plugin::MemoryStore::ChatContext.new(user:, repository_ids: [], byte_budget: 1_000),
       chat_instructions: Syrus::Plugin::MemoryStore::ChatInstructionsContext.new(request_id: nil),
       selected_review_memories: Syrus::Plugin::MemoryStore::ReviewSelectionContext.new(user:, repository_id: nil, ids: []),
+      backup_export: Syrus::Plugin::MemoryStore::BackupExportContext.new(user:),
+      backup_import: Syrus::Plugin::MemoryStore::BackupImportContext.new(user:, records: [], conflict_policy: :skip, dry_run: true),
       selective_deletion: Syrus::Plugin::MemoryStore::SelectiveDeletionContext.new(user:, ids: []),
       user_purge: Syrus::Plugin::MemoryStore::UserPurgeContext.new(user:)
     }
@@ -21,6 +23,8 @@ RSpec.describe AgentMemory::Store do
       chat_context_lines: Syrus::Plugin::MemoryStore::ChatContext.new(user: nil, repository_ids: [], byte_budget: 0),
       chat_instructions: Syrus::Plugin::MemoryStore::ChatInstructionsContext.new(request_id: :decline),
       selected_review_memories: Syrus::Plugin::MemoryStore::ReviewSelectionContext.new(user: nil, repository_id: nil, ids: []),
+      backup_export: Syrus::Plugin::MemoryStore::BackupExportContext.new(user: nil),
+      backup_import: Syrus::Plugin::MemoryStore::BackupImportContext.new(user: nil, records: [], conflict_policy: :skip, dry_run: true),
       selective_deletion: Syrus::Plugin::MemoryStore::SelectiveDeletionContext.new(user: nil, ids: []),
       user_purge: Syrus::Plugin::MemoryStore::UserPurgeContext.new(user: nil)
     }
