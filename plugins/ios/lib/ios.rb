@@ -18,6 +18,7 @@ module Ios
     icon_url "/plugin-icons/ios.svg"
     author "Thomas Kadauke"
     category "language"
+    optionally_depends_on [ "build_cache" ]
     prepare_priority 48
 
     suggests_enabling "iOS repositories get typed xcodebuild and SwiftPM graders with macOS/Xcode capability metadata and isolated build artifacts." do |signals|

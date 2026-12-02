@@ -5,8 +5,8 @@ RSpec.describe BuildCache::XcodeCompilerCas::LocalStore do
   it "bounds retention and size without deleting an active namespace" do
     Dir.mktmpdir do |dir|
       root = Pathname(dir).join("cache", "xcode")
-      stale = root.join("trust-a", "toolchain-a")
-      active = root.join("trust-a", "toolchain-b")
+      stale = root.join("trust-a", "toolchain-a", "generation-a")
+      active = root.join("trust-a", "toolchain-b", "generation-b")
       [ stale, active ].each { |path| path.mkpath; path.join("data").write("x" * 20) }
       active.join(".syrus-active-1").write("")
       old = 30.days.ago.to_time
@@ -24,7 +24,7 @@ RSpec.describe BuildCache::XcodeCompilerCas::LocalStore do
   it "requires a reason and emits an audit payload for clears" do
     Dir.mktmpdir do |dir|
       root = Pathname(dir).join("cache", "xcode")
-      root.join("trust-a", "toolchain-a").mkpath
+      root.join("trust-a", "toolchain-a", "generation-a").mkpath
       payload = nil
       store = described_class.new(root: root, retention_days: 7, max_bytes: 100)
 

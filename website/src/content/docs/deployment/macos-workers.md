@@ -199,6 +199,12 @@ settings, inputs, and potentially absolute checkout paths—not a cross-Mac
 cache. Grader logs report the effective path and native hit/miss remarks, or a
 clear unsupported/fail-open diagnostic.
 
+Set `SYRUS_XCODE_COMPILATION_CACHE_MAX_BYTES` on Mac workers to bound each
+host-local CAS (the default is 20 GiB). Completed commands enforce that size
+limit, while the grader applies its configured generation retention. A confirmed,
+reason-required clear from the Build Cache admin page is audited and dispatched
+to every live Mac storage-affinity root; an active generation is never removed.
+
 Syrus records updater state in worker health. Admin views can distinguish
 current, updating, failed, and stale Mac workers from the status each host
 reports after polling or activation attempts.
