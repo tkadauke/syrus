@@ -2380,7 +2380,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_223409) do
     t.json "landing_blocker_override_params"
     t.string "question_eagerness"
     t.integer "question_answer_timeout_seconds"
-    t.string "memory_store_provider"
     t.text "question_eagerness_reason"
     t.json "external_pr_bot_recovery"
     t.integer "filed_by_coworker_id"
@@ -5204,6 +5203,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_223409) do
     t.string "time_zone_mode", default: "automatic", null: false
     t.string "question_eagerness"
     t.integer "question_answer_timeout_seconds"
+    t.string "memory_store_provider"
     t.index ["api_token"], name: "index_users_on_api_token", unique: true
     t.index ["color_theme_id"], name: "index_users_on_color_theme_id"
     t.index ["email_address"], name: "index_users_on_email_address", unique: true

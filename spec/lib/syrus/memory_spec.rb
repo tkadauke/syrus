@@ -5,12 +5,11 @@ RSpec.describe Syrus::Memory, :reset_plugin_registry do
     PluginRecord.find_or_initialize_by(name: "agent_memory").update!(enabled: false)
   end
 
-  def register_provider(name, provider, capabilities, key: :test_memory)
-    stub_const(provider, Class.new do
-      def self.display_name = "Test memory"
-    end)
+  def register_provider(name, provider, capabilities, key: :test_memory, display_name: "Test memory")
+    stub_const(provider, Class.new)
     implementation = provider.constantize
     implementation.define_singleton_method(:key) { key }
+    implementation.define_singleton_method(:display_name) { display_name }
     yield implementation if block_given?
     stable = capabilities & Syrus::Plugin::Family.fetch(:memory_store).capabilities.filter_map do |capability, contract|
       capability if contract.tier == :stable
@@ -22,6 +21,21 @@ RSpec.describe Syrus::Memory, :reset_plugin_registry do
         family: :memory_store, provider:, key:, implements: stable, provisional:
       ) ]
     )
+  end
+
+  it "uses the displayed default provider when the user has no stored selection" do
+    user = Factories.user
+    register_provider("first_memory", "FirstMemoryStore", %i[prompt_context], key: :registered_first,
+      display_name: "Zulu memory") do |provider|
+      provider.define_singleton_method(:prompt_context) { |_context| "registered first" }
+    end
+    register_provider("second_memory", "SecondMemoryStore", %i[prompt_context], key: :displayed_first,
+      display_name: "Alpha memory") do |provider|
+      provider.define_singleton_method(:prompt_context) { |_context| "displayed first" }
+    end
+
+    expect(described_class.selected_provider(user:)).to eq("displayed_first")
+    expect(described_class.prompt_context(user:, repository_ids: [])).to eq("displayed first")
   end
 
   it "dispatches through the provider selected by the user" do
@@ -37,6 +51,17 @@ RSpec.describe Syrus::Memory, :reset_plugin_registry do
 
     expect(described_class.prompt_context(user:, repository_ids: [])).to eq("second")
     expect(described_class.providers.map { |provider| provider.fetch(:key) }).to contain_exactly("first", "second")
+  end
+
+  it "uses safe absent values rather than another provider when the stored provider is unavailable" do
+    user = Factories.user
+    register_provider("available_memory", "AvailableMemoryStore", %i[prompt_context], key: :available) do |provider|
+      provider.define_singleton_method(:prompt_context) { |_context| "not selected" }
+    end
+    user.update!(memory_store_provider: "unavailable")
+
+    expect(described_class.selected_provider(user:)).to eq("unavailable")
+    expect(described_class.prompt_context(user:, repository_ids: [])).to eq("")
   end
 
   it "discovers the contract version and only declared partial-provider capabilities" do
