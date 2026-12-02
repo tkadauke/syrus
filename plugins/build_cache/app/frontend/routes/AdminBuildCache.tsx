@@ -19,6 +19,7 @@ import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useConfirm } from "@app/hooks/useConfirm"
 import { formatBytes } from "@app/lib/format"
 import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
+import { Input } from "@app/components/Input"
 import { Form } from "@app/components/ui"
 import {
   DataTableColumnCells,
@@ -238,9 +239,10 @@ function ClearRequestForm({ search, sccacheConfigured }: { search: string; sccac
 
         <fieldset className="space-y-2">
           <label className="flex items-center gap-2 text-sm text-text-primary">
-            <input
+            <Input
               checked={scope === "xcode_local"}
               className="h-4 w-4 accent-brand"
+              fullWidth={false}
               name="scope"
               onChange={() => setScope("xcode_local")}
               type="radio"
@@ -251,14 +253,23 @@ function ClearRequestForm({ search, sccacheConfigured }: { search: string; sccac
           {sccacheConfigured ? (
             <>
               <label className="flex items-center gap-2 text-sm text-text-primary">
-                <input checked={scope === "full"} className="h-4 w-4 accent-brand" name="scope" onChange={() => setScope("full")} type="radio" value="full" />
+                <Input
+                  checked={scope === "full"}
+                  className="h-4 w-4 accent-brand"
+                  fullWidth={false}
+                  name="scope"
+                  onChange={() => setScope("full")}
+                  type="radio"
+                  value="full"
+                />
                 {t("build_cache.scope_full")}
               </label>
               <div className="flex items-center gap-2 text-sm text-text-primary">
                 <label className="flex items-center gap-2">
-                  <input
+                  <Input
                     checked={scope === "partial"}
                     className="h-4 w-4 accent-brand"
+                    fullWidth={false}
                     name="scope"
                     onChange={() => setScope("partial")}
                     type="radio"
