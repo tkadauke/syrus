@@ -108,6 +108,33 @@ RSpec.describe AgentMemory::Store do
       expect(entry.reload.content).to eq("Original")
     end
 
+    it "persists and re-exports downgraded repository visibility as private" do
+      record = {
+        "portable_id" => SecureRandom.uuid, "kind" => "decision", "scope" => "global",
+        "repository" => nil, "content" => "Keep this private", "visibility" => "repository",
+        "confidence" => nil, "created_at" => Time.current.iso8601(6), "updated_at" => Time.current.iso8601(6),
+        "provenance" => { "provider" => "example" }
+      }
+      input = StringIO.new
+      Syrus::MemoryBackup::Writer.new(input).write([ record ])
+
+      imported = Syrus::Memory.backup_import(user: owner, source: StringIO.new(input.string))
+
+      entry = AgentMemory::Entry.find_by!(portable_id: record.fetch("portable_id"))
+      expect(imported.transformed).to contain_exactly(
+        portable_id: record.fetch("portable_id"), changes: [ "visibility reduced to private" ]
+      )
+      expect(entry).to have_attributes(visibility: "private", published: false)
+
+      output = StringIO.new
+      Syrus::Memory.backup_export(user: owner, output: output)
+      reader = Syrus::MemoryBackup::Reader.new(StringIO.new(output.string))
+      reader.validate
+      expect(reader.each_record.first.fetch("visibility")).to eq("private")
+    ensure
+      reader&.close
+    end
+
     it "fully validates the stream before calling the mutating provider" do
       output = StringIO.new
       AgentMemory::Entry.create!(user: owner, kind: "decision", scope: "global", content: "Safe")
