@@ -5461,6 +5461,30 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M98. Every WorkIntent gate has a wakeup, and the reconciler bounds a missed one — audited
+
+`waiting-intent-ready-for-recheck` was open on which events must wake a
+waiting intent. The gates (`WorkDefinitions::Base#intent_gates`) and what
+wakes each one, against main through `50383e7fb6`:
+- **Dependency** (all kinds): a dependency reaching implemented, approved or
+  a successful close runs `start_dependent_jobs_if_ready` from its
+  after-commit hooks; editing dependencies runs `JobWakeup` through
+  `JobDependencyEditGuard`; and `JobHold` release runs `JobWakeup`.
+- **RunawayProtection** (all kinds): cleared only by an operator retry,
+  which starts the work itself.
+- **Approval** and **EpicReadiness**: only landing kinds have them (auto
+  merge, landing validation, external PR merge, merge train, job bundle and
+  their validations). `LandingQueueProcessorJob` launches all of those and
+  runs every 30 seconds, so their gates are re-evaluated within a cycle of
+  the approval or readiness change.
+
+Backstop: the global reconciler pass (`ReapStaleRunsJob`, every minute) runs
+`classify_waiting_work_intents_ready_for_recheck` and its repair
+(`WorkIntents::Scheduler.evaluate!`) for every waiting intent whose gates now
+pass and whose reason a gate manages. F190 leaves intents with an active unit
+to the other repair, and production showed the check firing. A missed event
+wakeup therefore costs at most one pass. The coverage item is closed.
+
 ## M97. A running Workflow loses a loop continuation only by a crash — audited
 
 `running-workflow-with-failed-step` was open on lost continuations, where

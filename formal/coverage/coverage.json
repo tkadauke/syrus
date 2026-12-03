@@ -141,9 +141,9 @@
       "simulator": [
         "requested_intent_without_active_unit"
       ],
-      "status": "partial",
-      "done_by": "F1, F190 · IntentWaitExclusive (M93)",
-      "notes": "Sibling of F1 for intents without an active unit; the F1 model (Agreement.after_clears_stale) covers clearing a stale wait, but which events must wake the intent is not modelled. F190 (2026-11-30): both production occurrences in sixteen hours were also classed waiting_work_intent_with_active_unit in the same pass (two plans, the second always skipped). The recheck classifier now leaves intents with an active unit to that repair. Still open: which events must wake a waiting intent. M93: IntentWaitExclusive.lean proves every stale intent wait has exactly one owning check after F190, and each executor agrees with its classifier."
+      "status": "done",
+      "done_by": "F1, F190 · IntentWaitExclusive (M93) · M98",
+      "notes": "Sibling of F1 for intents without an active unit; the F1 model (Agreement.after_clears_stale) covers clearing a stale wait, but which events must wake the intent is not modelled. F190 (2026-11-30): both production occurrences in sixteen hours were also classed waiting_work_intent_with_active_unit in the same pass (two plans, the second always skipped). The recheck classifier now leaves intents with an active unit to that repair. Still open: which events must wake a waiting intent. M93: IntentWaitExclusive.lean proves every stale intent wait has exactly one owning check after F190, and each executor agrees with its classifier. M98 (2026-12-03): closed. Each gate has a wakeup: Dependency through the dependency's state hooks, dependency edits and JobHold release; RunawayProtection through the operator retry that clears it; Approval and EpicReadiness (landing kinds only) through LandingQueueProcessorJob every 30 seconds. The global reconciler pass (every minute) bounds any missed wakeup to one pass."
     },
     {
       "id": "requested-intent-without-unit",
