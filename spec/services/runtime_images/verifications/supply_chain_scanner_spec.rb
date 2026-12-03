@@ -38,6 +38,36 @@ RSpec.describe RuntimeImages::Verifications::SupplyChainScanner do
     expect { scanner.current_database_version }.to raise_error(described_class::DatabaseUnavailable)
   end
 
+  # Regression: the scheduled sweep can run on a worker whose local Trivy
+  # cache has never performed an image scan.
+  it "downloads the vulnerability database before reading its current revision" do
+    database_downloaded = false
+    commands = []
+    allow(runner).to receive(:call) do |argv|
+      commands << argv
+      if argv.include?("--download-db-only")
+        database_downloaded = true
+        [ "", 0 ]
+      else
+        identity = { "Version" => "0.76.2" }
+        identity["VulnerabilityDB"] = { "UpdatedAt" => "2026-12-03T00:00:00Z" } if database_downloaded
+        [ JSON.generate(identity), 0 ]
+      end
+    end
+
+    expect(scanner.current_database_version).to eq("2026-12-03T00:00:00Z")
+    expect(commands).to eq([
+      [ "trivy", "image", "--quiet", "--download-db-only" ],
+      [ "trivy", "version", "--format", "json" ]
+    ])
+  end
+
+  it "fails closed when the vulnerability database download fails" do
+    allow(runner).to receive(:call).with([ "trivy", "image", "--quiet", "--download-db-only" ]).and_return([ "", 1 ])
+
+    expect { scanner.current_database_version }.to raise_error(RuntimeImages::ProviderError, /scanner command failed/)
+  end
+
   it "scans an unverified image through the digest-validating acquisition boundary" do
     provider = SyntheticRuntimeImageProvider.new(key: "scanner-boundary")
     RuntimeImages::Providers.register(provider)
