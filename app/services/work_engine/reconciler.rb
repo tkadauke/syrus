@@ -1250,6 +1250,10 @@ module WorkEngine
         # HEAD runs: its end re-dispatches this Step, and a resume now could
         # only be refused by the barrier.
         next if review_barrier_waiting_on_live_review?(step)
+        # Held by a provider routing rule (HoldAdmission): the hold blocks no
+        # WorkUnit and its release forces the admission, so a resume could
+        # only come back blocked.
+        next if provider_routing_holding?(step)
         next if grader_admission_holding?(workflow, step)
         next if retry_backoff_pending?(step)
 
@@ -1291,6 +1295,10 @@ module WorkEngine
     # A Step reopened after a transient provider error waits out a backoff
     # before its rerun (StepDispatcher#retry_step_after_provider_backoff!);
     # resuming it early would only rerun into the same outage.
+    def provider_routing_holding?(step)
+      StepDispatcher.provider_routing_holding_step?(step)
+    end
+
     def review_barrier_waiting_on_live_review?(step)
       !Workflows::ImmutableReviewHeadBarrier.satisfied_for?(step) &&
         Workflows::ImmutableReviewHeadBarrier.review_in_flight_for_head?(step.workflow)

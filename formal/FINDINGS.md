@@ -5165,6 +5165,25 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F204. The reconciler kept resuming a Step a provider routing rule was holding -- fixed
+
+**Invariant.** As F203: the reconciler flags a queued Step only when its
+repair can act on it.
+
+**Counterexample.** `ProviderRouting::HoldAdmission` holds a later Step of a
+running Workflow when a routing rule says to hold it. The hold blocks no
+WorkUnit. In manual mode nothing re-evaluates it; its release
+(`ProviderRouting::HoldRelease`) forces the admission. The queued-step
+classifier consulted `StepDispatcher.start_hold_reason` only for a Workflow
+that had not started, so it flagged the held Step every pass once the grace
+had passed. `resume_queued_step` came back blocked by the hold every time
+(`DeferredPhaseResume`'s `HoldReevaluator` check).
+
+**Fix.** `StepDispatcher.provider_routing_holding_step?` (an active hold on
+the Step or on the whole Workflow) is skipped by the classifier and by the
+resume repair's recheck. ReopenedStepLiveness counts it as `held`. Spec
+first: "does not plan resuming a Step a provider routing hold is holding".
+
 ## F203. The reconciler kept resuming a Step the review barrier was holding -- fixed
 
 **Invariant.** The reconciler flags a queued Step only when its repair can

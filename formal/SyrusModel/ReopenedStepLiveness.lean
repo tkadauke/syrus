@@ -48,6 +48,9 @@ structure QueuedStep where
                           -- current HEAD is queued or running; once it ends the Step is no
                           -- longer held, so the review's advance or the reconciler moves it
                           -- (`ImmutableReviewHeadBarrier.review_in_flight_for_head?`)
+                          -- F204: also an active provider routing hold on the Step or its
+                          -- Workflow, whose release forces the admission
+                          -- (`StepDispatcher.provider_routing_holding_step?`)
   deriving DecidableEq, Repr
 
 def all : List QueuedStep := Id.run do

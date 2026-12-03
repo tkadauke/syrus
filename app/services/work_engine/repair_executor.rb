@@ -1114,6 +1114,7 @@ module WorkEngine
               Workflows::ImmutableReviewHeadBarrier.review_in_flight_for_head?(workflow)
             return skipped("held by a required review of the current HEAD that is still running")
           end
+          return skipped("held by a provider routing rule") if StepDispatcher.provider_routing_holding_step?(step)
 
           resume = WorkUnits::DeferredPhaseResume.call(workflow.id, step.id)
           run = resume.run

@@ -300,6 +300,12 @@ class StepDispatcher
     decision["selected_provider"] == candidate.provider && decision["exhausted"] != true
   end
 
+  # An active routing hold on this Step, or on the whole Workflow (a hold
+  # recorded without a Step).
+  def self.provider_routing_holding_step?(step)
+    step.workflow.provider_routing_holds.active.where(step_id: [ step.id, nil ]).exists?
+  end
+
   def self.provider_routing_held?(workflow)
     workflow.provider_routing_holds.active.exists?
   end

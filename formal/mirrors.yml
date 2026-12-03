@@ -156,11 +156,11 @@ models:
   - path: app/services/work_engine/reconciler.rb
     owner: Reconciler
     method: classify_queued_steps_without_runs
-    sha: d4237fb67cfe6817
+    sha: 6e1320842f79207a
   - path: app/services/work_engine/repair_executor.rb
     owner: ResumeQueuedStep
     method: perform
-    sha: cc1db2840ef3281d
+    sha: 0f68a1f2ec167118
 - model: IntentWaitExclusive.lean
   mirrors:
   - path: app/services/work_engine/reconciler.rb

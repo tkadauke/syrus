@@ -207,6 +207,29 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(kind(result, :queued_step_without_run)).to be_blank
   end
 
+  # A provider routing rule can hold a later Step of a running Workflow
+  # (HoldAdmission). The hold blocks no WorkUnit, and in manual mode nothing
+  # re-evaluates it: its release forces the admission. Resuming the Step
+  # before that can only come back blocked by the hold.
+  it "does not plan resuming a Step a provider routing hold is holding" do
+    workflow.steps.delete_all
+    workflow.update!(state: "running", started_at: 10.minutes.ago)
+    implement = workflow.steps.create!(kind: "implement", position: 0, state: "succeeded", finished_at: 8.minutes.ago)
+    implement.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded", finished_at: 8.minutes.ago)
+    held = workflow.steps.create!(kind: "adversarial_review", position: 1, state: "queued", depends_on_ids: [ implement.id ])
+    held.update_columns(created_at: 7.minutes.ago)
+    implement.update!(next_step: held)
+    rule = ProviderRoutingRule.create!(scope_type: "job", scope_id: job.id, task_key: "adversarial_review", candidates: [],
+                                       action: { type: "hold", reason: "Approval required" })
+    ProviderRoutingHold.create!(workflow: workflow, step: held, provider_routing_rule: rule, resumption_mode: "manual",
+                                reason: "Approval required", condition_evidence: { "matched" => true },
+                                matched_scope: { "source_scope" => "job", "source_id" => job.id })
+
+    result = reconcile(workflow_id: workflow.id)
+
+    expect(kind(result, :queued_step_without_run)).to be_blank
+  end
+
   it "fails closed with typed evidence when unsafe downstream work already started" do
     workflow.steps.delete_all
     workflow.update!(state: "running", started_at: 2.minutes.ago)
