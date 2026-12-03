@@ -10700,7 +10700,12 @@ Later commits, checked through main `cb5b006575` (two merge trains):
     on one host do not see each other's not-yet-visible bookings. That is a known
     limit of the heuristic, not a safety property.
 
-Checked through main `8a7fa817a1`. Each loop iteration continues from there:
+- Main through `50383e7fb6`: the fuzzer validates only the seeds an iteration
+  selects (`eligible_path_for`, deterministic per iteration seed), so
+  `--iteration I` still replays exactly what the campaign ran. Tooling only;
+  the quiet-time clock skip on perturbed runs is unchanged. No new invariant.
+
+Checked through main `50383e7fb6`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
