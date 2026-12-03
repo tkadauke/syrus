@@ -5469,7 +5469,7 @@ wakes each one, against main through `50383e7fb6`:
 - **Dependency** (all kinds): a dependency reaching implemented, approved or
   a successful close runs `start_dependent_jobs_if_ready` from its
   after-commit hooks; editing dependencies runs `JobWakeup` through
-  `JobDependencyEditGuard`; and `JobHold` release runs `JobWakeup`.
+  `JobDependencyEditGuard`; and `JobHold` re-runs it after placing a hold.
 - **RunawayProtection** (all kinds): cleared only by an operator retry,
   which starts the work itself.
 - **Approval** and **EpicReadiness**: only landing kinds have them (auto
