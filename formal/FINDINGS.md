@@ -5593,6 +5593,43 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M100. Worker or storage loss never runs a mutable Step on an incomplete tree, and its recovery is bounded — audited
+
+`worker-loss-bounded-recovery` asked for a recovery bound and for mutable
+Steps to stay on their workspace's storage. Against main through
+`50383e7fb6`, by path:
+- **Stale delivery after a worker death** (`RunJob#handle_running_reentry`):
+  a running Run without a fresh lease is never replayed. It fails as
+  `worker_died`, and its replacement comes from the bounded retry paths.
+- **Workspace recovery** (`WorkflowWorkspaceRecovery`): Resume requeues
+  every stranded Run to the reconstructed workspace, pinned to the new owner
+  (F207). Release requeues anywhere only when every active Run's placement
+  is workspace-free, so no mutable Run moves. Otherwise the attempt fails.
+  WorkspaceLoss.lean proves `after_no_pinned`.
+- **A queued mutable Run on a dead storage queue** (M32): it is routed to
+  the pool, and the worker that takes it clones the workspace fresh. That
+  clone must contain the Workflow's progress: the required branch, the
+  published checkpoints, and the commits earlier Steps recorded
+  (`ensure_commits_present!`). Otherwise `WorkflowProgressUnavailable` or
+  `RequiredBranchUnavailable` stops the Step. Replay-safe Steps instead wait
+  for the reconstruction (`RunJob#defer_for_missing_workspace?`).
+
+The safety property the code holds is stronger in one way and weaker in
+another than "pinned to storage": a mutable Step may run on another worker,
+but only on a tree that contains every earlier commit of the Workflow.
+
+Bounds:
+- the in-place infrastructure retry is capped by
+  `INFRASTRUCTURE_STEP_RETRY_LIMIT` and shares the identical-failure budget
+  (`Runs::RepeatedFailure`);
+- the pinned deferral budget is per Run (F91);
+- a dead resume queue is rerouted once (M32);
+- a lost cascade is replayed once (F102);
+- the ladder of fresh retries is bounded (RetryTermination).
+
+Repeated storage losses are environmental, and each one costs at most one
+bounded recovery. The coverage item is closed.
+
 ## M99. Every refusal to create a Step's Run is a wait the reconciler skips, or one it can repair — audited
 
 `queued-step-without-run` was open on deferral reasons that still produced
