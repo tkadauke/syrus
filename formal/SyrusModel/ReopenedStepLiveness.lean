@@ -44,6 +44,10 @@ structure QueuedStep where
                           -- only for a Step the provider pause holds: it gates the Step
                           -- and routing has no available provider to send it to
                           -- (`WorkUnit#deliberate_wait_for?`, `ProviderAvailabilityPause.holds_step?`)
+                          -- F203: also the required-review barrier while a review of the
+                          -- current HEAD is queued or running; once it ends the Step is no
+                          -- longer held, so the review's advance or the reconciler moves it
+                          -- (`ImmutableReviewHeadBarrier.review_in_flight_for_head?`)
   deriving DecidableEq, Repr
 
 def all : List QueuedStep := Id.run do

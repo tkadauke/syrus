@@ -1246,6 +1246,10 @@ module WorkEngine
         # gate (a started Workflow's non-agentic Step): that Step sat queued
         # behind a day-long low-usage pause with nothing left to wake it.
         next if workflow.work_unit&.deliberate_wait_for?(step)
+        # Held by the required-review barrier while the review of the current
+        # HEAD runs: its end re-dispatches this Step, and a resume now could
+        # only be refused by the barrier.
+        next if review_barrier_waiting_on_live_review?(step)
         next if grader_admission_holding?(workflow, step)
         next if retry_backoff_pending?(step)
 
@@ -1287,6 +1291,11 @@ module WorkEngine
     # A Step reopened after a transient provider error waits out a backoff
     # before its rerun (StepDispatcher#retry_step_after_provider_backoff!);
     # resuming it early would only rerun into the same outage.
+    def review_barrier_waiting_on_live_review?(step)
+      !Workflows::ImmutableReviewHeadBarrier.satisfied_for?(step) &&
+        Workflows::ImmutableReviewHeadBarrier.review_in_flight_for_head?(step.workflow)
+    end
+
     def retry_backoff_pending?(step)
       value = step.details.to_h[StepDispatcher::RETRY_NOT_BEFORE_DETAIL]
       return false if value.blank?

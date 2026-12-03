@@ -175,6 +175,38 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(tail.reload.runs).to be_empty
   end
 
+  # The barrier is not an edge: a Step can have its own upstream settled while
+  # a required review of the current HEAD is still running elsewhere in the
+  # Workflow. Resuming it can only be refused by create_run_and_enqueue's
+  # barrier check, and the review's own end re-dispatches it, so the
+  # reconciler must not plan that resume every pass.
+  it "does not plan resuming a Step the review barrier is holding while the review runs" do
+    workflow.steps.delete_all
+    workflow.update!(state: "running", started_at: 10.minutes.ago)
+    workflow.set_artifact!("review_gate_contributions", [ {
+      "step_kind" => "adversarial_review",
+      "verdict_artifact" => "adversarial_review_iterations",
+      "exit_verdicts" => %w[approved skipped],
+      "required" => true
+    } ])
+    repair = workflow.steps.create!(kind: "implement", position: 0, state: "succeeded", finished_at: 8.minutes.ago)
+    repair.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded", head_sha: "head-b",
+      finished_at: 8.minutes.ago)
+    review = workflow.steps.create!(kind: "adversarial_review", position: 1, state: "running", loop_id: "adversarial",
+      iteration: 2, details: { "reviewed_head_sha" => "head-b", "required" => true })
+    review.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", started_at: 7.minutes.ago,
+      last_heartbeat_at: Time.current)
+    tail = workflow.steps.create!(kind: "pr_open", position: 2, state: "queued", depends_on_ids: [ repair.id ])
+    tail.update_columns(created_at: 7.minutes.ago)
+    repair.update!(next_step: review)
+    review.update!(next_step: tail)
+    expect(Workflows::ImmutableReviewHeadBarrier.satisfied_for?(tail)).to be(false)
+
+    result = reconcile(workflow_id: workflow.id)
+
+    expect(kind(result, :queued_step_without_run)).to be_blank
+  end
+
   it "fails closed with typed evidence when unsafe downstream work already started" do
     workflow.steps.delete_all
     workflow.update!(state: "running", started_at: 2.minutes.ago)

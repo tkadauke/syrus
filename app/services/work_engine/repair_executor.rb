@@ -1110,6 +1110,10 @@ module WorkEngine
           return skipped("Workflow is #{workflow.state}, not running") unless workflow.running?
 
           return skipped("Upstream handoff is not ready") unless StepDispatcher.deferred_phase_handoff_ready?(step)
+          if !Workflows::ImmutableReviewHeadBarrier.satisfied_for?(step) &&
+              Workflows::ImmutableReviewHeadBarrier.review_in_flight_for_head?(workflow)
+            return skipped("held by a required review of the current HEAD that is still running")
+          end
 
           resume = WorkUnits::DeferredPhaseResume.call(workflow.id, step.id)
           run = resume.run

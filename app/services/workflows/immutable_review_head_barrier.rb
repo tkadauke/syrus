@@ -226,6 +226,21 @@ module Workflows
         (MUTATION_KINDS.include?(step.kind) && step.loop_id.present?)
     end
 
+    # The barrier holds and a required review of the current HEAD is still
+    # queued or running: that review's own end re-dispatches what it holds, so
+    # nothing else needs to resume those Steps (the reconciler waits).
+    def self.review_in_flight_for_head?(workflow)
+      sha = reviewed_head_sha(workflow)
+      return false if sha.blank?
+
+      required_kinds = required_snapshots(workflow).map { |snapshot| snapshot.fetch("step_kind") }
+      return false if required_kinds.empty?
+
+      review_steps(workflow).where(state: Step::ACTIVE_STATES).any? do |step|
+        required_kinds.include?(effective_review_kind(step)) && step.details.to_h["reviewed_head_sha"] == sha
+      end
+    end
+
     def self.required_snapshots(workflow)
       Array(workflow.artifact("review_gate_contributions")).select do |snapshot|
         next false unless snapshot.fetch("required", true) == true

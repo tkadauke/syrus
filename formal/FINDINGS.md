@@ -5165,6 +5165,36 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F203. The reconciler kept resuming a Step the review barrier was holding -- fixed
+
+**Invariant.** The reconciler flags a queued Step only when its repair can
+act on it (classifier/executor agreement, Agreement.lean `Actionable`).
+
+**Counterexample.** `StepDispatcher.create_run_and_enqueue` refuses any Step
+while the required-review barrier is unresolved, and it records no start
+block or recheck. The barrier is not a dependency edge, so a Step whose own
+upstream has settled (a `pr_open` behind the repair) can be held by a review
+of the new HEAD that is still running elsewhere in the Workflow.
+`classify_queued_steps_without_runs` flagged such a Step once the grace had
+passed, and `resume_queued_step` could only be refused. Its plan repeated on
+every pass while the review ran. That is one source of the refused resumes
+the `queued-step-without-run` item had left open.
+
+**Fix.**
+- `ImmutableReviewHeadBarrier.review_in_flight_for_head?` answers whether a
+  review of a required kind is queued or running on the current HEAD.
+- The classifier and the resume repair's recheck both skip a Step the
+  barrier holds while such a review is in flight.
+- Once the review ends, the Step is no longer held. The review's advance
+  dispatches it, or the reconciler flags it again.
+- A barrier with no review in flight still goes through the resume repair,
+  which is how M92's lost-advance rematerialization recovers.
+
+ReopenedStepLiveness counts the new skip as `held`; its liveness and
+agreement theorems are unchanged. Spec first: "does not plan resuming a Step
+the review barrier is holding while the review runs". M92's
+rematerialization spec still passes.
+
 ## F202. A Workflow's failure deferred to a child that never decides the Job's state -- fixed
 
 **Invariant.** When a Workflow ends, its outcome reaches its Job, either
