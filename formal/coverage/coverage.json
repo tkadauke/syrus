@@ -916,9 +916,9 @@
       "simulator": [
         "queued_workflow_with_failed_step"
       ],
-      "status": "partial",
-      "done_by": "M26/F102, F168",
-      "notes": "Invariant: an unsuperseded failed step with no live work implies the Workflow is terminal or a loop continuation is pending. M26: the live dispatch (StepDispatcher#fail!) is total; a lost cascade is auto-repaired, and F102 (NY26) makes the fail_workflow repair replay the cascade through StepDispatcher.fail_from, so recovery and the live path share one decision (CascadeReplay.repair_after_agrees). Recheck 2026-11-30: none in 1,500 production events (~10 h). F168 removed one listed producer, the cascade lost to a lock wait after the Run's failure committed (RunJob now completes it on retry). The remaining producers are a cascade lost outright (crash after the Run commit), which the fail_workflow repair replays through StepDispatcher.fail_from (F102)."
+      "status": "done",
+      "done_by": "M26/F102, F168 · M96",
+      "notes": "Invariant: an unsuperseded failed step with no live work implies the Workflow is terminal or a loop continuation is pending. M26: the live dispatch (StepDispatcher#fail!) is total; a lost cascade is auto-repaired, and F102 (NY26) makes the fail_workflow repair replay the cascade through StepDispatcher.fail_from, so recovery and the live path share one decision (CascadeReplay.repair_after_agrees). Recheck 2026-11-30: none in 1,500 production events (~10 h). F168 removed one listed producer, the cascade lost to a lock wait after the Run's failure committed (RunJob now completes it on retry). The remaining producers are a cascade lost outright (crash after the Run commit), which the fail_workflow repair replays through StepDispatcher.fail_from (F102). M96 (2026-12-03): closed. Every StepDispatcher#fail! branch leaves live work or a terminal Workflow, and the fail event covers queued Workflows. The only remaining producer is a crash between the Run's failure commit and the cascade, an external fault whose recovery (the fail_workflow repair replaying StepDispatcher.fail_from) is proved in CascadeReplay.lean."
     },
     {
       "id": "running-workflow-with-failed-step",

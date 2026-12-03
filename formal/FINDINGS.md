@@ -5461,6 +5461,31 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M96. A Workflow that never started is left with a failed Step only by a crash — audited
+
+`queued-workflow-with-failed-step` listed two producers: the cascade after a
+pre-start Step failure being lost, or taking a branch that does not fail the
+Workflow. Against main through `50383e7fb6`:
+- `StepDispatcher#fail!` takes one of three branches:
+  - `advance`: dispatches the next Step;
+  - `retry_step`: `handle_loop_iteration` continues the loop;
+  - otherwise: the bounded infrastructure retry reruns the Step, a `try`
+    branch takes over, or `hard_fail_workflow!` runs.
+
+  Each one leaves either live work or a terminal Workflow.
+- `Workflow`'s `fail` event allows `queued` to `failed`, so
+  `hard_fail_workflow!` fails a Workflow that never started (M26: the live
+  dispatch is total).
+- F168 removed the lost-to-lock-wait case: `RunJob` completes the cascade on
+  retry.
+
+The one remaining producer is a process crash between the Run's failure
+commit and the cascade, an external fault. The `fail_workflow` repair
+replays the same cascade through `StepDispatcher.fail_from` (F102,
+CascadeReplay.repair_after_agrees), so recovery takes one step and agrees
+with the live path. The coverage item is closed: no code path produces the
+state, and the fault's recovery is proved.
+
 ## M95. A preserved merge train is always relaunched, torn down or reaped — audited
 
 `stale-active-merge-train` left one assumption open: fairness for preserved
