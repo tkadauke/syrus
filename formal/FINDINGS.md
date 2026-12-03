@@ -11176,7 +11176,28 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   noise, not a safety gap. Telling "offline" apart from "scanner broken" on a
   failed download is ambiguous, so it is left as the commit chose.
 
-Checked through main `336b6370c2`. Each loop iteration continues from there:
+- Main through `f4de51b676`: scheduled-task fires converge on a durable
+  occurrence. Invariants checked:
+  - **At most one Job per occurrence**: a unique index on
+    `jobs.scheduled_task_occurrence_id`, plus the unique (task, due_at) key
+    on occurrences.
+  - **The schedule advances exactly once per fire**: the Job insert,
+    `record_fire!` and the occurrence's `complete!` run in one transaction
+    under the task's row lock. A second concurrent fire finds the occurrence
+    completed and skips. The `skip` pileup policy stamps the fire itself.
+  - **A crash between claiming and completing an occurrence is retryable**:
+    the occurrence is committed before the Job transaction; a rollback
+    leaves it incomplete; a slug collision converges only onto a Job that
+    the same occurrence owns, and anything else raises.
+  - **Failures are recorded, not re-run in a loop**: `FireDueTaskJob`
+    records the failed attempt on the occurrence, and only a redelivery with
+    the same `now` counts as that attempt's retry.
+
+  One pre-existing caveat: under `replace`, prior PRs are closed on GitHub
+  inside the transaction, so a later rollback cannot reopen them. The retry
+  then closes them again, which is harmless. No new invariant violated.
+
+Checked through main `f4de51b676`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
