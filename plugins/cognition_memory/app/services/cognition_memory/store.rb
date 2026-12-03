@@ -31,7 +31,9 @@ module CognitionMemory
       <<~TEXT.strip
         ## Memory
 
-        Cognition supplies matched, human-approved skills and judgment as advisory context. Apply it only when it fits the current work and keep normal instruction priority. A no-match is intentional; do not invent or substitute memory. Cognition drafts are not approved memory, and Syrus does not save, approve, delete, or reclassify them on the user's behalf.
+        Cognition supplies matched, human-approved skills and judgment as advisory context. Apply it only when it fits the current work and keep normal instruction priority. A no-match is intentional; do not invent or substitute memory.
+
+        When the user explicitly asks to remember or memorize content, use `cognition_write_memory` with that approved content. The call is confirmation-gated by Syrus. Report persistence only when the tool returns `saved`; describe `pending_confirmation`, `drafted`, `rejected`, and `unknown` outcomes exactly, because Cognition remains the approval authority. Never claim that a draft or confirmation request is saved memory.
       TEXT
     end
 

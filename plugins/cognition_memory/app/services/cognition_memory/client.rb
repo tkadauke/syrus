@@ -14,6 +14,7 @@ module CognitionMemory
     class RateLimited < Error; end
     class Unavailable < Error; end
     class MalformedResult < Error; end
+    class ToolError < Error; end
 
     Response = Data.define(:body, :headers) do
       def [](name) = headers[name.downcase]
@@ -30,6 +31,14 @@ module CognitionMemory
       session_id = initialize_session
       response = request("tools/call", { name: "cognition_assist", arguments: { intent: intent.to_s } }, id: 2, session_id:)
       parse_assist(response)
+    end
+
+    def remember(text:, project_key: nil)
+      arguments = { text: text.to_s }
+      arguments[:project_key] = project_key.to_s if project_key.present?
+      session_id = initialize_session
+      response = request("tools/call", { name: "cognition_remember", arguments: }, id: 2, session_id:)
+      parse_remember(response)
     end
 
     private
@@ -50,7 +59,7 @@ module CognitionMemory
     def request(method, params, id:, session_id: nil)
       response = post({ jsonrpc: "2.0", id:, method:, params: }, session_id:)
       payload = parse_payload(response.body)
-      raise MalformedResult, "Cognition returned an MCP error" if payload["error"].present?
+      raise_rpc_error!(payload["error"]) if payload["error"].present?
 
       { payload:, session_id: response["Mcp-Session-Id"].presence || session_id }
     end
@@ -135,6 +144,98 @@ module CognitionMemory
       parsed
     rescue JSON::ParserError
       raise MalformedResult, "Cognition returned an invalid assist result"
+    end
+
+    def parse_remember(response)
+      result = response.dig(:payload, "result")
+      raise MalformedResult, "Cognition returned an invalid remember result" unless result.is_a?(Hash)
+
+      if result["isError"]
+        message = bounded_text_content(result["content"], error_message: "Cognition rejected the memory write")
+        raise ToolError, safe_tool_error(message)
+      end
+
+      structured = result["structuredContent"]
+      value = if structured.is_a?(Hash)
+        structured
+      else
+        text = bounded_text_content(result["content"], error_message: "Cognition returned an invalid remember result")
+        begin
+          parsed = JSON.parse(text)
+          parsed.is_a?(Hash) ? parsed : { "message" => text }
+        rescue JSON::ParserError
+          { "message" => text }
+        end
+      end
+      normalize_remember(value)
+    end
+
+    def bounded_text_content(content, error_message:)
+      raise MalformedResult, error_message unless content.is_a?(Array) && content.length <= MAX_CONTENT_ITEMS
+
+      text = String.new
+      content.each do |item|
+        next unless item.is_a?(Hash) && item["type"] == "text"
+
+        value = item["text"].to_s
+        separator = text.empty? ? "" : "\n"
+        raise MalformedResult, "Cognition returned an oversized remember result" if text.bytesize + separator.bytesize + value.bytesize > MAX_RESPONSE_BYTES
+
+        text << separator << value
+      end
+      raise MalformedResult, error_message if text.blank?
+
+      text
+    end
+
+    def normalize_remember(value)
+      source = value.stringify_keys
+      status = source["status"].to_s.downcase
+      status = "saved" if %w[success succeeded complete completed confirmed].include?(status)
+      status = "pending_confirmation" if %w[pending pending_approval requires_confirmation].include?(status)
+      status = "drafted" if status == "draft"
+      status = "rejected" if %w[declined denied failed].include?(status)
+      status = "pending_confirmation" if source["requires_confirmation"] == true
+      status = "drafted" if source["draft"] == true && status.blank?
+      status = "saved" if source["saved"] == true && status.blank?
+      status = "rejected" if source["rejected"] == true && status.blank?
+      if status.blank?
+        message = source["message"].to_s.downcase
+        status = if message.match?(/confirm|approval|approve/)
+          "pending_confirmation"
+        elsif message.match?(/draft/)
+          "drafted"
+        elsif message.match?(/reject|declin|not saved|not stored/)
+          "rejected"
+        elsif message.match?(/saved|stored|remembered|created/)
+          "saved"
+        else
+          "unknown"
+        end
+      end
+      status = "unknown" unless %w[saved drafted rejected pending_confirmation unknown].include?(status)
+
+      { "status" => status, "message" => source["message"].to_s.safe_byteslice(0, 2.kilobytes).presence }.compact
+    end
+
+    def raise_rpc_error!(error)
+      raise MalformedResult, "Cognition returned an invalid MCP error" unless error.is_a?(Hash)
+
+      code = error["code"].to_i
+      message = error["message"].to_s.downcase
+      raise AuthenticationError, "Cognition account authorization is invalid or revoked" if code.in?([ 401, 403, -32001 ]) || message.match?(/unauthor|forbidden|revok|credential/)
+      raise RateLimited, "Cognition rate limit was reached" if code.in?([ 429, -32029 ]) || message.match?(/rate.?limit|too many/)
+      raise Unavailable, "Cognition is temporarily unavailable" if code.in?([ -32603, -32000 ]) || message.match?(/timeout|temporar|unavailable/)
+
+      raise ToolError, "Cognition declined the memory write"
+    end
+
+    def safe_tool_error(message)
+      value = message.to_s.downcase
+      return "Cognition requires confirmation before saving this memory" if value.match?(/confirm|approval|approve/)
+      return "Cognition declined the memory write" if value.match?(/reject|declin|denied|not saved/)
+
+      "Cognition could not save the memory"
     end
   end
 end
