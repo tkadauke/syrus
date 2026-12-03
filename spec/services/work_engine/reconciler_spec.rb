@@ -6377,6 +6377,40 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(next_review.reload.runs).to be_empty
   end
 
+  # A failure's cleanup cancels the grade loop's queued collector; a manual
+  # grade-loop restart then supersedes the whole old loop and inserts a new
+  # one. The old collector still carries the cleanup marker. Reviving it
+  # would rerun a loop the operator replaced, beside the new one.
+  it "never revives a cleanup-cancelled step of a grade loop a restart superseded" do
+    workflow.update_columns(state: "running", started_at: 3.hours.ago)
+    workflow.steps.destroy_all
+    create = lambda do |kind, position, state, details = {}|
+      workflow.steps.create!(kind: kind, position: position, state: state, details: details, created_at: 3.hours.ago)
+    end
+    implement = create.call("implement", 0, "succeeded")
+    implement.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded",
+      started_at: 2.hours.ago, finished_at: 2.hours.ago)
+    old_collect = create.call("grader_collect", 1, "cancelled", {
+      "cancelled_by" => "terminal_workflow_cleanup", "cancelled_workflow_id" => workflow.id,
+      "cancelled_reason" => "cancel_terminal_workflow_active_descendants",
+      "superseded_by_manual_grade_loop_restart" => true,
+      Step::RETRY_UNTIL_BARRIER_SUPERSEDED_DETAIL_KEY => true
+    })
+    old_collect.update_columns(loop_id: "old-loop", iteration: 1)
+    new_collect = create.call("grader_collect", 2, "succeeded", { "manual_grade_loop_restart" => true })
+    new_collect.update_columns(loop_id: "new-loop", iteration: 1)
+    new_collect.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded",
+      started_at: 1.hour.ago, finished_at: 1.hour.ago)
+    tail = create.call("adversarial_review", 3, "queued")
+    [ implement, old_collect, new_collect, tail ].each_cons(2) { |left, right| left.update!(next_step_id: right.id) }
+
+    result = reconcile_and_execute(workflow_id: workflow.id)
+
+    expect(kind(result, :reopened_workflow_stranded_by_cleanup)).to be_blank
+    expect(old_collect.reload).to be_cancelled
+    expect(old_collect.runs).to be_empty
+  end
+
   it "leaves a cleanup-cancelled step alone in a run-scoped pass while another step has work in flight" do
     workflow.update_columns(state: "running", started_at: 3.hours.ago)
     workflow.steps.destroy_all

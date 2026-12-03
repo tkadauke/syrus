@@ -328,6 +328,7 @@ class RunCompletionReconciler
 
   def terminal_cleanup_cancelled_without_run?(candidate)
     candidate.cancelled? &&
+      !candidate.superseded_retry_until_failure? &&
       candidate.runs.none? &&
       candidate.cancellation_reason == "cancel_terminal_workflow_active_descendants"
   end

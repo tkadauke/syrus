@@ -203,6 +203,26 @@ RSpec.describe WorkUnits::DeferredPhaseResume do
     expect(original_tail.cancellation_reason).to eq(StepDispatcher::LOOP_EXHAUSTED_AFTER_GRADER_FAILURE)
   end
 
+  it "does not revive a cleanup-cancelled tail step of a grade loop a restart superseded" do
+    job = Factories.job_record(user: user, repository: repository, state: "running", agent_provider: "codex")
+    workflow = Workflow.create!(job: job, trigger_kind: "merge_train", state: "running", agent_provider: "codex", chain_template: [])
+    attach_work_unit(workflow, state: "running")
+    branch_step = Step.create!(workflow: workflow, kind: "merge_train_agent", position: 1)
+    cleanup = { "cancelled_by" => "terminal_workflow_cleanup", "cancelled_workflow_id" => workflow.id }
+    superseded = Step.create!(workflow: workflow, kind: "grader_collect", position: 2, state: "cancelled",
+                              loop_id: "old-loop", iteration: 1, finished_at: 1.minute.ago,
+                              details: cleanup.merge("superseded_by_manual_grade_loop_restart" => true))
+    revivable = Step.create!(workflow: workflow, kind: "merge_train_land", position: 3, state: "cancelled",
+                             finished_at: 1.minute.ago, details: cleanup)
+    branch_step.update!(next_step: superseded)
+    superseded.update!(next_step: revivable)
+
+    described_class.call(workflow.id, branch_step.id)
+
+    expect(superseded.reload).to be_cancelled
+    expect(revivable.reload).to be_queued
+  end
+
   it "does not resume a step whose DAG dependencies are not ready" do
     feature = Feature.find_or_create_by!(slug: "distributed_workflow_dag") do |record|
       record.name = "Distributed workflow DAG"

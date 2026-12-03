@@ -34,6 +34,68 @@ RSpec.describe WorkEngine::RepairExecutor do
     )
   end
 
+  describe "reopen_cancelled_retry_until_barrier" do
+    # The classifier only flags the latest barrier a manual grade-loop restart
+    # has not superseded. A restart committed between the classifier's read
+    # and this repair supersedes the old loop; reopening its barrier then ran
+    # the old loop's collector beside the new loop. The executor re-reads
+    # the supersession itself.
+    def cancelled_barrier(superseded:)
+      workflow.update_columns(state: "running", started_at: 10.minutes.ago)
+      fanout = workflow.steps.create!(kind: "grader_fanout", position: 50, loop_id: "old-loop", iteration: 1,
+                                      state: "succeeded", finished_at: 5.minutes.ago)
+      details = superseded ? { Step::RETRY_UNTIL_BARRIER_SUPERSEDED_DETAIL_KEY => true } : {}
+      workflow.steps.create!(kind: "grader_collect", position: 51, loop_id: "old-loop", iteration: 1,
+                             state: "cancelled", finished_at: 4.minutes.ago, depends_on_ids: [ fanout.id ],
+                             details: details)
+    end
+
+    it "leaves a barrier a grade-loop restart superseded cancelled" do
+      barrier = cancelled_barrier(superseded: true)
+
+      execution = described_class.call(
+        result: RepairResult.new([ repair_plan(action: "reopen_cancelled_retry_until_barrier", target: barrier) ])
+      ).sole
+
+      expect(execution.status).to eq("skipped")
+      expect(barrier.reload).to be_cancelled
+      expect(barrier.runs).to be_empty
+    end
+
+    it "still reopens a barrier nothing superseded" do
+      barrier = cancelled_barrier(superseded: false)
+
+      execution = described_class.call(
+        result: RepairResult.new([ repair_plan(action: "reopen_cancelled_retry_until_barrier", target: barrier) ])
+      ).sole
+
+      expect(execution.status).to eq("applied")
+      expect(barrier.reload).not_to be_cancelled
+    end
+  end
+
+  describe "revive_cleanup_cancelled_step" do
+    # The executor's own recheck: a restart that superseded the Step's loop
+    # after the classifier read it must leave the Step cancelled.
+    it "leaves a step whose grade loop a restart superseded cancelled" do
+      workflow.update_columns(state: "running", started_at: 10.minutes.ago)
+      workflow.runs.update_all(state: "succeeded", finished_at: 5.minutes.ago)
+      step = workflow.steps.create!(kind: "grader_collect", position: 50, loop_id: "old-loop", iteration: 1,
+                                    state: "cancelled", finished_at: 4.minutes.ago, details: {
+                                      "cancelled_by" => "terminal_workflow_cleanup",
+                                      "cancelled_workflow_id" => workflow.id,
+                                      "superseded_by_manual_grade_loop_restart" => true
+                                    })
+
+      execution = described_class.call(
+        result: RepairResult.new([ repair_plan(action: "revive_cleanup_cancelled_step", target: step) ])
+      ).sole
+
+      expect(execution).to have_attributes(status: "skipped", message: include("superseded"))
+      expect(step.reload).to be_cancelled
+    end
+  end
+
   describe "mark_cached_grader_collect_failed" do
     def queued_grader_collect
       workflow.update_columns(state: "running", started_at: 5.minutes.ago)

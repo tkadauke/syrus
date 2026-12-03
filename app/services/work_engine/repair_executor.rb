@@ -1079,6 +1079,7 @@ module WorkEngine
           unless step.details.to_h["cancelled_by"] == "terminal_workflow_cleanup" && step.runs.none? { |run| run.queued? || run.running? || run.succeeded? }
             return skipped("Step was not interrupted by failure cleanup")
           end
+          return skipped("Step's grade loop was superseded by a restart") if step.superseded_retry_until_failure?
 
           step.update_columns(
             state: "queued",
@@ -1191,6 +1192,10 @@ module WorkEngine
           return skipped("Barrier Step is #{step.state}, not cancelled") unless step.cancelled?
           return skipped("Barrier Step already has Runs") if step.runs.exists?
           return skipped("Step is not a retry-until barrier") unless retry_until_barrier?(step)
+          # The classifier ignores superseded barriers; a grade-loop restart
+          # that committed after its read must not get the old loop's
+          # collector running again beside the new loop.
+          return skipped("Barrier was superseded by a grade-loop restart") if step.retry_until_barrier_superseded?
 
           workflow = step.workflow
           return skipped("Workflow no longer exists") unless workflow

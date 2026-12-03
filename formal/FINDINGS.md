@@ -5165,6 +5165,53 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F197. A Step of a grade loop a restart superseded could be revived -- fixed
+
+**Invariant.** A finished Step becomes active again only through a sanctioned
+reopen. A Step of a grade loop that a manual restart superseded is never
+reopened: the restart replaced that loop, and the old loop must not run
+beside the new one.
+
+**Inventory.** A Prism scan of every column write of `state` in app, lib and
+plugin code finds four paths that move a Step from `cancelled` back to
+`queued`, all bypassing AASM:
+- `RunCompletionReconciler#revive_terminal_cleanup_step!`;
+- `RepairExecutor::ReviveCleanupCancelledStep`;
+- `RepairExecutor::ReopenCancelledRetryUntilBarrier`;
+- `WorkUnits::DeferredPhaseResume#revive_cancelled_tail_after!`.
+
+Every other engine write goes from active to terminal: workspace recovery
+failure, grade-loop restart cancellation, review-continuation supersession,
+`RunJob#fail_run_without_validation!`, or `force_state!` to succeeded. Each
+reopen requires a cancelled Step with no Run that carries evidence, under a
+queued or running Workflow. (`RunCompletionReconciler` first reopens a failed
+Workflow through AASM, and `mark_running!` re-acquires the unit's locks.)
+
+**Counterexample.** None of the four checked supersession.
+`RetryFailedStepEnqueuer#restart_grade_loop!` marks every Step of the old loop
+`superseded_by_manual_grade_loop_restart`, and the barrier also gets
+`retry_until_barrier_superseded`, but leaves already-cancelled Steps
+cancelled. A restart usually follows a failure, whose cleanup cancelled the
+old collector with the `terminal_workflow_cleanup` marker. Then:
+- the stranded-by-cleanup classifier, once the Workflow had been idle for the
+  grace period, revived the old collector and started a Run for it beside the
+  new loop;
+- `DeferredPhaseResume` revived it while walking the tail;
+- the barrier repair, which the classifier already limits to unsuperseded
+  barriers, did not recheck, so a restart that committed between the
+  classifier's read and the repair reopened the old barrier (the NY45
+  pattern).
+
+**Fix.** All four paths, and the classifier, skip a Step for which
+`superseded_retry_until_failure?` holds. Specs first, each failing before
+the fix:
+- reconciler: "never revives a cleanup-cancelled step of a grade loop a
+  restart superseded";
+- executor: superseded barrier and superseded cleanup revival are both
+  skipped, and an unsuperseded barrier still reopens;
+- `DeferredPhaseResume`: "does not revive a cleanup-cancelled tail step of a
+  grade loop a restart superseded".
+
 ## F196. An automatic retry ignored a manual pause -- fixed
 
 **Invariant.** A manual pause holds all of a Job's work, automatic retries

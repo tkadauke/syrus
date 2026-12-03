@@ -1374,9 +1374,13 @@ module WorkEngine
       last_finished.nil? || older_than?(last_finished, ORPHAN_RUN_GRACE_PERIOD)
     end
 
+    # A Step of a grade loop a manual restart superseded stays cancelled: the
+    # restart replaced that loop, and reviving it would rerun it beside the
+    # new one.
     def cleanup_cancelled_and_interrupted?(step, workflow)
       details = step.details.to_h
-      details["cancelled_by"] == "terminal_workflow_cleanup" &&
+      !step.superseded_retry_until_failure? &&
+        details["cancelled_by"] == "terminal_workflow_cleanup" &&
         details["cancelled_workflow_id"] == workflow.id &&
         step.runs.none? { |run| run.queued? || run.running? || run.succeeded? }
     end
