@@ -147,7 +147,7 @@ module PerformanceLogging
         "duration_ms" => rounded_duration(duration_ms),
         "phase" => current_phase&.fetch("phase", nil),
         "name" => safe_string(payload[:name], 200),
-        "sql" => safe_string(payload[:sql], 600),
+        "sql" => current_phase&.fetch("capture_sql_samples", true) == false ? nil : safe_string(payload[:sql], 600),
         "fingerprint" => fingerprint_sql(payload[:sql])
       ).compact
     )
@@ -238,9 +238,17 @@ module PerformanceLogging
     caller_metadata = metadata
     metadata = metadata.dup
     capture_host_pressure = metadata.delete(:capture_host_pressure) || metadata.delete("capture_host_pressure")
+    capture_sql_samples = if metadata.key?(:capture_sql_samples)
+      metadata.delete(:capture_sql_samples)
+    elsif metadata.key?("capture_sql_samples")
+      metadata.delete("capture_sql_samples")
+    else
+      Current.performance_phase_stack&.last&.fetch("capture_sql_samples", true) != false
+    end
 
     phase_entry = {
       "phase" => safe_string(name, 200),
+      "capture_sql_samples" => capture_sql_samples,
       "self_sql_count" => 0,
       "self_sql_duration_ms" => 0.0,
       "self_slow_sql_count" => 0,
@@ -258,7 +266,7 @@ module PerformanceLogging
     duration_ms = monotonic_ms - started_at if started_at
     phase_stack&.delete(phase_entry) if phase_entry
     if duration_ms && duration_ms >= slow_phase_threshold_ms
-      metadata.merge!(caller_metadata.reject { |key, _| key.to_s == "capture_host_pressure" })
+      metadata.merge!(caller_metadata.reject { |key, _| key.to_s.in?(%w[capture_host_pressure capture_sql_samples]) })
       metadata = metadata.merge(host_pressure_metadata) if capture_host_pressure
       emit(
         base_event(SLOW_PHASE_EVENT).merge(
@@ -510,7 +518,8 @@ module PerformanceLogging
 
   def record_sql_fingerprint(payload, duration_ms)
     fingerprints = Current.performance_sql_fingerprints ||= {}
-    add_sql_fingerprint(fingerprints, payload, duration_ms)
+    capture_sample = Current.performance_phase_stack&.last&.fetch("capture_sql_samples", true) != false
+    add_sql_fingerprint(fingerprints, payload, duration_ms, capture_sample: capture_sample)
   end
 
   def record_phase_sql(payload, duration_ms)
@@ -525,22 +534,29 @@ module PerformanceLogging
     current_phase = phase_stack.last
     current_phase["self_sql_count"] += 1
     current_phase["self_sql_duration_ms"] += duration_ms.to_f
-    add_sql_fingerprint(current_phase["self_sql_fingerprints"], payload, duration_ms)
+    add_sql_fingerprint(
+      current_phase["self_sql_fingerprints"], payload, duration_ms,
+      capture_sample: current_phase.fetch("capture_sql_samples", true) != false
+    )
   end
 
-  def add_sql_fingerprint(fingerprints, payload, duration_ms)
+  def add_sql_fingerprint(fingerprints, payload, duration_ms, capture_sample: true)
     fingerprint = fingerprint_sql(payload[:sql])
     return if fingerprint.blank?
     return if fingerprints.size >= MAX_SQL_FINGERPRINTS_PER_REQUEST && !fingerprints.key?(fingerprint)
 
     entry = fingerprints[fingerprint] ||= {
       "fingerprint" => fingerprint,
-      "sample_sql" => safe_string(payload[:sql], 600),
+      "sample_sql" => capture_sample ? safe_string(payload[:sql], 600) : nil,
       "name" => safe_string(payload[:name], 200),
+      "query_family" => safe_string(payload[:name], 200),
       "count" => 0,
       "total_duration_ms" => 0.0,
       "max_duration_ms" => 0.0
     }
+    # A fingerprint first observed outside a protected phase must not retain a
+    # literal-bearing sample after the same query is seen inside one.
+    entry["sample_sql"] = nil unless capture_sample
     duration = duration_ms.to_f
     entry["count"] += 1
     entry["total_duration_ms"] += duration
@@ -553,9 +569,10 @@ module PerformanceLogging
       .first(TOP_SQL_FINGERPRINT_LIMIT)
       .map do |entry|
         entry.merge(
+          "duplicate_count" => [ entry["count"].to_i - 1, 0 ].max,
           "total_duration_ms" => rounded_duration(entry["total_duration_ms"]),
           "max_duration_ms" => rounded_duration(entry["max_duration_ms"])
-        )
+        ).compact
       end
   end
 

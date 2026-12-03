@@ -180,7 +180,9 @@ class PerformanceLogEvent < ApplicationRecord
         "fingerprint" => attrs["fingerprint"].to_s.safe_byteslice(0, 300),
         "sample_sql" => attrs["sample_sql"].to_s.safe_byteslice(0, 600),
         "name" => attrs["name"].to_s.safe_byteslice(0, 100),
+        "query_family" => attrs["query_family"].to_s.safe_byteslice(0, 100),
         "count" => attrs["count"],
+        "duplicate_count" => attrs["duplicate_count"],
         "total_duration_ms" => attrs["total_duration_ms"],
         "max_duration_ms" => attrs["max_duration_ms"]
       }.compact_blank
