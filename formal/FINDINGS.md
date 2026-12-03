@@ -11053,7 +11053,17 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   `--iteration I` still replays exactly what the campaign ran. Tooling only;
   the quiet-time clock skip on perturbed runs is unchanged. No new invariant.
 
-Checked through main `50383e7fb6`. Each loop iteration continues from there:
+- Main through `336b6370c2`: the supply-chain scanner downloads the
+  vulnerability database before reading its revision, and fails closed when
+  the download fails. Invariant: no image is marked verified on the strength
+  of a failed or missing scan. It holds: the download failure raises
+  `ProviderError`, and the sweep marks nothing. Note: the sweep rescues only
+  `DatabaseUnavailable`, so an offline worker now raises from the sweep every
+  round instead of the logged skip its comment describes. That is operational
+  noise, not a safety gap. Telling "offline" apart from "scanner broken" on a
+  failed download is ambiguous, so it is left as the commit chose.
+
+Checked through main `336b6370c2`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
