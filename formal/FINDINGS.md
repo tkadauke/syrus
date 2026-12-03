@@ -10588,7 +10588,31 @@ Later commits, checked through main `cb5b006575` (two merge trains):
     - Provider pauses are now judged by the routing picks for the Step. This
       preserves F192's externally cleared `provider_availability`.
 
-Checked through main `ab965cdc7f`. Each loop iteration continues from there:
+- Main through `8a7fa817a1`:
+  - **Abandoned-Job PR and branch cleanup.** Checked:
+    - the cleanup job reloads and rechecks `applicable?` (still closed with
+      an abandoning reason), so a Job reopened within the one-minute delay
+      is skipped;
+    - it never touches external or fork PRs, or a PR or branch another open
+      Job tracks;
+    - branch deletion goes through `BranchCleanup::Reconciler`;
+    - it is idempotent.
+
+    Open: NY52. A Job reopened after the cleanup ran keeps its closed PR,
+    and the PR poller's grace period closes it again.
+  - **Memory booking in host admission.** Checked:
+    - a booking is recorded only when the Run is admitted (nothing after
+      `book_memory!` can refuse), and `RunJob` releases it on every exit;
+    - bookings of terminal Runs are pruned;
+    - a Run alone on a host, or one past `MEMORY_BOOKING_PATIENCE`, is never
+      refused for its own reservation, so its wait is bounded by the Runs
+      already booked finishing.
+
+    The in-flight registry is per process, so two worker processes admitting
+    on one host do not see each other's not-yet-visible bookings. That is a known
+    limit of the heuristic, not a safety property.
+
+Checked through main `8a7fa817a1`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 

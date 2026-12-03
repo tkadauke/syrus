@@ -4103,6 +4103,19 @@
       ],
       "recommendation": "B. Landing and merge-train validation are exactly where a dead worker should not cost an operator round trip, and an in-place rerun of the same Step changes no decision the operator owns. The fix is then to make the plan say so (an in-place infrastructure rerun is permitted under the Operator policy) so what runs and what the page shows agree.",
       "decision": null
+    },
+    {
+      "id": "NY52",
+      "item": "job-state-matches-latest-workflow",
+      "title": "When an abandoned Job is reopened, should it get a fresh PR and branch?",
+      "context": "Main now closes the PR and deletes the branch of a Job closed as cancelled, replaced, declined or given up (AbandonedJobCleanup, one minute after the close). Reopening such a Job keeps its pr_number. The PR poller then finds the PR closed without merge, flags the Job upstream_pr_closed, starts the repository's grace period, and closes the Job again when it expires. GitHub cannot reopen the PR because its branch is gone. So reopening an abandoned Job after the cleanup ran leads back to a close, unless the operator also reopens the PR by hand. Reopening within the first minute is safe: the cleanup rechecks that the Job is still closed and skips it.",
+      "options": [
+        "A. On reopen, when the cleanup closed this Job's PR, forget the PR and branch, so the next run publishes a fresh PR on a fresh branch.",
+        "B. On reopen, restore the branch from the final review snapshot and reopen the same PR on GitHub.",
+        "C. Keep it as is: a reopened abandoned Job is expected to be retried as new work, and the grace-period close is acceptable."
+      ],
+      "recommendation": "A. It is the smallest change and never touches GitHub on reopen; the old PR keeps its history and the closing comment says why it was closed. B keeps one PR thread but depends on the snapshot still being a pushable ref.",
+      "decision": null
     }
   ]
 }
