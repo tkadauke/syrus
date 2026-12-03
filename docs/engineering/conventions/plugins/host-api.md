@@ -2767,10 +2767,10 @@ Supported members:
 - `chat_instructions`
 - `contract_version`
 - `prompt_context`
-- `providers`
-- `selected_provider`
 - `provider`
+- `providers`
 - `purge_operation_recorded?`
+- `selected_provider`
 - `selected_review_memories`
 - `selective_deletion`
 - `user_purge`
