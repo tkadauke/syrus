@@ -81,6 +81,26 @@ RSpec.describe WorkEngine::Simulation::Fuzz do
       expect(iterations.map(&:index)).to eq([ 5 ])
       expect(iterations.first.events).to eq(fuzzer(seed: 3).plan(5, [ seed_path ]).last)
     end
+
+    it "baseline-validates only seeds selected by the iteration budget" do
+      unused_path = @dir.join("unused.yml")
+      unused_path.write(seed_path.read.sub("name: fuzz seed", "name: unused seed"))
+      baseline_names = []
+      recording_runner = lambda do |file|
+        data = YAML.safe_load(file.read, aliases: false)
+        baseline_names << data.fetch("name") if Array(data["events"]).none? { |event| event["fuzz"] }
+        result(status: "success")
+      end
+      fuzz = described_class::Fuzzer.new(
+        paths: [ seed_path, unused_path ], seed: 3, iterations: 1,
+        output_dir: @dir.join("out"), out: out, runner: recording_runner
+      )
+
+      iterations, = fuzz.call
+
+      expect(iterations.size).to eq(1)
+      expect(baseline_names.size).to eq(1)
+    end
   end
 
   describe described_class::Catalog do

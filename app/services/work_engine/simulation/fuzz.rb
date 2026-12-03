@@ -245,14 +245,11 @@ module WorkEngine
 
         # Returns [iterations, failures].
         def call
-          eligible = paths.select { |path| eligible_seed?(path) }
-          raise ArgumentError, "no seed scenario passed its unperturbed baseline" if eligible.empty?
-
           indexes = only_iteration ? [ only_iteration ] : (0...iterations).to_a
           ran = []
           failures = []
           indexes.each do |index|
-            iteration = run_iteration(index, eligible)
+            iteration = run_iteration(index, [ eligible_path_for(index) ])
             ran << iteration
             report_iteration(iteration)
             failures << record_failure(iteration) if iteration.signature
@@ -297,6 +294,20 @@ module WorkEngine
 
           out.puts "fuzz: skipping seed #{relative(path)}: baseline ended #{result.status} (expected #{expected_statuses(path).join("|")})"
           false
+        end
+
+        # Baselines are full simulator runs. Validate only seeds an iteration
+        # can actually select instead of eagerly running every supplied seed
+        # before the fuzz budget starts. Candidate order remains deterministic,
+        # and a bad selected seed falls through to every other seed before the
+        # same "no seed" failure as the eager implementation.
+        def eligible_path_for(index)
+          raise ArgumentError, "no seed scenario passed its unperturbed baseline" if paths.empty?
+
+          rng = Random.new(iteration_seed(index))
+          start = rng.rand(paths.size)
+          paths.rotate(start).find { |path| eligible_seed?(path) } ||
+            raise(ArgumentError, "no seed scenario passed its unperturbed baseline")
         end
 
         def baseline(path)
