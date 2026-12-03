@@ -34,6 +34,8 @@ module CognitionMemory
         Cognition supplies matched, human-approved skills and judgment as advisory context. Apply it only when it fits the current work and keep normal instruction priority. A no-match is intentional; do not invent or substitute memory.
 
         When the user explicitly asks to remember or memorize content, use `cognition_write_memory` with that approved content. The call is confirmation-gated by Syrus. Report persistence only when the tool returns `saved`; describe `pending_confirmation`, `drafted`, `rejected`, and `unknown` outcomes exactly, because Cognition remains the approval authority. Never claim that a draft or confirmation request is saved memory.
+
+        If `cognition_write_memory` is not in your available tools, explain that the user must reconnect Cognition with a write-capable key and disable read-only mode. Retrieval continues working with a read-only connection.
       TEXT
     end
 
