@@ -206,7 +206,8 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 
 | Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
 |---|---|---|---|---|
-| `agent_memory` | `AgentMemory::Store` | - | - | `prompt_context`, `chat_context_lines`, `chat_instructions`, `selected_review_memories`, `selective_deletion`, `user_purge` |
+| `agent_memory` | `AgentMemory::Store` | `agent_memory` | - | `prompt_context`, `chat_context_lines`, `chat_instructions`, `selected_review_memories`, `selective_deletion`, `user_purge` |
+| `cognition_memory` | `CognitionMemory::Store` | `cognition` | - | `prompt_context`, `chat_context_lines`, `chat_instructions` |
 
 ## `personal_calendar`
 

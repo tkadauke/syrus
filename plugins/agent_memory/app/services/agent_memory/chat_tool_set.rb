@@ -11,8 +11,8 @@ module AgentMemory
       Tools::UnpublishMemoryTool
     ].freeze
 
-    def self.available_for?(_chat_session, tier:)
-      AgentMemory.enabled? && CHAT_TOOL_CLASSES.key?(tier.to_sym)
+    def self.available_for?(chat_session, tier:)
+      AgentMemory.enabled? && selected_for?(chat_session&.user) && CHAT_TOOL_CLASSES.key?(tier.to_sym)
     end
 
     # `tier: nil` is the registry's name-uniqueness probe, which wants every

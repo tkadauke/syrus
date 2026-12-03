@@ -55,8 +55,8 @@ module ConnectedAccounts
     credential_types [
       {
         name: "connected_accounts.oauth",
-        label: "Connected account OAuth tokens",
-        description: "OAuth access and refresh token payload for a connected external account.",
+        label: "Connected account credentials",
+        description: "OAuth or personal API token payload for a connected external account.",
         typed_consumer: {
           name: "connected_accounts.broker",
           description: "Brokered in-memory access to connected account tokens."
@@ -73,6 +73,9 @@ module ConnectedAccounts
     toolkit permissions: "ConnectedAccounts::PermissionProvider"
     route :get, "/api/v1/app/connected_accounts/accounts", to: "api/v1/app/connected_accounts/accounts#index"
     route :patch, "/api/v1/app/connected_accounts/accounts/:id", to: "api/v1/app/connected_accounts/accounts#update"
+    route :patch, "/api/v1/app/connected_accounts/memory_store", to: "api/v1/app/connected_accounts/accounts#select_memory_store"
+    route :post, "/api/v1/app/connected_accounts/personal_tokens", to: "api/v1/app/connected_accounts/accounts#create_personal_token"
+    route :patch, "/api/v1/app/connected_accounts/accounts/:id/personal_token", to: "api/v1/app/connected_accounts/accounts#rotate_personal_token"
     route :get, "/api/v1/app/connected_accounts/connect/:provider", to: "api/v1/app/connected_accounts/oauth#start"
     route :get, "/api/v1/app/connected_accounts/callback/:provider", to: "api/v1/app/connected_accounts/oauth#callback"
     route :delete, "/api/v1/app/connected_accounts/accounts/:id", to: "api/v1/app/connected_accounts/accounts#destroy"

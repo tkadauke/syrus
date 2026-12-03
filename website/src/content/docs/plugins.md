@@ -390,9 +390,18 @@ snapshot calls out the launch-relevant groups:
 | --- | --- |
 | Agent providers | Claude Agent, Codex Agent, Antigravity Agent, Muse Agent |
 | Work inputs and planning | Walkthrough Videos, Scheduled Tasks, GitHub Source, Linear Source, Design Docs, Operator Briefing |
-| Repository intelligence | Agent Insights, Agent Memory, Git History, Search, Test Insights, Throughput, Metrics Dashboard, Spending Insights, Attention Report |
+| Repository intelligence | Agent Insights, Agent Memory, Cognition Memory, Git History, Search, Test Insights, Throughput, Metrics Dashboard, Spending Insights, Attention Report |
 | Language and platform support | Browser (Playwright), Django, Go, iOS, Java, JavaScript, Kotlin, Python, Rails, Ruby |
 | Runtime and infrastructure | Git Mirror, GitHub Host, Kubernetes Cluster Viewer, Plugin Runtime, Tailscale, Terminal, Runtime Terminal, Worker Timeline, Build Cache, Local Backups, S3 Backup Destination |
+
+Cognition Memory is an optional alternative memory-store provider. It uses the
+current user's brokered Cognition connected account to retrieve matched,
+human-approved Cognition skills for workflow prompts and chats. Each user connects
+and rotates their own key, then chooses Cognition or Agent Memory in Connected
+Accounts; the page reports account health and the operations each provider supports.
+Authentication or service failures degrade to no injected context. The plugin does not import
+Cognition material as Agent Memory, approve drafts, or claim unsupported
+backup, import, deletion, purge, or protected-review capabilities.
 
 Achievements is a removable plugin that records neutral, plugin-owned
 milestones from domain events. Instance-wide milestones unlock once per
