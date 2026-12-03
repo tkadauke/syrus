@@ -5461,6 +5461,39 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M97. A running Workflow loses a loop continuation only by a crash — audited
+
+`running-workflow-with-failed-step` was open on lost continuations, where
+`fail_from` does not create the next iteration. Against main through
+`50383e7fb6`:
+- `StepDispatcher#handle_loop_iteration` has these outcomes:
+  - no matching loop node: hard fail;
+  - landing-repair stop;
+  - no-progress stop;
+  - `enqueue_next_loop_iteration!`;
+  - advance on success;
+  - `exhaust_loop!` when the budget is spent.
+- `enqueue_next_loop_iteration!` creates the new iteration's Steps and its
+  first Run in one transaction under the Workflow lock. It produces no Run
+  only when:
+  - the iteration already exists (idempotent);
+  - the Workflow is manually paused before that Step, in which case it
+    resumes on unpause;
+  - `create_run_and_enqueue` defers, which records a start block with its
+    own recheck.
+- F22 stops a pending retry from acting on an iteration a later one already
+  superseded.
+
+A lost continuation therefore needs the cascade itself to be lost after the
+Step's failure committed. F168 covers losing it to a lock wait (RunJob
+completes it on retry). A crash is an external fault, and the reconciler
+replays the live path: `continue_loop_iteration_from_failed_step` while loop
+budget remains, otherwise `fail_workflow`. Both call
+`StepDispatcher.fail_from` behind the classifier's guards (no live
+descendants, Step still failed). The coverage item is closed. The
+worker_died-within-a-second note was a one-off forensic question, not an
+invariant.
+
 ## M96. A Workflow that never started is left with a failed Step only by a crash — audited
 
 `queued-workflow-with-failed-step` listed two producers: the cascade after a

@@ -940,9 +940,9 @@
         "running_workflow_with_failed_step",
         "manual_grade_loop_restart_ignores_superseded_failures"
       ],
-      "status": "partial",
-      "done_by": "F22",
-      "notes": "Production: a pending retry for a first-iteration grader_collect fired after the loop had moved two iterations on and stopped on no progress; it reopened the Workflow, re-failed and rescheduled, hourly for 8 hours (12 Runs on the stale Step, 9 'applied' continue-loop repairs). Fixed F22: Step#superseded_by_later_loop_iteration? stops the pending retry and orphaned_failed_step from acting on a superseded iteration (not applied to Workflow-level retry classifiers: a merge-train rebuild keys off an earlier iteration) (Agreement.iter_after_actionable). Still open: lost continuations where fail_from itself does not materialize the next iteration, and why the stale collect's Runs died as worker_died within a second."
+      "status": "done",
+      "done_by": "F22 · M97",
+      "notes": "Production: a pending retry for a first-iteration grader_collect fired after the loop had moved two iterations on and stopped on no progress; it reopened the Workflow, re-failed and rescheduled, hourly for 8 hours (12 Runs on the stale Step, 9 'applied' continue-loop repairs). Fixed F22: Step#superseded_by_later_loop_iteration? stops the pending retry and orphaned_failed_step from acting on a superseded iteration (not applied to Workflow-level retry classifiers: a merge-train rebuild keys off an earlier iteration) (Agreement.iter_after_actionable). Still open: lost continuations where fail_from itself does not materialize the next iteration, and why the stale collect's Runs died as worker_died within a second. M97 (2026-12-03): closed. handle_loop_iteration always leaves the next iteration (created atomically, or deferred with a recheck), an advance, a stop or a hard fail. A lost continuation needs the cascade itself lost: F168 covers lock waits, and a crash is replayed by continue_loop_iteration_from_failed_step or fail_workflow through StepDispatcher.fail_from."
     },
     {
       "id": "running-workflow-nothing-left",
