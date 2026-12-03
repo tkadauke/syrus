@@ -5165,6 +5165,29 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F202. A Workflow's failure deferred to a child that never decides the Job's state -- fixed
+
+**Invariant.** When a Workflow ends, its outcome reaches its Job, either
+directly or through a newer Workflow that will propagate its own end.
+
+**Counterexample.** `JobLifecyclePropagation#fail!` and `#cancel!` return
+early when a newer active Workflow exists (`newer_active_workflow?`), on the
+grounds that the newer one decides the Job's state. A `visual_diff` child
+(`runtime_role "child"`) manages its own Job lifecycle
+(`infrastructure_workflow?`): `start!`, `succeed!` and `cancel!` all return
+for it, and `fail!` owns nothing. It holds no Job lock, so it can be active
+when its parent fails. The parent's failure was then dropped. When the child
+later ended, whether it succeeded, was cancelled as an orphan (F188) or was
+dismissed by an operator, nothing propagated, and the Job read `running` with
+nothing working on it until the reconciler's drift repair. L32 had found only
+the dismissal case.
+
+**Fix.** `newer_active_workflow?` ignores Workflows that manage their own Job
+lifecycle, because they can never take over the outcome. Spec first: "fails
+the Job when its Workflow fails while a lifecycle-owning child is still
+active". The existing spec where an Epic-scoped feedback Workflow keeps the
+Job running still passes.
+
 ## F201. A retry wrote a closed Job back to implemented -- fixed
 
 **Invariant.** A Job's state changes only through its events, or through a
@@ -5937,27 +5960,11 @@ since. Specs first: "skips a Run that heartbeated after the plan observed it
 stale" failed with the Run failed; "still fails a Run whose heartbeat has not
 moved since the plan" passes both before and after.
 
-## L32. Dismissing a visual_diff child right after its parent fails leaves the Job running — lead, not fixed
+## L32. Superseded by F202
 
-`JobLifecyclePropagation#fail!` and `#cancel!` defer to a newer active
-Workflow. That is sound when the newer Workflow later propagates its own end.
-Of the operator-dismissable kinds (rebase, stack_rebase,
-manual_visual_review, manual_post_implementation_review, visual_diff), all
-but `visual_diff` hold the Job's lock, so they cannot be active beside an
-older running Workflow. `visual_diff` is a child (`runtime_role "child"`,
-no lock conflicts enforced).
-
-When its parent fails, `fail!` skips because the child is newer and active.
-F188's orphaned-child cancellation then ends the child with a reason
-`cancel!` propagates, so the Job fails. The gap: if an operator dismisses
-the child in between, `cancel!` returns early (`DISMISSED_BY_OPERATOR_REASON`
-counts as a superseded cancellation), and the Job stays `running` with
-nothing active until the reconciler's Job-state drift repair runs. The
-window is the after-commit gap between the parent's failure and the orphan
-cancellation. Recovery is bounded, so this is low priority.
-
-Possible fix: let a dismissal on a running Job with no other active Workflow
-replay the latest older Workflow's outcome.
+The dismissal race recorded here was one case of F202: a `visual_diff`
+child is a lifecycle-owning Workflow, so none of its ends propagate, not
+only its dismissal.
 
 ## L31. Required-review evidence survives HEAD changes made outside implement and respond — lead, not fixed
 

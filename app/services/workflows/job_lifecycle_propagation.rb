@@ -232,10 +232,14 @@ module Workflows
       active_workflow_ids = WorkUnits::Ownership.active_workflow_ids([ job.id ]).to_a - [ workflow.id ]
       return false if active_workflow_ids.empty?
 
+      # Only a Workflow that decides the Job's state when it ends can take over
+      # from this one. A child that manages its own Job lifecycle (visual_diff)
+      # never propagates any end, so deferring to it dropped this outcome.
       job.workflows
         .where(id: active_workflow_ids)
         .where("created_at > ? OR (created_at = ? AND id > ?)", cutoff, cutoff, workflow.id)
-        .exists?
+        .reject(&:infrastructure_workflow?)
+        .any?
     end
 
     def job_has_pull_request?

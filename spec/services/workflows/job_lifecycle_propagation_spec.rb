@@ -84,6 +84,29 @@ RSpec.describe Workflows::JobLifecyclePropagation do
     expect(job.reload).to be_running
   end
 
+  # fail! defers to a newer active Workflow, which decides the Job's state when
+  # it ends. A child that manages its own Job lifecycle (a visual_diff, which
+  # holds no Job lock) never decides it: none of its ends propagate. Deferring
+  # to one dropped the failure, and the Job read running with nothing working
+  # on it until the drift repair.
+  it "fails the Job when its Workflow fails while a lifecycle-owning child is still active" do
+    job = Factories.job
+    parent = job.workflows.last
+    parent.work_unit&.preempt!(reason: "operator_cancelled")
+    child = Workflow.create!(job: job, trigger_kind: "visual_diff", state: "running", started_at: Time.current)
+    unit = WorkUnit.new(work_intent: parent.work_unit.work_intent, kind: "visual_diff", state: "running",
+                        repository: job.repository, scope_type: "job", scope_id: job.id, workflow: child)
+    unit.save!(validate: false)
+    unit.work_unit_members.create!(job: job, role: "primary")
+    expect(child).to be_infrastructure_workflow
+    job.update_columns(state: "running")
+    parent.update_columns(state: "failed", finished_at: Time.current)
+
+    described_class.fail!(parent.reload)
+
+    expect(job.reload).to be_failed
+  end
+
   it "still fails the Job when its only Workflow is cancelled" do
     job = Factories.job
     workflow = job.workflows.last
