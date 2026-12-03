@@ -12,9 +12,13 @@ describe("cognition_write_memory tool card", () => {
   })
 
   it("uses the bounded server outcome without inventing persistence", () => {
-    expect(cognitionWriteMemoryToolCard.collapsedSummary?.(context({
-      parsedResult: { content: [{ type: "text", text: "Cognition created a draft; the memory has not been approved or saved." }] }
-    }))).toContain("not been approved or saved")
+    expect(
+      cognitionWriteMemoryToolCard.collapsedSummary?.(
+        context({
+          parsedResult: { content: [{ type: "text", text: "Cognition created a draft; the memory has not been approved or saved." }] }
+        })
+      )
+    ).toContain("not been approved or saved")
   })
 
   it("provides catalog fixtures for every reviewable write outcome", () => {
