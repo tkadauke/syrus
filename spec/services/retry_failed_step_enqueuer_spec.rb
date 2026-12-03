@@ -524,6 +524,36 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(passing.reload).to be_succeeded
   end
 
+  # The recovery plan for a grader timeout targets the grade section's start
+  # (the fanout), not the collect. Automatic and operator retries pass that
+  # target, so the retry must still run the graders that failed.
+  it "retries the failed graders when the recovery plan targets the grade section's fanout" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "initial")
+    workflow.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago)
+    fanout = Step.create!(workflow: workflow, kind: "grader_fanout", position: 4, state: "succeeded")
+    passing = Step.create!(workflow: workflow, kind: "grader", position: 5, state: "succeeded",
+                           details: { "name" => "lint", "required" => true })
+    timed_out = Step.create!(workflow: workflow, kind: "grader", position: 6, state: "failed",
+                             details: { "name" => "rspec-focused", "required" => true })
+    collect = Step.create!(workflow: workflow, kind: "grader_collect", position: 7, state: "failed",
+                           details: { Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true,
+                                      "failure_code" => "timeout" })
+    fanout.update!(next_step: passing)
+    passing.update!(next_step: collect)
+    timed_out.update!(next_step: collect)
+    [ fanout, passing, timed_out, collect ].each do |step|
+      step.runs.create!(job: job, trigger_kind: "initial", state: step.succeeded? ? "succeeded" : "failed")
+    end
+
+    plan = Recovery::Plan.for(workflow, step: collect, run: collect.runs.last)
+    result = described_class.call(workflow: workflow, failed_step: plan.step)
+
+    expect(result).to be_success
+    expect(timed_out.reload.runs.where(state: "queued")).to exist
+    expect(collect.reload.runs.where(state: "queued")).not_to exist
+  end
+
   it "resets every grader in the batch under distributed-projection wiring" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job: job, trigger_kind: "retry", chain_template: grade_retry_chain_template)

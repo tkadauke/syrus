@@ -5165,6 +5165,44 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F198. Recovery plans bypassed the F186 grader retarget -- fixed
+
+**Invariant.** A plain `grader_collect` that failed only because its required
+graders hit infrastructure (`transient_only_required_grader_failure`) is
+recovered by running those graders again, never by rerunning the collect
+against the same failed graders.
+
+**Counterexample (main's recovery-plan refactor).** Both recovery paths got
+around F186:
+- **Failed-step retries.** The collect fails with the grader's code
+  (`timeout`, `worker_died`). `GradeLoopMember` resolves that to
+  `rerun_iteration` with target `:iteration`, which is the grade section's
+  fanout. `AutoRetryJob#retry_failed_step_from_plan` and
+  `RetryJobs::Modes::FailedStep` now pass the plan's step (the fanout) to
+  `RetryFailedStepEnqueuer`. F186's retarget looked only at the step it was
+  given, so the retry rewound the `next_step` chain from the fanout and
+  reported success, while a failed grader off that chain never got a Run.
+- **In-place retries (this predates the refactor).**
+  `Runs::LifecyclePropagation` treats the collect's `rerun_iteration`
+  declaration as in place when the collect is outside a loop, and
+  `retry_running_in_place_step` reran the collect itself, which failed again
+  at once each time until the budget ran out. This is the fifty-minute loop
+  F186 described, through the other door.
+
+**Fix.**
+- `RetryFailedStepEnqueuer` applies the retarget to the target's recovery
+  source (the failed collect) as well as to the target itself.
+- `in_place_retry_classification?` refuses a transient-only collect, so it
+  fails at once and the failed-step retry runs the graders.
+- A collect whose own Run hit infrastructure is still retried in place.
+
+Specs first:
+- "retries the failed graders when the recovery plan targets the grade
+  section's fanout", which goes through `Recovery::Plan.for` and then the
+  enqueuer;
+- "never retries in place a collect that failed only on grader
+  infrastructure", plus its positive control.
+
 ## F197. A Step of a grade loop a restart superseded could be revived -- fixed
 
 **Invariant.** A finished Step becomes active again only through a sanctioned

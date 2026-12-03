@@ -289,7 +289,11 @@ class RetryFailedStepEnqueuer
 
     failed_step = targeted_failed_step || self.class.failed_step_for(workflow)
     return failure("No failed step to retry.") unless failed_step
-    failed_step = self.class.infrastructure_failed_grader_for(failed_step) || failed_step
+    # A recovery plan for a grader timeout targets the grade section's start,
+    # so the transient-only collect is the target's source, not the target.
+    failed_step = self.class.infrastructure_failed_grader_for(failed_step) ||
+      self.class.infrastructure_failed_grader_for(recovery_source_step_for(failed_step)) ||
+      failed_step
     recovery_source_step = recovery_source_step_for(failed_step)
     recovery_branch = if recovery_source_step != failed_step
       recovery_branch_for(failed_step, through: recovery_source_step)

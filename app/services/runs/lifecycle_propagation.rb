@@ -5,6 +5,10 @@ module Runs
 
       declaration = Step::Kind.recovery_handler_for(step.kind).recovery_for(classification.classification)
       return false if declaration.equal?(Steps::Base::UNDECLARED) || !declaration.in_place?
+      # A collect that failed only because its graders hit infrastructure would
+      # rerun against the same failed graders and fail again at once. Let it
+      # fail: the failed-step retry runs the graders themselves.
+      return false if step.respond_to?(:details) && step.details.to_h[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY] == true
 
       # A retry-until loop owns iteration recovery. Let its collector observe
       # the failed member and decide whether to regrade, repair, or stop;

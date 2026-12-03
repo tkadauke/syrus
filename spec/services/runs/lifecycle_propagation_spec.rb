@@ -33,6 +33,29 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
       expect(described_class.in_place_retry_classification?(classification, step:, run:)).to be(true)
     end
 
+    # Rerunning the collect in place only re-reads the same failed graders, so
+    # each attempt failed again at once and spent the retry budget. Failing
+    # instead lets the failed-step retry run the graders themselves.
+    it "never retries in place a collect that failed only on grader infrastructure" do
+      step.update!(kind: "grader_collect", details: step.details.to_h.merge(
+        "failure_code" => "timeout", Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true
+      ))
+      classification = AutoRetryFailureClassifier::Result.new(
+        classification: "timeout", retryable: true, reason: "required graders failed due to infrastructure"
+      )
+
+      expect(described_class.in_place_retry_classification?(classification, step:, run:)).to be(false)
+    end
+
+    it "still retries in place a collect whose own Run hit infrastructure" do
+      step.update!(kind: "grader_collect", details: step.details.to_h.merge("failure_code" => "worker_died"))
+      classification = AutoRetryFailureClassifier::Result.new(
+        classification: "worker_died", retryable: true, reason: "worker disappeared"
+      )
+
+      expect(described_class.in_place_retry_classification?(classification, step:, run:)).to be(true)
+    end
+
     it "leaves iteration recovery to an active retry-until loop" do
       step.update!(kind: "grader", loop_id: "grade-loop", iteration: 1,
         details: step.details.to_h.merge("failure_code" => "timeout"))
