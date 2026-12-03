@@ -9,6 +9,7 @@ module CognitionMemory
     long_description "Cognition memory connects a user's Cognition account through Connected Accounts and adds matched, human-approved Cognition skills to Syrus prompts and chats. It deliberately does not import Cognition material as Agent Memory entries or claim backup, import, deletion, purge, or review-selection support."
     homepage "https://www.lamlab.ai/cognition"
     author "Thomas Kadauke"
+    icon_url "/plugin-icons/cognition_memory.svg"
     category "agent_capability"
     default_enabled false
     disableable true
