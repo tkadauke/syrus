@@ -396,10 +396,15 @@ snapshot calls out the launch-relevant groups:
 
 Cognition Memory is an optional alternative memory-store provider. It uses the
 current user's brokered Cognition connected account to retrieve matched,
-human-approved Cognition skills for workflow prompts and chats. Each user connects
-and rotates their own key, then chooses Cognition or Agent Memory in Connected
-Accounts; the page reports account health and the operations each provider supports.
-Authentication or service failures degrade to no injected context. The plugin does not import
+human-approved Cognition skills for workflow prompts and chats. With a write-capable
+key, an explicit “remember this” request can also write through Cognition after the
+user confirms Syrus's invocation prompt. Existing and read-only credentials are not
+silently widened: reconnect with a write-capable key and disable read-only mode to
+enable writes. Each user connects and rotates their own key, then chooses Cognition
+or Agent Memory in Connected Accounts; the page reports account health and the
+operations each provider supports. Authentication or service failures degrade to no
+injected context. Only Cognition's confirmed saved outcome is reported as persisted;
+drafts, pending confirmations, and rejections remain unsaved. The plugin does not import
 Cognition material as Agent Memory, approve drafts, or claim unsupported
 backup, import, deletion, purge, or protected-review capabilities.
 
