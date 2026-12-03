@@ -1101,7 +1101,8 @@ module WorkEngine
           step = target_step
           return skipped("Step no longer exists") unless step
           return skipped("Step is #{step.state}, not queued") unless step.queued?
-          if step.runs.exists? && !WorkEngine::Reconciler.reopened_awaiting_run_at(step)
+          if step.runs.exists? && !WorkEngine::Reconciler.reopened_awaiting_run_at(step) &&
+              !WorkEngine::Reconciler.barrier_held_awaiting_run_at(step)
             return skipped("Step already has a Run")
           end
 
@@ -1509,9 +1510,8 @@ module WorkEngine
           return skipped("Step is #{step.state}, not active") unless step.running? || step.queued?
           return skipped("Workflow is not running") unless step.workflow&.running?
           return skipped("Step is waiting for an in-place retry") if AutoRetryAttempt.pending_in_place_step_retry_for?(step)
-          if step.queued? && !Workflows::ImmutableReviewHeadBarrier.satisfied_for?(step) &&
-              Workflows::ImmutableReviewHeadBarrier.review_in_flight_for_head?(step.workflow)
-            return skipped("held by a required review of the current HEAD that is still running")
+          if step.queued? && !Workflows::ImmutableReviewHeadBarrier.satisfied_for?(step)
+            return skipped("held by the required-review barrier for the current HEAD")
           end
 
           step_runs = step.runs.to_a

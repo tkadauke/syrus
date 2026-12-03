@@ -241,6 +241,41 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(tail.reload).to be_queued
   end
 
+  # L33: the same barrier-cancelled Step, but the advance that should have
+  # created the review of the new HEAD was lost (M92's case). The Step must not
+  # be reconciled to cancelled from the barrier's cancellation; the review is
+  # rematerialized instead, as for a Step with no Run at all.
+  it "rematerializes the lost review instead of cancelling a Step the barrier holds" do
+    workflow.steps.delete_all
+    workflow.update!(state: "running", started_at: 10.minutes.ago)
+    workflow.set_artifact!("review_gate_contributions", [ {
+      "step_kind" => "adversarial_review",
+      "verdict_artifact" => "adversarial_review_iterations",
+      "exit_verdicts" => %w[approved skipped],
+      "required" => true
+    } ])
+    review = workflow.steps.create!(kind: "adversarial_review", position: 0, state: "succeeded", finished_at: 9.minutes.ago,
+      loop_id: "adversarial", iteration: 1, details: { "reviewed_head_sha" => "head-a", "required" => true })
+    review.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded", finished_at: 9.minutes.ago)
+    repair = workflow.steps.create!(kind: "implement", position: 1, state: "succeeded", finished_at: 8.minutes.ago,
+      depends_on_ids: [ review.id ])
+    repair.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded", head_sha: "head-b",
+      finished_at: 8.minutes.ago)
+    tail = workflow.steps.create!(kind: "pr_open", position: 2, state: "queued", depends_on_ids: [ repair.id ])
+    tail.update_columns(created_at: 7.minutes.ago)
+    unsafe = tail.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "queued")
+    Workflows::ImmutableReviewHeadBarrier.cancel_run_without_cascade!(unsafe)
+    unsafe.update_columns(finished_at: 6.minutes.ago)
+    review.update!(next_step: repair)
+    repair.update!(next_step: tail)
+
+    reconcile_and_execute(workflow_id: workflow.id)
+
+    expect(tail.reload).to be_queued
+    rematerialized = workflow.reload.steps.where(kind: "adversarial_review").where.not(id: review.id)
+    expect(rematerialized).to exist
+  end
+
   # A provider routing rule can hold a later Step of a running Workflow
   # (HoldAdmission). The hold blocks no WorkUnit, and in manual mode nothing
   # re-evaluates it: its release forces the admission. Resuming the Step

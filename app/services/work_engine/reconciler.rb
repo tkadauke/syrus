@@ -177,6 +177,22 @@ module WorkEngine
     # time, or nil. A retry or a provider backoff leaves a Step in this shape
     # until its Run is created, so "no Run was created" means no Run since the
     # reopen, for the classifier and the repair alike.
+    # A queued Step the required-review barrier holds keeps the Run the barrier
+    # cancelled without cascading (ImmutableReviewHeadBarrier
+    # .cancel_run_without_cascade!). It waits for a Run exactly like a Step
+    # with none: the resume repair re-enters the dispatcher, which
+    # rematerializes a lost review of the new HEAD (M92). Returns when its
+    # last Run ended, for the grace.
+    def self.barrier_held_awaiting_run_at(step)
+      return nil unless step&.awaiting_run?
+
+      runs = step.runs.to_a
+      return nil if runs.empty? || !runs.all?(&:terminal?)
+      return nil if Workflows::ImmutableReviewHeadBarrier.satisfied_for?(step)
+
+      runs.filter_map(&:finished_at).max
+    end
+
     def self.reopened_awaiting_run_at(step)
       return nil unless step&.awaiting_run?
 
@@ -1090,9 +1106,10 @@ module WorkEngine
         next unless terminal_run
         next if step.queued? && reopened_since?(step, terminal_run.finished_at)
         # The review barrier cancelled this queued Step's Run without
-        # cascading and holds the Step for the review of the current HEAD,
-        # which is still in flight: that review's end dispatches it again.
-        next if step.queued? && review_barrier_waiting_on_live_review?(step)
+        # cascading and holds the Step for the review of the current HEAD:
+        # its end dispatches it again (F205), or, with no review in flight,
+        # the queued-step repair rematerializes the review (L33).
+        next if step.queued? && !Workflows::ImmutableReviewHeadBarrier.satisfied_for?(step)
         # A finishing Run propagates to its Step just after it commits; inside
         # that gap the repair could only race the propagation (F191).
         next if terminal_run.finished_at && !older_than?(terminal_run.finished_at, ORPHAN_RUN_GRACE_PERIOD)
@@ -1216,7 +1233,7 @@ module WorkEngine
         if step.runs.exists?
           # Reopened for a retry: its own resume gets the same grace a new
           # Step does before the reconciler steps in.
-          reopened_at = self.class.reopened_awaiting_run_at(step)
+          reopened_at = self.class.reopened_awaiting_run_at(step) || self.class.barrier_held_awaiting_run_at(step)
           next unless reopened_at && older_than?(reopened_at, ORPHAN_RUN_GRACE_PERIOD)
         end
 

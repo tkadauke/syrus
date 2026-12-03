@@ -36,6 +36,8 @@ active Run. -/
 structure QueuedStep where
   hasRuns : Bool          -- it has (terminal) Runs from an earlier attempt
   reopenedSince : Bool    -- it or its Workflow was reopened after the latest one ended
+                          -- F206: or the review barrier holds it with only terminal Runs
+                          -- (`Reconciler.barrier_held_awaiting_run_at`), the same wait
   graceElapsed : Bool     -- the grace since creation (or the reopen) and since the upstream handoff
                           -- settled has passed (F189); time only moves it from false to true
   handoffReady : Bool     -- `deferred_phase_handoff_ready?`
