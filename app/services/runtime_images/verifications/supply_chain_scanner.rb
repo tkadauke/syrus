@@ -30,6 +30,7 @@ module RuntimeImages
       end
 
       def current_database_version
+        command([ "trivy", "image", "--quiet", "--download-db-only" ])
         database_revision(json_command([ "trivy", "version", "--format", "json" ]))
       rescue KeyError => e
         raise ProviderError, "scanner identity is incomplete: #{e.key}"
@@ -43,6 +44,11 @@ module RuntimeImages
         JSON.parse(output)
       rescue JSON::ParserError
         raise ProviderError, "#{argv.first} scanner returned invalid JSON"
+      end
+
+      def command(argv)
+        _output, status = @runner.call(argv)
+        raise ProviderError, "#{argv.first} scanner command failed" unless status.to_i.zero?
       end
 
       def database_revision(identity)
