@@ -31,6 +31,15 @@ RSpec.describe CognitionMemory::ChatToolSet do
       .to include("Cognition supplies matched")
   end
 
+  it "uses a write-capable account when another connected account is read-only" do
+    read_account = create_account(user, scopes: %w[cognition.read], read_only: true)
+    write_account = create_account(user, scopes: %w[cognition.read cognition.write], read_only: false)
+
+    expect(described_class.write_account_for(user)).to eq(write_account)
+    expect(described_class.write_account_for(user)).not_to eq(read_account)
+    expect(described_class.available_for?(chat, tier: :essential)).to be(true)
+  end
+
   it "does not advertise Cognition writes when Agent Memory is selected" do
     create_account(user, scopes: %w[cognition.read cognition.write], read_only: false)
     user.update!(memory_store_provider: "agent_memory")
@@ -45,7 +54,8 @@ RSpec.describe CognitionMemory::ChatToolSet do
   end
 
   def create_account(owner, scopes:, read_only:)
-    credential = CredentialStore::Credential.create!(name: "cognition-tool-#{owner.id}",
+    scope_suffix = scopes.join("-")
+    credential = CredentialStore::Credential.create!(name: "cognition-tool-#{owner.id}-#{scope_suffix}",
       credential_type: "connected_accounts.oauth", scope_type: "user", scope_id: owner.id,
       owner_user: owner, created_by: owner, payload: JSON.generate(access_token: "stored-secret"),
       safe_metadata: { "refreshable" => false },
