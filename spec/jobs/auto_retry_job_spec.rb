@@ -986,6 +986,33 @@ RSpec.describe AutoRetryJob do
     expect(attempt.reload.performed_at).to be_present
   end
 
+  # The circuit check is skipped for a fresh-workflow retry because routing can
+  # fail over to another provider. A retry that then runs in place on the
+  # failed provider never gets that failover: it must not start on a provider
+  # whose circuit is open.
+  it "never retries in place on a provider whose circuit it skipped for a failover" do
+    attempt = failed_attempt!(retry_kind: "retry_workflow")
+    workflow.update_columns(cleaned_up_at: nil)
+    open_circuit = ProviderCircuitBreaker::Decision.new(
+      provider: "claude", open: true, reason: "provider transient failures",
+      retry_after: 10.minutes.from_now, failure_count: 5, job_count: 3, signature: nil
+    )
+    allow(ProviderCircuitBreaker).to receive(:call).and_return(open_circuit)
+    ProviderRoutingRule.create!(
+      scope_type: "user", scope_id: job.user_id, task_key: "retry",
+      candidates: [ { "provider" => "claude" }, { "provider" => "codex" } ]
+    )
+    allow(RetryWorkflowEnqueuer).to receive(:call)
+      .and_return(RetryWorkflowEnqueuer::Result.new(workflow: instance_double(Workflow), error: nil, circuit: nil))
+    allow(RetryFailedStepEnqueuer).to receive(:call).and_call_original
+
+    described_class.perform_now(attempt.id)
+
+    expect(RetryFailedStepEnqueuer).not_to have_received(:call).with(hash_including(agent_provider: "claude"))
+    expect(attempt.reload).to have_attributes(skipped_reason: nil, performed_at: nil)
+    expect(attempt.scheduled_at.to_i).to eq(open_circuit.retry_after.to_i)
+  end
+
   it "reschedules the same attempt when RetryWorkflowEnqueuer returns a circuit-open result" do
     attempt = failed_attempt!(retry_kind: "retry_workflow")
     retry_after = 10.minutes.from_now

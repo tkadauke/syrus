@@ -104,20 +104,44 @@ class AutoRetryJob < ApplicationJob
   end
 
   def reschedule_if_provider_blocked(attempt)
-    return false if attempt.retry_kind == "retry_workflow" && provider_failover_candidate?(attempt)
+    return false if circuit_check_deferred_to_failover?(attempt)
 
+    circuit = provider_circuit(attempt)
+    return false unless circuit.open?
+
+    reschedule_for_circuit(attempt, circuit)
+    true
+  end
+
+  # A fresh-workflow retry skips the circuit check because routing can fail it
+  # over to another provider.
+  def circuit_check_deferred_to_failover?(attempt)
+    attempt.retry_kind == "retry_workflow" && provider_failover_candidate?(attempt)
+  end
+
+  def provider_circuit(attempt)
     account = attempt.workflow.provider_account if attempt.workflow.agent_provider == attempt.agent_provider
     account ||= attempt.job&.user&.default_provider_account(attempt.agent_provider)
-    circuit = ProviderCircuitBreaker.call(
+    ProviderCircuitBreaker.call(
       attempt.agent_provider,
       include_logs: false,
       user: attempt.job&.user,
       provider_account: account
     )
-    return false unless circuit.open?
+  end
 
-    reschedule_for_circuit(attempt, circuit)
-    true
+  # The recovery plan can run that retry in place instead, on the attempt's
+  # own provider, where no failover happens. Check the circuit it skipped.
+  def in_place_circuit_still_open(attempt)
+    return unless circuit_check_deferred_to_failover?(attempt)
+
+    circuit = provider_circuit(attempt)
+    circuit if circuit.open?
+  end
+
+  InPlaceCircuitOpen = Data.define(:circuit) do
+    def success? = false
+    def error = "provider circuit is open"
   end
 
   def provider_failover_candidate?(attempt)
@@ -365,11 +389,10 @@ class AutoRetryJob < ApplicationJob
         error: "recovery plan requires operator action"
       )
     end
-    if action == :retry_workflow &&
-        !AutoRetryAttempt.outage_classification?(attempt.failure_classification) &&
-        plan.mode == "failed_step" && plan.automatic? &&
-        attempt.workflow.retry_available? && !fresh_workflow_required?(attempt) &&
-        first_failed_run_for_step?(attempt.run)
+    if runs_in_place_on_attempt_provider?(attempt, plan, action) && (circuit = in_place_circuit_still_open(attempt))
+      return InPlaceCircuitOpen.new(circuit:)
+    end
+    if action == :retry_workflow && in_place_failed_step_retry?(attempt, plan)
       mode = RetryJobs::Modes::FailedStep.new(job: attempt.job, source_workflow_id: attempt.workflow_id)
       result = record_automatic_intervention(attempt, plan.recommended_action, mode: "failed_step") do |selected_plan|
         mode.execute(plan: selected_plan)
@@ -389,6 +412,27 @@ class AutoRetryJob < ApplicationJob
     end
 
     send(action, attempt)
+  end
+
+  # Whether the chosen action reruns the failed Step on the attempt's own
+  # provider. retry_failed_step_from_plan starts a fresh Workflow when the
+  # workspace is gone, and a content refusal moves to another provider.
+  def runs_in_place_on_attempt_provider?(attempt, plan, action)
+    return false if plan.problem_code == ProviderContentRefusal::CLASSIFICATION
+
+    case action
+    when :resume_failed_step then true
+    when :retry_failed_step then running_in_place_step_retry?(attempt) || attempt.workflow.retry_available?
+    when :retry_workflow then in_place_failed_step_retry?(attempt, plan)
+    else false
+    end
+  end
+
+  def in_place_failed_step_retry?(attempt, plan)
+    !AutoRetryAttempt.outage_classification?(attempt.failure_classification) &&
+      plan.mode == "failed_step" && plan.automatic? &&
+      attempt.workflow.retry_available? && !fresh_workflow_required?(attempt) &&
+      first_failed_run_for_step?(attempt.run)
   end
 
   def retry_failed_step_from_plan(attempt, plan)

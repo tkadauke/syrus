@@ -5165,6 +5165,35 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F199. A retry skipped the open-circuit check for a failover, then ran in place on that provider -- fixed
+
+**Invariant.** An automatic retry never starts a Run on a provider whose
+circuit is open.
+
+**Counterexample (main's recovery-plan refactor).**
+`AutoRetryJob#reschedule_if_provider_blocked` skips the circuit check for a
+`retry_workflow` attempt when provider routing has a failover candidate,
+because a fresh Workflow can be routed to another provider. The recovery plan
+now decides how the retry runs. For a declared automatic `failed_step` plan,
+`dispatch_action` returns an in-place action, or `perform_retry` takes the
+in-place `RetryJobs::Modes::FailedStep` branch. Either way the Step reruns on
+`attempt.agent_provider`, the provider whose circuit is open, and no failover
+happens. This applies whenever the planner chose a fresh Workflow but the
+workspace still exists (the branch was rewritten, or the session is
+unavailable).
+
+**Fix.** Before an action that reruns the Step on the attempt's own provider
+(resume, in-place failed step, or a failed-step retry on an available
+workspace), `perform_retry` checks the circuit it skipped. If the circuit is
+open it returns a circuit result, so the attempt is rescheduled for the
+circuit's `retry_after`. A retry that really does start a fresh Workflow
+still goes to workflow admission and failover.
+
+Spec first: "never retries in place on a provider whose circuit it skipped
+for a failover". It failed with the Step rerun on `claude`. The existing
+failover spec, where the workspace is gone, still reaches
+`RetryWorkflowEnqueuer`.
+
 ## F198. Recovery plans bypassed the F186 grader retarget -- fixed
 
 **Invariant.** A plain `grader_collect` that failed only because its required
