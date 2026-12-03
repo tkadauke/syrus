@@ -4090,6 +4090,19 @@
       ],
       "recommendation": "A. The refusal exists so a deterministic failure is not retried forever; disk-full is not deterministic, and the prune job is the thing that fixes it.",
       "decision": "A (2026-12-01, answered on the lean-plan site). Implemented as F195."
+    },
+    {
+      "id": "NY51",
+      "item": "auto-retry-bounded",
+      "title": "Should an automatic retry run when the work definition says recovery needs an operator?",
+      "context": "After main's recovery-plan refactor, AutoRetryJob asks the recovery plan how to retry. When the plan has no answer (no declared recovery for the failure), it falls back to the attempt's old retry kind, which keeps the behaviour from before the refactor. But the plan also answers 'no' in a second case: the failure has a declared recovery, and the Workflow's work definition uses the Operator retry policy, which allows no automatic recovery (Landing Validation, Merge Train Validation, Emergency Land and others). That answer looks the same as 'undeclared', so the old retry kind runs anyway. A Landing Validation grader whose worker died is retried in place automatically, while the Job page shows 'Operator decision needed'. The retry is scheduled by Run failure propagation, which never asks the work definition.",
+      "options": [
+        "A. The policy wins: when the work definition requires an operator, no automatic retry runs (the attempt is skipped and the Workflow waits for an operator). Truly undeclared failures keep the old fallback.",
+        "B. Infrastructure retries win: a retry in place of the same Step after a worker death or timeout is not a recovery decision, so it still runs automatically under the Operator policy; the Job page should stop showing 'Operator decision needed' for it.",
+        "C. Keep it as is."
+      ],
+      "recommendation": "B. Landing and merge-train validation are exactly where a dead worker should not cost an operator round trip, and an in-place rerun of the same Step changes no decision the operator owns. The fix is then to make the plan say so (an in-place infrastructure rerun is permitted under the Operator policy) so what runs and what the page shows agree.",
+      "decision": null
     }
   ]
 }

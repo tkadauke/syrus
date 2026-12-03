@@ -5849,6 +5849,28 @@ since. Specs first: "skips a Run that heartbeated after the plan observed it
 stale" failed with the Run failed; "still fails a Run whose heartbeat has not
 moved since the plan" passes both before and after.
 
+## L31. Required-review evidence survives HEAD changes made outside implement and respond — lead, not fixed
+
+The immutable-HEAD review barrier keys approvals to the head SHA recorded by
+`implement` and `respond` Steps
+(`Workflows::ImmutableReviewHeadBarrier`, `StepDispatcher`). A recovery that
+reruns `implement` supersedes the evidence correctly, whatever path launched
+it. Other Steps also commit and push:
+- publication rewinds (main's `1d33b5dd9b`);
+- `agent_rebase` / `auto_rebase`;
+- `apply_suggestions`;
+- `format`;
+- grade-loop repair kinds other than `implement`.
+
+None of these moves `reviewed_head_sha`, so an approval of the old HEAD still
+satisfies the barrier.
+
+Open: which of these count as "a repair advances HEAD" in the CLAUDE.md
+contract. A rebase or a formatter arguably changes no reviewed content. A
+non-implement repair does. Next: list the Step kinds that can move HEAD
+between review and landing, and check each against the barrier. Raised by the
+recovery-plan audit of main through `ab965cdc7f`.
+
 ## L30. A stack_rebase Workflow waited 2.5 hours, then superseded itself as stale — lead, not fixed
 
 Production, 2026-11-30. A `stack_rebase` Workflow was created at 08:12 and
@@ -10541,7 +10563,32 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 - Main through `2bc48b662b`: a spec-only workspace isolation fix for the
   runtime terminal lifecycle spec. No behavior change, no new invariant.
 
-Checked through main `2bc48b662b`. Each loop iteration continues from there:
+- Main through `ab965cdc7f` (100 commits):
+  - **Recovery-plan refactor.** Recovery declarations on Step handlers, and
+    retry, auto-retry and repair routed through `Recovery::Plan`. Invariants
+    checked:
+    - every failed Step shape maps to one decision, and unknown actions fall
+      to `operator_only`;
+    - retry budgets stay bounded (every attempt is charged; pause and
+      circuit reschedules spend nothing);
+    - F196's manual-pause wait survives the rebase;
+    - lifecycle lock-wait retries reload and recheck under row locks.
+
+    Counterexamples, all fixed spec-first: F198 (recovery plans bypassed
+    F186's grader retarget), F199 (circuit check skipped for a failover,
+    then the retry ran in place) and F200 (an automatic retry executed a
+    different plan from the one it gated on). Open: NY51 (automatic retries
+    under the Operator retry policy) and L31 (review evidence across HEAD
+    moves outside implement and respond).
+  - **Other changes.**
+    - Portable agent memory backup, restore and durable purge; user-owned
+      connected-account tokens; the host-local Xcode compilation cache;
+      provider routing rule partial updates. Outside the engine; no new
+      invariant.
+    - Provider pauses are now judged by the routing picks for the Step. This
+      preserves F192's externally cleared `provider_availability`.
+
+Checked through main `ab965cdc7f`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
