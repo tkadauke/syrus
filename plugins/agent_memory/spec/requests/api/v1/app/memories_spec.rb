@@ -85,6 +85,16 @@ RSpec.describe "API: /api/v1/app/memories", type: :request do
     expect(parse_body.dig("error", "message")).to eq("Wähle eine Sicherungsdatei aus.")
   end
 
+  it "rejects a confirmed import when the provider no longer supports restore" do
+    sign_in_as(user)
+    allow(Syrus::Host::Memory).to receive(:capability_available?).with(:backup_import).and_return(false)
+
+    post "/api/v1/app/memories/backup/import", params: { preview_token: "stale-provider-preview" }
+
+    expect(response).to have_http_status(:not_implemented)
+    expect(parse_body.dig("error", "code")).to eq("unsupported")
+  end
+
   it "401s with a JSON error when signed out" do
     get "/api/v1/app/memories"
 
