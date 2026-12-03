@@ -48,6 +48,13 @@ RSpec.describe "scheduled-task occurrence concurrency", :ci_only do
     expect(enqueued_jobs.count { |entry| entry.fetch(:job) == ScheduledTasks::FireDueTaskJob }).to eq(2)
     expect(run_in_worker_processes(second_due_at, count: 10)).to be_empty
 
+    # Duplicate and out-of-order deliveries arrive in uneven bursts after the
+    # occurrence has committed. Every cohort must reread the same receipt.
+    [ 3, 7, 2 ].each do |count|
+      expect(run_in_worker_processes(second_due_at, count: count)).to be_empty
+    end
+    expect(run_in_worker_processes(first_due_at, count: 2)).to be_empty
+
     expect(@task.jobs.count).to eq(2)
     expect(@task.occurrences.order(:due_at).pluck(:due_at)).to eq(
       [ first_due_at.beginning_of_hour, second_due_at.beginning_of_hour ]
