@@ -5165,6 +5165,27 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F209. A grade-loop retry from the recovery plan crashed on its succeeded fanout -- fixed
+
+**Invariant.** An automatic retry the recovery plan authorizes can execute:
+the enqueuer accepts every target the plan names.
+
+**Counterexample.** Found by the simulator fuzzer (seed 20261204, iteration
+9: a deploy restart kills a grader inside a retry-until loop). Inside a loop
+the plan for an infrastructure failure is `rerun_iteration`, targeting the
+iteration's fanout, which already succeeded. `RetryFailedStepEnqueuer`
+accepts a succeeded declared target (`declared_recovery_target?`), but the
+grade-loop branch called `recover_grade_loop_iteration!`, which reopened the
+target with `reopen_step!` as if it had failed and raised "Step cannot be
+reopened from succeeded". Every such retry crashed. This is the in-loop
+counterpart of F198.
+
+**Fix.** `recover_grade_loop_iteration!` rewinds from a succeeded target
+through its failed source, as the general path does, before reviving the
+iteration's cancelled members. Spec first: "reruns a grade-loop iteration
+from its succeeded fanout when the recovery plan targets it" raised before
+the fix. The fuzz reproduction no longer errors; what it does next is F210.
+
 ## F208. The reconciler failed a Workflow under a retry still waiting for its Run -- fixed
 
 **Invariant.** A running Workflow is finished from its terminal descendants

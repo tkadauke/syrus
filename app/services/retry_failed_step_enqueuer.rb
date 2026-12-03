@@ -557,7 +557,15 @@ class RetryFailedStepEnqueuer
   # iteration's grader graph. Only an explicit operator retry may append a
   # fresh loop with a new loop_id and reset iteration count.
   def recover_grade_loop_iteration!(fanout)
-    reopen_step!(fanout)
+    # A recovery plan reruns the iteration from its fanout, which succeeded:
+    # rewind from it through the failed source as the general path does,
+    # rather than reopening it as if it had failed.
+    source = recovery_source_step_for(fanout)
+    if fanout.succeeded? && source != fanout
+      rewind_recovery_branch!(recovery_branch_for(fanout, through: source))
+    else
+      reopen_step!(fanout)
+    end
     workflow.steps
       .where(loop_id: fanout.loop_id, iteration: fanout.iteration, state: "cancelled")
       .where(kind: self.class.recovery_loop_kinds(Steps::GradeLoopMember, role: :fanout_member) +

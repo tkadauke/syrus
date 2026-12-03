@@ -524,6 +524,35 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(passing.reload).to be_succeeded
   end
 
+  # Inside a retry-until loop the recovery plan for an infrastructure failure
+  # is "rerun the iteration", targeting the iteration's fanout, which already
+  # succeeded. The loop path reopened the target as if it had failed and
+  # raised "cannot be reopened from succeeded", so every such retry crashed.
+  it "reruns a grade-loop iteration from its succeeded fanout when the recovery plan targets it" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "retry", chain_template: grade_retry_chain_template)
+    workflow.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago)
+    fanout = Step.create!(workflow: workflow, kind: "grader_fanout", position: 4, state: "succeeded",
+                          iteration: 1, loop_id: "grade-loop")
+    grader = Step.create!(workflow: workflow, kind: "grader", position: 5, state: "failed", iteration: 1,
+                          loop_id: "grade-loop", details: { "name" => "rspec-focused", "required" => true })
+    collect = Step.create!(workflow: workflow, kind: "grader_collect", position: 6, state: "failed", iteration: 1,
+                           loop_id: "grade-loop", details: { "failure_code" => "worker_died" })
+    fanout.update!(next_step: grader)
+    grader.update!(next_step: collect)
+    [ fanout, grader, collect ].each do |step|
+      step.runs.create!(job: job, trigger_kind: "retry", state: step.succeeded? ? "succeeded" : "failed")
+    end
+
+    # An automatic retry reruns the iteration; it never restarts the loop.
+    result = described_class.call(workflow: workflow, failed_step: fanout, restart_grade_loop: false)
+
+    expect(result).to be_success
+    expect(fanout.reload).to be_queued
+    expect(fanout.runs.where(state: "queued")).to exist
+    expect(collect.reload).to be_queued
+  end
+
   # The recovery plan for a grader timeout targets the grade section's start
   # (the fanout), not the collect. Automatic and operator retries pass that
   # target, so the retry must still run the graders that failed.
