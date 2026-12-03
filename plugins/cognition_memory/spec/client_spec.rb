@@ -30,6 +30,62 @@ RSpec.describe CognitionMemory::Client do
       body: include("params" => include("name" => "cognition_assist")))
   end
 
+  it "writes approved content with cognition_remember and reports a verified save" do
+    responses = [
+      { status: 200, body: fixture("initialize"), headers: { "Mcp-Session-Id" => "session-1" } },
+      { status: 202, body: "" },
+      { status: 200, body: JSON.generate(jsonrpc: "2.0", id: 2,
+        result: { structuredContent: { saved: true, message: "stored" } }) }
+    ]
+    requests = []
+    stub_request(:post, described_class::ENDPOINT.to_s).to_return do |request|
+      requests << JSON.parse(request.body)
+      responses.shift
+    end
+
+    result = described_class.new(token: "secret-key").remember(text: "I have six dogs", project_key: "pets")
+
+    expect(result).to eq("status" => "saved", "message" => "stored")
+    expect(requests.last.dig("params", "name")).to eq("cognition_remember")
+    expect(requests.last.dig("params", "arguments")).to eq("text" => "I have six dogs", "project_key" => "pets")
+  end
+
+  it "preserves an upstream confirmation requirement instead of claiming a save" do
+    stub_request(:post, described_class::ENDPOINT.to_s).to_return(
+      { status: 200, body: fixture("initialize"), headers: { "Mcp-Session-Id" => "session-1" } },
+      { status: 202, body: "" },
+      { status: 200, body: JSON.generate(jsonrpc: "2.0", id: 2,
+        result: { content: [ { type: "text", text: JSON.generate(requires_confirmation: true, message: "Approve this draft") } ] }) }
+    )
+
+    expect(described_class.new(token: "secret-key").remember(text: "remember me"))
+      .to include("status" => "pending_confirmation")
+  end
+
+  it "maps JSON-RPC authorization errors without returning sensitive upstream data" do
+    stub_request(:post, described_class::ENDPOINT.to_s).to_return(
+      { status: 200, body: fixture("initialize"), headers: { "Mcp-Session-Id" => "session-1" } },
+      { status: 202, body: "" },
+      { status: 200, body: JSON.generate(jsonrpc: "2.0", id: 2,
+        error: { code: 403, message: "revoked secret account details" }) }
+    )
+
+    expect { described_class.new(token: "secret-key").remember(text: "remember me") }
+      .to raise_error(described_class::AuthenticationError, "Cognition account authorization is invalid or revoked")
+  end
+
+  it "rejects oversized remember content arrays" do
+    content = Array.new(described_class::MAX_CONTENT_ITEMS + 1) { { type: "text", text: "x" } }
+    stub_request(:post, described_class::ENDPOINT.to_s).to_return(
+      { status: 200, body: fixture("initialize"), headers: { "Mcp-Session-Id" => "session-1" } },
+      { status: 202, body: "" },
+      { status: 200, body: JSON.generate(jsonrpc: "2.0", id: 2, result: { content: }) }
+    )
+
+    expect { described_class.new(token: "secret-key").remember(text: "remember me") }
+      .to raise_error(described_class::MalformedResult)
+  end
+
   it "preserves Cognition's explicit no-match response" do
     stub_request(:post, described_class::ENDPOINT.to_s)
       .to_return(

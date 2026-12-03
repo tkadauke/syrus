@@ -22,7 +22,7 @@ RSpec.describe CognitionMemory::Store do
     plugin: "cognition_memory", provider: "CognitionMemory::Store",
     contexts: -> { contexts }, decline_contexts: -> { decline_contexts }
 
-  it "declares only prompt and chat retrieval capabilities" do
+  it "keeps provider capabilities focused on prompt and chat context" do
     manifest = Syrus::PluginRegistry.all_plugins.find { |plugin| plugin.name == "cognition_memory" }
     declaration = manifest.family_provides.find { |entry| entry.family == :memory_store }
 
