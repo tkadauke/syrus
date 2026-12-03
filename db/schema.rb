@@ -2386,7 +2386,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_134948) do
     t.json "external_pr_bot_recovery"
     t.integer "filed_by_coworker_id"
     t.boolean "bug_fix", default: false, null: false
-    t.integer "scheduled_task_occurrence_id"
+    t.bigint "scheduled_task_occurrence_id"
     t.index ["approved_by_user_id"], name: "index_jobs_on_approved_by_user_id"
     t.index ["canonical_job_id"], name: "index_jobs_on_canonical_job_id"
     t.index ["chat_goal_id", "created_at"], name: "index_jobs_on_chat_goal_id_and_created_at"
