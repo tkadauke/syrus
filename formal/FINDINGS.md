@@ -5593,6 +5593,33 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M101. Every way a merge train declines to dispatch is named — audited
+
+`approved-work-progress` modelled `MergeTrainDispatcher#try_dispatch!` only
+for runaway protection. Its other silent returns, against main through
+`50383e7fb6`, each with the name an operator sees:
+- **The bundle is not ready**: `LandingBundleAssembler.for_epic` gives the
+  reason (a child without a PR, unapproved, manually paused, or needing
+  attention); `blocker_reason` returns it.
+- **Upstream Epic dependencies unsatisfied**: named.
+- **A landing in progress on the lane**: named. `blocker_reason` asks with
+  the Epic's last approved Job. When the members' landing branches agree,
+  that resolves to the same landing lock as the dispatch's anchor. When they
+  disagree, the branch resolver's error is named instead.
+- **An active or paused rebase of a member**: named.
+- **A member not eligible**: `eligible_for_landing_dispatch?` is approved,
+  `may_start_landing?` and not `landing_held?` (manual pause or landing
+  attention), and the assembler names each part.
+- **`LandingApprovalGate` unsatisfied**: the landing queue names it on the
+  member's own entry (`approval_not_satisfied`).
+- **A CI-blocked member or a runaway hold**: named.
+- **No base branch**: the branch resolver's reason is named.
+- **Locks another unit holds**: `held_lock_reason` names them.
+
+So an approved Epic child either dispatches with its train or carries a
+named blocker, which is ApprovedProgress's `no_silent_stall`, extended to
+train dispatch. The coverage item is closed.
+
 ## M100. Worker or storage loss never runs a mutable Step on an incomplete tree, and its recovery is bounded — audited
 
 `worker-loss-bounded-recovery` asked for a recovery bound and for mutable
