@@ -42,6 +42,9 @@ RSpec.describe WorkflowWorkspaceRecovery do
   end
 
   it "reconstructs the exact durable head and resumes stranded graders before their collector" do
+    # The factory's initial Run would be resumed too; this example is about
+    # the graders and their collector only.
+    job.initial_run.update_columns(state: "succeeded", finished_at: 3.minutes.ago)
     grader_runs = 2.times.map do |index|
       step = workflow.steps.create!(
         kind: "grader", position: 97 + index, state: index.zero? ? "running" : "queued",
@@ -110,6 +113,36 @@ RSpec.describe WorkflowWorkspaceRecovery do
       .select { |entry| entry[:job] == RunJob && entry.fetch(:args).first == review.id }
     expect(resumed.map { |entry| entry[:queue] }).to eq([ "resume-storage-recovering" ])
     expect(workflow.reload).to have_attributes(worker_hostname: "worker-recovering", worker_storage_key: "storage-recovering")
+  end
+
+  # A review panel queues several non-grader Runs at once. Recovery requeued
+  # only the last of them to the reconstructed workspace; the others kept
+  # their queue jobs on the lost worker's resume queue, waiting for a
+  # dead-queue repair that then offered them to the whole pool.
+  it "resumes every stranded queued Run on the reconstructed workspace, not only the last" do
+    job.initial_run.update_columns(state: "succeeded", finished_at: 3.minutes.ago)
+    allow(WorkflowWorkspaceLifecycle).to receive(:record_identity!).and_call_original
+    allow(SyrusVersion).to receive(:hostname).and_return("worker-recovering")
+    allow(WorkerStorageIdentity).to receive(:queue_key).and_return("storage-recovering")
+    allow(InstanceVersion).to receive(:worker_queue_live?).and_call_original
+    allow(InstanceVersion).to receive(:worker_queue_live?).with("resume-storage-recovering").and_return(true)
+    workflow.update_columns(worker_hostname: "worker-lost", worker_storage_key: "storage-lost")
+    members = 2.times.map do |index|
+      step = workflow.steps.create!(kind: "security_review", position: 98 + index, state: "queued",
+                                    details: { "panel_member" => true, "panel_id" => "panel" })
+      step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider, state: "queued")
+    end
+    stale_jobs = members.map { |run| pending_run_job(run, queue_name: "resume-storage-lost") }
+    recovery = described_class.new(workflow: workflow, workspace: workspace, git: git)
+    allow(recovery).to receive(:durable_candidates).and_return([ candidate ])
+
+    before_count = ActiveJob::Base.queue_adapter.enqueued_jobs.size
+    expect(recovery.call).to have_attributes(status: "recovered")
+
+    resumed = ActiveJob::Base.queue_adapter.enqueued_jobs.drop(before_count).select { |entry| entry[:job] == RunJob }
+    expect(resumed.map { |entry| entry.fetch(:args).first }).to match_array(members.map(&:id))
+    expect(resumed.map { |entry| entry[:queue] }.uniq).to eq([ "resume-storage-recovering" ])
+    expect(SolidQueue::Job.where(id: stale_jobs.map(&:id))).to be_empty
   end
 
   # Regression: during a rolling deploy the reaper on another worker found

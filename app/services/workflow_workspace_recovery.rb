@@ -63,10 +63,15 @@ class WorkflowWorkspaceRecovery
       grader_runs = replayable.select { |run| run.step.kind.in?(PARALLEL_GRADER_KINDS) }
       grader_runs.each { |run| machine.requeue!(run, to_reconstructed_workspace: true) }
 
-      control_run = replayable.reject { |run| run.step.kind.in?(PARALLEL_GRADER_KINDS) }.last
-      machine.requeue!(control_run, to_reconstructed_workspace: true) if control_run
+      # Every stranded Run goes back to the reconstructed workspace: a review
+      # panel queues several non-grader Runs at once, and resuming only the
+      # last left the others on the lost worker's resume queue. A running
+      # Run here is replay-safe (checked above) and a queued one never ran.
+      control_runs = replayable.reject { |run| run.step.kind.in?(PARALLEL_GRADER_KINDS) }
+      control_runs.each { |run| machine.requeue!(run, to_reconstructed_workspace: true) }
+      control_run = control_runs.last
 
-      resumed = grader_runs + Array(control_run)
+      resumed = grader_runs + control_runs
       return machine.success(nil, "workspace reconstructed; no active Run needed reconciliation") if resumed.empty?
 
       machine.success(control_run || grader_runs.last,

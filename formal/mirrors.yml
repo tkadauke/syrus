@@ -469,3 +469,17 @@ models:
     owner: Reconciler
     method: cleanup_cancelled_and_interrupted?
     sha: ce86927fef9e9945
+- model: WorkspaceLoss.lean
+  mirrors:
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: Resume
+    method: call
+    sha: 38a9923f9416064d
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: release_unused_workspace!
+    sha: 35284c173f03953b
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: live_execution?
+    sha: '099f72eb1368db36'

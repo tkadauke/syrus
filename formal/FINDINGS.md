@@ -5165,6 +5165,39 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F207. Workspace recovery resumed only the last stranded non-grader Run -- fixed
+
+**Invariant.** After storage loss, recovery leaves no active Run pinned to
+the lost workspace, except one whose live process is still executing
+(`workspace-missing`).
+
+**Counterexample.** `WorkflowWorkspaceRecovery::Resume` requeued every
+stranded grader Run but only the last non-grader Run
+(`control_run = replayable.reject { grader }.last`). A review panel queues
+several non-grader Runs at once (panel members). The others kept their
+queue jobs on the lost worker's resume queue. A dead-queue repair later
+re-enqueued them to the general pool, where a worker without the rebuilt
+workspace could take them (Lead L7's wasted rebuilds). Spec first: "resumes
+every stranded queued Run on the reconstructed workspace, not only the
+last". Before the fix one of the two members was not resumed.
+
+**Fix.** Resume requeues every replayable non-grader Run to the
+reconstructed workspace. That is safe: Resume already refuses when a running
+Run is not replay-safe, a queued Run never ran, and live Runs are excluded.
+Two existing examples now finish the factory's unrelated initial Run so
+they still count only their own Runs.
+
+**Proof.** `WorkspaceLoss.lean` models the three recovery outcomes (Resume,
+Release, RetryRequired) against each class of active Run (live, stranded
+grader, queued or replay-safe control Run, unsafe running Run):
+- `before_strands`: the last-only Resume leaves a panel member on the lost
+  storage;
+- `after_no_pinned`: for every Run list and every outcome, no Run is left
+  there. Live Runs are untouched; every other Run is rebuilt, requeued
+  anywhere, or failed.
+
+Mirrors: `Resume#call`, `release_unused_workspace!`, `live_execution?`.
+
 ## F206. A barrier-held Step with no review in flight was reconciled to cancelled -- fixed (L33)
 
 **Invariant.** As F205: the reconciler never repairs a state the domain
