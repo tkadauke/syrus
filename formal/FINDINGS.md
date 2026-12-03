@@ -5414,6 +5414,38 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M94. No budget-exempt auto-retry skip can repeat for the same Run — audited
+
+`auto-retry-bounded` left this hole open: a skip on the exempt list
+(`AutoRetryAttempt::BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES`) whose cause
+persists would let the reconciler plan a new attempt every pass without
+spending budget. Each reason, against main through `8a7fa817a1`:
+- **"That agent is not available"**: unreachable from an attempt.
+  `AutoRetryJob#retry_workflow` calls `RetryWorkflowEnqueuer` with
+  `provider_validation: :none`; a spec pins that call. The other automatic
+  callers (`RepairExecutor`) also pass `:none`.
+- **"Claude/Codex appears degraded"**: `RetryWorkflowEnqueuer` reports it as
+  an open-circuit result, and `AutoRetryJob` reschedules the same attempt
+  for `retry_after` rather than skipping it. The same holds for F199's
+  in-place circuit recheck. It waits for the circuit to close (environmental
+  fairness) and plans nothing new meanwhile.
+- **"job is terminal"**: the states are `closed` and `no_change_needed`.
+  `classify_retryable_failures` skips closed Jobs. `no_change_needed` is a
+  legacy state (the no-change path closes the Job with `not_needed`), and a
+  failing Workflow moves such a Job to `failed`, so a failed latest Workflow
+  never sits on a terminal Job.
+- **"source workflow was already superseded"**, **"branch divergence
+  recovered"** and **"job branch was rewritten"**: the planner excludes
+  these (F44, F45, AttemptSupersession).
+- **"failure classification changed"** and **"default provider changed"**:
+  RetryTermination proves these cannot recur once the classification and
+  provider are fixed.
+
+The refactor's new skip, "recovery plan requires operator action", is not
+exempt, so it spends budget. The new reschedules (manual pause, F196;
+circuit, F199; active work unit) wait on outside conditions and plan nothing.
+The coverage item is closed.
+
 ## M93. One owner for every stale intent wait — proved (IntentWaitExclusive.lean)
 
 **Invariant.** A WorkIntent still `waiting` after its gates pass is claimed by
