@@ -287,22 +287,45 @@ RSpec.describe ScheduledTasks::Fire do
       teardown&.call
     end
 
-    it "keeps colliding human titles distinct across schedules and unusual title text" do
-      names = [ "\u200B", "日次の確認 🧪", "x" * 200 ]
+    it "keeps identical human titles distinct across schedules and supports unusual title text" do
+      names = [ "Same human title", "Same human title", "日次の確認 🧪", "x" * 200 ]
       tasks = names.map do |name|
-        created = ScheduledTasks::Task.create!(
-          user: user, repository: repository, name: "placeholder", prompt: "Work",
+        ScheduledTasks::Task.create!(
+          user: user, repository: repository, name: name, prompt: "Work",
           kind: "cron", cron_expression: "0 9 * * 1", pr_pileup_policy: "pile"
         )
-        created.update_column(:name, name)
-        created
       end
 
       jobs = tasks.map { |scheduled_task| described_class.new(scheduled_task).call.job }
 
+      expect(jobs.first(2).map(&:issue_title).uniq).to eq([ "Scheduled task: Same human title" ])
       expect(jobs.map(&:scheduled_task_id)).to eq(tasks.map(&:id))
       expect(jobs.map(&:scheduled_task_occurrence_id)).to contain_exactly(*tasks.map { |item| item.occurrences.sole.id })
       expect(jobs.map(&:slug).compact.uniq.length).to eq(jobs.count)
+    end
+
+    it "preserves occurrence attribution when a handler creates an empty human title" do
+      handler = Class.new(ScheduledTasks::FireHandlers::Base) do
+        def fire!(now:)
+          Job.create!(
+            user: task.user, repository: task.repository, kind: "direct",
+            scheduled_task_id: task.id, origin: "scheduled_tasks", origin_id: task.id.to_s,
+            issue_title: "", issue_body: now.iso8601, issue_number: nil,
+            **occurrence_job_attributes
+          )
+        end
+      end
+      teardown = ScheduledTasks::FireHandlers.register(target: :empty_title, handler:) do |candidate|
+        candidate.id == task.id
+      end
+
+      result = described_class.new(task).call
+
+      expect(result).to be_fired
+      expect(result.job).to have_attributes(issue_title: "", slug: "JOB-#{result.job.id}",
+                                            scheduled_task_occurrence_id: task.occurrences.sole.id)
+    ensure
+      teardown&.call
     end
 
     it "keeps distinct due timestamps as distinct occurrences" do
