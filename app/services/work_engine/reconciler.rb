@@ -183,6 +183,24 @@ module WorkEngine
     # with none: the resume repair re-enters the dispatcher, which
     # rematerializes a lost review of the new HEAD (M92). Returns when its
     # last Run ended, for the grace.
+    # A Workflow is not finished while a Step it reopened still waits for its
+    # Run. The Step's projection reads its old terminal Run, so it is no
+    # projected-active descendant, and finishing the Workflow from its terminal
+    # descendants read that old Run (or a cleanup-cancelled tail after it) as
+    # the outcome and failed the Workflow under the retry (F208).
+    def self.step_awaiting_reopened_run?(workflow)
+      workflow.steps.select(&:queued?).any? do |step|
+        reopened_awaiting_run_at(step) || barrier_held_awaiting_run_at(step) || retry_not_before_pending?(step)
+      end
+    end
+
+    def self.retry_not_before_pending?(step)
+      value = step.details.to_h[StepDispatcher::RETRY_NOT_BEFORE_DETAIL]
+      value.present? && step.runs.any? && Time.zone.parse(value.to_s)&.future? || false
+    rescue ArgumentError
+      false
+    end
+
     def self.barrier_held_awaiting_run_at(step)
       return nil unless step&.awaiting_run?
 
@@ -1584,7 +1602,8 @@ module WorkEngine
             explanation: "Workflow ##{workflow.id} is still queued even though Step ##{failed_step.id} has failed."
           )
         elsif workflow.running? && older_than?(workflow.started_at, ORPHAN_RUN_GRACE_PERIOD) && !workflow_has_active_descendants?(workflow) &&
-            last_run_settled?(workflow) && !AutoRetryAttempt.pending_in_place_step_retry_in?(workflow)
+            last_run_settled?(workflow) && !AutoRetryAttempt.pending_in_place_step_retry_in?(workflow) &&
+            !self.class.step_awaiting_reopened_run?(workflow)
           issue(
             kind: :running_workflow_without_active_descendants,
             severity: :error,

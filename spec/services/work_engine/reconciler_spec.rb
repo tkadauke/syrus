@@ -3280,6 +3280,41 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(second.reload.runs.where.not(id: before)).to exist
   end
 
+  # The projection reads a reopened Step from its latest terminal Run, so a
+  # Workflow whose last Step is reopened and still awaiting its Run has no
+  # projected-active Step. It is waiting for that Run, not finished.
+  it "resumes a reopened last Step rather than finishing its Workflow from the old Run" do
+    held_job, second = reopened_step_after_backoff
+    workflow = second.workflow
+    workflow.steps.where("position > ?", second.position).delete_all
+    second.update_columns(next_step_id: nil)
+    before = second.runs.pluck(:id)
+
+    result = reconcile_and_execute(job_id: held_job.id)
+
+    expect(kind(result, :running_workflow_without_active_descendants)).to be_nil
+    expect(workflow.reload).to be_running
+    expect(second.reload.runs.where.not(id: before)).to exist
+  end
+
+  # The same reopened Step, but the failure's cleanup cancelled the tail after
+  # it (the Step's own resume revives it). Finishing the Workflow from its
+  # terminal descendants read the cancelled tail as the outcome and failed the
+  # Workflow under the retry.
+  it "never fails a Workflow whose reopened Step is still awaiting its Run behind a cancelled tail" do
+    held_job, second = reopened_step_after_backoff
+    workflow = second.workflow
+    workflow.steps.where("position > ?", second.position).update_all(
+      state: "cancelled", finished_at: 1.hour.ago, cancellation_reason: "cancel_terminal_workflow_active_descendants"
+    )
+    # Its provider backoff is still running, so its resume is not due yet.
+    second.update_columns(details: second.details.to_h.merge(StepDispatcher::RETRY_NOT_BEFORE_DETAIL => 10.minutes.from_now.iso8601))
+
+    reconcile_and_execute(job_id: held_job.id)
+
+    expect(workflow.reload).not_to be_failed
+  end
+
   it "waits for a just-reopened Step's own resume before flagging it" do
     held_job, second = reopened_step_after_backoff
     StateTransition.where(subject: second, event_name: "reopen").update_all(created_at: 10.seconds.ago)

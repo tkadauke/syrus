@@ -5165,6 +5165,43 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F208. The reconciler failed a Workflow under a retry still waiting for its Run -- fixed
+
+**Invariant.** A running Workflow is finished from its terminal descendants
+only when nothing is left to run. A Step reopened for a retry is waiting for
+its Run, not finished (`two-definitions-of-active-step`).
+
+**Counterexample.** `Steps::StateProjection#visible_state` reads a Step from
+a running Run, else its latest terminal Run, else a queued Run. A Step
+reopened for a retry keeps its old failed Run until the new one is created,
+so it projects as failed. `Workflow#active_descendants?` counts only
+projected-active Steps, so a Workflow whose only remaining work is that Step
+looked empty. If the retry waited out a provider backoff
+(`retry_not_before`) past the grace, `running_workflow_without_active_descendants`
+planned `finish_workflow_from_terminal_descendants`. That repair infers the
+outcome from stored Step states:
+- with the reopened Step last, the outcome is unknown, and it recorded a
+  false "operator review required" failure every pass;
+- with the tail after it cancelled by the original failure's cleanup (the
+  Step's own resume revives it), it read the cancelled tail as `failed` and
+  failed the Workflow, killing the retry.
+
+Specs first:
+- "never fails a Workflow whose reopened Step is still awaiting its Run
+  behind a cancelled tail": before the fix, the Workflow failed;
+- "resumes a reopened last Step rather than finishing its Workflow from the
+  old Run".
+
+**Fix.** `Reconciler.step_awaiting_reopened_run?` covers a stored-queued Step
+that is reopened and awaiting its Run, held by the review barrier (F206), or
+in a pending retry backoff. The nothing-left classifier and the finish
+repair's recheck both skip such a Workflow. The queued-step classifier
+resumes the Step once its backoff and grace allow.
+
+`active_descendants?` itself is unchanged, since other callers read it.
+The disagreement between the stored and projected definitions is now
+handled in every shape it takes.
+
 ## F207. Workspace recovery resumed only the last stranded non-grader Run -- fixed
 
 **Invariant.** After storage loss, recovery leaves no active Run pinned to
