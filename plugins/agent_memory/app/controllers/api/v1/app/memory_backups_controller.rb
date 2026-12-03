@@ -38,6 +38,8 @@ module Api
         end
 
         def create
+          return unsupported(:backup_import) unless Syrus::Host::Memory.capability_available?(:backup_import)
+
           cached = verifier.verify(params[:preview_token].to_s).symbolize_keys
           cached = nil unless cached[:user_id] == Syrus::Host::Current.user.id
           return render_preview_expired unless cached
