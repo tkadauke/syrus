@@ -2751,30 +2751,53 @@ Supported members:
 
 Since: `0.1.16`
 
-Discovers and safely invokes declared agent-memory capabilities; storage formats and ranking are not promised. Only the listed members are supported.
+Discovers and safely invokes declared agent-memory capabilities, including portable backup and durable purge lifecycle; provider ranking is not promised. Only the listed members are supported.
 
 Supported members:
 
 - `available?`
+- `backup_dry_run_import`
 - `backup_export`
 - `backup_import`
+- `backup_purge`
+- `backup_validate`
 - `capabilities`
 - `capability_available?`
 - `chat_context_lines`
 - `chat_instructions`
 - `contract_version`
 - `prompt_context`
+- `provider`
 - `providers`
+- `purge_operation_recorded?`
 - `selected_provider`
 - `selected_review_memories`
 - `selective_deletion`
 - `user_purge`
 
+### `Syrus::Host::MemoryBackup`
+
+Since: `0.1.16`
+
+Defines and validates the versioned streaming syrus.memory-backup interchange format; provider-private storage is not promised. Only the listed members are supported.
+
+Supported members:
+
+- `CONFLICT_POLICIES`
+- `Error`
+- `FORMAT`
+- `ImportResult`
+- `InvalidBackup`
+- `LimitExceeded`
+- `Result`
+- `UnsupportedVersion`
+- `VERSION`
+
 ### `Syrus::Host::MemoryStore`
 
 Since: `0.1.16`
 
-Defines memory-store contract version 1, capability contexts, and provider declarations; storage formats are not promised. Only the listed members are supported.
+Defines memory-store contract version 1, capability contexts, and provider declarations; provider-private storage is not promised. Only the listed members are supported.
 
 Supported members:
 

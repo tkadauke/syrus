@@ -109,6 +109,22 @@ module AgentMemory
         .map { |entry| { id: entry.id, revision: entry.updated_at.iso8601, content: entry.content } }
     end
 
+    def self.backup_export(context)
+      return if context.user.blank?
+
+      Enumerator.new do |records|
+        Entry.active.where(user_id: context.user.id).includes(:repository).order(:id).find_each do |entry|
+          records << portable_record(entry)
+        end
+      end
+    end
+
+    def self.backup_import(context)
+      return if context.user.blank?
+
+      Importer.new(context).call
+    end
+
     def self.selective_deletion(context)
       return if context.user.blank?
 
@@ -123,6 +139,29 @@ module AgentMemory
       Entry.where(user_id: context.user&.id).find_each(&:destroy!)
       true
     end
+
+    def self.portable_record(entry)
+      {
+        "portable_id" => entry.portable_id,
+        "kind" => entry.kind,
+        "scope" => entry.scope,
+        "repository" => entry.repository && { "owner" => entry.repository.owner, "name" => entry.repository.name },
+        "content" => entry.content,
+        "visibility" => entry.visibility.presence || (entry.published? ? "repository" : "private"),
+        "confidence" => entry.confidence,
+        "created_at" => entry.created_at.iso8601(6),
+        "updated_at" => entry.updated_at.iso8601(6),
+        "provenance" => { "provider" => "agent_memory", "source_type" => entry.source_type }.compact,
+        "provider_metadata" => {
+          "org.syrus.agent_memory" => {
+            "author" => entry.author,
+            "last_verified_at" => entry.last_verified_at&.iso8601(6),
+            "expires_at" => entry.expires_at&.iso8601(6)
+          }.compact
+        }
+      }
+    end
+    private_class_method :portable_record
 
     def self.label_for(entry)
       scope_suffix = entry.scope == "repository" ? "/#{entry.scope_id}" : ""

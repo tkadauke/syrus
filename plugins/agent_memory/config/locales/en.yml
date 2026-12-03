@@ -1,0 +1,11 @@
+en:
+  server:
+    agent_memory:
+      memory_backups:
+        choose_file: "Choose a backup file."
+        preview_expired: "Preview expired. Validate the backup again."
+        configured_provider: "The configured memory provider"
+        unsupported: "%{provider} does not support %{operation}."
+        operations:
+          backup_export: "backup downloads"
+          backup_import: "backup imports"

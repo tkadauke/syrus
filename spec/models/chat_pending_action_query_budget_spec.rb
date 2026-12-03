@@ -191,7 +191,8 @@ RSpec.describe ChatPendingActionConfirmationJob, "query budget" do
       ChatSession.where(id: chat.id).destroy_all
       Coworkers::Coworker.where(id: coworker.id).destroy_all
       Repository.where(id: repository.id).destroy_all
-      User.where(id: [ owner.id, participant.id, share_recipient.id ]).destroy_all
+      User.where(id: [ owner.id, participant.id, share_recipient.id ])
+        .find_each { |user| complete_memory_offboarding!(user) }
       ActiveRecord::Base.connection_handler.clear_all_connections!
     end
 

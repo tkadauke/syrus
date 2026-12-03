@@ -13,7 +13,7 @@ RSpec.describe "RetentionPruner concurrency" do
 
   after do
     Notification.delete_all
-    @user&.destroy!
+    complete_memory_offboarding!(@user)
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 

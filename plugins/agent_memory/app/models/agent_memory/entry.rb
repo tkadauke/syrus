@@ -20,18 +20,21 @@ module AgentMemory
     scope :for_user, ->(user) { where(user_id: user.is_a?(Syrus::Host::UserRecord) ? user.id : user) }
     belongs_to :deleted_by_user, class_name: "::User", optional: true
     belongs_to :repository, class_name: "::Repository", optional: true, foreign_key: :scope_id
-    has_many :audit_events, -> { order(created_at: :asc, id: :asc) }, class_name: "AgentMemory::AuditEvent", foreign_key: :entry_id, inverse_of: :entry
+    has_many :audit_events, -> { order(created_at: :asc, id: :asc) }, class_name: "AgentMemory::AuditEvent",
+      foreign_key: :entry_id, inverse_of: :entry, dependent: :destroy
 
     enum :kind, KIND.index_with(&:itself), validate: true
     enum :scope, SCOPE.index_with(&:itself), validate: true
 
     validates :content, presence: true, length: { maximum: CONTENT_MAX_LENGTH }
+    validates :portable_id, presence: true, uniqueness: true
     validate :scope_id_matches_scope
     validate :published_only_for_repository_scope
     validate :deleted_by_requires_deleted_at
 
     after_create :emit_created_audit_event
     after_update :emit_updated_audit_event
+    before_validation :assign_portable_id, on: :create
 
     scope :active, -> { where(deleted_at: nil) }
     scope :deleted, -> { where.not(deleted_at: nil) }
@@ -69,6 +72,10 @@ module AgentMemory
     end
 
     private
+
+    def assign_portable_id
+      self.portable_id ||= SecureRandom.uuid
+    end
 
     def emit_created_audit_event
       AuditEvent.record!(

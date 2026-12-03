@@ -10,7 +10,7 @@ module Syrus
       ChatInstructionsContext = Data.define(:request_id)
       ReviewSelectionContext = Data.define(:user, :repository_id, :ids)
       BackupExportContext = Data.define(:user)
-      BackupImportContext = Data.define(:user, :source)
+      BackupImportContext = Data.define(:user, :records, :conflict_policy, :dry_run)
       SelectiveDeletionContext = Data.define(:user, :ids)
       UserPurgeContext = Data.define(:user)
 
@@ -39,8 +39,8 @@ module Syrus
         context: MemoryStore::ReviewSelectionContext, returns: MemoryStore::REVIEW_MEMORIES
       capability :backup_export, composition: :first_claim, absent: nil, tier: :provisional,
         context: MemoryStore::BackupExportContext, returns: Object
-      capability :backup_import, composition: :first_claim, absent: false, tier: :provisional,
-        context: MemoryStore::BackupImportContext, returns: [ TrueClass, FalseClass ]
+      capability :backup_import, composition: :first_claim, absent: nil, tier: :provisional,
+        context: MemoryStore::BackupImportContext, returns: Object
       capability :selective_deletion, composition: :first_claim, absent: false, tier: :provisional,
         context: MemoryStore::SelectiveDeletionContext, returns: [ TrueClass, FalseClass ]
       capability :user_purge, composition: :first_claim, absent: false, tier: :provisional,

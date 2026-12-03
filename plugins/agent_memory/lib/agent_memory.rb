@@ -26,7 +26,7 @@ module AgentMemory
     default_enabled true
     disableable true
     provides memory_store: "AgentMemory::Store", key: :agent_memory,
-      provisional: %i[prompt_context chat_context_lines chat_instructions selected_review_memories selective_deletion user_purge]
+      provisional: %i[prompt_context chat_context_lines chat_instructions selected_review_memories backup_export backup_import selective_deletion user_purge]
     provides sidebar_pages: "AgentMemory::SidebarPages"
     toolkit workflow_tools: "AgentMemory::McpToolSet", chat_tools: "AgentMemory::ChatToolSet", permissions: "AgentMemory::PermissionProvider"
     surface filter_subjects: { memory: { model: "AgentMemory::Entry", chips: FILTER_CHIPS } }
@@ -37,6 +37,9 @@ module AgentMemory
     route :post, "/api/v1/app/memories/:id/publish", to: "api/v1/app/memories#publish"
     route :delete, "/api/v1/app/memories/:id/publish", to: "api/v1/app/memories#unpublish"
     route :get, "/api/v1/app/memories/metadata", to: "api/v1/app/memories#metadata"
+    route :get, "/api/v1/app/memories/backup", to: "api/v1/app/memory_backups#show"
+    route :post, "/api/v1/app/memories/backup/preview", to: "api/v1/app/memory_backups#preview"
+    route :post, "/api/v1/app/memories/backup/import", to: "api/v1/app/memory_backups#create"
     route :get, "/api/v1/app/memories/:id/audit_events", to: "api/v1/app/memories#audit_events"
     frontend routes: { "agent_memory/Memories" => "app/frontend/routes/Memories.tsx" },
         i18n: [ "app/frontend/i18n/locales/*/agent_memory.json" ]

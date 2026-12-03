@@ -14,9 +14,12 @@ import {
   fetchMemoriesMetadata,
   fetchMemoryAuditEvents,
   publishMemory,
+  previewMemoryBackup,
+  importMemoryBackup,
   unpublishMemory,
   updateMemory,
   type MemoriesPayload,
+  type MemoriesMetadata,
   type MemoryAuditEvent,
   type MemoryAuditEventActor,
   type MemoryKind,
@@ -25,8 +28,10 @@ import {
 } from "../api/memories"
 import { CloseIcon } from "@app/components/CloseIcon"
 import { FilterBar } from "@app/components/FilterBar"
+import { Input } from "@app/components/Input"
 import { NoticeToast } from "@app/components/NoticeToast"
 import { Select } from "@app/components/Select"
+import { UnderlineTabs } from "@app/components/Tabs"
 import { Markdown } from "@app/lib/Markdown"
 import { useConfirm } from "@app/hooks/useConfirm"
 import { Button, buttonClasses } from "@app/components/Button"
@@ -58,13 +63,19 @@ export function MemoriesRoute() {
   const { t } = useT("agent_memory")
   usePageTitle(t("heading"))
   const location = useLocation()
-  const search = location.search || ""
+  const activeTab = new URLSearchParams(location.search).get("tab") === "backup" ? "backup" : "memories"
+  const search = searchWithoutTab(location.search)
   const [notice, setNotice] = useState<string | null>(null)
   const memories = useQuery({
+    enabled: activeTab === "memories",
     queryKey: ["memories", search],
     queryFn: () => fetchMemories(search)
   })
   const metadata = useQuery({ queryKey: ["memories", "metadata"], queryFn: fetchMemoriesMetadata, staleTime: Infinity })
+  const tabItems = [
+    { key: "memories", label: t("tab_memories"), to: tabPath(location.pathname, location.search, "memories") },
+    { key: "backup", label: t("tab_backup_restore"), to: tabPath(location.pathname, location.search, "backup") }
+  ]
 
   return (
     <Page.Root aria-label={t("aria_memories")} gutter="responsive" size="wide">
@@ -73,11 +84,16 @@ export function MemoriesRoute() {
         <Page.Description className="max-w-2xl">{t("description")}</Page.Description>
       </Page.Header>
 
+      <Page.Nav>
+        <UnderlineTabs activeKey={activeTab} ariaLabel={t("tabs_aria")} items={tabItems} />
+      </Page.Nav>
+
       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
-      {memories.isPending || metadata.isPending ? <Notice>{t("loading")}</Notice> : null}
-      {memories.isError ? <MemoriesError error={memories.error} /> : null}
+      {metadata.isPending || (activeTab === "memories" && memories.isPending) ? <Notice>{t("loading")}</Notice> : null}
+      {activeTab === "memories" && memories.isError ? <MemoriesError error={memories.error} /> : null}
       {metadata.isError ? <MemoriesError error={metadata.error} /> : null}
-      {memories.isSuccess && metadata.isSuccess ? (
+      {activeTab === "backup" && metadata.isSuccess ? <MemoryBackupControls metadata={metadata.data} onNotice={setNotice} /> : null}
+      {activeTab === "memories" && memories.isSuccess && metadata.isSuccess ? (
         <MemoriesView
           onNotice={setNotice}
           payload={{
@@ -85,11 +101,120 @@ export function MemoriesRoute() {
             kinds: metadata.data.kinds,
             scopes: metadata.data.scopes,
             repositories: metadata.data.repositories,
+            provider: metadata.data.provider,
             controls: metadata.data.controls
           }}
         />
       ) : null}
     </Page.Root>
+  )
+}
+
+function searchWithoutTab(search: string) {
+  const params = new URLSearchParams(search)
+  params.delete("tab")
+  const query = params.toString()
+  return query ? `?${query}` : ""
+}
+
+function tabPath(pathname: string, search: string, tab: "memories" | "backup") {
+  const params = new URLSearchParams(search)
+  if (tab === "backup") params.set("tab", "backup")
+  else params.delete("tab")
+  const query = params.toString()
+  return query ? `${pathname}?${query}` : pathname
+}
+
+function MemoryBackupControls({ metadata, onNotice }: { metadata: MemoriesMetadata; onNotice: (message: string) => void }) {
+  const { t } = useT("agent_memory")
+  const queryClient = useQueryClient()
+  const [file, setFile] = useState<File | null>(null)
+  const [policy, setPolicy] = useState("skip")
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewMemoryBackup>> | null>(null)
+  const supportsExport = metadata.provider?.capabilities.includes("backup_export")
+  const supportsImport = metadata.provider?.capabilities.includes("backup_import")
+  const previewMutation = useMutation({
+    mutationFn: () => previewMemoryBackup(file!, policy),
+    onSuccess: setPreview
+  })
+  const importMutation = useMutation({
+    mutationFn: () => importMemoryBackup(preview!.preview_token!),
+    onSuccess: async (result) => {
+      setPreview(result)
+      await invalidateMemoryPages(queryClient)
+      onNotice(t("backup_imported"))
+    }
+  })
+
+  return (
+    <Section.Root>
+      <SectionHeading>{t("backup_heading")}</SectionHeading>
+      <Text>{t("backup_provider", { provider: metadata.provider?.name || t("backup_no_provider") })}</Text>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        {supportsExport ? (
+          <a className={buttonClasses("secondary")} href="/api/v1/app/memories/backup">
+            {t("backup_download")}
+          </a>
+        ) : (
+          <Button disabled title={t("backup_export_unsupported", { provider: metadata.provider?.name })}>
+            {t("backup_download")}
+          </Button>
+        )}
+        <label className="text-sm text-text-secondary">
+          {t("backup_file")}
+          <Input
+            className="mt-1 block"
+            disabled={!supportsImport}
+            fullWidth={false}
+            onChange={(event) => {
+              setFile(event.target.files?.[0] || null)
+              setPreview(null)
+            }}
+            type="file"
+            accept=".jsonl,application/x-ndjson"
+          />
+        </label>
+        <label className="text-sm text-text-secondary">
+          {t("backup_conflict_policy")}
+          <Select
+            className="mt-1 block"
+            disabled={!supportsImport}
+            value={policy}
+            onChange={(event) => {
+              setPolicy(event.target.value)
+              setPreview(null)
+            }}
+          >
+            <option value="skip">{t("backup_policy_skip")}</option>
+            <option value="overwrite">{t("backup_policy_overwrite")}</option>
+            <option value="fail">{t("backup_policy_fail")}</option>
+          </Select>
+        </label>
+        <Button disabled={!supportsImport || !file || previewMutation.isPending} onClick={() => previewMutation.mutate()} variant="secondary">
+          {t("backup_preview")}
+        </Button>
+      </div>
+      {!supportsImport ? (
+        <Text className="mt-2">{t("backup_import_unsupported", { provider: metadata.provider?.name || t("backup_no_provider") })}</Text>
+      ) : null}
+      {previewMutation.error ? <Notice tone="danger">{String(previewMutation.error)}</Notice> : null}
+      {preview ? (
+        <div className="mt-4 space-y-2">
+          <Text>{t("backup_preview_counts", preview.counts)}</Text>
+          {preview.transformations.length ? <Text>{t("backup_transformations", { count: preview.transformations.length })}</Text> : null}
+          {preview.failures.map((failure, index) => (
+            <Notice key={index} tone="danger">
+              {failure.error}
+            </Notice>
+          ))}
+          {preview.preview_token ? (
+            <Button disabled={importMutation.isPending || preview.failures.length > 0} onClick={() => importMutation.mutate()} variant="primary">
+              {t("backup_confirm_import")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </Section.Root>
   )
 }
 

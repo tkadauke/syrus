@@ -1,0 +1,11 @@
+de:
+  server:
+    agent_memory:
+      memory_backups:
+        choose_file: "Wähle eine Sicherungsdatei aus."
+        preview_expired: "Die Vorschau ist abgelaufen. Prüfe die Sicherung erneut."
+        configured_provider: "Der konfigurierte Speicheranbieter"
+        unsupported: "%{provider} unterstützt %{operation} nicht."
+        operations:
+          backup_export: "das Herunterladen von Sicherungen"
+          backup_import: "das Importieren von Sicherungen"

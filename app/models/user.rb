@@ -4,6 +4,8 @@ class User < ApplicationRecord
   # The User ranks first in the row-lock order (NY40); its dependents'
   # destroy cascades lock their subtrees, so the User row comes before them.
   before_destroy(prepend: true) { self.class.lock.where(id: id).to_a }
+  before_destroy(prepend: true) { throw(:abort) unless MemoryOffboarding.deletion_allowed?(self) }
+
 
   after_commit -> { App::DashboardChromeCache.invalidate_user!(id) }, if: :dashboard_chrome_cache_relevant_change?
   has_many :approval_provider_delegations, foreign_key: :owner_user_id, dependent: :destroy
@@ -243,6 +245,18 @@ class User < ApplicationRecord
 
   normalizes :email_address, with: ->(e) { e.strip.downcase }
   normalizes :github_handle, with: ->(h) { h.to_s.delete_prefix("@").strip.presence }
+
+  def begin_memory_offboarding! = MemoryOffboarding.prepare!(self)
+
+  # Start capability-declared memory purges before Active Record opens the
+  # destroy transaction. Creating the operation from a before_destroy callback
+  # would roll it back when that callback aborts the first destroy attempt.
+  def destroy
+    return super unless persisted?
+    return false unless begin_memory_offboarding!
+
+    super
+  end
 
   # Accepts either a bare Muse API key or the JSON credential document, and
   # answers the key either way. Anything unparseable is returned untouched so a

@@ -138,6 +138,6 @@ RSpec.describe "Syrus CLI inside workflow runtime", :ci_only do
   def cleanup_records
     Job.where(id: @job.id).destroy_all if defined?(@job) && @job&.persisted?
     Repository.where(id: @repository.id).destroy_all if defined?(@repository) && @repository&.persisted?
-    User.where(id: @user.id).destroy_all if defined?(@user) && @user&.persisted?
+    complete_memory_offboarding!(@user) if defined?(@user) && @user&.persisted?
   end
 end

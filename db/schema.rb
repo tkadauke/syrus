@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_223409) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_223812) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -180,8 +180,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_223409) do
     t.datetime "last_verified_at"
     t.datetime "expires_at"
     t.string "visibility"
+    t.string "portable_id", null: false
     t.index ["deleted_at"], name: "index_agent_memory_entries_on_deleted_at"
     t.index ["deleted_by_user_id"], name: "index_agent_memory_entries_on_deleted_by_user_id"
+    t.index ["portable_id"], name: "index_agent_memory_entries_on_portable_id", unique: true
     t.index ["scope_id", "published", "scope"], name: "index_agent_memory_entries_on_scope_id_and_published_and_scope"
     t.index ["user_id", "scope", "scope_id"], name: "index_agent_memory_entries_on_user_id_and_scope_and_scope_id"
   end
@@ -2806,6 +2808,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_223409) do
     t.index ["surface", "sidecar_mode", "created_at"], name: "idx_mcp_tool_usages_surface_sidecar_mode_window"
     t.index ["user_id"], name: "index_mcp_tool_usages_on_user_id"
     t.index ["workflow_id"], name: "index_mcp_tool_usages_on_workflow_id"
+  end
+
+  create_table "memory_purge_operations", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "provider_key", null: false
+    t.string "provider_name", null: false
+    t.string "state", default: "pending", null: false
+    t.integer "attempts", default: 0, null: false
+    t.text "last_error"
+    t.datetime "completed_at"
+    t.datetime "overridden_at"
+    t.integer "overridden_by_user_id"
+    t.text "override_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "provider_key"], name: "index_memory_purges_on_user_and_provider", unique: true
+    t.index ["user_id"], name: "index_memory_purge_operations_on_user_id"
   end
 
   create_table "merge_train_members", force: :cascade do |t|

@@ -20,6 +20,64 @@ describe("MemoriesRoute", () => {
     expect(await screen.findByRole("main", { name: "Memories" })).toBeInTheDocument()
   })
 
+  it("shows provider-aware backup and restore controls", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(memoriesPayload())))
+
+    renderRoute(<MemoriesRoute />, "/app-shell/memories")
+
+    expect(await screen.findByText("Use Rails for the app.")).toBeInTheDocument()
+    expect(screen.queryByText("Memory provider: Agent Memory")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("link", { name: "Backup & restore" }))
+
+    expect(await screen.findByText("Memory provider: Agent Memory")).toBeInTheDocument()
+    expect(screen.queryByText("Use Rails for the app.")).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Download backup" })).toHaveAttribute("href", "/api/v1/app/memories/backup")
+    expect(screen.getByRole("button", { name: "Validate and preview" })).toBeDisabled()
+    expect(screen.getByLabelText("Conflicts")).toHaveValue("skip")
+  })
+
+  it("uploads backups with authenticated form handling and renders the dry-run preview", async () => {
+    document.head.innerHTML = '<meta name="csrf-token" content="memory-csrf-token">'
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+      if (String(input) === "/api/v1/app/memories/backup/preview") {
+        return Promise.resolve(
+          jsonResponse({
+            provider: memoriesPayload().provider,
+            preview_token: "signed-preview",
+            dry_run: true,
+            counts: { created: 1, skipped: 2, conflicted: 0, transformed: 0, failed: 0 },
+            transformations: [],
+            conflicts: [],
+            failures: [],
+            validation: { record_count: 3, byte_count: 123, checksum: "abc" }
+          })
+        )
+      }
+      return Promise.resolve(jsonResponse(memoriesPayload()))
+    })
+
+    renderRoute(<MemoriesRoute />, "/app-shell/memories")
+
+    fireEvent.click(await screen.findByRole("link", { name: "Backup & restore" }))
+    const file = new File(["backup"], "memory.jsonl", { type: "application/x-ndjson" })
+    fireEvent.change(await screen.findByLabelText("Backup file"), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }))
+
+    expect(await screen.findByText("Preview: 1 new, 2 unchanged, 0 conflicts, 0 failures.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Confirm import" })).toBeInTheDocument()
+    const previewRequest = fetchSpy.mock.calls.find(([input]) => String(input) === "/api/v1/app/memories/backup/preview")
+    expect(previewRequest?.[1]).toEqual(
+      expect.objectContaining({
+        method: "POST",
+        credentials: "same-origin",
+        headers: expect.objectContaining({ Accept: "application/json", "X-CSRF-Token": "memory-csrf-token" }),
+        body: expect.any(FormData)
+      })
+    )
+    expect((previewRequest?.[1]?.body as FormData).get("backup")).toBe(file)
+    expect((previewRequest?.[1]?.body as FormData).get("conflict_policy")).toBe("skip")
+  })
+
   it("renders filters, admin owner column, rows, and pagination", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() =>
       Promise.resolve(
@@ -348,6 +406,7 @@ function memoriesPayload(overrides: Record<string, unknown> = {}) {
     kinds: ["user_pref", "project_fact", "feedback", "reference", "decision"],
     scopes: ["global", "repository"],
     repositories: [{ id: 3, name: "acme/widgets" }],
+    provider: { key: "agent_memory", name: "Agent Memory", plugin: "agent_memory", capabilities: ["backup_export", "backup_import", "user_purge"] },
     filter: { and: [] },
     deleted: false,
     controls: {
