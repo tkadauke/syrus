@@ -31,6 +31,7 @@ import { FilterBar } from "@app/components/FilterBar"
 import { Input } from "@app/components/Input"
 import { NoticeToast } from "@app/components/NoticeToast"
 import { Select } from "@app/components/Select"
+import { UnderlineTabs } from "@app/components/Tabs"
 import { Markdown } from "@app/lib/Markdown"
 import { useConfirm } from "@app/hooks/useConfirm"
 import { Button, buttonClasses } from "@app/components/Button"
@@ -62,13 +63,19 @@ export function MemoriesRoute() {
   const { t } = useT("agent_memory")
   usePageTitle(t("heading"))
   const location = useLocation()
-  const search = location.search || ""
+  const activeTab = new URLSearchParams(location.search).get("tab") === "backup" ? "backup" : "memories"
+  const search = searchWithoutTab(location.search)
   const [notice, setNotice] = useState<string | null>(null)
   const memories = useQuery({
+    enabled: activeTab === "memories",
     queryKey: ["memories", search],
     queryFn: () => fetchMemories(search)
   })
   const metadata = useQuery({ queryKey: ["memories", "metadata"], queryFn: fetchMemoriesMetadata, staleTime: Infinity })
+  const tabItems = [
+    { key: "memories", label: t("tab_memories"), to: tabPath(location.pathname, location.search, "memories") },
+    { key: "backup", label: t("tab_backup_restore"), to: tabPath(location.pathname, location.search, "backup") }
+  ]
 
   return (
     <Page.Root aria-label={t("aria_memories")} gutter="responsive" size="wide">
@@ -77,28 +84,45 @@ export function MemoriesRoute() {
         <Page.Description className="max-w-2xl">{t("description")}</Page.Description>
       </Page.Header>
 
+      <Page.Nav>
+        <UnderlineTabs activeKey={activeTab} ariaLabel={t("tabs_aria")} items={tabItems} />
+      </Page.Nav>
+
       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
-      {memories.isPending || metadata.isPending ? <Notice>{t("loading")}</Notice> : null}
-      {memories.isError ? <MemoriesError error={memories.error} /> : null}
+      {metadata.isPending || (activeTab === "memories" && memories.isPending) ? <Notice>{t("loading")}</Notice> : null}
+      {activeTab === "memories" && memories.isError ? <MemoriesError error={memories.error} /> : null}
       {metadata.isError ? <MemoriesError error={metadata.error} /> : null}
-      {memories.isSuccess && metadata.isSuccess ? (
-        <>
-          <MemoryBackupControls metadata={metadata.data} onNotice={setNotice} />
-          <MemoriesView
-            onNotice={setNotice}
-            payload={{
-              ...memories.data,
-              kinds: metadata.data.kinds,
-              scopes: metadata.data.scopes,
-              repositories: metadata.data.repositories,
-              provider: metadata.data.provider,
-              controls: metadata.data.controls
-            }}
-          />
-        </>
+      {activeTab === "backup" && metadata.isSuccess ? <MemoryBackupControls metadata={metadata.data} onNotice={setNotice} /> : null}
+      {activeTab === "memories" && memories.isSuccess && metadata.isSuccess ? (
+        <MemoriesView
+          onNotice={setNotice}
+          payload={{
+            ...memories.data,
+            kinds: metadata.data.kinds,
+            scopes: metadata.data.scopes,
+            repositories: metadata.data.repositories,
+            provider: metadata.data.provider,
+            controls: metadata.data.controls
+          }}
+        />
       ) : null}
     </Page.Root>
   )
+}
+
+function searchWithoutTab(search: string) {
+  const params = new URLSearchParams(search)
+  params.delete("tab")
+  const query = params.toString()
+  return query ? `?${query}` : ""
+}
+
+function tabPath(pathname: string, search: string, tab: "memories" | "backup") {
+  const params = new URLSearchParams(search)
+  if (tab === "backup") params.set("tab", "backup")
+  else params.delete("tab")
+  const query = params.toString()
+  return query ? `${pathname}?${query}` : pathname
 }
 
 function MemoryBackupControls({ metadata, onNotice }: { metadata: MemoriesMetadata; onNotice: (message: string) => void }) {

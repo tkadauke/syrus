@@ -25,7 +25,12 @@ describe("MemoriesRoute", () => {
 
     renderRoute(<MemoriesRoute />, "/app-shell/memories")
 
+    expect(await screen.findByText("Use Rails for the app.")).toBeInTheDocument()
+    expect(screen.queryByText("Memory provider: Agent Memory")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("link", { name: "Backup & restore" }))
+
     expect(await screen.findByText("Memory provider: Agent Memory")).toBeInTheDocument()
+    expect(screen.queryByText("Use Rails for the app.")).not.toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Download backup" })).toHaveAttribute("href", "/api/v1/app/memories/backup")
     expect(screen.getByRole("button", { name: "Validate and preview" })).toBeDisabled()
     expect(screen.getByLabelText("Conflicts")).toHaveValue("skip")
@@ -53,6 +58,7 @@ describe("MemoriesRoute", () => {
 
     renderRoute(<MemoriesRoute />, "/app-shell/memories")
 
+    fireEvent.click(await screen.findByRole("link", { name: "Backup & restore" }))
     const file = new File(["backup"], "memory.jsonl", { type: "application/x-ndjson" })
     fireEvent.change(await screen.findByLabelText("Backup file"), { target: { files: [file] } })
     fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }))
