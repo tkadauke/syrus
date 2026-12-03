@@ -9552,6 +9552,32 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :operator_review_repeated_failure_circuit)).to have_attributes(auto_executable: false)
   end
 
+  # A grade loop moved on past an iteration whose grader died; the loop then
+  # stopped for its own reason. The retry planned for the old iteration is
+  # always skipped ("source step superseded by a later loop iteration"), and
+  # that skip spends budget, so planning it every pass only burned the budget.
+  it "does not plan a retry for a failure in a loop iteration a later one superseded" do
+    job.update_columns(state: "failed")
+    workflow.steps.delete_all
+    workflow.update_columns(state: "failed", started_at: 30.minutes.ago, finished_at: 5.minutes.ago)
+    create = lambda do |kind, position, iteration, state|
+      workflow.steps.create!(kind: kind, position: position, state: state, loop_id: "grade-loop", iteration: iteration,
+                             finished_at: 10.minutes.ago)
+    end
+    old_grader = create.call("grader", 1, 1, "failed")
+    old_run = old_grader.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "failed", agent_outcome: "worker_died",
+                                      finished_at: 20.minutes.ago)
+    old_run.create_run_failure_classification!(classification: "worker_died", retryable: true, confidence: 1.0,
+                                               reason: "worker restarted", classified_at: 20.minutes.ago)
+    create.call("grader_fanout", 2, 2, "succeeded")
+    create.call("grader", 3, 2, "failed")
+    create.call("grader_collect", 4, 2, "failed")
+
+    result = reconcile(run_id: old_run.id)
+
+    expect(kind(result, :retryable_run_failure)).to be_nil
+  end
+
   it "resets the repeated-failure circuit when the app revision changes" do
     now = Time.zone.parse("2026-09-21 15:13:00 UTC")
     job.update_columns(state: "failed")

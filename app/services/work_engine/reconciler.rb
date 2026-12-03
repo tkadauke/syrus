@@ -3431,6 +3431,12 @@ module WorkEngine
     def classify_retryable_failures
       runs.select(&:failed?).filter_map do |run|
         next if run.job&.closed?
+        # A later iteration of the same loop moved on past this failure: the
+        # retry it would plan is always skipped as superseded (F22), and that
+        # skip spends budget, so planning it every pass only burned the budget.
+        # A unit whose remediation rebuilds it (a merge train) is the exception:
+        # its rebuild keys off an earlier iteration and is no such retry.
+        next if run.step&.superseded_by_later_loop_iteration? && !rebuilds_unit?(run)
         # Re-driven as a stranded stacked publication instead; the retry
         # ladder would only replay the same failure.
         next if stranded_stacked_publication_for(run)
@@ -3489,6 +3495,12 @@ module WorkEngine
             "Run ##{run.id} failed with a retryable classification."
         )
       end
+    end
+
+    def rebuilds_unit?(run)
+      Remediation::Resolver.call(step: run.step, workflow: run.workflow).rebuild_unit?
+    rescue ArgumentError
+      false
     end
 
     def classify_repeated_failure_circuits

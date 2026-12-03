@@ -5165,6 +5165,33 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F210. The reconciler planned retries of a loop iteration a later one superseded -- fixed
+
+**Invariant.** As F203: the reconciler flags a retryable failure only when
+its repair can act on it, and a refused plan must not spend the retry budget
+every pass.
+
+**Counterexample.** Found by F209's fuzz reproduction. A deploy restart
+killed iteration 1's grader (`worker_died`, retryable), and the loop moved
+on to later iterations. `classify_retryable_failures` kept flagging the old
+iteration's Run. Each attempt it planned was skipped as "source step
+superseded by a later loop iteration", the executor-side guard F22 added.
+That skip is not budget-exempt, so every pass planned one and spent budget
+until the ladder was exhausted: 67 ticks of churn in the reproduction.
+
+**Fix.** The classifier skips a failure whose Step a later loop iteration
+superseded. A unit whose remediation rebuilds it is the exception: a merge
+train's rebuild keys off an earlier iteration, which is why F22 left the
+Workflow-level classifiers alone. The first attempt at this fix broke
+`terminal_bundle_train_final_fix_rebuilds`, which pinned that exception.
+Spec first: "does not plan a retry for a failure in a loop iteration a
+later one superseded".
+
+Open (Lead L34): after F210 the reproduction still ends stuck, with its Job
+`running` behind a failed Workflow. The extra iteration the restart cost
+made a later automatic retry run one more round, and the failure that
+followed did not move the Job to `failed`. Not yet traced.
+
 ## F209. A grade-loop retry from the recovery plan crashed on its succeeded fanout -- fixed
 
 **Invariant.** An automatic retry the recovery plan authorizes can execute:
@@ -6322,6 +6349,19 @@ the original.
 since. Specs first: "skips a Run that heartbeated after the plan observed it
 stale" failed with the Run failed; "still fails a Run whose heartbeat has not
 moved since the plan" passes both before and after.
+
+## L35. Fuzz seed 20261204 iteration 7: paused rebase did not hold — lead, not traced
+
+`stacked_validation_repair_still_failing_never_publishes`, with three
+injected events, violated the `paused_rebase_holds` invariant after 5 ticks
+(JOB-1 approved and manually paused, JOB-2 running). The reproduction is in
+`tmp/simulator_fuzz/` (untracked). Next pass: replay it and decide whether
+it is a real bug or a false positive.
+
+## L34. A Job left running behind a failed Workflow after a grade-loop retry — lead, not traced
+
+See F210. Reproduction: seed 20261204, iteration 9, with F209 and F210
+applied.
 
 ## L33. A barrier-cancelled queued Step with no review in flight is reconciled to cancelled — fixed by F206
 
