@@ -120,6 +120,7 @@ reference `Current.user` stay covered by this audit too.
 
 ```yaml current_user_scope_files
 per-user/private:
+  - plugins/agent_memory/app/controllers/api/v1/app/memory_backups_controller.rb
   - app/controllers/api/v1/app/auth_controller.rb
   - app/controllers/api/v1/app/bootstrap_controller.rb
   - app/controllers/api/v1/app/bug_reports_controller.rb

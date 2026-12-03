@@ -13,7 +13,7 @@ RSpec.describe "Chat ingress idempotency concurrency", type: :request do
 
   after do
     ChatSession.where(id: @chat.id).destroy_all
-    User.where(id: @user.id).destroy_all
+    complete_memory_offboarding!(@user)
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 

@@ -4,7 +4,8 @@ RSpec.describe PendingActionTransition, :ci_only do
   self.use_transactional_tests = false
 
   after do
-    User.where(email_address: "pending-action-transition-race@example.com").destroy_all
+    User.where(email_address: "pending-action-transition-race@example.com")
+      .find_each { |user| complete_memory_offboarding!(user) }
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 

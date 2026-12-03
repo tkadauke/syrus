@@ -27,7 +27,7 @@ RSpec.describe ChatShare do
 
   it "removes shares when either side is deleted" do
     described_class.create!(chat_session: chat, target: recipient, shared_by_user: owner)
-    recipient.destroy!
+    complete_memory_offboarding!(recipient)
     expect(chat.chat_shares).to be_empty
 
     described_class.create!(chat_session: chat, target: outsider, shared_by_user: owner)

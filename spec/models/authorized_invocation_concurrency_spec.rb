@@ -16,7 +16,7 @@ RSpec.describe AuthorizedInvocation, :ci_only do
     # surrounding transaction, so anything missed here is committed, and
     # unrelated specs assert an empty lease table.
     PermissionLease.where(owner_user_id: users.select(:id)).delete_all
-    users.destroy_all
+    users.find_each { |user| complete_memory_offboarding!(user) }
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 
