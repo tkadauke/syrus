@@ -42,7 +42,7 @@ module ScheduledTasks
             origin_id: task.id.to_s,
             issue_title: "Scheduled task: #{task.name}",
             issue_number: nil
-          }.merge(attributes)
+          }.merge(occurrence_job_attributes).merge(attributes)
         )
         job.advance_after_triage! if job.may_advance_after_triage?
         job

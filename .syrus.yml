@@ -734,6 +734,7 @@ grade:
         - spec/desktop/
         - spec/services/stack_base_freshness_spec.rb
         - spec/models/command_span_mysql_concurrency_spec.rb
+        - plugins/scheduled_tasks/spec/jobs/scheduled_tasks/fire_due_task_job_concurrency_spec.rb
         - spec/models/chat_pending_action_query_budget_spec.rb
         - spec/models/authorized_invocation_concurrency_spec.rb
         - spec/models/pending_action_transition_concurrency_spec.rb

@@ -48,7 +48,8 @@ module Coworkers
         origin_id: coworker.id.to_s,
         issue_title: "Scheduled coworker task: #{task.name}#{" for #{target_date}" if target_date}",
         issue_body: prompt,
-        issue_number: nil
+        issue_number: nil,
+        **occurrence_job_attributes
       )
       job.advance_after_triage! if job.may_advance_after_triage?
       workflow = Syrus::Host::WorkLauncher.instantiate(kind: "coworker_run", job: job)

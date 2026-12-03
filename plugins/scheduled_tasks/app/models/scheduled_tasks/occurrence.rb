@@ -10,7 +10,7 @@ module ScheduledTasks
     belongs_to :task, class_name: "ScheduledTasks::Task", foreign_key: :scheduled_task_id,
                       inverse_of: false
 
-    validates :due_at, presence: true, uniqueness: { scope: :scheduled_task_id }
+    validates :due_at, presence: true
 
     def job
       Syrus::Host::JobRecord.find_by(id: job_id) if job_id
