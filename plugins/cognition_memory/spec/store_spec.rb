@@ -70,7 +70,10 @@ RSpec.describe CognitionMemory::Store do
   it "describes Cognition's approval boundary in chat instructions" do
     text = described_class.chat_instructions(Syrus::Plugin::MemoryStore::ChatInstructionsContext.new(request_id: nil))
 
-    expect(text).to include("human-approved", "cognition_write_memory", "Never claim")
+    expect(text).to include(
+      "human-approved", "cognition_write_memory", "Never claim",
+      "reconnect Cognition with a write-capable key", "Retrieval continues working"
+    )
   end
 
   def create_account(user)

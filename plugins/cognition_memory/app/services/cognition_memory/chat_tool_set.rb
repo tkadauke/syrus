@@ -22,8 +22,9 @@ module CognitionMemory
     def self.write_account_for(user)
       return if user.blank?
 
-      ConnectedAccounts::Account.find_by(owner_kind: "user", owner_user_id: user.id, provider: "cognition", status: "connected")&.then do |account|
-        account if account.effective_scope_ceiling.include?("cognition.write")
+      ConnectedAccounts::Account.where(owner_kind: "user", owner_user_id: user.id,
+        provider: "cognition", status: "connected").find do |account|
+        account.effective_scope_ceiling.include?("cognition.write")
       end
     end
 
