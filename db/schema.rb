@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_223812) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_03_134948) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -2386,6 +2386,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_223812) do
     t.json "external_pr_bot_recovery"
     t.integer "filed_by_coworker_id"
     t.boolean "bug_fix", default: false, null: false
+    t.integer "scheduled_task_occurrence_id"
     t.index ["approved_by_user_id"], name: "index_jobs_on_approved_by_user_id"
     t.index ["canonical_job_id"], name: "index_jobs_on_canonical_job_id"
     t.index ["chat_goal_id", "created_at"], name: "index_jobs_on_chat_goal_id_and_created_at"
@@ -2430,6 +2431,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_223812) do
     t.index ["rollback_epic_id"], name: "index_jobs_on_rollback_epic_id"
     t.index ["rollback_of_id"], name: "index_jobs_on_rollback_of_id"
     t.index ["scheduled_task_id"], name: "index_jobs_on_scheduled_task_id"
+    t.index ["scheduled_task_occurrence_id"], name: "index_jobs_on_scheduled_task_occurrence_id", unique: true
     t.index ["slug"], name: "index_jobs_on_slug", unique: true
     t.index ["source_ref"], name: "index_jobs_on_source_ref"
     t.index ["stack_base"], name: "index_jobs_on_stack_base"

@@ -42,7 +42,8 @@ RSpec.describe ScheduledTasks::FireDueTaskJob do
         Job.create!(
           user: task.user, repository: task.repository, kind: "direct",
           scheduled_task_id: task.id, origin: "scheduled_tasks", origin_id: task.id.to_s,
-          issue_title: "Retryable scheduled work", issue_body: now.iso8601, issue_number: nil
+          issue_title: "Retryable scheduled work", issue_body: now.iso8601, issue_number: nil,
+          **occurrence_job_attributes
         )
       end
     end
@@ -108,7 +109,8 @@ RSpec.describe ScheduledTasks::FireDueTaskJob do
         Job.create!(
           user: task.user, repository: task.repository, kind: "direct",
           scheduled_task_id: task.id, origin: "scheduled_tasks", origin_id: task.id.to_s,
-          issue_title: "Retryable system work", issue_body: now.iso8601, issue_number: nil
+          issue_title: "Retryable system work", issue_body: now.iso8601, issue_number: nil,
+          **occurrence_job_attributes
         )
       end
     end

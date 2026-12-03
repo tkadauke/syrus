@@ -15,11 +15,11 @@ module ScheduledTasks
         -> { @mutex.synchronize { @entries.delete(entry) } }
       end
 
-      def for(task)
+      def for(task, occurrence: nil)
         Syrus::Host::Installer.sync!
         entries = @mutex.synchronize { @entries.reverse.dup }
         entry = entries.find { |candidate| candidate.matcher.call(task) }
-        (entry&.handler || ScheduledTasks::FireHandlers::Default).new(task)
+        (entry&.handler || ScheduledTasks::FireHandlers::Default).new(task, occurrence: occurrence)
       end
 
       def behavior_applicable?(task, behavior)

@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe "scheduled-task occurrence concurrency" do
+RSpec.describe "scheduled-task occurrence concurrency", :ci_only do
   include ActiveJob::TestHelper
 
   self.use_transactional_tests = false
@@ -30,7 +30,7 @@ RSpec.describe "scheduled-task occurrence concurrency" do
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 
-  it "converges overlapping poll cohorts in separate workers for distinct occurrences" do
+  it "converges two-worker and ten-worker poll cohorts for distinct occurrences" do
     first_due_at = Time.current.utc.change(min: 2, sec: 0, usec: 0)
     second_due_at = first_due_at + 1.hour
     exceptions_before = BackendExceptionEvent.where(job_class: ScheduledTasks::FireDueTaskJob.name).count
@@ -46,12 +46,13 @@ RSpec.describe "scheduled-task occurrence concurrency" do
       2.times { PollScheduledTasksJob.perform_now }
     end
     expect(enqueued_jobs.count { |entry| entry.fetch(:job) == ScheduledTasks::FireDueTaskJob }).to eq(2)
-    expect(run_in_worker_processes(second_due_at, count: 2)).to be_empty
+    expect(run_in_worker_processes(second_due_at, count: 10)).to be_empty
 
     expect(@task.jobs.count).to eq(2)
     expect(@task.occurrences.order(:due_at).pluck(:due_at)).to eq(
       [ first_due_at.beginning_of_hour, second_due_at.beginning_of_hour ]
     )
+    expect(@task.jobs.where(scheduled_task_occurrence_id: @task.occurrences.select(:id)).count).to eq(2)
     expect(@task.reload.last_fired_at).to eq(second_due_at)
     expect(@task.consecutive_failure_count).to eq(0)
     expect(BackendExceptionEvent.where(job_class: ScheduledTasks::FireDueTaskJob.name).count).to eq(exceptions_before)
