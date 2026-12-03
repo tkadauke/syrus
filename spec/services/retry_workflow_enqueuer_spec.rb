@@ -568,6 +568,23 @@ RSpec.describe RetryWorkflowEnqueuer do
     }.not_to change { job.reload.state }
   end
 
+  # The implemented state is restored after the retry Workflow starts, outside
+  # the retry's transaction. A Job closed in between (an operator cancel, the
+  # PR merging) was written back to implemented by a plain column write.
+  it "never restores implemented over a Job that was closed after the retry started" do
+    finish_current_run!
+    job.update!(state: "implemented")
+    allow(WorkUnits::Launcher).to receive(:start!).and_wrap_original do |original, *args, **kwargs|
+      original.call(*args, **kwargs).tap do
+        Job.find(job.id).tap { |concurrent| concurrent.update_columns(state: "closed", closure_reason: "cancelled") }
+      end
+    end
+
+    described_class.call(job: job)
+
+    expect(job.reload).to have_attributes(state: "closed", closure_reason: "cancelled")
+  end
+
   it "can enforce alternate retry provider semantics for per-job retries" do
     finish_current_run!
     job.current_run.update!(agent_provider: "claude")

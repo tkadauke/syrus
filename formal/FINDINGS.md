@@ -5165,6 +5165,30 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F201. A retry wrote a closed Job back to implemented -- fixed
+
+**Invariant.** A Job's state changes only through its events, or through a
+sanctioned column write that cannot undo a state another transaction just
+committed. A closed Job is never reopened by a column write.
+
+**Counterexample.** `RetryWorkflowEnqueuer#restore_non_failed_retry_state!`
+puts an implemented Job back to `implemented` after the retry's Workflow
+starts, because the start may lift it to running. It runs after the retry's
+transaction. It did a plain `job.reload` and then
+`update_columns(state: "implemented")` whenever the Job was not already
+implemented, whatever it was instead. A Job closed in between (an operator
+cancel, a merged PR, an Epic cancellation) was written back to implemented
+and kept its `closure_reason`. The same went for a Job that was approved or
+had failed in between. The terminal-reopen inventory (F197) lists this write;
+this is the counterexample to its old justification.
+
+**Fix.** The restore takes the Job's lineage lock, reads with a locking read,
+and writes only from `queued` or `running`, the states the retry's own start
+produces. Spec first: "never restores implemented over a Job that was closed
+after the retry started" stubs a concurrent close right after the start.
+Before the fix the Job came back `implemented` with `closure_reason:
+cancelled`.
+
 ## F200. An automatic retry executed a different plan from the one it gated on -- fixed
 
 **Invariant.** The recovery plan that authorizes an automatic retry is the

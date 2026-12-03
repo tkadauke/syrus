@@ -32,7 +32,7 @@ RSpec.describe "Column writes that can reopen a record" do
       "simulator harness",
     # Not engine records.
     "app/services/retry_workflow_enqueuer.rb#RetryWorkflowEnqueuer#restore_non_failed_retry_state!" =>
-      "a Job, not an engine record: restores the state this retry changed when it could not start",
+      "a Job, not an engine record: puts implemented back after the retry start, only from queued or running, under the Job lock",
     "app/models/local_tool_call.rb#LocalToolCall#dispatch!" => "a LocalToolCall compare-and-set claim, not an engine record"
   }.freeze
 

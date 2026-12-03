@@ -238,11 +238,22 @@ class RetryWorkflowEnqueuer
     WorkUnits::Launcher.instantiate(kind: retry_kind, job: job, artifacts: artifacts, agent_provider: agent_provider)
   end
 
+  # Starting the retry may lift the Job out of :implemented; put it back. Only
+  # from the states that start produces, read under the Job's lock: this runs
+  # after the retry's transaction, and a Job closed, approved or failed in
+  # between must keep that state, not be written back to implemented.
+  RETRY_START_STATES = %w[queued running].freeze
+
   def restore_non_failed_retry_state!(original_state)
     return unless original_state == "implemented"
-    return if job.reload.implemented?
 
-    job.update_columns(state: original_state, updated_at: Time.current)
+    Job.transaction do
+      Lineage.lock!(job)
+      job.reload(lock: true)
+      return unless job.state.in?(RETRY_START_STATES)
+
+      job.update_columns(state: original_state, updated_at: Time.current)
+    end
   end
 
   # The kind of the most recent failed workflow, when re-running it is the right
