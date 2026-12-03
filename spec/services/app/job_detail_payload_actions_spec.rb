@@ -54,6 +54,39 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     unit
   end
 
+  describe "action eligibility instrumentation" do
+    it "emits bounded child families without changing the action payload" do
+      job = Factories.job_record(user: user, repository: repo, state: "queued")
+      PerformanceLogging::Store.clear!
+      allow(PerformanceLogging).to receive(:enabled?).and_return(true)
+      allow(PerformanceLogging).to receive(:slow_phase_threshold_ms).and_return(0.0)
+
+      instrumented = described_class.actions_payload(job: job, user: user).fetch(:actions)
+      phases = PerformanceLogging::Store.recent.filter_map do |event|
+        event["phase"] if event["event"] == PerformanceLogging::SLOW_PHASE_EVENT
+      end
+
+      expect(phases).to include(
+        "job_detail.actions.core_inputs",
+        "job_detail.actions.runtime_worker_availability",
+        "job_detail.actions.retry_restart",
+        "job_detail.actions.runtime_controls",
+        "job_detail.actions.pr_landing",
+        "job_detail.actions.preview_deploy_visual",
+        "job_detail.actions.coding_local_mode",
+        "job_detail.actions.upstream_ref_movement",
+        "job_detail.actions.permissions_misc"
+      )
+
+      allow(PerformanceLogging).to receive(:enabled?).and_return(false)
+      uninstrumented = described_class.actions_payload(job: job.reload, user: user).fetch(:actions)
+
+      expect(instrumented).to eq(uninstrumented)
+    ensure
+      PerformanceLogging::Store.clear!
+    end
+  end
+
   describe "#actions_json backlog admission" do
     it "offers release from backlog instead of manual start for an unstarted backlogged direct job" do
       job = Job.create!(

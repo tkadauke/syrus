@@ -445,6 +445,44 @@ RSpec.describe PerformanceLogging do
     )
   end
 
+  it "bounds and redacts SQL summaries for protected phase families" do
+    Feature.create!(slug: "performance_logging", category: "Operations", name: "Performance logging", enabled: true)
+    Current.reset
+    stub_const("PerformanceLogging::TOP_SQL_FINGERPRINT_LIMIT", 2)
+    stub_const("PerformanceLogging::MAX_SQL_FINGERPRINTS_PER_REQUEST", 3)
+    allow(described_class).to receive(:slow_phase_threshold_ms).and_return(0.0)
+    allow(described_class).to receive(:slow_sql_threshold_ms).and_return(0.0)
+
+    described_class.with_request_context(request_id: "req-actions", path: "/jobs/42") do
+      described_class.phase("job_detail.actions.retry_restart", capture_sql_samples: false) do
+        3.times do |id|
+          described_class.record_sql(
+            { name: "Run Load", sql: "SELECT * FROM runs WHERE token = 'credential-#{id}'" },
+            2.0
+          )
+        end
+        described_class.record_sql({ name: "Workflow Load", sql: "SELECT * FROM workflows WHERE id = 9" }, 4.0)
+        described_class.record_sql({ name: "Step Load", sql: "SELECT * FROM steps WHERE id = 8" }, 3.0)
+        described_class.record_sql({ name: "Job Load", sql: "SELECT * FROM jobs WHERE id = 7" }, 100.0)
+      end
+    end
+
+    events = described_class::Store.recent
+    phase = events.find { |event| event["phase"] == "job_detail.actions.retry_restart" && event["event"] == described_class::SLOW_PHASE_EVENT }
+    fingerprints = phase.fetch("self_top_sql_fingerprints")
+
+    expect(fingerprints.size).to eq(2)
+    expect(fingerprints.first).to include(
+      "fingerprint" => "SELECT * FROM runs WHERE token = ?",
+      "query_family" => "Run Load",
+      "count" => 3,
+      "duplicate_count" => 2,
+      "total_duration_ms" => 6.0
+    )
+    expect(events.to_json).not_to include("credential-", "sample_sql", '"sql"')
+    expect(events.select { |event| event["event"] == described_class::SLOW_SQL_EVENT }).not_to be_empty
+  end
+
   it "attaches host IO pressure metadata to a slow phase when capture_host_pressure is requested" do
     Feature.create!(slug: "performance_logging", category: "Operations", name: "Performance logging", enabled: true)
     Current.reset

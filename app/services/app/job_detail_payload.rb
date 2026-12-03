@@ -1277,98 +1277,166 @@ module App
     end
 
     def actions_json
-      retry_actions = ::App::JobRetryActions.for(@job)
-      send_job_upstream_action = send_job_upstream_action_json
-      active_runtime_work = job_has_active_runtime_work?
-      configured_agent_providers = @job.user.configured_agent_providers
-      alternate_agent_options = @job.alternate_configured_agent_providers(
-        configured_agent_providers: configured_agent_providers
-      )
-      visual_review_actionable = (@job.implemented? || @job.approved?) && !active_runtime_work
-      visual_diff_actionable = (@job.implemented? || @job.approved? || @job.landing?) && !active_runtime_work
-      visual_review_enabled = (visual_review_actionable || visual_diff_actionable) && visual_review_configured?
-      writable = JobPolicy.new(@user, @job).write?
-      creator = @job.user_id == @user.id
-      mutable_runtime_job = @job.open? && !@job.backlog?
-      # Investigation Jobs share :implemented with the normal approve-and-land
-      # pipeline (it's "done, awaiting operator review" either way), but they
-      # never have a PR to approve/land -- reviewing one ends in Close, not
-      # Approve. See Workflows::Investigation.
-      approvable_job = @job.implemented? && !@job.approved? && !@job.investigation?
-      has_tracked_pr = @job.pr_number.present? || @job.external_pr_number.present?
-      coding_mode_takeover_blocked_reason = coding_mode_takeover_blocked_reason(writable: writable)
-      {
-        can_write: writable,
-        recovery_decision: retry_actions[:recovery_decision],
-        recovery_timeline: retry_actions[:recovery_timeline],
-        recovery_action: writable ? retry_actions[:recovery] : nil,
-        retry_failed_step_blocker: retry_actions[:failed_step_blocker],
-        can_override_planned_execution: writable && planned_execution_override_json[:eligible],
-        planned_execution_override_blocked_reason: planned_execution_override_json[:refusal_reason],
-        can_submit_feedback: writable && @job.state.in?(%w[implemented failed no_change_needed]),
-        can_start: creator && writable && @job.direct? && mutable_runtime_job && job_runs_count.zero? && !active_runtime_work,
-        can_release_from_backlog: writable && @job.backlog? && @job.open? && @job.may_release_from_backlog? && !active_runtime_work,
-        # Not offered while a Job is still in triage: it has not been classified
-        # yet, and parking it in the backlog only moves it from one place
-        # nothing acts on to another. Accept or Reject is the decision that
-        # actually needs making.
-        can_move_to_backlog: writable && @job.open? && !@job.triaging? && @job.may_move_to_backlog? && !active_runtime_work,
-        can_accept_triage: writable && awaiting_triage_decision?,
-        can_reject_triage: writable && awaiting_triage_decision?,
-        can_poll_feedback: writable && mutable_runtime_job && @job.pr_number.present?,
-        can_rebase: writable && mutable_runtime_job && has_tracked_pr &&
-          !RebaseWorkflowSelector.active_for_stack?(@job) &&
-          !RebaseWorkflowSelector.active_merge_train_for_stack?(@job),
-        can_check_mergeability: writable && mutable_runtime_job && has_tracked_pr,
-        can_recheck_pr_checks: writable && mutable_runtime_job && has_tracked_pr && @job.pr_checks_state.in?(%w[failing pending]),
-        can_retry_pr_ingestion: writable && mutable_runtime_job && @job.external_pr_ingest_blocked? && !active_runtime_work,
-        can_retry: writable && retry_actions[:implementation].present?,
-        can_retry_from_failed_step: writable && retry_actions[:failed_step].present?,
-        retry_failed_step_action: writable ? retry_actions[:failed_step] : nil,
-        retry_implementation_action: writable ? retry_actions[:implementation] : nil,
-        can_restart: writable && !active_runtime_work && !@job.backlog? && !@job.cron? && !@job.no_change_needed? &&
-          (
-            (@job.closed? && @job.infrastructure?) ||
-            (@job.failed? && retry_actions[:implementation].blank? && retry_actions[:failed_step].blank? && @job.landing_failure_reason.blank?)
+      core_inputs = action_eligibility_phase("core_inputs") do
+        writable = JobPolicy.new(@user, @job).write?
+        {
+          writable: writable,
+          creator: @job.user_id == @user.id,
+          mutable_runtime_job: @job.open? && !@job.backlog?
+        }
+      end
+      writable = core_inputs.fetch(:writable)
+      creator = core_inputs.fetch(:creator)
+      mutable_runtime_job = core_inputs.fetch(:mutable_runtime_job)
+
+      runtime_inputs = action_eligibility_phase("runtime_worker_availability") do
+        configured_agent_providers = @job.user.configured_agent_providers
+        {
+          active_runtime_work: job_has_active_runtime_work?,
+          configured_agent_providers: configured_agent_providers,
+          alternate_agent_options: @job.alternate_configured_agent_providers(
+            configured_agent_providers: configured_agent_providers
           ),
-        reset_job_action: reset_job_action(writable),
-        can_cancel: writable && @job.open?,
-        can_stop_landing: writable && @job.landing?,
-        can_approve: writable && approvable_job && @job.can_add_job_approval?(@user),
-        can_unapprove: writable && @job.may_unapprove?,
-        # The investigation-Job counterpart to can_approve: closes the Job
-        # successfully with closure_reason: "investigation_reported" once the
-        # operator has reviewed the submitted report. See Workflows::Investigation.
-        can_close_investigation: writable && @job.investigation? && @job.implemented?,
-        can_reopen: writable && @job.closed? && !@job.infrastructure?,
-        can_unland: writable && Unlanding::Eligibility.enabled? && unland_json(@job)[:state] == "landed",
-        can_mark_valid: writable && (@job.validity_duplicate? || @job.validity_already_implemented?),
-        can_start_chat: writable && source_chat_payload.nil? && discussion_chat.nil?,
-        can_open_in_local_mode: writable && Feature.local_mode_enabled? && (@job.implemented? || @job.approved?) && @job.linked_chat_id.nil?,
-        can_cancel_local_mode: writable && Feature.local_mode_enabled? && @job.coding?,
-        linked_chat_id: @job.linked_chat_id,
-        can_claim: writable && @job.claimed_by_user_id != @user.id,
-        can_unclaim: writable && @job.claimed_by_user_id == @user.id,
-        can_override_dependencies: writable && @user.admin?,
-        can_view_timeline: @user.admin?,
-        can_view_resource_admission_diagnostics: @user.admin?,
-        can_manage_tags: writable,
-        can_open_in_coding_mode: coding_mode_takeover_blocked_reason.nil?,
-        open_in_coding_mode_blocked_reason: coding_mode_takeover_blocked_reason,
-        can_start_preview: writable && @job.previewable? && preview_project_selection.available?,
-        can_deploy: writable && @job.deployable? && deploy_configured?,
-        can_run_visual_review: writable && visual_review_enabled && visual_review_actionable,
-        can_run_visual_diff: writable && visual_review_enabled && visual_diff_actionable && visual_diff_available?,
-        can_override_pr_checks_landing_blocker: writable && pr_checks_landing_blocker_overridable?,
-        can_override_inherited_pr_checks: writable && pr_checks_landing_blocker_overridable?,
-        can_send_job_upstream: writable && (send_job_upstream_action&.fetch(:available) || false),
-        send_job_upstream_blocked_reason: send_job_upstream_action&.fetch(:blocked_reason),
-        feedback_agent_options: alternate_agent_options,
-        rebase_agent_options: alternate_agent_options,
-        retry_agent_options: @job.retry_with_agent_providers(
-          configured_agent_providers: configured_agent_providers
-        )
-      }
+          planned_execution_override: planned_execution_override_json
+        }
+      end
+      active_runtime_work = runtime_inputs.fetch(:active_runtime_work)
+      configured_agent_providers = runtime_inputs.fetch(:configured_agent_providers)
+      alternate_agent_options = runtime_inputs.fetch(:alternate_agent_options)
+      planned_execution_override = runtime_inputs.fetch(:planned_execution_override)
+
+      retry_restart_actions = action_eligibility_phase("retry_restart") do
+        retry_actions = ::App::JobRetryActions.for(@job)
+        {
+          recovery_decision: retry_actions[:recovery_decision],
+          recovery_timeline: retry_actions[:recovery_timeline],
+          recovery_action: writable ? retry_actions[:recovery] : nil,
+          retry_failed_step_blocker: retry_actions[:failed_step_blocker],
+          can_retry: writable && retry_actions[:implementation].present?,
+          can_retry_from_failed_step: writable && retry_actions[:failed_step].present?,
+          retry_failed_step_action: writable ? retry_actions[:failed_step] : nil,
+          retry_implementation_action: writable ? retry_actions[:implementation] : nil,
+          can_restart: writable && !active_runtime_work && !@job.backlog? && !@job.cron? && !@job.no_change_needed? &&
+            (
+              (@job.closed? && @job.infrastructure?) ||
+              (@job.failed? && retry_actions[:implementation].blank? && retry_actions[:failed_step].blank? && @job.landing_failure_reason.blank?)
+            ),
+          reset_job_action: reset_job_action(writable),
+          retry_agent_options: @job.retry_with_agent_providers(
+            configured_agent_providers: configured_agent_providers
+          )
+        }
+      end
+
+      runtime_actions = action_eligibility_phase("runtime_controls") do
+        {
+          can_override_planned_execution: writable && planned_execution_override[:eligible],
+          planned_execution_override_blocked_reason: planned_execution_override[:refusal_reason],
+          can_start: creator && writable && @job.direct? && mutable_runtime_job && job_runs_count.zero? && !active_runtime_work,
+          can_release_from_backlog: writable && @job.backlog? && @job.open? && @job.may_release_from_backlog? && !active_runtime_work,
+          # Not offered while a Job is still in triage: it has not been classified
+          # yet, and parking it in the backlog only moves it from one place
+          # nothing acts on to another. Accept or Reject is the decision that
+          # actually needs making.
+          can_move_to_backlog: writable && @job.open? && !@job.triaging? && @job.may_move_to_backlog? && !active_runtime_work,
+          can_accept_triage: writable && awaiting_triage_decision?,
+          can_reject_triage: writable && awaiting_triage_decision?,
+          can_retry_pr_ingestion: writable && mutable_runtime_job && @job.external_pr_ingest_blocked? && !active_runtime_work,
+          can_cancel: writable && @job.open?,
+          can_stop_landing: writable && @job.landing?
+        }
+      end
+
+      pr_landing_actions = action_eligibility_phase("pr_landing") do
+        # Investigation Jobs share :implemented with the normal approve-and-land
+        # pipeline, but reviewing one ends in Close rather than Approve.
+        approvable_job = @job.implemented? && !@job.approved? && !@job.investigation?
+        has_tracked_pr = @job.pr_number.present? || @job.external_pr_number.present?
+        landing_blocker_overridable = writable ? pr_checks_landing_blocker_overridable? : false
+        {
+          can_poll_feedback: writable && mutable_runtime_job && @job.pr_number.present?,
+          can_rebase: writable && mutable_runtime_job && has_tracked_pr &&
+            !RebaseWorkflowSelector.active_for_stack?(@job) &&
+            !RebaseWorkflowSelector.active_merge_train_for_stack?(@job),
+          can_check_mergeability: writable && mutable_runtime_job && has_tracked_pr,
+          can_recheck_pr_checks: writable && mutable_runtime_job && has_tracked_pr && @job.pr_checks_state.in?(%w[failing pending]),
+          can_approve: writable && approvable_job && @job.can_add_job_approval?(@user),
+          can_unapprove: writable && @job.may_unapprove?,
+          can_close_investigation: writable && @job.investigation? && @job.implemented?,
+          can_reopen: writable && @job.closed? && !@job.infrastructure?,
+          can_unland: writable && Unlanding::Eligibility.enabled? && unland_json(@job)[:state] == "landed",
+          can_override_pr_checks_landing_blocker: writable && landing_blocker_overridable,
+          can_override_inherited_pr_checks: writable && landing_blocker_overridable,
+          rebase_agent_options: alternate_agent_options
+        }
+      end
+
+      visual_actions = action_eligibility_phase("preview_deploy_visual") do
+        visual_review_actionable = (@job.implemented? || @job.approved?) && !active_runtime_work
+        visual_diff_actionable = (@job.implemented? || @job.approved? || @job.landing?) && !active_runtime_work
+        visual_review_enabled = (visual_review_actionable || visual_diff_actionable) && visual_review_configured?
+        {
+          can_start_preview: writable && @job.previewable? && preview_project_selection.available?,
+          can_deploy: writable && @job.deployable? && deploy_configured?,
+          can_run_visual_review: writable && visual_review_enabled && visual_review_actionable,
+          can_run_visual_diff: writable && visual_review_enabled && visual_diff_actionable && visual_diff_available?
+        }
+      end
+
+      coding_local_actions = action_eligibility_phase("coding_local_mode") do
+        takeover_blocked_reason = coding_mode_takeover_blocked_reason(writable: writable)
+        {
+          can_start_chat: writable && source_chat_payload.nil? && discussion_chat.nil?,
+          can_open_in_local_mode: writable && Feature.local_mode_enabled? && (@job.implemented? || @job.approved?) && @job.linked_chat_id.nil?,
+          can_cancel_local_mode: writable && Feature.local_mode_enabled? && @job.coding?,
+          linked_chat_id: @job.linked_chat_id,
+          can_open_in_coding_mode: takeover_blocked_reason.nil?,
+          open_in_coding_mode_blocked_reason: takeover_blocked_reason
+        }
+      end
+
+      upstream_actions = action_eligibility_phase("upstream_ref_movement") do
+        send_job_upstream_action = send_job_upstream_action_json
+        {
+          can_send_job_upstream: writable && (send_job_upstream_action&.fetch(:available) || false),
+          send_job_upstream_blocked_reason: send_job_upstream_action&.fetch(:blocked_reason)
+        }
+      end
+
+      misc_actions = action_eligibility_phase("permissions_misc") do
+        {
+          can_submit_feedback: writable && @job.state.in?(%w[implemented failed no_change_needed]),
+          can_mark_valid: writable && (@job.validity_duplicate? || @job.validity_already_implemented?),
+          can_claim: writable && @job.claimed_by_user_id != @user.id,
+          can_unclaim: writable && @job.claimed_by_user_id == @user.id,
+          can_override_dependencies: writable && @user.admin?,
+          can_view_timeline: @user.admin?,
+          can_view_resource_admission_diagnostics: @user.admin?,
+          can_manage_tags: writable,
+          feedback_agent_options: alternate_agent_options
+        }
+      end
+
+      {
+        can_write: writable
+      }.merge(
+        retry_restart_actions,
+        runtime_actions,
+        pr_landing_actions,
+        visual_actions,
+        coding_local_actions,
+        upstream_actions,
+        misc_actions
+      )
+    end
+
+    def action_eligibility_phase(family, &block)
+      PerformanceLogging.phase(
+        "job_detail.actions.#{family}",
+        job_id: @job.id,
+        capture_sql_samples: false,
+        &block
+      )
     end
 
     def placement_recommendation_json
