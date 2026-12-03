@@ -7,6 +7,11 @@ class WorkerHostHealthSampler
       return unless instance
 
       metrics = sample(observed_at: observed_at, data_root_snapshot: data_root_snapshot)
+      # Memory host admission has promised to Runs that have not grown into
+      # it yet, beside the measured numbers it is added to.
+      if instance.role.to_s == "worker"
+        metrics[:raw_metrics] = metrics[:raw_metrics].merge(memory_booking: RunMemoryBooking.snapshot(hostname: instance.hostname, now: observed_at))
+      end
       capability_snapshot ||= WorkerCapabilities.current
       WorkerHostHealthSample.create!(
         metrics.merge(

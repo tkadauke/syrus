@@ -9,7 +9,11 @@
 #     guarded;
 #   * compute work (everything but provider-bound agent turns) is bounded by
 #     HostConcurrencyTarget, which grows while the worker is full and healthy
-#     and halves when it is pressured.
+#     and halves when it is pressured;
+#   * memory already promised to Runs admitted here that have not grown into
+#     it yet (RunMemoryBooking) counts as used: a candidate that books memory
+#     is refused unless the limit minus the working set, the bookings and its
+#     own reservation still leaves the floor.
 #
 # This replaced an allocator that charged every Run a predicted cost -- compute
 # units, learned and fallback memory reservations, a reserve held back for agent
@@ -19,6 +23,13 @@
 # Overload is now bounded by the controller's halving and by the cgroup limits
 # on spawned processes, and made cheap by the infrastructure retry of a Run a
 # worker loses -- rather than prevented by refusing work up front.
+#
+# The memory booking is the one forward-looking term, and it is deliberately
+# narrow: a measured snapshot cannot see a burst of Runs admitted within
+# seconds of each other, and a pod without cgroup delegation has no per-Run
+# limit to stop them, so a burst grew into OOM kills that took every Run on the
+# worker. A booking lasts only until the Run's processes show up in the
+# measurement, and a Run alone on a host is never refused for its own size.
 class RunHostAdmission
   Decision = Data.define(:action, :reason, :delay, :details) do
     def admit? = action == "admit"
@@ -62,12 +73,50 @@ class RunHostAdmission
     return busy("memory_headroom") if memory_headroom_low?
     return busy("grader_cpu_booked") if grader_cpu_booked?
     return busy("grader_cpu_min_unavailable") if grader_below_cpu_min?
+    if !provider_bound_candidate? && active_compute_run_count >= concurrency_target
+      return busy("concurrency_target")
+    end
+    return busy("memory_headroom") unless book_memory!
     return admit("provider_bound_step") if provider_bound_candidate?
-    return busy("concurrency_target") if active_compute_run_count >= concurrency_target
 
     book_cpu_reserving_grader!
     admit("host_capacity_available")
   end
+
+  # Runs that occupy `hostname` now: a process one of them spawned is still
+  # running there, or -- for steps that work in the workflow's shared
+  # workspace -- it is that workspace's home host and the Run shows credible
+  # current ownership (a fresh heartbeat, a recent start, or a recently
+  # touched runtime session). A distributed grader runs from an immutable
+  # checkout on whichever worker claimed it, so the workflow's home host says
+  # nothing about where it runs.
+  def self.occupying_run_scope(hostname:, excluding_run_id: nil, now: Time.current)
+    scope = Run
+      .where(state: "running")
+      .joins(step: :workflow)
+      .left_outer_joins(:spawned_processes)
+      .where(
+        [
+          "(spawned_processes.hostname = :hostname AND spawned_processes.finished_at IS NULL)",
+          "(workflows.worker_hostname = :hostname AND steps.placement_policy <> :distributed_placement " \
+            "AND (#{FRESH_HEARTBEAT_SQL} OR #{LIVE_RUNTIME_SESSION_SQL}))"
+        ].join(" OR "),
+        hostname: hostname, cutoff: now - LIVENESS_WINDOW, distributed_placement: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT
+      )
+      .distinct
+    excluding_run_id ? scope.where.not(id: excluding_run_id) : scope
+  end
+
+  def self.occupying_runs(hostname:, excluding_run_id: nil, now: Time.current)
+    occupying_run_scope(hostname:, excluding_run_id:, now:).preload(:step, :spawned_processes).to_a
+  end
+
+  FRESH_HEARTBEAT_SQL =
+    "runs.last_heartbeat_at >= :cutoff OR (runs.last_heartbeat_at IS NULL AND runs.started_at >= :cutoff)".freeze
+  LIVE_RUNTIME_SESSION_SQL =
+    "EXISTS (SELECT 1 FROM runtime_sessions rs WHERE rs.run_id = runs.id " \
+      "AND rs.state NOT IN ('failed', 'stopped') AND rs.updated_at >= :cutoff)".freeze
+  private_constant :FRESH_HEARTBEAT_SQL, :LIVE_RUNTIME_SESSION_SQL
 
   private
 
@@ -101,6 +150,62 @@ class RunHostAdmission
     return false unless grant&.below_cpu_min?
 
     run.created_at.nil? || run.created_at > now - CPU_MIN_PATIENCE
+  end
+
+  # A Run that would book memory is admitted only while the limit, less the
+  # measured working set, everything already booked here and its own
+  # reservation, still leaves MEMORY_HEADROOM_FLOOR. Two exceptions keep it
+  # from refusing work forever: a Run alone among this host's bookings is
+  # judged by the measured floor only, so a large grader still starts on an
+  # idle worker; and a Run that has waited MEMORY_BOOKING_PATIENCE stops
+  # counting its own reservation, so it starts as soon as the bookings already
+  # here leave the floor -- slower on a committed fleet, never stuck. The
+  # refusal is the reroutable busy reason, so a distributed grader moves to a
+  # worker with room in the meantime.
+  #
+  # Checked and recorded under RunMemoryBooking's lock: threads of one worker
+  # admitting together must each see the others' bookings.
+  MEMORY_BOOKING_PATIENCE = CPU_MIN_PATIENCE
+
+  def book_memory!
+    return true unless candidate_memory_reservation.bytes.positive?
+
+    RunMemoryBooking.synchronize do
+      @memory_booking = nil
+      return false if memory_booked_out?
+
+      RunMemoryBooking.record!(run.id, candidate_memory_reservation.bytes)
+      true
+    end
+  end
+
+  def memory_booked_out?
+    return false unless memory_headroom_bytes
+    return false if memory_booking.bookings.empty?
+
+    memory_available_after_booking_bytes - candidate_memory_charge_bytes < MEMORY_HEADROOM_FLOOR
+  end
+
+  def memory_available_after_booking_bytes
+    return unless memory_headroom_bytes
+
+    memory_headroom_bytes - memory_booking.booked_bytes
+  end
+
+  def candidate_memory_charge_bytes
+    memory_booking_patience_elapsed? ? 0 : candidate_memory_reservation.bytes
+  end
+
+  def memory_booking_patience_elapsed?
+    run.created_at.present? && run.created_at <= now - MEMORY_BOOKING_PATIENCE
+  end
+
+  def candidate_memory_reservation
+    @candidate_memory_reservation ||= RunMemoryBooking.reservation_for(step)
+  end
+
+  def memory_booking
+    @memory_booking ||= RunMemoryBooking.new(hostname: hostname, active_runs: active_runs, excluding_run_id: run.id)
   end
 
   # Shards of one fan-out are claimed within seconds of each other, minutes
@@ -147,6 +252,13 @@ class RunHostAdmission
       "current_memory_bytes" => current_memory_bytes,
       "memory_headroom_bytes" => memory_headroom_bytes,
       "memory_headroom_floor_bytes" => MEMORY_HEADROOM_FLOOR,
+      "memory_booked_bytes" => memory_booking.booked_bytes,
+      "memory_available_after_booking_bytes" => memory_available_after_booking_bytes,
+      "memory_bookings" => memory_booking.bookings,
+      "candidate_memory_reservation_bytes" => candidate_memory_reservation.bytes,
+      "candidate_memory_reservation_source" => candidate_memory_reservation.source,
+      "agent_memory_reserve_bytes" => RunMemoryBooking.agent_reserve_bytes,
+      "cgroup_delegation_state" => RunMemoryBooking.cgroup_delegation_state,
       "active_run_liveness_evidence" => active_run_liveness_evidence,
       "active_run_ids" => active_run_liveness_evidence.map { |evidence| evidence["run_id"] }
     ).compact
@@ -307,44 +419,19 @@ class RunHostAdmission
       .count
   end
 
-  # A Run occupies this host when a process it spawned is still running here,
-  # or -- for steps that work in the workflow's shared workspace -- when this
-  # is that workspace's home host and the Run shows credible current ownership
-  # (a fresh heartbeat, a recent start, or a recently touched runtime session).
-  # A distributed grader runs from an immutable checkout on whichever worker
-  # claimed it, so the workflow's home host says nothing about where it runs.
   def active_run_scope
-    cutoff = LIVENESS_WINDOW.ago
-    Run
-      .where(state: "running")
-      .where.not(id: run.id)
-      .joins(step: :workflow)
-      .left_outer_joins(:spawned_processes)
-      .where(
-        [
-          "(spawned_processes.hostname = :hostname AND spawned_processes.finished_at IS NULL)",
-          "(workflows.worker_hostname = :hostname AND steps.placement_policy <> :distributed_placement " \
-            "AND (#{fresh_heartbeat_sql} OR #{live_runtime_session_sql}))"
-        ].join(" OR "),
-        hostname: hostname, cutoff: cutoff, distributed_placement: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT
-      )
-      .distinct
+    self.class.occupying_run_scope(hostname: hostname, excluding_run_id: run.id, now: now)
   end
 
-  def fresh_heartbeat_sql
-    "runs.last_heartbeat_at >= :cutoff OR (runs.last_heartbeat_at IS NULL AND runs.started_at >= :cutoff)"
-  end
-
-  def live_runtime_session_sql
-    "EXISTS (SELECT 1 FROM runtime_sessions rs WHERE rs.run_id = runs.id " \
-      "AND rs.state NOT IN ('failed', 'stopped') AND rs.updated_at >= :cutoff)"
+  def active_runs
+    @active_runs ||= active_run_scope.preload(:step, :spawned_processes).to_a
   end
 
   # Auditable evidence for every Run currently counted against this host.
   def active_run_liveness_evidence
     @active_run_liveness_evidence ||= begin
-      cutoff = LIVENESS_WINDOW.ago
-      runs = active_run_scope.preload(:step, :spawned_processes).to_a
+      cutoff = now - LIVENESS_WINDOW
+      runs = active_runs
       session_run_ids = RuntimeSession.active.where(run_id: runs.map(&:id)).where("updated_at >= ?", cutoff).distinct.pluck(:run_id)
       runs.map do |active_run|
         heartbeat = active_run.last_heartbeat_at

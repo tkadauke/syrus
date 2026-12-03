@@ -228,9 +228,11 @@ Run before Solid Queue chooses a worker. A second, host-local check runs inside
 are marked running. It applies to Runs on the `:runs` and `:merges` compute
 queues, including sticky `resume-<worker-storage-key>` retry queues.
 
-The check is measured, not predicted: a worker takes more work while it is
-demonstrably healthy and backs off when it demonstrably is not. There are no
-per-step cost estimates, capacity units or reserves.
+The check is mostly measured, not predicted: a worker takes more work while it
+is demonstrably healthy and backs off when it demonstrably is not. There are no
+per-step cost estimates or capacity units. The one forward-looking term is a
+short-lived memory booking (below), because a burst of Runs admitted within
+seconds of each other all see the same nearly empty working set.
 
 - **Critical host.** If the worker's latest fresh health sample is critical,
   the Run is deferred -- except that criticality coming only from IO pressure
@@ -241,6 +243,22 @@ per-step cost estimates, capacity units or reserves.
 - **Memory headroom.** The pod's memory limit minus its working set -- which
   excludes clean page cache and reclaimable slab -- below 2 GB defers every
   guarded Run.
+- **Memory booking.** A Run that books memory is admitted only while the limit
+  minus the working set, minus what the worker has already booked, minus its
+  own reservation still leaves 2 GB; otherwise it is deferred with the
+  `memory_headroom` term (a distributed grader is rerouted). A grader books its
+  declared `resources.memory`, or about 750 MB per core it is placed for when it
+  declared none; an agent turn (every agentic Step) books a fixed reserve of
+  1.5 GiB for what its tool calls may start -- half that on a worker whose
+  spawned processes run under delegated cgroups -- overridable per worker with
+  `SYRUS_AGENT_RUN_MEMORY_RESERVE` (a byte count or a size such as `2GB`).
+  Other Steps book nothing. A booking shrinks by the peak memory the Run's
+  processes have reported, so a Run that has grown into its reservation books
+  nothing more, and it ends when the Run stops occupying the worker or the
+  worker finishes executing it. A Run alone among the worker's bookings is judged by measured
+  headroom only, so a large grader still starts on an idle worker, and a Run
+  that has waited 10 minutes stops counting its own reservation, so it is
+  slower on a fully committed fleet but never stuck.
 - **Compute concurrency.** Compute Runs (everything except provider-bound agent
   turns) are bounded by a per-worker concurrency target. It starts at the
   worker's CPU count, grows by one every 30 seconds while the worker is full
@@ -271,7 +289,11 @@ priority; a distributed grader is rerouted to the least-loaded healthy worker.
 On deferral the Workflow artifact `run_host_admission` records the reason, the
 binding term (`memory_pressure`, `memory_headroom` or `concurrency_target`),
 the worker's concurrency target and compute Run count, its memory headroom and
-pressure, and the counted Runs. The Run also receives a system `JobLog` line:
+pressure, the counted Runs, and the memory booking: `memory_booked_bytes`,
+`memory_available_after_booking_bytes`, one `memory_bookings` entry per booked
+Run, the candidate's `candidate_memory_reservation_bytes` and its source, the
+agent reserve and the cgroup delegation state. Worker health samples publish the
+worker's booked total under `raw_metrics.memory_booking`. The Run also receives a system `JobLog` line:
 `compute host admission deferred before <step_kind>: <reason>`.
 
 ## Retry-from-failed-step storage affinity

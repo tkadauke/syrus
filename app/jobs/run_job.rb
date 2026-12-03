@@ -159,6 +159,10 @@ class RunJob < ApplicationJob
     loop do
       break if defer_for_macos_worker_drain?
       perform_step
+      # Whatever happened, this perform is done with the Run: from here a Run
+      # still occupying the host is booked through its live processes and
+      # heartbeat (RunMemoryBooking), not through admission's registry.
+      RunMemoryBooking.release!(@run.id)
       next_run = next_inline_run
       # An inline successor this process cannot run goes back to the queue
       # through the ordinary hand-back, for a worker that provides its kind.
@@ -206,6 +210,7 @@ class RunJob < ApplicationJob
       raise
     end
   ensure
+    RunMemoryBooking.release!(@run&.id)
     release_inline_held_runs!(on_exit: true)
     Thread.current[::Run::INLINE_HELD_RUN_IDS] = prior_held_run_ids
     Thread.current[:syrus_current_run] = nil

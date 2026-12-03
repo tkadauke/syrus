@@ -198,9 +198,38 @@ For `host_resource_semaphore_busy`, the Job page's queued-Run banner and the
 artifact's `resource_guard_binding_terms` name the measured term that bound
 admission: `memory_pressure` (live memory PSI at or above its ceiling),
 `memory_headroom` (`host_memory_limit_bytes - current_memory_bytes` below
-`memory_headroom_floor_bytes`), or `concurrency_target` (`active_compute_run_count`
-at the worker's `concurrency_target`). `current_memory_bytes` is the cgroup
-working set excluding clean page cache and reclaimable slab.
+`memory_headroom_floor_bytes`, or `memory_available_after_booking_bytes` minus
+`candidate_memory_reservation_bytes` below it), or `concurrency_target`
+(`active_compute_run_count` at the worker's `concurrency_target`).
+`current_memory_bytes` is the cgroup working set excluding clean page cache and
+reclaimable slab.
+
+`RunMemoryBooking` is the memory counterpart of `GraderResourceGrant`'s in-flight
+CPU booking. Without cgroup delegation nothing confines a spawned process tree
+per Run, and a measured snapshot cannot see a burst admitted within seconds:
+e2e shards, RSpec shards and agent turns all saw the same empty pod and grew
+together into OOM kills that took every Run on the worker (`worker_died`).
+`RunHostAdmission#book_memory!` runs last, after the CPU and concurrency terms,
+under `RunMemoryBooking.synchronize` so concurrent threads in one process see
+each other's bookings. Reservations (`RunMemoryBooking.reservation_for`): a
+`grader` books its declared `memory_bytes` (capped at
+`GraderResourceGrant::MEMORY_LIMIT_FRACTION` of the limit) or
+`booking_cores * PARALLEL_PROCESS_MEMORY_BYTES`; an agentic Step books
+`agent_reserve_bytes` (1.5 GiB, halved when `CgroupDelegationProbe` reads
+`ready`, `SYRUS_AGENT_RUN_MEMORY_RESERVE` overrides); everything else books
+zero and skips the term. Bookings are the union of (a) Runs in
+`RunHostAdmission.occupying_run_scope` -- the same liveness rule that counts
+active Runs, read from the database so every process on the host sees them --
+each charged `reservation - sum(max_rss_bytes)` of its unfinished spawned
+processes on the host, and (b) the process-local registry of Runs admitted but
+not yet visible there, released in `RunJob#perform` (after each step and in
+`ensure`) and self-pruned once a Run is terminal. A candidate with no other
+booking on the host, or one older than `MEMORY_BOOKING_PATIENCE` (=
+`CPU_MIN_PATIENCE`), does not count its own reservation. The registry is
+per-process, like the CPU one: the `runs` and `merges` Solid Queue processes on
+one pod see each other's admissions only once the Runs are visible in (a).
+`WorkerHostHealthSampler.record!` publishes `RunMemoryBooking.snapshot` under
+`raw_metrics.memory_booking` for worker instances.
 
 `HostConcurrencyTarget` is an additive-increase, multiplicative-decrease
 controller kept in a per-worker state file: it starts at the CPU count, grows

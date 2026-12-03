@@ -310,6 +310,192 @@ RSpec.describe RunHostAdmission do
     end
   end
 
+  # Regression: a 16Gi compute pod without cgroup delegation admitted every
+  # Run of a burst against the same nearly empty working set -- e2e shards
+  # declaring 4GB each, RSpec shards, agent turns -- and was OOM-killed with
+  # all of them in flight once they grew.
+  describe "memory booking" do
+    before do
+      RunMemoryBooking.reset!
+      GraderResourceGrant.reset_inflight!
+      allow(RunProcessParallelism).to receive(:host_capacity).and_return(16)
+      allow(RunProcessParallelism).to receive(:current_memory_bytes).and_return(4.gigabytes)
+      allow(CgroupDelegationProbe).to receive(:capability).and_return({ "state" => "read_only" })
+      pin_target!(12)
+      run.step.update!(kind: "grader", details: e2e_shard_details(3))
+    end
+
+    after do
+      RunMemoryBooking.reset!
+      GraderResourceGrant.reset_inflight!
+    end
+
+    it "refuses a third 4GB e2e shard while two admitted shards still hold their bookings" do
+      2.times { |i| RunMemoryBooking.record!(sibling_shard(i).id, 4.gigabytes) }
+
+      decision = described_class.call(run: run)
+
+      expect(decision).to be_defer
+      expect(decision.reason).to be_in(DistributedRunAdmissionRouter::REROUTABLE_REASONS)
+      expect(decision.details).to include(
+        "resource_guard_binding_terms" => [ "memory_headroom" ],
+        "memory_headroom_bytes" => 12.gigabytes,
+        "memory_booked_bytes" => 8.gigabytes,
+        "memory_available_after_booking_bytes" => 4.gigabytes,
+        "candidate_memory_reservation_bytes" => 4.gigabytes,
+        "candidate_memory_reservation_source" => "declared"
+      )
+      expect(decision.details["memory_bookings"].map { |booking| booking["origin"] }).to eq(%w[admitted admitted])
+    end
+
+    it "books running shards whose processes have not grown into their reservation yet" do
+      2.times { |i| e2e_shard_running_on_worker_a(i, max_rss: 512.megabytes) }
+
+      decision = described_class.call(run: run)
+
+      expect(decision.details["resource_guard_binding_terms"]).to eq([ "memory_headroom" ])
+      expect(decision.details["memory_booked_bytes"]).to eq(2 * (4.gigabytes - 512.megabytes))
+    end
+
+    it "books only what running shards have not been seen using, so measured memory is not counted twice" do
+      2.times { |i| e2e_shard_running_on_worker_a(i, max_rss: 3.5.gigabytes) }
+
+      expect(described_class.call(run: run)).to be_admit
+    end
+
+    it "admits a shard beside one booked peer and books its declared memory before it spawns" do
+      RunMemoryBooking.record!(sibling_shard(0).id, 4.gigabytes)
+
+      expect(described_class.call(run: run)).to be_admit
+      expect(RunMemoryBooking.inflight_bookings).to include(run.id => 4.gigabytes)
+    end
+
+    it "keeps a large grader admissible on a host with nothing booked" do
+      run.step.update!(details: { "name" => "big", "resources" => { "memory_bytes" => 12.gigabytes } })
+
+      expect(described_class.call(run: run)).to be_admit
+    end
+
+    it "books an undeclared grader by the cores it is booked for" do
+      run.step.update!(details: { "name" => "rspec", "resources" => { "cpu" => "all" } })
+
+      expect(described_class.call(run: run)).to be_admit
+      expect(RunMemoryBooking.inflight_bookings[run.id]).to eq(8 * GraderResourceGrant::PARALLEL_PROCESS_MEMORY_BYTES)
+    end
+
+    it "stops counting its own reservation after waiting out the patience window rather than never starting" do
+      2.times { |i| RunMemoryBooking.record!(sibling_shard(i).id, 4.gigabytes) }
+      run.update_columns(created_at: (described_class::MEMORY_BOOKING_PATIENCE + 1.minute).ago)
+
+      expect(described_class.call(run: run)).to be_admit
+    end
+
+    it "still refuses a patient Run while the existing bookings alone leave less than the floor" do
+      3.times { |i| RunMemoryBooking.record!(sibling_shard(i).id, 4.gigabytes) }
+      run.update_columns(created_at: (described_class::MEMORY_BOOKING_PATIENCE + 1.minute).ago)
+
+      expect(described_class.call(run: run).details["resource_guard_binding_terms"]).to eq([ "memory_headroom" ])
+    end
+
+    it "ignores bookings of Runs that have reached a terminal state, and drops them" do
+      2.times do |i|
+        sibling = sibling_shard(i)
+        RunMemoryBooking.record!(sibling.id, 4.gigabytes)
+        sibling.update_columns(state: "failed")
+      end
+
+      expect(described_class.call(run: run)).to be_admit
+      expect(RunMemoryBooking.inflight_bookings.keys).to eq([ run.id ])
+    end
+
+    it "does not book running Runs whose worker has gone quiet" do
+      2.times { |i| agent_run_on_worker_a(i, heartbeat: 1.hour.ago) }
+      allow(RunProcessParallelism).to receive(:current_memory_bytes).and_return(10.gigabytes)
+
+      expect(RunMemoryBooking.new(hostname: "worker-a", active_runs: described_class.occupying_runs(hostname: "worker-a")).bookings).to be_empty
+      expect(described_class.call(run: run)).to be_admit
+    end
+
+    it "does not hold back work that books nothing" do
+      3.times { |i| RunMemoryBooking.record!(sibling_shard(i).id, 4.gigabytes) }
+      run.step.update!(kind: "auto_rebase", details: {})
+
+      expect(RunMemoryBooking.reservation_for(run.step)).to eq(RunMemoryBooking::NO_RESERVATION)
+      expect(described_class.call(run: run)).not_to have_attributes(details: hash_including("resource_guard_binding_terms" => [ "memory_headroom" ]))
+    end
+
+    describe "agent turns" do
+      before do
+        workflow.update!(state: "running")
+        run.update!(step: workflow.steps.find_by!(kind: "implement"))
+        allow(RunProcessParallelism).to receive(:current_memory_bytes).and_return(10.gigabytes)
+      end
+
+      it "books a reserve for each running agent turn and refuses one more when the reserves leave too little" do
+        2.times { |i| agent_run_on_worker_a(i) }
+
+        decision = described_class.call(run: run)
+
+        expect(decision).to be_defer
+        expect(decision.details).to include(
+          "resource_guard_binding_terms" => [ "memory_headroom" ],
+          "memory_booked_bytes" => 2 * RunMemoryBooking::DEFAULT_AGENT_RESERVE_BYTES,
+          "candidate_memory_reservation_source" => "agent_reserve",
+          "agent_memory_reserve_bytes" => RunMemoryBooking::DEFAULT_AGENT_RESERVE_BYTES,
+          "cgroup_delegation_state" => "read_only"
+        )
+      end
+
+      it "books the reserve of an admitted agent turn" do
+        expect(described_class.call(run: run)).to have_attributes(reason: "provider_bound_step")
+        expect(RunMemoryBooking.inflight_bookings).to eq(run.id => RunMemoryBooking::DEFAULT_AGENT_RESERVE_BYTES)
+      end
+
+      it "reserves less per agent turn when spawned processes run under delegated cgroups" do
+        allow(CgroupDelegationProbe).to receive(:capability).and_return({ "state" => "ready" })
+        2.times { |i| agent_run_on_worker_a(i) }
+
+        expect(described_class.call(run: run)).to be_admit
+        expect(RunMemoryBooking.agent_reserve_bytes).to eq(RunMemoryBooking::DEFAULT_AGENT_RESERVE_BYTES / 2)
+      end
+
+      it "takes the reserve from the worker's environment" do
+        stub_const("ENV", ENV.to_h.merge(RunMemoryBooking::AGENT_RESERVE_ENV => "512MB"))
+        2.times { |i| agent_run_on_worker_a(i) }
+
+        expect(described_class.call(run: run)).to be_admit
+        expect(RunMemoryBooking.agent_reserve_bytes).to eq(512.megabytes)
+      end
+    end
+
+    def e2e_shard_details(index)
+      { "name" => "e2e-#{index}-of-3", "resources" => { "cpu" => 3, "memory_bytes" => 4.gigabytes } }
+    end
+
+    def sibling_shard(index)
+      sibling = Factories.job_record(user: user, repository: repository, state: "running", issue_number: 800 + index)
+      sibling_workflow = Workflows::Initial.instantiate(job: sibling, agent_provider: "codex")
+      sibling_workflow.first_step.update!(kind: "grader", details: e2e_shard_details(index))
+      sibling_workflow.first_step.runs.create!(job: sibling, trigger_kind: sibling_workflow.trigger_kind, agent_provider: sibling_workflow.agent_provider)
+    end
+
+    def e2e_shard_running_on_worker_a(index, max_rss:)
+      shard = compute_run_on_worker_a(30 + index, workflow_host: "worker-b")
+      shard.step.update!(kind: "grader", details: e2e_shard_details(index))
+      shard.spawned_processes.create!(
+        workflow: shard.workflow, kind: "grader", command: "bin/test-e2e", hostname: "worker-a", started_at: 1.minute.ago,
+        resource_attribution: { "max_rss_bytes" => max_rss.to_i }
+      )
+      shard
+    end
+
+    def agent_run_on_worker_a(index, heartbeat: Time.current)
+      agent = compute_run_on_worker_a(40 + index, heartbeat: heartbeat)
+      agent.update!(step: agent.workflow.steps.find_by!(kind: "implement"))
+      agent
+    end
+  end
+
   def whole_host_grader_on_worker_a(index)
     other = compute_run_on_worker_a(20 + index, workflow_host: "worker-b")
     other.step.update!(kind: "grader", details: { "name" => "rspec-ci-#{index + 2}-of-8", "resources" => { "cpu" => "all" } })

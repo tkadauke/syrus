@@ -416,5 +416,21 @@ RSpec.describe WorkerHostHealthSampler do
       expect(WorkerHostHealthSample.first.capabilities).to eq("os" => [ "linux" ])
       expect(WorkerHostHealthSample.first.capability_diagnostics).to eq("docker" => true)
     end
+
+    it "publishes the memory host admission has booked on the worker beside the measured numbers" do
+      allow(WorkerCapabilities).to receive(:current).and_return(capabilities: {}, diagnostics: {})
+      allow(described_class).to receive(:sample).and_return(raw_metrics: { "source" => "spec" })
+      allow(RunMemoryBooking).to receive(:snapshot).with(hostname: "worker-a", now: anything)
+        .and_return("booked_bytes" => 4.gigabytes, "booking_count" => 1)
+      observed_at = Time.current
+      instance = InstanceVersion.create!(hostname: "worker-a", role: "worker", version: "abc", started_at: observed_at, last_heartbeat_at: observed_at)
+
+      described_class.record!(instance: instance, observed_at: observed_at)
+
+      expect(WorkerHostHealthSample.last.raw_metrics).to include(
+        "source" => "spec",
+        "memory_booking" => { "booked_bytes" => 4.gigabytes, "booking_count" => 1 }
+      )
+    end
   end
 end

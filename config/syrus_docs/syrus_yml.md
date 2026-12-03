@@ -955,11 +955,17 @@ grade:
     # no resources → assumed serial, claims one core
 ```
 
-A declared `memory` is also the floor of what host admission reserves for
-the grader while it runs: Syrus will not start it on a worker without that
-much headroom, and learned measurements can only raise the reservation. Declare
-it for graders that start servers or browsers, whose memory is easy to
-under-count.
+A declared `memory` is also what host admission books for the grader from the
+moment it is admitted until its processes have grown into it: a worker does not
+start another grader whose reservation, added to what it has already booked and
+measured, would leave it less than 2 GB free, and a distributed grader is moved
+to a worker with room instead. A grader alone on a worker is never refused for
+its own size, a declaration is capped at three quarters of the worker's memory
+limit, and a grader that has waited ten minutes starts as soon as the worker's
+existing bookings leave room. An undeclared grader books about 750 MB per core
+it is placed for. Declare `memory` for graders that start servers or browsers,
+whose memory is easy to under-count, so a burst of them is spread across
+workers instead of all starting on one.
 
 A CPU request is a claim about the work, not a reservation. At spawn time Syrus
 resolves it against the worker's capacity and what concurrent graders already
