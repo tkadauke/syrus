@@ -151,6 +151,20 @@ inclusive of nested work, but phase SQL fingerprint drilldowns are exclusive:
 each query is attributed to the deepest active phase so the same statement does
 not appear under multiple nested phases.
 
+For a slow Job-detail action payload, correlate records by `request_id`. Start
+with the parent `job_detail.actions` duration, then compare its
+`job_detail.actions.*` children: `retry_restart`,
+`runtime_worker_availability`, `runtime_controls`, `pr_landing`,
+`preview_deploy_visual`, `coding_local_mode`, `upstream_ref_movement`, and
+`permissions_misc` (with `core_inputs` covering the shared policy inputs).
+The parent SQL totals include all of those children. Each child's self SQL
+summary owns its deepest-phase queries and reports a bounded top list with a
+normalized fingerprint, query family, count, duplicate count, and cumulative
+and maximum duration. Action-eligibility summaries deliberately omit SQL
+samples and literal values; use the fingerprint and family to locate the call
+site in code. Only phases crossing the configured slow-phase threshold emit,
+so a missing child means it was below that threshold rather than unmeasured.
+
 Browser traces include sampled real-user input latency where the browser
 supports the Event Timing API. An input-latency trace records the normalized
 screen, a coarse interaction kind, visibility, application revision, total
