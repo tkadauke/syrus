@@ -5510,6 +5510,33 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M99. Every refusal to create a Step's Run is a wait the reconciler skips, or one it can repair — audited
+
+`queued-step-without-run` was open on deferral reasons that still produced
+refused resumes. Every way `StepDispatcher.create_run_and_enqueue` returns
+without a Run, against main through `50383e7fb6`, falls into one of four
+groups:
+- **Nothing to do:** the Step is terminal, or it already has an active Run.
+- **A WorkUnit block until a recheck:** the landing-queue pause, the
+  WorkUnit's gates (with manual pause recorded separately), a provider
+  availability pause, capability placement and phase admission all go
+  through `record_start_blocked!` / `record_pause!` /
+  `record_landing_queue_pause!` to `record_work_unit_blocked!`, which sets
+  `blocked_until`. Each also schedules its own recheck. The classifier skips
+  the Step while the wait is deliberate (`WorkUnit#deliberate_wait_for?`,
+  F40) and acts once the recheck is overdue, when a resume re-evaluates.
+- **A provider routing hold:** skipped since F204. Its release forces the
+  admission.
+- **The required-review barrier:** skipped while a review of the current
+  HEAD is in flight (F203), since its end re-dispatches the Step. With no
+  review in flight, the resume repair is the recovery that rematerializes
+  the review (M92).
+
+The classifier and `ResumeQueuedStep` share these predicates, so every
+flagged Step is one the repair can act on (ReopenedStepLiveness
+`resume_agrees`, with all the skips counted as `held`). The coverage item is
+closed.
+
 ## M98. Every WorkIntent gate has a wakeup, and the reconciler bounds a missed one — audited
 
 `waiting-intent-ready-for-recheck` was open on which events must wake a
