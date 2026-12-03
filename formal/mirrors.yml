@@ -447,3 +447,25 @@ models:
     owner: AutoRetryAttempt
     method: enqueue_retry_job!
     sha: 9f22312d7f797218
+- model: StepReopen.lean
+  mirrors:
+  - path: app/services/run_completion_reconciler.rb
+    owner: RunCompletionReconciler
+    method: terminal_cleanup_cancelled_without_run?
+    sha: 66f7246d48e92b02
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ReviveCleanupCancelledStep
+    method: perform
+    sha: f30ea5105d90d153
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ReopenCancelledRetryUntilBarrier
+    method: perform
+    sha: d3193c75703ccd26
+  - path: app/services/work_units/deferred_phase_resume.rb
+    owner: DeferredPhaseResume
+    method: terminal_workflow_cleanup_cancellation?
+    sha: 5161e6b9137dc578
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: cleanup_cancelled_and_interrupted?
+    sha: ce86927fef9e9945
