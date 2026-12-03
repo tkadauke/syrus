@@ -187,6 +187,27 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `google_workspace` | `GoogleWorkspace::MailAdapter` | `google_workspace` | - | `search`, `read_message` |
 | `mail` | `SyrusMail::FakeAdapter` | `fake` | - | `search`, `read_message` |
 
+## `memory_store`
+
+Shape: `facet`. Required core: `key`, `display_name`.
+
+| Capability | Composition | Absent behavior | Provider decline | Tier | Context | Return shape |
+|---|---|---|---|---|---|---|
+| `backup_export` | `first_claim` | `nil` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::BackupExportContext` | `Object` |
+| `backup_import` | `first_claim` | `false` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::BackupImportContext` | `TrueClass or FalseClass` |
+| `chat_context_lines` | `first_claim` | `[]` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::ChatContext` | `Array<String>` |
+| `chat_instructions` | `first_claim` | `""` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::ChatInstructionsContext` | `String` |
+| `prompt_context` | `first_claim` | `""` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::PromptContext` | `String` |
+| `selected_review_memories` | `first_claim` | `[]` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::ReviewSelectionContext` | `Array<Hash> containing id, revision, and content` |
+| `selective_deletion` | `first_claim` | `false` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::SelectiveDeletionContext` | `TrueClass or FalseClass` |
+| `user_purge` | `first_claim` | `false` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::UserPurgeContext` | `TrueClass or FalseClass` |
+
+For keyed capabilities, absent behavior applies when no provider matches the requested key and raises `Dispatch::MissingKey`; a matched provider's decline value is separate.
+
+| Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
+|---|---|---|---|---|
+| `agent_memory` | `AgentMemory::Store` | - | - | `prompt_context`, `chat_context_lines`, `chat_instructions`, `selected_review_memories`, `selective_deletion`, `user_purge` |
+
 ## `personal_calendar`
 
 Shape: `service`. Required core: `key`, `display_name`, `available_for?`.
