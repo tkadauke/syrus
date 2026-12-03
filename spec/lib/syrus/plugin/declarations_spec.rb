@@ -356,6 +356,12 @@ RSpec.describe Syrus::Plugin::Declarations do
           ] } ]
         })
         expect(PluginRecord.find_by!(name: "acme_problems")).to be_enabled
+
+        # This example exercises installation, not whatever process-global
+        # installer scope an earlier spec left behind. A fresh scope also
+        # makes the assertion cover rebuilding the problem registry from the
+        # declaration after installer teardown.
+        Syrus::Installer.reset!
         Syrus::Installer.sync!
 
         expect(Problem::Kind.fetch("acme_problems.stale")).to have_attributes(scope: :run, default_remediation: :restart_workflow)
