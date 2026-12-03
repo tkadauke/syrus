@@ -1,6 +1,6 @@
 class AddScheduledTaskOccurrenceIdToJobs < ActiveRecord::Migration[8.1]
   def up
-    add_column :jobs, :scheduled_task_occurrence_id, :integer unless column_exists?(:jobs, :scheduled_task_occurrence_id)
+    add_column :jobs, :scheduled_task_occurrence_id, :bigint unless column_exists?(:jobs, :scheduled_task_occurrence_id)
     return if index_exists?(:jobs, :scheduled_task_occurrence_id, unique: true)
 
     add_index :jobs, :scheduled_task_occurrence_id, unique: true,
