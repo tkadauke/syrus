@@ -182,6 +182,54 @@ RSpec.describe ScheduledTasks::Fire do
       expect(task.occurrences.where(due_at: now.beginning_of_hour).count).to eq(1)
     end
 
+    it "reclaims the locked schedule window when the schedule changes after the first claim" do
+      first_fire_at = 1.hour.ago.change(usec: 0)
+      current_fire_at = first_fire_at + 30.minutes
+      one_shot = ScheduledTasks::Task.create!(
+        user: user, repository: repository, name: "Moving target", prompt: "Work",
+        kind: "one_shot", fire_at: 1.hour.from_now, pr_pileup_policy: "skip"
+      )
+      one_shot.update_column(:fire_at, first_fire_at)
+      service = described_class.new(one_shot, now: Time.current, require_due: true)
+      original_claim = service.method(:claim_occurrence)
+      claims = 0
+      allow(service).to receive(:claim_occurrence) do |window_start|
+        original_claim.call(window_start).tap do
+          claims += 1
+          one_shot.update_column(:fire_at, current_fire_at) if claims == 1
+        end
+      end
+
+      result = service.call
+
+      expect(result).to be_fired
+      expect(claims).to eq(2)
+      expect(one_shot.occurrences.order(:due_at).pluck(:due_at)).to eq([ first_fire_at, current_fire_at ])
+      expect(one_shot.occurrences.find_by!(due_at: first_fire_at)).to have_attributes(job_id: nil, completed_at: nil)
+      expect(result.job.scheduled_task_occurrence_id).to eq(one_shot.occurrences.find_by!(due_at: current_fire_at).id)
+    end
+
+    it "bounds recovery when the schedule keeps changing between claim and lock" do
+      fire_at = 1.hour.ago.change(usec: 0)
+      one_shot = ScheduledTasks::Task.create!(
+        user: user, repository: repository, name: "Unstable target", prompt: "Work",
+        kind: "one_shot", fire_at: 1.hour.from_now, pr_pileup_policy: "skip"
+      )
+      one_shot.update_column(:fire_at, fire_at)
+      service = described_class.new(one_shot, now: Time.current, require_due: true)
+      original_claim = service.method(:claim_occurrence)
+      allow(service).to receive(:claim_occurrence) do |window_start|
+        original_claim.call(window_start).tap do
+          one_shot.update_column(:fire_at, one_shot.fire_at + 1.minute)
+        end
+      end
+
+      expect { service.call }
+        .to raise_error(ScheduledTasks::Fire::OccurrenceJobConflict, /changed its occurrence window repeatedly/)
+      expect(one_shot.jobs).to be_empty
+      expect(one_shot.occurrences.count).to eq(ScheduledTasks::Fire::MAX_SCHEDULE_RECLAIMS)
+    end
+
     it "converges a uniqueness conflict only to a Job owned by the same occurrence" do
       now = Time.utc(2026, 5, 4, 9, 10, 0)
       occurrence = task.occurrences.create!(due_at: now.beginning_of_hour)
@@ -211,6 +259,50 @@ RSpec.describe ScheduledTasks::Fire do
       expect(task.occurrences.sole).to have_attributes(completed_at: nil, job_id: nil)
     ensure
       teardown&.call
+    end
+
+    it "turns an actual unrelated slug index collision into an actionable occurrence conflict" do
+      existing = Job.create!(
+        user: user, repository: repository, kind: "direct",
+        issue_title: "Scheduled task: Weekly tests", issue_body: "unrelated", issue_number: nil
+      )
+      collision_attributes = existing.attributes.except("id").merge(
+        "scheduled_task_id" => task.id,
+        "scheduled_task_occurrence_id" => nil,
+        "created_at" => Time.current,
+        "updated_at" => Time.current
+      )
+      handler = Class.new(ScheduledTasks::FireHandlers::Base) do
+        define_method(:fire!) do |now:|
+          Job.insert_all!([ collision_attributes.merge("issue_body" => now.iso8601) ])
+        end
+      end
+      teardown = ScheduledTasks::FireHandlers.register(target: :collision, handler:) { |candidate| candidate.id == task.id }
+
+      expect { described_class.new(task).call }
+        .to raise_error(ScheduledTasks::Fire::OccurrenceJobConflict, /no Job owned by that occurrence exists/)
+      expect(task.jobs).to be_empty
+      expect(Job.find(existing.id).scheduled_task_id).to be_nil
+    ensure
+      teardown&.call
+    end
+
+    it "keeps colliding human titles distinct across schedules and unusual title text" do
+      names = [ "\u200B", "日次の確認 🧪", "x" * 200 ]
+      tasks = names.map do |name|
+        created = ScheduledTasks::Task.create!(
+          user: user, repository: repository, name: "placeholder", prompt: "Work",
+          kind: "cron", cron_expression: "0 9 * * 1", pr_pileup_policy: "pile"
+        )
+        created.update_column(:name, name)
+        created
+      end
+
+      jobs = tasks.map { |scheduled_task| described_class.new(scheduled_task).call.job }
+
+      expect(jobs.map(&:scheduled_task_id)).to eq(tasks.map(&:id))
+      expect(jobs.map(&:scheduled_task_occurrence_id)).to contain_exactly(*tasks.map { |item| item.occurrences.sole.id })
+      expect(jobs.map(&:slug).compact.uniq.length).to eq(jobs.count)
     end
 
     it "keeps distinct due timestamps as distinct occurrences" do
@@ -274,6 +366,25 @@ RSpec.describe ScheduledTasks::Fire do
       expect(task.reload.last_fired_at).to be_present
       expect(task.occurrences.sole.job).to eq(task.jobs.sole)
       expect(task.jobs.sole.scheduled_task_occurrence_id).to eq(task.occurrences.sole.id)
+    end
+
+    it "rolls back schedule advancement and the Job when receipt persistence fails" do
+      calls = 0
+      allow_any_instance_of(ScheduledTasks::Occurrence).to receive(:complete!) do |occurrence, **attributes|
+        calls += 1
+        raise "receipt unavailable" if calls == 1
+
+        occurrence.update!(job_id: attributes.fetch(:job)&.id, completed_at: attributes.fetch(:at), failed_at: nil)
+      end
+
+      expect { described_class.new(task).call }.to raise_error("receipt unavailable")
+      expect(task.jobs).to be_empty
+      expect(task.reload.last_fired_at).to be_nil
+      expect(task.occurrences.sole).to have_attributes(job_id: nil, completed_at: nil)
+
+      expect { described_class.new(task).call }.to change { task.jobs.count }.by(1)
+      expect(task.reload.last_fired_at).to be_present
+      expect(task.occurrences.sole.job).to eq(task.jobs.sole)
     end
 
     it "uses the same window guard for poll and manual fires" do
