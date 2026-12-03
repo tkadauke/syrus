@@ -5187,10 +5187,8 @@ Workflow-level classifiers alone. The first attempt at this fix broke
 Spec first: "does not plan a retry for a failure in a loop iteration a
 later one superseded".
 
-Open (Lead L34): after F210 the reproduction still ends stuck, with its Job
-`running` behind a failed Workflow. The extra iteration the restart cost
-made a later automatic retry run one more round, and the failure that
-followed did not move the Job to `failed`. Not yet traced.
+Lead L34 (the reproduction's Job appearing `running` at the end) turned out
+to be a stale simulator display, not an engine bug.
 
 ## F209. A grade-loop retry from the recovery plan crashed on its succeeded fanout -- fixed
 
@@ -6366,10 +6364,19 @@ invariant's sustain ticks). Spec first: "lifts an injected pause before the
 paused-rebase monitor's window ends" failed with pauses of up to 10 ticks.
 No engine change.
 
-## L34. A Job left running behind a failed Workflow after a grade-loop retry — lead, not traced
+## L34. A Job "left running" after a grade-loop retry — not a bug (stale simulator display)
 
-See F210. Reproduction: seed 20261204, iteration 9, with F209 and F210
-applied.
+Traced against the reproduction (seed 20261204, iteration 9, with F209 and
+F210). The state transitions are correct:
+- the Workflow fails and the Job fails;
+- the automatic retry reopens the Workflow, and the Job goes failed, then
+  queued, then running;
+- the rerun round fails, and the Workflow and the Job both fail again.
+
+The run's final state is `JOB-1 => failed`, and the fuzzer's oracle passes
+the iteration. The `JOB-1=running` came from `Runner#stuck_state`, which
+prints the memoized, unreloaded `jobs` list; `expected_jobs_match?` reads
+fresh rows. That staleness only affects the diagnostic message.
 
 ## L33. A barrier-cancelled queued Step with no review in flight is reconciled to cancelled — fixed by F206
 
