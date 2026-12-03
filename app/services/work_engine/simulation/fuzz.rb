@@ -143,6 +143,13 @@ module WorkEngine
 
         def tick = rng.rand(context.ticks)
         def later(from) = from + 1 + rng.rand(10)
+
+        # An operator pause that outlasts the paused-rebase monitor's window is
+        # exactly what that detection-only alert reports (an operator must
+        # act), so a longer pause would only rediscover the monitor working.
+        # Injected pauses are lifted before the window ends.
+        PAUSE_WINDOW = InvariantAssertions::DEFAULT_SUSTAIN_TICKS.fetch("paused_rebase_holds")
+        def lifted(from) = from + 1 + rng.rand(PAUSE_WINDOW - 1)
         def job = context.job_keys.sample(random: rng)
 
         def build(kind, index)
@@ -190,7 +197,7 @@ module WorkEngine
           when "spurious_wake" then [ event(kind, index, at, "wake" => "all") ]
           when "pause_unpause"
             key = job
-            [ event("pause", index, at, "pause_work" => key), event("unpause", index, later(at), "unpause_work" => key) ]
+            [ event("pause", index, at, "pause_work" => key), event("unpause", index, lifted(at), "unpause_work" => key) ]
           when "rewrite_stack_parent" then [ event(kind, index, at, "rewrite_stack_parent" => context.stack_children.sample(random: rng)) ]
           when "lose_worker" then [ event(kind, index, at, "lose_worker" => { "hostname" => context.workers.sample(random: rng) }) ]
           when "lose_storage" then [ event(kind, index, at, "lose_storage" => { "job" => job }) ]
@@ -213,7 +220,7 @@ module WorkEngine
             key = job
             first, second = OPERATOR_RACES.sample(random: rng)
             race = [ event("operator_race #{first}", index, at, first => key), event("operator_race #{second}", index, at, second => key) ]
-            race << event("unpause", index, later(at), "unpause_work" => key) if [ first, second ].include?("pause_work")
+            race << event("unpause", index, lifted(at), "unpause_work" => key) if [ first, second ].include?("pause_work")
             race
           when "fleet_churn"
             hostname = "fuzz-worker-#{index}"

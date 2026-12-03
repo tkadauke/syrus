@@ -145,6 +145,32 @@ RSpec.describe WorkEngine::Simulation::Fuzz do
       expect(closed.uniq).to eq([ "stacked" ])
     end
 
+    # A paused rebase holding approved work is a detection-only monitor alert
+    # (paused_rebase_holds, sustained for 3 ticks in simulation): it never
+    # clears without an operator, by design. An injected pause that outlasted
+    # that window only rediscovered the alert working, so a pause the fuzzer
+    # injects is lifted before the monitor's window ends.
+    it "lifts an injected pause before the paused-rebase monitor's window ends" do
+      context = described_class.context_for({ "jobs" => { "a" => {}, "b" => {} } }, ticks: 8)
+      catalog = described_class.new(Random.new(5), context)
+      window = WorkEngine::Simulation::InvariantAssertions::DEFAULT_SUSTAIN_TICKS.fetch("paused_rebase_holds")
+
+      groups = 60.times.map { catalog.send(:build, "pause_unpause", 0) } +
+        60.times.map { catalog.send(:build, "operator_race", 0) }
+      tick = ->(event) { event.dig("when", "tick", "at_least") }
+      durations = groups.filter_map do |events|
+        paused = events.select { |event| event.dig("do", "pause_work") }
+        next if paused.empty?
+
+        lifted = events.find { |event| event.dig("do", "unpause_work") }
+        expect(lifted).to be_present
+        tick.call(lifted) - paused.map(&tick).min
+      end
+
+      expect(durations).not_to be_empty
+      expect(durations).to all(be_between(1, window - 1))
+    end
+
     it "draws every catalog perturbation as events the runner knows" do
       context = described_class.context_for({ "jobs" => { "a" => {}, "b" => {} }, "runtime" => { "workers" => [ "w1" ] } }, ticks: 8)
       catalog = described_class.new(Random.new(7), context)

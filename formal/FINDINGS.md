@@ -6350,13 +6350,21 @@ since. Specs first: "skips a Run that heartbeated after the plan observed it
 stale" failed with the Run failed; "still fails a Run whose heartbeat has not
 moved since the plan" passes both before and after.
 
-## L35. Fuzz seed 20261204 iteration 7: paused rebase did not hold — lead, not traced
+## L35. Fuzz seed 20261204 iteration 7: a fuzzer false positive — fixed in the fuzzer
 
-`stacked_validation_repair_still_failing_never_publishes`, with three
-injected events, violated the `paused_rebase_holds` invariant after 5 ticks
-(JOB-1 approved and manually paused, JOB-2 running). The reproduction is in
-`tmp/simulator_fuzz/` (untracked). Next pass: replay it and decide whether
-it is a real bug or a false positive.
+`paused_rebase_holds` is a detection-only monitor alert. An operator-paused
+rebase holds its stack's landings by design and never clears without an
+operator. In simulation the alert fires once that has held for 3 ticks.
+The fuzzer injected pauses lasting up to 10 ticks (`later`), so any pause on
+a Job whose rebase held approved work only rediscovered the alert working.
+The fuzzer's catalog already leaves out operator force-fails and external
+closes for the same reason.
+
+Fix (tooling): injected pauses, in `pause_unpause` and `operator_race`, are
+lifted before the monitor's window ends (`lifted`, bounded by the
+invariant's sustain ticks). Spec first: "lifts an injected pause before the
+paused-rebase monitor's window ends" failed with pauses of up to 10 ticks.
+No engine change.
 
 ## L34. A Job left running behind a failed Workflow after a grade-loop retry — lead, not traced
 
