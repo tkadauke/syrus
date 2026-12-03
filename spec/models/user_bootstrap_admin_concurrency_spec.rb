@@ -50,7 +50,7 @@ RSpec.describe "first-signup admin concurrency" do
   end
 
   def clear_user_records!
-    User.destroy_all
+    User.find_each { |user| complete_memory_offboarding!(user) }
     BootstrapLock.delete_all
   end
 end

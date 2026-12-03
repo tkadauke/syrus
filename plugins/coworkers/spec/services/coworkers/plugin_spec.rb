@@ -275,7 +275,7 @@ RSpec.describe "Coworkers plugin" do
     repository.destroy!
     expect(Coworkers::WorkspaceRepository.where(repository_id: repository.id)).to be_empty
 
-    owner.destroy!
+    complete_memory_offboarding!(owner)
     expect(Coworkers::Coworker.where(id: coworker.id)).to be_empty
   ensure
     scope&.dispose
@@ -291,7 +291,7 @@ RSpec.describe "Coworkers plugin" do
     revision = Coworkers::EnvironmentRevision.create!(environment: environment, number: 1,
                                                        source_digest: "sha256:#{'a' * 64}", created_by_user: contributor)
 
-    contributor.destroy!
+    complete_memory_offboarding!(contributor)
 
     expect(revision.reload.created_by_user_id).to be_nil
   ensure

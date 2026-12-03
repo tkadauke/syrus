@@ -194,7 +194,7 @@ Shape: `facet`. Required core: `key`, `display_name`.
 | Capability | Composition | Absent behavior | Provider decline | Tier | Context | Return shape |
 |---|---|---|---|---|---|---|
 | `backup_export` | `first_claim` | `nil` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::BackupExportContext` | `Object` |
-| `backup_import` | `first_claim` | `false` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::BackupImportContext` | `TrueClass or FalseClass` |
+| `backup_import` | `first_claim` | `nil` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::BackupImportContext` | `Object` |
 | `chat_context_lines` | `first_claim` | `[]` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::ChatContext` | `Array<String>` |
 | `chat_instructions` | `first_claim` | `""` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::ChatInstructionsContext` | `String` |
 | `prompt_context` | `first_claim` | `""` | `nil` | `provisional` | `Syrus::Plugin::MemoryStore::PromptContext` | `String` |
@@ -206,7 +206,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 
 | Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
 |---|---|---|---|---|
-| `agent_memory` | `AgentMemory::Store` | - | - | `prompt_context`, `chat_context_lines`, `chat_instructions`, `selected_review_memories`, `selective_deletion`, `user_purge` |
+| `agent_memory` | `AgentMemory::Store` | - | - | `prompt_context`, `chat_context_lines`, `chat_instructions`, `selected_review_memories`, `backup_export`, `backup_import`, `selective_deletion`, `user_purge` |
 
 ## `personal_calendar`
 

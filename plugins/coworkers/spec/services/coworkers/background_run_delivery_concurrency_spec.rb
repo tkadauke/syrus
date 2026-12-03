@@ -26,7 +26,7 @@ RSpec.describe "Coworker one-off background delivery concurrency", :ci_only do
     @repository&.destroy!
     @chat&.destroy! if @chat&.persisted?
     @coworker&.destroy! if @coworker&.persisted?
-    @owner&.destroy! if @owner&.persisted?
+    complete_memory_offboarding!(@owner) if @owner&.persisted?
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 

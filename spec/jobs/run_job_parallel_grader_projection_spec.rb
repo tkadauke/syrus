@@ -179,7 +179,7 @@ RSpec.describe "RunJob distributed legacy grader projections", :ci_only do
     # no user) would otherwise outlive this non-transactional example and
     # leak into every later spec that lists processes.
     SpawnedProcess.delete_all
-    User.destroy_all
+    User.find_each { |user| complete_memory_offboarding!(user) }
     Feature.where(slug: "distributed_workflow_dag").delete_all
     AppSetting.delete_all
   end

@@ -91,7 +91,7 @@ RSpec.describe PlatformIdentity, type: :model do
 
   it "is destroyed when the user is destroyed" do
     pi = Factories.platform_identity(user: owner)
-    expect { owner.destroy! }.to change { PlatformIdentity.count }.by(-1)
+    expect { complete_memory_offboarding!(owner) }.to change { PlatformIdentity.count }.by(-1)
     expect { pi.reload }.to raise_error(ActiveRecord::RecordNotFound)
   end
 
