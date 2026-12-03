@@ -5414,6 +5414,38 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M95. A preserved merge train is always relaunched, torn down or reaped — audited
+
+`stale-active-merge-train` left one assumption open: fairness for preserved
+relaunches. A preserved train's Workflow is `failed` by design, so the train
+is owned only by its pending `AutoRetryAttempt`
+(`WorkEngine::MergeTrainOwnership#relaunch_pending?`, scheduled within
+`RELAUNCH_GRACE` = 10 minutes of now). Every outcome of that attempt, against
+main through `8a7fa817a1`:
+- **Relaunched** (`RetryFailedStepEnqueuer` succeeds): the Workflow is
+  running, so `active_workflow_ids` owns the train.
+- **Refused for good** (`relaunch_preserved_merge_train`: provider auth
+  failure, workspace cleaned up, or any other enqueuer error): the attempt
+  tears the train down through `MergeTrainFailureHandler`
+  (`allow_preservation: false`).
+- **Skipped before the relaunch** (a stale attempt, not retryable any more,
+  provider delay mismatch, default provider changed): nothing is pending, so
+  the train is unowned. The stale-train classifier and its repair, which
+  share `owned?` (F43), reap it on the next pass.
+- **Rescheduled** (a lock conflict, an open circuit, a failed worker host,
+  active work): the train stays owned only while the new time is within the
+  grace. A wait beyond it leaves the train unowned and it is reaped. Its
+  approved members go to a fresh train, which the class comment documents as
+  intended.
+- **Manually paused** (F196): rescheduled every five minutes, inside the
+  grace, so the train holds for as long as the operator's pause lasts.
+  Intended.
+
+The fairness this needs is that a pending attempt's job eventually runs or
+skips it. F171 provides that: a pending attempt always has an enqueued
+`AutoRetryJob`, and the job redelivers itself on transient database
+errors. The coverage item is closed.
+
 ## M94. No budget-exempt auto-retry skip can repeat for the same Run — audited
 
 `auto-retry-bounded` left this hole open: a skip on the exempt list
