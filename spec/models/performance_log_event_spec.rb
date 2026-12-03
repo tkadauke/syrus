@@ -42,7 +42,9 @@ RSpec.describe PerformanceLogEvent do
             "fingerprint" => "SELECT * FROM jobs WHERE id IN (?)",
             "sample_sql" => "SELECT * FROM jobs WHERE id IN (1, 2, 3)",
             "name" => "Job Load",
-            "count" => 1,
+            "query_family" => "Job Load",
+            "count" => 4,
+            "duplicate_count" => 3,
             "total_duration_ms" => 300.0,
             "max_duration_ms" => 300.0
           }
@@ -57,7 +59,9 @@ RSpec.describe PerformanceLogEvent do
         "fingerprint" => "SELECT * FROM jobs WHERE id IN (?)",
         "sample_sql" => "SELECT * FROM jobs WHERE id IN (1, 2, 3)",
         "name" => "Job Load",
-        "count" => 1
+        "query_family" => "Job Load",
+        "count" => 4,
+        "duplicate_count" => 3
       )
     end
 
