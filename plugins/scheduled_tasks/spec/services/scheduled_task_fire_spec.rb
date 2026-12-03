@@ -33,7 +33,8 @@ RSpec.describe ScheduledTasks::Fire do
               origin_id: task.id.to_s,
               issue_title: "Custom scheduled work",
               issue_body: "Fired at #{now.iso8601}",
-              issue_number: nil
+              issue_number: nil,
+              **occurrence_job_attributes
             )
           end
         end
@@ -82,7 +83,7 @@ RSpec.describe ScheduledTasks::Fire do
         end
 
         expect { described_class.new(task).call }
-          .to raise_error(ArgumentError, /linked to its task/)
+          .to raise_error(ArgumentError, /linked to its task and occurrence/)
       ensure
         teardown&.call
       end
@@ -181,6 +182,37 @@ RSpec.describe ScheduledTasks::Fire do
       expect(task.occurrences.where(due_at: now.beginning_of_hour).count).to eq(1)
     end
 
+    it "converges a uniqueness conflict only to a Job owned by the same occurrence" do
+      now = Time.utc(2026, 5, 4, 9, 10, 0)
+      occurrence = task.occurrences.create!(due_at: now.beginning_of_hour)
+      canonical = Job.create!(
+        user: user, repository: repository, kind: "cron", scheduled_task_id: task.id,
+        scheduled_task_occurrence_id: occurrence.id, origin: "scheduled_tasks", origin_id: task.id.to_s,
+        issue_title: "Previously committed scheduled work", issue_body: "work", issue_number: nil
+      )
+
+      result = described_class.new(task, now: now).call
+
+      expect(result).not_to be_fired
+      expect(result).to have_attributes(job: canonical, reason: "already_fired_window")
+      expect(occurrence.reload).to have_attributes(job_id: canonical.id, completed_at: be_present)
+      expect(task.reload.last_fired_at).to eq(now)
+    end
+
+    it "raises an actionable error instead of aliasing an unrelated uniqueness conflict" do
+      handler = Class.new(ScheduledTasks::FireHandlers::Base) do
+        def fire!(now:) = raise(ActiveRecord::RecordNotUnique, "unrelated slug")
+      end
+      teardown = ScheduledTasks::FireHandlers.register(target: :test, handler: handler) { |candidate| candidate.id == task.id }
+
+      expect { described_class.new(task).call }
+        .to raise_error(ScheduledTasks::Fire::OccurrenceJobConflict, /no Job owned by that occurrence exists/)
+      expect(task.jobs).to be_empty
+      expect(task.occurrences.sole).to have_attributes(completed_at: nil, job_id: nil)
+    ensure
+      teardown&.call
+    end
+
     it "keeps distinct due timestamps as distinct occurrences" do
       hourly_task = ScheduledTasks::Task.create!(
         user: user, repository: repository,
@@ -209,7 +241,8 @@ RSpec.describe ScheduledTasks::Fire do
           Job.create!(
             user: task.user, repository: task.repository, kind: "direct",
             scheduled_task_id: task.id, origin: "scheduled_tasks", origin_id: task.id.to_s,
-            issue_title: "Retryable scheduled work", issue_body: now.iso8601, issue_number: nil
+            issue_title: "Retryable scheduled work", issue_body: now.iso8601, issue_number: nil,
+            **occurrence_job_attributes
           )
         end
       end
@@ -235,11 +268,12 @@ RSpec.describe ScheduledTasks::Fire do
 
       expect { described_class.new(task).call }.to raise_error("after create")
       expect(Job.where(scheduled_task_id: task.id)).to be_empty
-      expect(task.occurrences.reload).to be_empty
+      expect(task.occurrences.sole).to have_attributes(completed_at: nil, job_id: nil)
 
       expect { described_class.new(task).call }.to change { Job.where(scheduled_task_id: task.id).count }.by(1)
       expect(task.reload.last_fired_at).to be_present
       expect(task.occurrences.sole.job).to eq(task.jobs.sole)
+      expect(task.jobs.sole.scheduled_task_occurrence_id).to eq(task.occurrences.sole.id)
     end
 
     it "uses the same window guard for poll and manual fires" do

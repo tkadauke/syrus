@@ -5,10 +5,18 @@ module ScheduledTasks
 
     def perform(task, now)
       result = Fire.new(task, now: now, require_due: true).call
+      occurrence_id = result.job&.scheduled_task_occurrence_id ||
+                      task.occurrences.find_by(due_at: task.fire_window_start(now: now, manual: false))&.id
       if result.skipped
-        Rails.logger.info("[ScheduledTasks::FireDueTaskJob] task ##{task.id} skipped: #{result.reason}")
+        Rails.logger.info(
+          "[ScheduledTasks::FireDueTaskJob] task ##{task.id} occurrence ##{occurrence_id || "unknown"} " \
+          "delivery #{job_id} skipped: #{result.reason}"
+        )
       else
-        Rails.logger.info("[ScheduledTasks::FireDueTaskJob] task ##{task.id} fired → #{result.job.slug}")
+        Rails.logger.info(
+          "[ScheduledTasks::FireDueTaskJob] task ##{task.id} occurrence ##{occurrence_id} " \
+          "delivery #{job_id} fired → #{result.job.slug}"
+        )
       end
     rescue StandardError => e
       record_failure(task, e, now)
@@ -34,7 +42,8 @@ module ScheduledTasks
         0
       )
       Rails.logger.warn(
-        "[ScheduledTasks::FireDueTaskJob] task ##{task.id} fire failed: #{error.class}: #{error.message}"
+        "[ScheduledTasks::FireDueTaskJob] task ##{task.id} due #{due_at&.iso8601 || "unknown"} " \
+        "delivery #{job_id} fire failed: #{error.class}: #{error.message}"
       )
     end
 
