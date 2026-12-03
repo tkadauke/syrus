@@ -1089,6 +1089,10 @@ module WorkEngine
         terminal_run = projection.latest_terminal_run
         next unless terminal_run
         next if step.queued? && reopened_since?(step, terminal_run.finished_at)
+        # The review barrier cancelled this queued Step's Run without
+        # cascading and holds the Step for the review of the current HEAD,
+        # which is still in flight: that review's end dispatches it again.
+        next if step.queued? && review_barrier_waiting_on_live_review?(step)
         # A finishing Run propagates to its Step just after it commits; inside
         # that gap the repair could only race the propagation (F191).
         next if terminal_run.finished_at && !older_than?(terminal_run.finished_at, ORPHAN_RUN_GRACE_PERIOD)

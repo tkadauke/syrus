@@ -207,6 +207,40 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(kind(result, :queued_step_without_run)).to be_blank
   end
 
+  # The barrier cancels a queued downstream Run without cascading to its Step
+  # (ImmutableReviewHeadBarrier.cancel_run_without_cascade!): the Step stays
+  # queued and waits for the review of the new HEAD. Reconciling it from that
+  # cancelled Run would cancel a Step the domain keeps on purpose.
+  it "leaves a Step whose Run the review barrier cancelled waiting for the review" do
+    workflow.steps.delete_all
+    workflow.update!(state: "running", started_at: 10.minutes.ago)
+    workflow.set_artifact!("review_gate_contributions", [ {
+      "step_kind" => "adversarial_review",
+      "verdict_artifact" => "adversarial_review_iterations",
+      "exit_verdicts" => %w[approved skipped],
+      "required" => true
+    } ])
+    repair = workflow.steps.create!(kind: "implement", position: 0, state: "succeeded", finished_at: 8.minutes.ago)
+    repair.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "succeeded", head_sha: "head-b",
+      finished_at: 8.minutes.ago)
+    review = workflow.steps.create!(kind: "adversarial_review", position: 1, state: "running", loop_id: "adversarial",
+      iteration: 2, details: { "reviewed_head_sha" => "head-b", "required" => true })
+    review.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", started_at: 7.minutes.ago,
+      last_heartbeat_at: Time.current)
+    tail = workflow.steps.create!(kind: "pr_open", position: 2, state: "queued", depends_on_ids: [ repair.id ])
+    tail.update_columns(created_at: 7.minutes.ago)
+    unsafe = tail.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "queued")
+    Workflows::ImmutableReviewHeadBarrier.cancel_run_without_cascade!(unsafe)
+    unsafe.update_columns(finished_at: 6.minutes.ago)
+    repair.update!(next_step: review)
+    review.update!(next_step: tail)
+
+    result = reconcile_and_execute(workflow_id: workflow.id)
+
+    expect(kind(result, :running_step_with_terminal_runs)).to be_blank
+    expect(tail.reload).to be_queued
+  end
+
   # A provider routing rule can hold a later Step of a running Workflow
   # (HoldAdmission). The hold blocks no WorkUnit, and in manual mode nothing
   # re-evaluates it: its release forces the admission. Resuming the Step

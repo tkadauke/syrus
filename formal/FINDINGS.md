@@ -5165,6 +5165,32 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F205. The reconciler cancelled a Step the review barrier was holding -- fixed
+
+**Invariant.** The reconciler never repairs a state the domain produces on
+purpose (`reconciler-respects-domain`).
+
+**Counterexample.** When a Run is queued downstream of an unresolved
+required-review barrier, the barrier cancels that Run without cascading to
+its Step (`ImmutableReviewHeadBarrier.cancel_run_without_cascade!`). The
+Step stays queued and waits for the review of the new HEAD. Two minutes
+later, `classify_active_steps_with_terminal_runs` saw a queued Step whose
+Runs were all terminal and planned `reconcile_step_from_terminal_run`, which
+syncs the Step to its latest Run, here `cancelled`. That cancels a Step the
+barrier was holding for a review still in flight.
+
+**Fix.** Both the classifier and the repair's recheck skip a queued Step the
+barrier holds while a review of the current HEAD is in flight (the F203
+predicate). The review's end dispatches the Step again with a fresh Run;
+the Step was never terminal, so `create_run_and_enqueue` accepts it. Spec
+first: "leaves a Step whose Run the review barrier cancelled waiting for the
+review".
+
+Open (Lead L33): the same state with no review in flight, where the
+advance that would have created the review was lost (M92's case).
+`queued_step_without_run` ignores a Step that already has Runs, and
+`running_step_with_terminal_runs` still syncs it to cancelled.
+
 ## F204. The reconciler kept resuming a Step a provider routing rule was holding -- fixed
 
 **Invariant.** As F203: the reconciler flags a queued Step only when its
@@ -6117,6 +6143,20 @@ the original.
 since. Specs first: "skips a Run that heartbeated after the plan observed it
 stale" failed with the Run failed; "still fails a Run whose heartbeat has not
 moved since the plan" passes both before and after.
+
+## L33. A barrier-cancelled queued Step with no review in flight is reconciled to cancelled — lead, not fixed
+
+This is F205's residual. If the review of the new HEAD was never created
+(M92's lost advance), a queued Step whose Run the barrier cancelled has only
+terminal Runs, so `queued_step_without_run` skips it (it has Runs and was not
+reopened). `running_step_with_terminal_runs` then syncs it to `cancelled`
+from the barrier's cancellation. The Workflow may then finish or fail from a
+cancelled tail instead of rematerializing the review.
+
+Next: decide whether the queued-step classifier should treat a
+barrier-cancelled Run as "no Run", so M92's recovery applies. That needs a
+marker on such Runs: today `cancel_run_without_cascade!` records none on the
+Run itself.
 
 ## L32. Superseded by F202
 

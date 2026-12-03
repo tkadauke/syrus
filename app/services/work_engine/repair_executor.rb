@@ -1509,6 +1509,10 @@ module WorkEngine
           return skipped("Step is #{step.state}, not active") unless step.running? || step.queued?
           return skipped("Workflow is not running") unless step.workflow&.running?
           return skipped("Step is waiting for an in-place retry") if AutoRetryAttempt.pending_in_place_step_retry_for?(step)
+          if step.queued? && !Workflows::ImmutableReviewHeadBarrier.satisfied_for?(step) &&
+              Workflows::ImmutableReviewHeadBarrier.review_in_flight_for_head?(step.workflow)
+            return skipped("held by a required review of the current HEAD that is still running")
+          end
 
           step_runs = step.runs.to_a
           return skipped("Step has no Runs") if step_runs.empty?
