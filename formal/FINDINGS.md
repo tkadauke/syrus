@@ -5937,6 +5937,28 @@ since. Specs first: "skips a Run that heartbeated after the plan observed it
 stale" failed with the Run failed; "still fails a Run whose heartbeat has not
 moved since the plan" passes both before and after.
 
+## L32. Dismissing a visual_diff child right after its parent fails leaves the Job running — lead, not fixed
+
+`JobLifecyclePropagation#fail!` and `#cancel!` defer to a newer active
+Workflow. That is sound when the newer Workflow later propagates its own end.
+Of the operator-dismissable kinds (rebase, stack_rebase,
+manual_visual_review, manual_post_implementation_review, visual_diff), all
+but `visual_diff` hold the Job's lock, so they cannot be active beside an
+older running Workflow. `visual_diff` is a child (`runtime_role "child"`,
+no lock conflicts enforced).
+
+When its parent fails, `fail!` skips because the child is newer and active.
+F188's orphaned-child cancellation then ends the child with a reason
+`cancel!` propagates, so the Job fails. The gap: if an operator dismisses
+the child in between, `cancel!` returns early (`DISMISSED_BY_OPERATOR_REASON`
+counts as a superseded cancellation), and the Job stays `running` with
+nothing active until the reconciler's Job-state drift repair runs. The
+window is the after-commit gap between the parent's failure and the orphan
+cancellation. Recovery is bounded, so this is low priority.
+
+Possible fix: let a dismissal on a running Job with no other active Workflow
+replay the latest older Workflow's outcome.
+
 ## L31. Required-review evidence survives HEAD changes made outside implement and respond — lead, not fixed
 
 The immutable-HEAD review barrier keys approvals to the head SHA recorded by
