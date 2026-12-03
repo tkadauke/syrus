@@ -12,7 +12,7 @@ module RecoveryInterventions
     def self.call(**arguments, &block) = new(**arguments).call(&block)
 
     def initialize(job:, action:, mode:, actor_type:, actor: nil, actor_display: nil, origin:, reason: nil,
-                   guidance: nil, source_workflow: nil)
+                   guidance: nil, source_workflow: nil, plan: nil)
       @job = job
       @action = action
       @mode = mode
@@ -23,11 +23,17 @@ module RecoveryInterventions
       @reason = reason
       @guidance = guidance
       @source_workflow = source_workflow
+      @plan = plan
     end
 
     def call
-      selected_workflow = Recovery::WorkflowSelection.for(@job, workflow: @source_workflow)
-      plan = Recovery::Plan.for(selected_workflow) if selected_workflow
+      # A caller that already gated on a plan executes and records that plan;
+      # resolving again could pick a workflow-level shape instead.
+      plan = @plan
+      plan ||= begin
+        selected_workflow = Recovery::WorkflowSelection.for(@job, workflow: @source_workflow)
+        Recovery::Plan.for(selected_workflow) if selected_workflow
+      end
       decision = RecoveryDecision.new(plan).decision
       result = yield(plan)
       return result unless result.respond_to?(:success?) && result.success?

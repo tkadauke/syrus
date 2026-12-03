@@ -264,6 +264,21 @@ RSpec.describe AutoRetryJob do
     )
   end
 
+  # The attempt is gated on the plan for its own Step and Run. A workflow-level
+  # shape (here a stale grader-loop stop marker, which nothing clears) used to
+  # replace that plan at execution, so the retry ran with the shape's target
+  # and flags and was recorded as the shape's operator-only recovery.
+  it "executes and records the plan it gated on, not a workflow-level shape" do
+    attempt = failed_attempt!(retry_kind: "failed_step")
+    workflow.set_artifact!(GraderLoopProgress::STOP_ARTIFACT_KEY, { "reason" => "an earlier loop stopped" })
+    allow(RetryFailedStepEnqueuer).to receive(:call).and_call_original
+
+    described_class.perform_now(attempt.id)
+
+    expect(RetryFailedStepEnqueuer).to have_received(:call).with(hash_including(failed_step: step))
+    expect(RecoveryIntervention.where(job: job).pluck(:recovery_kind)).not_to include("no_progress")
+  end
+
   it "releases a pending attempt when retry execution crashes" do
     attempt = failed_attempt!(retry_kind: "failed_step")
     allow(RetryFailedStepEnqueuer).to receive(:call).and_raise(ArgumentError, "broken retry")

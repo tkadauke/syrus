@@ -371,6 +371,7 @@ class AutoRetryJob < ApplicationJob
 
   def perform_retry(attempt)
     plan = Recovery::Plan.for(attempt.workflow, step: attempt.run&.step, run: attempt.run)
+    @gated_plan = plan
     # A preserved merge train relaunches its own failed step; a fresh workflow
     # for the anchor Job is never right (see below), and a Job in a train is
     # landing, which RetryWorkflowEligibility always refuses. Failures whose
@@ -741,6 +742,7 @@ class AutoRetryJob < ApplicationJob
     RecoveryInterventions::Perform.call(
       job: attempt.job, source_workflow: attempt.workflow, action:, mode:,
       actor_type: "system", origin: "auto_retry_job", reason: attempt.failure_classification,
+      plan: @gated_plan,
       &block
     )
   end

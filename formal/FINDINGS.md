@@ -5165,6 +5165,33 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F200. An automatic retry executed a different plan from the one it gated on -- fixed
+
+**Invariant.** The recovery plan that authorizes an automatic retry is the
+plan it executes and records.
+
+**Counterexample (main's recovery-plan refactor).**
+- `AutoRetryJob#perform_retry` gates on
+  `Recovery::Plan.for(workflow, step:, run:)`. Because that call names a
+  Step, workflow-level shapes do not apply.
+- `RecoveryInterventions::Perform` then resolved
+  `Recovery::Plan.for(workflow)` without a Step, so shapes did apply. It
+  yielded that plan to the retry block and recorded its kind.
+- `NoProgress` matches whenever the `grader_loop_stop` artifact exists, and
+  nothing clears that artifact. `ReviewBudgetExhausted` matches an exhaustion
+  warning in any state.
+- So after an earlier loop stopped, an unrelated transient failure passed the
+  automatic gate and then ran with the shape plan's target Step,
+  `disable_session_resume` and `restart_grade_loop`. It was recorded as the
+  operator-only `no_progress` recovery.
+
+**Fix.** `Perform` accepts the caller's plan. `AutoRetryJob` passes the plan
+it gated on, which is both executed and recorded. Operator paths, which
+pass no plan, resolve one as before.
+
+Spec first: "executes and records the plan it gated on, not a workflow-level
+shape". Before the fix the intervention was recorded as `no_progress`.
+
 ## F199. A retry skipped the open-circuit check for a failover, then ran in place on that provider -- fixed
 
 **Invariant.** An automatic retry never starts a Run on a provider whose
