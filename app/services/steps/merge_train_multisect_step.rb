@@ -56,13 +56,14 @@ module Steps
           [ "position = position + ?", offset ]
         )
 
+        evaluation_placement = evaluation_source_placement
         evaluation_steps = evaluations.each_with_index.map do |details, index|
           Step.create!(
             workflow: workflow,
             kind: "merge_train_multisect_evaluate",
             position: insertion_position + index,
-            placement_policy: multisect_placement_policy_for("merge_train_multisect_evaluate"),
-            details: details.deep_stringify_keys
+            placement_policy: evaluation_placement.fetch(:placement_policy),
+            details: details.deep_stringify_keys.merge(evaluation_placement.fetch(:details))
           )
         end
         collect_step = Step.create!(
@@ -93,6 +94,20 @@ module Steps
 
     def distributed_parallel_multisect_projection_enabled?
       Feature.distributed_workflow_dag_enabled?(repository)
+    end
+
+    # An evaluation placed on an immutable source checkout reads the
+    # workflow's published source snapshot (the train's integration tree,
+    # which contains the base it rebuilds sections from). Without one there
+    # is nothing to check out, so it evaluates in the workflow workspace.
+    def evaluation_source_placement
+      policy = multisect_placement_policy_for("merge_train_multisect_evaluate")
+      return { placement_policy: policy, details: {} } unless policy == Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT
+
+      snapshot = WorkflowSourceSnapshots.current_for(workflow)
+      return { placement_policy: Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE, details: {} } unless snapshot
+
+      { placement_policy: policy, details: { "source_snapshot_id" => snapshot.id } }
     end
 
     def multisect_placement_policy_for(kind)

@@ -50,6 +50,11 @@ RSpec.describe "merge train multisect workflow steps", :ci_only do
     MergeTrainFailureHandler.multisect_evaluator = previous
   end
 
+  def publish_train_snapshot!
+    grader = Step.create!(workflow: workflow, kind: "grader_fanout", position: 0, state: "succeeded")
+    WorkflowSourceSnapshots.record!(workflow: workflow, source_sha: "abc123", source_ref: "refs/heads/train", tree_sha: "tree123", creator_step: grader)
+  end
+
   def enable_distributed_workflow_dag!
     Feature.find_or_create_by!(slug: "distributed_workflow_dag") do |feature|
       feature.category = "Operations"
@@ -88,6 +93,8 @@ RSpec.describe "merge train multisect workflow steps", :ci_only do
 
   it "represents sectioning as same-workflow evaluation runs instead of a hidden service loop" do
     enable_distributed_workflow_dag!
+    publish_train_snapshot!
+    allow_any_instance_of(ImmutableSourceCheckout).to receive(:setup)
     allow_any_instance_of(MergeTrainMultisect::DeterminismGate).to receive(:reproducible?).and_return(true)
     allow_any_instance_of(MergeTrainMultisect::DeterminismGate).to receive(:payload).and_return({})
     AppSetting.current.update!(merge_train_multisect_section_width: 4)
@@ -117,5 +124,65 @@ RSpec.describe "merge train multisect workflow steps", :ci_only do
     expect(section_steps.map { |step| step.details.to_h["section_index"] }).to eq([ 0, 1, 2 ])
     expect(section_steps.all? { |step| step.depends_on_step_ids == [ oracle_collect.id ] }).to eq(true)
     expect(section_steps.map(&:placement_policy).uniq).to eq([ Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT ])
+  end
+
+  # Regression: with the distributed workflow DAG on, evaluation Steps are
+  # placed on an immutable source checkout, but nothing gave them a source
+  # snapshot and nothing set the checkout up. The evaluator found no
+  # directory, read that as "did not reproduce", and the oracle aborted the
+  # multisect as oracle_did_not_reproduce on every production merge train.
+  describe "evaluation source checkout" do
+    before { enable_distributed_workflow_dag! }
+
+    def prepare_multisect!
+      allow_any_instance_of(MergeTrainMultisect::DeterminismGate).to receive(:reproducible?).and_return(true)
+      allow_any_instance_of(MergeTrainMultisect::DeterminismGate).to receive(:payload).and_return({})
+      prepare = Step.create!(workflow: workflow, kind: "merge_train_multisect_prepare", position: 1)
+      collect = Step.create!(workflow: workflow, kind: "merge_train_multisect_collect", position: 2, depends_on_ids: [ prepare.id ])
+      prepare.update!(next_step_id: collect.id)
+      Steps::MergeTrainMultisectPrepare.new(Run.create!(job: workflow.job, step: prepare, trigger_kind: "merge_train")).call
+      workflow.steps.where(kind: "merge_train_multisect_evaluate").detect { |step| step.details.to_h["role"] == "oracle" }
+    end
+
+    it "pins evaluation steps to the workflow's published source snapshot" do
+      snapshot = publish_train_snapshot!
+
+      oracle = prepare_multisect!
+
+      expect(oracle.placement_policy).to eq(Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT)
+      expect(oracle.details).to include("source_snapshot_id" => snapshot.id)
+    end
+
+    it "evaluates in the workflow workspace when no source snapshot was published" do
+      oracle = prepare_multisect!
+
+      expect(oracle.placement_policy).to eq(Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE)
+      expect(oracle.details).not_to have_key("source_snapshot_id")
+    end
+
+    it "sets up the immutable checkout before evaluating in it" do
+      publish_train_snapshot!
+      oracle = prepare_multisect!
+      calls = []
+      allow_any_instance_of(ImmutableSourceCheckout).to receive(:setup) { calls << :setup }
+      MergeTrainFailureHandler.multisect_evaluator = lambda do |**|
+        calls << :evaluate
+        MergeTrainMultisect::Evaluation.reproduced
+      end
+
+      Steps::MergeTrainMultisectEvaluate.new(Run.create!(job: workflow.job, step: oracle, trigger_kind: "merge_train")).call
+
+      expect(calls).to eq([ :setup, :evaluate ])
+    end
+
+    it "fails the evaluation as a retryable workspace problem instead of recording a clean result" do
+      oracle = prepare_multisect!
+      MergeTrainFailureHandler.multisect_evaluator = ->(**) { MergeTrainMultisect::Evaluation.clean(reason: "workspace_unavailable") }
+
+      expect {
+        Steps::MergeTrainMultisectEvaluate.new(Run.create!(job: workflow.job, step: oracle, trigger_kind: "merge_train")).call
+      }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem&.code).to eq("workspace_checkout_invalid") }
+      expect(oracle.reload.details).not_to have_key("multisect_result")
+    end
   end
 end

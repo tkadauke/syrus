@@ -5165,6 +5165,43 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F213. Merge-train multisect evaluated in a checkout that never existed -- fixed
+
+Found by the production sweep of 2026-12-04: every multisect on a
+repository with the distributed workflow DAG ended in
+`oracle_did_not_reproduce`, and the oracle's recorded result was
+`workspace_unavailable`, not a test outcome.
+
+**Invariant.** An evaluation result says something about the failure.
+"Did not reproduce" is recorded only after the focused selector ran, in a
+checkout that holds the train's sources.
+
+**Counterexample.** `merge_train_multisect_evaluate` is placed on an
+immutable source checkout once the DAG is enabled. An immutable checkout
+needs a `source_snapshot_id` in the Step's details and a `setup` call to
+materialize it. The multisect created its evaluation Steps with neither,
+so `workspace.path` named a scratch directory that was never created.
+`FocusedEvaluator` answered `Evaluation.clean(reason:
+"workspace_unavailable")`, the evaluate Step recorded it as
+`reproduced: false`, and the oracle collect aborted the rung with a
+nonretryable `grader_failure`. No production multisect could attribute a
+failure.
+
+**Fix.**
+- Evaluation Steps carry the workflow's published source snapshot, which is
+  the train's integration tree and contains the base the sections rebuild
+  from. With no snapshot published, they fall back to the workflow
+  workspace rather than an immutable checkout they cannot build.
+- The evaluate Step sets up its immutable checkout before evaluating.
+  Setup failures propagate as the infrastructure failures they are, instead
+  of being folded into a clean result.
+- `workspace_unavailable` fails the evaluation as the retryable
+  `workspace_checkout_invalid`, so it is never read as "did not reproduce".
+
+Specs first, in the multisect steps spec ("evaluation source checkout"):
+snapshot pinning, the workspace fallback, setup before evaluate, and the
+retryable failure. All four failed before the fix.
+
 ## F212. The reconciler planned a merge-train rebuild the repair could never start -- fixed
 
 Found by the production sweep of 2026-12-04: about 8 hours of
@@ -5195,7 +5232,7 @@ the option, the enqueuer still answers "No failed step to retry", as in
 production.
 
 The train's failure itself, multisect reading unavailable checkouts as
-"did not reproduce", is a separate finding.
+"did not reproduce", is F213.
 
 ## F211. A preview health-check timeout crashed on an empty startup log -- fixed
 
