@@ -85,12 +85,8 @@ RSpec.describe Coworkers::Activity do
   end
 
   it "paginates jobs and side chats with bounded opaque cursors" do
-    runs = 51.times.map { coworker_run(cost: 0.01, finished_at: 1.day.ago) }
-    chats = 51.times.map do |index|
-      ChatSession.create!(user: owner, title: "Side #{index}").tap do |chat|
-        Coworkers::Chat.create!(coworker: coworker, chat_session: chat, role: "side")
-      end
-    end
+    runs = insert_coworker_runs(51)
+    chats = insert_side_chats(51)
 
     first = described_class.new(coworker: coworker, user: owner).call
     second = described_class.new(
@@ -149,6 +145,52 @@ RSpec.describe Coworkers::Activity do
   end
 
   private
+
+  # Pagination only needs durable, correctly ordered rows. Creating 102
+  # independent records through callback-heavy production write paths made
+  # this read-side contract several seconds slower without testing those
+  # callbacks.
+  def insert_coworker_runs(count)
+    now = Time.current
+    jobs = count.times.map do |index|
+      timestamp = now + index.seconds
+      {
+        user_id: owner.id, owner_user_id: owner.id, repository_id: repository.id,
+        kind: "coworker_task", priority: "low", origin: "coworkers", origin_id: coworker.id.to_s,
+        issue_title: "Background task", issue_body: "Do the task.", agent_provider: "codex",
+        approval_evidence: {}, invalidation_evidence: {}, pending_epic_reference: {},
+        created_at: timestamp, updated_at: timestamp
+      }
+    end
+    job_ids = Job.insert_all!(jobs, returning: %w[id]).rows.flatten
+    runs = job_ids.each_with_index.map do |job_id, index|
+      timestamp = now + index.seconds
+      {
+        job_id: job_id, user_id: owner.id, trigger_kind: "coworker_run", agent_provider: "codex",
+        state: "succeeded", cost_usd: 0.01, finished_at: 1.day.ago,
+        effective_at: timestamp, created_at: timestamp, updated_at: timestamp
+      }
+    end
+    Run.where(id: Run.insert_all!(runs, returning: %w[id]).rows.flatten).order(:id).to_a
+  end
+
+  def insert_side_chats(count)
+    now = Time.current
+    sessions = count.times.map do |index|
+      timestamp = now + index.seconds
+      {
+        user_id: owner.id, title: "Side #{index}", chat_provider: "codex",
+        artifacts: [], created_at: timestamp, updated_at: timestamp
+      }
+    end
+    chat_ids = ChatSession.insert_all!(sessions, returning: %w[id]).rows.flatten
+    links = chat_ids.each_with_index.map do |chat_id, index|
+      timestamp = now + index.seconds
+      { coworker_id: coworker.id, chat_session_id: chat_id, role: "side", created_at: timestamp, updated_at: timestamp }
+    end
+    Coworkers::Chat.insert_all!(links)
+    ChatSession.where(id: chat_ids).order(:id).to_a
+  end
 
   def sql_queries
     queries = []
