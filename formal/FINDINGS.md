@@ -5165,6 +5165,36 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F215. A coworker run's automatic retry replayed the failed attempt's merge state -- fixed
+
+Found by the production sweep of 2026-12-04: a coworker background run
+failed on an unsupported persistence claim. Its two automatic fresh-session
+retries then both failed with "Workspace persistence failed ... resolve the
+workspace conflict from the destination chat before retrying", though there
+was no conflict.
+
+**Invariant.** As F203: a declared automatic retry runs only when it can
+succeed. Each `coworker_run` attempt's output is finalized on its own
+merits.
+
+**Counterexample.** `RunStep#fail_persistence!` writes the workflow
+artifact `coworker_merge_state = "failed"`, so a later failure post does
+not merge unverified output. `PostToChat.finalize_once!` returns any
+recorded state without merging. The declared recovery for
+`coworker_memory_persistence_failed` is an automatic in-place `retry_step`
+in the same workflow. The retry ran the agent, reached `finalize_once!`,
+got the stale `:failed` back, and failed with the conflict message. Every
+retry did the same, so a persistence failure on one attempt failed the
+whole run.
+
+**Fix.** `RunStep#persist_workspace!` clears a recorded `"failed"` state,
+under the workflow lock, before it finalizes. A failure record belongs to
+the attempt that wrote it. Recorded `merged` and `pending_resolution`
+states are untouched, and `finalize_once!` still finalizes exactly once
+per attempt. Spec first ("finalizes a retried run's workspace instead of
+replaying the failed attempt's merge state"). It failed with the
+production message before the fix.
+
 ## F214. Same-named coworker journaling tasks lost the slug race every night -- fixed
 
 Found by the production sweep of 2026-12-04: at 00:30 on consecutive

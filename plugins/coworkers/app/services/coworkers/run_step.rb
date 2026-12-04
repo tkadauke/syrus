@@ -20,6 +20,7 @@ module Coworkers
 
     def persist_workspace!
       chat = Coworkers::BackgroundRunDestination.for_workflow!(workflow)
+      forget_failed_attempt_merge_state!
       outcome = Coworkers::PostToChat.finalize_once!(
         chat:, workflow:, source_run: run, path: workspace.path
       )
@@ -35,6 +36,18 @@ module Coworkers
         "Workspace persistence failed while pushing the background run: #{error.message}. " \
         "The run output remains recoverable in its workflow workspace; restore repository access, then retry the run."
       )
+    end
+
+    # A failed attempt records the merge state "failed" so a later failure
+    # post does not merge its unverified output. That record belongs to the
+    # attempt, not the workflow: finalize_once! replays a recorded state, so
+    # left in place it failed every retry before the new run's output was
+    # even looked at.
+    def forget_failed_attempt_merge_state!
+      workflow.class.transaction do
+        locked = workflow.class.lock.find(workflow.id)
+        locked.set_artifact!(Coworkers::PostToChat::MERGE_ARTIFACT, nil) if locked.artifact(Coworkers::PostToChat::MERGE_ARTIFACT) == "failed"
+      end
     end
 
     def claims_present?

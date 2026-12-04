@@ -663,6 +663,38 @@ RSpec.describe "Coworker background runs" do
     )
   end
 
+  # Regression: a failed attempt recorded the workflow's merge state as
+  # "failed", and finalize_once! returns a recorded state without merging.
+  # The automatic fresh-session retry therefore reported "Workspace
+  # persistence failed" every time, whatever the new run wrote.
+  it "finalizes a retried run's workspace instead of replaying the failed attempt's merge state" do
+    workflow = Coworkers::Workflow.instantiate(job: job)
+    step = workflow.steps.find_by!(kind: "coworker_run")
+    workspace = instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new(Dir.tmpdir))
+    first = Run.create!(job: job, user: owner, step:, trigger_kind: "coworker_run", agent_provider: "codex")
+    first_handler = Coworkers::RunStep.new(first)
+    allow(first_handler).to receive(:workspace).and_return(workspace)
+    allow(first_handler).to receive(:run_agent).and_return(
+      instance_double(AgentInvocation::Result, final_text: "Saved to memory.")
+    )
+    allow(Coworkers::ClaimedWorkspacePaths).to receive(:unsupported_from).and_call_original
+    allow(Coworkers::ClaimedWorkspacePaths).to receive(:unsupported_from).with("Saved to memory.").and_return([ "memory" ])
+    stub_written(first_handler, [])
+    expect { first_handler.call }.to raise_error(Coworkers::RunStep::PersistenceFailed, /unsupported persistence claim/)
+    first.update_columns(state: "failed", finished_at: Time.current)
+
+    retry_run = Run.create!(job: job, user: owner, step:, trigger_kind: "coworker_run", agent_provider: "codex")
+    retry_handler = Coworkers::RunStep.new(retry_run)
+    allow(retry_handler).to receive(:workspace).and_return(workspace)
+    allow(retry_handler).to receive(:run_agent).and_return(
+      instance_double(AgentInvocation::Result, final_text: "Journal written.")
+    )
+
+    expect { retry_handler.call }.not_to raise_error
+    expect(lifecycle).to have_received(:finalize_background!).twice
+    expect(workflow.reload.artifact(Coworkers::PostToChat::MERGE_ARTIFACT)).to eq("merged")
+  end
+
   def stub_written(handler, paths)
     allow(handler).to receive(:workspace_head).and_return("base")
     allow(handler).to receive(:written_paths).and_return(paths.to_set)
