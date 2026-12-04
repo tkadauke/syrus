@@ -80,6 +80,19 @@ RSpec.describe Recovery::Plan do
     )
   end
 
+  # NY51 (decided B): rerunning the same idempotent Step after its worker died
+  # is not a recovery decision the operator owns. Run failure propagation
+  # already schedules it under every retry policy; the plan now says so too,
+  # so the page no longer reads "Operator decision needed" while it runs.
+  it "permits an in-place infrastructure rerun of an idempotent Step under an operator-only work definition" do
+    workflow = failed_workflow(trigger_kind: "replay")
+    grader = failed_step(workflow, kind: "grader", classification: "worker_died")
+
+    expect(described_class.for(workflow, step: grader, run: grader.runs.last)).to have_attributes(
+      declared: true, automatic?: true
+    )
+  end
+
   it "gates a workflow shape through an operator-only work definition" do
     job = Factories.job_record(state: "failed")
     Workflow.create!(job:, trigger_kind: "initial", state: "succeeded")

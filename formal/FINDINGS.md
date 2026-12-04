@@ -11221,6 +11221,18 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 
   Outside the work engine; no new invariant.
 
+- NY51 decided B (2026-12-04) and implemented. The Operator retry policy
+  `allows_in_place_rerun?`. `Recovery::Plan#permitted?` permits a
+  declaration that is an in-place rerun (automatic `retry_step`,
+  `rerun_iteration` or `defer`) of a Step kind with deterministic,
+  idempotent repair, which is exactly what `Runs::LifecyclePropagation`
+  schedules. The plan therefore reports it as automatic, and the page no
+  longer shows "Operator decision needed" while the rerun runs. Everything
+  else under that policy still needs an operator; the existing spec for an
+  `implement` timeout on a `replay` Workflow still gates. Spec: "permits an
+  in-place infrastructure rerun of an idempotent Step under an operator-only
+  work definition".
+
 - NY52 decided A (2026-12-04) and implemented. `Job#reopen` calls
   `forget_pull_request_closed_by_cleanup`: when
   `AbandonedJobCleanup.closed_pull_request?` says the cleanup closed the

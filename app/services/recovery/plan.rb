@@ -140,8 +140,22 @@ module Recovery
 
     def permitted?(declaration, target)
       policy = workflow.work_definition.retry_policy
+      return true if in_place_rerun_permitted?(policy, declaration)
       return policy.allows_recovery?(declaration.with, target) if policy.respond_to?(:allows_recovery?)
 
+      false
+    end
+
+    # The same in-place rerun Runs::LifecyclePropagation schedules: an
+    # automatic retry_step / rerun_iteration / defer declaration for a Step
+    # kind whose repair is deterministic and idempotent.
+    def in_place_rerun_permitted?(policy, declaration)
+      return false unless policy.respond_to?(:allows_in_place_rerun?) && policy.allows_in_place_rerun?
+      return false unless declaration.respond_to?(:in_place?) && declaration.in_place?
+      return false unless failed_step
+
+      Step::Kind.fetch(failed_step.kind).deterministic_idempotent_repair?
+    rescue ArgumentError
       false
     end
 
