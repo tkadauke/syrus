@@ -11245,7 +11245,20 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   PR and branch the cleanup closed", and its control, "keeps the PR of a
   reopened Job when the cleanup did not close it".
 
-Checked through main `25f8915603`. Each loop iteration continues from there:
+- Main through `dfb83ae215`: the reconciler's "no work in flight"
+  guards now check active Runs per scoped Workflow with one query, instead of
+  reading the pass's Run snapshot.
+  - **Invariant:** a guard that says "no active Run in this Workflow" sees
+    every Step's Runs.
+  - **The gap it closes:** a run-scoped pass captured only that Run and its
+    failed siblings, so in-flight work on another Step was invisible to it.
+  - **Other commits:** a batched lookup and a spec fix for a CI shard
+    without Solid Queue tables.
+
+  Rebased; the F197 spec conflict with main's renamed neighbouring example
+  was resolved. No new invariant.
+
+Checked through main `dfb83ae215`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
