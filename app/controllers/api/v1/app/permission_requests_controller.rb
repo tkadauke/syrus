@@ -10,7 +10,9 @@ module Api
           requested_limit = params[:limit].presence&.to_i || 5
           per_page = summary_view ? [[requested_limit, 1].max, 5].min : PER_PAGE
           filter = Permissions::RequestFilter.new(scope, ::Filters::QueryParam.decode(params[:q]))
-          relation = filter.apply.preload(:origin, :subject, :repository, authorization_items: [ :prerequisites, :resulting_authority ]).order(created_at: :desc)
+          relation = filter.apply
+          relation = relation.where(state: "pending") if summary_view
+          relation = relation.preload(:origin, :subject, :repository, authorization_items: [ :prerequisites, :resulting_authority ]).order(created_at: :desc)
           total = relation.count
           requests = relation.offset((page - 1) * per_page).limit(per_page)
           summary = request_summary(scope)
