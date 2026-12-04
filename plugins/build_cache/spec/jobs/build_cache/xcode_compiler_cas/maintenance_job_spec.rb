@@ -4,18 +4,7 @@ RSpec.describe BuildCache::XcodeCompilerCas::MaintenanceJob do
   include ActiveJob::TestHelper
 
   it "fans a reason-required clear out to every live Mac storage root" do
-    now = Time.current
-    processes = [
-      double(hostname: "mac-a", last_heartbeat_at: now, metadata: { "queues" => [ "runs", "resume-storage-a" ] }),
-      double(hostname: "mac-b", last_heartbeat_at: now, metadata: { "queues" => [ "resume-storage-b" ] }),
-      double(hostname: "linux-a", last_heartbeat_at: now, metadata: { "queues" => [ "resume-linux" ] })
-    ]
-    relation = double
-    process_model = class_double("SolidQueue::Process")
-    stub_const("SolidQueue::Process", process_model)
-    allow(process_model).to receive(:where).and_return(relation)
-    allow(relation).to receive(:not).and_return(processes)
-    allow_any_instance_of(described_class).to receive(:mac_worker_hostnames).and_return(Set["mac-a", "mac-b"])
+    allow_any_instance_of(described_class).to receive(:live_resume_queues).and_return(%w[resume-storage-a resume-storage-b])
 
     expect {
       described_class.perform_now("fan_out_clear", "cache corruption", 7, 11)
