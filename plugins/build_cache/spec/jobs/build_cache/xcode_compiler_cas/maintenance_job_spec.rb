@@ -11,7 +11,9 @@ RSpec.describe BuildCache::XcodeCompilerCas::MaintenanceJob do
       double(hostname: "linux-a", last_heartbeat_at: now, metadata: { "queues" => [ "resume-linux" ] })
     ]
     relation = double
-    allow(SolidQueue::Process).to receive(:where).and_return(relation)
+    process_model = class_double("SolidQueue::Process")
+    stub_const("SolidQueue::Process", process_model)
+    allow(process_model).to receive(:where).and_return(relation)
     allow(relation).to receive(:not).and_return(processes)
     allow_any_instance_of(described_class).to receive(:mac_worker_hostnames).and_return(Set["mac-a", "mac-b"])
 
