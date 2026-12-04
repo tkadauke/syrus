@@ -2,6 +2,7 @@ require "set"
 
 module WorkEngine
   class Reconciler
+    EMPTY_ARRAY = [].freeze
     STALE_AGENT_BLOCKED_WORKFLOW_THRESHOLD = ENV.fetch("SYRUS_STALE_AGENT_BLOCKED_WORKFLOW_HOURS", "24").to_f.hours
     # Solid Queue 1.7.2 records the exact semaphore row acquired by a job and
     # requires that identity again when releasing it. Inline reconciles use an
@@ -460,6 +461,26 @@ module WorkEngine
       return loaded_steps if loaded_steps
 
       workflow.steps.to_a
+    end
+
+    # The recurring global pass evaluates several workflow classifiers. Keep
+    # their active-Run checks on the already captured Run snapshot instead of
+    # issuing one association query per candidate Workflow.
+    def active_runs_for_workflow(workflow)
+      @active_runs_by_workflow_id ||= runs
+        .select { |run| run.queued? || run.running? }
+        .group_by { |run| run.step&.workflow_id }
+      @active_runs_by_workflow_id.fetch(workflow.id, EMPTY_ARRAY)
+    end
+
+    def latest_finished_run_at_for_workflow(workflow)
+      @latest_finished_run_at_by_workflow_id ||= Run
+        .joins(:step)
+        .where(steps: { workflow_id: workflows.map(&:id) })
+        .where.not(finished_at: nil)
+        .group("steps.workflow_id")
+        .maximum(:finished_at)
+      @latest_finished_run_at_by_workflow_id[workflow.id]
     end
 
     def scoped_jobs
@@ -1316,9 +1337,9 @@ module WorkEngine
 
         stranded = cancelled.select { |step| cleanup_cancelled_and_interrupted?(step, workflow) }
         next if stranded.empty?
-        next if workflow.runs.active.exists?
+        next if active_runs_for_workflow(workflow).any?
 
-        last_finished = workflow.runs.maximum(:finished_at)
+        last_finished = latest_finished_run_at_for_workflow(workflow)
         next unless last_finished.nil? || older_than?(last_finished, ORPHAN_RUN_GRACE_PERIOD)
 
         step = stranded.min_by { |candidate| [ candidate.position, candidate.id ] }
@@ -1345,7 +1366,7 @@ module WorkEngine
     # repair raced the dispatcher to finish it. Nothing is stranded until the
     # last Run has also been finished for the grace period.
     def last_run_settled?(workflow)
-      last_finished = workflow.runs.unscope(:order).maximum(:finished_at)
+      last_finished = latest_finished_run_at_for_workflow(workflow)
       last_finished.nil? || older_than?(last_finished, ORPHAN_RUN_GRACE_PERIOD)
     end
 
@@ -1602,7 +1623,7 @@ module WorkEngine
         workflow = unit.workflow
         next unless workflow&.terminal?
         next if blocked_workflow_holds_its_job?(workflow)
-        next if workflow.runs.active.exists?
+        next if active_runs_for_workflow(workflow).any?
         active_locks = unit.work_unit_locks.select(&:active?)
         next if active_locks.empty?
 
