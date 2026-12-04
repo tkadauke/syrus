@@ -41,6 +41,11 @@ RSpec.describe Coworkers::RunContextContributor do
       queries << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached]
     end
 
+    # Exclude one-time plugin constant loading from the steady-state request
+    # budget. Each call still resolves a fresh Coworker and rebuilds its
+    # permission projection from the database.
+    described_class.context_attributes(run: run, role: AgentRole::COWORKER)
+
     started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     attributes = ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
       described_class.context_attributes(run: run, role: AgentRole::COWORKER)
