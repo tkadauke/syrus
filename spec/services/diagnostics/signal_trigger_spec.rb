@@ -2,7 +2,10 @@ require "rails_helper"
 
 RSpec.describe Diagnostics::SignalTrigger do
   around do |example|
+    described_class.instance_variable_set(:@running, false)
     Dir.mktmpdir("diagnostics") { |dir| @diagnostics_dir = dir; example.run }
+  ensure
+    described_class.instance_variable_set(:@running, false)
   end
 
   before { allow(described_class).to receive(:directory).and_return(@diagnostics_dir) }
