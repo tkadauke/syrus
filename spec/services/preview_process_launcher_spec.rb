@@ -1,6 +1,21 @@
 require "rails_helper"
 
 RSpec.describe PreviewProcessLauncher do
+  # Production: a preview health check timed out while the app had written
+  # nothing to its startup log yet. File.binread on an empty file returns nil,
+  # so building the timeout message raised NoMethodError (encode on nil) and
+  # the real "health check timed out" diagnostic was lost.
+  describe "startup output tail" do
+    it "reads an empty startup log as no output instead of raising" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "startup.log")
+        File.write(path, "")
+
+        expect(described_class.new(dir).send(:tail_startup_output, path)).to be_blank
+      end
+    end
+  end
+
   describe "#prepare!" do
     # Regression: the launcher re-raised a failed preparation as a bare
     # LaunchError, dropping the command, exit status and output tail, so a

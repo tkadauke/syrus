@@ -5165,6 +5165,24 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F211. A preview health-check timeout crashed on an empty startup log -- fixed
+
+Found by the production sweep of 2026-12-04, which saw two occurrences in
+48 hours in visual review.
+
+**Invariant.** A preview health-check timeout is reported as a timeout,
+with whatever startup output exists.
+
+**Counterexample.** `PreviewProcessLauncher#tail_startup_output` reads the
+last 4 KiB of the startup log with `File.binread`, which returns nil for an
+empty file (the app has written nothing yet). `nil.encode` then raised
+NoMethodError while the timeout message was being built. The real "health
+check timed out" diagnostic was lost, and the failure surfaced as a crash in
+the review Step.
+
+**Fix.** An empty log reads as no output. Spec first: "reads an empty
+startup log as no output instead of raising" raised before the fix.
+
 ## F210. The reconciler planned retries of a loop iteration a later one superseded -- fixed
 
 **Invariant.** As F203: the reconciler flags a retryable failure only when

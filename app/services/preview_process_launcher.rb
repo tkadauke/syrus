@@ -233,7 +233,10 @@ class PreviewProcessLauncher
   def tail_startup_output(path)
     return unless File.exist?(path)
 
+    # binread returns nil for an empty file: the app has written nothing yet.
     content = File.binread(path, 4096, [ File.size(path) - 4096, 0 ].max)
+    return nil if content.nil?
+
     CommandRedactor.redact(content.encode("UTF-8", invalid: :replace, undef: :replace)).lines.last(40).join.strip
   rescue Errno::ENOENT
     nil
