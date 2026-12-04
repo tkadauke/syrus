@@ -11221,6 +11221,18 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 
   Outside the work engine; no new invariant.
 
+- NY52 decided A (2026-12-04) and implemented. `Job#reopen` calls
+  `forget_pull_request_closed_by_cleanup`: when
+  `AbandonedJobCleanup.closed_pull_request?` says the cleanup closed the
+  Job's current PR, the Job clears that PR's identity and cached state:
+  - the PR number, PR repository and branch;
+  - `branch_deleted_at`;
+  - the mergeability and checks cache.
+
+  The next run publishes a fresh PR. Specs: "lets a reopened Job forget the
+  PR and branch the cleanup closed", and its control, "keeps the PR of a
+  reopened Job when the cleanup did not close it".
+
 Checked through main `25f8915603`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.

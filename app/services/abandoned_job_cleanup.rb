@@ -33,6 +33,19 @@ class AbandonedJobCleanup
     job.pr_repository_id.present? && job.pr_repository_id != job.repository_id
   end
 
+  # Whether this cleanup closed the Job's current PR (and so may have deleted
+  # its branch). Reopening such a Job forgets the PR and branch (NY52): the
+  # closed PR cannot be reopened once its branch is gone, and keeping its
+  # number made the PR poller close the reopened Job again.
+  def self.closed_pull_request?(job)
+    return false if job.pr_number.blank?
+
+    transition = StateTransition.for_subject(job).where(to_state: "closed").recent.first
+    outcome = transition&.metadata.to_h[OUTCOME_KEY].to_h
+    pull_request = outcome["pull_request"].to_h
+    pull_request["status"] == "closed" && pull_request["number"].to_i == job.pr_number
+  end
+
   def initialize(job:, now: Time.current)
     @job = job
     @now = now

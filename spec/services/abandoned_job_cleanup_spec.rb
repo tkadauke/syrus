@@ -72,6 +72,35 @@ RSpec.describe AbandonedJobCleanup do
     expect(StateTransition.for_subject(job).where(to_state: "closed").recent.first.metadata).to include("actor_type" => "human")
   end
 
+  # NY52 (decided A): reopening a Job whose PR this cleanup closed and whose
+  # branch it deleted kept the closed PR number, so the PR poller flagged it
+  # upstream_pr_closed and closed the Job again after the grace period.
+  # The reopened Job forgets that PR and branch; its next run publishes anew.
+  it "lets a reopened Job forget the PR and branch the cleanup closed" do
+    job = abandoned_job
+    stub_pull_request
+    stub_close
+    stub_comment
+    stub_branch
+    described_class.call(job:)
+
+    job.reload.reopen!
+    job.save!
+
+    expect(job.reload).to have_attributes(pr_number: nil, branch_name: nil, branch_deleted_at: nil, pr_repository_id: nil)
+  end
+
+  it "keeps the PR of a reopened Job when the cleanup did not close it" do
+    job = abandoned_job
+    stub_pull_request(head_repo: "someone/fork")
+
+    described_class.call(job:)
+    job.reload.reopen!
+    job.save!
+
+    expect(job.reload).to have_attributes(pr_number: 17, branch_name: branch)
+  end
+
   it "applies to replaced, declined, gave-up, and cancelled closures but not delivered or external ones" do
     applicable = %w[superseded duplicate merged_into split obsolete wont_do out_of_scope infeasible
                     too_many_failures too_many_workflows repair_exhausted cancelled]

@@ -4102,7 +4102,7 @@
         "C. Keep it as is."
       ],
       "recommendation": "B. Landing and merge-train validation are exactly where a dead worker should not cost an operator round trip, and an in-place rerun of the same Step changes no decision the operator owns. The fix is then to make the plan say so (an in-place infrastructure rerun is permitted under the Operator policy) so what runs and what the page shows agree.",
-      "decision": null
+      "decision": "B (2026-12-04, answered on the lean-plan site). In-place infrastructure reruns stay automatic under the Operator retry policy; the plan and page are to say so."
     },
     {
       "id": "NY52",
@@ -4115,7 +4115,7 @@
         "C. Keep it as is: a reopened abandoned Job is expected to be retried as new work, and the grace-period close is acceptable."
       ],
       "recommendation": "A. It is the smallest change and never touches GitHub on reopen; the old PR keeps its history and the closing comment says why it was closed. B keeps one PR thread but depends on the snapshot still being a pushable ref.",
-      "decision": null
+      "decision": "A (2026-12-04, answered on the lean-plan site). Implemented: a reopened Job whose PR the abandoned-work cleanup closed forgets that PR and branch."
     }
   ]
 }

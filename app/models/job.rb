@@ -949,6 +949,7 @@ class Job < ApplicationRecord
         self.triaging_reason ||= "classifier_pending"
         self.runaway_protection = nil
         self.runaway_protection_at = nil
+        forget_pull_request_closed_by_cleanup
       }
     end
   end
@@ -1872,6 +1873,19 @@ class Job < ApplicationRecord
 
   def enqueue_close_external_pr
     CloseExternalPrJob.perform_later(id)
+  end
+
+  PULL_REQUEST_IDENTITY_ATTRIBUTES = %i[
+    pr_number pr_repository_id branch_name branch_deleted_at
+    pr_mergeable pr_mergeable_checked_at pr_checks_sha pr_checks_state
+  ].freeze
+
+  # NY52: the abandoned-work cleanup closed this Job's PR and deleted its
+  # branch; a reopened Job starts from a fresh PR instead.
+  def forget_pull_request_closed_by_cleanup
+    return unless AbandonedJobCleanup.closed_pull_request?(self)
+
+    PULL_REQUEST_IDENTITY_ATTRIBUTES.each { |attribute| self[attribute] = nil }
   end
 
   def saved_change_to_closed_abandoned_work?
