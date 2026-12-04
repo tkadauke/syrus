@@ -307,6 +307,27 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(individual_job_loads.size).to be <= scoped_jobs.size
   end
 
+  it "loads latest Run completion times once for the workflow batch" do
+    scoped_jobs = [ job, Factories.job(issue_number: 103), Factories.job(issue_number: 104) ]
+    scoped_jobs.each do |owning_job|
+      owning_workflow = owning_job.latest_workflow
+      owning_workflow.update_columns(state: "running", started_at: 3.hours.ago)
+      owning_workflow.runs.update_all(state: "succeeded", finished_at: 2.hours.ago)
+      owning_workflow.steps.update_all(state: "succeeded", finished_at: 2.hours.ago)
+    end
+
+    completion_time_queries = []
+    subscriber = lambda do |*, payload|
+      sql = payload[:sql].to_s
+      completion_time_queries << sql if sql.match?(/MAX\(.+finished_at/i) && sql.match?(/FROM [`"]runs[`"]/i)
+    end
+
+    ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { reconcile }
+
+    expect(completion_time_queries.size).to eq(1)
+    expect(completion_time_queries.first).to match(/GROUP BY [`"]steps[`"]\.[`"]workflow_id[`"]/i)
+  end
+
   # Regression: finding a queued Step's latest retry_until barrier selected the
   # loop's whole steps rows ordered by position. With loop_id in the WHERE no
   # index serves that order, grader output in `details` filled the sort
