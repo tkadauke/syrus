@@ -16,6 +16,20 @@ RSpec.describe ChatMessageWindow do
     [ use, done ]
   end
 
+  def insert_tool_calls(count, tool: "read_run_transcript")
+    now = Time.current
+    rows = count.times.flat_map do
+      timestamp = now
+      [
+        { chat_session_id: chat.id, role: "tool_use", tool_name: tool,
+          content: { "text" => "calling #{tool}" }, created_at: timestamp, updated_at: timestamp },
+        { chat_session_id: chat.id, role: "tool_result", tool_name: tool,
+          content: { "text" => "ok" }, created_at: timestamp, updated_at: timestamp }
+      ]
+    end
+    ChatMessage.insert_all!(rows)
+  end
+
   it "reaches past a run of tool calls that the stream collapses into one row" do
     say("where did the run fail?")
     40.times { tool_call }
@@ -80,7 +94,9 @@ RSpec.describe ChatMessageWindow do
   end
 
   it "never exceeds the message ceiling however few rows it has found" do
-    100.times { tool_call }
+    # This example exercises the read window, not message callbacks. Bulk
+    # insertion keeps its deliberately oversized 200-row fixture cheap.
+    insert_tool_calls(100)
 
     messages, has_more_older = described_class.new(scope, row_target: 40, max_messages: 25).call
 
