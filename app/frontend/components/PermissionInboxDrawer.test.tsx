@@ -150,6 +150,56 @@ describe("PermissionInboxDrawer", () => {
     expect(screen.queryByTestId("approval-waiting-halo")).not.toBeInTheDocument()
   })
 
+  it("refreshes empty compact cards when the polled count reports pending requests", async () => {
+    const empty: PermissionRequestsPayload = {
+      requests: [],
+      summary: { pending_count: 0, blocked_agent_count: 0 },
+      pagination: { page: 1, per_page: 5, total: 0, total_pages: 0 }
+    }
+    const pending = Array.from({ length: 5 }, (_, index) => ({
+      presentation: { statement: `Approve deployment ${index + 1}` },
+      id: 18 + index,
+      state: "pending",
+      actionable: true,
+      purpose: `Approve deployment ${index + 1}`,
+      requested_by: "agent",
+      runtime_role: "implementer",
+      created_at: "2026-11-02T00:00:00Z",
+      checkpoint_state: null,
+      non_actionable_reason: null,
+      origin: null,
+      subject: null,
+      repository: null,
+      items: []
+    }))
+    vi.mocked(api.fetchPermissionRequests)
+      .mockResolvedValueOnce(empty)
+      .mockResolvedValue({
+        requests: pending,
+        summary: { pending_count: 8, blocked_agent_count: 0 },
+        pagination: { page: 1, per_page: 5, total: 8, total_pages: 2 }
+      })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <PermissionInboxDrawer />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    await screen.findByRole("button", { name: "Open approval inbox" })
+
+    act(() => {
+      client.setQueryData(["permission_requests", "count"], { summary: { pending_count: 8, blocked_agent_count: 0 } })
+    })
+
+    const control = await screen.findByRole("button", { name: "Approvals, 8 pending" })
+    await waitFor(() => expect(api.fetchPermissionRequests).toHaveBeenCalledTimes(2))
+    fireEvent.click(control)
+    expect(await screen.findByText("Allow: Approve deployment 1?")).toBeInTheDocument()
+    expect(screen.getAllByTestId(/permission-request-/)).toHaveLength(5)
+  })
+
   it("stops the newly-blocked ping after one pulse and immediately on resolution", async () => {
     const empty: PermissionRequestsPayload = {
       requests: [],

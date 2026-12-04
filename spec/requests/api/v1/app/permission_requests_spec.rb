@@ -71,6 +71,24 @@ RSpec.describe "API: /api/v1/app/permission_requests", type: :request do
     end
   end
 
+  it "limits and paginates the summary over pending requests before newer resolved history" do
+    pending = 2.times.map do |index|
+      authorization_request(deduplication_key: "older-pending-#{index}").tap do |request|
+        request.update!(created_at: 1.day.ago - index.minutes)
+      end
+    end
+    6.times do |index|
+      authorization_request(deduplication_key: "newer-resolved-#{index}").update!(state: "confirmed")
+    end
+
+    get "/api/v1/app/permission_requests", params: { view: "summary", limit: 5 }
+
+    payload = JSON.parse(response.body)
+    expect(payload.fetch("requests").map { |request| request.fetch("id") }).to match_array(pending.map(&:id))
+    expect(payload.fetch("pagination")).to include("page" => 1, "per_page" => 5, "total" => 2, "total_pages" => 1)
+    expect(payload.fetch("summary")).to eq("pending_count" => 2, "blocked_agent_count" => 0)
+  end
+
   it "serves count-only polling and lazily loads full smart-decision detail" do
     request = authorization_request
     request.authorization_items.create!(item_attributes)
