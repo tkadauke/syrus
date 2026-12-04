@@ -11209,7 +11209,19 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   So only normalized query families and counts are recorded there. No new
   invariant.
 
-Checked through main `2f11dba72e`. Each loop iteration continues from there:
+- Main through `25f8915603`: confirmation-gated Cognition memory writes.
+  Invariant: no agent writes memory without a confirmation for that write.
+  It holds:
+  - the `cognition.memory/write@v1` operation is requestable only by chat
+    roles, and defaults to `ask`;
+  - its maximum autonomy is one invocation, so no durable "always allow"
+    can be granted;
+  - the tool re-checks the selected provider and a write-capable account;
+  - it reports success only on a verified `saved` status.
+
+  Outside the work engine; no new invariant.
+
+Checked through main `25f8915603`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
