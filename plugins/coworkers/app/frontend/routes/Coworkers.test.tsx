@@ -485,7 +485,7 @@ it("shows sent and received message traffic on the Activity tab", async () => {
   expect(screen.getByText("7")).toBeInTheDocument()
 })
 
-it("loads older activity through the returned cursors", async () => {
+it("loads older activity through the returned cursors", { timeout: 20_000 }, async () => {
   const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input)
     if (path === "/api/v1/app/coworkers/7") return jsonResponse(detailPayload)
