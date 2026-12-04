@@ -2545,7 +2545,7 @@ module WorkEngine
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
 
-          result = RetryFailedStepEnqueuer.call(workflow: workflow, restart_grade_loop: false)
+          result = RetryFailedStepEnqueuer.call(workflow: workflow, restart_grade_loop: false, rebuild_unit: true)
           result.success? ? success("started merge-train rebuild with #{run_label(result.run)}") : skipped(result.error)
         end
       end

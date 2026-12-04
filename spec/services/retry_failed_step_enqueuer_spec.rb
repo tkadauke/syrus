@@ -1341,6 +1341,39 @@ RSpec.describe RetryFailedStepEnqueuer do
     end
   end
 
+  # Production: the reconciler planned rebuild_merge_train for a failed train
+  # every pass for eight hours, and every attempt was refused with "No failed
+  # step to retry." The failed Steps were superseded loop iterations, so the
+  # failed-step lookup found nothing, but the planner had already decided the
+  # unit is rebuilt. The repair now asks for the rebuild directly.
+  it "rebuilds a failed merge train on request even when no retryable failed Step is left" do
+    user = Factories.user(github_token: "ghp_test")
+    repository = Factories.repository(user: user, auto_merge_enabled: true)
+    epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+    job = Factories.job_record(user: user, repository: repository, epic: epic, state: "approved",
+                               pr_number: 321, branch_name: "syrus/issue-321")
+    train = MergeTrain.create!(epic: epic, repository: repository, base_branch: "master", state: "failed",
+                               failure_reason: "merge_train failed", finished_at: 1.minute.ago)
+    MergeTrainMember.create!(merge_train: train, job: job, position: 0, state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "merge_train", artifacts: { "merge_train_id" => train.id })
+    workflow.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago)
+    superseded = Step.create!(workflow: workflow, kind: "grader_collect", position: 5, loop_id: "grade", iteration: 1,
+                              details: { Step::RETRY_UNTIL_BARRIER_SUPERSEDED_DETAIL_KEY => true })
+    superseded.update_columns(state: "failed", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+    allow(StepDispatcher).to receive(:start_workflow) do |new_workflow|
+      new_workflow.first_step.runs.create!(job: new_workflow.job, trigger_kind: new_workflow.trigger_kind,
+                                           agent_provider: new_workflow.agent_provider)
+    end
+
+    expect(described_class.call(workflow: workflow).error).to eq("No failed step to retry.")
+
+    result = described_class.call(workflow: workflow, rebuild_unit: true)
+
+    expect(result).to be_success
+    expect(result.workflow).not_to eq(workflow)
+    expect(result.workflow.trigger_kind).to eq("merge_train")
+  end
+
   it "recovers and re-approves failed members from the old merge-train before rebuilding" do
     user = Factories.user(github_token: "ghp_test")
     repository = Factories.repository(user: user, auto_merge_enabled: true)

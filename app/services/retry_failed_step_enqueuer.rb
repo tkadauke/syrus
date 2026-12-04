@@ -248,7 +248,7 @@ class RetryFailedStepEnqueuer
   end
 
   def initialize(workflow:, parent_session_id: nil, prompt: nil, agent_provider: nil, disable_session_resume: false,
-                 restart_grade_loop: true, failed_step: nil)
+                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false)
     @workflow = workflow
     @parent_session_id = parent_session_id
     @prompt = prompt
@@ -256,6 +256,11 @@ class RetryFailedStepEnqueuer
     @disable_session_resume = disable_session_resume
     @restart_grade_loop = restart_grade_loop
     @failed_step = failed_step
+    # The repair planner already decided this unit is rebuilt
+    # (Remediation::Resolver#rebuild_unit?); the rebuild needs no retryable
+    # failed Step, and the failed-step lookup may find none (only superseded
+    # loop iterations failed).
+    @rebuild_unit = rebuild_unit
   end
 
   def call
@@ -286,6 +291,7 @@ class RetryFailedStepEnqueuer
   def call_with_locked_job
     return failure("Workflow is not in a failed state.") unless workflow.failed?
     return failure(WORKSPACE_CLEANED_UP_MESSAGE) unless workflow.retry_available?
+    return rebuild_merge_train if @rebuild_unit && workflow.trigger_kind == "merge_train"
 
     failed_step = targeted_failed_step || self.class.failed_step_for(workflow)
     return failure("No failed step to retry.") unless failed_step

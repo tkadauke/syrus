@@ -5165,6 +5165,38 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F212. The reconciler planned a merge-train rebuild the repair could never start -- fixed
+
+Found by the production sweep of 2026-12-04: about 8 hours of
+minute-by-minute churn on one failed train, and the train was never rebuilt
+automatically.
+
+**Invariant.** As F203: the reconciler plans a repair only when the repair
+can carry it out.
+
+**Counterexample.** A failed merge-train Workflow kept a retryable failure
+in a loop iteration a later one superseded. F210 deliberately leaves such
+failures flagged for units that rebuild, so the planner, asking
+`Remediation::Resolver` about its primary Step, planned `rebuild_merge_train`
+every pass. `RebuildMergeTrain#perform` then called
+`RetryFailedStepEnqueuer.call(workflow:)`, which first looks for a retryable
+failed Step. The only failed Steps were superseded iterations (and a stale
+multisect collect), so `failed_step_for` found none, and the enqueuer
+returned "No failed step to retry." before reaching its own rebuild
+branches. The repair could never run.
+
+**Fix.** The planner has already decided the unit is rebuilt, so the repair
+asks for that directly: `RetryFailedStepEnqueuer.call(..., rebuild_unit:
+true)` goes straight to `rebuild_merge_train` for a failed merge-train
+Workflow. That path keeps its own guards: the train record, the
+dispatcher's blockers, and runaway holds. Spec first: "rebuilds a failed
+merge train on request even when no retryable failed Step is left". Without
+the option, the enqueuer still answers "No failed step to retry", as in
+production.
+
+The train's failure itself, multisect reading unavailable checkouts as
+"did not reproduce", is a separate finding.
+
 ## F211. A preview health-check timeout crashed on an empty startup log -- fixed
 
 Found by the production sweep of 2026-12-04, which saw two occurrences in
