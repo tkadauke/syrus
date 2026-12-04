@@ -5165,6 +5165,33 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F214. Same-named coworker journaling tasks lost the slug race every night -- fixed
+
+Found by the production sweep of 2026-12-04: at 00:30 on consecutive
+nights, `ScheduledTasks::FireDueTaskJob` failed with a duplicate
+`index_jobs_on_slug` for `scheduled-coworker-task-journaling-for-<date>`.
+
+**Invariant.** Creating a Job never fails because another Job took its
+display slug. The slug is presentation, not identity.
+
+**Counterexample.** Two coworkers each have a system journaling task named
+"Journaling", both due at 00:30. Both Jobs get the title "Scheduled coworker
+task: Journaling for <yesterday>", so both get the same base slug. The
+earlier fix (a random suffix once the base is taken) needs the base to be
+visibly taken. Here both creates ran `Job.where(slug:).exists?` before
+either had inserted, both chose the bare base, and the second insert hit
+the unique index. Each night one coworker's journaling failed. Its failed
+date then joined the next night's catch-up, which could hit the same race
+again.
+
+**Fix.** `Job#_create_record` runs the insert in a savepoint. A
+`RecordNotUnique` on the slug index rolls back to the savepoint and creates
+the Job again with a suffixed slug, at most twice. Other uniqueness
+violations still raise. Spec first ("takes a suffixed slug when a concurrent
+create claimed the base after the check"). It hides the winner from the
+existence check, as the race does, and failed with `RecordNotUnique` before
+the fix.
+
 ## F213. Merge-train multisect evaluated in a checkout that never existed -- fixed
 
 Found by the production sweep of 2026-12-04: every multisect on a

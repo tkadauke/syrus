@@ -1817,16 +1817,44 @@ class Job < ApplicationRecord
     return unless base
 
     base = base.first(50)
-    candidate = base
+    candidate = @lost_slug_insert_race ? suffixed_slug(base) : base
     # A taken base gets a random suffix, not the next free number. Recurring
     # Jobs (a coworker's daily journaling task, say) share one truncated base,
     # so numbering scanned every earlier slug -- 160+ queries per create --
     # and Jobs created at the same moment all chose the same "next free"
     # number and all but one failed on the unique index.
     while Job.where(slug: candidate).exists?
-      candidate = "#{base.first(43)}-#{SecureRandom.alphanumeric(6).downcase}"
+      candidate = suffixed_slug(base)
     end
     self[:slug] = candidate
+  end
+
+  def suffixed_slug(base)
+    "#{base.first(43)}-#{SecureRandom.alphanumeric(6).downcase}"
+  end
+
+  SLUG_INSERT_ATTEMPTS = 3
+
+  # The existence check in generate_slug cannot see a Job another process is
+  # inserting at the same moment: two coworkers' same-named journaling tasks
+  # fire in the same minute and both find the base slug free. The losing
+  # insert is rolled back to its savepoint and created again with a
+  # suffixed slug.
+  def _create_record(*args, &block)
+    attempts = 0
+    begin
+      self.class.transaction(requires_new: true) { super(*args, &block) }
+    rescue ActiveRecord::RecordNotUnique => e
+      attempts += 1
+      raise unless slug_unique_violation?(e) && attempts < SLUG_INSERT_ATTEMPTS
+
+      @lost_slug_insert_race = true
+      retry
+    end
+  end
+
+  def slug_unique_violation?(error)
+    error.message.match?(/index_jobs_on_slug|jobs\.slug\b/)
   end
 
   # These keep their `saved_change_to_*` names because that is what the

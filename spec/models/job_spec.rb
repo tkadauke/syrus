@@ -73,6 +73,23 @@ RSpec.describe Job, :ci_only do
       expect(racers.map { |job| job[:slug] }.uniq.size).to eq(2)
       expect(racers.map { |job| job[:slug] }).to all(start_with("scheduled-coworker-task-journaling-for-2026"))
     end
+
+    # Regression: two coworkers' journaling tasks share a name and fire at the
+    # same minute, so both Jobs get the same title. Both saw the free base
+    # slug before either inserted, and the second insert failed on the unique
+    # index every night. A lost insert race now takes a suffixed slug.
+    it "takes a suffixed slug when a concurrent create claimed the base after the check" do
+      title = "Scheduled coworker task: Journaling for 2026-12-03"
+      winner = Factories.job_record(issue_title: title, issue_number: 601)
+      base = winner[:slug]
+      allow(Job).to receive(:where).and_call_original
+      allow(Job).to receive(:where).with(slug: base).and_return(Job.none)
+
+      loser = Factories.job_record(issue_title: title, issue_number: 602)
+
+      expect(loser).to be_persisted
+      expect(loser[:slug]).to start_with(base.first(43)).and(satisfy { |slug| slug != base })
+    end
   end
 
   describe "#discussion_chat" do
