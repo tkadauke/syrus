@@ -20,7 +20,7 @@ export function PermissionInboxDrawer({ onNavigate, prefix = "" }: { onNavigate?
   const [announcement, setAnnouncement] = useState("")
   const previousBlockedCount = useRef<number | null>(null)
   const clearAnnouncementTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const { pending, pendingCount, blockedCount } = usePendingApprovals()
+  const { query, pending, pendingCount, blockedCount } = usePendingApprovals()
   const activity = useActivity()
   const isMobile = useMediaQuery(ACTIVITY_MOBILE_QUERY)
   const showInActivity = Boolean(activity && isMobile)
@@ -55,7 +55,10 @@ export function PermissionInboxDrawer({ onNavigate, prefix = "" }: { onNavigate?
         data-blocked={blockedCount > 0 ? "true" : "false"}
         onClick={(event) => {
           if (activity && showInActivity) activity.openActivity("approvals", { invoker: event.currentTarget, onNavigate })
-          else setOpen((value) => !value)
+          else {
+            setOpen((value) => !value)
+            if (!open) void query.refetch()
+          }
         }}
         type="button"
       >
