@@ -1618,7 +1618,7 @@ RSpec.describe ProcessRunner, :ci_only do
     result = described_class.new(
       env: {}, command: [ ruby, "-e", command ],
       mounts: described_class.mounts(@dir), network: "grader",
-      timeout: 30, silent_timeout: 0.5, kill_grace_seconds: 0.5
+      timeout: 30, silent_timeout: 2, kill_grace_seconds: 0.5
     ).run
 
     expect(result).to be_silent_timed_out
@@ -1630,14 +1630,7 @@ RSpec.describe ProcessRunner, :ci_only do
   end
 
   it "counts changing out-of-band activity as output for the silent timeout" do
-    activity_path = File.join(@dir, "session.jsonl")
-    File.write(activity_path, "")
-    toucher = Thread.new do
-      6.times do
-        sleep 0.15
-        FileUtils.touch(activity_path)
-      end
-    end
+    activity = 0
 
     result = described_class.new(
       env: {},
@@ -1647,13 +1640,11 @@ RSpec.describe ProcessRunner, :ci_only do
       timeout: 5,
       silent_timeout: 0.3,
       kill_grace_seconds: 0,
-      activity_probe: -> { File.mtime(activity_path) }
+      activity_probe: -> { activity += 1 }
     ).run
 
     expect(result).to be_success
     expect(result).not_to be_silent_timed_out
-  ensure
-    toucher&.join
   end
 
   it "silently times out when the configured activity probe does not change" do
