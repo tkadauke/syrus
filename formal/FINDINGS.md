@@ -11197,7 +11197,19 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   inside the transaction, so a later rollback cannot reopen them. The retry
   then closes them again, which is harmless. No new invariant violated.
 
-Checked through main `f4de51b676`. Each loop iteration continues from there:
+- Main through `2f11dba72e`: a spec-only plugin declaration fix, and timing
+  and SQL-summary instrumentation for Job-detail actions. No engine state is
+  touched. Checked:
+  - the response schema is unchanged, which the commit's payload specs pin;
+  - the Job-detail action phase sets `capture_sql_samples: false`, which
+    nested phases inherit;
+  - a fingerprint first sampled outside a protected phase drops its sample
+    once the same query is seen inside one.
+
+  So only normalized query families and counts are recorded there. No new
+  invariant.
+
+Checked through main `2f11dba72e`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
