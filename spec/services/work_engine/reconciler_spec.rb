@@ -6377,17 +6377,19 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(next_review.reload.runs).to be_empty
   end
 
-  it "leaves a cleanup-cancelled step alone while the workflow still has work in flight" do
+  it "leaves a cleanup-cancelled step alone in a run-scoped pass while another step has work in flight" do
     workflow.update_columns(state: "running", started_at: 3.hours.ago)
     workflow.steps.destroy_all
     repair = workflow.steps.create!(kind: "implement", position: 1, state: "cancelled", created_at: 3.hours.ago, details: {
       "cancelled_by" => "terminal_workflow_cleanup", "cancelled_workflow_id" => workflow.id
     })
+    cancelled_run = repair.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "cancelled",
+      started_at: 2.hours.ago, finished_at: 2.hours.ago)
     active = workflow.steps.create!(kind: "adversarial_review", position: 0, state: "running", created_at: 3.hours.ago)
     active.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", started_at: 1.minute.ago,
       last_heartbeat_at: Time.current)
 
-    result = reconcile_and_execute(workflow_id: workflow.id)
+    result = reconcile_and_execute(run_id: cancelled_run.id)
 
     expect(kind(result, :reopened_workflow_stranded_by_cleanup)).to be_nil
     expect(repair.reload).to be_cancelled
