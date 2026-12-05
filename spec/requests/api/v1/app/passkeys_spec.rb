@@ -362,6 +362,26 @@ RSpec.describe "API: /api/v1/app/passkeys", type: :request do
       expect(passkey.last_used_at).to be_within(5.seconds).of(Time.current)
     end
 
+    it "reconciles a supported explicit public locale" do
+      user.update!(locale: "en")
+
+      post "/api/v1/app/passkeys/authenticate",
+           params: { challenge: challenge_value, credential: { id: external_id, type: "public-key" }, locale: "de" }
+
+      expect(response).to have_http_status(:ok)
+      expect(user.reload.locale).to eq("de")
+    end
+
+    it "ignores an unsupported public locale" do
+      user.update!(locale: "la")
+
+      post "/api/v1/app/passkeys/authenticate",
+           params: { challenge: challenge_value, credential: { id: external_id, type: "public-key" }, locale: "not-a-locale" }
+
+      expect(response).to have_http_status(:ok)
+      expect(user.reload.locale).to eq("la")
+    end
+
     it "destroys the challenge after successful authentication" do
       post "/api/v1/app/passkeys/authenticate",
            params: { challenge: challenge_value, credential: { id: external_id, type: "public-key" } }

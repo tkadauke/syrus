@@ -1,5 +1,6 @@
 import type { PublicKeyCredentialRequestOptionsJSON, PublicKeyCredentialWithAssertionJSON } from "@github/webauthn-json"
 import { deleteJson, getJson, patchJson, postJson } from "./client"
+import type { SupportedLocale } from "../i18n"
 
 export type SignupPayload = {
   allowed: boolean
@@ -30,7 +31,7 @@ export function fetchSignup(search = "") {
   return getJson<SignupPayload>(`/api/v1/app/auth/signup${search}`)
 }
 
-export function signIn(values: { email_address: string; password: string }) {
+export function signIn(values: { email_address: string; password: string; locale?: SupportedLocale }) {
   return postJson<AuthRedirectPayload>("/api/v1/app/auth/session", values)
 }
 
@@ -38,7 +39,7 @@ export function signOut() {
   return deleteJson<AuthRedirectPayload>("/api/v1/app/auth/session")
 }
 
-export function signUp(values: { email_address: string; password: string; password_confirmation: string; invitation_token?: string }) {
+export function signUp(values: { email_address: string; password: string; password_confirmation: string; invitation_token?: string; locale?: SupportedLocale }) {
   return postJson<AuthRedirectPayload>("/api/v1/app/auth/users", { user: values })
 }
 
@@ -58,6 +59,6 @@ export function fetchPasskeyAuthenticationOptions() {
   return getJson<PublicKeyCredentialRequestOptionsJSON>("/api/v1/app/passkeys/authentication_options")
 }
 
-export function authenticateWithPasskey(credential: PublicKeyCredentialWithAssertionJSON, challenge: string) {
-  return postJson<AuthRedirectPayload>("/api/v1/app/passkeys/authenticate", { credential, challenge })
+export function authenticateWithPasskey(credential: PublicKeyCredentialWithAssertionJSON, challenge: string, locale?: SupportedLocale) {
+  return postJson<AuthRedirectPayload>("/api/v1/app/passkeys/authenticate", { credential, challenge, locale })
 }

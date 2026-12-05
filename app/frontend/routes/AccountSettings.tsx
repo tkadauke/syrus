@@ -12,6 +12,7 @@ import { useEffect, useState } from "react"
 import type { TFunction } from "i18next"
 import { Link, useLocation } from "react-router-dom"
 import i18n from "../i18n"
+import { markPublicLocaleReconciled, supportedLocale } from "../i18n/publicLocale"
 import type { BootstrapPayload } from "../api/bootstrap"
 import { useT } from "../hooks/useT"
 import { usePageTitle } from "../hooks/usePageTitle"
@@ -275,6 +276,8 @@ function CredentialsForm({
       // CredentialsAccountPanel cannot overwrite the section-specific notice.
       cacheCredentials(queryClient, updated)
       if (section === "preferences") {
+        const locale = supportedLocale(values.locale)
+        if (locale) markPublicLocaleReconciled(locale)
         void queryClient.invalidateQueries({ queryKey: ["me"] })
         void queryClient.invalidateQueries({ queryKey: ["bootstrap"] })
       }

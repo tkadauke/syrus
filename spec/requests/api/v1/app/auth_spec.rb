@@ -31,6 +31,32 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     expect(parse_body["redirect_to"]).to eq(root_path)
   end
 
+  it "reconciles a supported explicit public locale only after successful sign-in" do
+    user = Factories.user(email_address: "operator@example.com", password: "supersecret", locale: "en")
+
+    post "/api/v1/app/auth/session", params: {
+      email_address: "operator@example.com", password: "wrong", locale: "de"
+    }, as: :json
+    expect(user.reload.locale).to eq("en")
+
+    post "/api/v1/app/auth/session", params: {
+      email_address: "operator@example.com", password: "supersecret", locale: "de"
+    }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(user.reload.locale).to eq("de")
+  end
+
+  it "ignores unsupported public locales at sign-in" do
+    user = Factories.user(email_address: "operator@example.com", password: "supersecret", locale: "la")
+
+    post "/api/v1/app/auth/session", params: {
+      email_address: "operator@example.com", password: "supersecret", locale: "not-a-locale"
+    }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(user.reload.locale).to eq("la")
+  end
+
   it "rejects invalid sign-in credentials as JSON" do
     Factories.user(email_address: "operator@example.com", password: "supersecret")
 
@@ -197,6 +223,34 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     expect(User.last).to be_admin
     expect(User.last.sessions.count).to eq(1)
     expect(parse_body["redirect_to"]).to eq(onboarding_path)
+  end
+
+  it "creates a user with the explicit public locale" do
+    post "/api/v1/app/auth/users", params: {
+      user: {
+        email_address: "latin@example.com",
+        password: "supersecret",
+        password_confirmation: "supersecret",
+        locale: "la"
+      }
+    }, as: :json
+
+    expect(response).to have_http_status(:created)
+    expect(User.last.locale).to eq("la")
+  end
+
+  it "ignores an unsupported public locale at sign-up" do
+    post "/api/v1/app/auth/users", params: {
+      user: {
+        email_address: "unsupported-locale@example.com",
+        password: "supersecret",
+        password_confirmation: "supersecret",
+        locale: "not-a-locale"
+      }
+    }, as: :json
+
+    expect(response).to have_http_status(:created)
+    expect(User.last.locale).to eq("en")
   end
 
   it "creates an invited user through JSON sign-up" do

@@ -9,9 +9,10 @@ import { useT } from "../hooks/useT"
 import { usePageTitle } from "../hooks/usePageTitle"
 import { authPrimaryButtonClass } from "../lib/buttonStyles"
 import { NoticeToast } from "../components/NoticeToast"
+import { CloseIcon } from "../components/CloseIcon"
 import { PanelMessage } from "../components/PanelMessage"
 import { CapsLockHint, EmailValidityHint, PasswordMatchHint, PasswordStrengthMeter } from "../components/PasswordFeedback"
-import { Form } from "../components/ui"
+import { Form, Select, Surface } from "../components/ui"
 import {
   authenticateWithPasskey,
   fetchPasskeyAuthenticationOptions,
@@ -27,6 +28,17 @@ import { fetchPasskeyRegistrationOptions, registerPasskey } from "../api/passkey
 import { isPasskeySupported, registerNewPasskey, signInWithPasskey } from "../lib/passkey"
 import { errorMessage } from "../lib/errorMessage"
 import { ApiError } from "../api/client"
+import i18n, { supportedLocales, type SupportedLocale } from "../i18n"
+import {
+  detectBrowserLocale,
+  dismissTeaching,
+  markPublicLocaleReconciled,
+  pendingPublicLocale,
+  PUBLIC_LOCALE_STORAGE_KEY,
+  readPublicLocale,
+  teachingDismissed,
+  writePublicLocale
+} from "../i18n/publicLocale"
 
 export function SignInRoute() {
   const { t } = useT("auth")
@@ -39,8 +51,8 @@ export function SignInRoute() {
   const [passkeyError, setPasskeyError] = useState<string | null>(null)
   const [passkeyLoading, setPasskeyLoading] = useState(false)
   const submit = useMutation({
-    mutationFn: () => signIn({ email_address: emailAddress, password }),
-    onSuccess: (payload) => assignWithPrefix(prefix, payload.redirect_to)
+    mutationFn: () => signIn({ email_address: emailAddress, password, locale: pendingPublicLocale() }),
+    onSuccess: (payload) => finishAuthentication(prefix, payload.redirect_to)
   })
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -56,8 +68,11 @@ export function SignInRoute() {
     setPasskeyLoading(true)
     setPasskeyError(null)
     try {
-      const redirectPath = await signInWithPasskey(fetchPasskeyAuthenticationOptions, authenticateWithPasskey)
-      assignWithPrefix(prefix, redirectPath)
+      const redirectPath = await signInWithPasskey(
+        fetchPasskeyAuthenticationOptions,
+        (credential, challenge) => authenticateWithPasskey(credential, challenge, pendingPublicLocale())
+      )
+      finishAuthentication(prefix, redirectPath)
     } catch (err) {
       if (err instanceof DOMException && err.name === "NotAllowedError") {
         // user cancelled — no error message needed
@@ -146,18 +161,18 @@ function SignUpForm({ payload, prefix }: { payload: SignupPayload; prefix: strin
   const [redirectTo, setRedirectTo] = useState<string | null>(null)
   const [passkeyNudgePending, setPasskeyNudgePending] = useState(false)
   const submit = useMutation({
-    mutationFn: () =>
-      signUp({
-        email_address: emailAddress,
-        password,
-        password_confirmation: passwordConfirmation,
-        invitation_token: payload.invitation?.token
-      }),
+    mutationFn: () => signUp({
+      email_address: emailAddress,
+      password,
+      password_confirmation: passwordConfirmation,
+      invitation_token: payload.invitation?.token,
+      locale: pendingPublicLocale()
+    }),
     onSuccess: (saved) => {
       if (isPasskeySupported()) {
         setRedirectTo(saved.redirect_to)
       } else {
-        assignWithPrefix(prefix, saved.redirect_to)
+        finishAuthentication(prefix, saved.redirect_to)
       }
     }
   })
@@ -179,12 +194,12 @@ function SignUpForm({ payload, prefix }: { payload: SignupPayload; prefix: strin
     } catch {
       // errors are non-fatal — proceed to redirect regardless
     } finally {
-      assignWithPrefix(prefix, redirectTo)
+      finishAuthentication(prefix, redirectTo)
     }
   }
 
   function handleDismissNudge() {
-    if (redirectTo) assignWithPrefix(prefix, redirectTo)
+    if (redirectTo) finishAuthentication(prefix, redirectTo)
   }
 
   if (!payload.allowed) {
@@ -415,6 +430,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: st
   return (
     <main aria-label={title} className="flex min-h-[70vh] flex-col items-center justify-center p-6">
       <div className="w-full max-w-xl space-y-6">
+        <PublicLanguageSelector />
         <header>
           <PageHeading>{title}</PageHeading>
           {subtitle ? <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-gray-400">{subtitle}</p> : null}
@@ -423,6 +439,85 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: st
       </div>
     </main>
   )
+}
+
+const localeNames: Record<SupportedLocale, string> = { en: "English", de: "Deutsch", la: "Latina" }
+
+function PublicLanguageSelector() {
+  const { t } = useT("auth")
+  const initialPreference = readPublicLocale()
+  const [locale, setLocale] = useState<SupportedLocale>(() => initialPreference?.locale ?? detectBrowserLocale())
+  const [message, setMessage] = useState<"detected" | "saved" | null>(() =>
+    initialPreference || teachingDismissed() ? null : "detected"
+  )
+
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key !== PUBLIC_LOCALE_STORAGE_KEY) return
+      const preference = readPublicLocale()
+      if (!preference || preference.locale === locale) return
+      setLocale(preference.locale)
+      setMessage(null)
+      void i18n.changeLanguage(preference.locale)
+    }
+    window.addEventListener("storage", sync)
+    return () => window.removeEventListener("storage", sync)
+  }, [locale])
+
+  function changeLocale(nextLocale: SupportedLocale) {
+    setLocale(nextLocale)
+    setMessage("saved")
+    writePublicLocale({ locale: nextLocale, pending: true })
+    dismissTeaching()
+    void i18n.changeLanguage(nextLocale)
+  }
+
+  function dismiss() {
+    setMessage(null)
+    dismissTeaching()
+  }
+
+  const descriptionId = message ? "public-language-message" : undefined
+  return (
+    <Surface className="relative" padding="sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <svg aria-hidden="true" className="h-5 w-5 shrink-0 text-text-secondary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <circle cx="12" cy="12" r="9" strokeWidth="1.8" />
+          <path d="M3.5 9h17M3.5 15h17M12 3c2.2 2.5 3.3 5.5 3.3 9S14.2 18.5 12 21M12 3C9.8 5.5 8.7 8.5 8.7 12S9.8 18.5 12 21" strokeWidth="1.8" />
+        </svg>
+        <label className="text-sm font-medium text-text-primary" htmlFor="public-language">
+          {t("language.label")}
+        </label>
+        <Select
+          aria-describedby={descriptionId}
+          className="min-h-10 flex-1"
+          id="public-language"
+          onChange={(event) => changeLocale(event.target.value as SupportedLocale)}
+          value={locale}
+        >
+          {supportedLocales.map((option) => <option key={option} value={option}>{localeNames[option]}</option>)}
+        </Select>
+      </div>
+      {message ? (
+        <Surface className="mt-2 flex items-start gap-2 text-sm leading-5" padding="sm" variant="subtle">
+          <p aria-live="polite" className="flex-1" id="public-language-message">
+            {message === "detected"
+              ? t("language.detected", { language: localeNames[locale] })
+              : t("language.saved")}
+          </p>
+          <button className="shrink-0 rounded p-1 hover:bg-surface-inset focus:outline-none focus:ring-2 focus:ring-brand" onClick={dismiss} type="button" aria-label={t("language.dismiss")}>
+            <CloseIcon className="h-4 w-4" />
+          </button>
+        </Surface>
+      ) : null}
+    </Surface>
+  )
+}
+
+function finishAuthentication(prefix: string, redirectTo: string) {
+  const pending = pendingPublicLocale()
+  if (pending) markPublicLocaleReconciled(pending)
+  assignWithPrefix(prefix, redirectTo)
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
