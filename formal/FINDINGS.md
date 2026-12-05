@@ -11434,7 +11434,7 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   Rebased; the F197 spec conflict with main's renamed neighbouring example
   was resolved. No new invariant.
 
-Checked through main `1faa56b9a4`. Each loop iteration continues from there:
+Checked through main `3f5d9f7731`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
