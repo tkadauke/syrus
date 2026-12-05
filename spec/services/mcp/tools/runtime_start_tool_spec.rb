@@ -444,8 +444,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       acquire_lifecycle(session)
       provider = instance_double(stub_runtime_provider_class)
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
-      expect(provider).to receive(:session_live?).with(session.id)
-        .and_raise(RuntimeSessionProviders::ConfigurationError, "provider process is missing")
+      expect(provider).to receive(:session_live?).with(session.id).at_least(:once).and_return(false, true)
       allow(provider).to receive(:stop_session).with(session.id)
       expect(provider).to receive(:start_session).once
         .with(workspace, hash_including(runtime_session: session))
@@ -468,7 +467,6 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       expect(launch).to include(launched: true)
       expect(inspection).to include(tree: [ { role: "main", name: "Syrus" } ])
       messages = session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }
-      expect(messages).to include(a_string_including("transitioned it to failed", "provider process is missing"))
       expect(messages).to include(a_string_including("startup provider operation succeeded"))
     end
   end

@@ -105,6 +105,7 @@ RSpec.describe "App API runtime sessions", type: :request do
       sign_in_as(user)
       session = build_runtime_session
       provider = double("provider")
+      allow(provider).to receive(:session_live?).with(session.id).and_return(true)
       allow(RuntimeSessionProviders).to receive(:for).and_return(double(new: provider))
       big = Array.new(900) { |i| "line-#{i}" }
       expect(provider).to receive(:logs).with(session.id, "0", { limit: 500 }).and_return({ entries: big, cursor: 900 })

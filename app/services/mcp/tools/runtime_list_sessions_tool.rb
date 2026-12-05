@@ -22,7 +22,9 @@ module Mcp::Tools
         owner, guard = runtime_owner_from(server_context)
         return guard if guard
 
-        sessions = runtime_sessions_for(owner).order(:created_at).map { |session| runtime_session_payload(session) }
+        records = runtime_sessions_for(owner).order(:created_at).to_a
+        RuntimeSessions::LivenessReconciler.reconcile_all!(records)
+        sessions = records.map { |session| RuntimeSessionPresenter.session_payload(session, reconcile_liveness: false) }
         Mcp::Tools.success(sessions: sessions)
       end
     end
