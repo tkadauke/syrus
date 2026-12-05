@@ -94,12 +94,15 @@ def depsOf (mask : Nat) : Deps := fun i j =>
   | some k => (mask >>> k) % 2 == 1
   | none => false
 
-def check : Bool :=
+/-- A function of `Unit`, not a constant: a compiled constant is evaluated
+when the program starts, and this one takes seconds, so every oracle call
+paid for it. -/
+def check (_ : Unit) : Bool :=
   allEpics.all fun e => (List.range (2 ^ pairs.length)).all fun mask =>
     let d := depsOf mask
     !unitAcyclic e d || someUnitFree e d
 
-theorem contracted_acyclic_progress : check = true := by native_decide
+theorem contracted_acyclic_progress : check () = true := by native_decide
 
 /-- J0 and J2 in Epic 1, J1 outside; J1 needs J0, J2 needs J1. -/
 def cexEpic : EpicOf := fun i => match i.val with | 0 => 1 | 2 => 1 | _ => 0
