@@ -5165,6 +5165,38 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F221. The git mirror answered "not found" for directories it merely could not read -- fixed
+
+Found for formal/PLUGINS.md tier 2 (`git_mirror`).
+
+**Invariant.** A replica's `NotFound` is final in
+`RepositoryContent::Reader#through_chain`: it stops the chain before the
+upstream is asked. So the mirror may say "not found" only when the commit is
+known and really lacks the path. Anything else (not fetched, unreadable,
+timed out) must fall through.
+
+**Counterexample.** The mirror service (Go) gates every read on the commit
+(`revisionRepo`: `unknown_revision` when not fetched), and `Store#Read` and
+`#Tree` report a failing `git ls-tree` as `ErrUnavailable`.
+`Store#Children` reported *any* `ls-tree` failure as `ErrNotFound`. A
+timeout under load, or a missing tree object, became a final "no such
+directory" for a directory that exists, and GitHub was never asked. The Go
+test, run against a mirror with the `apps` tree object removed, got
+`not found: ... fatal: not a tree object`.
+`ContentChain.before_false_not_found` exhibits it.
+
+**Fix.** `Children` checks the path first as `Read` does: `ls-tree --
+path` failing is `ErrUnavailable`, and an absent entry or a non-tree is
+`ErrNotFound`. Listing it is then `ErrUnavailable` on failure. Test first:
+`TestChildrenReportsAnUnreadableTreeAsUnavailable`. The whole Go suite and the
+git_mirror Ruby specs pass.
+
+**Proof.** `GitMirrorModel/ContentChain.lean`: `chain_not_found_is_true` for
+every mirror state and upstream behaviour, and `chain_answers_when_someone_can`.
+
+Note: the mirror service is a container image (plugin runtime). The fix
+reaches production only when that image is rebuilt with the deploy.
+
 ## F220. Accepting a suggestion deleted the end marker of an anchor right before it -- fixed
 
 Found by `DesignDocsModel/SuggestionAccept.lean` (plugins/design_docs/formal)

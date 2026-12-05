@@ -735,3 +735,39 @@ func TestFetchSyncsHEADToTheUpstreamsDefaultBranch(t *testing.T) {
 		t.Fatalf("HEAD = %q, %v; want refs/heads/main", head.Stdout, err)
 	}
 }
+
+// Regression: Children reported any `git ls-tree` failure as ErrNotFound, a
+// final "no such directory" that stops the content chain from falling
+// through to the upstream. A tree the mirror cannot read (here, a missing
+// object; in production, a timeout) is ErrUnavailable; only a path the
+// commit really lacks is ErrNotFound.
+func TestChildrenReportsAnUnreadableTreeAsUnavailable(t *testing.T) {
+	u := newUpstream(t)
+	sha := u.commit(map[string]string{"apps/web/.syrus.yml": "project:\n  id: web\n"}, "first")
+	s := newStore(t, nil)
+	register(t, s, "42", u)
+	ctx := context.Background()
+	r, _ := s.get("42")
+
+	if _, err := s.Children(ctx, "42", sha, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("children of an absent path = %v, want ErrNotFound", err)
+	}
+
+	res, err := s.git(ctx, r.dir, nil, s.cfg.ReadTimeout, "rev-parse", sha+":apps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oid := strings.TrimSpace(string(res.Stdout))
+	object := filepath.Join(r.dir, "objects", oid[:2], oid[2:])
+	if _, statErr := os.Stat(object); statErr != nil {
+		t.Skipf("tree object is packed, not loose (%v); cannot remove it", statErr)
+	}
+	if err := os.Remove(object); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = s.Children(ctx, "42", sha, "apps")
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("children of an unreadable tree = %v, want ErrUnavailable", err)
+	}
+}
