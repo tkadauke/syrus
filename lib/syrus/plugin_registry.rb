@@ -212,6 +212,7 @@ module Syrus
 
     @mutex            = Mutex.new
     @generation       = 0
+    @plugin_name_cache = {}.compare_by_identity
     @plugins          = []
     @direct_providers = Hash.new { |h, k| h[k] = [] }
     @conformance_cache = {}
@@ -263,6 +264,7 @@ module Syrus
           validate_workspace_tab_id_uniqueness!(provides)
           validate_credential_type_name_uniqueness!(credential_types, plugin_name: name)
           @generation += 1
+          @plugin_name_cache.clear
           @plugins << Syrus::Plugin::Manifest.new(
             name:            name,
             display_name:    display_name,
@@ -591,9 +593,12 @@ module Syrus
       end
 
       def plugin_name_for(provider)
+        cached, generation = @mutex.synchronize { [ @plugin_name_cache[provider], @generation ] }
+        return cached unless cached.nil?
+
         provider_class = provider.is_a?(Class) ? provider : provider.class
         plugins = @mutex.synchronize { @plugins.dup }
-        plugins.find do |manifest|
+        plugin_name = plugins.find do |manifest|
           next manifest.name == provider.declaring_plugin if provider.respond_to?(:declaring_plugin) && provider.respond_to?(:declaration?)
 
           manifest.provides.values.any? do |providers|
@@ -607,6 +612,15 @@ module Syrus
             false
           end
         end&.name
+
+        # Providers are registry-owned classes or singleton objects in normal
+        # operation, so retaining the identity is bounded by the registry
+        # itself. Do not cache misses: a late registration must become visible
+        # even to callers holding the same provider object.
+        @mutex.synchronize do
+          @plugin_name_cache[provider] = plugin_name if plugin_name && @generation == generation
+        end
+        plugin_name
       end
 
       # Returns every definition a tool set can advertise, independent of a
@@ -756,6 +770,7 @@ module Syrus
           metadata = manifest.metadata.to_h.merge(plugin_host_surface_scan: scan)
           @plugins[index] = manifest.with(metadata:)
           @generation += 1
+          @plugin_name_cache.clear
         end
       end
 
@@ -781,13 +796,17 @@ module Syrus
       end
 
       def bump_generation!
-        @mutex.synchronize { @generation += 1 }
+        @mutex.synchronize do
+          @generation += 1
+          @plugin_name_cache.clear
+        end
       end
 
       def reset!
         @mutex.synchronize do
           @plugins = []
           @direct_providers = Hash.new { |h, k| h[k] = [] }
+          @plugin_name_cache.clear
           @generation += 1
         end
         Syrus::Installer.reset!
@@ -819,6 +838,7 @@ module Syrus
           @generation += 1
           @plugins = snapshot.plugins.dup
           @direct_providers = Hash.new { |h, k| h[k] = [] }
+          @plugin_name_cache.clear
           snapshot.direct_providers.each { |ep, providers| @direct_providers[ep] = providers.dup }
         end
         clear_plugin_record_cache!
