@@ -94,7 +94,7 @@ module Mcp::Tools
             "#{liveness.error.class}: #{liveness.error.message}; retry runtime_start"
           )
         end
-        abandoned_operation = current&.fetch("outcome", nil) == "abandoned_after_restart"
+        abandoned_operation = %w[abandoned_after_restart superseded_cleanup_failed].include?(current&.fetch("outcome", nil))
         runtime_session.update!(state: "starting", last_error: nil) unless was_running
         operation = RuntimeSessions::Operation.new(session: runtime_session, kind: :startup)
         result = operation.call(on_superseded: ->(_value) { provider_class.new.stop_session(runtime_session.id) }) do

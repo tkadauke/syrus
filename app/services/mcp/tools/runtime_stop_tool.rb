@@ -26,7 +26,9 @@ module Mcp::Tools
         session, error = resolve_runtime_session(chat_session, session_id)
         return error if error
 
-        operation = RuntimeSessions::Operation.new(session: session, kind: :stop, supersede: true, success_state: "stopped")
+        operation = RuntimeSessions::Operation.new(
+          session: session, kind: :stop, supersede: true, success_state: "stopped", active_state: "stopping"
+        )
         result = operation.call { provider_instance_for(session).stop_session(session.id) }
         return Mcp::Tools.invalid("failed to stop runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?
