@@ -67,6 +67,8 @@ RSpec.describe ChatWorkspace, :ci_only do
 
   describe ".materialize_repository!" do
     it "creates a missing attached checkout through the canonical attachment path" do
+      chat_session.chat_attachments.create!(attachable: repository)
+
       path = described_class.materialize_repository!(chat_session, repository)
 
       expect(path.join(".git")).to be_directory
