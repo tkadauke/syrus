@@ -258,13 +258,13 @@ module Syrus
           # It has to happen before the uniqueness checks, or a plugin would
           # collide with its own prior registration on the first reload.
           @plugins.reject! { |manifest| manifest.name == name }
+          @generation += 1
+          @plugin_name_cache.clear
 
           validate_plugin_event_name_uniqueness!(events, plugin_name: name)
           validate_mcp_tool_name_uniqueness!(provides)
           validate_workspace_tab_id_uniqueness!(provides)
           validate_credential_type_name_uniqueness!(credential_types, plugin_name: name)
-          @generation += 1
-          @plugin_name_cache.clear
           @plugins << Syrus::Plugin::Manifest.new(
             name:            name,
             display_name:    display_name,
