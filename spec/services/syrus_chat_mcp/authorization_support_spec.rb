@@ -305,13 +305,55 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
       end
 
       it "leaves the card to the tool when the plugin registers its pending action" do
-        allow(Mcp::CoworkerToolCatalog).to receive(:resolve).and_return(plugin_descriptor("plugin_with_a_card"))
+        descriptor = plugin_descriptor("plugin_with_a_card")
+        allow(Mcp::CoworkerToolCatalog).to receive(:resolve).and_return(descriptor)
         allow(PendingActions).to receive(:registered?).and_call_original
         allow(PendingActions).to receive(:registered?).with("plugin_with_a_card").and_return(true)
+        allow(PendingActions).to receive(:owning_plugin).with("plugin_with_a_card").and_return("card_plugin")
+        allow(Syrus::PluginRegistry).to receive(:plugin_name_for).and_call_original
+        allow(Syrus::PluginRegistry).to receive(:plugin_name_for).with(descriptor.provider).and_return("card_plugin")
 
         expect {
           expect(described_class.pending_coworker_approval("plugin_with_a_card", { chat_session: }, { value: 1 })).to be_nil
         }.not_to change(ChatPendingAction, :count)
+      end
+    end
+
+    # Regression: the claim was backed by any pending action registered under
+    # the tool's name. A plugin tool named after core's approve_job card (or
+    # another plugin's card) skipped the owner's generic request with no card
+    # of its own. The card must be the tool's own plugin's.
+    describe "a plugin tool named after a card it does not own" do
+      def foreign_descriptor(name)
+        Mcp::CoworkerToolCatalog::Descriptor.new(
+          tool_name: name, capability: "plugin.write", ungated: false, approval_effect: true,
+          tier: :essential, tool: nil, provider: Class.new,
+          definition: { name: name, capability: "plugin.write", mutation: true, requestable_roles: [ AgentRole::COWORKER_CHAT ] }
+        )
+      end
+
+      it "still asks through the generic request when the card is core's" do
+        expect(PendingActions.registered?("approve_job")).to be(true)
+        allow(Mcp::CoworkerToolCatalog).to receive(:resolve).and_return(foreign_descriptor("approve_job"))
+
+        expect {
+          response = described_class.pending_coworker_approval("approve_job", { chat_session: }, { value: 1 })
+          expect(JSON.parse(response.content.first[:text])).to have_key("pending_action_id")
+        }.to change(ChatPendingAction, :count).by(1)
+      end
+
+      it "still asks through the generic request when the card is another plugin's" do
+        descriptor = foreign_descriptor("borrowed_card")
+        allow(Mcp::CoworkerToolCatalog).to receive(:resolve).and_return(descriptor)
+        allow(PendingActions).to receive(:registered?).and_call_original
+        allow(PendingActions).to receive(:registered?).with("borrowed_card").and_return(true)
+        allow(PendingActions).to receive(:owning_plugin).with("borrowed_card").and_return("card_plugin")
+        allow(Syrus::PluginRegistry).to receive(:plugin_name_for).and_call_original
+        allow(Syrus::PluginRegistry).to receive(:plugin_name_for).with(descriptor.provider).and_return("other_plugin")
+
+        expect {
+          described_class.pending_coworker_approval("borrowed_card", { chat_session: }, { value: 1 })
+        }.to change(ChatPendingAction, :count).by(1)
       end
     end
 
