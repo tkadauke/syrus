@@ -5165,6 +5165,36 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F222. Moving a Job into or out of an Epic could close a landing deadlock -- fixed
+
+Found by the other formal session while backfilling the LandingUnitCycle
+sampled fixture (formal/ORACLE.md), and handed over.
+
+**Invariant.** As NY28: the landing-unit graph (each Epic contracted to one
+node) stays acyclic, so some unit can always land
+(`LandingUnitCycle.contracted_acyclic_progress`).
+
+**Counterexample.** `JobDependency#no_landing_unit_cycle` checks the unit
+graph only when a dependency is saved. A Job joining or leaving an Epic
+changes which unit its stored dependencies belong to, and nothing checked
+that.
+
+- **Joining.** With Epic child A depending on B, and B on C, moving C into
+  the Epic makes the Epic wait for B and B for the Epic
+  (`membership_change_can_close_cycle`).
+- **Leaving.** With Epic children A -> C -> D, moving C out makes the Epic
+  wait for C (via A) and C for the Epic (via D)
+  (`leaving_an_epic_can_close_cycle`).
+
+Both updates succeeded in Ruby and left a deadlock no landing could clear.
+
+**Fix.** `Job#epic_change_closes_no_landing_unit_cycle` validates an
+`epic_id` change. It asks `LandingUnitGraph` (now taking `epic_overrides`, to
+answer with the Job already in its new Epic) whether the Job's new unit lies
+on a cycle (`cycle_through`). Specs first: "rejects moving a Job into an
+Epic when that closes a unit cycle", "... out of an Epic ...", and "still
+lets a Job join an Epic when no cycle follows".
+
 ## F221. The git mirror answered "not found" for directories it merely could not read -- fixed
 
 Found for formal/PLUGINS.md tier 2 (`git_mirror`).

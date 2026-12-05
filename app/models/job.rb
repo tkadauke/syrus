@@ -221,6 +221,7 @@ class Job < ApplicationRecord
   validates :external_pr_number, presence: true, if: :external_pr?
   validates :external_pr_number, uniqueness: { scope: :repository_id }, if: :external_pr?
   validate  :epic_belongs_to_same_user_and_repository
+  validate  :epic_change_closes_no_landing_unit_cycle, if: -> { persisted? && will_save_change_to_epic_id? }
   validate  :epic_children_share_one_effective_owner, if: -> { epic_id.present? && (new_record? || will_save_change_to_epic_id?) }
   before_validation :default_owner_user, on: :create
   before_validation :default_origin, on: :create
@@ -1819,6 +1820,20 @@ class Job < ApplicationRecord
 
   def cancel_deferred_visual_diff_work_after_approval
     VisualDiffSubmission.cancel_obsolete_automatic_work!([ self ])
+  end
+
+  # An Epic lands as one unit, so moving a Job into or out of one changes the
+  # landing-unit graph. JobDependency checks for unit cycles when a dependency
+  # is saved; this checks the same graph when membership changes under
+  # dependencies already stored (formal/SyrusModel/LandingUnitCycle.lean).
+  def epic_change_closes_no_landing_unit_cycle
+    graph = JobDependency::LandingUnitGraph.new(epic_overrides: { id => epic_id })
+    node = epic_id.present? ? [ :epic, epic_id ] : [ :job, id ]
+    return unless graph.cycle_through(node)
+
+    target = epic_id.present? ? Epic.find_by(id: epic_id)&.slug : Epic.find_by(id: epic_id_in_database)&.slug
+    errors.add(:epic, "would create a landing deadlock with #{target || 'its Epic'}: an Epic lands as one unit, " \
+                      "and its dependencies would then wait on each other")
   end
 
   def generate_slug
