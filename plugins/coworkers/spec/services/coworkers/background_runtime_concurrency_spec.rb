@@ -39,6 +39,7 @@ RSpec.describe "Coworker one-off background runtime concurrency", :ci_only do
   after do
     Syrus::PluginRegistry.reset!
     FileUtils.rm_rf(@data_root) if @data_root
+    PermissionRule.where(owner_user_id: @owner.id).delete_all if @owner&.persisted?
     @job&.destroy! if @job&.persisted?
     @main_chat&.destroy! if @main_chat&.persisted?
     @side_chat&.destroy! if @side_chat&.persisted?
