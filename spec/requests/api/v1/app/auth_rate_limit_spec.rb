@@ -50,6 +50,18 @@ RSpec.describe "API: /api/v1/app/auth rate limiting", type: :request do
     expect(parse_body.dig("error", "code")).to eq("rate_limited")
   end
 
+  it "rate limits the JSON password-reset token validation endpoint" do
+    10.times do
+      get "/api/v1/app/auth/passwords/not-a-token", as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    get "/api/v1/app/auth/passwords/not-a-token", as: :json
+
+    expect(response).to have_http_status(:too_many_requests)
+    expect(parse_body.dig("error", "code")).to eq("rate_limited")
+  end
+
   # Every E2E spec signs in from one address, far more than ten times, so the
   # limit throttled the suite itself: the first handful passed and the rest
   # failed waiting for the sign-in page to navigate.
