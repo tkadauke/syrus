@@ -44,6 +44,20 @@ RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
     FileUtils.rm_rf(work_dir) if work_dir
   end
 
+  def remove_nested_config_from_bare_clone
+    work_dir = Dir.mktmpdir("syrus-repo-visual-review-plan-advance")
+    clone_path = RepositoryBareClone.path_for(repository)
+    system("git", "clone", "-q", clone_path.to_s, work_dir, exception: true)
+    system("git", "-C", work_dir, "config", "user.email", "test@example.com", exception: true)
+    system("git", "-C", work_dir, "config", "user.name", "Test", exception: true)
+    FileUtils.rm(Pathname.new(work_dir).join("apps/web/.syrus.yml"))
+    system("git", "-C", work_dir, "add", ".", exception: true)
+    system("git", "-C", work_dir, "commit", "-q", "-m", "remove nested config", exception: true)
+    system("git", "-C", work_dir, "push", "-q", "origin", "main", exception: true)
+  ensure
+    FileUtils.rm_rf(work_dir) if work_dir
+  end
+
   describe ".from_syrus_yml" do
     it "falls back to the always-on default when the shared loader has no config" do
       result = described_class.from_syrus_yml(loaded(note: "no GitHub credentials"))
@@ -112,7 +126,7 @@ RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
       expect(result.note).to eq("GitHub client unavailable")
     end
 
-    it "enables visual review when a nested preview project opts in even though the root explicitly opts out" do
+    it "uses one default-branch snapshot when a nested preview project opts in" do
       write_bare_clone(
         files: {
           ".syrus.yml" => "visual_review:\n  enabled: false\n",
@@ -131,6 +145,17 @@ RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
       allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(
         loaded(config: parse("visual_review:\n  enabled: false\n"), source: ".syrus.yml")
       )
+      git = GitRunner.new
+      allow(GitRunner).to receive(:new).and_return(git)
+      advanced = false
+      allow(git).to receive(:run).and_wrap_original do |method, *args, **kwargs|
+        output = method.call(*args, **kwargs)
+        if args.include?("ls-tree") && !advanced
+          advanced = true
+          remove_nested_config_from_bare_clone
+        end
+        output
+      end
       expect(Syrus::Host::TargetGraphCompiler).to receive(:compile).and_wrap_original do |method, checkout|
         expect(checkout.join(".syrus.yml")).to exist
         expect(checkout.join("apps/web/.syrus.yml")).to exist

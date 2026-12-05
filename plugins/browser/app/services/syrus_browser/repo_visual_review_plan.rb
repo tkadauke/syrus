@@ -74,9 +74,14 @@ class SyrusBrowser::RepoVisualReviewPlan
   def self.checkout_config_files(repository:, bare_clone_path:, destination:)
     git = GitRunner.new
     ref = "refs/heads/#{repository.default_branch}"
+    commit = git.run(
+      "--git-dir", bare_clone_path.to_s,
+      "rev-parse", "#{ref}^{commit}",
+      chdir: destination
+    ).strip
     paths = git.run(
       "--git-dir", bare_clone_path.to_s,
-      "ls-tree", "-r", "-z", "--name-only", ref,
+      "ls-tree", "-r", "-z", "--name-only", commit,
       chdir: destination
     ).split("\0").select { |path| File.basename(path) == SyrusYml::CONFIG_FILE }
     return if paths.empty?
@@ -84,7 +89,7 @@ class SyrusBrowser::RepoVisualReviewPlan
     git.run(
       "--git-dir", bare_clone_path.to_s,
       "--work-tree", destination,
-      "checkout", "-f", ref, "--", *paths,
+      "checkout", "-f", commit, "--", *paths,
       chdir: destination
     )
   end
