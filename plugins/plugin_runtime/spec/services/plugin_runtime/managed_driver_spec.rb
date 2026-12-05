@@ -271,6 +271,25 @@ RSpec.describe PluginRuntime::ManagedDriver do
       expect(client.removed).to be_empty
     end
 
+    # Regression: a tick reads the holds, then ensures each unheld service. An
+    # operator's Stop landing between the two (hold, then stop) was undone by
+    # the ensure that followed, and every later tick only re-read the held
+    # service, so it stayed running for good while the page said "stopped".
+    it "stops a service the operator held while it was being ensured" do
+      stopped = []
+      client.define_singleton_method(:stop) { |name| stopped << name; { "service" => name, "state" => "stopped" } }
+      original = client.method(:ensure_service)
+      client.define_singleton_method(:ensure_service) do |name, spec|
+        original.call(name, spec).tap { PluginRuntime::Holds.hold!(name) if name == "git-mirror" }
+      end
+
+      driver.reconcile([ entry("git-mirror"), entry("search", plugin: "global_search") ])
+
+      expect(stopped).to eq([ "git-mirror" ])
+      expect(PluginRuntime::StatusCache.read("git-mirror").state).to eq("stopped")
+      expect(PluginRuntime::StatusCache.read("search").state).to eq("running")
+    end
+
     it "forgets the hold once no plugin wants the service" do
       PluginRuntime::Holds.hold!("git-mirror")
 

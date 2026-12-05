@@ -1,0 +1,23 @@
+# Which Ruby methods the plugin_runtime Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: PluginRuntimeModel/OperatorHold.lean
+  mirrors:
+  - path: app/services/plugin_runtime/managed_driver.rb
+    owner: ManagedDriver
+    method: reconcile
+    sha: c7437737eff7b416
+  - path: app/services/plugin_runtime/managed_driver.rb
+    owner: ManagedDriver
+    method: unless_held_since
+    sha: 297d13f2cb8d79a5
+  - path: app/services/plugin_runtime/controls.rb
+    owner: Controls
+    method: stop!
+    sha: d6428e70ef2ffd88
+  - path: app/services/plugin_runtime/controls.rb
+    owner: Controls
+    method: start!
+    sha: a334436301d23116
