@@ -3381,6 +3381,23 @@
       "status": "done",
       "done_by": "formal/PLUGINS.md pilot",
       "notes": "Each plugin keeps its models in its own Lake package under plugins/<name>/formal/, with its own mirrors.yml and coverage.json, found by plugin discovery rather than listed. plugin_formal_packages_spec keeps core formal/ free of plugin references and each plugin's models inside the plugin and its hard dependencies. local_backups moved there; a tree without it passed lake build, bin/formal-mirrors and the coverage build. NY53 and NY54 settle what plugin mirrors may name and whether third-party plugins are checked."
+    },
+    {
+      "id": "issue-ingestion-one-job",
+      "area": "concurrency",
+      "title": "One Job per labelled issue, even when polls overlap",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "a poll outliving its limits_concurrency semaphore",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F224, IssueIngestion",
+      "notes": "at_most_one_job over every interleaving of two polls: create_issue_job_once re-checks for a Job under the repository row lock. before_duplicates: trusting the poll-start snapshot created two."
     }
   ],
   "needs_you": [

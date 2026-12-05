@@ -5165,6 +5165,33 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F224. Overlapping polls could create two Jobs for one issue -- fixed
+
+Found for formal/PLUGINS.md tier 2 (`github_source`, whose issues the core
+`PollRepositoryJob` ingests).
+
+**Invariant.** One Job per labelled issue.
+
+**Counterexample.** `PollRepositoryJob` reads the repository's existing Jobs
+once at the start of a poll (`latest_jobs_by_issue_number`) and creates a
+Job for every issue that had none then. Polls of one repository are kept
+apart only by `limits_concurrency to: 1`, whose Solid Queue semaphore
+expires after its default period. A long poll (a large repository, slow
+linked-PR lookups) can therefore run beside the next one. Both read "no Job
+yet" for a newly labelled issue and both create one. The
+`(repository_id, issue_number, state)` index is not unique, so nothing
+stopped it. The spec ingested one issue twice from the same stale snapshot
+and got two Jobs. `IssueIngestion.before_duplicates` exhibits it.
+
+**Fix.** `create_issue_job_once` re-checks for a Job for the issue under the
+repository row lock and creates only if there is none. A poll that loses the
+race reports `:deduped`. Both creation branches (new work, and an issue
+already implemented by an external PR) use it. Spec first: "dedupes against
+the Job created since this poll read its snapshot".
+
+**Proof.** `IssueIngestion.lean`: `at_most_one_job` and `issue_gets_a_job`
+over every interleaving of two polls.
+
 ## F223. An unreachable GitHub repository read as one missing its files -- fixed
 
 Found for formal/PLUGINS.md tier 2 (`github_host`).

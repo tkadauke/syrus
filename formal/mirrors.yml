@@ -735,3 +735,13 @@ models:
     owner: GithubClient
     method: commit_tree_sha
     sha: 8c8d846c32692463
+- model: IssueIngestion.lean
+  mirrors:
+  - path: app/jobs/poll_repository_job.rb
+    owner: PollRepositoryJob
+    method: ingest
+    sha: 83a40f78e15677a4
+  - path: app/jobs/poll_repository_job.rb
+    owner: PollRepositoryJob
+    method: create_issue_job_once
+    sha: 7242701ef3145213

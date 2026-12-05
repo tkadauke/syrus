@@ -406,33 +406,56 @@ class PollRepositoryJob < ApplicationJob
       Rails.logger.info("[PollRepositoryJob] #{repository.slug}##{issue.number} implemented by external PR ##{linked[:number]}")
       # This Job is terminal at creation and never gets an agent workflow, so
       # workflow-selection labels deliberately do not become Job attributes.
-      job = Job.create!(
+      job = create_issue_job_once(repository, issue) do
+        Job.create!(
+          user: repository.user,
+          repository: repository,
+          issue_number: issue.number,
+          issue_title: issue_title(issue),
+          issue_body: issue_body(issue),
+          state: "implemented",
+          external_pr_number: linked[:number],
+          linked_open_pr_checked_at: Time.current
+        )
+      end
+      return :deduped unless job
+
+      enqueue_issue_image_ingest(job)
+      return :preempted
+    end
+
+    job = create_issue_job_once(repository, issue) do
+      Job.create!(
         user: repository.user,
         repository: repository,
         issue_number: issue.number,
         issue_title: issue_title(issue),
         issue_body: issue_body(issue),
-        state: "implemented",
-        external_pr_number: linked[:number],
-        linked_open_pr_checked_at: Time.current
+        state: initial_state_for_issue(issue),
+        linked_open_pr_checked_at: looked_up_linked_pr ? Time.current : nil,
+        **GithubIssueJobAttributes.for_creation(issue)
       )
-      enqueue_issue_image_ingest(job)
-      return :preempted
     end
+    return :deduped unless job
 
-    job = Job.create!(
-      user: repository.user,
-      repository: repository,
-      issue_number: issue.number,
-      issue_title: issue_title(issue),
-      issue_body: issue_body(issue),
-      state: initial_state_for_issue(issue),
-      linked_open_pr_checked_at: looked_up_linked_pr ? Time.current : nil,
-      **GithubIssueJobAttributes.for_creation(issue)
-    )
     classify_if_available(job)
     enqueue_issue_image_ingest(job)
     :created
+  end
+
+  # The Job this block creates, or nil when the issue already has one. The
+  # poll's snapshot of existing Jobs is read once at its start, and
+  # limits_concurrency's semaphore can expire under a long poll, so two polls
+  # may both see an issue as new. Re-checking under the repository row lock
+  # leaves one Job per issue.
+  def create_issue_job_once(repository, issue)
+    created = nil
+    repository.with_lock do
+      unless Job.where(repository_id: repository.id, issue_number: issue.number).exists?
+        created = yield
+      end
+    end
+    created
   end
 
   def close_jobs_for_closed_issues!(repository, issues)
