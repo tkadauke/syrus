@@ -114,8 +114,10 @@ module Mcp::Tools
       session = if session_id.present?
         scope.find_by(id: session_id)
       else
-        active = scope.active
-        active.primary.first || active.order(created_at: :desc).first
+        candidates = scope.active.order(created_at: :desc).to_a
+        RuntimeSessions::LivenessReconciler.reconcile_all!(candidates)
+        live_candidates = candidates.select(&:active?)
+        live_candidates.find(&:primary?) || live_candidates.first
       end
 
       unless session
@@ -174,8 +176,8 @@ module Mcp::Tools
       (options || {}).to_h.symbolize_keys
     end
 
-    def runtime_session_payload(session)
-      RuntimeSessionPresenter.session_payload(session)
+    def runtime_session_payload(session, reconcile_liveness: true)
+      RuntimeSessionPresenter.session_payload(session, reconcile_liveness: reconcile_liveness)
     end
 
     def lease_payload(lease)

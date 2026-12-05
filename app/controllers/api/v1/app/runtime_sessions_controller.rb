@@ -36,7 +36,7 @@ module Api
         def logs
           cursor = params[:cursor].presence || 0
           limit = clamped_log_limit
-          result = provider_for(@runtime_session).logs(@runtime_session.id, cursor, { limit: limit })
+          result = with_runtime_provider(@runtime_session) { |provider| provider.logs(@runtime_session.id, cursor, { limit: limit }) }
           render json: bound_log_result(result, cursor, limit)
         rescue RuntimeSessionProviders::ConfigurationError => e
           render_error("validation_failed", e.message, status: :unprocessable_content)
@@ -44,7 +44,7 @@ module Api
 
         # POST /api/v1/app/chats/:chat_id/runtime_sessions/:id/capture
         def capture
-          provider_for(@runtime_session).snapshot(@runtime_session.id, artifact_type: params[:artifact_type])
+          with_runtime_provider(@runtime_session) { |provider| provider.snapshot(@runtime_session.id, artifact_type: params[:artifact_type]) }
           render json: { runtime_session: session_payload(@runtime_session.reload) }
         rescue RuntimeSessionProviders::ConfigurationError => e
           render_error("validation_failed", e.message, status: :unprocessable_content)
@@ -143,7 +143,7 @@ module Api
           end
 
           payload = input_event_hash(event).merge("_runtime_control_owner" => "user")
-          result = provider_for(@runtime_session).input(@runtime_session.id, payload)
+          result = with_runtime_provider(@runtime_session) { |provider| provider.input(@runtime_session.id, payload) }
           if provider_input_error?(result)
             render_error("validation_failed", provider_input_error_message(result), status: :unprocessable_content)
             return
@@ -186,6 +186,15 @@ module Api
           end
 
           RuntimeSessionProviders.for(runtime_session.provider_key).new
+        end
+
+        def with_runtime_provider(runtime_session)
+          yield provider_for(runtime_session)
+        rescue RuntimeSessionProviders::ConfigurationError
+          raise
+        rescue StandardError => error
+          RuntimeSessions::LivenessReconciler.reconcile!(runtime_session, diagnostic_error: error, use_cache: false)
+          raise
         end
 
         def session_payload(runtime_session, reconcile_liveness: true)

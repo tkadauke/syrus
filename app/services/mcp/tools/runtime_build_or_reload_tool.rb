@@ -33,20 +33,27 @@ module Mcp::Tools
         current = RuntimeSessions::Operation.reconcile_expired!(session)
         if current&.fetch("state", nil) == "active"
           lease.release!
-          return Mcp::Tools.success(runtime_session_payload(session).merge(control_lease: lease_payload(lease)))
+          return Mcp::Tools.success(
+            runtime_session_payload(session, reconcile_liveness: false).merge(control_lease: lease_payload(lease))
+          )
         end
 
         operation = RuntimeSessions::Operation.new(
           session: session, kind: :build, lease: lease, active_state: "building", clear_error: true
         )
-        result = operation.call { provider_instance_for(session).build_or_reload(session.id, normalize_options(options)) }
+        result = operation.call do
+          provider_instance_for(session).build_or_reload(session.id, normalize_options(options))
+        rescue StandardError => e
+          RuntimeSessions::LivenessReconciler.reconcile!(session, diagnostic_error: e, use_cache: false)
+          raise
+        end
         return Mcp::Tools.invalid("failed to build/reload runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?
 
         Mcp::Tools.success(with_lease_attribution(result.value, lease))
       rescue RuntimeSessions::Operation::AlreadyActive
         # Another caller began an operation after the check above (F147).
-        Mcp::Tools.success(runtime_session_payload(session.reload))
+        Mcp::Tools.success(runtime_session_payload(session.reload, reconcile_liveness: false))
       rescue RuntimeSessionProviders::ConfigurationError => e
         Mcp::Tools.invalid(e.message)
       rescue RuntimeControlLease::ControlRequired => e
