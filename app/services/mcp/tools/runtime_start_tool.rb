@@ -45,8 +45,7 @@ module Mcp::Tools
 
     class << self
       def call(provider: nil, repository_id: nil, repository_slug: nil, name: nil, options: nil, server_context:)
-        chat_session = server_context.fetch(:chat_session)
-        guard = require_coding_mode(chat_session)
+        chat_session, guard = runtime_chat_session_from(server_context)
         return guard if guard
 
         repository, repository_error = resolve_runtime_repository(

@@ -27,6 +27,8 @@ RSpec.describe "Coworker background runs" do
     allow(Coworkers::ChatWorkspaceLifecycle).to receive(:new).with(main_chat).and_return(lifecycle)
   end
 
+  after { Syrus::PluginRegistry.reset! }
+
   # Cross-chat reads and proposals are descriptor-gated; explicit owner rules
   # (allow or ask) sit above those defaults.
   def rule_for(tool_class, policy)
@@ -132,23 +134,125 @@ RSpec.describe "Coworker background runs" do
     expect(main_chat.reload).not_to be_turn_in_flight
   end
 
-  it "gives a one-off background run the origin chat and its attached product repositories" do
+  it "starts and reuses an attached product runtime through the one-off background run context" do
+    enable_coding_mode!
+    register_stub_runtime_provider!
+    rule_for(Mcp::Tools::RuntimeStartTool, :allow)
+    rule_for(Mcp::Tools::RuntimeStatusTool, :allow)
     product_repository = Factories.repository(user: owner, owner: "acme", name: "product")
+    unattached_repository = Factories.repository(user: owner, owner: "acme", name: "unattached")
     side_chat = ChatSession.create!(user: owner, repository:, title: "Maya product QA")
     side_chat.chat_attachments.create!(attachable: product_repository)
     Coworkers::Chat.create!(coworker:, chat_session: side_chat, role: "side")
     workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
       Coworkers::BackgroundRunDestination::ARTIFACT => side_chat.id
     })
-    run = Run.new(
+    run = Run.create!(
       job:, user: owner, step: workflow.steps.find_by!(kind: "coworker_run"),
       trigger_kind: "coworker_run", agent_provider: "codex"
     )
+    server_context = { run_id: run.id }
+    workspace = Pathname.new(Dir.mktmpdir("coworker-product-runtime"))
+    FileUtils.mkdir_p(workspace.join(".git"))
+    allow(ChatWorkspace).to receive(:materialize_repository!).with(side_chat, product_repository).and_return(workspace)
+    allow(ChatWorkspace).to receive(:repo_path_for).with(side_chat, product_repository).and_return(workspace)
+    allow(ChatWorkspace).to receive(:runtime_workspace_path_for).with(side_chat, product_repository).and_return(workspace)
+    allow(ChatWorkspace).to receive(:refresh_runtime_source!).with(side_chat, product_repository).and_return(
+      workspace_path: workspace.to_s, source_revision: "product-sha",
+      source_target_ref: "main", source_target_revision: "product-sha"
+    )
 
-    context = McpToolContext.from_run(run)
+    by_slug = Mcp::Tools::RuntimeStartTool.call(
+      provider: "stub", repository_slug: product_repository.slug, server_context:
+    )
+    slug_payload = JSON.parse(by_slug.content.first.fetch(:text))
+    by_id = Mcp::Tools::RuntimeStartTool.call(
+      provider: "stub", repository_id: product_repository.id, server_context:
+    )
+    id_payload = JSON.parse(by_id.content.first.fetch(:text))
 
-    expect(context.chat_session).to eq(side_chat)
-    expect(context.chat_session.attached_repositories).to contain_exactly(repository, product_repository)
+    expect(by_slug).not_to be_error
+    expect(by_id).not_to be_error, by_id.content.first.fetch(:text)
+    status = Mcp::Tools::RuntimeStatusTool.call(session_id: slug_payload.fetch("id"), server_context:)
+    expect(id_payload.fetch("id")).to eq(slug_payload.fetch("id"))
+    expect(JSON.parse(status.content.first.fetch(:text))).to include(
+      "id" => slug_payload.fetch("id"), "state" => "running", "workspace_ref" => workspace.to_s,
+      "metadata" => include(
+        "source_revision" => "product-sha", "source_target_ref" => "main",
+        "source_target_revision" => "product-sha"
+      )
+    )
+    session = RuntimeSession.find(slug_payload.fetch("id"))
+    expect(session).to have_attributes(chat_session: side_chat, repository: product_repository)
+    expect(side_chat.runtime_sessions.count).to eq(1)
+    expect(main_chat.runtime_sessions).to be_empty
+
+    ambiguous = Mcp::Tools::RuntimeStartTool.call(provider: "stub", server_context:)
+    unattached = Mcp::Tools::RuntimeStartTool.call(
+      provider: "stub", repository_id: unattached_repository.id, server_context:
+    )
+    expect(ambiguous).to be_error
+    expect(ambiguous.content.first.fetch(:text)).to include("multiple repositories are attached")
+    expect(unattached).to be_error
+    expect(unattached.content.first.fetch(:text)).to include("not attached")
+  ensure
+    FileUtils.rm_rf(workspace) if workspace
+  end
+
+  it "returns background workspace preparation failures with the origin chat context" do
+    enable_coding_mode!
+    register_stub_runtime_provider!
+    rule_for(Mcp::Tools::RuntimeStartTool, :allow)
+    product_repository = Factories.repository(user: owner, owner: "acme", name: "broken-product")
+    side_chat = ChatSession.create!(user: owner, repository:, title: "Maya broken QA")
+    side_chat.chat_attachments.create!(attachable: product_repository)
+    Coworkers::Chat.create!(coworker:, chat_session: side_chat, role: "side")
+    workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
+      Coworkers::BackgroundRunDestination::ARTIFACT => side_chat.id
+    })
+    run = Run.create!(job:, user: owner, step: workflow.steps.find_by!(kind: "coworker_run"),
+      trigger_kind: "coworker_run", agent_provider: "codex")
+    allow(ChatWorkspace).to receive(:materialize_repository!).with(side_chat, product_repository)
+      .and_raise(RuntimeSessionProviders::ConfigurationError, "clone failed for attached product")
+
+    response = Mcp::Tools::RuntimeStartTool.call(
+      provider: "stub", repository_slug: product_repository.slug, server_context: { run_id: run.id }
+    )
+
+    expect(response).to be_error
+    expect(response.content.first.fetch(:text)).to include(
+      "failed to prepare repository workspace for runtime", "clone failed for attached product"
+    )
+  end
+
+  it "defaults a one-off background runtime to its sole attached repository" do
+    enable_coding_mode!
+    register_stub_runtime_provider!
+    rule_for(Mcp::Tools::RuntimeStartTool, :allow)
+    side_chat = ChatSession.create!(user: owner, repository:, title: "Maya single-repository QA")
+    Coworkers::Chat.create!(coworker:, chat_session: side_chat, role: "side")
+    workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
+      Coworkers::BackgroundRunDestination::ARTIFACT => side_chat.id
+    })
+    run = Run.create!(job:, user: owner, step: workflow.steps.find_by!(kind: "coworker_run"),
+      trigger_kind: "coworker_run", agent_provider: "codex")
+    workspace = Pathname.new(Dir.mktmpdir("coworker-single-runtime"))
+    FileUtils.mkdir_p(workspace.join(".git"))
+    allow(ChatWorkspace).to receive(:materialize_repository!).with(side_chat, repository).and_return(workspace)
+    allow(ChatWorkspace).to receive(:repo_path_for).with(side_chat, repository).and_return(workspace)
+    allow(ChatWorkspace).to receive(:runtime_workspace_path_for).with(side_chat, repository).and_return(workspace)
+    allow(ChatWorkspace).to receive(:refresh_runtime_source!).with(side_chat, repository).and_return(
+      workspace_path: workspace.to_s, source_revision: "primary-sha",
+      source_target_ref: "main", source_target_revision: "primary-sha"
+    )
+
+    response = Mcp::Tools::RuntimeStartTool.call(provider: "stub", server_context: { run_id: run.id })
+
+    expect(response).not_to be_error
+    session = RuntimeSession.find(JSON.parse(response.content.first.fetch(:text)).fetch("id"))
+    expect(session).to have_attributes(chat_session: side_chat, repository: repository, state: "running")
+  ensure
+    FileUtils.rm_rf(workspace) if workspace
   end
 
   it "blocks a one-off run explicitly when its recorded destination is invalid" do
