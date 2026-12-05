@@ -48,7 +48,6 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     expect(session.reload.last_error).to include("cannot stop")
   end
 
-
   it "rejects a missing lifecycle lease without stopping the provider" do
     session
     expect_any_instance_of(stub_runtime_provider_class).not_to receive(:stop_session)
@@ -67,5 +66,58 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
 
     expect(call.content.first[:text]).to include("lease_required")
     expect(session.reload.state).to eq("running")
+  end
+
+  it "supersedes a timed-out startup and cleans up its late-created resource" do
+    stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
+    started = Queue.new
+    release = Queue.new
+    provider = instance_double(stub_runtime_provider_class)
+    allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+    allow(provider).to receive(:start_session) do
+      started << true
+      release.pop
+      { pid: 456 }
+    end
+    allow(provider).to receive(:stop_session).with(session.id)
+
+    startup = RuntimeSessions::Operation.new(session: session, kind: :startup)
+    startup_result = startup.call(on_superseded: ->(_value) { provider.stop_session(session.id) }) do
+      provider.start_session("a", runtime_session: session)
+    end
+    expect(startup_result).to be_timed_out
+    started.pop
+
+    expect(provider).to receive(:stop_session).with(session.id).twice
+    response = call(session_id: session.id)
+    expect(payload(response)).to include(state: "stopped")
+
+    release << true
+    Timeout.timeout(2) do
+      sleep 0.01 until session.reload.runtime_operation_logs.any? { |entry| entry.fetch("message").include?("superseded resource cleaned up") }
+    end
+    expect(session).to have_attributes(state: "stopped")
+    expect(session.current_runtime_operation).to include("kind" => "stop", "outcome" => "succeeded")
+  end
+
+  it "supersedes an in-flight build and preserves stopped state after late failure" do
+    stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
+    release = Queue.new
+    provider = instance_double(stub_runtime_provider_class)
+    allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+    allow(provider).to receive(:build_or_reload) { release.pop; raise "late build failure" }
+    allow(provider).to receive(:stop_session).with(session.id).and_return(stopped: true)
+
+    result = RuntimeSessions::Operation.new(session: session, kind: :build).call do
+      provider.build_or_reload(session.id, {})
+    end
+    expect(result).to be_timed_out
+    expect(payload(call(session_id: session.id))).to include(state: "stopped")
+
+    release << true
+    Timeout.timeout(2) do
+      sleep 0.01 until session.reload.runtime_operation_logs.any? { |entry| entry.fetch("message").include?("late failure") }
+    end
+    expect(session).to have_attributes(state: "stopped", last_error: nil)
   end
 end

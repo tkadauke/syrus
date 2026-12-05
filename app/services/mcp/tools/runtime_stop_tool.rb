@@ -28,13 +28,16 @@ module Mcp::Tools
         return error if error
 
         lease = require_runtime_control(session, "lifecycle", chat_session)
-        operation = RuntimeSessions::Operation.new(session: session, kind: :stop, lease: lease)
+        operation = RuntimeSessions::Operation.new(
+          session: session, kind: :stop, lease: lease, supersede: true, success_state: "stopped"
+        )
         result = operation.call { provider_instance_for(session).stop_session(session.id) }
         return Mcp::Tools.invalid("failed to stop runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?
 
-        session.update!(state: "stopped")
-        Mcp::Tools.success(runtime_session_payload(session).merge(control_lease: lease_payload(lease.reload)))
+        Mcp::Tools.success(runtime_session_payload(session.reload).merge(control_lease: lease_payload(lease.reload)))
+      rescue RuntimeSessions::Operation::AlreadyActive
+        Mcp::Tools.invalid("runtime session stop is already in progress; retry runtime_stop")
       rescue RuntimeSessionProviders::ConfigurationError => e
         Mcp::Tools.invalid(e.message)
       rescue RuntimeControlLease::ControlRequired => e

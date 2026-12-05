@@ -83,8 +83,8 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     response = call(session_id: session.id)
 
     expect(response).to be_error
-    expect(session.reload).to have_attributes(state: "failed")
-    expect(session.current_runtime_operation).to include("kind" => "build", "outcome" => "retryable_timeout", "lease_id" => lease.id)
+    expect(session.reload).to have_attributes(state: "building")
+    expect(session.current_runtime_operation).to include("kind" => "build", "state" => "active", "outcome" => "provider_still_running", "lease_id" => lease.id)
     expect(lease.reload.state).to eq("released")
   ensure
     release << true if release

@@ -41,7 +41,7 @@ module Mcp::Tools
         operation = RuntimeSessions::Operation.new(
           session: session, kind: :build, lease: lease, active_state: "building", clear_error: true
         )
-        result = operation.call do
+        result = operation.call(on_superseded: ->(_value) { provider_instance_for(session).stop_session(session.id) }) do
           provider_instance_for(session).build_or_reload(session.id, normalize_options(options))
         rescue StandardError => e
           RuntimeSessions::LivenessReconciler.reconcile!(session, diagnostic_error: e, use_cache: false)
