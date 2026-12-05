@@ -60,9 +60,9 @@ class RuntimeSession < ApplicationRecord
   def execution_ownership_is_consistent
     return if job.nil? && workflow.nil? && run.nil?
 
-    errors.add(:job, "must be present for workflow Runtime Sessions") unless job
-    errors.add(:workflow, "must belong to the owning Job") if workflow && workflow.job_id != job_id
-    errors.add(:run, "must belong to the owning Job") if run && run.job_id != job_id
-    errors.add(:run, "must belong to the recorded Workflow") if run && workflow && run.workflow_id != workflow_id
+    errors.add(:job, :required_for_runtime_execution) unless job
+    errors.add(:workflow, :runtime_job_mismatch) if workflow && workflow.job_id != job_id
+    errors.add(:run, :runtime_job_mismatch) if run && run.job_id != job_id
+    errors.add(:run, :runtime_workflow_mismatch) if run && workflow && run.workflow_id != workflow_id
   end
 end
