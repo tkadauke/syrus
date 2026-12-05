@@ -1,0 +1,77 @@
+{
+  "areas": [
+    {
+      "id": "credential-store",
+      "title": "Credential store",
+      "summary": "Leases stay in their scope, and every wrapper use is audited once by the run that leased."
+    }
+  ],
+  "items": [
+    {
+      "id": "credential-completion-once",
+      "area": "credential-store",
+      "title": "A wrapper's completion is recorded once, by the leasing run",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "CompletionAudit",
+      "notes": "at_most_one_completion and only_the_leasing_run over every sequence of up to three submissions; backed by the unique completion_of_event_id index."
+    },
+    {
+      "id": "credential-long-use-audited",
+      "area": "credential-store",
+      "title": "A wrapper command longer than its lease is still audited",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "liveness",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "long_command_unaudited: a lease lives at most two minutes and the child is unbounded, so a longer command's completion is refused and the CLI exits non-zero after a successful command. Documented behavior; NY55."
+    },
+    {
+      "id": "credential-lease-scope",
+      "area": "credential-store",
+      "title": "A lease is granted only inside its scope, surface, type, tool and target",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "Broker#authorized_credential! and denial_reason_for; covered by specs, not yet modelled."
+    }
+  ],
+  "needs_you": [
+    {
+      "id": "NY55",
+      "item": "credential-long-use-audited",
+      "title": "Should a credential exec that outlives its lease still record its completion?",
+      "context": "syrus credential exec and ssh-agent take a lease of at most two minutes, then run the command with no time limit. The completion audit is refused once the lease has expired, so any command longer than two minutes (a deploy, a terraform apply) goes unaudited, and the CLI exits with an error even when the command succeeded, which can make an agent retry it. Checked with a spec: completion five minutes after issue answers 422 'lease has expired'. The docs say completions are accepted for an unexpired lease, so this is the documented rule.",
+      "options": [
+        "A. Accept the completion after expiry, still exactly once, from the same run, tool and credential; the lease TTL bounds handing out material, not reporting on it.",
+        "B. Keep refusing late completions, but stop the CLI from failing a successful command because of it (warn instead).",
+        "C. Keep it as it is: wrapper commands must finish within two minutes."
+      ],
+      "recommendation": "A. Once the material is handed over the expiry no longer protects anything (the child holds the secret either way); the once-only index and the context check already stop forged or replayed completions, and dropping the audit of long commands loses exactly the uses worth auditing.",
+      "decision": ""
+    }
+  ]
+}
