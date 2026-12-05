@@ -26,10 +26,14 @@ module Mcp::Tools
         session, error = resolve_runtime_session(chat_session, session_id)
         return error if error
 
-        provider = provider_instance_for(session)
-        provider.stop_session(session.id)
-        session.update!(state: "stopped")
-        Mcp::Tools.success(runtime_session_payload(session))
+        operation = RuntimeSessions::Operation.new(session: session, kind: :stop, supersede: true, success_state: "stopped")
+        result = operation.call { provider_instance_for(session).stop_session(session.id) }
+        return Mcp::Tools.invalid("failed to stop runtime session: #{result.error.message}") if result.error && !result.timed_out?
+        return Mcp::Tools.invalid(result.error) if result.timed_out?
+
+        Mcp::Tools.success(runtime_session_payload(session.reload))
+      rescue RuntimeSessions::Operation::AlreadyActive
+        Mcp::Tools.invalid("runtime session stop is already in progress; retry runtime_stop")
       rescue RuntimeSessionProviders::ConfigurationError => e
         Mcp::Tools.invalid(e.message)
       rescue StandardError => e

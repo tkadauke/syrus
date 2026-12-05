@@ -60,9 +60,9 @@ RSpec.describe Mcp::Tools::RuntimeStatusTool do
     body = payload(call(session_id: session.id))
 
     expect(body).to include(state: "failed", last_error: a_string_including("exceeded its durable deadline"))
-    expect(body[:operation]).to include(state: "timed_out", outcome: "retryable_timeout")
+    expect(body[:operation]).to include(state: "timed_out", outcome: "abandoned_after_restart")
     expect(lease.reload.state).to eq("released")
-    expect(session.reload.runtime_operation_logs.last.fetch("message")).to include("existing session remains retryable")
+    expect(session.reload.runtime_operation_logs.last.fetch("message")).to include("reconciliation released the fence")
   end
 
   it "returns an error when there is no active session" do

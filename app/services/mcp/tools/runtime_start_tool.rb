@@ -86,13 +86,18 @@ module Mcp::Tools
           return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
         end
         was_running = runtime_session.reload.state == "running"
+        abandoned_operation = current&.fetch("outcome", nil) == "abandoned_after_restart"
         runtime_session.update!(state: "starting", last_error: nil) unless was_running
         operation = RuntimeSessions::Operation.new(session: runtime_session, kind: :startup)
-        result = operation.call do
+        result = operation.call(on_superseded: ->(_value) { provider_class.new.stop_session(runtime_session.id) }) do
           source = ChatWorkspace.refresh_runtime_source!(chat_session, repository)
           previous_revision = runtime_session.metadata["source_revision"]
           source_changed = previous_revision.present? && previous_revision != source.fetch(:source_revision)
           provider = provider_class.new
+          if abandoned_operation
+            stop_stale_provider_resource(provider, runtime_session)
+            operation.record_cleanup!("startup reconciliation cleaned up any resource left by the abandoned provider operation")
+          end
           if was_running
             begin
               provider_live = provider.session_live?(runtime_session.id)

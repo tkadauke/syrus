@@ -33,7 +33,9 @@ module Mcp::Tools
         lease = session.runtime_control_leases.active.held_by("agent").for_mode("build").first
         session.update!(state: "building", last_error: nil)
         operation = RuntimeSessions::Operation.new(session: session, kind: :build, lease: lease)
-        result = operation.call { provider_instance_for(session).build_or_reload(session.id, normalize_options(options)) }
+        result = operation.call(on_superseded: ->(_value) { provider_instance_for(session).stop_session(session.id) }) do
+          provider_instance_for(session).build_or_reload(session.id, normalize_options(options))
+        end
         return Mcp::Tools.invalid("failed to build/reload runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?
 
