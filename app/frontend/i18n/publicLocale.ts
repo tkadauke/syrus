@@ -6,6 +6,7 @@ export const PUBLIC_LOCALE_TEACHING_KEY = "syrus.public_locale_teaching"
 export type PublicLocalePreference = { locale: SupportedLocale; pending: boolean }
 
 const supported = new Set<SupportedLocale>(["en", "de", "la"])
+let volatilePendingLocale: SupportedLocale | undefined
 
 export function supportedLocale(value: unknown): SupportedLocale | null {
   if (typeof value !== "string") return null
@@ -40,16 +41,18 @@ export function readPublicLocale(): PublicLocalePreference | null {
 export function writePublicLocale(preference: PublicLocalePreference) {
   try {
     window.localStorage.setItem(PUBLIC_LOCALE_STORAGE_KEY, JSON.stringify(preference))
+    volatilePendingLocale = undefined
   } catch {
     // handled-error-expected: persistence is optional in private or locked-down browser contexts.
-    // Storage may be unavailable in private or locked-down contexts. The
-    // current page still changes language through i18next.
+    // Keep an explicit selection long enough to reconcile it during
+    // authentication even when this browser does not expose local storage.
+    volatilePendingLocale = preference.pending ? preference.locale : undefined
   }
 }
 
 export function pendingPublicLocale() {
   const preference = readPublicLocale()
-  return preference?.pending ? preference.locale : undefined
+  return preference?.pending ? preference.locale : volatilePendingLocale
 }
 
 export function markPublicLocaleReconciled(locale: SupportedLocale) {
