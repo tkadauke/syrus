@@ -29,7 +29,7 @@ module Mcp::Tools
         return error if error
         return liveness_error if (liveness_error = runtime_liveness_error(session))
 
-        lease = require_runtime_control(session, "build", chat_session)
+        lease = require_runtime_control(session, "build", owner)
         current = RuntimeSessions::Operation.reconcile_expired!(session)
         if current&.fetch("state", nil) == "active"
           lease.release!
@@ -41,7 +41,7 @@ module Mcp::Tools
         operation = RuntimeSessions::Operation.new(
           session: session, kind: :build, lease: lease, active_state: "building", clear_error: true
         )
-        result = operation.call do
+        result = operation.call(on_superseded: ->(_value) { provider_instance_for(session).stop_session(session.id) }) do
           provider_instance_for(session).build_or_reload(session.id, normalize_options(options))
         rescue StandardError => e
           RuntimeSessions::LivenessReconciler.reconcile!(session, diagnostic_error: e, use_cache: false)
