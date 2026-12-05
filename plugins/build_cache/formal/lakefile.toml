@@ -1,0 +1,13 @@
+# The build_cache plugin's Lean models (formal/PLUGINS.md). Requires the
+# core models by path and is never named by core, so deleting the plugin
+# removes its models with it.
+name = "build_cache_model"
+version = "0.1.0"
+defaultTargets = ["BuildCacheModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "BuildCacheModel"

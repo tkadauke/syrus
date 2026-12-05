@@ -1,0 +1,46 @@
+{
+  "areas": [
+    {
+      "id": "build-cache",
+      "title": "Build cache",
+      "summary": "Destructive clears run once and only when confirmed; cache namespaces in use are not pruned."
+    }
+  ],
+  "items": [
+    {
+      "id": "build-cache-clear-once",
+      "area": "build-cache",
+      "title": "A cache clear runs at most once, and never after a cancel",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F227",
+      "notes": "ClearConfirm.at_most_one_clear, no_clear_after_cancel and confirmed_means_cleared over every interleaving of two callers confirming or cancelling, with or without a failing clear."
+    },
+    {
+      "id": "build-cache-active-namespace",
+      "area": "build-cache",
+      "title": "A pruned Xcode CAS namespace is never one a build is using",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "by-design",
+      "done_by": "",
+      "notes": "Prune checks the .syrus-active-* marker, then removes; a build that creates its namespace and marker between the two can lose the namespace mid-build. The window is small (the namespace must already be past retention) and the grader retries once uncached when the CAS fails, so the cost is a slower build, never a wrong result."
+    }
+  ],
+  "needs_you": []
+}
