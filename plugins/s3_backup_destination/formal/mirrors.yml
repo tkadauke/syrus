@@ -1,0 +1,15 @@
+# Which Ruby methods the s3_backup_destination Lean models mirror, with a hash
+# of each method source (Syrus::FormalMirrors). Paths are relative to the
+# plugin root, model names to this directory. When a hash goes stale, review
+# the model, then run `bin/formal-mirrors --update`.
+models:
+- model: S3BackupDestinationModel/PartLimit.lean
+  mirrors:
+  - path: app/services/s3_backup_destination/destination.rb
+    owner: Destination
+    method: self.part_size_for
+    sha: 1d7f638063a7d467
+  - path: app/services/s3_backup_destination/destination.rb
+    owner: Destination
+    method: self.upload
+    sha: af225334b6b3cac6
