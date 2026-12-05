@@ -68,9 +68,8 @@ export function SignInRoute() {
     setPasskeyLoading(true)
     setPasskeyError(null)
     try {
-      const redirectPath = await signInWithPasskey(
-        fetchPasskeyAuthenticationOptions,
-        (credential, challenge) => authenticateWithPasskey(credential, challenge, pendingPublicLocale())
+      const redirectPath = await signInWithPasskey(fetchPasskeyAuthenticationOptions, (credential, challenge) =>
+        authenticateWithPasskey(credential, challenge, pendingPublicLocale())
       )
       finishAuthentication(prefix, redirectPath)
     } catch (err) {
@@ -161,13 +160,14 @@ function SignUpForm({ payload, prefix }: { payload: SignupPayload; prefix: strin
   const [redirectTo, setRedirectTo] = useState<string | null>(null)
   const [passkeyNudgePending, setPasskeyNudgePending] = useState(false)
   const submit = useMutation({
-    mutationFn: () => signUp({
-      email_address: emailAddress,
-      password,
-      password_confirmation: passwordConfirmation,
-      invitation_token: payload.invitation?.token,
-      locale: pendingPublicLocale()
-    }),
+    mutationFn: () =>
+      signUp({
+        email_address: emailAddress,
+        password,
+        password_confirmation: passwordConfirmation,
+        invitation_token: payload.invitation?.token,
+        locale: pendingPublicLocale()
+      }),
     onSuccess: (saved) => {
       if (isPasskeySupported()) {
         setRedirectTo(saved.redirect_to)
@@ -447,9 +447,7 @@ function PublicLanguageSelector() {
   const { t } = useT("auth")
   const initialPreference = readPublicLocale()
   const [locale, setLocale] = useState<SupportedLocale>(() => initialPreference?.locale ?? detectBrowserLocale())
-  const [message, setMessage] = useState<"detected" | "saved" | null>(() =>
-    initialPreference || teachingDismissed() ? null : "detected"
-  )
+  const [message, setMessage] = useState<"detected" | "saved" | null>(() => (initialPreference || teachingDismissed() ? null : "detected"))
 
   useEffect(() => {
     function sync(event: StorageEvent) {
@@ -495,17 +493,24 @@ function PublicLanguageSelector() {
           onChange={(event) => changeLocale(event.target.value as SupportedLocale)}
           value={locale}
         >
-          {supportedLocales.map((option) => <option key={option} value={option}>{localeNames[option]}</option>)}
+          {supportedLocales.map((option) => (
+            <option key={option} value={option}>
+              {localeNames[option]}
+            </option>
+          ))}
         </Select>
       </div>
       {message ? (
         <Surface className="mt-2 flex items-start gap-2 text-sm leading-5" padding="sm" variant="subtle">
           <p aria-live="polite" className="flex-1" id="public-language-message">
-            {message === "detected"
-              ? t("language.detected", { language: localeNames[locale] })
-              : t("language.saved")}
+            {message === "detected" ? t("language.detected", { language: localeNames[locale] }) : t("language.saved")}
           </p>
-          <button className="shrink-0 rounded p-1 hover:bg-surface-inset focus:outline-none focus:ring-2 focus:ring-brand" onClick={dismiss} type="button" aria-label={t("language.dismiss")}>
+          <button
+            className="shrink-0 rounded p-1 hover:bg-surface-inset focus:outline-none focus:ring-2 focus:ring-brand"
+            onClick={dismiss}
+            type="button"
+            aria-label={t("language.dismiss")}
+          >
             <CloseIcon className="h-4 w-4" />
           </button>
         </Surface>

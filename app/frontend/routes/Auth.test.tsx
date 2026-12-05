@@ -71,7 +71,9 @@ describe("public language selector", () => {
   })
 
   it("sends an explicit locale during sign-in when storage is unavailable", async () => {
-    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("denied") })
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("denied")
+    })
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => new Promise<Response>(() => {}))
 
     try {

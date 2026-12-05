@@ -39,8 +39,12 @@ describe("public locale preference", () => {
   })
 
   it("continues safely when storage is inaccessible", () => {
-    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new DOMException("denied") })
-    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("denied") })
+    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("denied")
+    })
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("denied")
+    })
     expect(readPublicLocale()).toBeNull()
     expect(() => writePublicLocale({ locale: "de", pending: true })).not.toThrow()
     expect(teachingDismissed()).toBe(false)
