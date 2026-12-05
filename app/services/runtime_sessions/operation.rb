@@ -1,5 +1,4 @@
 require "securerandom"
-require "set"
 
 module RuntimeSessions
   # Gives provider operations a durable, bounded lifecycle without assuming
@@ -7,9 +6,9 @@ module RuntimeSessions
   # finish after the caller's wait budget; that late result is still recorded.
   class Operation
     DEFAULT_TIMEOUT = 45.seconds
+    HEARTBEAT_INTERVAL = 5.seconds
+    HEARTBEAT_STALE_AFTER = 15.seconds
     LOG_LIMIT = 100
-    @running_operation_ids = Set.new
-    @running_operation_ids_lock = Mutex.new
 
     Result = Data.define(:status, :value, :error) do
       def succeeded? = status == :succeeded
@@ -24,29 +23,17 @@ module RuntimeSessions
       Array(session.metadata["runtime_operation_logs"])
     end
 
-    def self.running?(operation_id)
-      @running_operation_ids_lock.synchronize { @running_operation_ids.include?(operation_id) }
-    end
-
-    def self.register_running(operation_id)
-      @running_operation_ids_lock.synchronize { @running_operation_ids.add(operation_id) }
-    end
-
-    def self.unregister_running(operation_id)
-      @running_operation_ids_lock.synchronize { @running_operation_ids.delete(operation_id) }
-    end
-
     def self.reconcile_expired!(session)
       operation = current(session)
       return operation unless operation&.fetch("state", nil) == "active" && deadline_elapsed?(operation)
-      return operation if running?(operation.fetch("id"))
+      return operation unless heartbeat_stale?(operation)
 
       lease_id = nil
 
       session.with_lock do
         session.reload(lock: true)
         operation = current(session)
-        next unless operation&.fetch("state", nil) == "active" && deadline_elapsed?(operation)
+        next unless operation&.fetch("state", nil) == "active" && deadline_elapsed?(operation) && heartbeat_stale?(operation)
 
         kind = operation.fetch("kind", "runtime")
         message = "#{kind} provider operation exceeded its durable deadline"
@@ -58,7 +45,7 @@ module RuntimeSessions
         )
         metadata = session.metadata.deep_dup
         logs = Array(metadata["runtime_operation_logs"]).last(LOG_LIMIT - 1)
-        logs << { "at" => Time.current.iso8601, "operation_id" => operation.fetch("id"), "message" => "#{message}; no local provider call remains, so reconciliation released the fence" }
+        logs << { "at" => Time.current.iso8601, "operation_id" => operation.fetch("id"), "message" => "#{message}; its durable heartbeat expired, so reconciliation released the fence" }
         metadata["runtime_operation"] = operation
         metadata["runtime_operation_logs"] = logs
         session.update!(metadata: metadata, state: "failed", last_error: message)
@@ -76,13 +63,20 @@ module RuntimeSessions
       true
     end
 
+    def self.heartbeat_stale?(operation)
+      heartbeat = operation["heartbeat_at"]
+      heartbeat.blank? || Time.iso8601(heartbeat) <= HEARTBEAT_STALE_AFTER.ago
+    rescue ArgumentError
+      true
+    end
+
     def self.release_lease(session, lease_id)
       return if lease_id.blank?
 
       lease = session.runtime_control_leases.find_by(id: lease_id)
       lease&.release! if lease&.state == "active"
     end
-    private_class_method :deadline_elapsed?, :release_lease
+    private_class_method :deadline_elapsed?, :heartbeat_stale?, :release_lease
 
     def initialize(session:, kind:, timeout: DEFAULT_TIMEOUT, lease: nil, supersede: false, success_state: "running")
       @session = session
@@ -99,13 +93,14 @@ module RuntimeSessions
     def call(on_superseded: nil, &provider_call)
       operation = begin_operation!
       queue = Queue.new
-      self.class.register_running(operation.fetch("id"))
+      heartbeat_thread = start_heartbeat(operation)
       thread = Thread.new do
         queue << [ :succeeded, provider_call.call ]
       rescue Exception => error # rubocop:disable Lint/RescueException
         queue << [ :failed, error ]
       ensure
-        self.class.unregister_running(operation.fetch("id"))
+        heartbeat_thread.kill
+        heartbeat_thread.join
         ActiveRecord::Base.connection_handler.clear_active_connections!
       end
 
@@ -161,6 +156,7 @@ module RuntimeSessions
         "state" => "active",
         "started_at" => now.iso8601,
         "deadline_at" => (now + @timeout).iso8601,
+        "heartbeat_at" => now.iso8601,
         "lease_id" => @lease&.id
       }.compact
       # Checked under the session lock, not only by the caller beforehand:
@@ -210,7 +206,7 @@ module RuntimeSessions
     def record_superseded_completion(operation, status, value, cleanup)
       outcome = status == :succeeded ? "late success" : "late failure: #{value.class}: #{value.message}"
       cleanup_message = nil
-      if status == :succeeded && cleanup
+      if cleanup
         begin
           cleanup.call(value)
           cleanup_message = "; superseded resource cleaned up"
@@ -219,6 +215,35 @@ module RuntimeSessions
         end
       end
       append_log(operation.fetch("id"), "#{@kind} provider operation completed after supersession (#{outcome})#{cleanup_message}")
+    end
+
+    def start_heartbeat(operation)
+      Thread.new do
+        loop do
+          sleep HEARTBEAT_INTERVAL
+          break unless touch_heartbeat(operation.fetch("id"))
+        end
+      ensure
+        ActiveRecord::Base.connection_handler.clear_active_connections!
+      end
+    end
+
+    def touch_heartbeat(operation_id)
+      @session.with_lock do
+        @session.reload(lock: true)
+        metadata = @session.metadata.deep_dup
+        operation = metadata["runtime_operation"]
+        next false unless operation&.fetch("id", nil) == operation_id && operation.fetch("state", nil) == "active"
+
+        metadata["runtime_operation"] = operation.merge("heartbeat_at" => Time.current.iso8601)
+        @session.update!(metadata: metadata)
+        true
+      end
+    rescue ActiveRecord::RecordNotFound
+      false
+    rescue StandardError => error
+      Rails.logger.warn("[RuntimeSessions::Operation] heartbeat update failed for #{operation_id}: #{error.class}: #{error.message}")
+      true
     end
 
     def append_log(operation_id, message)
