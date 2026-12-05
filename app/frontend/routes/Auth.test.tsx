@@ -6,7 +6,7 @@ import type { ReactNode } from "react"
 import { authRedirectTarget, PasswordRequestRoute, PasswordResetRoute, SignInRoute } from "./Auth"
 import * as passkey from "../lib/passkey"
 import i18n from "../i18n"
-import { PUBLIC_LOCALE_STORAGE_KEY, PUBLIC_LOCALE_TEACHING_KEY } from "../i18n/publicLocale"
+import { markPublicLocaleReconciled, PUBLIC_LOCALE_STORAGE_KEY, PUBLIC_LOCALE_TEACHING_KEY } from "../i18n/publicLocale"
 
 function renderAt(path: string, routePath: string, element: ReactNode) {
   return render(
@@ -68,6 +68,31 @@ describe("public language selector", () => {
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Tesseram reponere" })).toBeInTheDocument())
     expect((screen.getByRole("combobox", { name: "Lingua" }) as HTMLSelectElement).value).toBe("la")
+  })
+
+  it("sends an explicit locale during sign-in when storage is unavailable", async () => {
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("denied") })
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => new Promise<Response>(() => {}))
+
+    try {
+      renderAt("/session/new", "/session/new", <SignInRoute />)
+      fireEvent.change(screen.getByRole("combobox", { name: "Language" }), { target: { value: "de" } })
+      fireEvent.change(screen.getByLabelText("E-Mail-Adresse"), { target: { value: "ada@example.org" } })
+      fireEvent.change(screen.getByLabelText("Passwort"), { target: { value: "supersecret" } })
+      fireEvent.click(screen.getByRole("button", { name: "Anmelden" }))
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+      const [, request] = fetchSpy.mock.calls[0]
+      expect(JSON.parse(request?.body as string)).toEqual({
+        email_address: "ada@example.org",
+        password: "supersecret",
+        locale: "de"
+      })
+    } finally {
+      storageWrite.mockRestore()
+      fetchSpy.mockRestore()
+      markPublicLocaleReconciled("de")
+    }
   })
 })
 
