@@ -5165,6 +5165,31 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F216. A blocked start_workflow repair dropped the launcher's block reason -- fixed
+
+Found by the production sweep of 2026-12-05, while chasing L30. On
+2026-12-02 two queued `initial` Workflows sat 52 minutes without a first
+Run. The reconciler classed both `queued_workflow_without_first_run` and
+planned `start_workflow` every pass, and each of 16 executions recorded only
+"workflow start remained blocked". Both then started and succeeded.
+
+**Invariant.** As F176: the classifier plans `start_workflow` only when no
+start hold applies. A repair skipped for a hold the classifier did not see
+is exactly the evidence of a missing hold check, so the skip must say which
+hold it was.
+
+**Counterexample.** Not yet identified. `WorkUnits::Launcher.start!` returns
+a `Result` whose `reason` names the gate or start block, but the
+`StartWorkflow` and `ClearStaleStartBlockAndStartWorkflow` executors read
+only `.run`. Their message carried no reason. The block had cleared by the
+time anyone looked, so the hold that F176's classifier missed in production
+cannot be named.
+
+**Fix.** Both executors record the launcher's reason: "workflow start
+remained blocked (<reason>)". Spec first ("records why a planned workflow
+start remained blocked"). The next occurrence names the hold, and L30 can
+be closed against it.
+
 ## F215. A coworker run's automatic retry replayed the failed attempt's merge state -- fixed
 
 Found by the production sweep of 2026-12-04: a coworker background run
@@ -6584,6 +6609,11 @@ since the plan could only ever be rejected. The admin API exposes neither
 the Workflow's start-block artifacts nor its WorkUnit block, so this needs
 the operator's read of the WorkUnit (`blocked_reason`, `blocked_until`) and
 the Workflow's `start_blocked_*` artifacts.
+
+Update (2026-12-05): a second occurrence, on 2026-12-02. Two queued
+Workflows went 52 minutes with every `start_workflow` repair reading only
+"remained blocked". F216 makes that repair record the launcher's reason, so
+the next occurrence answers (1) from the activity log alone.
 
 ## L29. Landing Workflows reported workspace_missing with no owner recorded — lead, not fixed
 

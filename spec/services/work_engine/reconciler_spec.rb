@@ -7030,6 +7030,28 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :start_workflow)).to have_attributes(auto_executable: true, target_id: workflow.id)
   end
 
+  # Production: two queued Workflows were planned for start_workflow every
+  # pass for 52 minutes, and each repair recorded only "workflow start
+  # remained blocked". The launcher knew why; the repair dropped it, so the
+  # hold the classifier missed could not be identified afterwards.
+  it "records why a planned workflow start remained blocked" do
+    run.destroy!
+    workflow.update_columns(state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
+    step.update_columns(state: "queued")
+    result = reconcile(workflow_id: workflow.id)
+    expect(plan(result, :start_workflow)).to be_present
+    allow(WorkUnits::Launcher).to receive(:start!).and_return(
+      WorkUnits::Launcher::Result.new(workflow: workflow, run: nil, intent: nil, work_unit: nil,
+                                      status: "blocked", reason: "landing_slot_unavailable", gate_result: nil)
+    )
+
+    executions = WorkEngine::RepairExecutor.call(result: result)
+
+    start = executions.find { |execution| execution.action == "start_workflow" }
+    expect(start.status).to eq("skipped")
+    expect(start.message).to eq("workflow start remained blocked (landing_slot_unavailable)")
+  end
+
   # StepDispatcher.start_workflow returns without a Run, and without recording
   # a start block, while a provider routing hold is active or the Job is in
   # Coding Mode. The classifier saw no start block and planned start_workflow

@@ -100,6 +100,13 @@ module WorkEngine
           execution("skipped", message)
         end
 
+        # The launcher names what held the start; keep it, so a start the
+        # classifier keeps planning against an unseen hold can be traced.
+        def remained_blocked_message(launch)
+          reason = launch.respond_to?(:reason) ? launch.reason.presence : nil
+          reason ? "workflow start remained blocked (#{reason})" : "workflow start remained blocked"
+        end
+
         def failure(message)
           execution("failed", message)
         end
@@ -1281,8 +1288,9 @@ module WorkEngine
             return skipped("Workflow has no first Step") unless first
             return skipped("First Step already has a Run") if first.runs.exists?
 
-            run = WorkUnits::Launcher.start!(workflow).run
-            return run ? success("started #{workflow_label(workflow)} with #{run_label(run)}") : skipped("workflow start remained blocked")
+            launch = WorkUnits::Launcher.start!(workflow)
+            run = launch.run
+            return run ? success("started #{workflow_label(workflow)} with #{run_label(run)}") : skipped(remained_blocked_message(launch))
           end
         end
       end
@@ -1325,8 +1333,9 @@ module WorkEngine
 
           StepDispatcher.clear_start_blocked!(workflow, StepDispatcher::STACK_BLOCK_REASON)
           workflow.work_unit&.unblock! if workflow.work_unit&.blocked_reason == "stack_dependencies_not_ready"
-          run = WorkUnits::Launcher.start!(workflow.reload).run
-          run ? success("cleared stale dependency block and started #{workflow_label(workflow)} with #{run_label(run)}") : skipped("workflow start remained blocked")
+          launch = WorkUnits::Launcher.start!(workflow.reload)
+          run = launch.run
+          run ? success("cleared stale dependency block and started #{workflow_label(workflow)} with #{run_label(run)}") : skipped(remained_blocked_message(launch))
         end
       end
 
