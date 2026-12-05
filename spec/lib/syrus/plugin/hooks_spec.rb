@@ -72,8 +72,15 @@ RSpec.describe "Lifecycle and DataPolicy hook families", :reset_plugin_registry 
       stub_const("FamilyOwnerLifecycle", Syrus::Plugin::Lifecycle.provider(
         key: "family_owner", display_name: "Family owner", callback_providers: "FamilyCallbacksFixture"
       ))
+      allow(FamilyOwnerLifecycle).to receive(:owns_implementation?).and_call_original
 
       expect(Syrus::PluginRegistry.plugin_name_for(family_callbacks)).to eq("family_owner")
+      expect(Syrus::PluginRegistry.plugin_name_for(family_callbacks)).to eq("family_owner")
+      expect(FamilyOwnerLifecycle).to have_received(:owns_implementation?).once
+
+      Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false,
+        requires_syrus: nil, name: "family_owner", version: "2", provides: {})
+      expect(Syrus::PluginRegistry.plugin_name_for(family_callbacks)).to be_nil
     end
   end
 
