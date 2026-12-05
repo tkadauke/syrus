@@ -99,8 +99,13 @@ module Mcp::Tools
         lease = require_runtime_control(runtime_session, "lifecycle", chat_session) unless created
         RuntimeSessions::Operation.reconcile_expired!(runtime_session)
         was_running = runtime_session.reload.state == "running"
-        runtime_session.update!(state: "starting", last_error: nil) unless was_running
-        operation = RuntimeSessions::Operation.new(session: runtime_session, kind: :startup, lease: lease)
+        operation = RuntimeSessions::Operation.new(
+          session: runtime_session,
+          kind: :startup,
+          lease: lease,
+          active_state: was_running ? nil : "starting",
+          clear_error: !was_running
+        )
         result = operation.call do
           source = ChatWorkspace.refresh_runtime_source!(chat_session, repository)
           previous_revision = runtime_session.metadata["source_revision"]

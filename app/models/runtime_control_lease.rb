@@ -163,6 +163,23 @@ class RuntimeControlLease < ApplicationRecord
     lease
   end
 
+  # Rechecks the exact lease while the caller holds the RuntimeSession row
+  # lock that also serializes operator aborts. This closes the interval between
+  # tool-level authorization and starting the durable provider operation.
+  def self.require_active_operation_control!(lease)
+    lease.reload
+    if lease.expired_by_time?
+      lease.expire!
+      raise ControlRequired.new("lease_expired", "the agent-owned #{lease.mode} lease for runtime session #{lease.runtime_session_id} expired; acquire a new lease")
+    end
+    return lease if lease.state == "active" && lease.owner == "agent"
+
+    raise ControlRequired.new(
+      "lease_required",
+      "acquire an agent-owned #{lease.mode} lease for runtime session #{lease.runtime_session_id} with runtime_acquire_control before retrying"
+    )
+  end
+
   private_class_method def self.control_rejection(active:, runtime_session:, mode:, owner_ref:)
     if active.any? { |lease| lease.owner != "agent" || lease.owner_ref != owner_ref }
       [ "lease_wrong_owner", "runtime session #{runtime_session.id} control is held by another controller; acquire an agent-owned #{mode} lease after it is released" ]
