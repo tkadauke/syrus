@@ -77,6 +77,19 @@ RSpec.describe "Formal conformance declarations" do
     expect(bad).to be_empty, bad.join("\n")
   end
 
+  # A simulator model's input is exported from records, so how each field is
+  # derived is as much part of the check as the comparison.
+  it "names every simulator model's oracle model and how its input is exported" do
+    bad = declared.select { |entry| entry.conformance.mode == "simulator" }.flat_map do |entry|
+      c = entry.conformance
+      problems = []
+      problems << "names no `oracle:` model" if c.oracle.to_s.empty?
+      problems << "has no `domain:` note (how each input field is exported from records, and what is left out)" if c.domain.to_s.strip.empty?
+      problems.map { |problem| "#{label(entry)}: #{problem}" }
+    end
+    expect(bad).to be_empty, bad.join("\n")
+  end
+
   it "claims every committed fixture exactly once, in its own package" do
     claims = declared.filter_map { |entry| entry.fixture_path }
     duplicated = claims.tally.select { |_, count| count > 1 }.keys

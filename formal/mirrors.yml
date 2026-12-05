@@ -21,6 +21,23 @@ models:
     owner: RepeatedFailure
     method: stop_in_place?
     sha: 5128092c8708814e
+  conformance:
+    mode: simulator
+    oracle: cascade_replay
+    spec: spec/formal/simulator_conformance_spec.rb
+    domain: 'Exported in spec/support/formal_simulators.rb at every StepDispatcher#fail!
+      over a failed Step in a live Workflow (the cascade''s own entry; a terminal
+      Workflow returns at once and the in-place retry needs a failed Step, so other
+      calls are outside the model). remediation is Step::Kind.remediation_for''s action,
+      any other or none being none; retryable is the latest Run''s run_failure_classification.retryable;
+      runs is the Step''s Run count; repeated is Runs::RepeatedFailure.stop_in_place?
+      on the latest Run; try_branch is try_node_for plus a non-empty on_failure branch
+      for the Step''s failure_code, so an already expanded Try (which returns true
+      without enqueuing) counts as a try branch. The Ruby''s outcome is the first
+      of #fail!''s branches that acted. The provider backoff is not modelled: a backed-off
+      retry is still infra_retry. The scenarios reach every outcome, both sides of
+      the Run limit and the repeated-failure stop; they never combine a retryable
+      failure with a try branch.'
 - model: BranchBound.lean
   mirrors:
   - path: app/services/step_dispatcher.rb
@@ -31,6 +48,22 @@ models:
     owner: StepDispatcher
     method: materialize_branch_steps!
     sha: 6d3776d8f46540b2
+  conformance:
+    mode: simulator
+    oracle: branch_bound
+    spec: spec/formal/simulator_conformance_spec.rb
+    domain: Exported at every StepDispatcher#try_node_for call. k is the number of
+      Trys of the Step's kind in workflow_template_nodes, and a Try's depth is its
+      place among them (that order visits a Try before the Trys its branches nest);
+      try_depth is the depth of the Try whose id is the Step's try_id, none without
+      one or when no Try has it; matches_any_try is a Step without try_id that is
+      not marked BRANCH_PLAIN_STEP. The Ruby's answer is the depth of the Try try_node_for
+      returns. The model's old fallback picks depth 1; Ruby's picks the first Try
+      of the kind, so an unmarked Step without try_id would disagree on the depth,
+      and no current path creates one. The scenarios reach Trys at depths 0 to 2 of
+      chains of one to four, and Steps of kinds with no Try; no failing marked branch
+      Step asks for its Try, so the case the marker fixed is covered by the model's
+      proof and spec/services/stacked_publication_redrive_spec.rb, not by this check.
 - model: SignerPrefix.lean
   conformance:
     mode: fixture
@@ -268,10 +301,34 @@ models:
     owner: Reconciler
     method: classify_queued_steps_without_runs
     sha: fd7ec97dce7c96de
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_active_steps_with_terminal_runs
+    sha: 51daaeb5fb2aad0c
   - path: app/services/work_engine/repair_executor.rb
     owner: ResumeQueuedStep
     method: perform
     sha: 482db41eccd762c4
+  conformance:
+    mode: simulator
+    oracle: reopened_step_liveness
+    spec: spec/formal/simulator_conformance_spec.rb
+    domain: 'Exported at every simulation tick for each queued Step in a running Workflow
+      with no queued or running Run, twice: at the tick''s time and with the reconciler''s
+      now: past ORPHAN_RUN_GRACE_PERIOD (the simulated clock barely moves). has_runs
+      is any Run; reopened_since is Reconciler.reopened_awaiting_run_at or barrier_held_awaiting_run_at;
+      grace_elapsed is the Step''s age, the reopen''s age and upstream_handoff_settled?;
+      handoff_ready is StepDispatcher.deferred_phase_handoff_ready?; held is the WorkUnit''s
+      deliberate wait, the review barrier waiting on a live review, a provider routing
+      hold, grader admission or a pending retry backoff. The Ruby''s decision is which
+      of queued_step_without_run and running_step_with_terminal_runs a diagnose-only
+      pass reports for the Step. Not exported, as delays the model does not have:
+      a Step with Runs whose in-place retry the auto-retry ladder already owns (pending_in_place_step_retry?),
+      and a Step with Runs, not reopened, whose latest Run ended inside the grace
+      (the gap before the Run''s end reaches its Step). The scenarios reach the resume
+      repair and holds over reopened Steps, but no Step with terminal Runs that was
+      not reopened and no stranded Step: those states are abnormal, and the scripted
+      scenarios recover before them.'
 - model: IntentWaitExclusive.lean
   mirrors:
   - path: app/services/work_engine/reconciler.rb
@@ -569,6 +626,24 @@ models:
     owner: BranchDivergedPrOpen
     method: plan
     sha: 6ca9a5286696ff0d
+  conformance:
+    mode: simulator
+    oracle: approved_progress
+    spec: spec/formal/simulator_conformance_spec.rb
+    domain: 'Exported at every simulation tick for each approved Job that is not an
+      external PR (rebase_slot_wait_reason has nothing to say about one). needs_rebase
+      is github_mergeable_state behind or dirty; own and others are the states of
+      the repository''s active (queued, blocked, running) rebase and stack_rebase
+      WorkUnits with a Workflow, split by whether the Workflow is the Job''s, a runnable
+      one standing for the Job''s own; blocker is a blockage_for reason other than
+      the rebase-slot wait and other than active_workflow when the Job has its own
+      rebase unit. The Ruby''s decision is whether blockage_for names a reason and
+      whether it is waiting_rebase_slot. Landing lanes are not exported: blockage_for
+      does not read them, and SlotCapacity''s sampled fixture covers the lane-free
+      count. The planned-retry half of the model (AutoRetryJob''s recheck) is not
+      part of this check. The scenarios reach blockers, own rebases running, queued
+      and blocked, and the rebase-slot wait; three paused rebases of other Jobs beside
+      a Job that needs a rebase (the incident) only with the Job''s own rebase running.'
 - model: RetryTermination.lean
   mirrors:
   - path: app/services/runs/repeated_failure.rb
