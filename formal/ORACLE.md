@@ -111,13 +111,19 @@ so packages added before a backfill stay green.
 `spec/architecture/formal_conformance_spec.rb` checks, per package:
 
 - `mode` is one of the five, and `none` has a listed `reason`;
-- `fixture`/`sampled`: `oracle:` names a model that the package's oracle
-  lists with that mode; the committed fixture exists; `spec:` exists, inside
-  the package's owner (core `spec/`, or `plugins/<name>/spec/`), and
-  references the fixture; `domain:` is non-empty;
+- `fixture`/`sampled`: the committed fixture for `oracle:` exists in the
+  package's `fixtures/`, and its own `model` and `mode` fields match the
+  block; `spec:` exists, inside the package's owner (core `spec/`, or
+  `plugins/<name>/spec/`), and references the fixture; `domain:` is
+  non-empty;
 - `simulator`: `spec:` exists and is tagged `:lean_oracle`;
-- no fixture or oracle model goes unclaimed: every model an oracle lists
-  belongs to some `conformance:` block.
+- no committed fixture goes unclaimed: every fixture file belongs to some
+  `conformance:` block.
+
+The architecture suite runs without Lean, so it checks only committed
+files. Formal CI, which has the binaries, adds the other direction: every
+model a package's oracle `list`s has a committed fixture (for
+`fixture`/`sampled`) or a `simulator` block naming it.
 
 `bin/formal-mirrors --update` must keep the block. It does today:
 `update_manifest!` rewrites only each mirror's `sha` in the loaded hash, so
@@ -196,15 +202,26 @@ spec changes only in how it reads its cases.
 
 ### One executable per package
 
-- **Core:** `formal/lakefile.toml` keeps one exe, `syrus_oracle`, whose
-  `main` is `Oracle.run Core.models`. The kernel becomes a `simulator` model
+- **No package has a bare `Oracle` root module.** A plugin package requires
+  `syrus_model`, so a plugin `Oracle.lean` next to core's `formal/Oracle.lean`
+  would put two `Oracle` modules in one workspace. Each exe's root module is
+  inside its own library's namespace, and no library root imports it (it
+  defines `main`).
+- **Core:** `formal/lakefile.toml` keeps one exe, `syrus_oracle`, with
+  `root = "SyrusModel.Oracle.Main"` (`formal/SyrusModel/Oracle/Main.lean`,
+  replacing `formal/Oracle.lean`), whose `main` is
+  `Oracle.run Core.models`. The kernel becomes a `simulator` model
   named `kernel.reconcile`. Its answer is today's report: validity, issues,
   next state, issues left. `spec/support/lean_oracle.rb` calls
   `answer kernel.reconcile`. `syrus_fixtures` is removed once the seven
   fixtures are ported; `fixture <name>` replaces it.
 - **Plugins:** each package with conformance adds
-  `[[lean_exe]] name = "<plugin>_oracle"` and an `Oracle.lean` whose `main`
-  is `SyrusModel.Oracle.run <Plugin>Model.models`. The exe name is
+  `[[lean_exe]] name = "<plugin>_oracle"` with
+  `root = "<Plugin>Model.Oracle"`
+  (`plugins/<name>/formal/<Plugin>Model/Oracle.lean`), whose `main` is
+  `SyrusModel.Oracle.run <Plugin>Model.models`. It imports only
+  `SyrusModel.*` and its own library, which `plugin_formal_packages_spec.rb`
+  already allows. The exe name is
   `<plugin dir>_oracle`, so Ruby derives it and core never lists it. Fixtures
   live in `plugins/<name>/formal/fixtures/`, specs in
   `plugins/<name>/spec/formal/`.
@@ -246,10 +263,26 @@ Plugin packages, from the lean-bug-hunter session:
 
 - `local_backups`: `AbandonedReplication.released` and
   `RecoveryPreflight.ready` are `fixture`. This is the pilot for the
-  per-package oracle.
-- `coworkers`: `BackgroundRunPersistence` is `none` (`concurrency`: the
-  Workflow row lock, plus git side effects) unless an op-list oracle proves
-  cheap later.
+  per-package oracle. Both take Bools that Ruby derives from records, so the
+  `domain:` note names each derivation and how a nil or failing input maps
+  to it. From `AbandonedReplicationSweep#call`:
+  - `leaseExpired`: `lease_expires_at IS NULL OR lease_expires_at <= now`.
+    A missing lease counts as **expired**, so it does not collapse to false.
+    The release re-check under the lock agrees (`present? && > now` skips).
+  - `claimedByConfigured`: the replication's `destination_identity` is in
+    the set of identities owned by enabled destinations that are
+    configured. A destination whose `configured?` raises counts as
+    configured. A replication with a nil identity is never claimed.
+  - `allDestinationsIdentified`: no enabled destination has a blank
+    identity. One blank identity releases nothing.
+  - Only `uploading` replications are inputs at all.
+
+  The spec covers each of those mappings with a dedicated example (nil
+  lease, raising `configured?`, nil identity) on top of the 8 model cases.
+- `coworkers`: `BackgroundRunPersistence` is `none`, reason `side_effect`:
+  an op-sequence lifecycle, where `finalize_background!` is a git push and
+  merge with no deterministic spec observation, and `at_most_one_message`
+  covers the interleavings.
 - `scheduled_tasks`: fire-window and occurrence decisions are likely
   `fixture` or `sampled`. To be decided when that package lands.
 
@@ -257,8 +290,8 @@ Plugin packages, from the lean-bug-hunter session:
 
 Each step is one commit with its specs, in order:
 
-1. `SyrusModel.Oracle.Protocol` (with the PRNG) and core `syrus_oracle` on it.
-   The kernel is the first model; `spec/support/lean_oracle.rb` switches to
+1. `SyrusModel.Oracle.Protocol` (with the PRNG) and core `syrus_oracle` on it,
+   rooted at `SyrusModel.Oracle.Main`. The kernel is the first model; `spec/support/lean_oracle.rb` switches to
    `answer kernel.reconcile`.
 2. Port the seven fixtures to the protocol and the shared case shape; add
    `FormalConformance`. Remove `syrus_fixtures`; formal CI loops over
@@ -277,6 +310,8 @@ Each step is one commit with its specs, in order:
 
 - **The `oracle-conformance` job.** Is one more Ruby setup per formal change
   acceptable, or should simulator specs wait for layer 7 and run as a Syrus
-  grader instead?
+  grader instead? Proposed: build the job, since without it those specs
+  never run.
 - **A ratchet on `pending`.** After the backfill, should the architecture spec
-  forbid new `pending` entries, or only cap their count?
+  forbid new `pending` entries, or only cap their count? Proposed: cap the
+  count. New plugin packages land before their conformance is decided.
