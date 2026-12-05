@@ -110,24 +110,22 @@ module Mcp::Tools
           active_state: was_running ? nil : "starting",
           clear_error: !was_running
         )
+        liveness = RuntimeSessions::LivenessReconciler.reconcile!(runtime_session, use_cache: false) if was_running
+        if liveness&.inconclusive?
+          return Mcp::Tools.invalid(
+            "could not verify runtime session liveness after #{RuntimeSessions::LivenessReconciler::PROBE_ATTEMPTS} attempts: " \
+            "#{liveness.error.class}: #{liveness.error.message}; retry runtime_start"
+          )
+        end
         result = operation.call do
           source = ChatWorkspace.refresh_runtime_source!(chat_session, repository)
           previous_revision = runtime_session.metadata["source_revision"]
           source_changed = previous_revision.present? && previous_revision != source.fetch(:source_revision)
           provider = provider_class.new
           if was_running
-            begin
-              provider_live = provider.session_live?(runtime_session.id)
-              next source if provider_live && !source_changed
+            next source if liveness.live? && !source_changed
 
-              unless provider_live
-                raise RuntimeSessionProviders::ConfigurationError,
-                      "#{provider_class.display_name} provider session is no longer live"
-              end
-            rescue StandardError => error
-              operation.record_stale!(error)
-            end
-            stop_stale_provider_resource(provider, runtime_session)
+            stop_stale_provider_resource(provider, runtime_session) if liveness.dead? || source_changed
           end
 
           provider_result = provider.start_session(workspace_path, config.merge(runtime_session: runtime_session))
@@ -136,7 +134,8 @@ module Mcp::Tools
         return Mcp::Tools.invalid("failed to start runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?
 
-        Mcp::Tools.success(runtime_session_payload(runtime_session.reload).merge(control_lease: lease_payload(lease)))
+        payload = RuntimeSessionPresenter.session_payload(runtime_session.reload, reconcile_liveness: false)
+        Mcp::Tools.success(payload.merge(control_lease: lease_payload(lease)))
       rescue RuntimeSessions::Operation::AlreadyActive
         if was_running
           return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")

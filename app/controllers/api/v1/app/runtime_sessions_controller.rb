@@ -20,7 +20,9 @@ module Api
         # GET /api/v1/app/chats/:chat_id/runtime_sessions
         def index
           sessions = @chat_session.runtime_sessions.preload(:active_input_leases).order(:created_at)
-          payload = { runtime_sessions: sessions.map { |session| session_payload(session) } }
+          records = sessions.to_a
+          RuntimeSessions::LivenessReconciler.reconcile_all!(records)
+          payload = { runtime_sessions: records.map { |session| session_payload(session, reconcile_liveness: false) } }
           # The panel polls this; unchanged payloads answer 304 with no body.
           render json: payload if stale?(etag: payload)
         end
@@ -173,11 +175,21 @@ module Api
         end
 
         def provider_for(runtime_session)
+          liveness = RuntimeSessions::LivenessReconciler.reconcile!(runtime_session)
+          if liveness.dead?
+            raise RuntimeSessionProviders::ConfigurationError,
+              "Runtime session is no longer live: #{runtime_session.reload.last_error}. Start it again to recover."
+          end
+          if liveness.inconclusive?
+            raise RuntimeSessionProviders::ConfigurationError,
+              "Could not verify runtime session liveness after #{RuntimeSessions::LivenessReconciler::PROBE_ATTEMPTS} attempts: #{liveness.error.class}: #{liveness.error.message}. Retry the action."
+          end
+
           RuntimeSessionProviders.for(runtime_session.provider_key).new
         end
 
-        def session_payload(runtime_session)
-          RuntimeSessionPresenter.session_payload(runtime_session).merge(
+        def session_payload(runtime_session, reconcile_liveness: true)
+          RuntimeSessionPresenter.session_payload(runtime_session, reconcile_liveness: reconcile_liveness).merge(
             active_user_input_lease: RuntimeSessionPresenter.lease_payload(current_user_input_lease(runtime_session))
           )
         end

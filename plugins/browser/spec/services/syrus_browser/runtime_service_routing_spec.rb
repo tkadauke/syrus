@@ -8,6 +8,7 @@ require "rails_helper"
 # Browser Plugin Runtime service when one is available and fall back to the
 # bundled stdio subprocess when it is not. See docs/syrus_docs/browser.md.
 RSpec.describe "Browser sessions routed through the Plugin Runtime service" do
+  before { allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:session_live?).and_return(true) }
   let(:http_transport) { instance_double(MCP::Client::HTTP, close: nil) }
   let(:stdio_transport) { instance_double(MCP::Client::Stdio, close: nil) }
   let(:mcp_client) do

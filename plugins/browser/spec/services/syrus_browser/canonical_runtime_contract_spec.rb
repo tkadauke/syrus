@@ -95,6 +95,7 @@ RSpec.describe "Browser canonical Runtime Session contract" do
   let(:browser_sessions) { {} }
 
   before do
+    allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:session_live?).and_return(true)
     allow(Feature).to receive(:coding_mode_enabled?).and_return(true)
     # This contract covers Runtime Session parity, not the independent
     # permission prompt. Keep authorization local instead of depending on a

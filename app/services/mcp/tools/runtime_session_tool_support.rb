@@ -119,12 +119,28 @@ module Mcp::Tools
     # and normalizes both configuration and runtime errors into an `invalid`
     # tool response instead of raising out of the sidecar.
     def with_provider_call(runtime_session)
+      liveness_error = runtime_liveness_error(runtime_session)
+      return liveness_error if liveness_error
+
       provider = provider_instance_for(runtime_session)
       Mcp::Tools.success(yield(provider))
     rescue RuntimeSessionProviders::ConfigurationError => e
       Mcp::Tools.invalid(e.message)
     rescue StandardError => e
+      RuntimeSessions::LivenessReconciler.reconcile!(runtime_session, diagnostic_error: e, use_cache: false)
       Mcp::Tools.invalid("#{e.class}: #{e.message}")
+    end
+
+    def runtime_liveness_error(runtime_session)
+      liveness = RuntimeSessions::LivenessReconciler.reconcile!(runtime_session)
+      if liveness.dead?
+        return Mcp::Tools.invalid("runtime session is no longer live: #{runtime_session.reload.last_error}; call runtime_start to recover it")
+      end
+      if liveness.inconclusive?
+        return Mcp::Tools.invalid("could not verify runtime session liveness after #{RuntimeSessions::LivenessReconciler::PROBE_ATTEMPTS} attempts: #{liveness.error.class}: #{liveness.error.message}; retry the action")
+      end
+
+      nil
     end
 
     def normalize_options(options)

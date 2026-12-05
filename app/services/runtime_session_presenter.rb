@@ -10,10 +10,11 @@ module RuntimeSessionPresenter
   # captured frame's Document id there so the `frame` action can look it up)
   # but that no consumer -- agent or operator -- should see rendered back as
   # if it were provider-reported metadata like `url`/`port`.
-  INTERNAL_METADATA_KEYS = %w[latest_frame_document_id runtime_operation runtime_operation_logs].freeze
+  INTERNAL_METADATA_KEYS = %w[latest_frame_document_id runtime_operation runtime_operation_logs runtime_liveness].freeze
 
-  def session_payload(session)
+  def session_payload(session, reconcile_liveness: true)
     operation = RuntimeSessions::Operation.reconcile_expired!(session)
+    RuntimeSessions::LivenessReconciler.reconcile!(session) if reconcile_liveness
 
     {
       id: session.id,

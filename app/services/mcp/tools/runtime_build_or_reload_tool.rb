@@ -27,6 +27,7 @@ module Mcp::Tools
 
         session, error = resolve_runtime_session(chat_session, session_id)
         return error if error
+        return liveness_error if (liveness_error = runtime_liveness_error(session))
 
         lease = require_runtime_control(session, "build", chat_session)
         current = RuntimeSessions::Operation.reconcile_expired!(session)
