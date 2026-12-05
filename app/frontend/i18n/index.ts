@@ -65,9 +65,7 @@ const localeBackend: BackendModule = {
 const bootstrap = readInitialBootstrap()
 const storedLocale = bootstrap?.current_user?.locale
 const publicPreference = readPublicLocale()
-const detectedLocale = publicPreference?.pending
-  ? publicPreference.locale
-  : storedLocale ?? publicPreference?.locale ?? detectBrowserLocale()
+const detectedLocale = publicPreference?.pending ? publicPreference.locale : (storedLocale ?? publicPreference?.locale ?? detectBrowserLocale())
 document.documentElement.lang = detectedLocale
 
 export const i18nReady = i18n
