@@ -1,0 +1,10 @@
+{"model": "abandoned_replication", "mode": "fixture", "cases": [
+  {"input":{"all_destinations_identified":true,"claimed_by_configured":true,"lease_expired":true},"output":{"released":false}},
+  {"input":{"all_destinations_identified":false,"claimed_by_configured":true,"lease_expired":true},"output":{"released":false}},
+  {"input":{"all_destinations_identified":true,"claimed_by_configured":false,"lease_expired":true},"output":{"released":true}},
+  {"input":{"all_destinations_identified":false,"claimed_by_configured":false,"lease_expired":true},"output":{"released":false}},
+  {"input":{"all_destinations_identified":true,"claimed_by_configured":true,"lease_expired":false},"output":{"released":false}},
+  {"input":{"all_destinations_identified":false,"claimed_by_configured":true,"lease_expired":false},"output":{"released":false}},
+  {"input":{"all_destinations_identified":true,"claimed_by_configured":false,"lease_expired":false},"output":{"released":false}},
+  {"input":{"all_destinations_identified":false,"claimed_by_configured":false,"lease_expired":false},"output":{"released":false}}
+]}

@@ -4,12 +4,38 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: LocalBackupsModel/AbandonedReplication.lean
+  conformance:
+    mode: fixture
+    oracle: abandoned_replication
+    spec: spec/formal/abandoned_replication_conformance_spec.rb
+    domain: 'Only uploading replications are inputs. lease_expired is `lease_expires_at
+      IS NULL OR <= now`, so a missing lease counts as expired, and the locked re-check
+      in #release agrees. claimed_by_configured: the replication''s destination_identity
+      is owned by an enabled destination that is configured. A destination without
+      configured?, or whose configured? raises, counts as configured and keeps its
+      uploads. destination_identity is never nil (null: false, presence-validated),
+      so every replication can be claimed. all_destinations_identified is false when
+      any enabled destination has a blank identity, and then nothing is released.
+      No Ruby input falls outside the model; the spec drives each mapping.'
   mirrors:
   - path: app/services/local_backups/abandoned_replication_sweep.rb
     owner: AbandonedReplicationSweep
     method: call
     sha: 6eb95e9d4b3da843
 - model: LocalBackupsModel/RecoveryPreflight.lean
+  conformance:
+    mode: fixture
+    oracle: recovery_preflight
+    spec: spec/formal/recovery_preflight_conformance_spec.rb
+    domain: 'The model''s five unknowns are exactly UNKNOWN_CODES. An unrecognised
+      --allow-unknown code raises in the constructor, so the accepted set cannot grow
+      past them. `ready` covers only the unknowns: a known mismatch (destination,
+      versions, plugins, encryption, in-flight work) blocks on its own, so the spec
+      holds every known check at pass. The model is wider than the code: each check
+      reports at most one unknown (a missing database adapter returns before the version
+      is read, a missing application version before the compatibility range), so Ruby
+      reaches 18 of the model''s 32 sets of missing facts. The spec drives those 18
+      against all 32 accepted sets.'
   mirrors:
   - path: lib/local_backups/recovery.rb
     owner: Preflight

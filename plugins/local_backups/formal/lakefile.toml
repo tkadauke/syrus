@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "LocalBackupsModel"
+
+[[lean_exe]]
+name = "local_backups_oracle"
+root = "LocalBackupsModel.Oracle"
