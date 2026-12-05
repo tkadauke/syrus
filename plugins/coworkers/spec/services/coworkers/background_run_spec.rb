@@ -132,6 +132,25 @@ RSpec.describe "Coworker background runs" do
     expect(main_chat.reload).not_to be_turn_in_flight
   end
 
+  it "gives a one-off background run the origin chat and its attached product repositories" do
+    product_repository = Factories.repository(user: owner, owner: "acme", name: "product")
+    side_chat = ChatSession.create!(user: owner, repository:, title: "Maya product QA")
+    side_chat.chat_attachments.create!(attachable: product_repository)
+    Coworkers::Chat.create!(coworker:, chat_session: side_chat, role: "side")
+    workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
+      Coworkers::BackgroundRunDestination::ARTIFACT => side_chat.id
+    })
+    run = Run.new(
+      job:, user: owner, step: workflow.steps.find_by!(kind: "coworker_run"),
+      trigger_kind: "coworker_run", agent_provider: "codex"
+    )
+
+    context = McpToolContext.from_run(run)
+
+    expect(context.chat_session).to eq(side_chat)
+    expect(context.chat_session.attached_repositories).to contain_exactly(repository, product_repository)
+  end
+
   it "blocks a one-off run explicitly when its recorded destination is invalid" do
     workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
       Coworkers::BackgroundRunDestination::ARTIFACT => main_chat.id
