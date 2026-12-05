@@ -5,7 +5,11 @@ RSpec.describe Mcp::Tools::RuntimeListSessionsTool, full_chat_access: :all do
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
 
-  before { enable_coding_mode! }
+  before do
+    enable_coding_mode!
+    register_stub_runtime_provider!
+  end
+  after { Syrus::PluginRegistry.reset! }
 
   def call(server_context: { chat_session: chat_session })
     described_class.call(server_context: server_context)
@@ -17,12 +21,12 @@ RSpec.describe Mcp::Tools::RuntimeListSessionsTool, full_chat_access: :all do
 
   it "lists runtime sessions for the chat, most recently created last" do
     older = RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "a", provider_key: "browser", display_name: "Browser", state: "stopped")
-    newer = RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "b", provider_key: "browser", display_name: "Browser", state: "running", primary: true)
+    newer = RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "b", provider_key: "stub", display_name: "Browser", state: "running", primary: true)
 
     body = payload(call)
 
     expect(body[:sessions].map { |s| s[:id] }).to eq([ older.id, newer.id ])
-    expect(body[:sessions].last).to include(state: "running", primary: true, provider_key: "browser")
+    expect(body[:sessions].last).to include(state: "running", primary: true, provider_key: "stub")
   end
 
   it "returns an empty list when the chat has no runtime sessions" do

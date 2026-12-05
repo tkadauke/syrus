@@ -104,9 +104,8 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
       server&.close unless server&.closed?
     end
 
-    it "raises the provider diagnostic when no preview is registered" do
-      expect { provider.session_live?(runtime_session.id) }
-        .to raise_error(described_class::SessionNotFoundError, /no running dev server/)
+    it "reports dead when no preview is registered after a process restart" do
+      expect(provider.session_live?(runtime_session.id)).to be(false)
     end
   end
 

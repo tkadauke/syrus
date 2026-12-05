@@ -67,7 +67,7 @@ module SyrusBrowser
       Process.kill(0, Integer(preview.fetch(:pid)))
       Socket.tcp("127.0.0.1", Integer(preview.fetch(:port)), connect_timeout: 1, &:close)
       true
-    rescue Errno::ECONNREFUSED, Errno::ESRCH, Errno::ETIMEDOUT, SocketError
+    rescue SessionNotFoundError, Errno::ECONNREFUSED, Errno::ESRCH, Errno::ETIMEDOUT, SocketError
       false
     end
 

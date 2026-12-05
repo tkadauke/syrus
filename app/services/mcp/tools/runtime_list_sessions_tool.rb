@@ -21,7 +21,9 @@ module Mcp::Tools
         chat_session, guard = runtime_chat_session_from(server_context)
         return guard if guard
 
-        sessions = chat_session.runtime_sessions.order(:created_at).map { |session| runtime_session_payload(session) }
+        records = chat_session.runtime_sessions.order(:created_at).to_a
+        RuntimeSessions::LivenessReconciler.reconcile_all!(records)
+        sessions = records.map { |session| RuntimeSessionPresenter.session_payload(session, reconcile_liveness: false) }
         Mcp::Tools.success(sessions: sessions)
       end
     end
