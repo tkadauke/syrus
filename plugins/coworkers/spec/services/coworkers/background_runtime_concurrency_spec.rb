@@ -51,17 +51,44 @@ RSpec.describe "Coworker one-off background runtime concurrency", :ci_only do
 
   it "converges overlapping starts on one checkout, session, and provider resource" do
     workspace = ChatWorkspace.repo_path_for(@side_chat, @product_repository)
-    attach_entered = Queue.new
-    release_attach = Queue.new
+    lock_path = ChatWorkspace.path_for(@side_chat).join(".locks", "repository-#{@product_repository.id}.lock")
+    FileUtils.mkdir_p(lock_path.dirname)
+    coordinator_lock = File.open(lock_path, File::RDWR | File::CREAT, 0o600)
+    coordinator_lock.flock(File::LOCK_EX)
+    lock_attempted = Queue.new
+    lock_barrier_mutex = Mutex.new
+    lock_barrier = ConditionVariable.new
+    lock_attempt_count = 0
     provider_entered = Queue.new
     provider_calls = Queue.new
     release_provider = Queue.new
     results = Queue.new
     errors = Queue.new
 
+    original_file_open = File.method(:open)
+    allow(File).to receive(:open).and_call_original
+    allow(File).to receive(:open).with(lock_path, File::RDWR | File::CREAT, 0o600) do |*arguments, &block|
+      original_file_open.call(*arguments) do |lock|
+        lock_proxy = Object.new
+        lock_proxy.define_singleton_method(:flock) do |operation|
+          if operation == File::LOCK_EX
+            lock_barrier_mutex.synchronize do
+              lock_attempt_count += 1
+              lock_attempted << true
+              if lock_attempt_count == 2
+                coordinator_lock.flock(File::LOCK_UN)
+                lock_barrier.broadcast
+              else
+                lock_barrier.wait(lock_barrier_mutex)
+              end
+            end
+          end
+          lock.flock(operation)
+        end
+        block.call(lock_proxy)
+      end
+    end
     allow(ChatWorkspace).to receive(:attach_repository!).with(@side_chat, @product_repository) do
-      attach_entered << true
-      release_attach.pop
       FileUtils.mkdir_p(workspace.join(".git"))
       workspace
     end
@@ -98,9 +125,13 @@ RSpec.describe "Coworker one-off background runtime concurrency", :ci_only do
     end
     threads.size.times { ready.pop }
     threads.size.times { start << true }
-    Timeout.timeout(5) { attach_entered.pop }
-    release_attach << true
-    Timeout.timeout(5) { provider_entered.pop }
+    2.times { Timeout.timeout(5) { lock_attempted.pop } }
+    Timeout.timeout(5) do
+      sleep 0.01 while provider_entered.empty? && errors.empty?
+    end
+    raise errors.pop unless errors.empty?
+    provider_entered.pop
+    coordinator_lock.close
 
     # The overlapping caller observes the durable in-progress session while
     # the first provider start is deliberately held at the synchronization point.
@@ -122,6 +153,9 @@ RSpec.describe "Coworker one-off background runtime concurrency", :ci_only do
     expect(ChatWorkspace).to have_received(:attach_repository!).once
     expect(provider_calls.size).to eq(1)
     expect(workspace.join(".git")).to be_directory
+  ensure
+    coordinator_lock&.flock(File::LOCK_UN) unless coordinator_lock&.closed?
+    coordinator_lock&.close unless coordinator_lock&.closed?
   end
 
   private
