@@ -4342,6 +4342,17 @@ Supported members:
 - `revoke`
 - `worker_health`
 
+### `Syrus::Host::RuntimeSessionLiveness`
+
+Since: `0.1.16`
+
+Reconciles runtime-session rows with provider liveness before a plugin selects or acts on a live session; probe internals are not promised. Only the listed members are supported.
+
+Supported members:
+
+- `reconcile!`
+- `reconcile_all!`
+
 ### `Syrus::Host::RuntimeSessionProvider`
 
 Since: `0.1.16`
