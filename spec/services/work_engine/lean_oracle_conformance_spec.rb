@@ -3,9 +3,9 @@ require "rails_helper"
 # DOC-44 Phase 2, fixture conformance: each work-engine simulation scenario is
 # loaded, exported in the kernel's canonical schema (WorkEngine::CanonicalWorld)
 # and diagnosed by both the Ruby reconciler and the Lean oracle
-# (formal/Oracle.lean). Both diagnoses are projected onto the targets the
+# (`kernel.reconcile`). Both diagnoses are projected onto the targets the
 # kernel models (spec/support/lean_oracle.rb) and compared.
-RSpec.describe "Lean oracle conformance", :work_engine_simulation_assertions, if: LeanOracle.available? do
+RSpec.describe "Lean oracle conformance", :work_engine_simulation_assertions, :lean_oracle, if: LeanOracle.available? do
   def compare(label)
     world = WorkEngine::CanonicalWorld.export
     report = LeanOracle.call(world)

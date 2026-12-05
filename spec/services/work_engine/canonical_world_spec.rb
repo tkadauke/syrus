@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The canonical world is the DOC-44 oracle's input (formal/Oracle.lean). These
+# The canonical world is the DOC-44 oracle's input (`kernel.reconcile`). These
 # examples hold the export to the kernel's schema and to its Valid predicate,
 # so a world the oracle would reject is caught here without Lean installed.
 RSpec.describe WorkEngine::CanonicalWorld do

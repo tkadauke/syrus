@@ -1,0 +1,23 @@
+import SyrusModel.Oracle.Kernel
+
+/-!
+# `syrus_oracle`: the core package's oracle executable
+
+Serves every core model with a conformance oracle over the shared command
+line (`SyrusModel.Oracle.run`, formal/ORACLE.md). Plugin packages build their
+own `<plugin>_oracle` and are never listed here.
+
+This module defines `main`, so no library root imports it.
+-/
+
+namespace SyrusModel
+namespace Oracle
+
+/-- The core models this oracle serves. -/
+def coreModels : List Model := [kernelModel]
+
+end Oracle
+end SyrusModel
+
+def main (args : List String) : IO UInt32 :=
+  SyrusModel.Oracle.run SyrusModel.Oracle.coreModels args

@@ -137,14 +137,17 @@ reasoned about in proofs.
 - `Kernel/Json.lean`: the canonical JSON schema (schema version 1) and
   `validB`, the executable validity check, with `validB_sound` (it never calls
   an invalid world valid).
-- `Oracle.lean`: the `syrus_oracle` executable. It reads one world as JSON on
-  stdin and prints validity, issues, the reconciled next state, and the issues
-  left in it (always none, by `diagnose_reconcile`, and printed so consumers
-  can check). Malformed input exits 2 with an `error` object.
+- `Oracle/Kernel.lean`: the `kernel.reconcile` oracle model. For one world it
+  answers validity, issues, the reconciled next state, and the issues left in
+  it (always none, by `diagnose_reconcile`, and printed so consumers can
+  check). `syrus_oracle` (`Oracle/Main.lean`) serves it over the shared oracle
+  command line (`Oracle/Protocol.lean`, [ORACLE.md](ORACLE.md)). Malformed
+  input exits 2 with an `error` object.
 
 ```
 lake build syrus_oracle
-.lake/build/bin/syrus_oracle < contracts/work_engine_traces/lost_cleanup.json
+.lake/build/bin/syrus_oracle list
+.lake/build/bin/syrus_oracle answer kernel.reconcile < contracts/work_engine_traces/lost_cleanup.json
 ```
 
 `contracts/work_engine_traces/` holds the first canonical fixtures (DOC-44,

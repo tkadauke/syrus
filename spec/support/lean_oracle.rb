@@ -1,6 +1,8 @@
 require "open3"
 
-# DOC-44 Phase 2: the Lean oracle (formal/Oracle.lean) and the projection that
+# DOC-44 Phase 2: the Lean oracle's kernel model (`kernel.reconcile` in
+# formal/SyrusModel/Oracle/Kernel.lean, served by `syrus_oracle`) and the
+# projection that
 # compares its diagnosis with the Ruby reconciler's. Both are reduced to the
 # targets the kernel models -- Workflows whose descendants need cleanup, units
 # that must take their Workflow's outcome, units whose locks must go.
@@ -17,11 +19,18 @@ module LeanOracle
     BINARY.executable?
   end
 
-  def call(world)
-    out, status = Open3.capture2(BINARY.to_s, stdin_data: JSON.generate(world))
+  KERNEL_MODEL = "kernel.reconcile".freeze
+
+  # The kernel's report for one canonical world.
+  def call(world) = answer(KERNEL_MODEL, world)
+
+  # One model's answer for one input, over the shared oracle command line
+  # (formal/ORACLE.md).
+  def answer(model, input)
+    out, status = Open3.capture2(BINARY.to_s, "answer", model, stdin_data: JSON.generate(input))
     raise "oracle failed (#{status.exitstatus}): #{out}" unless status.success?
 
-    JSON.parse(out)
+    JSON.parse(out).fetch("output")
   end
 
   def empty_targets

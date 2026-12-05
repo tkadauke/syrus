@@ -2,7 +2,7 @@
 
 Design for extending the conformance layer (INTEGRATION.md, layer 3) from
 seven hand-written fixtures to every mirrored model, core and plugin. Status:
-**proposed**, not built.
+step 1 built (the protocol and core `syrus_oracle`); the rest proposed.
 
 ## The problem
 

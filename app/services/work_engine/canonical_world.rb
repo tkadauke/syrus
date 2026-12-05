@@ -1,6 +1,6 @@
 module WorkEngine
   # Exports work-engine state in the canonical schema the DOC-44 Lean kernel
-  # and its executable oracle (formal/Oracle.lean, `syrus_oracle`) read:
+  # and its executable oracle (`kernel.reconcile` in `syrus_oracle`) read:
   # WorkIntent → WorkUnit → Workflow → Step → Run plus active locks, with
   # states as the kernel's state names and every other column left out.
   #

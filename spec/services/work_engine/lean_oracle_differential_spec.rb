@@ -12,7 +12,7 @@ require "rails_helper"
 #
 # Runs only where the oracle has been built. SYRUS_LEAN_DIFF_WORLDS and
 # SYRUS_LEAN_DIFF_SEED widen or replay a run.
-RSpec.describe "Lean oracle differential testing", :work_engine_simulation_assertions, if: LeanOracle.available? do
+RSpec.describe "Lean oracle differential testing", :work_engine_simulation_assertions, :lean_oracle, if: LeanOracle.available? do
   WORKFLOW_STATES = %w[queued running succeeded failed cancelled blocked].freeze
   STEP_STATES = %w[queued running succeeded failed cancelled skipped].freeze
   RUN_STATES = %w[queued running succeeded failed cancelled].freeze
