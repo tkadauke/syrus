@@ -5210,9 +5210,11 @@ task: Journaling for <yesterday>", so both get the same base slug. The
 earlier fix (a random suffix once the base is taken) needs the base to be
 visibly taken. Here both creates ran `Job.where(slug:).exists?` before
 either had inserted, both chose the bare base, and the second insert hit
-the unique index. Each night one coworker's journaling failed. Its failed
-date then joined the next night's catch-up, which could hit the same race
-again.
+the unique index. The race needs both inserts in the same instant, so it
+is intermittent: on 2026-12-05 the two creates were 1.7 seconds apart and
+the second took a suffixed slug cleanly. When the race is lost, the failed
+occurrence is retried on a later poll (production: an hour later, which
+succeeded), so the cost is an exception and a late journal, not a lost one.
 
 **Fix.** `Job#_create_record` runs the insert in a savepoint. A
 `RecordNotUnique` on the slug index rolls back to the savepoint and creates
