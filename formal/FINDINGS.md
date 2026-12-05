@@ -5921,6 +5921,30 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M104. Skipping a queued Step in place keeps the serial barrier — proved, and checked against the Ruby
+
+The gap the ReadySet conformance note recorded: `distributed_ready_set`
+skips a queued Step whose `skip_if_artifact` is already present and scans
+on, but `readySet` (the checked function) had no skippable Steps and the
+spec stubbed the predicate to false.
+
+`ReadySet.scanS` is the Ruby loop with skips (running, then skippable, then
+ready).
+
+- **Without skips it is `readySet`** (`scan_without_skips_is_readySet`).
+- **Skipping in place and starting the ready set keep the serial barrier**
+  from every legal cursor, for every Workflow of up to four Steps
+  (`scan_with_skips_preserves_barrier`).
+- **Skips happen only behind finished serial Steps**, counting earlier
+  skips (`skips_only_behind_finished_serials`).
+
+The skippable kinds are `submit_report`, `test_plan`, `review_plan` and the
+briefing dive. None is a collector, so a skip never releases a serial Step
+beside unfinished parallel graders.
+
+The `ready_set` fixture grew from 2,048 to 4,000 cases (ten Step variants)
+and now also checks the skipped positions. The Ruby agrees on all 4,000.
+
 ## M103. A linear Epic's turn skip never hands the turn to a child that waits on a queued sibling — proved
 
 The gap the EpicTurn conformance note recorded (formal/ORACLE.md, step 3):
