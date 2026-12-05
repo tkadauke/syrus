@@ -94,6 +94,31 @@ RSpec.describe RuntimeSessions::JobCleanup do
     )
   end
 
+  it "bounds the aggregate exception while retaining each session's failure audit" do
+    sessions = 3.times.map do |index|
+      RuntimeSession.create!(
+        repository:, chat_session: chat, job:, workflow: run.workflow, run:,
+        workspace_ref: "/runtime/jobs/#{job.id}/aggregate-#{index}", provider_key: "stub",
+        display_name: "Job runtime #{index}", state: "running"
+      )
+    end
+    allow(provider).to receive(:stop_session).and_raise("provider failure #{"x" * 2_000}")
+
+    aggregate_error = nil
+    expect { described_class.new(job, trigger: "closed:failed").call }
+      .to raise_error(described_class::Failed) { |error| aggregate_error = error.message }
+
+    expect(aggregate_error.bytesize).to eq(described_class::ERROR_MAX_BYTES)
+    expect(provider).to have_received(:stop_session).exactly(sessions.size).times
+    sessions.each do |session|
+      attempt = session.reload.metadata.fetch("job_cleanup_attempts").last
+      expect(session).to have_attributes(state: "failed", last_error: a_string_including("provider failure"))
+      expect(attempt).to include(
+        "state" => "failed", "provider_resource_disposition" => "stop_failed"
+      )
+    end
+  end
+
   it "enqueues cleanup when a Job enters any terminal state" do
     expect { job.update!(state: "no_change_needed") }
       .to have_enqueued_job(RuntimeSessionJobCleanupJob)

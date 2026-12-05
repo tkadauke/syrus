@@ -19,7 +19,7 @@ module RuntimeSessions
 
     def call
       failures = @job.runtime_sessions.order(:id).filter_map { |session| stop(session) }
-      raise Failed, failures.join("; ") if failures.any?
+      raise Failed, failures.join("; ").safe_byteslice(0, ERROR_MAX_BYTES) if failures.any?
 
       true
     end
