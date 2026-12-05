@@ -65,6 +65,11 @@ module RuntimeSessions
           threads = slice.map do |session|
             Thread.new do
               reconcile!(session)
+            rescue StandardError
+              # Listing and session selection are read paths. A database or
+              # provider-boundary failure for one candidate must not make the
+              # entire list unavailable; the next request will retry it.
+              nil
             ensure
               ActiveRecord::Base.connection_handler.clear_active_connections!
             end

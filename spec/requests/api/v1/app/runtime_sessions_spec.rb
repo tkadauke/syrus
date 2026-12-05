@@ -151,6 +151,26 @@ RSpec.describe "App API runtime sessions", type: :request do
       expect(response).to have_http_status(:ok)
       expect(parse_body.dig("runtime_session", "id")).to eq(session.id)
     end
+
+    it "durably reconciles a provider that dies after the liveness probe" do
+      sign_in_as(user)
+      session = build_runtime_session
+      probes = 0
+      allow_any_instance_of(stub_runtime_provider_class).to receive(:session_live?) do
+        probes += 1
+        probes == 1
+      end
+      allow_any_instance_of(stub_runtime_provider_class).to receive(:snapshot)
+        .and_raise(Errno::ECONNREFUSED, "preview port refused the connection")
+
+      post "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{session.id}/capture"
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(session.reload).to have_attributes(state: "failed", last_error: a_string_including("preview port refused"))
+      expect(session.metadata.fetch("runtime_liveness")).to include(
+        "status" => "dead", "error_class" => "Errno::ECONNREFUSED"
+      )
+    end
   end
 
   describe "GET /api/v1/app/chats/:chat_id/runtime_sessions/:id/frame" do

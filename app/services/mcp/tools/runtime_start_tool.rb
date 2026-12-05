@@ -87,7 +87,9 @@ module Mcp::Tools
         if active_operation?(current)
           state = runtime_session.reload.state
           if state == "starting"
-            return Mcp::Tools.success(runtime_session_payload(runtime_session).merge(control_lease: nil))
+            return Mcp::Tools.success(
+              runtime_session_payload(runtime_session, reconcile_liveness: false).merge(control_lease: nil)
+            )
           end
 
           return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
@@ -141,7 +143,8 @@ module Mcp::Tools
           return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
         end
 
-        Mcp::Tools.success(runtime_session_payload(runtime_session.reload).merge(control_lease: lease_payload(lease)))
+        payload = runtime_session_payload(runtime_session.reload, reconcile_liveness: false)
+        Mcp::Tools.success(payload.merge(control_lease: lease_payload(lease)))
       rescue ActiveRecord::RecordInvalid => e
         Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
       rescue RuntimeControlLease::ControlRequired => e

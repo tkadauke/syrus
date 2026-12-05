@@ -70,8 +70,8 @@ module SyrusBrowser
       def active_browser_session_for(chat_session)
         candidates = chat_session.runtime_sessions.active.for_provider(RuntimeSessionProvider.provider_key).to_a
         Syrus::Host::RuntimeSessionLiveness.reconcile_all!(candidates)
-        scope = chat_session.runtime_sessions.active.for_provider(RuntimeSessionProvider.provider_key)
-        scope.primary.first || scope.first
+        live_candidates = candidates.select(&:active?)
+        live_candidates.find(&:primary?) || live_candidates.first
       end
 
       def active_browser_session_for_run(run)
@@ -80,9 +80,8 @@ module SyrusBrowser
         candidates = Syrus::Host::RuntimeSessionRecord.where(run_id: run.id).active
           .for_provider(RuntimeSessionProvider.provider_key).to_a
         Syrus::Host::RuntimeSessionLiveness.reconcile_all!(candidates)
-        scope = Syrus::Host::RuntimeSessionRecord.where(run_id: run.id).active
-          .for_provider(RuntimeSessionProvider.provider_key)
-        scope.primary.first || scope.first
+        live_candidates = candidates.select(&:active?)
+        live_candidates.find(&:primary?) || live_candidates.first
       end
     end
   end

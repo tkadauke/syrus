@@ -66,4 +66,13 @@ RSpec.describe RuntimeSessions::LivenessReconciler do
     expect(sessions.first.reload.state).to eq("running")
     expect(sessions.second.reload.state).to eq("failed")
   end
+
+  it "isolates an unexpected reconciliation failure to its candidate" do
+    sessions = [ session, session ]
+    allow(described_class).to receive(:reconcile!).with(sessions.first).and_raise(ActiveRecord::StatementInvalid, "database unavailable")
+    allow(described_class).to receive(:reconcile!).with(sessions.second).and_call_original
+
+    expect { described_class.reconcile_all!(sessions) }.not_to raise_error
+    expect(sessions.second.reload.state).to eq("running")
+  end
 end
