@@ -314,12 +314,16 @@ module Mcp::Tools
       # from McpToolRegistry. A plugin definition's flag is a bare claim, so it
       # is honoured only when the plugin registers the pending action the tool
       # creates, under the tool's name ("Plugin-contributed capabilities cannot
-      # bypass the evaluator").
+      # bypass the evaluator"). The card must be the tool's own plugin's: a tool
+      # named after core's or another plugin's card would otherwise skip the
+      # ask with no card of its own.
       def approval_effect_backed?(descriptor)
         return false unless descriptor.approval_effect
         return true if descriptor.tool
+        return false unless PendingActions.registered?(descriptor.tool_name)
 
-        PendingActions.registered?(descriptor.tool_name)
+        owner = descriptor.provider && Syrus::PluginRegistry.plugin_name_for(descriptor.provider)
+        owner.present? && PendingActions.owning_plugin(descriptor.tool_name) == owner.to_s
       end
 
       def pending_coworker_plugin_approval(tool_name, capability, server_context, arguments, always_pending: false, action: "coworker_tool_call")

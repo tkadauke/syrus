@@ -29,6 +29,9 @@ structure ApprovalEffectInput where
   claims_effect : Bool
   /-- `PendingActions.registered?` for the tool's name. -/
   registered_card : Bool
+  /-- `PendingActions.owning_plugin` is the tool's own plugin
+  (`PluginRegistry.plugin_name_for` of its provider). -/
+  own_card : Bool
   deriving ToJson, FromJson
 
 structure ApprovalEffectOutput where
@@ -40,9 +43,10 @@ structure ApprovalEffectOutput where
 def approvalEffect : Model :=
   Model.ofFn "approval_effect" .fixture
     (fun (i : ApprovalEffectInput) =>
-      ({ skips_generic_request := ApprovalEffectBacking.skipsAfter ⟨i.core, i.claims_effect, i.registered_card⟩ }
+      ({ skips_generic_request :=
+          ApprovalEffectBacking.skipsAfter ⟨i.core, i.claims_effect, i.registered_card, i.own_card⟩ }
         : ApprovalEffectOutput))
-    (ApprovalEffectBacking.tools.map fun t => ⟨t.core, t.claimsEffect, t.registeredCard⟩)
+    (ApprovalEffectBacking.tools.map fun t => ⟨t.core, t.claimsEffect, t.registeredCard, t.ownCard⟩)
 
 /-! ## `closed_intent`: `WorkIntents::TerminalUnitSync#call` -/
 
@@ -140,7 +144,7 @@ def supersededCiRepair : Model :=
 def gateModels : List Model := [approvalEffect, closedIntent, wakeupChain, supersededCiRepair]
 
 #guard gateModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard gateModels.map (·.fixtureInputs.length) == [8, 16, 21, 12]
+#guard gateModels.map (·.fixtureInputs.length) == [16, 16, 21, 12]
 -- A human turn starts a chain at depth 1; a wakeup at the limit is refused.
 #guard (wakeupChain.answer (toJson ({ limit := 2, source_depth := none, source_has_child := false } : WakeupChainInput))).toOption ==
   some (toJson ({ depth := some 1 } : WakeupChainOutput))
