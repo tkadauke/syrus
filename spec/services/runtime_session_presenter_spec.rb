@@ -36,6 +36,21 @@ RSpec.describe RuntimeSessionPresenter do
       expect(payload[:active_agent_input_lease]).to include(id: lease.id, owner: "agent", mode: "input")
     end
 
+    it "exposes the durable execution owner separately from its observation chat" do
+      job = Factories.job(repository:)
+      run = job.initial_run
+      chat = ChatSession.create!(user: repository.user, repository:)
+      owned = RuntimeSession.create!(
+        repository:, chat_session: chat, job:, workflow: run.workflow, run:,
+        workspace_ref: "workspace-job", provider_key: "browser", display_name: "Job browser"
+      )
+
+      expect(described_class.session_payload(owned)[:ownership]).to eq(
+        type: "job", job_id: job.id, workflow_id: run.workflow.id,
+        run_id: run.id, chat_session_id: chat.id
+      )
+    end
+
     it "is nil when there is no active agent input lease" do
       payload = described_class.session_payload(session)
 

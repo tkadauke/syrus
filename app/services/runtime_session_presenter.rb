@@ -28,6 +28,13 @@ module RuntimeSessionPresenter
       latest_frame_url: session.latest_frame_url,
       latest_frame_at: session.latest_frame_at&.iso8601,
       last_error: session.last_error,
+      ownership: {
+        type: session.job_id ? "job" : "chat",
+        job_id: session.job_id,
+        workflow_id: session.workflow_id,
+        run_id: session.run_id,
+        chat_session_id: session.chat_session_id
+      }.compact,
       operation: operation,
       active_agent_input_lease: lease_payload(session.active_agent_input_lease)
     }

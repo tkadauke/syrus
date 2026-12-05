@@ -1,0 +1,82 @@
+require "rails_helper"
+
+RSpec.describe RuntimeSessions::JobCleanup do
+  include ActiveJob::TestHelper
+  let(:user) { Factories.user }
+  let(:repository) { Factories.repository(user:) }
+  let(:chat) { ChatSession.create!(user:, repository:, title: "Runtime acceptance") }
+  let(:job) { Factories.job(user:, repository:) }
+  let(:other_job) { Factories.job(user:, repository:) }
+  let(:run) { job.initial_run }
+  let(:other_run) { other_job.initial_run }
+  let(:provider) { instance_double(Syrus::Plugin::RuntimeSessionProvider, stop_session: true) }
+  let(:provider_class) { class_double("CleanupRuntimeProvider", new: provider) }
+
+  before do
+    allow(RuntimeSessionProviders).to receive(:for).with("stub").and_return(provider_class)
+  end
+
+  def runtime_for(owner_job, owner_run, state: "running", chat_session: chat)
+    RuntimeSession.create!(
+      repository:, chat_session:, job: owner_job, workflow: owner_run.workflow, run: owner_run,
+      workspace_ref: "/runtime/jobs/#{owner_job.id}", provider_key: "stub",
+      display_name: "Job runtime", state:
+    )
+  end
+
+  it "stops every session durably owned by the Job without touching chat or other-Job sessions" do
+    first = runtime_for(job, run)
+    retried = RuntimeSession.create!(
+      repository:, chat_session: chat, job:, workflow: run.workflow, run:,
+      workspace_ref: "/runtime/jobs/#{job.id}/retry", provider_key: "stub",
+      display_name: "Retried runtime", state: "failed"
+    )
+    other = runtime_for(other_job, other_run)
+    interactive = RuntimeSession.create!(
+      repository:, chat_session: chat, workspace_ref: "/runtime/interactive", provider_key: "stub",
+      display_name: "Interactive", state: "running"
+    )
+
+    described_class.new(job, trigger: "closed:cancelled").call
+
+    expect(provider).to have_received(:stop_session).with(first.id).once
+    expect(provider).to have_received(:stop_session).with(retried.id).once
+    expect(provider).not_to have_received(:stop_session).with(other.id)
+    expect(provider).not_to have_received(:stop_session).with(interactive.id)
+    expect([ first.reload.state, retried.reload.state ]).to eq(%w[stopped stopped])
+    expect([ other.reload.state, interactive.reload.state ]).to eq(%w[running running])
+    expect(first.metadata.fetch("job_cleanup_attempts").last).to include(
+      "job_id" => job.id, "workflow_id" => run.workflow.id, "run_id" => run.id,
+      "trigger" => "closed:cancelled", "provider_resource_disposition" => "stopped"
+    )
+  end
+
+  it "is idempotent and retains a durable retryable failure audit" do
+    session = runtime_for(job, run)
+    allow(provider).to receive(:stop_session).with(session.id).and_raise("provider unavailable")
+
+    expect { described_class.new(job, trigger: "closed:failed").call }
+      .to raise_error(described_class::Failed, /provider unavailable/)
+    expect(session.reload).to have_attributes(state: "failed", last_error: /provider unavailable/)
+    expect(session.metadata.fetch("job_cleanup_attempts").last).to include(
+      "state" => "failed", "provider_resource_disposition" => "stop_failed"
+    )
+
+    allow(provider).to receive(:stop_session).with(session.id).and_return(true)
+    expect { described_class.new(job, trigger: "closed:failed").call }.not_to raise_error
+    expect(session.reload.state).to eq("stopped")
+
+    described_class.new(job, trigger: "closed:failed").call
+    expect(provider).to have_received(:stop_session).with(session.id).twice
+    expect(session.reload.metadata.fetch("job_cleanup_attempts").last).to include(
+      "provider_resource_disposition" => "already_stopped"
+    )
+  end
+
+  it "enqueues cleanup when a Job enters any terminal state" do
+    expect { job.update!(state: "no_change_needed") }
+      .to have_enqueued_job(RuntimeSessionJobCleanupJob)
+      .with(job.id, trigger: "no_change_needed")
+      .on_queue("cleanup")
+  end
+end

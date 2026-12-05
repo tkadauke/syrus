@@ -2052,6 +2052,13 @@ export type RuntimeSession = {
   provider_key: string
   display_name: string
   state: RuntimeSessionState
+  ownership?: {
+    type: "chat" | "job"
+    job_id?: number
+    workflow_id?: number
+    run_id?: number
+    chat_session_id?: number
+  }
   primary: boolean
   workspace_ref: string
   capabilities: Record<string, unknown>

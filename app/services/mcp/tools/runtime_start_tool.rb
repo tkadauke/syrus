@@ -14,6 +14,8 @@ module Mcp::Tools
       is allowed only when the chat has one repository. Auto-detects a provider
       from the selected repository checkout when `provider` is omitted. The
       first session started for a chat becomes its primary session.
+      In a one-off coworker Job, creation and reuse are isolated to that Job;
+      the destination chat remains an observation link, not an ownership scope.
     DESC
 
     input_schema(
@@ -45,8 +47,10 @@ module Mcp::Tools
 
     class << self
       def call(provider: nil, repository_id: nil, repository_slug: nil, name: nil, options: nil, server_context:)
-        chat_session, guard = runtime_chat_session_from(server_context)
+        chat_session, owner, guard = runtime_context_from(server_context)
         return guard if guard
+        return Mcp::Tools.invalid("runtime_start requires a chat context") unless chat_session
+        run = runtime_run_from(server_context)
 
         repository, repository_error = resolve_runtime_repository(
           chat_session, repository_id: repository_id, repository_slug: repository_slug
@@ -61,7 +65,7 @@ module Mcp::Tools
           )
         end
 
-        workspace_path = ChatWorkspace.runtime_workspace_path_for(chat_session, repository).to_s
+        workspace_path = runtime_workspace_path(chat_session, repository, owner).to_s
         source_path = ChatWorkspace.repo_path_for(chat_session, repository)
         unless workspace_path.present? && (source_path.directory? || File.directory?(workspace_path))
           return Mcp::Tools.invalid("no repository workspace for this chat yet: attach the repository first, or wait for the Coding Mode checkout to finish preparing")
@@ -75,7 +79,7 @@ module Mcp::Tools
         return error if error
 
         runtime_session = find_or_create_runtime_session(
-          chat_session:, repository:, provider_class:, workspace_path:, name:, config:
+          chat_session:, owner:, run:, repository:, provider_class:, workspace_path:, name:, config:
         )
 
         current = RuntimeSessions::Operation.reconcile_expired!(runtime_session)
@@ -89,7 +93,8 @@ module Mcp::Tools
         runtime_session.update!(state: "starting", last_error: nil) unless was_running
         operation = RuntimeSessions::Operation.new(session: runtime_session, kind: :startup)
         result = operation.call do
-          source = ChatWorkspace.refresh_runtime_source!(chat_session, repository)
+          ensure_runtime_job_active!(owner)
+          source = refresh_runtime_source(chat_session, repository, owner)
           previous_revision = runtime_session.metadata["source_revision"]
           source_changed = previous_revision.present? && previous_revision != source.fetch(:source_revision)
           provider = provider_class.new
@@ -109,6 +114,10 @@ module Mcp::Tools
           end
 
           provider_result = provider.start_session(workspace_path, config.merge(runtime_session: runtime_session))
+          unless runtime_job_active?(owner)
+            provider.stop_session(runtime_session.id)
+            raise RuntimeSessionProviders::ConfigurationError, "the owning Job became terminal during Runtime startup"
+          end
           source.merge(provider_result.respond_to?(:to_h) ? provider_result.to_h : {})
         end
         return Mcp::Tools.invalid("failed to start runtime session: #{result.error.message}") if result.error && !result.timed_out?
@@ -129,19 +138,23 @@ module Mcp::Tools
 
       # Runtime operation locking starts after a RuntimeSession exists. Keep
       # the preceding lookup/create atomic as well so simultaneous starts for
-      # the same chat/repository/provider converge on one durable session.
-      def find_or_create_runtime_session(chat_session:, repository:, provider_class:, workspace_path:, name:, config:)
-        chat_session.with_lock do
-          chat_session.runtime_sessions
+      # the same ownership scope/repository/provider converge on one durable
+      # session without allowing another Job or chat to adopt it.
+      def find_or_create_runtime_session(chat_session:, owner:, run:, repository:, provider_class:, workspace_path:, name:, config:)
+        owner.with_lock do
+          runtime_sessions_for(owner)
             .where(repository:, provider_key: provider_class.provider_key, workspace_ref: workspace_path)
             .where.not(state: "stopped").order(created_at: :desc).first || RuntimeSession.create!(
               repository:,
               chat_session:,
+              job: owner.is_a?(Job) ? owner : owner.try(:job),
+              workflow: run&.workflow,
+              run:,
               workspace_ref: workspace_path,
               provider_key: provider_class.provider_key,
               display_name: name.presence || provider_class.display_name,
               capabilities: provider_class.capabilities(repository, config),
-              primary: !chat_session.runtime_sessions.active.exists?,
+              primary: !runtime_sessions_for(owner).active.exists?,
               state: "starting"
             )
         end
@@ -170,6 +183,29 @@ module Mcp::Tools
         end
       rescue RuntimeSessionProviders::ConfigurationError => e
         [ nil, Mcp::Tools.invalid(e.message) ]
+      end
+
+      def ensure_runtime_job_active!(owner)
+        return unless owner.is_a?(Job)
+        return unless owner.reload.state.in?(Job::TERMINAL_STATES)
+
+        raise RuntimeSessionProviders::ConfigurationError, "cannot start a Runtime for a terminal Job"
+      end
+
+      def runtime_job_active?(owner)
+        !owner.is_a?(Job) || !owner.reload.state.in?(Job::TERMINAL_STATES)
+      end
+
+      def runtime_workspace_path(chat_session, repository, owner)
+        return ChatWorkspace.runtime_workspace_path_for(chat_session, repository) unless owner.is_a?(Job)
+
+        ChatWorkspace.runtime_workspace_path_for(chat_session, repository, ownership_scope: owner)
+      end
+
+      def refresh_runtime_source(chat_session, repository, owner)
+        return ChatWorkspace.refresh_runtime_source!(chat_session, repository) unless owner.is_a?(Job)
+
+        ChatWorkspace.refresh_runtime_source!(chat_session, repository, ownership_scope: owner)
       end
     end
   end

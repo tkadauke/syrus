@@ -156,10 +156,14 @@ RSpec.describe "Coworker background runs" do
     FileUtils.mkdir_p(workspace.join(".git"))
     allow(ChatWorkspace).to receive(:materialize_repository!).with(side_chat, product_repository).and_return(workspace)
     allow(ChatWorkspace).to receive(:repo_path_for).with(side_chat, product_repository).and_return(workspace)
-    allow(ChatWorkspace).to receive(:runtime_workspace_path_for).with(side_chat, product_repository).and_return(workspace)
-    allow(ChatWorkspace).to receive(:refresh_runtime_source!).with(side_chat, product_repository).and_return(
+    allow(ChatWorkspace).to receive(:runtime_workspace_path_for).with(side_chat, product_repository, ownership_scope: job).and_return(workspace)
+    allow(ChatWorkspace).to receive(:refresh_runtime_source!).with(side_chat, product_repository, ownership_scope: job).and_return(
       workspace_path: workspace.to_s, source_revision: "product-sha",
       source_target_ref: "main", source_target_revision: "product-sha"
+    )
+    interactive = RuntimeSession.create!(
+      repository: product_repository, chat_session: side_chat, workspace_ref: workspace.to_s,
+      provider_key: "stub", display_name: "Interactive acceptance", state: "running", primary: true
     )
 
     by_slug = Mcp::Tools::RuntimeStartTool.call(
@@ -183,8 +187,35 @@ RSpec.describe "Coworker background runs" do
       )
     )
     session = RuntimeSession.find(slug_payload.fetch("id"))
-    expect(session).to have_attributes(chat_session: side_chat, repository: product_repository)
-    expect(side_chat.runtime_sessions.count).to eq(1)
+    expect(session).to have_attributes(
+      chat_session: side_chat, job:, workflow:, run:, repository: product_repository
+    )
+    expect(session).not_to eq(interactive)
+    expect(interactive.reload).to have_attributes(state: "running", display_name: "Interactive acceptance")
+    concurrent_job = Job.create!(
+      user: owner, repository:, kind: "coworker_task", priority: "low",
+      origin: "coworkers", origin_id: coworker.id.to_s,
+      issue_title: "Concurrent acceptance", issue_body: "Use an isolated Runtime."
+    )
+    concurrent_workflow = Coworkers::Workflow.instantiate(job: concurrent_job, artifacts: {
+      Coworkers::BackgroundRunDestination::ARTIFACT => side_chat.id
+    })
+    concurrent_run = Run.create!(
+      job: concurrent_job, user: owner, step: concurrent_workflow.steps.find_by!(kind: "coworker_run"),
+      trigger_kind: "coworker_run", agent_provider: "codex"
+    )
+    concurrent_session = RuntimeSession.create!(
+      repository: product_repository, chat_session: side_chat, job: concurrent_job,
+      workflow: concurrent_workflow, run: concurrent_run, workspace_ref: workspace.to_s,
+      provider_key: "stub", display_name: "Concurrent Job", state: "running"
+    )
+    worker_list = Mcp::Tools::RuntimeListSessionsTool.call(server_context:)
+    concurrent_list = Mcp::Tools::RuntimeListSessionsTool.call(server_context: { run_id: concurrent_run.id })
+    chat_list = Mcp::Tools::RuntimeListSessionsTool.call(server_context: { chat_session: side_chat })
+    expect(JSON.parse(worker_list.content.first.fetch(:text)).fetch("sessions").pluck("id")).to eq([ session.id ])
+    expect(JSON.parse(concurrent_list.content.first.fetch(:text)).fetch("sessions").pluck("id")).to eq([ concurrent_session.id ])
+    expect(JSON.parse(chat_list.content.first.fetch(:text)).fetch("sessions").pluck("id")).to eq([ interactive.id ])
+    expect(side_chat.runtime_sessions.count).to eq(3)
     expect(main_chat.runtime_sessions).to be_empty
 
     ambiguous = Mcp::Tools::RuntimeStartTool.call(provider: "stub", server_context:)
@@ -240,8 +271,8 @@ RSpec.describe "Coworker background runs" do
     FileUtils.mkdir_p(workspace.join(".git"))
     allow(ChatWorkspace).to receive(:materialize_repository!).with(side_chat, repository).and_return(workspace)
     allow(ChatWorkspace).to receive(:repo_path_for).with(side_chat, repository).and_return(workspace)
-    allow(ChatWorkspace).to receive(:runtime_workspace_path_for).with(side_chat, repository).and_return(workspace)
-    allow(ChatWorkspace).to receive(:refresh_runtime_source!).with(side_chat, repository).and_return(
+    allow(ChatWorkspace).to receive(:runtime_workspace_path_for).with(side_chat, repository, ownership_scope: job).and_return(workspace)
+    allow(ChatWorkspace).to receive(:refresh_runtime_source!).with(side_chat, repository, ownership_scope: job).and_return(
       workspace_path: workspace.to_s, source_revision: "primary-sha",
       source_target_ref: "main", source_target_revision: "primary-sha"
     )
@@ -250,7 +281,7 @@ RSpec.describe "Coworker background runs" do
 
     expect(response).not_to be_error
     session = RuntimeSession.find(JSON.parse(response.content.first.fetch(:text)).fetch("id"))
-    expect(session).to have_attributes(chat_session: side_chat, repository: repository, state: "running")
+    expect(session).to have_attributes(chat_session: side_chat, job:, workflow:, run:, repository:, state: "running")
   ensure
     FileUtils.rm_rf(workspace) if workspace
   end
