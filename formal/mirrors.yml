@@ -94,12 +94,35 @@ models:
     method: self.latest_mutation_head
     sha: e38587b53576f2eb
 - model: ApprovalEffectBacking.lean
+  conformance:
+    mode: fixture
+    oracle: approval_effect
+    spec: spec/formal/approval_effect_conformance_spec.rb
+    domain: 'The model''s three Booleans are read from the descriptor: core is a non-nil
+      tool class, claims_effect is approval_effect (nil reads as false), and registered_card
+      is PendingActions.registered? for the tool''s name. A PendingActions constant
+      that never registers itself does not count. registered_card says a pending action
+      of that name is registered, not that the tool creates it: NY12 decided registration
+      is the evidence, so a plugin tool named like an action registered by core or
+      another plugin would be backed by a card it does not create. That gap is open:
+      nothing checks that the registered action is the one the tool creates.'
   mirrors:
   - path: app/services/mcp/tools/authorization_support.rb
     owner: AuthorizationSupport
     method: approval_effect_backed?
     sha: 886f5e68d637b703
 - model: SupersededCiRepair.lean
+  conformance:
+    mode: fixture
+    oracle: superseded_ci_repair
+    spec: spec/formal/superseded_ci_repair_conformance_spec.rb
+    domain: 'superseded is whether main moved past the repair''s base: the Job''s
+      recorded base differs from it, or main health graded another head since the
+      repair began waiting. The spec drives the first. The model''s branch_behind_base
+      means the branch is still behind; Ruby re-checks commits_behind_base and keeps
+      the repair once the branch caught up, which the gate then re-blocks or passes.
+      A nil base and a kind the gate does not record are both kept, as for the model''s
+      base_sha_unknown and other blocks.'
   mirrors:
   - path: app/services/work_engine/repair_executor.rb
     owner: CancelSupersededCiRepair
@@ -120,6 +143,18 @@ models:
     method: no_landing_unit_cycle
     sha: c5d1fe43e52019a9
 - model: ClosedIntent.lean
+  conformance:
+    mode: fixture
+    oracle: closed_intent
+    spec: spec/formal/closed_intent_conformance_spec.rb
+    domain: Each fixture case is one finish step from a requested intent whose unit
+      is active. Ruby's cancel reason is any string; the model splits it on membership
+      of SUPERSEDING_CANCEL_REASONS, and the spec drives one reason from each side.
+      A waiting intent is treated like a requested one, as in the model, and an intent
+      in any other state is left alone before the decision. job_closed is false for
+      an intent that is not Job-scoped, since the closed-Job check reads only Job
+      scope. WorkUnit terminal states are exactly succeeded, failed and cancelled,
+      so the four outcomes cover every unit that can end.
   mirrors:
   - path: app/services/work_intents/terminal_unit_sync.rb
     owner: TerminalUnitSync
@@ -242,6 +277,17 @@ models:
     method: cancelled!
     sha: fa9aba46c06f4a57
 - model: WakeupChain.lean
+  conformance:
+    mode: fixture
+    oracle: wakeup_chain
+    spec: spec/formal/wakeup_chain_conformance_spec.rb
+    domain: The fixture covers limits one to three and source depths up to one past
+      the limit, which is where every branch of chain_refusal changes; the proofs
+      cover every limit. wakeup_chain_limit has a minimum of 1 in AppSettingRegistry,
+      the model's hypothesis. A turn counts as a wakeup's only when its current message
+      says requested_by wakeup and names a wakeup of the same chat; any other turn,
+      including one with no current message, is a human turn and starts at depth 1.
+      source_has_child is whether any wakeup names the source, in any state.
   mirrors:
   - path: app/services/mcp/tools/schedule_wakeup_tool.rb
     owner: ScheduleWakeupTool
