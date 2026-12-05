@@ -135,6 +135,7 @@ class Job < ApplicationRecord
   # for the existing Run.belongs_to :job association used widely
   # in views and queries.
   has_many :runs, -> { order(:created_at) }
+  has_many :runtime_sessions, dependent: :nullify
   has_many :run_resource_summaries, dependent: :destroy
   has_many :auto_retry_attempts, dependent: :destroy
   has_many :classification_attempts, class_name: "JobClassificationAttempt", dependent: :destroy
@@ -1005,6 +1006,7 @@ class Job < ApplicationRecord
   after_update_commit :cancel_queued_chat_pending_actions, if: :saved_change_to_closed?
   after_update_commit :finish_stale_work_units_after_close, if: :saved_change_to_closed?
   after_update_commit :cancel_stale_work_intents_after_close, if: :saved_change_to_closed?
+  after_update_commit :enqueue_runtime_session_cleanup, if: :saved_change_to_terminal_state?
   after_update_commit :enqueue_close_external_pr, if: :saved_change_to_closed_external_pr_to_close?
   after_update_commit :enqueue_abandoned_work_cleanup, if: :saved_change_to_closed_abandoned_work?
   after_update_commit :ensure_main_branch_repair_after_close, if: :saved_change_to_closed_main_branch_repair?
@@ -1029,6 +1031,13 @@ class Job < ApplicationRecord
 
   def solid_queue_priority
     PRIORITY_TO_SQ.fetch(priority.to_s, PRIORITY_TO_SQ["medium"])
+  end
+
+  def enqueue_runtime_session_cleanup
+    RuntimeSessionJobCleanupJob.perform_later(
+      id,
+      trigger: [ state, closure_reason ].compact_blank.join(":")
+    )
   end
 
   # "The thread is alive" — any non-terminal state. Distinct from
@@ -1868,6 +1877,10 @@ class Job < ApplicationRecord
 
   def saved_change_to_closed?
     state_changed_in_transaction? && closed?
+  end
+
+  def saved_change_to_terminal_state?
+    state_changed_in_transaction? && state.in?(TERMINAL_STATES)
   end
 
   def saved_change_to_closed_main_branch_repair?

@@ -33,20 +33,39 @@ module Mcp::Tools
       [ chat_session, require_coding_mode(chat_session) ]
     end
 
-    def runtime_owner_from(server_context)
-      if server_context.key?(:chat_session)
-        chat_session = server_context.fetch(:chat_session)
-        [ chat_session, require_coding_mode(chat_session) ]
-      else
-        run = Mcp::Tools.run_from_context(server_context)
+    # Runtime visibility and execution ownership are deliberately separate.
+    # A background coworker Run keeps its destination chat so an operator can
+    # observe and control the Runtime, but every worker-side lookup is scoped
+    # to the durable Job. This prevents a delivery chat from becoming an
+    # implicit reuse boundary, including across retries and new Workflows.
+    def runtime_context_from(server_context)
+      run = runtime_run_from(server_context)
+      if run
         chat_session = McpToolContext.from_run(run).chat_session
-        return [ chat_session, require_coding_mode(chat_session) ] if chat_session
+        if run.job.origin == "coworkers"
+          return [ nil, nil, Mcp::Tools.invalid("runtime tools require a chat context") ] unless chat_session
 
-        unless run.step&.kind == "visual_review"
-          return [ nil, Mcp::Tools.invalid("runtime tools are only available to visual_review workflow runs") ]
+          return [ chat_session, run.job, require_coding_mode(chat_session) ]
         end
-        [ run, nil ]
+        return [ chat_session, chat_session, require_coding_mode(chat_session) ] if chat_session
+        return [ nil, run, nil ] if run.step&.kind == "visual_review"
+
+        return [ nil, nil, Mcp::Tools.invalid("runtime tools are only available to visual_review workflow runs") ]
       end
+
+      chat_session, guard = runtime_chat_session_from(server_context)
+      [ chat_session, chat_session, guard ]
+    end
+
+    def runtime_owner_from(server_context)
+      _chat_session, owner, guard = runtime_context_from(server_context)
+      [ owner, guard ]
+    end
+
+    def runtime_run_from(server_context)
+      return unless server_context[:run_id].present? || server_context[:run].present?
+
+      Mcp::Tools.run_from_context(server_context)
     end
 
     def resolve_runtime_repository(chat_session, repository_id: nil, repository_slug: nil)
@@ -91,7 +110,7 @@ module Mcp::Tools
     # active session. Mirrors SyrusBrowser::SessionContext's own
     # provider-scoped default, generalized across providers.
     def resolve_runtime_session(owner, session_id)
-      scope = owner.runtime_sessions
+      scope = runtime_sessions_for(owner)
       session = if session_id.present?
         scope.find_by(id: session_id)
       else
@@ -107,8 +126,16 @@ module Mcp::Tools
       [ session, nil ]
     end
 
+    def runtime_sessions_for(owner)
+      scope = owner.runtime_sessions
+      owner.is_a?(ChatSession) ? scope.where(job_id: nil) : scope
+    end
+
     def runtime_owner_ref(owner)
-      owner.is_a?(Run) ? RuntimeControlLease.run_owner_ref(owner) : "coding_mode_chat:#{owner.id}"
+      return RuntimeControlLease.run_owner_ref(owner) if owner.is_a?(Run)
+      return "job:#{owner.id}" if owner.is_a?(Job)
+
+      "coding_mode_chat:#{owner.id}"
     end
 
     def provider_instance_for(runtime_session)

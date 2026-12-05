@@ -75,6 +75,20 @@ RSpec.describe RuntimeSession, type: :model do
     expect(session.run).to eq(run)
   end
 
+  it "rejects execution associations from different ownership graphs" do
+    job = Factories.job(repository: repository)
+    other_job = Factories.job(repository: repository)
+
+    session = described_class.new(
+      repository:, job:, workflow: other_job.workflows.first, run: other_job.runs.first,
+      workspace_ref: "cross-owned", provider_key: "browser", display_name: "Browser"
+    )
+
+    expect(session).not_to be_valid
+    expect(session.errors[:workflow]).to include("must belong to the owning Job")
+    expect(session.errors[:run]).to include("must belong to the owning Job")
+  end
+
   describe "#active?" do
     it "is true for non-terminal states" do
       expect(build_session(state: "running")).to be_active

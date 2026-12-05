@@ -23,10 +23,10 @@ module Mcp::Tools
 
     class << self
       def call(session_id: nil, cursor: nil, limit: nil, server_context:)
-        chat_session, guard = runtime_chat_session_from(server_context)
+        owner, guard = runtime_owner_from(server_context)
         return guard if guard
 
-        session, error = resolve_runtime_session(chat_session, session_id)
+        session, error = resolve_runtime_session(owner, session_id)
         return error if error
 
         RuntimeSessions::Operation.reconcile_expired!(session)
