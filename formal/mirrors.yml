@@ -54,6 +54,12 @@ models:
     method: parse_entries
     sha: 2334a9a2572a30a4
 - model: StackConflictRecovery.lean
+  conformance:
+    mode: none
+    reason: side_effect
+    note: Each outcome is a git replay, an agent rebase or a validation loop. The
+      model's inputs (whether the replay conflicts, whether the agent resolves it)
+      are the results of those effects, which a spec cannot produce deterministically.
   mirrors:
   - path: app/services/steps/pr_open.rb
     owner: PrOpen
@@ -212,6 +218,13 @@ models:
     method: perform
     sha: 1ea71399e9e0713a
 - model: LockOrder.lean
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The model proves the recorded lock-before graph is acyclic under the hierarchy
+      order, so no two transactions can deadlock. Deadlock freedom is about interleavings,
+      and the graph comes from an audit of lock sites rather than from one method's
+      answer.
   mirrors:
   - path: app/services/provider_routing/availability_selector.rb
     owner: AvailabilitySelector
@@ -232,6 +245,12 @@ models:
     method: chain_refusal
     sha: 55658a63dc4d0d36
 - model: MergeExclusion.lean
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The property is that no other writer's write falls between a lane's base
+      check and its merge, which is a property of interleavings under MergeLock. A
+      single-threaded spec only ever sees one writer.
   mirrors:
   - path: app/services/emergency_land/lander.rb
     owner: Lander
@@ -321,6 +340,12 @@ models:
     method: distributed_ready_set
     sha: 140c4a405d08cbdd
 - model: CacheLease.lean
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The property is that a live holder's image is never evicted while expired
+      holders release. It depends on how acquisitions, expiries and releases interleave
+      across processes.
   mirrors:
   - path: app/services/runtime_images/worker_cache.rb
     owner: WorkerCache
@@ -331,6 +356,12 @@ models:
     method: lease
     sha: 16f7c8ff6960519d
 - model: BuildAdmission.lean
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The model enumerates every interleaving of two claimers to show the instance-wide
+      lock keeps admissions under the cap. Orchestrator#claim run serially cannot
+      exhibit the race.
   mirrors:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator

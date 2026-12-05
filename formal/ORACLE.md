@@ -2,9 +2,11 @@
 
 Design for extending the conformance layer (INTEGRATION.md, layer 3) from
 seven hand-written fixtures to every mirrored model, core and plugin. Status:
-steps 1 to 3 built (the protocol, core `syrus_oracle`, the seven fixtures
-ported to it, and `conformance:` declarations with their architecture spec);
-the rest proposed.
+steps 1 to 7 built: the protocol, core `syrus_oracle`, the seven fixtures
+ported to it, `conformance:` declarations with their architecture spec,
+SignerPrefix, the local_backups oracle, the `formal-oracle-ci.yml` workflow,
+and `none` for the five models that cannot have a check. The other core
+models are still `pending`; the table below is their planned mode.
 
 ## The problem
 
@@ -246,9 +248,11 @@ spec changes only in how it reads its cases.
   `fixtures/`.
 - **Fixture and sampled specs (main suite).** They read committed JSON, so they
   run everywhere the Ruby suite runs, Lean or not, as `spec/formal/` does today.
-- **Simulator specs (new formal CI job).** A second job, `oracle-conformance`,
+- **Simulator specs (`.github/workflows/formal-oracle-ci.yml`).** A separate
+  workflow, so a Ruby-only change runs it without re-checking every proof. It
   builds every package's oracle, sets up Ruby and the test database, and runs
-  only the specs tagged `:lean_oracle`. This fixes gap 3: today those specs
+  only the specs tagged `:lean_oracle`, failing if none ran. Its path filter
+  covers the Ruby the simulator specs compare with. This fixes gap 3: today those specs
   run only by hand. It costs one Ruby setup per formal change. Once Lean runs
   inside Syrus (INTEGRATION.md, layer 7), the same specs become a Syrus
   grader.
@@ -321,16 +325,19 @@ Each step is one commit with its specs, in order:
 4. SignerPrefix: the first new fixture, with its `domain:` note.
 5. local_backups: the first plugin oracle (`local_backups_oracle`), two
    fixtures, specs under `plugins/local_backups/spec/formal/`.
-6. The `oracle-conformance` CI job.
+6. The `oracle-conformance` CI job (`formal-oracle-ci.yml`).
 7. Backfill `mode:` for the remaining core models from the table above. Plugin
-   packages are backfilled by their owner's pass.
+   packages are backfilled by their owner's pass. Built as the five `none`
+   declarations; a `fixture`, `sampled` or `simulator` declaration needs its
+   fixture or spec to exist (the architecture spec enforces it), so each of
+   those lands with its model's own step.
 
 ## Open
 
 - **The `oracle-conformance` job.** Is one more Ruby setup per formal change
   acceptable, or should simulator specs wait for layer 7 and run as a Syrus
-  grader instead? Proposed: build the job, since without it those specs
-  never run.
+  grader instead? Decided: built
+  as its own workflow, since without it those specs never run.
 - **A ratchet on `pending`.** After the backfill, should the architecture spec
   forbid new `pending` entries, or only cap their count? Proposed: cap the
   count. New plugin packages land before their conformance is decided.
