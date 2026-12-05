@@ -146,6 +146,48 @@ RSpec.describe BuildCache::ClearRequest do
       expect(AdminAction.last.params["delete_error_count"]).to eq(1)
     end
 
+    # Regression: confirm! checked `pending?` on the caller's in-memory copy
+    # and ran the clear unguarded. Two confirms (a double click, two admins)
+    # both ran the destructive clear and wrote two audit rows, and a confirm
+    # loaded before another request cancelled it still cleared the bucket.
+    it "runs the clear once when two confirms race" do
+      stub_s3(objects: [ { key: "a", size: 100, last_modified: 3.days.ago } ])
+      request = described_class.create!(user: user, scope: "full", reason: "cleanup")
+      racer = described_class.find(request.id)
+      clears = 0
+      original = BuildCache::Client.instance_method(:clear_all!)
+      allow_any_instance_of(BuildCache::Client).to receive(:clear_all!) do |client|
+        clears += 1
+        expect(racer.confirm!(user: user)).to be(false) if clears == 1
+        original.bind_call(client)
+      end
+
+      expect(request.confirm!(user: user)).to be(true)
+
+      expect(clears).to eq(1)
+      expect(AdminAction.where(action: "build_cache_clear").count).to eq(1)
+      expect(request.reload.state).to eq("confirmed")
+    end
+
+    it "does not clear a request another caller cancelled after it was loaded" do
+      stub_s3
+      request = described_class.create!(user: user, scope: "full", reason: "cleanup")
+      described_class.find(request.id).cancel!
+
+      expect(request.confirm!(user: user)).to be(false)
+      expect(AdminAction.count).to eq(0)
+      expect(request.reload.state).to eq("cancelled")
+    end
+
+    it "leaves the request pending when the clear fails" do
+      stub_s3
+      allow_any_instance_of(BuildCache::Client).to receive(:clear_all!).and_raise(Aws::S3::Errors::ServiceError.new(nil, "boom"))
+      request = described_class.create!(user: user, scope: "full", reason: "cleanup")
+
+      expect { request.confirm!(user: user) }.to raise_error(Aws::S3::Errors::ServiceError)
+      expect(request.reload.state).to eq("pending")
+    end
+
     it "does nothing and returns false when the request is not pending" do
       stub_s3
       request = described_class.create!(user: user, scope: "full", reason: "cleanup")

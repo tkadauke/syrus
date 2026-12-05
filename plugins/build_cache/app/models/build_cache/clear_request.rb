@@ -39,38 +39,47 @@ module BuildCache
     # Executes the selected provider clear. Only legal from `pending`.
     # `user:` is the operator confirming the action (recorded on AdminAction
     # even if it differs from the original requester).
+    #
+    # The row is locked and re-read, and the request claimed as confirmed,
+    # before the clear runs: a second confirm (a double click, another admin)
+    # or a confirm of a copy loaded before someone cancelled it sees the
+    # current state and does nothing. A failing clear rolls the claim back,
+    # leaving the request pending.
     def confirm!(user:)
-      return false unless pending?
       return false unless xcode_local? || BuildCache::Client.configured?
 
-      outcome = execute_clear!
+      confirmed = with_lock do
+        next false unless pending?
 
-      update!(
-        state: "confirmed",
-        confirmed_at: Time.current,
-        result: {
-          "deleted_count" => outcome.deleted_count,
-          "bytes_freed" => outcome.bytes_freed,
-          "truncated" => outcome.truncated,
-          "delete_error_count" => outcome.delete_error_count
-        }
-      )
+        update!(state: "confirmed", confirmed_at: Time.current)
+        outcome = execute_clear!
+        update!(
+          result: {
+            "deleted_count" => outcome.deleted_count,
+            "bytes_freed" => outcome.bytes_freed,
+            "truncated" => outcome.truncated,
+            "delete_error_count" => outcome.delete_error_count
+          }
+        )
 
-      Syrus::Host::AdminAction.log!(
-        user: user,
-        action: :build_cache_clear,
-        params: {
-          request_id: id,
-          requested_by_user_id: user_id,
-          scope: scope,
-          older_than_days: older_than_days,
-          reason: reason,
-          deleted_count: outcome.deleted_count,
-          bytes_freed: outcome.bytes_freed,
-          truncated: outcome.truncated,
-          delete_error_count: outcome.delete_error_count
-        }
-      )
+        Syrus::Host::AdminAction.log!(
+          user: user,
+          action: :build_cache_clear,
+          params: {
+            request_id: id,
+            requested_by_user_id: user_id,
+            scope: scope,
+            older_than_days: older_than_days,
+            reason: reason,
+            deleted_count: outcome.deleted_count,
+            bytes_freed: outcome.bytes_freed,
+            truncated: outcome.truncated,
+            delete_error_count: outcome.delete_error_count
+          }
+        )
+        true
+      end
+      return false unless confirmed
 
       if xcode_local?
         BuildCache::XcodeCompilerCas::MaintenanceJob.perform_later(
@@ -82,9 +91,11 @@ module BuildCache
     end
 
     def cancel!
-      return false unless pending?
+      with_lock do
+        next false unless pending?
 
-      update!(state: "cancelled", cancelled_at: Time.current)
+        update!(state: "cancelled", cancelled_at: Time.current)
+      end
     end
 
     private

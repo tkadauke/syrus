@@ -1,0 +1,15 @@
+# Which Ruby methods the build_cache Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: BuildCacheModel/ClearConfirm.lean
+  mirrors:
+  - path: app/models/build_cache/clear_request.rb
+    owner: ClearRequest
+    method: confirm!
+    sha: 3af0434078f4c19c
+  - path: app/models/build_cache/clear_request.rb
+    owner: ClearRequest
+    method: cancel!
+    sha: 7bf277296b5a2f4a

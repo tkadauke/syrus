@@ -5165,6 +5165,37 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F227. A build-cache clear could run twice, or after it was cancelled -- fixed
+
+Found for formal/PLUGINS.md tier 3 (`build_cache`).
+
+**Invariant.** A confirmed clear request runs its destructive clear once, and
+a cancelled one never runs.
+
+**Counterexample.** `ClearRequest#confirm!` checked `pending?` on the
+caller's in-memory copy, then cleared the shared sccache bucket (or fanned
+out an Xcode CAS clear to every worker) and wrote an AdminAction. Two
+confirms of one request both cleared and both audited, and a copy loaded
+before another request cancelled it still cleared. The specs confirmed a
+second copy from inside the first clear, and confirmed a stale copy after a
+cancel; both cleared. `ClearConfirm.before_double_clear` and
+`before_clear_after_cancel` exhibit them.
+
+**Fix.** `confirm!` locks and re-reads the row, acts only from `pending`,
+and claims the request before clearing; a failing clear rolls the claim back
+to `pending`. The Xcode fan-out is enqueued after the commit. `cancel!` takes
+the same lock. Specs first: "runs the clear once when two confirms race",
+"does not clear a request another caller cancelled after it was loaded",
+"leaves the request pending when the clear fails".
+
+**Proof.** `plugins/build_cache/formal/BuildCacheModel/ClearConfirm.lean`:
+`at_most_one_clear`, `no_clear_after_cancel`, `confirmed_means_cleared`.
+
+**By design, noted.** Xcode CAS pruning checks a namespace's active marker
+and then removes it, so a build starting in that gap can lose a namespace
+that was already past retention. The grader retries once uncached when the
+CAS fails, so the cost is a slower build, never a wrong result.
+
 ## F226. A backup over about 80 GB could never be uploaded to S3 -- fixed
 
 Found for formal/PLUGINS.md tier 2 (`s3_backup_destination`).
