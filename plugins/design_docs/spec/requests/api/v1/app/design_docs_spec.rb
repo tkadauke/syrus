@@ -991,6 +991,39 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     expect(DesignDocs::AnchorMarkers.strip(doc.reload.markdown)).to eq("Hello product")
   end
 
+  # Regression: accepting an autosave suggestion (which has no marker in the
+  # body) rebuilt the body from AnchorMarkers.strip, removing every other
+  # anchor's marker. An anchor with a pending suggestion then read as missing
+  # and refresh_active_anchors! marked that suggestion stale, though its text
+  # was elsewhere and untouched.
+  it "keeps an unrelated pending suggestion when an autosave suggestion is accepted" do
+    doc = create_design_doc(markdown: "Hello world. Second line.")
+    doc.collaborators.create!(user: collaborator, role: "editor", added_by_user: owner)
+    sign_in_as(collaborator)
+
+    post "/api/v1/app/design_docs/#{doc.id}/suggestions", params: {
+      suggestion: { start_offset: 13, end_offset: 25, original_markdown: "Second line.", proposed_markdown: "Last line." }
+    }
+    marked = DesignDocSuggestion.last
+    expect(doc.reload.markdown).to include("syrus:range-start id=\"#{marked.anchor.marker_id}\"")
+
+    post "/api/v1/app/design_docs/#{doc.id}/suggestions", params: {
+      suggestion: { start_offset: 0, end_offset: 12, original_markdown: "Hello world.", proposed_markdown: "Hello Syrus.", autosave: true }
+    }
+    autosaved = DesignDocSuggestion.last
+    expect(autosaved.provenance).to include("autosave" => true)
+
+    sign_in_as(owner)
+    post "/api/v1/app/design_docs/#{doc.id}/suggestions/#{autosaved.id}/accept"
+    expect(response).to have_http_status(:ok)
+    expect(DesignDocs::AnchorMarkers.strip(doc.reload.markdown)).to eq("Hello Syrus. Second line.")
+
+    expect(marked.reload.state).to eq("pending")
+    post "/api/v1/app/design_docs/#{doc.id}/suggestions/#{marked.id}/accept"
+    expect(response).to have_http_status(:ok)
+    expect(DesignDocs::AnchorMarkers.strip(doc.reload.markdown)).to eq("Hello Syrus. Last line.")
+  end
+
   it "turns public repository member markdown edits into suggestions without mutating canonical markdown" do
     doc = create_design_doc(markdown: "Hello world", visibility: "public")
     doc.repositories << repository

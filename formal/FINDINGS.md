@@ -5165,6 +5165,33 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F219. Accepting an autosave suggestion staled every other pending suggestion in the doc -- fixed
+
+Found reading `design_docs` for formal/PLUGINS.md tier 1.
+
+**Invariant.** Reviewing one suggestion changes only its own range. Every
+other anchor keeps its place, and every other pending suggestion stays
+pending unless its own text changed.
+
+**Counterexample.** An autosave suggestion (`provenance.autosave`) leaves no
+marker in the body, so `ReviewSuggestion#accept` takes
+`accept_unmarked_autosave_range`. That rebuilt the body from
+`AnchorMarkers.strip(design_doc.markdown)`, which removes *every* anchor's
+marker. `refresh_active_anchors!` then found each other active anchor
+"missing". Comment anchors were re-placed only if their text was unique;
+anchors with a pending suggestion went to `mark_anchor_stale!`, which marked
+those suggestions `stale` ("Anchor marker is missing.") although their text
+was elsewhere and untouched. The spec reproduced it: a collaborator's marked
+suggestion on "Second line." came back stale after the owner accepted an
+autosave edit of "Hello world.".
+
+**Fix.** The autosave path marks its own range in place
+(`AnchorMarkers.insert` at the anchor's visible offsets, after checking the
+text still matches) and replaces it with `AnchorMarkers.replace_range`, as a
+marked suggestion is accepted. Other markers stay in the body. Spec first:
+"keeps an unrelated pending suggestion when an autosave suggestion is
+accepted". All 270 design_docs specs pass.
+
 ## F218. A plugin tool could skip the owner's ask by borrowing another card's name -- fixed
 
 Found from the ApprovalEffectBacking conformance domain note.

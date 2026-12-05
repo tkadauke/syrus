@@ -99,14 +99,25 @@ module DesignDocs
       Result.new(design_doc: design_doc.reload, suggestion: suggestion.reload, version: version, applied: true)
     end
 
+    # An autosave suggestion has no marker in the body. Mark its range in
+    # place, then replace it as a marked range would be. Rebuilding the body
+    # from the stripped text dropped every other anchor's marker, and each
+    # pending suggestion elsewhere in the doc then went stale.
     def accept_unmarked_autosave_range(anchor, old_markdown)
-      markdown = AnchorMarkers.strip(design_doc.markdown)
+      visible = AnchorMarkers.strip(design_doc.markdown)
       start_offset = anchor.last_known_start_offset || anchor.start_offset
       end_offset = anchor.last_known_end_offset || anchor.end_offset
-      current_text = markdown[start_offset...end_offset].to_s
+      current_text = visible[start_offset...end_offset].to_s
       return mark_stale!(current_text) unless current_text == suggestion.original_markdown.to_s
 
-      next_markdown = markdown[0...start_offset].to_s + suggestion.proposed_markdown_value + markdown[end_offset..].to_s
+      marked = AnchorMarkers.insert(
+        markdown: design_doc.markdown, marker_id: anchor.marker_id,
+        start_offset: start_offset, end_offset: end_offset, anchor_kind: "range"
+      )
+      next_markdown = AnchorMarkers.replace_range(
+        markdown: marked.markdown, marker_id: anchor.marker_id, proposed_markdown: suggestion.proposed_markdown_value
+      )
+      return mark_conflict!("Anchor markers could not be re-applied.") if next_markdown.nil?
       ensure_visible_body!(next_markdown)
       design_doc.update!(markdown: next_markdown)
       version = design_doc.versions.create!(
