@@ -138,5 +138,16 @@ module Mcp::Tools
     def lease_payload(lease)
       RuntimeSessionPresenter.lease_payload(lease)
     end
+
+    def require_runtime_control(session, mode, owner)
+      RuntimeControlLease.require_agent_control!(
+        runtime_session: session, mode: mode, owner_ref: runtime_owner_ref(owner)
+      )
+    end
+
+    def with_lease_attribution(value, lease)
+      payload = value.respond_to?(:to_h) ? value.to_h : { result: value }
+      payload.merge(control_lease: lease_payload(lease))
+    end
   end
 end

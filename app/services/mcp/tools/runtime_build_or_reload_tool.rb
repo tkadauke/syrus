@@ -9,7 +9,8 @@ module Mcp::Tools
     description <<~DESC
       Build or reload the target running inside a Runtime Session (DOC-17)
       -- e.g. restart a dev server, recompile, or hot-reload. Defaults to
-      the chat's primary active session when `session_id` is omitted.
+      the chat's primary active session when `session_id` is omitted. Requires
+      an active agent-owned `build` Runtime Control Lease.
     DESC
 
     input_schema(
@@ -27,21 +28,26 @@ module Mcp::Tools
         session, error = resolve_runtime_session(chat_session, session_id)
         return error if error
 
+        lease = require_runtime_control(session, "build", chat_session)
         current = RuntimeSessions::Operation.reconcile_expired!(session)
-        return Mcp::Tools.success(runtime_session_payload(session)) if current&.fetch("state", nil) == "active"
+        if current&.fetch("state", nil) == "active"
+          lease.release!
+          return Mcp::Tools.success(runtime_session_payload(session).merge(control_lease: lease_payload(lease)))
+        end
 
-        lease = session.runtime_control_leases.active.held_by("agent").for_mode("build").first
         session.update!(state: "building", last_error: nil)
         operation = RuntimeSessions::Operation.new(session: session, kind: :build, lease: lease)
         result = operation.call { provider_instance_for(session).build_or_reload(session.id, normalize_options(options)) }
         return Mcp::Tools.invalid("failed to build/reload runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?
 
-        Mcp::Tools.success(result.value)
+        Mcp::Tools.success(with_lease_attribution(result.value, lease))
       rescue RuntimeSessions::Operation::AlreadyActive
         # Another caller began an operation after the check above (F147).
         Mcp::Tools.success(runtime_session_payload(session.reload))
       rescue RuntimeSessionProviders::ConfigurationError => e
+        Mcp::Tools.invalid(e.message)
+      rescue RuntimeControlLease::ControlRequired => e
         Mcp::Tools.invalid(e.message)
       rescue StandardError => e
         Mcp::Tools.invalid("failed to build/reload runtime session: #{e.message}")

@@ -400,6 +400,12 @@ Runtime-capable plugins expose these tools in Coding, planning, and coworker cha
 They are gated by the `coding_mode` flag. Tools that send keyboard, stdin,
 pointer, or resize input require a current control lease obtained through
 `runtime_acquire_control`; read-only inspection and waiting do not.
+Build/reload requires an agent-owned `build` lease. Restarting, revalidating,
+or stopping an existing session requires an agent-owned `lifecycle` lease;
+initial session creation is lease-free because no session exists to lease yet.
+These modes remain independent from `input`. Provider operations return and
+record their lease attribution and release the lease after success, failure,
+timeout, supersession, or stop.
 
 `runtime_start` accepts `repository_id` or `repository_slug` to select an attached repository. Omit the selector only when the chat has one accessible repository; with several, the tool lists their slugs and IDs for an explicit choice.
 The selected repository must be attached to the current chat and accessible to its user. Coworker product checkouts remain read-only; their Runtime Sessions use separate writable runtime workspaces. Startup refreshes those disposable product checkouts to the current repository default-branch revision before starting or reusing the provider. Session status exposes `source_revision`, `source_target_ref`, and `source_target_revision` in metadata so callers can verify the exact checkout. A refresh failure leaves the session failed rather than reporting stale source as running. Startup and build/reload have durable bounded operation state. Inspect `runtime_status.operation` to distinguish active work, a retryable timeout, provider failure, normal completion, and successful late completion. `runtime_logs.operation_entries` contains the corresponding lifecycle/error evidence. Retrying `runtime_start` reuses the matching non-stopped session instead of creating a second provider resource, and build timeouts release the agent's build lease. One-off coworker background runs retain the originating chat's attachment scope and Runtime Session ownership. Their runtime tools materialize a missing worker-local checkout for the selected attached repository; preparation failures are returned directly instead of falling back to the coworker's home repository.

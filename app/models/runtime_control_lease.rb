@@ -48,6 +48,14 @@ class RuntimeControlLease < ApplicationRecord
   scope :for_mode, ->(mode) { where(mode: mode) }
 
   class Conflict < StandardError; end
+  class ControlRequired < StandardError
+    attr_reader :code
+
+    def initialize(code, message)
+      @code = code
+      super("#{code}: #{message}")
+    end
+  end
   class NotCancellable < StandardError; end
   class NotRenewable < StandardError; end
 
@@ -125,6 +133,45 @@ class RuntimeControlLease < ApplicationRecord
       return unless lease
 
       yield lease
+    end
+  end
+
+  # Resolves the exact, still-active agent lease authorizing a provider
+  # mutation. Ownership includes owner_ref: a lease acquired by a different
+  # chat/Run is not transferable merely because both controllers are agents.
+  # The session lock serializes this decision with operator abort/revocation.
+  def self.require_agent_control!(runtime_session:, mode:, owner_ref:)
+    rejection = nil
+    lease = transaction do
+      runtime_session.lock!
+      group = SERIALIZATION_GROUPS.fetch(mode)
+      group_modes = SERIALIZATION_GROUPS.select { |_, candidate| candidate == group }.keys
+      holders = runtime_session.runtime_control_leases.in_state("active").where(mode: group_modes).to_a
+      holders.select(&:expired_by_time?).each(&:expire!)
+      active = holders.select(&:active?)
+
+      held = active.find { |candidate| candidate.owner == "agent" && candidate.owner_ref == owner_ref && candidate.mode == mode }
+      next held if held
+
+      code, message = control_rejection(active:, runtime_session:, mode:, owner_ref:)
+      audit!(runtime_session:, action: "control_rejected", details: { code:, mode:, owner_ref: })
+      rejection = ControlRequired.new(code, message)
+      nil
+    end
+    raise rejection if rejection
+
+    lease
+  end
+
+  private_class_method def self.control_rejection(active:, runtime_session:, mode:, owner_ref:)
+    if active.any? { |lease| lease.owner != "agent" || lease.owner_ref != owner_ref }
+      [ "lease_wrong_owner", "runtime session #{runtime_session.id} control is held by another controller; acquire an agent-owned #{mode} lease after it is released" ]
+    elsif active.any?
+      [ "lease_wrong_mode", "runtime session #{runtime_session.id} requires an agent-owned #{mode} lease; release the current lease and call runtime_acquire_control with mode: \"#{mode}\"" ]
+    elsif runtime_session.runtime_control_leases.where(owner: "agent", owner_ref:, mode: mode, state: "expired").exists?
+      [ "lease_expired", "the agent-owned #{mode} lease for runtime session #{runtime_session.id} expired; acquire a new lease" ]
+    else
+      [ "lease_required", "acquire an agent-owned #{mode} lease for runtime session #{runtime_session.id} with runtime_acquire_control before retrying" ]
     end
   end
 

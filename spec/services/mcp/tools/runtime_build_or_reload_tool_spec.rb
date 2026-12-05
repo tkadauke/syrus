@@ -23,11 +23,16 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     JSON.parse(response.content.first[:text], symbolize_names: true)
   end
 
+  def acquire_build(owner: "agent", owner_ref: "coding_mode_chat:#{chat_session.id}", mode: "build")
+    RuntimeControlLease.acquire!(runtime_session: session, owner:, owner_ref:, mode:, reason: "reload")
+  end
+
   it "delegates to the provider and marks the session running again" do
+    lease = acquire_build
     response = call(session_id: session.id, options: { force: true })
 
     expect(response).not_to be_error
-    expect(payload(response)).to eq(reloaded: true)
+    expect(payload(response)).to include(reloaded: true, control_lease: include(id: lease.id, mode: "build", state: "released"))
     session.reload
     expect(session.state).to eq("running")
     expect(session.last_error).to be_nil
@@ -35,6 +40,7 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
   end
 
   it "marks the session failed with the error when the provider raises" do
+    acquire_build
     allow_any_instance_of(stub_runtime_provider_class).to receive(:build_or_reload).and_raise("dev server crashed")
 
     response = call(session_id: session.id)
@@ -49,7 +55,7 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
   it "records a bounded timeout and releases the associated build lease" do
     stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     release = Queue.new
-    lease = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "build", reason: "reload")
+    lease = acquire_build
     allow_any_instance_of(stub_runtime_provider_class).to receive(:build_or_reload) do
       release.pop
       { reloaded: true }
@@ -65,23 +71,37 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     release << true if release
   end
 
-  it "reconciles an expired persisted build, releases its lease, and retries" do
-    lease = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "build", reason: "reload")
+  it "rejects an expired build lease without calling the provider" do
+    lease = acquire_build
     lease.update_column(:expires_at, 1.minute.ago)
-    session.update!(state: "building", metadata: {
-      "runtime_operation" => {
-        "id" => "abandoned-op", "kind" => "build", "state" => "active",
-        "deadline_at" => 1.minute.ago.iso8601, "lease_id" => lease.id
-      }
-    })
+    expect_any_instance_of(stub_runtime_provider_class).not_to receive(:build_or_reload)
 
     response = call(session_id: session.id)
 
-    expect(response).not_to be_error
-    expect(lease.reload.state).to eq("released")
-    expect(session.reload).to have_attributes(state: "running", last_error: nil)
-    expect(session.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("exceeded its durable deadline"))
-    expect(session.current_runtime_operation).to include("kind" => "build", "outcome" => "succeeded")
+    expect(response).to be_error
+    expect(response.content.first[:text]).to include("lease_expired")
+    expect(lease.reload.state).to eq("expired")
+  end
+
+  it "rejects missing, wrong-owner, and wrong-mode leases without provider mutation" do
+    expect_any_instance_of(stub_runtime_provider_class).not_to receive(:build_or_reload)
+    expect(call(session_id: session.id).content.first[:text]).to include("lease_required")
+
+    user_lease = acquire_build(owner: "user", owner_ref: "operator:#{user.id}")
+    expect(call(session_id: session.id).content.first[:text]).to include("lease_wrong_owner")
+    user_lease.release!
+
+    lifecycle_lease = acquire_build(mode: "lifecycle")
+    expect(call(session_id: session.id).content.first[:text]).to include("lease_wrong_mode")
+    lifecycle_lease.release!
+  end
+
+  it "honors operator revocation before provider mutation" do
+    acquire_build
+    RuntimeControlLease.abort_agent_control!(runtime_session: session, reason: "operator abort")
+    expect_any_instance_of(stub_runtime_provider_class).not_to receive(:build_or_reload)
+
+    expect(call(session_id: session.id).content.first[:text]).to include("lease_required")
   end
 
   it "returns an error for an unknown session" do

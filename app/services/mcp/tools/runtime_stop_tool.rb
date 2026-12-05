@@ -9,7 +9,8 @@ module Mcp::Tools
     description <<~DESC
       Tear down a Runtime Session (DOC-17): stops the underlying
       process/device/browser session and marks it stopped. Defaults to the
-      chat's primary active session when `session_id` is omitted.
+      chat's primary active session when `session_id` is omitted. Requires an
+      active agent-owned `lifecycle` Runtime Control Lease.
     DESC
 
     input_schema(
@@ -26,11 +27,17 @@ module Mcp::Tools
         session, error = resolve_runtime_session(chat_session, session_id)
         return error if error
 
-        provider = provider_instance_for(session)
-        provider.stop_session(session.id)
+        lease = require_runtime_control(session, "lifecycle", chat_session)
+        operation = RuntimeSessions::Operation.new(session: session, kind: :stop, lease: lease)
+        result = operation.call { provider_instance_for(session).stop_session(session.id) }
+        return Mcp::Tools.invalid("failed to stop runtime session: #{result.error.message}") if result.error && !result.timed_out?
+        return Mcp::Tools.invalid(result.error) if result.timed_out?
+
         session.update!(state: "stopped")
-        Mcp::Tools.success(runtime_session_payload(session))
+        Mcp::Tools.success(runtime_session_payload(session).merge(control_lease: lease_payload(lease.reload)))
       rescue RuntimeSessionProviders::ConfigurationError => e
+        Mcp::Tools.invalid(e.message)
+      rescue RuntimeControlLease::ControlRequired => e
         Mcp::Tools.invalid(e.message)
       rescue StandardError => e
         session&.update!(last_error: "#{e.class}: #{e.message}")

@@ -13,7 +13,9 @@ module Mcp::Tools
       product repository with `repository_id` or `repository_slug`; omission
       is allowed only when the chat has one repository. Auto-detects a provider
       from the selected repository checkout when `provider` is omitted. The
-      first session started for a chat becomes its primary session.
+      first session started for a chat becomes its primary session. Initial
+      session creation needs no lease; restarting or revalidating an existing
+      session requires an active agent-owned `lifecycle` control lease.
     DESC
 
     input_schema(
@@ -74,20 +76,31 @@ module Mcp::Tools
         )
         return error if error
 
-        runtime_session = find_or_create_runtime_session(
+        runtime_session, created = find_or_create_runtime_session(
           chat_session:, repository:, provider_class:, workspace_path:, name:, config:
         )
 
-        current = RuntimeSessions::Operation.reconcile_expired!(runtime_session)
-        if current&.fetch("state", nil) == "active"
+        # An overlapping caller may observe the initial creation already in
+        # progress. Reporting that operation performs no provider mutation and
+        # needs no lease; this keeps concurrent initial creation possible.
+        current = RuntimeSessions::Operation.current(runtime_session)
+        if active_operation?(current)
           state = runtime_session.reload.state
-          return Mcp::Tools.success(runtime_session_payload(runtime_session)) if state == "starting"
+          if state == "starting"
+            return Mcp::Tools.success(runtime_session_payload(runtime_session).merge(control_lease: nil))
+          end
 
           return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
         end
+
+        # The first provider start creates the resource before a lease could
+        # be acquired. Every later start/revalidation mutates an existing
+        # session and therefore requires lifecycle control.
+        lease = require_runtime_control(runtime_session, "lifecycle", chat_session) unless created
+        RuntimeSessions::Operation.reconcile_expired!(runtime_session)
         was_running = runtime_session.reload.state == "running"
         runtime_session.update!(state: "starting", last_error: nil) unless was_running
-        operation = RuntimeSessions::Operation.new(session: runtime_session, kind: :startup)
+        operation = RuntimeSessions::Operation.new(session: runtime_session, kind: :startup, lease: lease)
         result = operation.call do
           source = ChatWorkspace.refresh_runtime_source!(chat_session, repository)
           previous_revision = runtime_session.metadata["source_revision"]
@@ -114,27 +127,41 @@ module Mcp::Tools
         return Mcp::Tools.invalid("failed to start runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?
 
-        Mcp::Tools.success(runtime_session_payload(runtime_session.reload))
+        Mcp::Tools.success(runtime_session_payload(runtime_session.reload).merge(control_lease: lease_payload(lease)))
       rescue RuntimeSessions::Operation::AlreadyActive
         if was_running
           return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
         end
 
-        Mcp::Tools.success(runtime_session_payload(runtime_session.reload))
+        Mcp::Tools.success(runtime_session_payload(runtime_session.reload).merge(control_lease: lease_payload(lease)))
       rescue ActiveRecord::RecordInvalid => e
         Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
+      rescue RuntimeControlLease::ControlRequired => e
+        Mcp::Tools.invalid(e.message)
       end
 
       private
+
+      def active_operation?(operation)
+        return false unless operation&.fetch("state", nil) == "active"
+
+        deadline = operation["deadline_at"]
+        deadline.present? && Time.iso8601(deadline) > Time.current
+      rescue ArgumentError
+        false
+      end
 
       # Runtime operation locking starts after a RuntimeSession exists. Keep
       # the preceding lookup/create atomic as well so simultaneous starts for
       # the same chat/repository/provider converge on one durable session.
       def find_or_create_runtime_session(chat_session:, repository:, provider_class:, workspace_path:, name:, config:)
         chat_session.with_lock do
-          chat_session.runtime_sessions
+          existing = chat_session.runtime_sessions
             .where(repository:, provider_key: provider_class.provider_key, workspace_ref: workspace_path)
-            .where.not(state: "stopped").order(created_at: :desc).first || RuntimeSession.create!(
+            .where.not(state: "stopped").order(created_at: :desc).first
+          return [ existing, false ] if existing
+
+          [ RuntimeSession.create!(
               repository:,
               chat_session:,
               workspace_ref: workspace_path,
@@ -143,7 +170,7 @@ module Mcp::Tools
               capabilities: provider_class.capabilities(repository, config),
               primary: !chat_session.runtime_sessions.active.exists?,
               state: "starting"
-            )
+            ), true ]
         end
       end
 
