@@ -341,8 +341,9 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
   it "lets only the lock winner use a concurrently presented token" do
     user = Factories.user(password: "oldsecret")
     token = user.password_reset_token
-    allow(User).to receive(:find_by_password_reset_token!).with(token).and_return(user).once
-      .and_raise(ActiveSupport::MessageVerifier::InvalidSignature)
+    expect(User).to receive(:find_by_password_reset_token!).with(token).and_return(user).ordered
+    expect(User).to receive(:find_by_password_reset_token!).with(token)
+      .and_raise(ActiveSupport::MessageVerifier::InvalidSignature).ordered
 
     patch "/api/v1/app/auth/passwords/#{token}", params: {
       password: "newsecret",
