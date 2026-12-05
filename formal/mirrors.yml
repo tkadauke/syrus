@@ -332,8 +332,8 @@ models:
       and `safe_means_closed` covers graphs of any size. Edge kinds are ignored by
       both. `removed_plugin_names_for` returns no plugins for a non-bundled name.
       Production always passes `unknown_from: []`. The fixture's dependency shapes
-      are none and one direct dependent; deeper chains go through `graph.dependents_for`,
-      which the fixture does not exercise."
+      are none and one direct dependent; the removal closure over deeper chains, forks
+      and cycles is PluginRemoval.lean's, with its own fixture."
   mirrors:
   - path: app/services/formal/plugin_deletion.rb
     owner: PluginDeletion
@@ -343,6 +343,31 @@ models:
     owner: PluginSourceBoundaryAudit
     method: removed_plugin_names_for
     sha: d8fff22aa1a05640
+- model: PluginRemoval.lean
+  conformance:
+    mode: fixture
+    oracle: plugin_removal
+    spec: spec/formal/plugin_removal_conformance_spec.rb
+    domain: Plugins are named by index; the spec gives the audit three synthetic bundled
+      manifests p0..p2 with the case's depends_on, so every hard-dependency relation
+      over three plugins is reachable, chains and cycles included. A name that is
+      not a bundled manifest returns no plugins in Ruby before the closure and is
+      not in the model. optionally_depends_on is not read by PluginDependencyGraph
+      and is not in the model. removal_exact_four checks the closure over four plugins
+      in Lean only.
+  mirrors:
+  - path: app/services/admin/plugin_source_boundary_audit.rb
+    owner: PluginSourceBoundaryAudit
+    method: removed_plugin_names_for
+    sha: d8fff22aa1a05640
+  - path: app/services/admin/plugin_dependency_graph.rb
+    owner: PluginDependencyGraph
+    method: dependents_for
+    sha: 13e7e21c11552fd7
+  - path: app/services/admin/plugin_dependency_graph.rb
+    owner: PluginDependencyGraph
+    method: transitively_depends_on?
+    sha: 4519401e88ac3bce
 - model: QueueExecution.lean
   conformance:
     mode: fixture

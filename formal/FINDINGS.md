@@ -5921,6 +5921,29 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M105. Deleting a plugin removes exactly it and its transitive hard dependents — proved, and checked against the Ruby
+
+The gap the PluginDeletion conformance note recorded: its fixture's
+dependency shapes were none and one direct dependent, so the removal closure
+over deeper chains (`graph.dependents_for`) was never compared with the
+Ruby.
+
+`PluginRemoval.lean` takes the closure on its own. `removedSet`, the
+iteration `PluginDeletion.removedPlugins` uses, is exactly the target plus
+every plugin whose hard dependencies reach it. Reachability is defined
+independently, forward through `depends_on`. This holds for every dependency
+relation over three and four plugins: chains, forks and cycles
+(`removal_exact_three`, `removal_exact_four`). Optional dependencies are not
+followed, by the Ruby or the model, which is what the plugin-package rule
+(formal/PLUGINS.md) relies on.
+
+The new `plugin_removal` fixture (every relation over three plugins and
+every target, 192 cases) drives the real
+`PluginSourceBoundaryAudit#removed_plugin_names_for` with synthetic bundled
+manifests. The Ruby agrees on all 192. The shared visited set in
+`transitively_depends_on?` is sound for reachability: a node already
+explored without reaching the target cannot reach it later.
+
 ## M104. Skipping a queued Step in place keeps the serial barrier — proved, and checked against the Ruby
 
 The gap the ReadySet conformance note recorded: `distributed_ready_set`

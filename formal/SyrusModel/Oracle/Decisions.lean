@@ -5,6 +5,7 @@ import SyrusModel.QueueExecution
 import SyrusModel.ReviewBarrier
 import SyrusModel.ReadySet
 import SyrusModel.PluginDeletion
+import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.Oracle.Protocol
 
@@ -331,14 +332,36 @@ def signerPrefix : Model :=
     ([true, false].flatMap fun isLocal => (none :: prefixes.map some).flatMap fun signer =>
       prefixes.map fun name => ⟨isLocal, signer, name⟩)
 
+/-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
+
+structure PluginRemovalInput where
+  /-- Each plugin's hard dependencies (`depends_on`), by plugin index. -/
+  depends_on : List (List Nat)
+  target : Nat
+  deriving ToJson, FromJson
+
+structure PluginRemovalOutput where
+  /-- The plugins removed with the target, in index order. -/
+  removed : List Nat
+  deriving ToJson, FromJson
+
+/-- As `PluginRemoval.removedSet`, for every dependency relation over three
+plugins (chains, forks and cycles) and every target. -/
+def pluginRemoval : Model :=
+  Model.ofFn "plugin_removal" .fixture
+    (fun (i : PluginRemovalInput) =>
+      ({ removed := PluginRemoval.removedSet i.depends_on.length (PluginRemoval.depsOf i.depends_on) i.target }
+        : PluginRemovalOutput))
+    ((PluginRemoval.allRows 3).flatMap fun rows => (List.range 3).map fun target => ⟨rows, target⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, signerPrefix]
+  [autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 624, 64, 32, 4000, 1024, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 624, 64, 32, 4000, 1024, 192, 24]
 
 end Oracle
 end SyrusModel
