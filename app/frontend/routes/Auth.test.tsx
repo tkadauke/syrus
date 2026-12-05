@@ -119,9 +119,16 @@ describe("PasswordRequestRoute", () => {
 
 describe("PasswordResetRoute", () => {
   function validationResponse(ok = true) {
-    return new Response(JSON.stringify(ok ? { usable: true } : {
-      error: { code: "invalid_token", message: "Password reset link is invalid or has expired." }
-    }), { status: ok ? 200 : 422, headers: { "Content-Type": "application/json" } })
+    return new Response(
+      JSON.stringify(
+        ok
+          ? { usable: true }
+          : {
+              error: { code: "invalid_token", message: "Password reset link is invalid or has expired." }
+            }
+      ),
+      { status: ok ? 200 : 422, headers: { "Content-Type": "application/json" } }
+    )
   }
 
   it("validates before showing password inputs and offers a way back to sign in", async () => {
@@ -145,9 +152,7 @@ describe("PasswordResetRoute", () => {
   })
 
   it("clears both password fields after a terminal reset error", async () => {
-    const fetch = vi.fn()
-      .mockResolvedValueOnce(validationResponse())
-      .mockResolvedValueOnce(validationResponse(false))
+    const fetch = vi.fn().mockResolvedValueOnce(validationResponse()).mockResolvedValueOnce(validationResponse(false))
     vi.stubGlobal("fetch", fetch)
     renderAt("/passwords/reset-token/edit", "/passwords/:token/edit", <PasswordResetRoute />)
 
@@ -176,8 +181,7 @@ describe("authRedirectTarget", () => {
     // after_authentication_path can replay session[:return_to_after_authenticating],
     // which is stored as the full request.url; prefixing it would build
     // "/app-shellhttp://..." and 404.
-    expect(authRedirectTarget("/app-shell", "http://127.0.0.1:3000/app-shell/jobs/5"))
-      .toBe("http://127.0.0.1:3000/app-shell/jobs/5")
+    expect(authRedirectTarget("/app-shell", "http://127.0.0.1:3000/app-shell/jobs/5")).toBe("http://127.0.0.1:3000/app-shell/jobs/5")
   })
 
   it("is a no-op outside the shell", () => {
