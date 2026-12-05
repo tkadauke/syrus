@@ -8,7 +8,9 @@ SignerPrefix, the local_backups oracle, the `formal-oracle-ci.yml` workflow,
 and `none` for the five models that cannot have a check. Since then, every
 planned `fixture` model is built: ApprovalEffectBacking, ClosedIntent,
 WakeupChain and SupersededCiRepair (served from `SyrusModel.Oracle.Gates`).
-The `sampled` and `simulator` rows below are still `pending`.
+The `sampled` row is built for LandingUnitCycle, LandingOrder and SlotCapacity's
+rebase slots (served from `SyrusModel.Oracle.Sampled`). RetryTermination stays
+`pending` (see the table), and the `simulator` row is still `pending`.
 
 ## The problem
 
@@ -267,7 +269,8 @@ A first assignment, to be confirmed model by model as each is reviewed:
 |---|---|
 | `fixture` (exists) | AutoApproval, TrainEvidence, EpicTurn, QueueExecution (orphaned queue job), ReviewBarrier, ReadySet, PluginDeletion |
 | `fixture` (built since) | SignerPrefix, ApprovalEffectBacking, ClosedIntent, WakeupChain, SupersededCiRepair (`moot_block?`, which `superseded_ci_repair_start_block?` and the queued path read) |
-| `sampled` | LandingUnitCycle, LandingOrder, RetryTermination (backoff and budget functions), SlotCapacity (capacity predicates) |
+| `sampled` (built since) | LandingUnitCycle (`no_landing_unit_cycle`), LandingOrder (`dependency_order` and `ordered_landing_units`), SlotCapacity (rebase slots; the landing lanes are still unchecked) |
+| `pending`, reassessed | RetryTermination. The model proves that retry loops end; its only Ruby-facing decision is `outageAdmitted`, which in Ruby sits inside `retry_budget_available?` beside the identical-failure budget the model does not define, and it has no backoff or budget-limit function to answer from. A fixture would re-check two constants. A `simulator` check of the retry ladder is the useful one. |
 | `simulator` | the kernel (Reconciler and its repairs), CascadeReplay, BranchBound, ReopenedStepLiveness, ApprovedProgress |
 | `none` | MergeExclusion, LockOrder, CacheLease, BuildAdmission (`concurrency`); StackConflictRecovery (`side_effect`: git and agent rebases) |
 | `pending` | everything else until reviewed |

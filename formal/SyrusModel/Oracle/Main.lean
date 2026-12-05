@@ -1,6 +1,7 @@
 import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Gates
+import SyrusModel.Oracle.Sampled
 
 /-!
 # `syrus_oracle`: the core package's oracle executable
@@ -16,7 +17,7 @@ namespace SyrusModel
 namespace Oracle
 
 /-- The core models this oracle serves. -/
-def coreModels : List Model := kernelModel :: decisionModels ++ gateModels
+def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels
 
 end Oracle
 end SyrusModel
