@@ -65,6 +65,22 @@ RSpec.describe ChatWorkspace, :ci_only do
     end
   end
 
+  describe ".materialize_repository!" do
+    it "creates a missing attached checkout through the canonical attachment path" do
+      path = described_class.materialize_repository!(chat_session, repository)
+
+      expect(path.join(".git")).to be_directory
+      expect(chat_session.reload.attached_repositories).to include(repository)
+    end
+
+    it "reuses an existing checkout without refreshing or cloning it again" do
+      path = described_class.attach_repository!(chat_session, repository)
+      expect(described_class).not_to receive(:attach_repository!)
+
+      expect(described_class.materialize_repository!(chat_session, repository)).to eq(path)
+    end
+  end
+
   describe ".agent_home_for" do
     it "is keyed on chat id and provider, outside the chat workspace" do
       expect(described_class.agent_home_for(chat_session, "codex"))

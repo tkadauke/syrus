@@ -54,6 +54,14 @@ module Mcp::Tools
         )
         return repository_error if repository_error
 
+        begin
+          ChatWorkspace.materialize_repository!(chat_session, repository)
+        rescue StandardError => error
+          return Mcp::Tools.invalid(
+            "failed to prepare repository workspace for runtime: #{error.class}: #{error.message}"
+          )
+        end
+
         workspace_path = ChatWorkspace.runtime_workspace_path_for(chat_session, repository).to_s
         source_path = ChatWorkspace.repo_path_for(chat_session, repository)
         unless workspace_path.present? && (source_path.directory? || File.directory?(workspace_path))
@@ -67,18 +75,8 @@ module Mcp::Tools
         )
         return error if error
 
-        runtime_session = chat_session.runtime_sessions
-          .where(repository: repository, provider_key: provider_class.provider_key, workspace_ref: workspace_path)
-          .where.not(state: "stopped").order(created_at: :desc).first
-        runtime_session ||= RuntimeSession.create!(
-          repository: repository,
-          chat_session: chat_session,
-          workspace_ref: workspace_path,
-          provider_key: provider_class.provider_key,
-          display_name: name.presence || provider_class.display_name,
-          capabilities: provider_class.capabilities(repository, config),
-          primary: !chat_session.runtime_sessions.active.exists?,
-          state: "starting"
+        runtime_session = find_or_create_runtime_session(
+          chat_session:, repository:, provider_class:, workspace_path:, name:, config:
         )
 
         current = RuntimeSessions::Operation.reconcile_expired!(runtime_session)
@@ -129,6 +127,26 @@ module Mcp::Tools
       end
 
       private
+
+      # Runtime operation locking starts after a RuntimeSession exists. Keep
+      # the preceding lookup/create atomic as well so simultaneous starts for
+      # the same chat/repository/provider converge on one durable session.
+      def find_or_create_runtime_session(chat_session:, repository:, provider_class:, workspace_path:, name:, config:)
+        chat_session.with_lock do
+          chat_session.runtime_sessions
+            .where(repository:, provider_key: provider_class.provider_key, workspace_ref: workspace_path)
+            .where.not(state: "stopped").order(created_at: :desc).first || RuntimeSession.create!(
+              repository:,
+              chat_session:,
+              workspace_ref: workspace_path,
+              provider_key: provider_class.provider_key,
+              display_name: name.presence || provider_class.display_name,
+              capabilities: provider_class.capabilities(repository, config),
+              primary: !chat_session.runtime_sessions.active.exists?,
+              state: "starting"
+            )
+        end
+      end
 
       # "Not live" also means "could not reach it": a terminal relay refusing
       # a connection, a dev server missing the connect timeout. The old
