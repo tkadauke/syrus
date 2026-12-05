@@ -1,10 +1,24 @@
-import json, sys, html
+import glob, json, os, sys, html
 
 standalone = "--standalone" in sys.argv
 args = [a for a in sys.argv[1:] if a != "--standalone"]
 src = args[0]
 out = args[1]
 d = json.load(open(src))
+
+# Each plugin keeps its own coverage area in plugins/<name>/formal/coverage.json
+# (formal/PLUGINS.md). Found by globbing, so a deleted plugin is simply absent.
+repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(src))))
+for plugin_src in sorted(glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage.json"))):
+    plugin = json.load(open(plugin_src))
+    name = plugin_src.split(os.sep)[-3]
+    for area in plugin.get("areas", []):
+        area.setdefault("plugin", name)
+    for item in plugin.get("items", []):
+        item.setdefault("plugin", name)
+    d["areas"] += plugin.get("areas", [])
+    d["items"] += plugin.get("items", [])
+    d["needs_you"] = d.get("needs_you", []) + plugin.get("needs_you", [])
 
 P1 = """review-evidence-matches-head run-before-review-barrier epic-linear-children implemented-or-approved-without-pr
 stale-workflow-fails-job merge-train-merged-implies-evidence locked-landing-recheck lock-acquisition-nil-owner

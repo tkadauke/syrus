@@ -1,0 +1,13 @@
+# The local_backups plugin's Lean models (formal/PLUGINS.md). A plugin package
+# requires the core models by path and is never named by core, so deleting
+# the plugin directory removes its models with it.
+name = "local_backups_model"
+version = "0.1.0"
+defaultTargets = ["LocalBackupsModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "LocalBackupsModel"

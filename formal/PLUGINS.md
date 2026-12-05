@@ -2,8 +2,9 @@
 
 Plan for extending the Lean models from the core engine to the bundled
 plugins. The core models (`formal/SyrusModel/`) cover the work engine and the
-plugin host contract. With one exception (`local_backups`, below) they say
-nothing about what plugins do with that contract. Two of the three fixes from
+plugin host contract. They say nothing about what plugins do with that
+contract, except `local_backups`, whose two models were the pilot for the
+layout below. Two of the three fixes from
 the 2026-12-04 production sweep were in plugins (F214 in `scheduled_tasks`'
 Job creation path, F215 in `coworkers`), so that gap is where the next bugs
 are.
@@ -12,10 +13,10 @@ are.
 
 Deleting `plugins/<name>/` must leave every core check green, the Lean build
 included. Core code already obeys this (`bin/check-plugin-boundaries`,
-`PluginDeletion.lean`). The formal layer does not yet. `formal/mirrors.yml`
-points at three `local_backups` methods, and `AbandonedReplication.lean` and
-`RecoveryPreflight.lean` are about that plugin. Delete the plugin and
-`bin/formal-mirrors` reports three mirrors "not found".
+`PluginDeletion.lean`). The formal layer did not: `formal/mirrors.yml`
+pointed at three `local_backups` methods, and two core models were about that
+plugin, so deleting the plugin broke `bin/formal-mirrors`. The pilot fixed
+that.
 
 So each plugin gets its own `formal/` directory, with the same parts as the
 core one:
@@ -33,12 +34,16 @@ plugins/<name>/formal/
 
 What makes this deletable:
 
-- **Dependencies point one way.** A plugin package may `import SyrusModel.*`
-  (the core models are its host API). Core never imports a plugin model. The
-  core lakefile names no plugin, so deleting a plugin's package leaves
-  nothing pointing at it. A plugin model may import another plugin's models
-  only if the plugin declares that dependency in its manifest (`depends_on`),
-  as with its Ruby.
+- **Dependencies follow the plugin graph.** A plugin package may
+  `import SyrusModel.*` (the core models are its host API). Core never imports
+  a plugin model, and the core lakefile names no plugin. A plugin's models may
+  also import another plugin's models when the plugin hard-depends on it
+  (`depends_on` in its manifest), with a `[[require]]` of that plugin's
+  package in its lakefile, just as its Ruby may use that plugin. Deleting a
+  plugin already deletes the plugins that hard-depend on it, so nothing is
+  left pointing at a removed model. An optional dependency
+  (`optionally_depends_on`) is not enough: its plugin can be deleted while
+  the dependent stays.
 - **Every tool finds plugin parts by globbing, never by a list.** The formal
   CI job, `bin/formal-mirrors`, the drift spec and the coverage page builder
   read `formal/` plus `plugins/*/formal/`. A deleted plugin is simply not
@@ -48,13 +53,17 @@ What makes this deletable:
   `formal/mirrors.yml` may not name anything under `plugins/`. A plugin model
   that depends on a core method states the assumption in prose and relies on
   the core model that mirrors it.
-- **An architecture spec enforces all of this.** No `plugins/` path in core
-  `formal/` (Lean imports, `mirrors.yml`, `coverage.json`). No plugin mirror
-  leaving its plugin. No import of another plugin's model without a declared
-  dependency. Each plugin's `lean-toolchain` matches the core pin.
-- **The deletion check covers it.** Deleting a plugin in a scratch copy of
-  the tree and running the formal checks there must pass. This goes in the
-  plugin deletion plants spec as one more coupling kind.
+- **An architecture spec enforces all of this**
+  (`spec/architecture/plugin_formal_packages_spec.rb`). It checks four things:
+  - core `formal/` names no plugin (Lean imports, `mirrors.yml` paths, plugin
+    code paths in `coverage.json`);
+  - no plugin mirror or model leaves its plugin;
+  - no plugin model imports a plugin it does not hard-depend on;
+  - each package uses the core toolchain pin, requires the core package and
+    ignores its `.lake/`.
+- **Deleting a plugin was tried for real.** For the pilot, a copy of the tree
+  without `plugins/local_backups` passed `lake build`, `bin/formal-mirrors`
+  and the coverage page build.
 
 Per-plugin packages cost one Lake build per plugin with models, but each
 build reuses the core package's compiled output, and the formal CI job only
@@ -63,12 +72,11 @@ changes).
 
 ## Steps
 
-0. **Pilot: `local_backups`.** Build the package layout, the globbing in the
-   tools and the architecture spec. Move `AbandonedReplication.lean`,
-   `RecoveryPreflight.lean`, their three mirrors and the backups coverage area
-   into `plugins/local_backups/formal/`. Prove deletability by deleting the
-   plugin in a scratch copy and running `lake build`, `bin/formal-mirrors`,
-   the drift spec and the coverage build.
+0. **Pilot: `local_backups` (done).** `AbandonedReplication.lean` and
+   `RecoveryPreflight.lean`, their three mirrors and the Backups coverage area
+   (with NY21 and NY22) moved to `plugins/local_backups/formal/`, in the
+   `LocalBackupsModel` namespace. The mirror checker, the coverage page builder
+   and formal CI glob `plugins/*/formal/`. The deletion test is above.
 1. Then the plugins below, in order. Each starts with a production sweep
    scoped to that plugin (reconciler activity, backend exceptions, failed
    runs), so the first invariants are ones production has already broken or
@@ -101,7 +109,7 @@ where the code makes them obvious.
 | 7 | `container_execution` | A command is claimed by exactly one execution backend. A fail-closed workload policy never falls back to local execution. |
 | 8 | `plugin_runtime` | A plugin service process is owned by one worker at a time. A stopped or disabled plugin has no running process. |
 | 9 | `credential_store` | A lease stays inside its scope and purpose, expires, and is never handed to another Run. Revocation ends outstanding leases. |
-| 10 | `local_backups` | Already modelled (abandoned replication, recovery preflight). Moves first, as the pilot. |
+| 10 | `local_backups` | Abandoned replication and recovery preflight are modelled, in the plugin since the pilot. Retention and replication leases remain. |
 | 11 | `s3_backup_destination` | An uploaded backup is complete before it is recorded as present. |
 
 ### Tier 3: stateful operational plugins
@@ -189,8 +197,8 @@ little; their conformance is their specs.
 
 ## Open
 
-- Whether plugin models may mirror core methods at all, or only rely on core
-  models. The proposal above says: rely on core models only, so a core
+- NY53: whether plugin models may mirror core methods at all, or only rely on
+  core models. The spec currently allows only the plugin's own code, so a core
   refactor never makes a plugin's mirrors stale.
-- Whether third-party (non-bundled) plugins get the same layout. The tools
-  would pick them up from `plugins/*/formal/` either way.
+- NY54: whether third-party (non-bundled) plugins get the same layout. The
+  tools pick them up from `plugins/*/formal/` either way.

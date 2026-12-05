@@ -1,0 +1,21 @@
+# Which Ruby methods the local_backups Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: LocalBackupsModel/AbandonedReplication.lean
+  mirrors:
+  - path: app/services/local_backups/abandoned_replication_sweep.rb
+    owner: AbandonedReplicationSweep
+    method: call
+    sha: 6eb95e9d4b3da843
+- model: LocalBackupsModel/RecoveryPreflight.lean
+  mirrors:
+  - path: lib/local_backups/recovery.rb
+    owner: Preflight
+    method: unknown
+    sha: 965f6cdd8358c482
+  - path: lib/local_backups/recovery.rb
+    owner: Preflight
+    method: call
+    sha: 474100af82c272ae

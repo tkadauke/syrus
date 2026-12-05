@@ -11,9 +11,9 @@ RSpec.describe "Lean model mirrors" do
   let(:mirrors) { Syrus::FormalMirrors.mirrors(root) }
 
   it "names only models that exist" do
-    missing = mirrors.map(&:model).uniq.reject { |model| root.join("formal/SyrusModel", model).file? }
+    missing = mirrors.map(&:model_path).uniq.reject { |model| root.join(model).file? }
 
-    expect(missing).to be_empty, "formal/mirrors.yml names models that do not exist: #{missing.join(', ')}"
+    expect(missing).to be_empty, "a mirrors.yml names models that do not exist: #{missing.join(', ')}"
   end
 
   it "matches every mirrored method's source" do
@@ -88,6 +88,58 @@ RSpec.describe "Lean model mirrors" do
       write_manifest(method: "self.make")
 
       expect(described_class.current_sha(@dir, described_class.mirrors(@dir).first)).to be_present
+    end
+
+    # A plugin's models leave with the plugin (formal/PLUGINS.md): its
+    # manifest lives in plugins/<name>/formal/, with source paths relative to
+    # the plugin root and model names relative to that directory.
+    def write_plugin(name, body: ":fast")
+      plugin = @dir.join("plugins", name)
+      plugin.join("app").mkpath
+      plugin.join("formal").mkpath
+      plugin.join("app/gizmo.rb").write("class Gizmo\n  def turn = #{body}\nend\n")
+      plugin.join("formal/mirrors.yml").write({ "models" => [ { "model" => "GizmoModel/Gizmo.lean", "mirrors" => [
+        { "path" => "app/gizmo.rb", "owner" => "Gizmo", "method" => "turn" }
+      ] } ] }.to_yaml)
+      plugin
+    end
+
+    it "reads each plugin's manifest relative to that plugin" do
+      write_source(":fast")
+      write_manifest
+      write_plugin("gizmos")
+
+      plugin_mirror = described_class.mirrors(@dir).find { |mirror| mirror.owner == "Gizmo" }
+
+      expect(plugin_mirror).to have_attributes(source_path: "plugins/gizmos/app/gizmo.rb",
+                                               model_path: "plugins/gizmos/formal/GizmoModel/Gizmo.lean")
+      expect(described_class.current_sha(@dir, plugin_mirror)).to be_present
+    end
+
+    it "records plugin hashes in the plugin's own manifest and keeps its header" do
+      write_source(":fast")
+      write_manifest
+      plugin = write_plugin("gizmos")
+      plugin.join("formal/mirrors.yml").write("# gizmo models\n" + plugin.join("formal/mirrors.yml").read)
+
+      described_class.update!(@dir)
+
+      plugin_manifest = plugin.join("formal/mirrors.yml").read
+      expect(plugin_manifest).to start_with("# gizmo models\n")
+      expect(YAML.safe_load(plugin_manifest).dig("models", 0, "mirrors", 0, "sha")).to be_present
+      expect(@dir.join("formal/mirrors.yml").read).not_to include("Gizmo")
+    end
+
+    it "finds nothing of a deleted plugin" do
+      write_source(":fast")
+      write_manifest
+      plugin = write_plugin("gizmos")
+      described_class.update!(@dir)
+
+      FileUtils.rm_rf(plugin)
+
+      expect(described_class.mirrors(@dir).map(&:owner)).to eq([ "Widget" ])
+      expect(described_class.update!(@dir)).to be_empty
     end
 
     it "reports a mirrored method that no longer exists" do

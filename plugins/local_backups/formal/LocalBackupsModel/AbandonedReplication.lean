@@ -15,7 +15,7 @@ could still finish) and complete (every abandoned upload is released by the
 next pass).
 -/
 
-namespace SyrusModel
+namespace LocalBackupsModel
 namespace AbandonedReplication
 
 structure Upload where
@@ -53,4 +53,4 @@ theorem anonymous_destination_releases_nothing : ∀ u ∈ uploads, u.allDestina
   decide
 
 end AbandonedReplication
-end SyrusModel
+end LocalBackupsModel

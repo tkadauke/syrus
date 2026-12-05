@@ -2,12 +2,15 @@ require "digest"
 require "pathname"
 require "prism"
 require "yaml"
+require_relative "plugin_roots"
 
 module Syrus
   # Drift detection for the Lean models (formal/INTEGRATION.md, layer 2). Each
-  # model under formal/SyrusModel is a hand-written mirror of specific Ruby
-  # methods. formal/mirrors.yml records, per model, those methods and a hash
-  # of each method's source. When a mirrored method changes, the recorded hash
+  # model under formal/SyrusModel (and each plugin's under
+  # plugins/<name>/formal) is a hand-written mirror of specific Ruby methods.
+  # formal/mirrors.yml, and each plugin's own formal/mirrors.yml, record per
+  # model those methods and a hash of each method's source. When a mirrored
+  # method changes, the recorded hash
   # no longer matches and spec/architecture/formal_mirrors_spec.rb fails, so
   # the model is reviewed in the same change. After reviewing it,
   # `bin/formal-mirrors --update` records the new hashes.
@@ -18,28 +21,63 @@ module Syrus
   # (`def self.x`) are written with a leading "self.".
   module FormalMirrors
     MANIFEST = "formal/mirrors.yml".freeze
+    # A plugin's models leave with the plugin (formal/PLUGINS.md), so each
+    # plugin keeps its own manifest here, relative to the plugin directory.
+    # Plugins are discovered, never listed: a deleted plugin is not found.
+    PLUGIN_MANIFEST = "formal/mirrors.yml".freeze
 
-    Mirror = Data.define(:model, :path, :owner, :method, :sha) do
-      def label = "#{owner}#{method.start_with?('self.') ? '.' : '#'}#{method.delete_prefix('self.')} (#{path})"
+    # base: the directory source paths are relative to ("" for core).
+    # models_dir: the directory model names are relative to.
+    Manifest = Data.define(:path, :base, :models_dir)
+
+    Mirror = Data.define(:model, :path, :owner, :method, :sha, :base, :models_dir) do
+      def source_path = base.empty? ? path : "#{base}/#{path}"
+      def model_path = "#{models_dir}/#{model}"
+      def label = "#{owner}#{method.start_with?('self.') ? '.' : '#'}#{method.delete_prefix('self.')} (#{source_path})"
     end
 
     module_function
 
     def manifest_path(root) = Pathname.new(root).join(MANIFEST)
 
-    def mirrors(root)
-      data = YAML.safe_load_file(manifest_path(root))
-      Array(data.fetch("models")).flat_map do |entry|
-        Array(entry.fetch("mirrors")).map do |mirror|
-          Mirror.new(model: entry.fetch("model"), path: mirror.fetch("path"), owner: mirror.fetch("owner"),
-            method: mirror.fetch("method"), sha: mirror["sha"])
-        end
+    def manifests(root)
+      root = Pathname.new(root)
+      core = root.join(MANIFEST).file? ? [ Manifest.new(path: MANIFEST, base: "", models_dir: "formal/SyrusModel") ] : []
+      plugins = plugin_directories(root).filter_map do |directory|
+        next unless directory.join(PLUGIN_MANIFEST).file?
+
+        base = directory.relative_path_from(root).to_s
+        Manifest.new(path: "#{base}/#{PLUGIN_MANIFEST}", base: base, models_dir: "#{base}/formal")
       end
+      core + plugins
+    end
+
+    # Bundled plugins only, for now: whether third-party plugins' models are
+    # checked too is open (formal/PLUGINS.md, NY54).
+    def plugin_directories(root)
+      roots = Syrus::PluginRoots.new(application_root: root, external_path: nil, synced_path: nil)
+      roots.plugin_directories.select { |directory| roots.built_in?(directory) }
+    end
+
+    def mirrors(root)
+      manifests(root).flat_map { |manifest| manifest_mirrors(root, manifest) }
+    end
+
+    def manifest_mirrors(root, manifest)
+      data = YAML.safe_load_file(Pathname.new(root).join(manifest.path))
+      Array(data.fetch("models")).flat_map do |entry|
+        Array(entry.fetch("mirrors")).map { |mirror| build_mirror(entry, mirror, manifest) }
+      end
+    end
+
+    def build_mirror(entry, mirror, manifest)
+      Mirror.new(model: entry.fetch("model"), path: mirror.fetch("path"), owner: mirror.fetch("owner"),
+        method: mirror.fetch("method"), sha: mirror["sha"], base: manifest.base, models_dir: manifest.models_dir)
     end
 
     # The hash of the method's source, or nil when the method is not found.
     def current_sha(root, mirror)
-      source = method_source(Pathname.new(root).join(mirror.path), mirror.owner, mirror.method)
+      source = method_source(Pathname.new(root).join(mirror.source_path), mirror.owner, mirror.method)
       source && Digest::SHA256.hexdigest(source)[0, 16]
     end
 
@@ -70,22 +108,27 @@ module Syrus
     # The last segment of `Foo::Bar` or `Bar`.
     def constant_name(path) = path.slice.split("::").last
 
-    # Rewrites the manifest with current hashes. Returns the mirrors whose hash
-    # changed.
+    # Rewrites every manifest with current hashes, keeping each file's own
+    # leading comment. Returns the mirrors whose hash changed.
     def update!(root)
-      path = manifest_path(root)
-      data = YAML.safe_load_file(path)
+      manifests(root).flat_map { |manifest| update_manifest!(root, manifest) }
+    end
+
+    def update_manifest!(root, manifest)
+      path = Pathname.new(root).join(manifest.path)
+      raw = path.read
+      data = YAML.safe_load(raw)
       changed = []
       data.fetch("models").each do |entry|
         entry.fetch("mirrors").each do |mirror|
-          record = Mirror.new(model: entry.fetch("model"), path: mirror.fetch("path"), owner: mirror.fetch("owner"),
-            method: mirror.fetch("method"), sha: mirror["sha"])
+          record = build_mirror(entry, mirror, manifest)
           sha = current_sha(root, record) || raise(ArgumentError, "#{record.label} not found")
           changed << record unless sha == mirror["sha"]
           mirror["sha"] = sha
         end
       end
-      path.write(header + data.to_yaml.delete_prefix("---\n"))
+      leading = raw.lines.take_while { |line| line.start_with?("#") }.join
+      path.write((leading.empty? ? header : leading) + data.to_yaml.delete_prefix("---\n"))
       changed
     end
 

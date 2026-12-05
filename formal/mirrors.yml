@@ -95,22 +95,6 @@ models:
     owner: CiRepairSafety
     method: self.moot_block?
     sha: 20fa67127d5bc5d5
-- model: AbandonedReplication.lean
-  mirrors:
-  - path: plugins/local_backups/app/services/local_backups/abandoned_replication_sweep.rb
-    owner: AbandonedReplicationSweep
-    method: call
-    sha: 6eb95e9d4b3da843
-- model: RecoveryPreflight.lean
-  mirrors:
-  - path: plugins/local_backups/lib/local_backups/recovery.rb
-    owner: Preflight
-    method: unknown
-    sha: 965f6cdd8358c482
-  - path: plugins/local_backups/lib/local_backups/recovery.rb
-    owner: Preflight
-    method: call
-    sha: 474100af82c272ae
 - model: LandingUnitCycle.lean
   mirrors:
   - path: app/models/job_dependency.rb

@@ -10,7 +10,7 @@ Now each unknown fails unless the operator passes the flag named after that
 unknown (`--allow-unknown-<code>`), and then it is a warning.
 -/
 
-namespace SyrusModel
+namespace LocalBackupsModel
 namespace RecoveryPreflight
 
 inductive Unknown where
@@ -48,4 +48,4 @@ theorem one_flag_excuses_one :
       fails (fun w => w == u || w == v) (fun w => w == u) v = true := by decide
 
 end RecoveryPreflight
-end SyrusModel
+end LocalBackupsModel

@@ -12,7 +12,10 @@ cd formal
 lake build                 # checks every proof and every counterexample
 ```
 
-CI runs the same build on every change to `formal/`
+Plugins keep their own models in `plugins/<name>/formal/`, a Lake package that
+requires this one by path ([PLUGINS.md](PLUGINS.md)). Build one with
+`cd plugins/<name>/formal && lake build`. CI runs the core build and every
+plugin package's build on every change to `formal/` or `plugins/*/formal/`
 (`.github/workflows/formal-ci.yml`). How the models will stay in sync with the
 Ruby and plug into Syrus is planned in [INTEGRATION.md](INTEGRATION.md).
 
@@ -23,7 +26,9 @@ theorems depend only on Lean's standard axioms (`#print axioms`).
 ## Keeping a model in sync with the Ruby
 
 Each model mirrors specific Ruby methods, and `formal/mirrors.yml` records which
-ones, with a hash of each method's source. `spec/architecture/formal_mirrors_spec.rb`
+ones, with a hash of each method's source. A plugin's models are recorded in
+the plugin's own `formal/mirrors.yml`, with paths relative to the plugin root;
+`bin/formal-mirrors` checks and updates every manifest. `spec/architecture/formal_mirrors_spec.rb`
 fails with "`<Model>.lean` may be stale" when a mirrored method changes:
 
 1. Read the changed method next to the model it names.

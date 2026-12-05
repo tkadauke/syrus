@@ -1,0 +1,107 @@
+{
+  "areas": [
+    {
+      "id": "backups",
+      "title": "Backups",
+      "summary": "Retention, replication and recovery never delete, overwrite or restore the wrong thing."
+    }
+  ],
+  "items": [
+    {
+      "id": "backup-retention-safety",
+      "area": "backups",
+      "title": "Retention never deletes the protected, pinned, uploading or unreplicated backup",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "both",
+      "producer": "LocalBackups::Retention#claim_deletions!, ArtifactSource.pin/record_replication",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "M20 (NY21 open), F111",
+      "notes": "Safety holds: every gate is re-evaluated under Backup and Replication row locks, and replication serializes with deletion on the Backup row lock. Open liveness question: an abandoned upload (expired lease, destination gone) protects its backup forever (NY21). Closed 2026-11-30: NY21 (A) is implemented as F111. A replication whose lease expired and whose destination is gone is marked failed, so only an abandoned upload is released and deletion stays conservative otherwise."
+    },
+    {
+      "id": "backup-recovery-preflight",
+      "area": "backups",
+      "title": "Recovery never restores into a destination it has not established as compatible",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "LocalBackups::Recovery preflight checks",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "M21 (NY22 open), F112",
+      "notes": "Known mismatches (adapter, database major version, older application, missing or mismatched required plugin) block. Missing or unparseable version information only warns and still reports ready (NY22). Closed 2026-11-30: NY22 (A) is implemented as F112. Every unknown in the recovery preflight is a failure unless the operator passes an explicit flag named after it."
+    },
+    {
+      "id": "abandoned-replication-released",
+      "area": "backups",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "liveness",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "title": "An abandoned backup upload stops protecting its backup, and a live one never does",
+      "producer": "LocalBackups::AbandonedReplicationSweep; Syrus::Plugin::BackupDestination#identity/#configured?",
+      "done_by": "F111 (NY21)",
+      "notes": "AbandonedReplication.lean: safe (never releases a live upload) and complete once every destination is identified."
+    },
+    {
+      "id": "recovery-preflight-unknowns-block",
+      "area": "backups",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "title": "A restore token is issued only when every compatibility unknown was accepted by its own flag",
+      "producer": "LocalBackups::Recovery::Preflight; bin/disaster-recovery --allow-unknown-<code>",
+      "done_by": "F112 (NY22)",
+      "notes": "RecoveryPreflight.lean: a ready preflight has no unaccepted unknown, and one flag excuses only its own unknown."
+    }
+  ],
+  "needs_you": [
+    {
+      "id": "NY21",
+      "item": "backup-retention-safety",
+      "title": "Should an expired replication lease stop protecting a backup from deletion?",
+      "context": "LocalBackups::Retention never deletes a backup that has an uploading replication. Replication leases last six hours, are never renewed, and nothing expires them, so a replication whose worker died stays 'uploading' until the same destination re-pins after expiry. If the destination never comes back, for example because it was removed mid-upload, the backup is protected from retention and capacity reclamation forever. Letting expiry lift the protection would allow deleting an artifact under an upload that runs longer than the lease.",
+      "options": [
+        "A. Keep deletion conservative, and add a sweep that marks a replication 'failed' once its lease has expired and its destination is no longer configured, so only an abandoned upload is released.",
+        "B. Treat an uploading replication as protecting the backup only while its lease is active, and renew the lease while a long upload is running.",
+        "C. Keep as is: an abandoned upload pins its backup until an operator deletes it."
+      ],
+      "recommendation": "A. It never deletes under a live or recoverable upload, and it releases exactly the case that cannot recover on its own.",
+      "decision": "A (2026-11-22, answered on the lean-plan site): Keep deletion conservative, and add a sweep that marks a replication 'failed' once its lease has expired and its destination is no longer configured, so only an abandoned upload is released. Implemented as F111."
+    },
+    {
+      "id": "NY22",
+      "item": "backup-recovery-preflight",
+      "title": "Should recovery preflight block when it cannot establish compatibility, rather than warn?",
+      "context": "LocalBackups::Recovery preflight fails on a known mismatch: a different database adapter or major version, an older destination application, or a required plugin missing or at another version. But it only warns when information is missing: the destination's application version, database adapter or database version not supplied, no compatibility range in the bundle, or versions that do not parse. Warnings need no acknowledgement, so preflight reports 'ready' and a restore can proceed into a destination whose compatibility was never established. Restore replaces the database.",
+      "options": [
+        "A. Treat every unknown as a failure, and allow it only with an explicit operator flag (like the existing --break-glass-no-safety-backup), named after what is unknown.",
+        "B. Keep warnings, but require the operator to acknowledge the listed warnings by passing their codes before a restore starts.",
+        "C. Keep as is."
+      ],
+      "recommendation": "A, in line with NY13: an unknown is not a pass, and restore is destructive. The break-glass flag keeps the empty-instance and development cases possible on purpose.",
+      "decision": "A (2026-11-22, answered on the lean-plan site): Treat every unknown as a failure, and allow it only with an explicit operator flag (like the existing --break-glass-no-safety-backup), named after what is unknown. Implemented as F112."
+    }
+  ]
+}
