@@ -6126,6 +6126,26 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M108. Credential wrapper completions are recorded once, by the leasing run -- proved; long commands go unaudited (NY55)
+
+Found for formal/PLUGINS.md tier 2 (`credential_store`).
+
+**Invariant.** Every `syrus credential exec` / `ssh-agent` use has exactly one
+completion audit, recorded by the run that took the lease.
+
+**Proof.** `plugins/credential_store/formal/CredentialStoreModel/CompletionAudit.lean`:
+`at_most_one_completion` and `only_the_leasing_run`, over every sequence of
+up to three submissions from matching or foreign contexts and tools, before
+or after expiry. The unique `completion_of_event_id` index makes the check
+and insert one step.
+
+**Gap.** "Exactly one" does not hold for long commands. A lease lives at most
+two minutes, the child command is not bounded, and `validate_completion_audit!`
+refuses a completion after expiry, so a longer command goes unaudited and the
+CLI exits non-zero after a successful command (`long_command_unaudited`;
+a request spec probe got 422 "lease has expired" five minutes after issue).
+The plugin docs state the rule, so the change is the operator's call: NY55.
+
 ## M107. Execution routing picks one backend and never runs fail-closed work on the host — proved
 
 formal/PLUGINS.md tier 2 (`container_execution`). The decision is core's

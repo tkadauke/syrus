@@ -1,0 +1,19 @@
+# Which Ruby methods the credential_store Lean models mirror, with a hash of
+# each method source (Syrus::FormalMirrors). Paths are relative to the plugin
+# root, model names to this directory. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: CredentialStoreModel/CompletionAudit.lean
+  mirrors:
+  - path: app/controllers/api/v1/app/credential_store/leases_controller.rb
+    owner: LeasesController
+    method: validate_completion_audit!
+    sha: c15320d1b0a10c72
+  - path: app/controllers/api/v1/app/credential_store/leases_controller.rb
+    owner: LeasesController
+    method: audit_context_matches?
+    sha: 934a6f22ea37b06e
+  - path: app/controllers/api/v1/app/credential_store/leases_controller.rb
+    owner: LeasesController
+    method: expires_in_for
+    sha: 7cc1b0a5fb81925a
