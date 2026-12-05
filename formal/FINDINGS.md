@@ -5165,6 +5165,38 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F223. An unreachable GitHub repository read as one missing its files -- fixed
+
+Found for formal/PLUGINS.md tier 2 (`github_host`).
+
+**Invariant.** As F221: `NotFound` is final in the repository content chain,
+so the GitHub provider may say it only when the commit is reachable and
+really lacks the path. `GitMirrorModel.ContentChain` assumes exactly this
+of the upstream.
+
+**Counterexample.** `GithubHost::ContentProvider#read` turns
+`GithubClient#file_bytes_at`'s `nil` into `ContentNotFound`. GitHub answers
+the contents API with a plain 404 "Not Found" for a missing path *and* for a
+repository the credentials cannot see, for instance after an app
+installation lost access to it. `file_bytes_at` re-raised only "No commit
+found" and returned `nil` for every other 404. An unreachable repository
+therefore read as one without the file: `.syrus.yml` "missing", skills
+"absent", configuration silently defaulted.
+`GithubFileAnswer.before_unreachable_reads_missing` exhibits it.
+
+**Fix.** On a plain 404, `file_bytes_at` confirms the commit with
+`commit_tree_sha`, which raises `Octokit::NotFound` when it cannot be
+reached. The provider translates that to `ContentUnknownRevision`, so the
+read falls through, and with no other provider the caller gets an error,
+not "missing". Spec first: "raises when the commit itself cannot be
+reached, which is not a missing file". `children` already resolved the
+commit first, so it was not affected.
+
+**Proof.** Core `SyrusModel/GithubFileAnswer.lean` (`not_found_is_true`)
+and the plugin's `GithubHostModel/FileAnswer.lean`
+(`provider_not_found_is_true`), split so each mirrors only its own code
+(NY53).
+
 ## F222. Moving a Job into or out of an Epic could close a landing deadlock -- fixed
 
 Found by the other formal session while backfilling the LandingUnitCycle

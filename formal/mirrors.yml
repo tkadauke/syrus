@@ -725,3 +725,13 @@ models:
     owner: WorkflowWorkspaceRecovery
     method: live_execution?
     sha: '099f72eb1368db36'
+- model: GithubFileAnswer.lean
+  mirrors:
+  - path: app/services/github_client.rb
+    owner: GithubClient
+    method: file_bytes_at
+    sha: 7cbcd95346786db0
+  - path: app/services/github_client.rb
+    owner: GithubClient
+    method: commit_tree_sha
+    sha: 8c8d846c32692463

@@ -1,0 +1,46 @@
+{
+  "areas": [
+    {
+      "id": "github-host",
+      "title": "GitHub host",
+      "summary": "GitHub's \"not found\" is a final answer only when the commit is reachable and really lacks the path."
+    }
+  ],
+  "items": [
+    {
+      "id": "github-host-not-found-is-true",
+      "area": "github-host",
+      "title": "The provider's \"not found\" is true",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F223, FileAnswer",
+      "notes": "provider_not_found_is_true over every repository state (reachable, unreachable, unknown commit): a plain 404 is a missing file only once commit_tree_sha confirms the commit. Before, an unreachable repository read as missing files (provider_before_unreachable_reads_missing)."
+    },
+    {
+      "id": "github-host-truncated-not-decided",
+      "area": "github-host",
+      "title": "A truncated tree or listing is never used for a decision",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "tree and children raise ContentTruncated (an Unsupported, so it falls through and carries only a partial for display); callers that decide must not rescue it. Not yet checked across callers."
+    }
+  ],
+  "needs_you": []
+}

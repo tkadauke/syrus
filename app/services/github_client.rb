@@ -1062,13 +1062,18 @@ class GithubClient
   # when the path is not a file there. Files over the contents API's 1 MB
   # inline limit come back without content; those are fetched through the
   # git blob API instead of being returned empty. Raises Octokit::NotFound
-  # when the ref itself is unknown (message "No commit found for the ref").
+  # when the ref itself is unknown (message "No commit found for the ref"), and
+  # when the commit cannot be reached at all (repository access lost).
   def file_bytes_at(repo_slug, path, ref)
     result = begin
       track_rate_limits { @client.contents(repo_slug, path: path, ref: ref) }
     rescue Octokit::NotFound => e
       raise if e.message.include?("No commit found")
 
+      # GitHub says a plain "Not Found" for a missing file and for a
+      # repository these credentials cannot see. Only the first is a missing
+      # file: confirm the commit is reachable (raises Octokit::NotFound if not).
+      commit_tree_sha(repo_slug, ref)
       return nil
     end
     return nil unless result.respond_to?(:type) && result.type == "file"
