@@ -137,10 +137,10 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     lease = acquire_build
     provider_dispatch = Queue.new
     resume_provider = Queue.new
-    allow_any_instance_of(RuntimeSessions::Operation).to receive(:revalidate_provider_control!).and_wrap_original do |original|
+    allow_any_instance_of(RuntimeSessions::Operation).to receive(:call_provider_with_control).and_wrap_original do |original, &block|
       provider_dispatch << true
       resume_provider.pop
-      original.call
+      original.call(&block)
     end
     expect_any_instance_of(stub_runtime_provider_class).not_to receive(:build_or_reload)
 
@@ -159,6 +159,39 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
   ensure
     resume_provider << true if caller&.alive?
     caller&.join
+  end
+
+  it "makes operator abort wait for a provider mutation that already won dispatch" do
+    acquire_build
+    provider_started = Queue.new
+    finish_provider = Queue.new
+    events = Queue.new
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:build_or_reload) do
+      events << :provider_started
+      provider_started << true
+      finish_provider.pop
+      events << :provider_finished
+      { reloaded: true }
+    end
+
+    response = nil
+    caller = Thread.new { response = call(session_id: session.id) }
+    provider_started.pop
+    aborter = Thread.new do
+      RuntimeControlLease.abort_agent_control!(runtime_session: session, reason: "operator abort")
+      events << :abort_returned
+    end
+    expect(aborter.join(0.05)).to be_nil
+    finish_provider << true
+    caller.join
+    aborter.join
+
+    expect(response).not_to be_error
+    expect(3.times.map { events.pop }).to eq(%i[provider_started provider_finished abort_returned])
+  ensure
+    finish_provider << true if caller&.alive?
+    caller&.join
+    aborter&.join
   end
 
   it "returns an error for an unknown session" do

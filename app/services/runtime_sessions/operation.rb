@@ -86,8 +86,7 @@ module RuntimeSessions
       thread = Thread.new do
         begin
           ActiveRecord::Base.connection_pool.with_connection do
-            revalidate_provider_control!
-            queue << [ :succeeded, provider_call.call ]
+            queue << [ :succeeded, call_provider_with_control(&provider_call) ]
           end
         rescue Exception => error # rubocop:disable Lint/RescueException
           queue << [ :failed, error ]
@@ -157,17 +156,16 @@ module RuntimeSessions
       operation
     end
 
-    # The provider runs on a different thread from the durable operation
-    # write. Revalidate on that thread at its dispatch boundary so an operator
-    # abort that wins after operation creation still prevents provider I/O.
-    # Do not retain the row lock across the provider call: timeout recording
-    # and lease release must remain able to proceed when provider I/O hangs.
-    def revalidate_provider_control!
-      return unless @lease
+    # Provider mutation and operator abort serialize on a control barrier so an
+    # abort either revokes before dispatch or returns only after an already
+    # dispatched mutation finishes. The RuntimeSession row stays unlocked,
+    # allowing timeout state and late results to remain durable.
+    def call_provider_with_control
+      return yield unless @lease
 
-      @session.with_lock do
-        @session.reload(lock: true)
+      RuntimeSessions::ControlBarrier.call(@session) do
         RuntimeControlLease.require_active_operation_control!(@lease)
+        yield
       end
     end
 

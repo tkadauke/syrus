@@ -1,0 +1,49 @@
+require "digest"
+
+module RuntimeSessions
+  # Serializes provider mutation with operator abort without locking the
+  # RuntimeSession row needed by timeout reconciliation. Production uses a
+  # connection-scoped MySQL lock across pods; SQLite uses a process-safe file
+  # lock for local development and tests.
+  class ControlBarrier
+    MYSQL_WAIT_SECONDS = 300
+
+    class Unavailable < StandardError; end
+
+    def self.call(runtime_session, &block) = new(runtime_session).call(&block)
+
+    def initialize(runtime_session)
+      @runtime_session = runtime_session
+    end
+
+    def call
+      return with_local_lock { yield } unless connection.adapter_name.match?(/mysql/i)
+
+      acquired = connection.select_value("SELECT GET_LOCK(#{connection.quote(lock_name)}, #{MYSQL_WAIT_SECONDS})").to_i == 1
+      raise Unavailable, "runtime session #{@runtime_session.id} control barrier is busy" unless acquired
+
+      yield
+    ensure
+      connection.select_value("SELECT RELEASE_LOCK(#{connection.quote(lock_name)})") if acquired
+    end
+
+    private
+
+    def connection = ActiveRecord::Base.connection
+
+    def lock_name
+      "syrus:runtime:#{Digest::SHA256.hexdigest(@runtime_session.id.to_s)[0, 32]}"
+    end
+
+    def with_local_lock
+      directory = Rails.root.join("tmp", "runtime_operation_locks")
+      FileUtils.mkdir_p(directory)
+      File.open(directory.join("#{@runtime_session.id}.lock"), File::RDWR | File::CREAT, 0o600) do |file|
+        file.flock(File::LOCK_EX)
+        yield
+      ensure
+        file.flock(File::LOCK_UN)
+      end
+    end
+  end
+end
