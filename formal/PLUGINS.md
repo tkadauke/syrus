@@ -195,10 +195,12 @@ little; their conformance is their specs.
 | 67 | `javascript` |
 | 68 | `ios` |
 
-## Open
+## Decided
 
-- NY53: whether plugin models may mirror core methods at all, or only rely on
-  core models. The spec currently allows only the plugin's own code, so a core
-  refactor never makes a plugin's mirrors stale.
-- NY54: whether third-party (non-bundled) plugins get the same layout. The
-  tools pick them up from `plugins/*/formal/` either way.
+- NY53 (A, 2026-12-05): plugin models rely on core models and never mirror
+  core methods. A plugin's `mirrors.yml` names only paths inside the plugin,
+  so a core refactor never makes a plugin's mirrors stale. If a plugin proof
+  needs core behaviour no core model covers, the core model is what is
+  missing.
+- NY54 (C, 2026-12-05): third-party plugins are decided later. The tools
+  read only the built-in plugin root for now.
