@@ -104,6 +104,35 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     expect(call(session_id: session.id).content.first[:text]).to include("lease_required")
   end
 
+  it "rejects operator revocation racing between authorization and operation start" do
+    lease = acquire_build
+    authorized = Queue.new
+    resume_tool = Queue.new
+    allow(RuntimeControlLease).to receive(:require_agent_control!).and_wrap_original do |original, **arguments|
+      original.call(**arguments).tap do
+        authorized << true
+        resume_tool.pop
+      end
+    end
+    expect_any_instance_of(stub_runtime_provider_class).not_to receive(:build_or_reload)
+
+    response = nil
+    caller = Thread.new { response = call(session_id: session.id) }
+    authorized.pop
+    RuntimeControlLease.abort_agent_control!(runtime_session: session, reason: "operator abort")
+    resume_tool << true
+    caller.join
+
+    expect(response).to be_error
+    expect(response.content.first[:text]).to include("lease_required")
+    expect(lease.reload.state).to eq("cancelled")
+    expect(session.reload.state).to eq("failed")
+    expect(session.current_runtime_operation).to be_nil
+  ensure
+    resume_tool << true if caller&.alive?
+    caller&.join
+  end
+
   it "returns an error for an unknown session" do
     response = call(session_id: 999_999_999)
 
