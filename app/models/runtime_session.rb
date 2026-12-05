@@ -19,6 +19,7 @@ class RuntimeSession < ApplicationRecord
 
   validates :workspace_ref, :provider_key, :display_name, presence: true
   validates :state, inclusion: { in: STATES }
+  validate :execution_ownership_is_consistent
 
   scope :active, -> { where.not(state: %w[failed stopped]) }
   scope :primary, -> { where(primary: true) }
@@ -53,4 +54,15 @@ class RuntimeSession < ApplicationRecord
 
   def current_runtime_operation = RuntimeSessions::Operation.current(self)
   def runtime_operation_logs = RuntimeSessions::Operation.logs(self)
+
+  private
+
+  def execution_ownership_is_consistent
+    return if job.nil? && workflow.nil? && run.nil?
+
+    errors.add(:job, "must be present for workflow Runtime Sessions") unless job
+    errors.add(:workflow, "must belong to the owning Job") if workflow && workflow.job_id != job_id
+    errors.add(:run, "must belong to the owning Job") if run && run.job_id != job_id
+    errors.add(:run, "must belong to the recorded Workflow") if run && workflow && run.workflow_id != workflow_id
+  end
 end

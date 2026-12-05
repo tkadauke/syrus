@@ -14,8 +14,9 @@ module Coworkers
       return {} unless coworker
 
       # One-off runs must retain the chat they were launched from: that chat
-      # owns the authorized repository attachments and any Runtime Sessions
-      # created by the background agent. Scheduled runs intentionally fall
+      # owns the authorized repository attachments and remains the explicit
+      # operator-observation destination. Runtime execution ownership itself
+      # is Job-scoped. Scheduled runs intentionally fall
       # back to the coworker's main chat through BackgroundRunDestination.
       destination_chat = Coworkers::BackgroundRunDestination.for_workflow!(run.workflow)
       permission_entries = coworker.permission_rules.entries
