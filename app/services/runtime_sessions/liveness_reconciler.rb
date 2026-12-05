@@ -1,0 +1,149 @@
+module RuntimeSessions
+  # Reconciles durable RuntimeSession state with the provider resource it
+  # represents. A definitive negative probe is terminal; probe transport
+  # failures remain retryable so a busy worker or relay cannot falsely kill a
+  # healthy session.
+  class LivenessReconciler
+    LIVE_STATES = %w[building running idle].freeze
+    PROBE_TIMEOUT = 1.second
+    PROBE_ATTEMPTS = 2
+    LIVE_CACHE_TTL = 2.seconds
+    MAX_CONCURRENCY = 4
+    DIAGNOSTIC_KEY = "runtime_liveness"
+    @live_cache = {}
+    @live_cache_lock = Mutex.new
+
+    Result = Data.define(:status, :error) do
+      def live? = status == :live
+      def dead? = status == :dead
+      def inconclusive? = status == :inconclusive
+    end
+
+    class << self
+      def reconcile!(session, diagnostic_error: nil, use_cache: true)
+        return Result.new(status: :not_applicable, error: nil) unless LIVE_STATES.include?(session.state)
+        return Result.new(status: :live, error: nil) if use_cache && live_cached?(session)
+
+        provider_class = RuntimeSessionProviders.for(session.provider_key)
+        failure = nil
+        PROBE_ATTEMPTS.times do
+          invocation = Syrus::PluginInvocation.call(
+            extension_point: :runtime_session_provider,
+            provider: provider_class,
+            operation: :session_live?,
+            timeout: PROBE_TIMEOUT,
+            on_decline: false
+          ) { provider_class.new.session_live?(session.id) }
+
+          if invocation == true
+            cache_live!(session)
+            clear_transient_diagnostic!(session)
+            return Result.new(status: :live, error: nil)
+          end
+          if invocation == false
+            error = diagnostic_error || RuntimeSessionProviders::ConfigurationError.new(
+              "#{session.display_name} provider resource is missing or no longer reachable"
+            )
+            mark_dead!(session, error)
+            return Result.new(status: :dead, error: error)
+          end
+
+          failure = invocation
+        end
+
+        error = failure_error(failure)
+        record_inconclusive!(session, error)
+        Result.new(status: :inconclusive, error: error)
+      rescue RuntimeSessionProviders::ConfigurationError => error
+        record_inconclusive!(session, error)
+        Result.new(status: :inconclusive, error: error)
+      end
+
+      def reconcile_all!(sessions)
+        candidates = sessions.select { |session| LIVE_STATES.include?(session.state) }
+        candidates.each_slice(MAX_CONCURRENCY) do |slice|
+          threads = slice.map do |session|
+            Thread.new do
+              reconcile!(session)
+            ensure
+              ActiveRecord::Base.connection_handler.clear_active_connections!
+            end
+          end
+          threads.each(&:join)
+        end
+        sessions
+      end
+
+      private
+
+      def cache_key(session) = "runtime_session_liveness:#{session.id}:#{session.updated_at.to_f}"
+
+      def live_cached?(session)
+        return true if Rails.cache.read(cache_key(session))
+
+        @live_cache_lock.synchronize do
+          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          @live_cache.delete_if { |_key, expires_at| expires_at <= now }
+          expires_at = @live_cache[cache_key(session)]
+          expires_at && expires_at > now
+        end
+      end
+
+      def cache_live!(session)
+        Rails.cache.write(cache_key(session), true, expires_in: LIVE_CACHE_TTL)
+        @live_cache_lock.synchronize do
+          @live_cache[cache_key(session)] = Process.clock_gettime(Process::CLOCK_MONOTONIC) + LIVE_CACHE_TTL.to_f
+        end
+      end
+
+      def failure_error(failure)
+        return RuntimeSessionProviders::ConfigurationError.new("runtime provider liveness probe failed") unless failure
+
+        klass = failure.exception_class.to_s.safe_constantize
+        klass = RuntimeSessionProviders::ConfigurationError unless klass&.<=(StandardError)
+        klass.new(failure.message.presence || "runtime provider liveness probe #{failure.reason}")
+      end
+
+      def mark_dead!(session, error)
+        Rails.cache.delete(cache_key(session))
+        @live_cache_lock.synchronize { @live_cache.delete(cache_key(session)) }
+        persist_diagnostic!(session, status: "dead", error: error, terminal: true)
+      end
+
+      def record_inconclusive!(session, error)
+        persist_diagnostic!(session, status: "inconclusive", error: error, terminal: false)
+      end
+
+      def clear_transient_diagnostic!(session)
+        diagnostic = session.metadata[DIAGNOSTIC_KEY]
+        return unless diagnostic&.fetch("status", nil) == "inconclusive"
+
+        session.with_lock do
+          session.reload(lock: true)
+          metadata = session.metadata.deep_dup
+          metadata.delete(DIAGNOSTIC_KEY)
+          session.update!(metadata: metadata)
+        end
+      end
+
+      def persist_diagnostic!(session, status:, error:, terminal:)
+        message = "#{error.class}: #{error.message}"
+        session.with_lock do
+          session.reload(lock: true)
+          next unless LIVE_STATES.include?(session.state)
+
+          metadata = session.metadata.deep_dup
+          metadata[DIAGNOSTIC_KEY] = {
+            "status" => status,
+            "checked_at" => Time.current.iso8601,
+            "error_class" => error.class.name,
+            "message" => error.message
+          }
+          attributes = { metadata: metadata }
+          attributes.merge!(state: "failed", last_error: message) if terminal
+          session.update!(attributes)
+        end
+      end
+    end
+  end
+end

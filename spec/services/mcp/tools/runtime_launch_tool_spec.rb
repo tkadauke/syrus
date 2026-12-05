@@ -40,9 +40,53 @@ RSpec.describe Mcp::Tools::RuntimeLaunchTool, full_chat_access: :all do
     session
     allow_any_instance_of(stub_runtime_provider_class).to receive(:launch).and_raise("no dev server running")
 
-    response = call
+    response = call(session_id: session.id)
 
     expect(response).to be_error
     expect(response.content.first[:text]).to include("no dev server running")
+  end
+
+  it "durably reconciles a dead provider before launching" do
+    session
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:session_live?).and_return(false)
+    expect_any_instance_of(stub_runtime_provider_class).not_to receive(:launch)
+
+    response = call(session_id: session.id)
+
+    expect(response).to be_error
+    expect(response.content.first[:text]).to include("no longer live", "runtime_start")
+    expect(session.reload).to have_attributes(state: "failed")
+  end
+
+  it "keeps transient probe failures retryable" do
+    session
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:session_live?)
+      .and_raise(Errno::ECONNRESET, "relay reset")
+
+    response = call(session_id: session.id)
+
+    expect(response).to be_error
+    expect(response.content.first[:text]).to include("could not verify", "retry the action")
+    expect(session.reload).to have_attributes(state: "running", last_error: nil)
+  end
+
+  it "retains the original action exception when the provider dies after its probe" do
+    session
+    probes = 0
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:session_live?) do
+      probes += 1
+      probes == 1
+    end
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:launch)
+      .and_raise(Errno::ECONNREFUSED, "dev server refused the connection")
+
+    response = call(session_id: session.id)
+
+    expect(response).to be_error
+    expect(session.reload).to have_attributes(state: "failed")
+    expect(session.last_error).to include("Errno::ECONNREFUSED", "dev server refused the connection")
+    expect(session.metadata.fetch("runtime_liveness")).to include(
+      "status" => "dead", "error_class" => "Errno::ECONNREFUSED"
+    )
   end
 end

@@ -6,7 +6,7 @@ RSpec.describe RuntimeSessionPresenter do
     RuntimeSession.create!(
       repository: repository,
       workspace_ref: "workspace-a",
-      provider_key: "browser",
+      provider_key: "stub",
       display_name: "Browser",
       state: "running",
       primary: true,
@@ -14,13 +14,16 @@ RSpec.describe RuntimeSessionPresenter do
     )
   end
 
+  before { register_stub_runtime_provider! }
+  after { Syrus::PluginRegistry.reset! }
+
   describe ".session_payload" do
     it "shapes the session's public fields" do
       payload = described_class.session_payload(session)
 
       expect(payload).to include(
         id: session.id,
-        provider_key: "browser",
+        provider_key: "stub",
         display_name: "Browser",
         state: "running",
         primary: true,

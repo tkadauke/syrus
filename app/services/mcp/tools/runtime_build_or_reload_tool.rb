@@ -26,6 +26,7 @@ module Mcp::Tools
 
         session, error = resolve_runtime_session(chat_session, session_id)
         return error if error
+        return liveness_error if (liveness_error = runtime_liveness_error(session))
 
         current = RuntimeSessions::Operation.reconcile_expired!(session)
         return Mcp::Tools.success(runtime_session_payload(session)) if current&.fetch("state", nil) == "active"

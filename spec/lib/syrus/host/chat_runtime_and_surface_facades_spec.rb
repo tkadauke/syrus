@@ -14,7 +14,7 @@ RSpec.describe "Syrus::Host chat, runtime, preview and appearance facades" do
     PreviewPanelRecord: PreviewPanel, PreviewPanelVersionRecord: PreviewPanelVersion,
     PreviewCommandSource: PreviewCommandSource, PreviewProcessLauncher: PreviewProcessLauncher,
     RuntimeSessionRecord: RuntimeSession, RuntimeControlLease: RuntimeControlLease,
-    RuntimeSessionRegistry: RuntimeSessionProviders
+    RuntimeSessionRegistry: RuntimeSessionProviders, RuntimeSessionLiveness: RuntimeSessions::LivenessReconciler
   }.freeze
 
   it "aliases each facade onto its core value" do
