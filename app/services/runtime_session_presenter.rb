@@ -14,7 +14,8 @@ module RuntimeSessionPresenter
 
   def session_payload(session, reconcile_liveness: true)
     operation = RuntimeSessions::Operation.reconcile_expired!(session)
-    RuntimeSessions::LivenessReconciler.reconcile!(session) if reconcile_liveness
+    operation_active = operation&.fetch("state", nil) == "active"
+    RuntimeSessions::LivenessReconciler.reconcile!(session) if reconcile_liveness && !operation_active
 
     {
       id: session.id,
