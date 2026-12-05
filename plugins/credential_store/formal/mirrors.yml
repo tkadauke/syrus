@@ -17,3 +17,21 @@ models:
     owner: LeasesController
     method: expires_in_for
     sha: 7cc1b0a5fb81925a
+- model: CredentialStoreModel/LeaseGrant.lean
+  mirrors:
+  - path: app/services/credential_store/broker.rb
+    owner: Broker
+    method: resolve_credential!
+    sha: 9ecc8e724b22f493
+  - path: app/services/credential_store/broker.rb
+    owner: Broker
+    method: authorized_credential!
+    sha: c71c3470739218c8
+  - path: app/services/credential_store/broker.rb
+    owner: Broker
+    method: denial_reason_for
+    sha: b996a010042df762
+  - path: app/models/credential_store/credential_scope/base.rb
+    owner: Base
+    method: usable_by?
+    sha: 18d06485214a3772

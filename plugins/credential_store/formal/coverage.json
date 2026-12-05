@@ -54,9 +54,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "Broker#authorized_credential! and denial_reason_for; covered by specs, not yet modelled."
+      "status": "done",
+      "done_by": "LeaseGrant",
+      "notes": "resolves_usable_live, resolves_most_specific and ambiguous_iff_tie over every set of up to three same-named candidates across the four scopes; grant_needs_every_check for the denial chain. By design: revoking the most specific credential lets the name resolve to the next scope's, which must pass its own checks."
     }
   ],
   "needs_you": [
