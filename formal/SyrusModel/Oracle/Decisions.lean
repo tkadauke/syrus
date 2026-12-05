@@ -1,0 +1,284 @@
+import SyrusModel.AutoApproval
+import SyrusModel.TrainEvidence
+import SyrusModel.EpicTurn
+import SyrusModel.QueueExecution
+import SyrusModel.ReviewBarrier
+import SyrusModel.ReadySet
+import SyrusModel.PluginDeletion
+import SyrusModel.Oracle.Protocol
+
+/-!
+# The core pure decisions as oracle models (formal/ORACLE.md, step 2)
+
+Each model's answer is the model's own definition on decoded input, and its
+`cases` are every small input, so `syrus_oracle fixture <name>` writes the
+committed `formal/fixtures/<name>.json` that a spec under `spec/formal/`
+compares with the Ruby. Input and output field names are the Ruby-facing
+names the specs read; the codecs below map them to the model's types.
+-/
+
+namespace SyrusModel
+namespace Oracle
+
+open Lean
+
+/-! ## Codecs for the models' enumerations -/
+
+def autoApprovalJobTable : List (AutoApproval.J × String) :=
+  [(.running, "running"), (.implemented, "implemented"), (.approved, "approved"), (.failed, "failed")]
+instance : ToJson AutoApproval.J := ⟨enumToJson autoApprovalJobTable⟩
+instance : FromJson AutoApproval.J := ⟨enumFromJson "job state" autoApprovalJobTable⟩
+
+def ancestryTable : List (TrainEvidence.Anc × String) :=
+  [(.ancestor, "ancestor"), (.notAncestor, "not_ancestor"), (.indeterminate, "indeterminate")]
+instance : ToJson TrainEvidence.Anc := ⟨enumToJson ancestryTable⟩
+instance : FromJson TrainEvidence.Anc := ⟨enumFromJson "ancestry" ancestryTable⟩
+
+/-- An Epic child's implementation Workflow; the model's `done` is Ruby's
+`succeeded`. -/
+def epicWorkflowTable : List (EpicTurn.W × String) :=
+  [(.queued, "queued"), (.running, "running"), (.failed, "failed"), (.done, "succeeded")]
+instance : ToJson EpicTurn.W := ⟨enumToJson epicWorkflowTable⟩
+instance : FromJson EpicTurn.W := ⟨enumFromJson "workflow state" epicWorkflowTable⟩
+
+def stepKindTable : List (ReadySet.K × String) := [(.serial, "serial"), (.parallel, "parallel")]
+instance : ToJson ReadySet.K := ⟨enumToJson stepKindTable⟩
+instance : FromJson ReadySet.K := ⟨enumFromJson "step kind" stepKindTable⟩
+
+/-- A Step's state; the model's `done` is Ruby's `succeeded`. -/
+def stepStateTable : List (ReadySet.St × String) := [(.queued, "queued"), (.running, "running"), (.done, "succeeded")]
+instance : ToJson ReadySet.St := ⟨enumToJson stepStateTable⟩
+instance : FromJson ReadySet.St := ⟨enumFromJson "step state" stepStateTable⟩
+
+def verdictTable : List (PluginDeletion.Verdict × String) :=
+  [(.safe, "safe"), (.needsRun, "needs_run"), (.broken, "broken")]
+instance : ToJson PluginDeletion.Verdict := ⟨enumToJson verdictTable⟩
+instance : FromJson PluginDeletion.Verdict := ⟨enumFromJson "verdict" verdictTable⟩
+
+/-- A node's owner: `"core"`, or `"p<n>"` for plugin `n`. -/
+instance : ToJson PluginDeletion.Owner where
+  toJson
+    | .core => "core"
+    | .plugin p => toJson s!"p{p}"
+
+instance : FromJson PluginDeletion.Owner where
+  fromJson? j := do
+    let name ← j.getStr?
+    if name == "core" then pure .core
+    else match (name.drop 1).toNat? with
+      | some p => if name.startsWith "p" then pure (.plugin p) else throw s!"unknown owner {name.quote}"
+      | none => throw s!"unknown owner {name.quote}"
+
+/-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
+
+structure AutoApprovalInput where
+  job_state : AutoApproval.J
+  pull_request : Bool
+  deriving ToJson, FromJson
+
+structure AutoApprovalOutput where
+  job_state_after : AutoApproval.J
+  deriving ToJson, FromJson
+
+/-- As `AutoApproval.approveNew`: the Job's state afterwards, for every Job
+state with and without a PR. -/
+def autoApproval : Model :=
+  Model.ofFn "auto_approval" .fixture
+    (fun (i : AutoApprovalInput) =>
+      let s : AutoApproval.S := { job := i.job_state, pr := i.pull_request, gradersPassed := true, active := true }
+      ({ job_state_after := (AutoApproval.approveNew s).job } : AutoApprovalOutput))
+    (autoApprovalJobTable.flatMap fun (job, _) => [true, false].map fun pr => ⟨job, pr⟩)
+
+/-! ## `train_evidence`: `Steps::MergeTrainLand#member_landed?` -/
+
+structure TrainEvidenceInput where
+  recorded : Bool
+  ancestry : TrainEvidence.Anc
+  recent_build : Bool
+  patch_equivalent : Bool
+  rebased_into_integration : Bool
+  deriving ToJson, FromJson
+
+structure TrainEvidenceOutput where
+  landed : Bool
+  deriving ToJson, FromJson
+
+/-- As `TrainEvidence.landed`, over every combination of its evidence. -/
+def trainEvidence : Model :=
+  Model.ofFn "train_evidence" .fixture
+    (fun (i : TrainEvidenceInput) =>
+      let m : TrainEvidence.Member :=
+        { recorded := i.recorded, anc := i.ancestry, recentBuild := i.recent_build,
+          patchEquivalent := i.patch_equivalent, rebasedIntoIntegration := i.rebased_into_integration }
+      ({ landed := TrainEvidence.landed m } : TrainEvidenceOutput))
+    (TrainEvidence.allMembers.map fun m =>
+      ⟨m.recorded, m.anc, m.recentBuild, m.patchEquivalent, m.rebasedIntoIntegration⟩)
+
+/-! ## `epic_turn`: `StepDispatcher.epic_sibling_blocking?` -/
+
+structure EpicTurnInput where
+  /-- Each child's implementation Workflow, in creation order. -/
+  states : List EpicTurn.W
+  candidate : Nat
+  deriving ToJson, FromJson
+
+structure EpicTurnOutput where
+  may_start : Bool
+  deriving ToJson, FromJson
+
+/-- As `EpicTurn.mayStart` (the Ruby's `!epic_sibling_blocking?`), for a linear
+Epic of three children, every state of each child's Workflow, and every queued
+candidate. No Job dependencies: the Ruby's skip of a queued child that waits on
+a queued sibling is not modelled. -/
+def epicTurn : Model :=
+  let states := epicWorkflowTable.map (·.1)
+  Model.ofPartial "epic_turn" .fixture
+    (fun (i : EpicTurnInput) =>
+      if h : i.candidate < i.states.length then
+        .ok ({ may_start := EpicTurn.mayStart (fun k : Fin i.states.length => i.states[k]) ⟨i.candidate, h⟩ } :
+          EpicTurnOutput)
+      else .error s!"candidate {i.candidate} is not one of {i.states.length} children")
+    (states.flatMap fun a => states.flatMap fun b => states.flatMap fun c =>
+      let l := [a, b, c]
+      (List.range 3).filterMap fun i => if l[i]? == some .queued then some ⟨l, i⟩ else none)
+
+/-! ## `orphaned_queue_job`: `WorkEngine::Reconciler#orphaned_queue_job?` -/
+
+structure OrphanedQueueJobInput where
+  ready : Bool
+  claimed : Bool
+  scheduled : Bool
+  blocked : Bool
+  failed : Bool
+  old : Bool
+  deriving ToJson, FromJson
+
+structure OrphanedQueueJobOutput where
+  orphaned : Bool
+  deriving ToJson, FromJson
+
+/-- As `QueueExecution.orphaned`, over every combination of the five
+SolidQueue execution flags and the job's age. -/
+def orphanedQueueJob : Model :=
+  let bools := [true, false]
+  Model.ofFn "orphaned_queue_job" .fixture
+    (fun (i : OrphanedQueueJobInput) =>
+      let flags : QueueExecution.Flags :=
+        { ready := i.ready, claimed := i.claimed, scheduled := i.scheduled, blocked := i.blocked, failed := i.failed }
+      ({ orphaned := QueueExecution.orphaned flags i.old } : OrphanedQueueJobOutput))
+    (bools.flatMap fun r => bools.flatMap fun c => bools.flatMap fun s => bools.flatMap fun b =>
+      bools.flatMap fun f => bools.map fun old => ⟨r, c, s, b, f, old⟩)
+
+/-! ## `review_barrier`: `Workflows::ImmutableReviewHeadBarrier.satisfied_for?` -/
+
+structure ReviewBarrierInput where
+  tracked_head : Bool
+  succeeded : Bool
+  approved : Bool
+  reacted_without_head_change : Bool
+  exhausted_for_head : Bool
+  deriving ToJson, FromJson
+
+structure ReviewBarrierOutput where
+  satisfied : Bool
+  deriving ToJson, FromJson
+
+/-- As `ReviewBarrier.satisfied` for one required review, over every
+combination of its evidence. -/
+def reviewBarrier : Model :=
+  Model.ofFn "review_barrier" .fixture
+    (fun (i : ReviewBarrierInput) =>
+      let e : ReviewBarrier.Evidence :=
+        { tracked := i.tracked_head, succeeded := i.succeeded, approved := i.approved,
+          reactedWithoutHeadChange := i.reacted_without_head_change, exhaustedForHead := i.exhausted_for_head }
+      ({ satisfied := ReviewBarrier.satisfied e } : ReviewBarrierOutput))
+    (ReviewBarrier.allEvidence.map fun e =>
+      ⟨e.tracked, e.succeeded, e.approved, e.reactedWithoutHeadChange, e.exhaustedForHead⟩)
+
+/-! ## `ready_set`: `StepDispatcher#distributed_ready_set` -/
+
+structure ReadyStepJson where
+  kind : ReadySet.K
+  state : ReadySet.St
+  ready : Bool
+  deriving ToJson, FromJson
+
+structure ReadySetInput where
+  steps : List ReadyStepJson
+  /-- 0 scans from the start; c > 0 is the position after a Step at position
+  c - 1 that just finished. -/
+  cursor : Nat
+  deriving ToJson, FromJson
+
+structure ReadySetOutput where
+  ready_set : List Nat
+  deriving ToJson, FromJson
+
+/-- The eight Step variants the scan distinguishes: serial or parallel, and
+queued-ready, queued-not-ready, running or done. -/
+def readyStepVariants : List ReadyStepJson :=
+  [ReadySet.K.serial, .parallel].flatMap fun k =>
+    [⟨k, .queued, true⟩, ⟨k, .queued, false⟩, ⟨k, .running, false⟩, ⟨k, .done, false⟩]
+
+/-- As `ReadySet.readySet`, for every Workflow of three Steps and every
+cursor. -/
+def readySet : Model :=
+  Model.ofFn "ready_set" .fixture
+    (fun (i : ReadySetInput) =>
+      let steps : List ReadySet.Step := i.steps.map fun s => { k := s.kind, st := s.state, ready := s.ready }
+      ({ ready_set := ReadySet.readySet steps i.cursor } : ReadySetOutput))
+    (readyStepVariants.flatMap fun a => readyStepVariants.flatMap fun b => readyStepVariants.flatMap fun c =>
+      (List.range 4).map fun cursor => ⟨[a, b, c], cursor⟩)
+
+/-! ## `plugin_deletion`: `Formal::PluginDeletion.verdict` -/
+
+structure PluginDeletionInput where
+  /-- Each node's owner, by node index. -/
+  owners : List PluginDeletion.Owner
+  /-- Whether plugin 1 hard-depends on plugin 0. -/
+  dependent : Bool
+  target : PluginDeletion.Owner
+  edges : List (Nat × Nat)
+  unknown_from : List Nat
+  deriving ToJson, FromJson
+
+structure PluginDeletionOutput where
+  /-- The plugins deleting the target removes (it and its dependents). -/
+  removed : List PluginDeletion.Owner
+  verdict : PluginDeletion.Verdict
+  deriving ToJson, FromJson
+
+def pluginDeletionAnswer (i : PluginDeletionInput) : Except String PluginDeletionOutput :=
+  match i.target with
+  | .core => .error "the deletion target must be a plugin"
+  | .plugin target =>
+    let plugins := (i.owners.filterMap fun | .plugin p => some p | .core => none).eraseDups
+    let deps : PluginDeletion.PluginDeps := fun q => if i.dependent && q == 1 then [0] else []
+    let removed := PluginDeletion.removedPlugins plugins deps target plugins.length
+    let g : PluginDeletion.Graph := ⟨fun v => i.owners.getD v .core, i.edges⟩
+    .ok { removed := removed.map .plugin, verdict := PluginDeletion.decide_with_unknowns g removed i.unknown_from }
+
+/-- As `PluginDeletion.decide_with_unknowns`, on three nodes owned by core,
+plugin 0 and plugin 1: every edge set, both dependency shapes, both deletion
+targets, and every choice of at most one node with an unresolved edge. -/
+def pluginDeletion : Model :=
+  let owners : List PluginDeletion.Owner := [.core, .plugin 0, .plugin 1]
+  let pairs := [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)]
+  let edgeSets := (List.range 64).map fun mask => (List.range 6).filterMap fun i =>
+    if (mask / (2 ^ i)) % 2 == 1 then pairs[i]? else none
+  Model.ofPartial "plugin_deletion" .fixture pluginDeletionAnswer
+    ([false, true].flatMap fun dependent => [0, 1].flatMap fun target =>
+      edgeSets.flatMap fun edges => [[], [0], [1], [2]].map fun unknownFrom =>
+        ⟨owners, dependent, .plugin target, edges, unknownFrom⟩)
+
+/-- The core decision models, in fixture order. -/
+def decisionModels : List Model :=
+  [autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion]
+
+-- Every listed input of every model has an answer, and each fixture has the
+-- size its spec expects.
+#guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 48, 48, 64, 32, 2048, 1024]
+
+end Oracle
+end SyrusModel

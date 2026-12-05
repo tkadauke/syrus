@@ -29,11 +29,30 @@ private def negation : Model := Model.ofFn "negation" .fixture (fun b : Bool => 
 
 #guard (negation.answer (toJson true)).toOption == some (toJson false)
 #guard (negation.answer (toJson "x")).toOption.isNone
-#guard (negation.fixture negation.fixtureInputs).toOption == some (Json.mkObj [
-  ("model", "negation"), ("mode", "fixture"),
-  ("cases", Json.arr #[
-    Json.mkObj [("input", true), ("output", false)],
-    Json.mkObj [("input", false), ("output", true)]])])
+#guard (negation.fixtureCases negation.fixtureInputs).toOption == some [
+  Json.mkObj [("input", true), ("output", false)],
+  Json.mkObj [("input", false), ("output", true)]]
+
+-- The fixture text is one case per line and parses back to the document.
+#guard negation.fixtureText [Json.mkObj [("input", true), ("output", false)]] ==
+  "{\"model\": \"negation\", \"mode\": \"fixture\", \"cases\": [\n  {\"input\":true,\"output\":false}\n]}\n"
+#guard (Json.parse (negation.fixtureText [Json.mkObj [("input", true), ("output", false)], toJson 3])).toOption ==
+  some (Json.mkObj [("model", "negation"), ("mode", "fixture"),
+    ("cases", Json.arr #[Json.mkObj [("input", true), ("output", false)], toJson 3])])
+#guard (Json.parse (negation.fixtureText [])).toOption ==
+  some (Json.mkObj [("model", "negation"), ("mode", "fixture"), ("cases", Json.arr #[])])
+
+-- Enumerations decode only their listed names.
+private def colours : List (Bool × String) := [(true, "red"), (false, "blue")]
+#guard enumToJson colours false == toJson "blue"
+#guard (enumFromJson "colour" colours (toJson "red")).toOption == some true
+#guard (enumFromJson "colour" colours (toJson "green")).toOption.isNone
+
+-- A partial model rejects an input it cannot answer.
+private def half : Model := Model.ofPartial "half" .fixture
+  (fun n : Nat => if n % 2 == 0 then .ok (n / 2) else .error "odd") [0, 2]
+#guard (half.answer (toJson 4)).toOption == some (toJson 2)
+#guard (half.answer (toJson 3)).toOption.isNone
 
 /-- A sampled model's committed fixture is its boundary cases, then the
 committed sample. -/

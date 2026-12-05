@@ -8,7 +8,3 @@ name = "SyrusModel"
 [[lean_exe]]
 name = "syrus_oracle"
 root = "SyrusModel.Oracle.Main"
-
-[[lean_exe]]
-name = "syrus_fixtures"
-root = "Fixtures"

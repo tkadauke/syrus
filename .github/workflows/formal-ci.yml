@@ -68,12 +68,17 @@ jobs:
           fi
 
       - name: Conformance fixtures match the models
-        # formal/fixtures/*.json are the models' answers that spec/formal/
-        # compares with the Ruby (formal/INTEGRATION.md, layer 3). A model
-        # change must regenerate them: `lake exe syrus_fixtures <name>`.
+        # Each package's fixtures/*.json are its oracle's answers that a
+        # conformance spec compares with the Ruby (formal/ORACLE.md). A model
+        # change must regenerate them: `formal/regenerate-fixtures`. A model
+        # the oracle lists without a committed fixture shows as untracked,
+        # and a fixture no model lists any more as deleted.
         run: |
-          lake build syrus_fixtures
-          for name in $(lake exe syrus_fixtures); do
-            lake exe syrus_fixtures "$name" > "fixtures/$name.json"
-          done
-          git diff --exit-code -- fixtures
+          ./regenerate-fixtures
+          changes=$(git status --porcelain -- fixtures ':(glob)../plugins/*/formal/fixtures/**')
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            git diff -- fixtures ':(glob)../plugins/*/formal/fixtures/**' | head -200
+            echo "::error::Conformance fixtures are stale; run formal/regenerate-fixtures and commit the result." >&2
+            exit 1
+          fi

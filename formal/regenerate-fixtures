@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Regenerates every formal package's committed conformance fixtures from its
+# oracle (formal/ORACLE.md): core formal/ with syrus_oracle, and each
+# plugins/<name>/formal/ that defines <name>_oracle. Every model the oracle
+# lists as `fixture` or `sampled` gets fixtures/<model>.json; fixtures no
+# model lists any more are deleted. Formal CI runs this and fails on any
+# change, so a model change commits its regenerated fixture.
+#
+# Needs lake and jq. Run from anywhere.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+regenerate() {
+  local package=$1 exe=$2
+  grep -q "^name = \"$exe\"" "$package/lakefile.toml" || return 0
+  (
+    cd "$package"
+    lake build "$exe" >/dev/null
+    local oracle=".lake/build/bin/$exe"
+    rm -f fixtures/*.json
+    for model in $("$oracle" list | jq -r '.models[] | select(.mode != "simulator") | .name'); do
+      mkdir -p fixtures
+      "$oracle" fixture "$model" > "fixtures/$model.json"
+      echo "$package/fixtures/$model.json"
+    done
+  )
+}
+
+regenerate . syrus_oracle
+# Plugins are found by globbing, so a deleted plugin is simply absent
+# (formal/PLUGINS.md). A plugin's oracle is named after its directory.
+for lakefile in ../plugins/*/formal/lakefile.toml; do
+  [ -e "$lakefile" ] || continue
+  package=$(dirname "$lakefile")
+  regenerate "$package" "$(basename "$(dirname "$package")")_oracle"
+done

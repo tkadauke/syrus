@@ -2,12 +2,13 @@
 
 Design for extending the conformance layer (INTEGRATION.md, layer 3) from
 seven hand-written fixtures to every mirrored model, core and plugin. Status:
-step 1 built (the protocol and core `syrus_oracle`); the rest proposed.
+steps 1 and 2 built (the protocol, core `syrus_oracle`, and the seven
+fixtures ported to it); the rest proposed.
 
 ## The problem
 
 A proof is about the model. Conformance checks that the model is the code.
-Today that check exists in two disconnected forms:
+Before this design, that check existed in two disconnected forms:
 
 - **Fixtures.** `formal/Fixtures.lean` (`syrus_fixtures`) prints the model's
   answer over every small input for seven pure decisions. A spec in

@@ -28,7 +28,13 @@ module Syrus
 
     # base: the directory source paths are relative to ("" for core).
     # models_dir: the directory model names are relative to.
-    Manifest = Data.define(:path, :base, :models_dir)
+    Manifest = Data.define(:path, :base, :models_dir) do
+      # The Lake package directory: formal/ for core, <plugin>/formal for a
+      # plugin (formal/ORACLE.md).
+      def package_dir = base.empty? ? File.dirname(path) : models_dir
+      # Where the package's oracle writes its committed fixtures.
+      def fixtures_dir = "#{package_dir}/fixtures"
+    end
 
     Mirror = Data.define(:model, :path, :owner, :method, :sha, :base, :models_dir) do
       def source_path = base.empty? ? path : "#{base}/#{path}"

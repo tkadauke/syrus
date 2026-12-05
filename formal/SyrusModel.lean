@@ -112,4 +112,5 @@ import SyrusModel.StepReopen
 import SyrusModel.WorkspaceLoss
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Kernel
+import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Examples

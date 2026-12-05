@@ -97,6 +97,30 @@ def Model.ofFn {α β : Type} [FromJson α] [ToJson α] [ToJson β] (name : Stri
   sample seed count := (sample seed count).map toJson
   committed := committed
 
+/-- A model from a function that can reject a decodable input (an index out
+of range, a plugin where core is not allowed). -/
+def Model.ofPartial {α β : Type} [FromJson α] [ToJson α] [ToJson β] (name : String) (mode : Mode)
+    (f : α → Except String β) (cases : List α := []) : Model where
+  name := name
+  mode := mode
+  answer j := do
+    let a ← fromJson? j
+    let b ← f a
+    pure (toJson b)
+  cases := cases.map toJson
+
+/-- JSON for a finite enumeration, as a table of names. -/
+def enumToJson {α : Type} [BEq α] (table : List (α × String)) (a : α) : Json :=
+  match table.find? (·.1 == a) with
+  | some (_, name) => toJson name
+  | none => Json.null
+
+def enumFromJson {α : Type} (what : String) (table : List (α × String)) (j : Json) : Except String α := do
+  let name ← j.getStr?
+  match table.find? (·.2 == name) with
+  | some (a, _) => pure a
+  | none => throw s!"unknown {what} {name.quote}; known: {table.map (·.2)}"
+
 /-- The inputs of the committed fixture. A `simulator` model has none: its
 inputs come from real records. -/
 def Model.fixtureInputs (m : Model) : List Json :=
@@ -105,12 +129,18 @@ def Model.fixtureInputs (m : Model) : List Json :=
   | .sampled => m.cases ++ m.sample m.committed.1 m.committed.2
   | .simulator => []
 
-/-- A fixture document for these inputs. -/
-def Model.fixture (m : Model) (inputs : List Json) : Except String Json := do
-  let cases ← inputs.mapM fun input => do
+/-- One `{"input", "output"}` case per input. -/
+def Model.fixtureCases (m : Model) (inputs : List Json) : Except String (List Json) :=
+  inputs.mapM fun input => do
     let output ← m.answer input
     pure (Json.mkObj [("input", input), ("output", output)])
-  pure (Json.mkObj [("model", toJson m.name), ("mode", toJson m.mode), ("cases", Json.arr cases.toArray)])
+
+/-- The fixture document: `model`, `mode` and `cases`, one compact case per
+line so a model change shows as a readable diff. -/
+def Model.fixtureText (m : Model) (cases : List Json) : String :=
+  let header := "{\"model\": " ++ (toJson m.name).compress ++ ", \"mode\": " ++ (toJson m.mode).compress ++ ", \"cases\": ["
+  let body := ",\n".intercalate (cases.map fun c => "  " ++ c.compress)
+  if cases.isEmpty then header ++ "]}\n" else header ++ "\n" ++ body ++ "\n]}\n"
 
 def listing (models : List Model) : Json :=
   Json.mkObj [("models", Json.arr (models.map fun m =>
@@ -139,14 +169,19 @@ private def answerStdin (m : Model) : IO UInt32 := do
     let out ← Json.parse input >>= m.answer
     pure (Json.mkObj [("output", out)]))
 
+private def emitFixture (m : Model) (inputs : List Json) : IO UInt32 :=
+  match m.fixtureCases inputs with
+  | .ok cases => do IO.print (m.fixtureText cases); return 0
+  | .error e => emitError e 2
+
 private def printFixture (m : Model) : IO UInt32 :=
   if m.mode == .simulator then emitError s!"{m.name} is a simulator model and has no fixture" 1
-  else emit (m.fixture m.fixtureInputs)
+  else emitFixture m m.fixtureInputs
 
 private def printSample (m : Model) (seed count : String) : IO UInt32 :=
   match seed.toNat?, count.toNat? with
   | some s, some c =>
-    if m.mode == .sampled then emit (m.fixture (m.cases ++ m.sample s c))
+    if m.mode == .sampled then emitFixture m (m.cases ++ m.sample s c)
     else emitError s!"{m.name} is not a sampled model" 1
   | _, _ => emitError usage 1
 

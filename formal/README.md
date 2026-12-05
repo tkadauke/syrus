@@ -46,21 +46,27 @@ the hashing reads Ruby only.
 
 ## Checking a model against the code
 
-For a pure decision function, `formal/Fixtures.lean` writes the model's answer
-over every small input to `formal/fixtures/<name>.json`, and a spec under
-`spec/formal/` runs the real Ruby on the same inputs and compares. That is the
-check a proof cannot make: that the model is the code.
+For a pure decision function, the package's oracle writes the model's answer
+over every small input to `fixtures/<name>.json`, one `{"input", "output"}`
+case per line, and a spec under `spec/formal/` runs the real Ruby on the same
+inputs and compares. That is the check a proof cannot make: that the model is
+the code. [ORACLE.md](ORACLE.md) has the protocol and the plan for the
+remaining models.
 
 ```sh
-lake build syrus_fixtures
-lake exe syrus_fixtures                 # lists the fixtures
-lake exe syrus_fixtures auto_approval > fixtures/auto_approval.json
+lake build syrus_oracle
+.lake/build/bin/syrus_oracle list                    # every model and its mode
+.lake/build/bin/syrus_oracle fixture auto_approval   # one fixture
+./regenerate-fixtures                                # every package's fixtures
 ```
 
-Formal CI regenerates every fixture and fails if a committed one differs, so a
-model change regenerates its fixture in the same change. To add one, write a
-function in `Fixtures.lean` that prints the cases, add it to `Fixtures.all`,
-generate the file, and add the spec.
+Formal CI runs `regenerate-fixtures` and fails if a committed fixture differs,
+is missing or is no longer listed, so a model change regenerates its fixture in
+the same change. To add one: in `SyrusModel/Oracle/Decisions.lean`, give the
+model typed input and output records (their field names are the keys the spec
+reads) and a `Model.ofFn` or `Model.ofPartial` with every small input as
+`cases`; add it to `decisionModels`; run `./regenerate-fixtures`; and write the
+spec with `FormalConformance.cases("<name>")`.
 
 ## What is modelled
 
