@@ -117,3 +117,4 @@ import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Gates
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Examples
+import SyrusModel.GithubFileAnswer

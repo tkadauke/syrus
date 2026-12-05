@@ -1,0 +1,16 @@
+# Which Ruby methods the github_host Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. The client decision underneath
+# (GithubClient#file_bytes_at) is core's SyrusModel/GithubFileAnswer.lean.
+# When a hash goes stale, review the model, then run `bin/formal-mirrors --update`.
+models:
+- model: GithubHostModel/FileAnswer.lean
+  mirrors:
+  - path: app/services/github_host/content_provider.rb
+    owner: ContentProvider
+    method: read
+    sha: aefb6e7b1df62df8
+  - path: app/services/github_host/content_provider.rb
+    owner: ContentProvider
+    method: translate
+    sha: 6bc33164a0333a8b

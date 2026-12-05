@@ -919,8 +919,23 @@ RSpec.describe GithubClient do
 
       it "returns nil for a path that is not in the commit" do
         stub_contents("missing.txt", "abc", status: 404, body: { message: "Not Found" })
+        stub_request(:get, "https://api.github.com/repos/acme/widgets/commits/abc")
+          .to_return(status: 200, headers: json, body: { sha: "abc", commit: { tree: { sha: "tree-sha" } } }.to_json)
 
         expect(client.file_bytes_at("acme/widgets", "missing.txt", "abc")).to be_nil
+      end
+
+      # Regression: GitHub answers a plain "Not Found" for a missing file AND
+      # for a repository the credentials can no longer see (an app installation
+      # that lost access to it). Both became nil, a final "no such file", so an
+      # unreachable repository read as one without .syrus.yml. A 404 is a
+      # missing file only once the commit itself is confirmed reachable.
+      it "raises when the commit itself cannot be reached, which is not a missing file" do
+        stub_contents(".syrus.yml", "abc", status: 404, body: { message: "Not Found" })
+        stub_request(:get, "https://api.github.com/repos/acme/widgets/commits/abc")
+          .to_return(status: 404, headers: json, body: { message: "Not Found" }.to_json)
+
+        expect { client.file_bytes_at("acme/widgets", ".syrus.yml", "abc") }.to raise_error(Octokit::NotFound)
       end
 
       it "raises for an unknown ref, which is not the same as a missing file" do
