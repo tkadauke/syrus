@@ -394,6 +394,8 @@ la:
       stacked_children: "Filii Job strati vivi ab hoc ramo pendent: %{slugs}; eos prius repone vel terrae affer."
       state: "%{slug} ex statu %{state} reponi non potest; prius iterum conare vel reaperi."
   api:
+    runtime_sessions:
+      control_busy: "Operatio provisoris nunc agitur. Paulo post iterum potestatem accipere tenta."
     runtime_terminal:
       input_lease_required: "Agens locationem activam initus tenere debet antequam eventus initus mittat."
     workflow_outcome_overrides:
