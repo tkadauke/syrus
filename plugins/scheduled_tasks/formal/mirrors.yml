@@ -1,0 +1,39 @@
+# Which Ruby methods the scheduled_tasks Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: ScheduledTasksModel/FireOccurrence.lean
+  mirrors:
+  - path: app/services/scheduled_tasks/fire.rb
+    owner: Fire
+    method: fire_claimed_occurrence
+    sha: 9f0e1bebc4eb8a93
+  - path: app/services/scheduled_tasks/fire.rb
+    owner: Fire
+    method: converge_after_uniqueness_conflict
+    sha: d428fe05ddf1a265
+  - path: app/models/scheduled_tasks/task.rb
+    owner: Task
+    method: record_fire_failure!
+    sha: 69f14c3e69c6ff2e
+  - path: app/models/scheduled_tasks/task.rb
+    owner: Task
+    method: fired_in_window?
+    sha: 3723e6985a6e5dab
+  - path: app/models/scheduled_tasks/occurrence.rb
+    owner: Occurrence
+    method: failed_attempt?
+    sha: 4766c74fea66380e
+  - path: app/models/scheduled_tasks/occurrence.rb
+    owner: Occurrence
+    method: fail!
+    sha: b1de0ba5824788f6
+  - path: app/models/scheduled_tasks/occurrence.rb
+    owner: Occurrence
+    method: complete!
+    sha: 211ee5f3f6081fbb
+  - path: app/jobs/scheduled_tasks/fire_due_task_job.rb
+    owner: FireDueTaskJob
+    method: record_failure
+    sha: 9965db7b737c108d

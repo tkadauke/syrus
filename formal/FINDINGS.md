@@ -5921,6 +5921,34 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M106. A scheduled-task occurrence fires at most one Job, and a failed fire is retried — proved (scheduled_tasks plugin)
+
+Tier 1 of formal/PLUGINS.md, in `plugins/scheduled_tasks/formal/`.
+`ScheduledTasksModel/FireOccurrence.lean` mirrors
+`ScheduledTasks::Fire#fire_claimed_occurrence` and
+`#converge_after_uniqueness_conflict`, `Task#record_fire_failure!` and
+`#fired_in_window?`, `Occurrence#failed_attempt?`, `#fail!` and
+`#complete!`, and `FireDueTaskJob#record_failure`.
+
+- **At most one Job per occurrence: holds** for every sequence of attempts,
+  retries and uniqueness conflicts (`at_most_one_job`). The task row lock
+  covers the check, the Job and the completion, and
+  `jobs.scheduled_task_occurrence_id` is unique.
+- **A failed fire is retried: holds, two ways.** An ordinary task does not
+  stamp `last_fired_at` on failure, so the next minute's poll fires the
+  window again (`ordinary_failure_retried`). A system schedule stamps the
+  attempt, and its catch-up policy owns the retry
+  (`system_failure_left_to_catch_up`). A re-run of the same delivery fires
+  regardless (`same_delivery_retry_fires`).
+- **A uniqueness conflict converges** on the existing Job and creates none
+  (`conflict_converges`).
+
+Sweep of the plugin over 14 days: nine `RecordNotUnique` slug collisions on
+coworker journaling (F214, fixed on the branch) and two
+`LockWaitTimeout`s in `PollScheduledTasksJob`, which delay a fire to the
+next tick and lose nothing. Open in the plugin's coverage area: catch-up
+window bounds and pile-up policies closing only the task's own PRs.
+
 ## M105. Deleting a plugin removes exactly it and its transitive hard dependents — proved, and checked against the Ruby
 
 The gap the PluginDeletion conformance note recorded: its fixture's
