@@ -471,7 +471,12 @@ out and retryable, failed, or completed (including a late completion), while
 provider output. Retrying reuses the existing session and provider resource;
 a timed-out build also releases the agent's build lease.
 One-off coworker background tasks use the originating chat's attached
-repositories and keep their Runtime Sessions visible in that chat. If the
+repositories and keep their Runtime Sessions explicitly visible and
+controllable in that chat. Execution ownership, implicit lookup, reuse, and
+writable checkouts are isolated to the creating Job across its Workflow and
+Run retries; the delivery chat and concurrent Jobs cannot adopt those
+sessions. When the Job becomes terminal, Syrus stops every provider resource
+it owns and retains the session and cleanup-attempt history for audit. If the
 selected repository checkout is missing on the worker, startup prepares it;
 preparation failures are reported without falling back to the coworker's home
 repository.

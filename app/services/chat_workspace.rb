@@ -68,8 +68,10 @@ class ChatWorkspace
     path_for(chat_session).join("repositories", repository.owner, repository.name)
   end
 
-  def self.runtime_checkout_path_for(chat_session, repository)
-    path_for(chat_session).join("runtime-checkouts", repository.owner, repository.name)
+  def self.runtime_checkout_path_for(chat_session, repository, ownership_scope: nil)
+    path = path_for(chat_session).join("runtime-checkouts")
+    path = path.join("jobs", ownership_scope.id.to_s) if ownership_scope.is_a?(Job)
+    path.join(repository.owner, repository.name)
   end
 
   # The checkout a runtime session (dev server, browser preview) runs in.
@@ -77,16 +79,16 @@ class ChatWorkspace
   # workspace, so a read-only coworker product checkout gets a writable
   # scratch clone of its current HEAD. The clone's origin is the read-only
   # checkout, so nothing written there can be pushed back.
-  def self.runtime_workspace_for!(chat_session, repository)
-    new(chat_session).runtime_workspace_for!(repository)
+  def self.runtime_workspace_for!(chat_session, repository, ownership_scope: nil)
+    new(chat_session).runtime_workspace_for!(repository, ownership_scope: ownership_scope)
   end
 
-  def self.runtime_workspace_path_for(chat_session, repository)
-    new(chat_session).runtime_workspace_path_for(repository)
+  def self.runtime_workspace_path_for(chat_session, repository, ownership_scope: nil)
+    new(chat_session).runtime_workspace_path_for(repository, ownership_scope: ownership_scope)
   end
 
-  def self.refresh_runtime_source!(chat_session, repository)
-    new(chat_session).refresh_runtime_source!(repository)
+  def self.refresh_runtime_source!(chat_session, repository, ownership_scope: nil)
+    new(chat_session).refresh_runtime_source!(repository, ownership_scope: ownership_scope)
   end
 
   def self.agent_home_for(chat_session, provider)
@@ -550,12 +552,12 @@ class ChatWorkspace
     protect_checkout_read_only!(path) if path && path.exist? && coworker_product_repository?(repository)
   end
 
-  def runtime_workspace_for!(repository)
+  def runtime_workspace_for!(repository, ownership_scope: nil)
     source = self.class.repo_path_for(@chat_session, repository)
     return nil unless source.directory?
-    return source unless coworker_product_repository?(repository)
+    return source unless coworker_product_repository?(repository) || ownership_scope.is_a?(Job)
 
-    dest = self.class.runtime_checkout_path_for(@chat_session, repository)
+    dest = self.class.runtime_checkout_path_for(@chat_session, repository, ownership_scope: ownership_scope)
     head = @git.run("rev-parse", "HEAD", chdir: source.to_s).strip
     if dest.join(".git").directory?
       @git.run("fetch", "--no-tags", source.to_s, head, chdir: dest.to_s, env: @env)
@@ -570,9 +572,9 @@ class ChatWorkspace
     dest
   end
 
-  def runtime_workspace_path_for(repository)
-    if coworker_product_repository?(repository)
-      self.class.runtime_checkout_path_for(@chat_session, repository)
+  def runtime_workspace_path_for(repository, ownership_scope: nil)
+    if coworker_product_repository?(repository) || ownership_scope.is_a?(Job)
+      self.class.runtime_checkout_path_for(@chat_session, repository, ownership_scope: ownership_scope)
     else
       self.class.repo_path_for(@chat_session, repository)
     end
@@ -582,10 +584,10 @@ class ChatWorkspace
   # refreshed from the repository default branch before their disposable
   # runtime clone is reset; writable Coding Mode checkouts intentionally keep
   # their current branch/HEAD so previewing in-progress work remains possible.
-  def refresh_runtime_source!(repository)
-    product_checkout = coworker_product_repository?(repository)
+  def refresh_runtime_source!(repository, ownership_scope: nil)
+    product_checkout = coworker_product_repository?(repository) || ownership_scope.is_a?(Job)
     attach_repository!(repository) if product_checkout
-    path = runtime_workspace_for!(repository)
+    path = runtime_workspace_for!(repository, ownership_scope: ownership_scope)
     unless path&.join(".git")&.directory?
       raise RuntimeSessionProviders::ConfigurationError, "runtime checkout is unavailable"
     end

@@ -94,9 +94,9 @@ RSpec.describe "Coworker one-off background runtime concurrency", :ci_only do
       workspace
     end
     allow(ChatWorkspace).to receive(:runtime_workspace_path_for)
-      .with(@side_chat, @product_repository).and_return(workspace)
+      .with(@side_chat, @product_repository, ownership_scope: @job).and_return(workspace)
     allow(ChatWorkspace).to receive(:refresh_runtime_source!)
-      .with(@side_chat, @product_repository).and_return(
+      .with(@side_chat, @product_repository, ownership_scope: @job).and_return(
         workspace_path: workspace.to_s, source_revision: "product-sha",
         source_target_ref: "main", source_target_revision: "product-sha"
       )
