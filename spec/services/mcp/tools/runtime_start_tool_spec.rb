@@ -557,6 +557,30 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
+  it "cleans up a resource left by failed supersession cleanup before retrying" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "failed",
+        metadata: {
+          "runtime_operation" => {
+            "id" => "failed-cleanup", "kind" => "stop", "state" => "completed",
+            "outcome" => "superseded_cleanup_failed"
+          }
+        }
+      )
+      provider = instance_double(stub_runtime_provider_class)
+      allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+      expect(provider).to receive(:stop_session).with(session.id).ordered
+      expect(provider).to receive(:start_session).ordered.and_return(pid: 123, port: 4000)
+
+      expect(payload(call(provider: "stub"))).to include(id: session.id, state: "running")
+      expect(session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(
+        a_string_including("cleaned up any resource left")
+      )
+    end
+  end
+
   it "returns an error when Coding Mode is disabled" do
     enable_coding_mode!(enabled: false)
 
