@@ -167,6 +167,41 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     Timeout.timeout(2) { sleep 0.01 until session.reload.state == "stopped" }
   end
 
+  it "does not restore an acknowledged generation when cleanup finishes before stop" do
+    startup_release = Queue.new
+    stop_started = Queue.new
+    stop_release = Queue.new
+    stop_calls = 0
+    provider = instance_double(stub_runtime_provider_class)
+    allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+    allow(provider).to receive(:stop_session).with(session.id) do
+      stop_calls += 1
+      if stop_calls == 1
+        stop_started << true
+        stop_release.pop
+      end
+      true
+    end
+
+    startup = RuntimeSessions::Operation.new(session: session, kind: :startup, timeout: 0.01.seconds)
+    expect(startup.call(on_superseded: ->(_value) { provider.stop_session(session.id) }) { startup_release.pop }).to be_timed_out
+
+    response = Queue.new
+    stop_thread = Thread.new { response << call(session_id: session.id) }
+    stop_started.pop
+    startup_release << true
+    Timeout.timeout(2) do
+      sleep 0.01 until session.reload.current_runtime_operation.fetch("superseded_operation_ids") == []
+    end
+    stop_release << true
+
+    expect(payload(response.pop)).to include(state: "stopped")
+    stop_thread.join
+    expect(session.reload.current_runtime_operation).to include(
+      "state" => "completed", "outcome" => "succeeded", "superseded_operation_ids" => []
+    )
+  end
+
   it "fails closed when cleanup of a superseded provider resource fails" do
     stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     release = Queue.new

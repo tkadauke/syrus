@@ -1,4 +1,12 @@
 de:
+  mcp:
+    runtime_operation:
+      reconciliation_released_fence: "%{message}; der dauerhafte Heartbeat ist abgelaufen, daher hat die Abstimmung die Sperre aufgehoben"
+      completed_after_cleanup: "%{kind}-Provider-Vorgang %{outcome}, nachdem die Bereinigung des abgelösten Vorgangs abgeschlossen wurde"
+      superseded: "%{previous_kind}-Provider-Vorgang wurde durch %{kind} abgelöst"
+    runtime_stop:
+      failed: "Runtime-Sitzung konnte nicht beendet werden: %{error}"
+      already_in_progress: "Das Beenden der Runtime-Sitzung läuft bereits; versuche runtime_stop erneut."
   errors:
     messages:
       prerequisites_unhealthy: "kann erst aktiviert werden, wenn alle Voraussetzungen fehlerfrei sind"

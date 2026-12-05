@@ -32,12 +32,14 @@ module Mcp::Tools
           session: session, kind: :stop, lease: lease, supersede: true, success_state: "stopped", active_state: "stopping"
         )
         result = operation.call { provider_instance_for(session).stop_session(session.id) }
-        return Mcp::Tools.invalid("failed to stop runtime session: #{result.error.message}") if result.error && !result.timed_out?
+        if result.error && !result.timed_out?
+          return Mcp::Tools.invalid(I18n.t("mcp.runtime_stop.failed", error: result.error.message))
+        end
         return Mcp::Tools.invalid(result.error) if result.timed_out?
 
         Mcp::Tools.success(runtime_session_payload(session.reload).merge(control_lease: lease_payload(lease.reload)))
       rescue RuntimeSessions::Operation::AlreadyActive
-        Mcp::Tools.invalid("runtime session stop is already in progress; retry runtime_stop")
+        Mcp::Tools.invalid(I18n.t("mcp.runtime_stop.already_in_progress"))
       rescue RuntimeSessionProviders::ConfigurationError => e
         Mcp::Tools.invalid(e.message)
       rescue RuntimeControlLease::ControlRequired => e
