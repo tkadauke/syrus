@@ -2,7 +2,7 @@ import { routePrefix } from "../lib/routing"
 import { PageHeading } from "../components/Heading"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import type { FormEvent, KeyboardEvent, ReactNode } from "react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Trans } from "react-i18next"
 import { Link, useLocation, useParams } from "react-router-dom"
 import { useT } from "../hooks/useT"
@@ -20,11 +20,13 @@ import {
   resetPassword,
   signIn,
   signUp,
+  validatePasswordReset,
   type SignupPayload
 } from "../api/auth"
 import { fetchPasskeyRegistrationOptions, registerPasskey } from "../api/passkeys"
 import { isPasskeySupported, registerNewPasskey, signInWithPasskey } from "../lib/passkey"
 import { errorMessage } from "../lib/errorMessage"
+import { ApiError } from "../api/client"
 
 export function SignInRoute() {
   const { t } = useT("auth")
@@ -346,14 +348,52 @@ export function PasswordResetRoute() {
   const token = params.token || ""
   const [password, setPassword] = useState("")
   const [passwordConfirmation, setPasswordConfirmation] = useState("")
+  const invalidStateRef = useRef<HTMLDivElement>(null)
+  const validation = useQuery({
+    queryKey: ["password-reset-token", token],
+    queryFn: () => validatePasswordReset(token),
+    retry: false
+  })
   const submit = useMutation({
     mutationFn: () => resetPassword(token, { password, password_confirmation: passwordConfirmation }),
-    onSuccess: (payload) => assignWithPrefix(prefix, payload.redirect_to)
+    onSuccess: (payload) => assignWithPrefix(prefix, payload.redirect_to),
+    onError: () => {
+      setPassword("")
+      setPasswordConfirmation("")
+    }
   })
+  const tokenError = validation.error ?? (submit.error instanceof ApiError && submit.error.code === "invalid_token" ? submit.error : null)
+
+  useEffect(() => {
+    if (tokenError) invalidStateRef.current?.focus()
+  }, [tokenError])
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (validation.isPending || validation.isError || submit.isPending) return
     submit.mutate()
+  }
+
+  if (validation.isPending) {
+    return (
+      <AuthShell title={t("password_reset.title")} subtitle={t("password_reset.subtitle")}>
+        <p aria-live="polite" role="status">{t("password_reset.validating")}</p>
+      </AuthShell>
+    )
+  }
+
+  if (tokenError) {
+    return (
+      <AuthShell title={t("password_reset.invalid_title")} subtitle={t("password_reset.invalid_subtitle")}>
+        <div ref={invalidStateRef} role="alert" tabIndex={-1}>
+          <PanelMessage tone="error">{errorMessage(tokenError, t("password_reset.invalid_error"))}</PanelMessage>
+          <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Link className={authPrimaryButtonClass} to={`${prefix}/passwords/new`}>{t("password_reset.request_new")}</Link>
+            <Link className="text-sm text-gray-700 dark:text-gray-300 underline hover:no-underline" to={`${prefix}/session/new`}>{t("back_to_sign_in")}</Link>
+          </div>
+        </div>
+      </AuthShell>
+    )
   }
 
   return (
@@ -408,7 +448,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: st
           <PageHeading>{title}</PageHeading>
           {subtitle ? <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-gray-400">{subtitle}</p> : null}
         </header>
-        <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
+        <section className="rounded border border-border bg-surface p-5">
           {children}
         </section>
       </div>

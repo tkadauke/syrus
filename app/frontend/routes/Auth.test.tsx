@@ -118,16 +118,48 @@ describe("PasswordRequestRoute", () => {
 })
 
 describe("PasswordResetRoute", () => {
-  it("offers a way back to sign in", () => {
+  function validationResponse(ok = true) {
+    return new Response(JSON.stringify(ok ? { usable: true } : {
+      error: { code: "invalid_token", message: "Password reset link is invalid or has expired." }
+    }), { status: ok ? 200 : 422, headers: { "Content-Type": "application/json" } })
+  }
+
+  it("validates before showing password inputs and offers a way back to sign in", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(validationResponse()))
     renderAt("/passwords/reset-token/edit", "/passwords/:token/edit", <PasswordResetRoute />)
 
+    expect(screen.queryByLabelText("New password")).toBeNull()
+    expect(screen.getByRole("status")).toHaveTextContent("Checking your password reset link")
+    expect(await screen.findByLabelText("New password")).toHaveFocus()
     expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/session/new")
   })
 
-  it("keeps the back link inside the /app-shell prefix", () => {
+  it("keeps invalid-token recovery links inside the /app-shell prefix", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(validationResponse(false)))
     renderAt("/app-shell/passwords/reset-token/edit", "/app-shell/passwords/:token/edit", <PasswordResetRoute />)
 
+    expect(await screen.findByRole("alert")).toHaveTextContent("invalid or has expired")
+    expect(screen.queryByLabelText("New password")).toBeNull()
+    expect(screen.getByRole("link", { name: "Request a new reset link" })).toHaveAttribute("href", "/app-shell/passwords/new")
     expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/app-shell/session/new")
+  })
+
+  it("clears both password fields after a terminal reset error", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(validationResponse())
+      .mockResolvedValueOnce(validationResponse(false))
+    vi.stubGlobal("fetch", fetch)
+    renderAt("/passwords/reset-token/edit", "/passwords/:token/edit", <PasswordResetRoute />)
+
+    const password = await screen.findByLabelText("New password")
+    const confirmation = screen.getByLabelText("Confirm password")
+    fireEvent.change(password, { target: { value: "new-secret-value" } })
+    fireEvent.change(confirmation, { target: { value: "different-secret" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("invalid or has expired")
+    expect(screen.queryByLabelText("New password")).toBeNull()
+    expect(screen.queryByLabelText("Confirm password")).toBeNull()
   })
 })
 

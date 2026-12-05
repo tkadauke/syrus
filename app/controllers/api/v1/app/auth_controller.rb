@@ -3,7 +3,7 @@ module Api
     module App
       class AuthController < BaseController
         skip_before_action :require_authentication,
-                           only: %i[status signup create_session create_user create_password update_password]
+                           only: %i[status signup create_session create_user create_password validate_password update_password]
         # Mirrors the HTML fallback controllers' limits (SessionsController /
         # PasswordsController); these JSON endpoints are the ones the React
         # forms actually hit, so they need the same brute-force brake.
@@ -86,20 +86,38 @@ module Api
           }
         end
 
+        def validate_password
+          User.find_by_password_reset_token!(params[:token])
+          render json: { usable: true }
+        rescue ActiveSupport::MessageVerifier::InvalidSignature
+          render_invalid_password_token
+        end
+
         def update_password
           user = User.find_by_password_reset_token!(params[:token])
           password_params = params.permit(:password, :password_confirmation)
-          if password_params[:password].present? && user.update(password_params)
-            user.sessions.destroy_all
-            render json: { message: I18n.t("api.auth.password_reset_success"), redirect_to: new_session_path }
-          else
-            render_error("validation_failed", user.errors.full_messages.to_sentence.presence || I18n.t("api.auth.password_mismatch"), status: :unprocessable_content)
+
+          user.with_lock do
+            # Re-resolve after acquiring the row lock. A competing reset changes
+            # password_digest and invalidates this token before the loser writes.
+            raise ActiveSupport::MessageVerifier::InvalidSignature unless User.find_by_password_reset_token!(params[:token]).id == user.id
+
+            if password_params[:password].present? && user.update(password_params)
+              user.sessions.destroy_all
+              render json: { message: I18n.t("api.auth.password_reset_success"), redirect_to: new_session_path }
+            else
+              render_error("validation_failed", user.errors.full_messages.to_sentence.presence || I18n.t("api.auth.password_mismatch"), status: :unprocessable_content)
+            end
           end
         rescue ActiveSupport::MessageVerifier::InvalidSignature
-          render_error("invalid_token", I18n.t("api.auth.token_invalid"), status: :unprocessable_content)
+          render_invalid_password_token
         end
 
         private
+
+        def render_invalid_password_token
+          render_error("invalid_token", I18n.t("api.auth.token_invalid"), status: :unprocessable_content)
+        end
 
         def user_params
           params.expect(user: [ :email_address, :password, :password_confirmation, :invitation_token ])

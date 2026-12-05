@@ -22,6 +22,10 @@ export type PasswordRequestPayload = {
   redirect_to: string
 }
 
+export type PasswordResetValidationPayload = {
+  usable: true
+}
+
 export function fetchSignup(search = "") {
   return getJson<SignupPayload>(`/api/v1/app/auth/signup${search}`)
 }
@@ -40,6 +44,10 @@ export function signUp(values: { email_address: string; password: string; passwo
 
 export function requestPasswordReset(emailAddress: string) {
   return postJson<PasswordRequestPayload>("/api/v1/app/auth/passwords", { email_address: emailAddress })
+}
+
+export function validatePasswordReset(token: string) {
+  return getJson<PasswordResetValidationPayload>(`/api/v1/app/auth/passwords/${encodeURIComponent(token)}`)
 }
 
 export function resetPassword(token: string, values: { password: string; password_confirmation: string }) {
