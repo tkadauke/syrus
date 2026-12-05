@@ -33,6 +33,22 @@ module LeanOracle
     JSON.parse(out).fetch("output")
   end
 
+  # One model's answers for many inputs in one oracle process (`answers`):
+  # a simulator spec collects every input it exports and asks once.
+  def answers(model, inputs)
+    return [] if inputs.empty?
+
+    out, status = Open3.capture2(BINARY.to_s, "answers", model, stdin_data: JSON.generate(inputs))
+    raise "oracle failed (#{status.exitstatus}): #{out}" unless status.success?
+
+    JSON.parse(out).fetch("outputs")
+  end
+
+  # The work-engine simulation scenarios a simulator spec replays, by name.
+  def simulation_scenarios
+    Dir[Rails.root.join("spec/fixtures/work_engine_simulations/*.yml")].sort.to_h { |path| [ File.basename(path, ".yml"), path ] }
+  end
+
   def empty_targets
     { cleanup_workflows: Set.new, outcome_units: Set.new, lock_units: Set.new }
   end

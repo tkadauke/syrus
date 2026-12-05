@@ -11,6 +11,10 @@ one command line:
 * `list`: every model's name and mode.
 * `answer <name>`: one JSON input on stdin; prints `{"output": ...}`. A
   malformed input exits 2 with `{"error": ...}`.
+* `answers <name>`: a JSON array of inputs on stdin; prints
+  `{"outputs": [...]}`, one per input in order. A `simulator` spec collects
+  every input it exported and asks once: a process start is the oracle's
+  largest cost. A malformed input exits 2, naming its index.
 * `fixture <name>`: the committed fixture, `{"model", "mode", "cases"}` with
   each case `{"input", "output"}`. Deterministic.
 * `sample <name> <seed> <count>`: the same shape for another sample, to
@@ -147,7 +151,7 @@ def listing (models : List Model) : Json :=
     Json.mkObj [("name", toJson m.name), ("mode", toJson m.mode)]).toArray)]
 
 def usage : String :=
-  "usage: <oracle> list | answer <model> | fixture <model> | sample <model> <seed> <count>"
+  "usage: <oracle> list | answer <model> | answers <model> | fixture <model> | sample <model> <seed> <count>"
 
 private def emitError (message : String) (code : UInt32) : IO UInt32 := do
   IO.println (Json.mkObj [("error", toJson message)]).compress
@@ -168,6 +172,16 @@ private def answerStdin (m : Model) : IO UInt32 := do
   emit (do
     let out ← Json.parse input >>= m.answer
     pure (Json.mkObj [("output", out)]))
+
+private def answersStdin (m : Model) : IO UInt32 := do
+  let input ← (← IO.getStdin).readToEnd
+  emit (do
+    let inputs ← Json.parse input >>= (·.getArr?)
+    let outputs ← (List.range inputs.size).mapM fun k =>
+      match m.answer inputs[k]! with
+      | .ok out => pure out
+      | .error e => throw s!"input {k}: {e}"
+    pure (Json.mkObj [("outputs", Json.arr outputs.toArray)]))
 
 private def emitFixture (m : Model) (inputs : List Json) : IO UInt32 :=
   match m.fixtureCases inputs with
@@ -191,6 +205,7 @@ input. -/
 def run (models : List Model) : List String → IO UInt32
   | ["list"] => emit (.ok (listing models))
   | ["answer", name] => withModel models name answerStdin
+  | ["answers", name] => withModel models name answersStdin
   | ["fixture", name] => withModel models name printFixture
   | ["sample", name, seed, count] => withModel models name (printSample · seed count)
   | _ => emitError usage 1

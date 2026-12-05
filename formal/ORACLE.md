@@ -10,7 +10,13 @@ planned `fixture` model is built: ApprovalEffectBacking, ClosedIntent,
 WakeupChain and SupersededCiRepair (served from `SyrusModel.Oracle.Gates`).
 The `sampled` row is built for LandingUnitCycle, LandingOrder and SlotCapacity's
 rebase slots (served from `SyrusModel.Oracle.Sampled`). RetryTermination stays
-`pending` (see the table), and the `simulator` row is still `pending`.
+`pending` (see the table). The `simulator` row is built for CascadeReplay,
+ReopenedStepLiveness, ApprovedProgress and BranchBound (served from
+`SyrusModel.Oracle.Simulated`): `spec/formal/simulator_conformance_spec.rb`
+replays every work-engine simulation scenario once with every recorder in
+`spec/support/formal_simulators.rb` installed, and asks the oracle once per
+model per scenario (`answers`). Each model's `domain:` note says which of its
+states the scenarios reach.
 
 ## The problem
 
@@ -186,6 +192,7 @@ def run (models : List Model) (args : List String) : IO UInt32
 |---|---|
 | `list` | `{"models": [{"name": ..., "mode": ...}]}` |
 | `answer <name>` | Reads one JSON input on stdin, prints `{"output": ...}`. Malformed input exits 2 with `{"error": ...}`. |
+| `answers <name>` | Reads a JSON array of inputs, prints `{"outputs": [...]}` in the same order. A malformed input exits 2, naming its index. A simulator spec exports every input first and asks once: starting the process is the oracle's largest cost. |
 | `fixture <name>` | `{"model": ..., "mode": ..., "cases": [{"input": ..., "output": ...}]}`: the listed cases, plus for `sampled` the committed sample. Deterministic. |
 | `sample <name> <seed> <count>` | The same shape for a different sample, for widening a run locally. |
 
@@ -271,7 +278,8 @@ A first assignment, to be confirmed model by model as each is reviewed:
 | `fixture` (built since) | SignerPrefix, ApprovalEffectBacking, ClosedIntent, WakeupChain, SupersededCiRepair (`moot_block?`, which `superseded_ci_repair_start_block?` and the queued path read) |
 | `sampled` (built since) | LandingUnitCycle (`no_landing_unit_cycle`), LandingOrder (`dependency_order` and `ordered_landing_units`), SlotCapacity (rebase slots; the landing lanes are still unchecked) |
 | `pending`, reassessed | RetryTermination. The model proves that retry loops end; its only Ruby-facing decision is `outageAdmitted`, which in Ruby sits inside `retry_budget_available?` beside the identical-failure budget the model does not define, and it has no backoff or budget-limit function to answer from. A fixture would re-check two constants. A `simulator` check of the retry ladder is the useful one. |
-| `simulator` | the kernel (Reconciler and its repairs), CascadeReplay, BranchBound, ReopenedStepLiveness, ApprovedProgress |
+| `simulator` | the kernel (Reconciler and its repairs; `spec/services/work_engine/lean_oracle_conformance_spec.rb`) |
+| `simulator` (built since) | CascadeReplay (`fail!`'s branch), ReopenedStepLiveness (the two queued-Step checks), ApprovedProgress (`blockage_for`'s naming, without lanes), BranchBound (`try_node_for`) |
 | `none` | MergeExclusion, LockOrder, CacheLease, BuildAdmission (`concurrency`); StackConflictRecovery (`side_effect`: git and agent rebases) |
 | `pending` | everything else until reviewed |
 

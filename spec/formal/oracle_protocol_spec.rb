@@ -1,5 +1,6 @@
 require "rails_helper"
 require "open3"
+require Rails.root.join("lib/syrus/formal_mirrors")
 
 # The shared oracle command line (formal/ORACLE.md, Part 2) as the core
 # `syrus_oracle` serves it. Every package's oracle runs the same
@@ -63,5 +64,38 @@ RSpec.describe "Lean oracle protocol", :lean_oracle, if: LeanOracle.available? d
 
     expect(code).to eq(1)
     expect(error.fetch("error")).to start_with("usage:")
+  end
+
+  it "answers many inputs at once, in order" do
+    inputs = [ { core: true, claims_effect: true, registered_card: true, own_card: true },
+               { core: false, claims_effect: false, registered_card: true, own_card: true } ]
+    answer, code = oracle("answers", "approval_effect", stdin: JSON.generate(inputs))
+
+    expect(code).to eq(0)
+    expect(answer.fetch("outputs")).to eq(inputs.map { |input| LeanOracle.answer("approval_effect", input) })
+    expect(LeanOracle.answers("approval_effect", inputs)).to eq(answer.fetch("outputs"))
+  end
+
+  it "names the rejected input when answering many" do
+    error, code = oracle("answers", "approval_effect", stdin: JSON.generate([ { core: true } ]))
+
+    expect(code).to eq(2)
+    expect(error.fetch("error")).to start_with("input 0:")
+  end
+
+  # formal/ORACLE.md, Part 1: the architecture suite holds each declaration
+  # to its committed files; this is the other direction, which needs the
+  # binary. The kernel is checked by
+  # spec/services/work_engine/lean_oracle_conformance_spec.rb and mirrors no
+  # single model file.
+  it "has a conformance block for every model it lists" do
+    listing, = oracle("list")
+    claimed = Syrus::FormalMirrors.models(Rails.root).select { |entry| entry.manifest.base.empty? }
+      .to_h { |entry| [ entry.conformance.oracle, entry.conformance.mode ] }
+    unclaimed = listing.fetch("models").reject do |model|
+      model.fetch("name") == LeanOracle::KERNEL_MODEL || claimed[model.fetch("name")] == model.fetch("mode")
+    end
+
+    expect(unclaimed).to be_empty
   end
 end
