@@ -87,7 +87,7 @@ module Api
         rescue RuntimeSessions::ControlBarrier::Unavailable
           render_error(
             "runtime_control_busy",
-            "A provider operation is in progress. Retry taking control in a moment.",
+            I18n.t("api.runtime_sessions.control_busy"),
             status: :service_unavailable
           )
         end
