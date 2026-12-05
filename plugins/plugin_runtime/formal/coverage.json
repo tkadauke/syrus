@@ -1,0 +1,46 @@
+{
+  "areas": [
+    {
+      "id": "plugin-runtime",
+      "title": "Plugin services",
+      "summary": "The reconciler runs what enabled plugins want, removes what nobody wants, and respects an operator's Stop."
+    }
+  ],
+  "items": [
+    {
+      "id": "plugin-runtime-stop-sticks",
+      "area": "plugin-runtime",
+      "title": "An operator's Stop sticks against a concurrent tick",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F225",
+      "notes": "OperatorHold.held_is_stopped and unheld_runs_after_next_tick over every interleaving of one tick with Stop/Start sequences. Before the fix a Stop between the tick's hold read and its ensure was undone for good."
+    },
+    {
+      "id": "plugin-runtime-unwanted-removed",
+      "area": "plugin-runtime",
+      "title": "A disabled plugin's service is removed, and never on a partial view",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "liveness",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "remove_unwanted removes listed services outside the desired names and nothing when the manager is unreachable; covered by specs, not yet modelled."
+    }
+  ],
+  "needs_you": []
+}

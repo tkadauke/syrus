@@ -17,15 +17,21 @@ module PluginRuntime
     #
     # A service an operator stopped (Holds) is not ensured -- that would start
     # it again -- only re-read, so its cached status stays current.
+    #
+    # The holds are read once, before ensuring. A Stop that lands in between
+    # (hold, then stop) would be undone by the ensure that follows, and later
+    # ticks only re-read a held service, so it would stay running. So each
+    # ensure re-checks the hold afterwards and stops the service if it is now
+    # held: whichever of the two stops last, the held service ends stopped.
     def reconcile(desired, privileged: [])
       all = desired + privileged
       Holds.prune!(all.map(&:name))
       held = Holds.all
       desired.each do |entry|
-        StatusCache.write(held.include?(entry.name) ? read_one(entry) : ensure_one(entry))
+        StatusCache.write(held.include?(entry.name) ? read_one(entry) : unless_held_since(entry) { ensure_one(entry) })
       end
       privileged.each do |entry|
-        StatusCache.write(held.include?(entry.name) ? read_one(entry) : ensure_privileged_one(entry))
+        StatusCache.write(held.include?(entry.name) ? read_one(entry) : unless_held_since(entry) { ensure_privileged_one(entry) })
       end
       remove_unwanted(all)
     rescue Client::Unavailable => e
@@ -45,6 +51,17 @@ module PluginRuntime
 
     def privileged_entry?(entry)
       entry.provider.respond_to?(:privileged_env)
+    end
+
+    def unless_held_since(entry)
+      status = yield
+      return status unless Holds.held?(entry.name)
+
+      ServiceStatus.from_manager(@client.stop(entry.name), plugin: entry.plugin)
+    rescue Client::Unavailable
+      raise
+    rescue Client::Error
+      read_one(entry)
     end
 
     def read_one(entry)

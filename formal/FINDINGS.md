@@ -5165,6 +5165,33 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F225. An operator's Stop could be undone for good by a tick already under way -- fixed
+
+Found for formal/PLUGINS.md tier 2 (`plugin_runtime`).
+
+**Invariant.** A service an operator stopped stays stopped until they start
+it again.
+
+**Counterexample.** `ManagedDriver#reconcile` reads the holds once
+(`Holds.all`), then ensures each desired service that is not held, and
+ensuring starts a stopped container. `Controls#stop!` holds the service, then
+stops it. A Stop landing between the tick's read and its ensure was undone by
+that ensure. Every later tick sees the hold and only re-reads the service, so
+it stayed running for good while the admin page showed it held. The spec held
+the service from inside the ensure and saw no stop.
+`OperatorHold.before_stop_undone` exhibits it.
+
+**Fix.** `unless_held_since` re-checks the hold after each ensure and stops
+the service if it is now held. Whichever stop runs last, the held service
+ends stopped. If that stop overtakes a Start that released the hold
+meanwhile, the next tick ensures the service again. Spec first: "stops a
+service the operator held while it was being ensured".
+
+**Proof.** `plugins/plugin_runtime/formal/PluginRuntimeModel/OperatorHold.lean`:
+`held_is_stopped` and `unheld_runs_after_next_tick`, over every interleaving
+of one tick with Stop, Start, Stop-then-Start and Start-then-Stop, from every
+starting state.
+
 ## F224. Overlapping polls could create two Jobs for one issue -- fixed
 
 Found for formal/PLUGINS.md tier 2 (`github_source`, whose issues the core
