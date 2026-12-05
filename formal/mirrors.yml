@@ -142,6 +142,19 @@ models:
     method: self.moot_block?
     sha: 20fa67127d5bc5d5
 - model: LandingUnitCycle.lean
+  conformance:
+    mode: sampled
+    oracle: landing_unit_cycle
+    spec: spec/formal/landing_unit_cycle_conformance_spec.rb
+    domain: 'The model has four Jobs in at most two Epics and Job-to-Job dependencies
+      only. Ruby''s unit graph also takes edges from a JobDependency on an Epic (depends_on_epic)
+      and from EpicDependency rows, and a pending dependency adds no edge; those are
+      outside the model and covered by spec/models/job_dependency_spec.rb. The fixture
+      assumes the stored dependencies are already unit-acyclic, as they are when each
+      passed this validation. That assumption is open: nothing re-validates stored
+      dependencies when a Job joins or leaves an Epic, so a membership change can
+      form a unit cycle the validation never saw. The spec checks only the landing-unit
+      error; Job-level cycles and the Epic chain rule are other validations.'
   mirrors:
   - path: app/models/job_dependency.rb
     owner: JobDependency
@@ -450,6 +463,19 @@ models:
     method: claim
     sha: d9b336a7483f040b
 - model: LandingOrder.lean
+  conformance:
+    mode: sampled
+    oracle: landing_order
+    spec: spec/formal/landing_order_conformance_spec.rb
+    domain: 'The model takes the prerequisite edges as given. Ruby derives them in
+      landing_queue_prerequisite_ids from parent_job_id and resolved JobDependency
+      rows, ignoring the rows (not the parent) once dependencies_overridden_at is
+      set; the spec answers that lookup with the case''s edges. Units in the spec
+      hold one Job each; an Epic unit''s edges are the union of its Jobs'' prerequisites
+      outside it. ordered_landing_units drops an edge inside one unit, so a self-loop
+      never reaches its Kahn pass: for units the order is the model''s for the graph
+      without self-loops, which the spec checks. dependency_order keeps self-loops
+      and matches the model on every case.'
   mirrors:
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
@@ -460,6 +486,17 @@ models:
     method: dependency_order
     sha: 3061da36b0650ee4
 - model: SlotCapacity.lean
+  conformance:
+    mode: sampled
+    oracle: rebase_slots
+    spec: spec/formal/rebase_slots_conformance_spec.rb
+    domain: 'The fixture covers the rebase slots: active_in_repository''s count and
+      both pollers'' repo_rebase_concurrency_reached?. The landing-lane half (block!,
+      mark_terminal!, free_landing_lane_for) and paused_for_jobs are proved but not
+      yet checked here. The model assumes one unit per Workflow, as Ruby counts distinct
+      Workflows; two units of one Workflow would count once in Ruby and twice in the
+      model, and the spec gives each unit its own Workflow. A unit''s kind is either
+      a rebase kind (rebase or stack_rebase) or not; the spec uses rebase and ci_failure.'
   mirrors:
   - path: app/services/rebase_workflow_selector.rb
     owner: RebaseWorkflowSelector
