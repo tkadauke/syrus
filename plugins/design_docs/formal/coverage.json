@@ -1,0 +1,63 @@
+{
+  "areas": [
+    {
+      "id": "design-docs",
+      "title": "Design docs",
+      "summary": "Reviewing a suggestion changes only its own range; other comments and suggestions keep their place."
+    }
+  ],
+  "items": [
+    {
+      "id": "design-doc-accept-own-range",
+      "area": "design-docs",
+      "title": "Accepting a suggestion changes only its own range",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F219, F220, SuggestionAccept",
+      "notes": "accept_keeps_other_anchors and accept_replaces_exactly_its_range: for every body of up to four letters with another range anchor, accepting an autosave suggestion on a disjoint range keeps the other anchor's markers and text, adjacent ranges included. before_drops_other_anchors (F219) and before_adjacent_drops_end_marker (F220) are the two production paths that broke it."
+    },
+    {
+      "id": "design-doc-accept-matches-original",
+      "area": "design-docs",
+      "title": "A suggestion is applied only over the text it was made against",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "ReviewSuggestion#accept marks a suggestion stale unless the located text equals original_markdown, under the doc and suggestion row locks; holds by reading, not modelled."
+    },
+    {
+      "id": "design-doc-canonical-update-revision",
+      "area": "design-docs",
+      "title": "A canonical update never overwrites a newer revision",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "Update#apply_canonical_update checks base_revision under design_doc.lock!; not yet modelled."
+    }
+  ],
+  "needs_you": []
+}
