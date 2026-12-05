@@ -259,7 +259,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
-  it "bounds a provider timeout, records evidence, and accepts a successful late completion" do
+  it "bounds a caller timeout while fencing retries until the provider completes" do
     stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     release = Queue.new
 
@@ -273,10 +273,14 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       session = RuntimeSession.last
 
       expect(response).to be_error
-      expect(session.reload).to have_attributes(state: "failed")
+      expect(session.reload).to have_attributes(state: "starting")
       expect(session.last_error).to include("timed out")
-      expect(session.current_runtime_operation).to include("state" => "timed_out", "outcome" => "retryable_timeout")
+      expect(session.current_runtime_operation).to include("state" => "active", "outcome" => "provider_still_running")
       expect(session.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("started"), a_string_including("timed out"))
+
+      retry_response = call(provider: "stub")
+      expect(retry_response).not_to be_error
+      expect(payload(retry_response)).to include(id: session.id, state: "starting")
 
       release << true
       Timeout.timeout(2) { sleep 0.01 until session.reload.current_runtime_operation["outcome"] == "late_succeeded" }
@@ -536,11 +540,17 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         metadata: { "runtime_operation" => { "id" => "abandoned-op", "kind" => "startup", "state" => "active", "deadline_at" => 1.minute.ago.iso8601 } }
       )
 
+      provider = instance_double(stub_runtime_provider_class)
+      allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+      expect(provider).to receive(:stop_session).with(session.id).ordered
+      expect(provider).to receive(:start_session).ordered.and_return(pid: 123, port: 4000)
+
       body = payload(call(provider: "stub"))
 
       expect(body).to include(id: session.id, state: "running")
       expect(RuntimeSession.count).to eq(1)
       expect(session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("exceeded its durable deadline"))
+      expect(session.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("cleaned up any resource"))
       expect(session.current_runtime_operation).to include("kind" => "startup", "outcome" => "succeeded")
     end
   end

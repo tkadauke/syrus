@@ -67,6 +67,6 @@ RSpec.describe Mcp::Tools::RuntimeLogsTool do
 
     expect(body[:operation_entries].last[:message]).to include("exceeded its durable deadline")
     expect(session.reload).to have_attributes(state: "failed", last_error: a_string_including("exceeded its durable deadline"))
-    expect(session.current_runtime_operation).to include("state" => "timed_out", "outcome" => "retryable_timeout")
+    expect(session.current_runtime_operation).to include("state" => "timed_out", "outcome" => "abandoned_after_restart")
   end
 end
