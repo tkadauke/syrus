@@ -37,6 +37,27 @@ RSpec.describe Mcp::Tools::RuntimeStatusTool do
     expect(body[:id]).to eq(session.id)
   end
 
+  it "durably reports a running session as failed when its provider resource is gone" do
+    session = RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "a", provider_key: "stub", display_name: "Browser", state: "running")
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:session_live?).and_return(false)
+
+    body = payload(call(session_id: session.id))
+
+    expect(body).to include(id: session.id, state: "failed", last_error: a_string_including("provider resource is missing"))
+    expect(session.reload.metadata.fetch("runtime_liveness")).to include("status" => "dead")
+  end
+
+  it "skips a stale primary when resolving the default active session" do
+    stale = RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "a", provider_key: "stub", display_name: "Stale", state: "running", primary: true)
+    live = RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "b", provider_key: "stub", display_name: "Live", state: "running")
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:session_live?) { |_provider, id| id == live.id }
+
+    body = payload(call)
+
+    expect(body).to include(id: live.id, state: "running")
+    expect(stale.reload.state).to eq("failed")
+  end
+
   it "includes the active agent input lease" do
     session = RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "a", provider_key: "stub", display_name: "Browser", state: "running")
     lease = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "input", reason: "testing")
