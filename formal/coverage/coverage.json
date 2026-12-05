@@ -3398,6 +3398,23 @@
       "status": "done",
       "done_by": "F224, IssueIngestion",
       "notes": "at_most_one_job over every interleaving of two polls: create_issue_job_once re-checks for a Job under the repository row lock. before_duplicates: trusting the poll-start snapshot created two."
+    },
+    {
+      "id": "execution-routing-fail-closed",
+      "area": "plugin-host",
+      "title": "One execution backend per command; fail-closed work never runs on the host",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "ExecutionRouting (M107)",
+      "notes": "picks_first_available, fail_closed_never_local and open_request_always_runs over every provider answer (up to three providers). ContainerExecution::Backend claims only when Docker, the seed image and mounts are available, and a failed docker run raises rather than running on the host."
     }
   ],
   "needs_you": [

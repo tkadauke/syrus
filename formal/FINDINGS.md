@@ -6099,6 +6099,24 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M107. Execution routing picks one backend and never runs fail-closed work on the host — proved
+
+formal/PLUGINS.md tier 2 (`container_execution`). The decision is core's
+`Execution::Router#backend_for`; `SyrusModel/ExecutionRouting.lean`
+mirrors it with `#authorize!` and `#fail_closed?`.
+
+- **One backend: holds.** It is the first provider whose `available_for?`
+  is true (`picks_first_available`).
+- **Fail-closed never on the host: holds.** No provider, or a database error
+  while asking, raises `BackendUnavailable` (`fail_closed_never_local`). A
+  request that is not fail-closed falls back to local
+  (`open_request_always_runs`). Any other error from a provider propagates.
+- **The container backend** (read, not modelled) claims a request only when
+  Docker, the seed image and every mount are available, and a failed
+  `docker run` raises. Its `LocalExecution` runs only the Docker client.
+
+No bug found.
+
 ## M106. A scheduled-task occurrence fires at most one Job, and a failed fire is retried — proved (scheduled_tasks plugin)
 
 Tier 1 of formal/PLUGINS.md, in `plugins/scheduled_tasks/formal/`.

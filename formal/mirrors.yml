@@ -745,3 +745,17 @@ models:
     owner: PollRepositoryJob
     method: create_issue_job_once
     sha: 7242701ef3145213
+- model: ExecutionRouting.lean
+  mirrors:
+  - path: app/services/execution/router.rb
+    owner: Router
+    method: backend_for
+    sha: 4b210324f1b96e8f
+  - path: app/services/execution/router.rb
+    owner: Router
+    method: authorize!
+    sha: a5b67c51fc795718
+  - path: app/services/execution/router.rb
+    owner: Router
+    method: fail_closed?
+    sha: 268b11d8a5e3953b
