@@ -9,6 +9,8 @@ RSpec.describe Coworkers::RunContextContributor do
   end
 
   it "projects permissions once while building a coworker run context" do
+    destination_chat = instance_double(ChatSession)
+    workflow = instance_double(Workflow)
     coworker = instance_double(Coworkers::Coworker, readable_chat_session_ids: [ 1 ], coworker_chats: double)
     rules = instance_double(Coworkers::PermissionRules, entries: [
       { capability: "code.read", approval_policy: "auto", scope: [ 7 ], constraints: {} }
@@ -18,12 +20,17 @@ RSpec.describe Coworkers::RunContextContributor do
     allow(Coworkers::Coworker).to receive(:find_by).with(id: "42").and_return(coworker)
     allow(Coworkers::PrivilegedGrantGate).to receive(:allowed_capabilities_from_entries)
       .and_return([ "code.read" ])
+    allow(Coworkers::BackgroundRunDestination).to receive(:for_workflow!).with(workflow).and_return(destination_chat)
     job = instance_double(Job, origin: "coworkers", origin_id: "42")
-    run = instance_double(Run, job: job, step: instance_double(Step, details: {}))
+    run = instance_double(Run, job: job, step: instance_double(Step, details: {}), workflow: workflow)
 
     attributes = described_class.context_attributes(run: run, role: AgentRole::COWORKER)
 
-    expect(attributes).to include(granted_capabilities: [ "code.read" ], capability_scopes: { "code.read" => [ 7 ] })
+    expect(attributes).to include(
+      chat_session: destination_chat,
+      granted_capabilities: [ "code.read" ],
+      capability_scopes: { "code.read" => [ 7 ] }
+    )
     expect(rules).to have_received(:entries).once
     expect(Coworkers::PrivilegedGrantGate).to have_received(:allowed_capabilities_from_entries).once
   end
@@ -35,7 +42,9 @@ RSpec.describe Coworkers::RunContextContributor do
       workspace_repo: "https://github.com/example/context-budget.git"
     )
     job = instance_double(Job, origin: "coworkers", origin_id: coworker.id.to_s)
-    run = instance_double(Run, job: job, step: instance_double(Step, details: {}))
+    workflow = instance_double(Workflow)
+    run = instance_double(Run, job: job, step: instance_double(Step, details: {}), workflow: workflow)
+    allow(Coworkers::BackgroundRunDestination).to receive(:for_workflow!).with(workflow).and_return(instance_double(ChatSession))
     queries = []
     subscriber = lambda do |_name, _started, _finished, _id, payload|
       queries << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached]
