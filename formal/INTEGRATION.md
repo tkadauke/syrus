@@ -45,6 +45,14 @@ itself (most likely the repository devcontainer).
 - The operator approved all seven layers (2026-11-22); layers 3–6 do not depend
   on layer 7 and are built in order.
 
+## Plugins
+
+The models so far cover the core engine. Extending them to the 68 bundled
+plugins, each with its own `plugins/<name>/formal/` package so a plugin's
+models leave with it, is planned in [PLUGINS.md](PLUGINS.md): the layout, the
+deletability rules, the pilot (`local_backups`, whose two models now sit in
+core), and every plugin in priority order.
+
 ## Open
 
 - How Lean runs inside Syrus (layer 7; devcontainer most likely).

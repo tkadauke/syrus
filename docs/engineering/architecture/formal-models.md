@@ -7,7 +7,9 @@ either prove a property of that code or exhibit a concrete state where the
 property fails. This page says what is modelled and what keeps the models true
 as the Ruby changes. How to build and extend them is in
 [formal/README.md](../../../formal/README.md); the integration plan is
-[formal/INTEGRATION.md](../../../formal/INTEGRATION.md).
+[formal/INTEGRATION.md](../../../formal/INTEGRATION.md), and the plan for
+plugin models, each kept in its plugin so it leaves when the plugin is
+deleted, is [formal/PLUGINS.md](../../../formal/PLUGINS.md).
 
 ## What is modelled
 
