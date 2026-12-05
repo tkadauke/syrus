@@ -6126,6 +6126,24 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M109. A credential lease is granted only for a credential the caller may use -- proved
+
+Found for formal/PLUGINS.md tier 2 (`credential_store`).
+
+**Invariant.** A lease is granted only for a live credential whose scope the
+runtime context may use, of the requested type, surface, consumer and target;
+a name resolves to the most specific such credential, or is ambiguous.
+
+**Proof.** `plugins/credential_store/formal/CredentialStoreModel/LeaseGrant.lean`:
+`resolves_usable_live`, `resolves_most_specific` and `ambiguous_iff_tie` over
+every set of up to three same-named candidates across the user, repository,
+team and instance scopes, live or not and usable or not;
+`grant_needs_every_check` for `authorized_credential!`'s chain.
+
+**By design.** Revoking or expiring the most specific credential makes its
+name resolve to the next scope's credential of the same name, which must then
+pass every check of its own.
+
 ## M108. Credential wrapper completions are recorded once, by the leasing run -- proved; long commands go unaudited (NY55)
 
 Found for formal/PLUGINS.md tier 2 (`credential_store`).
