@@ -113,5 +113,35 @@ theorem job_acyclic_not_enough :
     jobAcyclic cexDeps = true ∧ unitAcyclic cexEpic cexDeps = false := by
   native_decide
 
+
+/-! ## Membership changes (F222)
+
+`JobDependency#no_landing_unit_cycle` checks the unit graph when a dependency
+is saved. Moving a Job into or out of an Epic changes the graph too, under
+dependencies already stored. Unchecked, that can close a unit cycle from an
+acyclic state; `Job#epic_change_closes_no_landing_unit_cycle` now applies the
+same check to the graph with the Job in its new Epic, so every reachable state
+stays unit-acyclic and `contracted_acyclic_progress` keeps applying. -/
+
+def moveTo (e : EpicOf) (i : Fin n) (v : Nat) : EpicOf := fun j => if j = i then v else e j
+
+/-- Job 0 (A) in Epic 1, Jobs 1 (B) and 2 (C) outside; A depends on B and B
+on C. Moving C into Epic 1 makes the Epic wait for B and B for the Epic. -/
+def moveEpic : EpicOf := fun i => if i.val = 0 then 1 else 0
+def moveDeps : Deps := fun i j => (i.val == 0 && j.val == 1) || (i.val == 1 && j.val == 2)
+
+theorem membership_change_can_close_cycle :
+    unitAcyclic moveEpic moveDeps = true ∧ unitAcyclic (moveTo moveEpic ⟨2, by decide⟩ 1) moveDeps = false := by
+  native_decide
+
+/-- Out of an Epic too: A, C, D (0, 2, 3) in Epic 1 with A -> C -> D; moving C
+out makes the Epic wait for C (via A) and C for the Epic (via D). -/
+def outEpic : EpicOf := fun i => if i.val = 1 then 0 else 1
+def outDeps : Deps := fun i j => (i.val == 0 && j.val == 2) || (i.val == 2 && j.val == 3)
+
+theorem leaving_an_epic_can_close_cycle :
+    unitAcyclic outEpic outDeps = true ∧ unitAcyclic (moveTo outEpic ⟨2, by decide⟩ 0) outDeps = false := by
+  native_decide
+
 end LandingUnitCycle
 end SyrusModel

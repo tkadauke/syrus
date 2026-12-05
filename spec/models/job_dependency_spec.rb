@@ -89,6 +89,43 @@ RSpec.describe JobDependency do
       expect(dependency.errors[:depends_on_job].join).to include(epic.slug, b.slug)
     end
 
+    # Regression: the cycle check ran only when a dependency was saved, so
+    # moving a Job into (or out of) an Epic could close a unit cycle through
+    # dependencies already stored. Here the Epic waits for B (A -> B) and B
+    # for C; moving C into the Epic makes B wait for the Epic too.
+    it "rejects moving a Job into an Epic when that closes a unit cycle" do
+      a = epic_job(1)
+      b = issue_job(2)
+      c = issue_job(3)
+      described_class.create!(job: a, depends_on_job: b, source: "manual")
+      described_class.create!(job: b, depends_on_job: c, source: "manual")
+
+      expect(c.update(epic: epic)).to be(false)
+      expect(c.errors[:epic].join).to include(epic.slug)
+      expect(c.reload.epic_id).to be_nil
+    end
+
+    it "rejects moving a Job out of an Epic when that closes a unit cycle" do
+      a = epic_job(1)
+      c = epic_job(3)
+      d = epic_job(4)
+      described_class.create!(job: a, depends_on_job: c, source: "manual")
+      described_class.create!(job: c, depends_on_job: d, source: "manual")
+
+      # Out of the Epic, C waits for the Epic (via D) and the Epic for C (via A).
+      expect(c.update(epic: nil)).to be(false)
+      expect(c.reload.epic_id).to eq(epic.id)
+    end
+
+    it "still lets a Job join an Epic when no cycle follows" do
+      a = epic_job(1)
+      b = issue_job(2)
+      c = issue_job(3)
+      described_class.create!(job: a, depends_on_job: b, source: "manual")
+
+      expect(c.update(epic: epic)).to be(true)
+    end
+
     it "rejects an outside Job depending on an Epic child when the Epic already waits for it" do
       a = epic_job(1)
       c = epic_job(3)
