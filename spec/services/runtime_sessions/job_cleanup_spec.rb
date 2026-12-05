@@ -73,6 +73,27 @@ RSpec.describe RuntimeSessions::JobCleanup do
     )
   end
 
+  it "redacts and bounds provider failures before persisting or raising them" do
+    session = runtime_for(job, run)
+    secret = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"
+    provider_error = "stop failed at https://x-access-token:#{secret}@github.com/acme/runtime #{"x" * 2_000}"
+    allow(provider).to receive(:stop_session).with(session.id).and_raise(provider_error)
+
+    raised_message = nil
+    expect { described_class.new(job, trigger: "closed:failed").call }
+      .to raise_error(described_class::Failed) { |error| raised_message = error.message }
+
+    session.reload
+    attempt_error = session.metadata.fetch("job_cleanup_attempts").last.fetch("error")
+    operation_error = session.metadata.fetch("runtime_operation").fetch("error")
+    exposed_errors = [ raised_message, session.last_error, attempt_error, operation_error ]
+    expect(exposed_errors).to all(include(CommandRedactor::REDACTED))
+    expect(exposed_errors).to all(satisfy { |message| message.exclude?(secret) })
+    expect(exposed_errors).to all(
+      satisfy { |message| message.bytesize <= described_class::ERROR_MAX_BYTES }
+    )
+  end
+
   it "enqueues cleanup when a Job enters any terminal state" do
     expect { job.update!(state: "no_change_needed") }
       .to have_enqueued_job(RuntimeSessionJobCleanupJob)
