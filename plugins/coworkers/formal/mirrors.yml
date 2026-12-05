@@ -1,0 +1,35 @@
+# Which Ruby methods the coworkers Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: CoworkersModel/BackgroundRunPersistence.lean
+  mirrors:
+  - path: app/services/coworkers/run_step.rb
+    owner: RunStep
+    method: persist_workspace!
+    sha: 65081cec42d1f4c5
+  - path: app/services/coworkers/run_step.rb
+    owner: RunStep
+    method: forget_failed_attempt_merge_state!
+    sha: d99fbbf1450ba0ca
+  - path: app/services/coworkers/run_step.rb
+    owner: RunStep
+    method: fail_persistence!
+    sha: 70792a650b799a56
+  - path: app/services/coworkers/post_to_chat.rb
+    owner: PostToChat
+    method: self.finalize_once!
+    sha: 35db1f9f1a3d8f5d
+  - path: app/services/coworkers/post_to_chat.rb
+    owner: PostToChat
+    method: self.post_once!
+    sha: 7f65411fedf0995b
+  - path: app/services/coworkers/post_to_chat.rb
+    owner: PostToChat
+    method: self.post_failure!
+    sha: '0029dcbc742a574e'
+  - path: app/services/coworkers/post_to_chat.rb
+    owner: PostToChat
+    method: call
+    sha: 8ad233d4b1429d0e

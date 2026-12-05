@@ -5847,6 +5847,35 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M102. A coworker background run finalizes each attempt and posts once — proved (first plugin model)
+
+The first model in a plugin package (`plugins/coworkers/formal/`,
+formal/PLUGINS.md tier 1). `CoworkersModel/BackgroundRunPersistence.lean`
+mirrors `Coworkers::RunStep#persist_workspace!`, its F215 forget step and
+`fail_persistence!`, and `Coworkers::PostToChat.finalize_once!`,
+`post_once!`, `post_failure!` and `#call`.
+
+- **Each attempt finalizes its own output: holds since F215.** Every
+  attempt that fails leaves the merge record `none` or `failed`
+  (`failing_attempts_leave_retry_start`), and from either the next attempt
+  calls `finalize_background!` (`next_attempt_finalizes`).
+  `before_retry_replays_failure` is the production bug.
+- **The failure post merges nothing after a persistence failure: holds.**
+  A failure in persistence always records `failed`
+  (`persistence_failure_records_failed`), and the failure post then reuses
+  it (`post_failure_never_merges_after_failed`).
+- **One chat message: holds** over any interleaving of persistence, the
+  success post and the failure post (`at_most_one_message`).
+
+A production sweep scoped to the plugin since 2026-11-20 found eight failed
+coworker runs, all persistence verdicts. Three in a row (2026-11-23 to
+11-25) rejected agent claims of whole directories. One was classified
+`provider_transient` and four `application_error` because they predate the
+declared problem code (2026-12-02); every failure since carries
+`coworker_memory_persistence_failed`. Open in the plugin's coverage area:
+runtime session uniqueness (holds by reading, not modelled), review memory
+persistence, and the expiry of pending workspace conflicts.
+
 ## M101. Every way a merge train declines to dispatch is named — audited
 
 `approved-work-progress` modelled `MergeTrainDispatcher#try_dispatch!` only
