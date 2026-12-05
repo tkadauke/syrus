@@ -5165,6 +5165,28 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F226. A backup over about 80 GB could never be uploaded to S3 -- fixed
+
+Found for formal/PLUGINS.md tier 2 (`s3_backup_destination`).
+
+**Invariant.** Every completed backup can be replicated offsite.
+
+**Counterexample.** `Destination.upload` sent fixed 8 MiB parts, and S3
+accepts at most 10,000 parts in one multipart upload, so any artifact over
+about 80 GB failed on part 10,001 and every later replication attempt failed
+the same way. The spec uploaded 20 bytes with a 4-byte part and a 3-part
+limit and saw 5 parts. `PartLimit.before_too_many_parts`: 100 GiB needs
+12,800.
+
+**Fix.** `part_size_for` takes the larger of the minimum part size and the
+artifact size divided by the part limit, rounded up; the size comes from the
+checksum pass that already reads the whole artifact. Spec first: "grows the
+part size so a large artifact fits in S3's part limit".
+
+**Proof.** `plugins/s3_backup_destination/formal/S3BackupDestinationModel/PartLimit.lean`:
+`fits_part_limit`, `parts_cover_artifact` and `at_least_minimum`, for every
+artifact size, minimum and limit.
+
 ## F225. An operator's Stop could be undone for good by a tick already under way -- fixed
 
 Found for formal/PLUGINS.md tier 2 (`plugin_runtime`).

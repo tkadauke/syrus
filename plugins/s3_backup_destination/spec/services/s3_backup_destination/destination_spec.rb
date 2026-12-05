@@ -60,6 +60,33 @@ RSpec.describe S3BackupDestination::Destination do
     previous_prefix.nil? ? ENV.delete("SYRUS_BACKUP_S3_PREFIX") : ENV["SYRUS_BACKUP_S3_PREFIX"] = previous_prefix
   end
 
+  # Regression: parts were a fixed 8 MiB and S3 allows at most 10,000 parts
+  # in one multipart upload, so a backup over about 80 GB could never upload.
+  # The part size now grows with the artifact so it always fits.
+  it "grows the part size so a large artifact fits in S3's part limit" do
+    stub_const("#{described_class}::PART_SIZE", 4)
+    stub_const("#{described_class}::MAX_PARTS", 3)
+    part_numbers = []
+    client.singleton_class.prepend(Module.new do
+      define_method(:upload_part) do |**args|
+        part_numbers << args.fetch(:part_number)
+        super(**args)
+      end
+    end)
+    body = "abcdefghijklmnopqrst"
+
+    result = described_class.upload({ id: "big", checksum: { value: "source" }, io: StringIO.new(body) }, client:)
+
+    expect(part_numbers.max).to be <= 3
+    expect(client.objects.fetch([ "recovery", "sealed/big.tar" ]).fetch(:body)).to eq(body)
+    expect(result.fetch(:bytes)).to eq(body.bytesize)
+  end
+
+  it "keeps at least the minimum part size for a small artifact" do
+    expect(described_class.part_size_for(1)).to eq(described_class::PART_SIZE)
+    expect(described_class.part_size_for(100 * 1024**3)).to be >= (100 * 1024**3) / described_class::MAX_PARTS
+  end
+
   it "streams, verifies, reuses, materializes, and deletes an opaque remote artifact" do
     body = "portable recovery bundle" * 100
     first = described_class.upload(

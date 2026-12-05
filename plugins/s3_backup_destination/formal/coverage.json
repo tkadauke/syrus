@@ -1,0 +1,46 @@
+{
+  "areas": [
+    {
+      "id": "s3-backups",
+      "title": "S3 backup destination",
+      "summary": "Every backup fits in one upload, and is recorded only once the remote copy is complete and verified."
+    }
+  ],
+  "items": [
+    {
+      "id": "s3-backup-fits-upload",
+      "area": "s3-backups",
+      "title": "Every backup fits in S3's part limit",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "liveness",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F226",
+      "notes": "PartLimit.fits_part_limit and parts_cover_artifact for every size, minimum and limit (general proofs, not enumeration). Before, fixed 8 MiB parts capped uploads at about 80 GB."
+    },
+    {
+      "id": "s3-backup-recorded-after-verify",
+      "area": "s3-backups",
+      "title": "A backup is recorded present only after the remote copy is complete and verified",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "Subscriber.replicate records 'verified' only after complete_multipart_upload and a full remote read-back matching the streamed checksum, under the local_backups lease (AbandonedReplication). Covered by specs; the ordering is not yet modelled."
+    }
+  ],
+  "needs_you": []
+}

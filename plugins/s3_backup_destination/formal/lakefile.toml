@@ -1,0 +1,13 @@
+# The s3_backup_destination plugin's Lean models (formal/PLUGINS.md). Requires the
+# core models by path and is never named by core, so deleting the plugin
+# removes its models with it.
+name = "s3_backup_destination_model"
+version = "0.1.0"
+defaultTargets = ["S3BackupDestinationModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "S3BackupDestinationModel"

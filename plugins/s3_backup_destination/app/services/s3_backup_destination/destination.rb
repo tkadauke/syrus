@@ -7,7 +7,10 @@ module S3BackupDestination
   class Destination
     include Syrus::Host::BackupDestination
 
+    # The smallest part. S3 allows at most MAX_PARTS parts in one multipart
+    # upload, so the part size grows with the artifact (part_size_for).
     PART_SIZE = 8 * 1024 * 1024
+    MAX_PARTS = 10_000
     CHUNK_SIZE = 64 * 1024
     IDENTITY = "s3_backup_destination:v1"
 
@@ -23,7 +26,8 @@ module S3BackupDestination
       existing = existing_reference(client, bucket:, key:, backup_id:, source_checksum:)
       return existing if existing
 
-      content_checksum = digest_io(io)
+      content_checksum, content_bytes = digest_io(io)
+      part_size = part_size_for(content_bytes)
       response = client.create_multipart_upload(
         bucket:, key:, metadata: {
           "backup-id" => backup_id, "source-sha256" => source_checksum, "content-sha256" => content_checksum
@@ -34,7 +38,7 @@ module S3BackupDestination
       digest = Digest::SHA256.new
       bytes = 0
       part_number = 0
-      while (body = io.read(PART_SIZE))
+      while (body = io.read(part_size))
         break if body.empty?
         part_number += 1
         digest.update(body)
@@ -159,13 +163,19 @@ module S3BackupDestination
       left.bytesize == right.bytesize && ActiveSupport::SecurityUtils.secure_compare(left, right)
     end
 
+    def self.part_size_for(bytes)
+      [ self::PART_SIZE, (bytes.to_i + self::MAX_PARTS - 1) / self::MAX_PARTS ].max
+    end
+
     def self.digest_io(io)
       digest = Digest::SHA256.new
+      bytes = 0
       while (chunk = io.read(CHUNK_SIZE))
         digest.update(chunk)
+        bytes += chunk.bytesize
       end
       io.rewind
-      digest.hexdigest
+      [ digest.hexdigest, bytes ]
     end
 
     private_class_method :existing_reference, :encode_reference, :decode_reference, :redacted, :secure_equal?, :digest_io
