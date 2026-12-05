@@ -271,14 +271,26 @@ Plugin packages, from the lean-bug-hunter session:
     The release re-check under the lock agrees (`present? && > now` skips).
   - `claimedByConfigured`: the replication's `destination_identity` is in
     the set of identities owned by enabled destinations that are
-    configured. A destination whose `configured?` raises counts as
-    configured. A replication with a nil identity is never claimed.
+    configured. A destination that lacks `configured?`, or whose
+    `configured?` raises, counts as configured and keeps its uploads.
+    `destination_identity` is never nil (`null: false`, presence-validated),
+    so every replication can be claimed.
   - `allDestinationsIdentified`: no enabled destination has a blank
     identity. One blank identity releases nothing.
   - Only `uploading` replications are inputs at all.
 
-  The spec covers each of those mappings with a dedicated example (nil
-  lease, raising `configured?`, nil identity) on top of the 8 model cases.
+  So nothing in Ruby falls outside the model. The spec still drives each
+  mapping (nil lease, raising `configured?`, blank identity) to the
+  matching model case, on top of the 8 model cases.
+
+  From `Recovery::Preflight`:
+  - The model's five `Unknown`s are exactly `UNKNOWN_CODES`. An
+    unrecognised `--allow-unknown-<code>` raises in the constructor, so the
+    accepted set can't grow past the model.
+  - `ready` covers only the unknowns. A known mismatch (destination,
+    versions, plugins, encryption, in-flight work) blocks independently, so
+    the spec sets every known check to pass and varies only which facts are
+    missing and which codes are accepted: 32 × 32 = 1,024 cases.
 - `coworkers`: `BackgroundRunPersistence` is `none`, reason `side_effect`:
   an op-sequence lifecycle, where `finalize_background!` is a git push and
   merge with no deterministic spec observation, and `at_most_one_message`
