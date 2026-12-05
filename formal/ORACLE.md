@@ -119,7 +119,12 @@ so packages added before a backfill stay green.
   non-empty;
 - `simulator`: `spec:` exists and is tagged `:lean_oracle`;
 - no committed fixture goes unclaimed: every fixture file belongs to some
-  `conformance:` block.
+  `conformance:` block;
+- a package that defines an oracle exe (`syrus_oracle`, or `<dir>_oracle` in
+  a plugin's lakefile) has a `mirrors.yml`. `FormalConformance` finds
+  fixtures through the manifests, while `regenerate-fixtures` finds them
+  through the lakefiles, so without this a package could have fixtures that
+  no spec can see.
 
 The architecture suite runs without Lean, so it checks only committed
 files. Formal CI, which has the binaries, adds the other direction: every
