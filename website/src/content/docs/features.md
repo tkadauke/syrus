@@ -470,6 +470,14 @@ out and retryable, failed, or completed (including a late completion), while
 `runtime_logs` includes its durable lifecycle and error entries alongside
 provider output. Retrying reuses the existing session and provider resource;
 a timed-out build also releases the agent's build lease.
+Status, session lists, the operator Runtime panel, direct browser tools, and
+generic runtime actions verify that a session which claims to be live still
+has a reachable provider resource. A missing process, provider registry entry,
+port, or relay durably changes the session to `failed` and directs the caller
+to recover it with `runtime_start`. Probe timeouts and transport errors are
+retried within a bounded window and remain retryable instead of falsely
+terminating the session. Historical stopped and failed sessions are not
+probed, and list views use bounded concurrency and brief caching.
 One-off coworker background tasks use the originating chat's attached
 repositories and keep their Runtime Sessions visible in that chat. If the
 selected repository checkout is missing on the worker, startup prepares it;
