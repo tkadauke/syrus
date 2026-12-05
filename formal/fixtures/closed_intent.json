@@ -1,0 +1,18 @@
+{"model": "closed_intent", "mode": "fixture", "cases": [
+  {"input":{"active_sibling":true,"job_closed":true,"outcome":"succeeded"},"output":{"intent_ends":false}},
+  {"input":{"active_sibling":true,"job_closed":true,"outcome":"failed"},"output":{"intent_ends":false}},
+  {"input":{"active_sibling":true,"job_closed":true,"outcome":"cancelled_superseding"},"output":{"intent_ends":false}},
+  {"input":{"active_sibling":true,"job_closed":true,"outcome":"cancelled_relaunchable"},"output":{"intent_ends":false}},
+  {"input":{"active_sibling":false,"job_closed":true,"outcome":"succeeded"},"output":{"intent_ends":true}},
+  {"input":{"active_sibling":false,"job_closed":true,"outcome":"failed"},"output":{"intent_ends":true}},
+  {"input":{"active_sibling":false,"job_closed":true,"outcome":"cancelled_superseding"},"output":{"intent_ends":true}},
+  {"input":{"active_sibling":false,"job_closed":true,"outcome":"cancelled_relaunchable"},"output":{"intent_ends":true}},
+  {"input":{"active_sibling":true,"job_closed":false,"outcome":"succeeded"},"output":{"intent_ends":false}},
+  {"input":{"active_sibling":true,"job_closed":false,"outcome":"failed"},"output":{"intent_ends":false}},
+  {"input":{"active_sibling":true,"job_closed":false,"outcome":"cancelled_superseding"},"output":{"intent_ends":false}},
+  {"input":{"active_sibling":true,"job_closed":false,"outcome":"cancelled_relaunchable"},"output":{"intent_ends":false}},
+  {"input":{"active_sibling":false,"job_closed":false,"outcome":"succeeded"},"output":{"intent_ends":true}},
+  {"input":{"active_sibling":false,"job_closed":false,"outcome":"failed"},"output":{"intent_ends":true}},
+  {"input":{"active_sibling":false,"job_closed":false,"outcome":"cancelled_superseding"},"output":{"intent_ends":true}},
+  {"input":{"active_sibling":false,"job_closed":false,"outcome":"cancelled_relaunchable"},"output":{"intent_ends":false}}
+]}

@@ -1,0 +1,10 @@
+{"model": "approval_effect", "mode": "fixture", "cases": [
+  {"input":{"claims_effect":true,"core":true,"registered_card":true},"output":{"skips_generic_request":true}},
+  {"input":{"claims_effect":true,"core":true,"registered_card":false},"output":{"skips_generic_request":true}},
+  {"input":{"claims_effect":false,"core":true,"registered_card":true},"output":{"skips_generic_request":false}},
+  {"input":{"claims_effect":false,"core":true,"registered_card":false},"output":{"skips_generic_request":false}},
+  {"input":{"claims_effect":true,"core":false,"registered_card":true},"output":{"skips_generic_request":true}},
+  {"input":{"claims_effect":true,"core":false,"registered_card":false},"output":{"skips_generic_request":false}},
+  {"input":{"claims_effect":false,"core":false,"registered_card":true},"output":{"skips_generic_request":false}},
+  {"input":{"claims_effect":false,"core":false,"registered_card":false},"output":{"skips_generic_request":false}}
+]}

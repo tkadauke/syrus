@@ -1,0 +1,14 @@
+{"model": "superseded_ci_repair", "mode": "fixture", "cases": [
+  {"input":{"kind":"ci_repair_disabled","superseded":true},"output":{"moot":false}},
+  {"input":{"kind":"ci_repair_disabled","superseded":false},"output":{"moot":false}},
+  {"input":{"kind":"base_sha_unknown","superseded":true},"output":{"moot":false}},
+  {"input":{"kind":"base_sha_unknown","superseded":false},"output":{"moot":false}},
+  {"input":{"kind":"branch_behind_base","superseded":true},"output":{"moot":true}},
+  {"input":{"kind":"branch_behind_base","superseded":false},"output":{"moot":true}},
+  {"input":{"kind":"base_repair_active","superseded":true},"output":{"moot":true}},
+  {"input":{"kind":"base_repair_active","superseded":false},"output":{"moot":false}},
+  {"input":{"kind":"base_not_known_healthy","superseded":true},"output":{"moot":true}},
+  {"input":{"kind":"base_not_known_healthy","superseded":false},"output":{"moot":false}},
+  {"input":{"kind":"duplicate_active_ci_repair","superseded":true},"output":{"moot":false}},
+  {"input":{"kind":"duplicate_active_ci_repair","superseded":false},"output":{"moot":false}}
+]}

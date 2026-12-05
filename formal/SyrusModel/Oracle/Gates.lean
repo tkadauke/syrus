@@ -1,0 +1,154 @@
+import SyrusModel.ApprovalEffectBacking
+import SyrusModel.ClosedIntent
+import SyrusModel.WakeupChain
+import SyrusModel.SupersededCiRepair
+import SyrusModel.Oracle.Protocol
+
+/-!
+# Gate decisions as oracle models (formal/ORACLE.md, the `fixture` backfill)
+
+Four small decisions that admit, refuse or end work: whether a tool may skip
+the generic approval request, whether a WorkIntent ends with its last unit,
+whether a chat may schedule another wakeup, and whether a parked CI repair is
+moot. As in `SyrusModel.Oracle.Decisions`, each answer is the model's own
+definition, each fixture is every small input, and field names are the ones
+the specs under `spec/formal/` read.
+-/
+
+namespace SyrusModel
+namespace Oracle
+
+open Lean
+
+/-! ## `approval_effect`: `Mcp::Tools::AuthorizationSupport.approval_effect_backed?` -/
+
+structure ApprovalEffectInput where
+  /-- The descriptor carries a core tool class (`McpToolRegistry`). -/
+  core : Bool
+  /-- The descriptor sets `approval_effect`. -/
+  claims_effect : Bool
+  /-- `PendingActions.registered?` for the tool's name. -/
+  registered_card : Bool
+  deriving ToJson, FromJson
+
+structure ApprovalEffectOutput where
+  /-- The tool runs on "ask" without the generic request. -/
+  skips_generic_request : Bool
+  deriving ToJson, FromJson
+
+/-- As `ApprovalEffectBacking.skipsAfter`, over every tool. -/
+def approvalEffect : Model :=
+  Model.ofFn "approval_effect" .fixture
+    (fun (i : ApprovalEffectInput) =>
+      ({ skips_generic_request := ApprovalEffectBacking.skipsAfter ⟨i.core, i.claims_effect, i.registered_card⟩ }
+        : ApprovalEffectOutput))
+    (ApprovalEffectBacking.tools.map fun t => ⟨t.core, t.claimsEffect, t.registeredCard⟩)
+
+/-! ## `closed_intent`: `WorkIntents::TerminalUnitSync#call` -/
+
+/-- How the unit ended. The two cancellations split on whether the reason is
+in `SUPERSEDING_CANCEL_REASONS`. -/
+def closedIntentOutcomeTable : List (ClosedIntent.Outcome × String) :=
+  [(.succeed, "succeeded"), (.fail, "failed"), (.cancelEnding, "cancelled_superseding"),
+   (.cancelRelaunch, "cancelled_relaunchable")]
+instance : ToJson ClosedIntent.Outcome := ⟨enumToJson closedIntentOutcomeTable⟩
+instance : FromJson ClosedIntent.Outcome := ⟨enumFromJson "unit outcome" closedIntentOutcomeTable⟩
+
+structure ClosedIntentInput where
+  job_closed : Bool
+  /-- Another unit of the same intent is still active. -/
+  active_sibling : Bool
+  outcome : ClosedIntent.Outcome
+  deriving ToJson, FromJson
+
+structure ClosedIntentOutput where
+  /-- The intent leaves `requested`: satisfied, failed or cancelled. -/
+  intent_ends : Bool
+  deriving ToJson, FromJson
+
+/-- One `finish` step of the fixed model, from an open intent whose first unit
+is active, with the sibling as the second unit. -/
+def closedIntentAnswer (i : ClosedIntentInput) : ClosedIntentOutput :=
+  let s : ClosedIntent.S := ⟨i.job_closed, true, [true, i.active_sibling]⟩
+  { intent_ends := !(ClosedIntent.step true s (.finish 0 i.outcome)).intentOpen }
+
+def closedIntent : Model :=
+  Model.ofFn "closed_intent" .fixture closedIntentAnswer
+    ([true, false].flatMap fun closed => [true, false].flatMap fun sibling =>
+      ClosedIntent.outcomes.map fun o => ⟨closed, sibling, o⟩)
+
+/-! ## `wakeup_chain`: `Mcp::Tools::ScheduleWakeupTool#call` -/
+
+structure WakeupChainInput where
+  /-- `AppSetting#wakeup_chain_limit`. -/
+  limit : Nat
+  /-- The `chain_depth` of the wakeup whose turn is scheduling; none for a
+  human turn. -/
+  source_depth : Option Nat
+  /-- That wakeup already scheduled its follow-up. -/
+  source_has_child : Bool
+  deriving ToJson, FromJson
+
+structure WakeupChainOutput where
+  /-- The new wakeup's `chain_depth`, or none when the tool refuses. -/
+  depth : Option Nat
+  deriving ToJson, FromJson
+
+def wakeupChainAnswer (i : WakeupChainInput) : WakeupChainOutput :=
+  let origin := match i.source_depth with
+    | none => WakeupChain.Origin.human
+    | some d => .wakeup d i.source_has_child
+  { depth := WakeupChain.schedule i.limit origin }
+
+/-- Limits one to three; a human turn, and a wakeup at every depth up to one
+past the limit (an operator can lower the limit under a running chain), with
+and without its follow-up. -/
+def wakeupChain : Model :=
+  Model.ofFn "wakeup_chain" .fixture wakeupChainAnswer
+    ([1, 2, 3].flatMap fun limit =>
+      ⟨limit, none, false⟩ :: ((List.range (limit + 1)).flatMap fun k =>
+        [false, true].map fun child => ⟨limit, some (k + 1), child⟩))
+
+/-! ## `superseded_ci_repair`: `WorkUnits::Gates::CiRepairSafety.moot_block?` -/
+
+/-- The gate's block kinds. -/
+def ciRepairBlockTable : List (SupersededCiRepair.Block × String) :=
+  [(.disabled, "ci_repair_disabled"), (.baseShaUnknown, "base_sha_unknown"), (.branchBehind, "branch_behind_base"),
+   (.baseRepairActive, "base_repair_active"), (.baseNotKnownHealthy, "base_not_known_healthy"),
+   (.duplicate, "duplicate_active_ci_repair")]
+instance : ToJson SupersededCiRepair.Block := ⟨enumToJson ciRepairBlockTable⟩
+instance : FromJson SupersededCiRepair.Block := ⟨enumFromJson "block kind" ciRepairBlockTable⟩
+
+structure SupersededCiRepairInput where
+  kind : SupersededCiRepair.Block
+  /-- Main has moved past the repair's base. -/
+  superseded : Bool
+  deriving ToJson, FromJson
+
+structure SupersededCiRepairOutput where
+  /-- The repair can never run as dispatched and is cancelled. -/
+  moot : Bool
+  deriving ToJson, FromJson
+
+def supersededCiRepair : Model :=
+  Model.ofFn "superseded_ci_repair" .fixture
+    (fun (i : SupersededCiRepairInput) =>
+      ({ moot := SupersededCiRepair.mootBlock i.kind i.superseded } : SupersededCiRepairOutput))
+    (SupersededCiRepair.blocks.flatMap fun b => [true, false].map fun s => ⟨b, s⟩)
+
+/-- The gate decision models, in fixture order. -/
+def gateModels : List Model := [approvalEffect, closedIntent, wakeupChain, supersededCiRepair]
+
+#guard gateModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
+#guard gateModels.map (·.fixtureInputs.length) == [8, 16, 21, 12]
+-- A human turn starts a chain at depth 1; a wakeup at the limit is refused.
+#guard (wakeupChain.answer (toJson ({ limit := 2, source_depth := none, source_has_child := false } : WakeupChainInput))).toOption ==
+  some (toJson ({ depth := some 1 } : WakeupChainOutput))
+#guard (wakeupChain.answer (toJson ({ limit := 2, source_depth := some 2, source_has_child := false } : WakeupChainInput))).toOption ==
+  some (toJson ({ depth := none } : WakeupChainOutput))
+-- A closed Job's intent ends with its last unit, whatever the cancel reason.
+#guard (closedIntentAnswer ⟨true, false, .cancelRelaunch⟩).intent_ends
+#guard !(closedIntentAnswer ⟨false, false, .cancelRelaunch⟩).intent_ends
+
+end Oracle
+end SyrusModel

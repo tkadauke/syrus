@@ -5,8 +5,10 @@ seven hand-written fixtures to every mirrored model, core and plugin. Status:
 steps 1 to 7 built: the protocol, core `syrus_oracle`, the seven fixtures
 ported to it, `conformance:` declarations with their architecture spec,
 SignerPrefix, the local_backups oracle, the `formal-oracle-ci.yml` workflow,
-and `none` for the five models that cannot have a check. The other core
-models are still `pending`; the table below is their planned mode.
+and `none` for the five models that cannot have a check. Since then, every
+planned `fixture` model is built: ApprovalEffectBacking, ClosedIntent,
+WakeupChain and SupersededCiRepair (served from `SyrusModel.Oracle.Gates`).
+The `sampled` and `simulator` rows below are still `pending`.
 
 ## The problem
 
@@ -264,7 +266,7 @@ A first assignment, to be confirmed model by model as each is reviewed:
 | Mode | Core models |
 |---|---|
 | `fixture` (exists) | AutoApproval, TrainEvidence, EpicTurn, QueueExecution (orphaned queue job), ReviewBarrier, ReadySet, PluginDeletion |
-| `fixture` (new) | SignerPrefix, ApprovalEffectBacking, ClosedIntent, WakeupChain, SupersededCiRepair (`moot_block?`, `superseded_ci_repair_start_block?`) |
+| `fixture` (built since) | SignerPrefix, ApprovalEffectBacking, ClosedIntent, WakeupChain, SupersededCiRepair (`moot_block?`, which `superseded_ci_repair_start_block?` and the queued path read) |
 | `sampled` | LandingUnitCycle, LandingOrder, RetryTermination (backoff and budget functions), SlotCapacity (capacity predicates) |
 | `simulator` | the kernel (Reconciler and its repairs), CascadeReplay, BranchBound, ReopenedStepLiveness, ApprovedProgress |
 | `none` | MergeExclusion, LockOrder, CacheLease, BuildAdmission (`concurrency`); StackConflictRecovery (`side_effect`: git and agent rebases) |
