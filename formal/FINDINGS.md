@@ -5165,6 +5165,36 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F220. Accepting a suggestion deleted the end marker of an anchor right before it -- fixed
+
+Found by `DesignDocsModel/SuggestionAccept.lean` (plugins/design_docs/formal)
+while proving F219's fix.
+
+**Invariant.** As F219: accepting a suggestion changes only its own range,
+including when another anchor's range ends exactly where it starts.
+
+**Counterexample.** `AnchorMarkers.replace_range` removes the suggestion's
+markers, then splices between `raw_offset_for_visible_offset` of its start
+and end. That offset stops *before* markers at a boundary. An anchor ending
+exactly where the accepted range starts had its end marker just inside the
+spliced span, and lost it. The anchor then read as missing, and a pending
+suggestion on it went stale. Ruby reproduced it: with pending suggestions on
+"Hello" and " world", accepting " world" made the "Hello" suggestion stale.
+`before_adjacent_drops_end_marker` exhibits it.
+
+**Fix.** `replace_range` starts the splice after the end and point markers
+at the start boundary (`skip_ending_markers`, which also skips a
+marker-only line's newline) and stops at a start marker. New text goes after
+an anchor that ends there and before one that begins there. Spec first:
+"keeps an adjacent pending suggestion that ends where the accepted one
+starts".
+
+**Proof.** `accept_keeps_other_anchors` and
+`accept_replaces_exactly_its_range` hold for every body of up to four
+letters, every non-empty other range anchor (an empty selection is a point
+anchor in Ruby) and every disjoint or adjacent accepted range. That includes
+pure insertions at either boundary. All 271 design_docs specs pass.
+
 ## F219. Accepting an autosave suggestion staled every other pending suggestion in the doc -- fixed
 
 Found reading `design_docs` for formal/PLUGINS.md tier 1.

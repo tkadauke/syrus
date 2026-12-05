@@ -1024,6 +1024,36 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     expect(DesignDocs::AnchorMarkers.strip(doc.reload.markdown)).to eq("Hello Syrus. Last line.")
   end
 
+  # Regression (found by DesignDocsModel.SuggestionAccept): replace_range
+  # splices between raw offsets that stop *before* markers at a boundary, so
+  # an anchor ending exactly where the accepted range starts lost its end
+  # marker, and its pending suggestion went stale.
+  it "keeps an adjacent pending suggestion that ends where the accepted one starts" do
+    doc = create_design_doc(markdown: "Hello world")
+    doc.collaborators.create!(user: collaborator, role: "editor", added_by_user: owner)
+    sign_in_as(collaborator)
+
+    post "/api/v1/app/design_docs/#{doc.id}/suggestions", params: {
+      suggestion: { start_offset: 0, end_offset: 5, original_markdown: "Hello", proposed_markdown: "Howdy" }
+    }
+    first = DesignDocSuggestion.last
+    post "/api/v1/app/design_docs/#{doc.id}/suggestions", params: {
+      suggestion: { start_offset: 5, end_offset: 11, original_markdown: " world", proposed_markdown: " there" }
+    }
+    second = DesignDocSuggestion.last
+    expect(second).not_to eq(first)
+
+    sign_in_as(owner)
+    post "/api/v1/app/design_docs/#{doc.id}/suggestions/#{second.id}/accept"
+    expect(response).to have_http_status(:ok)
+    expect(DesignDocs::AnchorMarkers.strip(doc.reload.markdown)).to eq("Hello there")
+
+    expect(first.reload.state).to eq("pending")
+    post "/api/v1/app/design_docs/#{doc.id}/suggestions/#{first.id}/accept"
+    expect(response).to have_http_status(:ok)
+    expect(DesignDocs::AnchorMarkers.strip(doc.reload.markdown)).to eq("Howdy there")
+  end
+
   it "turns public repository member markdown edits into suggestions without mutating canonical markdown" do
     doc = create_design_doc(markdown: "Hello world", visibility: "public")
     doc.repositories << repository

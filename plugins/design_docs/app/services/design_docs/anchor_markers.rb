@@ -94,8 +94,13 @@ module DesignDocs
       return nil unless location.status == "active"
 
       unmarked = remove(markdown: raw, marker_id: marker_id, anchor_kind: "range")
-      raw_start = raw_offset_for_visible_offset(unmarked, location.start_offset)
-      raw_end = raw_offset_for_visible_offset(unmarked, location.end_offset)
+      # raw_offset_for_visible_offset stops before markers at the start
+      # boundary. End and point markers there belong to anchors that end or
+      # sit at that offset: skip past them so the replaced span does not take
+      # them with it. A start marker there begins an anchor at this offset;
+      # the new text goes before it, so that anchor keeps its own text.
+      raw_start = skip_ending_markers(unmarked, raw_offset_for_visible_offset(unmarked, location.start_offset))
+      raw_end = [ raw_offset_for_visible_offset(unmarked, location.end_offset), raw_start ].max
       unmarked[0...raw_start].to_s + proposed_markdown.to_s + unmarked[raw_end..].to_s
     end
 
@@ -295,6 +300,20 @@ module DesignDocs
         .gsub(/\A[ \t]*#{pattern.source}[ \t]*\n/, "")
         .gsub(/\n[ \t]*#{pattern.source}[ \t]*\n/, "\n")
         .gsub(pattern, "")
+    end
+
+    # The raw offset after any end or point markers that begin exactly at
+    # `raw_index`.
+    def skip_ending_markers(raw, raw_index)
+      loop do
+        marker = ANY_PATTERN.match(raw, raw_index)
+        return raw_index unless marker&.begin(0) == raw_index
+        return raw_index if marker[0].match?(RANGE_START_PATTERN)
+
+        raw_index = marker.end(0)
+        # A marker on its own line (block_safe_placement) owns its newline.
+        raw_index += 1 if (marker.begin(0).zero? || raw[marker.begin(0) - 1] == "\n") && raw[raw_index] == "\n"
+      end
     end
 
     def raw_offset_for_visible_offset(markdown, visible_offset)

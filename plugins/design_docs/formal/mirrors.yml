@@ -1,0 +1,27 @@
+# Which Ruby methods the design_docs Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: DesignDocsModel/SuggestionAccept.lean
+  mirrors:
+  - path: app/services/design_docs/review_suggestion.rb
+    owner: ReviewSuggestion
+    method: accept_unmarked_autosave_range
+    sha: 0faebd069460cd19
+  - path: app/services/design_docs/anchor_markers.rb
+    owner: AnchorMarkers
+    method: replace_range
+    sha: b107f742ff4955cc
+  - path: app/services/design_docs/anchor_markers.rb
+    owner: AnchorMarkers
+    method: insert
+    sha: b0aef2b0aa093299
+  - path: app/services/design_docs/anchor_markers.rb
+    owner: AnchorMarkers
+    method: skip_ending_markers
+    sha: 9a1992ed8245b2c3
+  - path: app/services/design_docs/anchor_markers.rb
+    owner: AnchorMarkers
+    method: raw_offset_for_visible_offset
+    sha: d14e18ef525bd144
