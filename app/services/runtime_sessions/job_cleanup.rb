@@ -8,6 +8,7 @@ module RuntimeSessions
   class JobCleanup
     STOP_TIMEOUT = 30.seconds
     LOG_LIMIT = RuntimeSessions::Operation::LOG_LIMIT
+    ERROR_MAX_BYTES = 1_000
 
     class Failed < StandardError; end
 
@@ -67,11 +68,12 @@ module RuntimeSessions
       finalize(session, operation_id, attempt, disposition: "stopped")
       nil
     rescue StandardError => error
-      finalize(session, operation_id, attempt, disposition: "stop_failed", error: error) if attempt
-      "Runtime Session #{session.id}: #{error.class}: #{error.message}"
+      error_message = safe_error(error)
+      finalize(session, operation_id, attempt, disposition: "stop_failed", error_message:) if attempt
+      "Runtime Session #{session.id}: #{error_message}".safe_byteslice(0, ERROR_MAX_BYTES)
     end
 
-    def finalize(session, operation_id, attempt, disposition:, error: nil)
+    def finalize(session, operation_id, attempt, disposition:, error_message: nil)
       session.with_lock do
         session.reload(lock: true)
         return unless session.job_id == @job.id
@@ -80,10 +82,10 @@ module RuntimeSessions
         attempts = Array(metadata["job_cleanup_attempts"])
         index = attempts.rindex { |entry| entry["id"] == operation_id }
         completed = attempt.merge(
-          "state" => error ? "failed" : "completed",
+          "state" => error_message ? "failed" : "completed",
           "completed_at" => Time.current.iso8601,
           "provider_resource_disposition" => disposition,
-          "error" => error && "#{error.class}: #{error.message}"
+          "error" => error_message
         ).compact
         attempts[index] = completed if index
         metadata["job_cleanup_attempts"] = attempts.last(LOG_LIMIT)
@@ -94,10 +96,14 @@ module RuntimeSessions
         }.compact
         session.update!(
           metadata: metadata,
-          state: error ? "failed" : "stopped",
-          last_error: error && "#{error.class}: #{error.message}"
+          state: error_message ? "failed" : "stopped",
+          last_error: error_message
         )
       end
+    end
+
+    def safe_error(error)
+      CommandRedactor.redact("#{error.class}: #{error.message}").safe_byteslice(0, ERROR_MAX_BYTES)
     end
   end
 end
