@@ -253,7 +253,7 @@ Approval can come from three sources:
 
 1. **Syrus UI** — click Approve on the Job page.
 2. **GitHub review** — submit an Approving review on the pull request.
-3. **Auto-rule** — fires after graders pass if `auto_approve_mode` is set to `if_graders_pass` or `if_graders_pass_and_tagged_safe`.
+3. **Auto-rule** — fires after graders pass if `auto_approve_mode` is set to `if_graders_pass` or `if_graders_pass_and_tagged_safe`. It waits until the workflow that ran the graders has finished, so a follow-up (PR or chat feedback) is approved only after its graded commits are pushed to the pull request.
 
 When `two_person` or `final_say` is active, auto-rule approval counts as the Job owner's signal. A second manual approval is still required.
 
