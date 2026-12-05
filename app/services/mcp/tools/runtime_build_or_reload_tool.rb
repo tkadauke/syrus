@@ -35,8 +35,9 @@ module Mcp::Tools
           return Mcp::Tools.success(runtime_session_payload(session).merge(control_lease: lease_payload(lease)))
         end
 
-        session.update!(state: "building", last_error: nil)
-        operation = RuntimeSessions::Operation.new(session: session, kind: :build, lease: lease)
+        operation = RuntimeSessions::Operation.new(
+          session: session, kind: :build, lease: lease, active_state: "building", clear_error: true
+        )
         result = operation.call { provider_instance_for(session).build_or_reload(session.id, normalize_options(options)) }
         return Mcp::Tools.invalid("failed to build/reload runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?

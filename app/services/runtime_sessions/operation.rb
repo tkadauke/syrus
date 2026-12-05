@@ -68,25 +68,29 @@ module RuntimeSessions
     end
     private_class_method :deadline_elapsed?, :release_lease
 
-    def initialize(session:, kind:, timeout: DEFAULT_TIMEOUT, lease: nil)
+    def initialize(session:, kind:, timeout: DEFAULT_TIMEOUT, lease: nil, active_state: nil, clear_error: false)
       @session = session
       @kind = kind.to_s
       @timeout = timeout
       @lease = lease
+      @active_state = active_state
+      @clear_error = clear_error
     end
 
     # Another operation on the session is still within its deadline (F147).
     class AlreadyActive < StandardError; end
 
     def call(&provider_call)
-      operation = begin_operation!
       queue = Queue.new
-      thread = Thread.new do
-        queue << [ :succeeded, provider_call.call ]
-      rescue Exception => error # rubocop:disable Lint/RescueException
-        queue << [ :failed, error ]
-      ensure
-        ActiveRecord::Base.connection_handler.clear_active_connections!
+      thread = nil
+      operation = begin_operation! do
+        thread = Thread.new do
+          queue << [ :succeeded, provider_call.call ]
+        rescue Exception => error # rubocop:disable Lint/RescueException
+          queue << [ :failed, error ]
+        ensure
+          ActiveRecord::Base.connection_handler.clear_active_connections!
+        end
       end
 
       if thread.join(@timeout)
@@ -125,7 +129,7 @@ module RuntimeSessions
 
     private
 
-    def begin_operation!
+    def begin_operation!(&launch_provider)
       now = Time.current
       operation = {
         "id" => SecureRandom.uuid,
@@ -139,7 +143,15 @@ module RuntimeSessions
       # two callers that both saw no active operation would otherwise both
       # begin one, the second overwriting the first, and run the provider
       # twice (F147).
-      began = persist(operation, "#{@kind} provider operation started", require_idle: true)
+      began = persist(
+        operation,
+        "#{@kind} provider operation started",
+        state: @active_state,
+        error: @clear_error ? nil : :unchanged,
+        require_idle: true,
+        validate_lease: true,
+        &launch_provider
+      )
       raise AlreadyActive, "a #{@kind} provider operation is already running for this session" unless began
 
       operation
@@ -179,9 +191,11 @@ module RuntimeSessions
       Result.new(status: status, value: value, error: status == :failed ? value : nil)
     end
 
-    def persist(operation, log_message, state: nil, error: :unchanged, result: nil, require_current: false, require_idle: false)
+    def persist(operation, log_message, state: nil, error: :unchanged, result: nil, require_current: false, require_idle: false,
+                validate_lease: false)
       @session.with_lock do
         @session.reload(lock: true)
+        RuntimeControlLease.require_active_operation_control!(@lease) if validate_lease && @lease
         metadata = @session.metadata.deep_dup
         next false if require_current && metadata.dig("runtime_operation", "id") != operation.fetch("id")
         if require_idle
@@ -198,6 +212,7 @@ module RuntimeSessions
         attributes[:state] = state if state
         attributes[:last_error] = error unless error == :unchanged
         @session.update!(attributes)
+        yield if block_given?
         true
       end
     end
