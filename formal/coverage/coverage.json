@@ -3437,6 +3437,23 @@
       "status": "done",
       "done_by": "StackReplayRestore.published_validated, without_restore_publishes_unvalidated",
       "notes": "Main restores the pre-rebase head when post-rebase validation fails or raises; before, the in-place rerun found the rebased tree on the live parent and published it unvalidated. Modelled as trees carrying their parent version and a validated flag; with the restore every checked-out and published tree is validated for any sequence of passes (M90)."
+    },
+    {
+      "id": "plugin-formal-deletable",
+      "area": "plugin-host",
+      "title": "A plugin's formal models, mirrors and coverage leave with the plugin",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "plugin models and mirrors kept in core formal/",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "open",
+      "done_by": "",
+      "notes": "Core formal/mirrors.yml names three local_backups methods and two core models are about that plugin, so deleting the plugin breaks bin/formal-mirrors. Plan: per-plugin formal/ packages (formal/PLUGINS.md), local_backups as the pilot."
     }
   ],
   "needs_you": [
@@ -4116,6 +4133,30 @@
       ],
       "recommendation": "A. It is the smallest change and never touches GitHub on reopen; the old PR keeps its history and the closing comment says why it was closed. B keeps one PR thread but depends on the snapshot still being a pushable ref.",
       "decision": "A (2026-12-04, answered on the lean-plan site). Implemented: a reopened Job whose PR the abandoned-work cleanup closed forgets that PR and branch."
+    },
+    {
+      "id": "NY53",
+      "item": "plugin-formal-deletable",
+      "title": "May a plugin's Lean model mirror core Ruby methods, or only rely on core models?",
+      "context": "Each plugin gets its own formal/ package that may import the core Lean models. A plugin model will sometimes depend on how a core method behaves. It can either list that core method in its own mirrors.yml (so a core change flags the plugin model as possibly stale), or rely on the core model that already mirrors it and state the assumption in prose.",
+      "options": [
+        "A. Only rely on core models; a plugin's mirrors.yml lists only paths inside the plugin.",
+        "B. Allow plugin mirrors of core methods, so a core refactor flags dependent plugin models too.",
+        "C. Allow it, but only for methods behind the declared Syrus::Host API."
+      ],
+      "recommendation": "A. It keeps the dependency one-way and a core refactor never makes a plugin's mirrors stale. If a plugin's proof depends on core behaviour that no core model covers, the core model is what is missing."
+    },
+    {
+      "id": "NY54",
+      "item": "plugin-formal-deletable",
+      "title": "Should third-party (non-bundled) plugins get the same formal/ layout?",
+      "context": "The tools will find plugin models by globbing plugins/*/formal/, so a third-party plugin installed there would be built and checked the same way. Its Lean build would then run in formal CI and could fail it.",
+      "options": [
+        "A. Yes, same layout and same checks for every plugin under plugins/.",
+        "B. Bundled plugins only; third-party formal packages are built only on request.",
+        "C. Decide later; build for bundled plugins now."
+      ],
+      "recommendation": "C. Nothing third-party ships Lean today. The glob works for both, so the choice is only whether CI runs them, which can wait for the first one."
     }
   ]
 }
