@@ -110,16 +110,17 @@ class RuntimeControlLease < ApplicationRecord
     holder.expire! if holder&.expired_by_time?
   end
 
-  # Immediately revokes the runtime session's active agent lease(s), bypassing
-  # the `cancellable` cooperation flag entirely — the operator's abort path
-  # must always win, per DOC-17 ("Syrus should revoke the agent lease
-  # immediately and reject subsequent input events until a new lease is
-  # granted"). No-op (returns an empty array) when the agent holds no active
-  # lease.
+  # Revokes the runtime session's active agent lease(s), bypassing the
+  # `cancellable` cooperation flag. Input takeover is immediate; an abort that
+  # races an already-dispatched provider mutation waits on ControlBarrier so
+  # no provider mutation can begin after the abort returns. No-op (returns an
+  # empty array) when the agent holds no active lease.
   def self.abort_agent_control!(runtime_session:, reason: nil)
-    transaction do
-      runtime_session.lock!
-      runtime_session.runtime_control_leases.active.held_by("agent").map { |lease| lease.abort!(reason: reason) }
+    RuntimeSessions::ControlBarrier.call(runtime_session) do
+      transaction do
+        runtime_session.lock!
+        runtime_session.runtime_control_leases.active.held_by("agent").map { |lease| lease.abort!(reason: reason) }
+      end
     end
   end
 

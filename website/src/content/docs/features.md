@@ -473,6 +473,9 @@ an agent-owned `build` lease, while restarting, revalidating, or stopping an
 existing session requires an agent-owned `lifecycle` lease. Retrying reuses the
 existing session and provider resource; each provider operation records and
 returns its lease attribution, then releases the lease on every terminal path.
+Operator abort either revokes control before build or lifecycle provider work
+begins, or waits for already-dispatched work to finish, so provider mutation
+cannot begin after abort returns.
 One-off coworker background tasks use the originating chat's attached
 repositories and keep their Runtime Sessions visible in that chat. If the
 selected repository checkout is missing on the worker, startup prepares it;
