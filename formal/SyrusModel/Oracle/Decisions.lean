@@ -74,20 +74,22 @@ instance : FromJson PluginDeletion.Owner where
 structure AutoApprovalInput where
   job_state : AutoApproval.J
   pull_request : Bool
+  /-- A Step of the grader's Workflow is still queued, running or blocked. -/
+  steps_remaining : Bool
   deriving ToJson, FromJson
 
 structure AutoApprovalOutput where
   job_state_after : AutoApproval.J
   deriving ToJson, FromJson
 
-/-- As `AutoApproval.approveNew`: the Job's state afterwards, for every Job
-state with and without a PR. -/
+/-- As `AutoApproval.approve`: the Job's state afterwards, for every Job
+state, with and without a PR, with and without Steps left to run. -/
 def autoApproval : Model :=
   Model.ofFn "auto_approval" .fixture
     (fun (i : AutoApprovalInput) =>
-      let s : AutoApproval.S := { job := i.job_state, pr := i.pull_request, gradersPassed := true, active := true }
-      ({ job_state_after := (AutoApproval.approveNew s).job } : AutoApprovalOutput))
-    (autoApprovalJobTable.flatMap fun (job, _) => [true, false].map fun pr => ⟨job, pr⟩)
+      ({ job_state_after := AutoApproval.approve i.pull_request i.steps_remaining i.job_state } : AutoApprovalOutput))
+    (autoApprovalJobTable.flatMap fun (job, _) =>
+      [true, false].flatMap fun pr => [false, true].map fun remaining => ⟨job, pr, remaining⟩)
 
 /-! ## `train_evidence`: `Steps::MergeTrainLand#member_landed?` -/
 
@@ -278,7 +280,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 48, 48, 64, 32, 2048, 1024]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 48, 64, 32, 2048, 1024]
 
 end Oracle
 end SyrusModel

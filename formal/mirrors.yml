@@ -134,20 +134,21 @@ models:
     mode: fixture
     oracle: auto_approval
     spec: spec/formal/auto_approval_conformance_spec.rb
-    domain: 'The model''s Job is running, implemented, approved or failed, and has
-      a PR or not. An external PR counts as a PR in Ruby (`external_pr_number`). Job
-      also has backlog, needs_triage, triaging, blocked_by_epic, queued, coding, no_change_needed,
-      landing and closed, which the model cannot express. For those the AASM guards
-      decide (`may_mark_implemented?`, `may_approve?`). A queued Job with a PR would
-      be marked implemented and then approved, and an infrastructure Job is closed
-      instead. Nothing yet shows grader success cannot arrive in those states, so
-      the no-PR proof covers only the four modelled states. Gap: widen the model or
-      prove the states unreachable.'
+    domain: 'The model''s Job is running, implemented, approved or failed, has a PR
+      or not, and its grader''s Workflow has Steps left to run or not (a queued, running
+      or blocked Step other than the grader). An external PR counts as a PR in Ruby
+      (`external_pr_number`). Job also has backlog, needs_triage, triaging, blocked_by_epic,
+      queued, coding, no_change_needed, landing and closed, which the model cannot
+      express. For those the AASM guards decide (`may_mark_implemented?`, `may_approve?`).
+      A queued Job with a PR and nothing left to run would be marked implemented and
+      then approved, and an infrastructure Job is closed instead. Nothing yet shows
+      grader success cannot arrive in those states, so the proof covers only the four
+      modelled states. Gap: widen the model or prove the states unreachable.'
   mirrors:
   - path: app/services/auto_approval_rule.rb
     owner: AutoApprovalRule
     method: approve_after_grader_success!
-    sha: 643fb8f56c211807
+    sha: 45460b21947b840f
 - model: EpicTurn.lean
   conformance:
     mode: fixture

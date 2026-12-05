@@ -117,6 +117,60 @@ RSpec.describe AutoApprovalRule do
     expect(job.approval_evidence).to include("grader_step_id" => step.id)
   end
 
+  # A follow-up Workflow grades before it pushes: grader_collect fired the
+  # rule while summarize_amend and push were still queued. A Job with an open
+  # PR was approved (and sent to landing) before the graded commits reached
+  # the PR. If the push then failed, failure propagation skipped the approved
+  # Job (mark_failed only leaves :running), so it landed the PR head the
+  # feedback was asking to change. Approval waits for the Workflow to finish;
+  # its success re-evaluates the rule.
+  describe "in a follow-up Workflow that grades before it pushes" do
+    def feedback_workflow_graded(job)
+      grade_loop_plan = RepoGradeLoopPlan::Result.new(format_configured: true, generate_configured: true, graders_configured: true, source: ".syrus.yml", note: nil)
+      allow(RepoGradeLoopPlan).to receive(:for_job).and_return(grade_loop_plan)
+      allow(RepoGradeLoopPlan).to receive(:from_syrus_yml).and_return(grade_loop_plan)
+      allow(RepoAdversarialReviewPlan).to receive(:for_job).with(job)
+        .and_return(RepoAdversarialReviewPlan::Result.new(rounds: 0, source: "none", note: "no .syrus.yml", criteria: []))
+      stub_no_workflow_judges
+      workflow = Workflows::PrFeedback.instantiate(job: job)
+      workflow.update_columns(state: "running")
+      workflow.set_artifact!("grade_plan_source", ".syrus.yml")
+      workflow.set_artifact!("grade_plan_repo_committed", true)
+      collect = workflow.steps.find_by!(kind: "grader_collect")
+      workflow.steps.where("position <= ?", collect.position).update_all(state: "succeeded")
+      Run.create!(job: job, step: collect, trigger_kind: workflow.trigger_kind, agent_provider: job.agent_provider, state: "succeeded")
+      collect.reload
+    end
+
+    it "does not approve while the Workflow still has steps to run" do
+      repository.update!(auto_approve_mode: "if_graders_pass")
+      job = approvable_job(state: "running")
+      collect = feedback_workflow_graded(job)
+      expect(collect.workflow.steps.find_by!(kind: "push")).to be_queued
+
+      result = described_class.for(job).apply_after_grader_success!(collect)
+
+      expect(result).not_to be_approved
+      expect(result.reason).to eq("workflow_steps_remaining")
+      expect(job.reload.state).to eq("running")
+    end
+
+    it "approves once the Workflow has pushed and succeeded" do
+      repository.update!(auto_approve_mode: "if_graders_pass")
+      job = approvable_job(state: "running")
+      collect = feedback_workflow_graded(job)
+      workflow = collect.workflow
+      described_class.for(job).apply_after_grader_success!(collect)
+
+      workflow.steps.where.not(state: "succeeded").update_all(state: "succeeded")
+      workflow.reload.succeed!
+      workflow.save!
+
+      expect(job.reload.state).to be_in(%w[approved landing])
+      expect(job.approval_evidence).to include("grader_step_id" => collect.id)
+    end
+  end
+
   it "auto-approves cron jobs from the originating ScheduledTasks::Task rule" do
     task = ScheduledTasks::Task.create!(
       user: user,

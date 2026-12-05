@@ -27,7 +27,7 @@ RSpec.describe "Committed conformance fixtures" do
 
   it "merges each case's input and output for field access" do
     expect(FormalConformance.cases("auto_approval")).to include(
-      { "job_state" => "running", "pull_request" => true, "job_state_after" => "approved" }
+      { "job_state" => "running", "pull_request" => true, "steps_remaining" => false, "job_state_after" => "approved" }
     )
   end
 

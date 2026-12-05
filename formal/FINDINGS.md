@@ -5165,6 +5165,51 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F217. Auto-approval approved a follow-up before its graded commits were pushed -- fixed
+
+Found while reviewing the conformance domain notes (formal/ORACLE.md): the
+AutoApproval model covered the initial Workflow only.
+
+**Invariant.** An auto-approved Job has a PR carrying the commits its
+graders passed. As the earlier no-PR fix put it: approve only when nothing
+of the grading Workflow can still fail in a way that leaves the approval
+wrong.
+
+**Counterexample.** `grader_collect` triggers `AutoApprovalRule` as soon as
+it succeeds. A follow-up Workflow (`pr_feedback`, `chat_feedback`) grades
+before `dependency_audit`, `summarize_amend`, `refresh_job_metadata` and
+`push`, which are already materialized as queued Steps. The Job has a PR, so
+the earlier guard passed. The Job went from running to implemented to
+approved, and `LandingQueueProcessor.try_land!` was called, all before the
+graded commits reached the PR. If `push` then failed, failure propagation
+did nothing to the Job (`mark_failed` only leaves `running`). The Job stayed
+approved on the PR head the feedback had asked to change, and landing went
+ahead with it. `AutoApproval.pr_only_strands_follow_up` exhibits it.
+
+**Fix.** `approve_after_grader_success!` declines with
+`workflow_steps_remaining` while any other Step of the grader's Workflow is
+queued, running or blocked. The Workflow's success already re-evaluates the
+rule (`JobLifecyclePropagation#apply_deferred_auto_approval!`), so approval
+moves after the push and is not lost (`still_approves_follow_up`). An
+external PR's ingest Workflow ends with `grader_collect`, so it still
+approves at once.
+
+**Proof.** `AutoApproval.lean` now models both Workflow shapes (no PR yet;
+PR with unpushed commits) against three versions of the rule.
+`approved_only_when_pushed` holds for the current rule over every operation
+sequence of length up to 6 from both shapes. The decision gained
+`steps_remaining`, and the conformance fixture grew from 8 to 16 cases. The
+Ruby matches all 16.
+
+Specs first: "does not approve while the Workflow still has steps to run"
+(a real `Workflows::PrFeedback` chain, `push` queued) failed with the Job
+approved. "approves once the Workflow has pushed and succeeded" pins the
+deferred path.
+
+Still open (the domain note): the model's Job is running, implemented,
+approved or failed. A queued Job with a PR and nothing left to run would also
+be approved; that state is not yet shown unreachable at grader success.
+
 ## F216. A blocked start_workflow repair dropped the launcher's block reason -- fixed
 
 Found by the production sweep of 2026-12-05, while chasing L30. On

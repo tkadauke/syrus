@@ -1,10 +1,18 @@
 {"model": "auto_approval", "mode": "fixture", "cases": [
-  {"input":{"job_state":"running","pull_request":true},"output":{"job_state_after":"approved"}},
-  {"input":{"job_state":"running","pull_request":false},"output":{"job_state_after":"running"}},
-  {"input":{"job_state":"implemented","pull_request":true},"output":{"job_state_after":"approved"}},
-  {"input":{"job_state":"implemented","pull_request":false},"output":{"job_state_after":"implemented"}},
-  {"input":{"job_state":"approved","pull_request":true},"output":{"job_state_after":"approved"}},
-  {"input":{"job_state":"approved","pull_request":false},"output":{"job_state_after":"approved"}},
-  {"input":{"job_state":"failed","pull_request":true},"output":{"job_state_after":"failed"}},
-  {"input":{"job_state":"failed","pull_request":false},"output":{"job_state_after":"failed"}}
+  {"input":{"job_state":"running","pull_request":true,"steps_remaining":false},"output":{"job_state_after":"approved"}},
+  {"input":{"job_state":"running","pull_request":true,"steps_remaining":true},"output":{"job_state_after":"running"}},
+  {"input":{"job_state":"running","pull_request":false,"steps_remaining":false},"output":{"job_state_after":"running"}},
+  {"input":{"job_state":"running","pull_request":false,"steps_remaining":true},"output":{"job_state_after":"running"}},
+  {"input":{"job_state":"implemented","pull_request":true,"steps_remaining":false},"output":{"job_state_after":"approved"}},
+  {"input":{"job_state":"implemented","pull_request":true,"steps_remaining":true},"output":{"job_state_after":"implemented"}},
+  {"input":{"job_state":"implemented","pull_request":false,"steps_remaining":false},"output":{"job_state_after":"implemented"}},
+  {"input":{"job_state":"implemented","pull_request":false,"steps_remaining":true},"output":{"job_state_after":"implemented"}},
+  {"input":{"job_state":"approved","pull_request":true,"steps_remaining":false},"output":{"job_state_after":"approved"}},
+  {"input":{"job_state":"approved","pull_request":true,"steps_remaining":true},"output":{"job_state_after":"approved"}},
+  {"input":{"job_state":"approved","pull_request":false,"steps_remaining":false},"output":{"job_state_after":"approved"}},
+  {"input":{"job_state":"approved","pull_request":false,"steps_remaining":true},"output":{"job_state_after":"approved"}},
+  {"input":{"job_state":"failed","pull_request":true,"steps_remaining":false},"output":{"job_state_after":"failed"}},
+  {"input":{"job_state":"failed","pull_request":true,"steps_remaining":true},"output":{"job_state_after":"failed"}},
+  {"input":{"job_state":"failed","pull_request":false,"steps_remaining":false},"output":{"job_state_after":"failed"}},
+  {"input":{"job_state":"failed","pull_request":false,"steps_remaining":true},"output":{"job_state_after":"failed"}}
 ]}

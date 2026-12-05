@@ -72,6 +72,13 @@ class AutoApprovalRule
     unless @job.pr_number.present? || @job.external_pr_number.present?
       return Result.new(approved: false, reason: "pull_request_missing", mode: mode, source: source)
     end
+    # Follow-up Workflows grade before they push. Approving then sent the PR
+    # to landing before the graded commits reached it, and a failed push left
+    # the Job approved on the head the feedback asked to change. The
+    # Workflow's success re-evaluates the rule instead.
+    if workflow_steps_remaining?(grader_step)
+      return Result.new(approved: false, reason: "workflow_steps_remaining", mode: mode, source: source)
+    end
 
     # Epic before Job (NY40): approving refreshes the Epic. Then reloaded as
     # with_lock would.
@@ -133,6 +140,12 @@ class AutoApprovalRule
   end
 
   private
+
+  # Steps of the grader's Workflow that have not finished yet. Once the
+  # Workflow has succeeded (the deferred re-evaluation) there are none.
+  def workflow_steps_remaining?(grader_step)
+    grader_step.workflow.steps.where.not(id: grader_step.id).where(state: %w[queued running blocked]).exists?
+  end
 
   def audit!(message)
     run = @job.current_run
