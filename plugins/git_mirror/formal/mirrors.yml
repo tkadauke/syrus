@@ -1,0 +1,18 @@
+# Which Ruby methods the git_mirror Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. The mirror service itself is Go
+# (container/internal/mirror/mirror.go: Store#Children, #Read, #Tree,
+# #revisionRepo), which the hashing does not read; its behaviour is pinned by
+# container/internal/mirror/mirror_test.go. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: GitMirrorModel/ContentChain.lean
+  mirrors:
+  - path: app/services/git_mirror/client.rb
+    owner: Client
+    method: raise_for
+    sha: 243ac229f802b321
+  - path: app/services/git_mirror/content_provider.rb
+    owner: ContentProvider
+    method: registered
+    sha: 580b681e84636c22

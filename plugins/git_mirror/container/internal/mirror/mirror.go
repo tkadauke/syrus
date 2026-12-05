@@ -662,10 +662,23 @@ func (s *Store) Children(ctx context.Context, id, revision, path string) ([]Entr
 	treeish := revision
 	if path != "" {
 		treeish += ":" + path
+		// Only a path the commit really lacks is ErrNotFound, which ends the
+		// content chain. Check it as Read does: a failing ls-tree is the
+		// mirror's problem (ErrUnavailable), so the upstream gets asked.
+		found, err := s.git(ctx, r.dir, nil, s.cfg.ReadTimeout, "ls-tree", "-z", "--full-tree", revision, "--", path)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
+		record := bytes.TrimRight(found.Stdout, "\x00")
+		meta, listed, ok := bytes.Cut(record, []byte{'\t'})
+		fields := strings.Fields(string(meta))
+		if !ok || string(listed) != path || len(fields) != 3 || fields[1] != "tree" {
+			return nil, ErrNotFound
+		}
 	}
 	res, err := s.git(ctx, r.dir, nil, s.cfg.ReadTimeout, "ls-tree", "-l", "-z", treeish)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrNotFound, err)
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	var entries []Entry
 	prefix := ""
