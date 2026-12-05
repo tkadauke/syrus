@@ -82,6 +82,29 @@ RSpec.describe "Lifecycle and DataPolicy hook families", :reset_plugin_registry 
         requires_syrus: nil, name: "family_owner", version: "2", provides: {})
       expect(Syrus::PluginRegistry.plugin_name_for(family_callbacks)).to be_nil
     end
+
+    it "invalidates cached ownership when re-registration fails after removing the old manifest" do
+      stub_const("FamilyCallbacksFixture", family_callbacks)
+      Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false,
+        requires_syrus: nil, name: "family_owner", version: "1", provides: {}, family_provides: [
+          Syrus::Plugin::FamilyDeclaration.build(
+            family: :lifecycle, provider: "FamilyOwnerLifecycle", provisional: [ :callback_providers ]
+          )
+        ])
+      stub_const("FamilyOwnerLifecycle", Syrus::Plugin::Lifecycle.provider(
+        key: "family_owner", display_name: "Family owner", callback_providers: "FamilyCallbacksFixture"
+      ))
+      expect(Syrus::PluginRegistry.plugin_name_for(family_callbacks)).to eq("family_owner")
+
+      allow(Syrus::PluginRegistry).to receive(:validate_mcp_tool_name_uniqueness!)
+        .and_raise(Syrus::PluginRegistry::RegistrationError, "collision")
+      expect do
+        Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false,
+          requires_syrus: nil, name: "family_owner", version: "2", provides: {})
+      end.to raise_error(Syrus::PluginRegistry::RegistrationError, "collision")
+
+      expect(Syrus::PluginRegistry.plugin_name_for(family_callbacks)).to be_nil
+    end
   end
 
   describe "retention policies" do
