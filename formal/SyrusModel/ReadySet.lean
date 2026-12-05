@@ -240,5 +240,85 @@ theorem ungated_serial_runs_beside_grader :
     aloneInv l = true ∧ aloneInv (startAll l (readySet l 1)) = false := by
   native_decide
 
+
+/-! ## The scan with skippable Steps
+
+`distributed_ready_set` checks a Step in this order: running, then
+`skippable_queued_step?` (a kind with `skip_if_artifact` whose artifact is
+already present: `submit_report`, `test_plan`, `review_plan`, the briefing
+dive), then ready. A skippable queued Step is skipped in place and the scan
+goes on. `readySet` above has no such Steps; `scanS` is the Ruby loop with
+them, returning the ready set and the positions it skipped.
+-/
+
+structure SStep where
+  s : Step
+  skippable : Bool
+  deriving DecidableEq, Repr
+
+/-- (first ready serial Step, collected parallels newest first, skipped newest first). -/
+def scanSAux : List SStep → Nat → List Nat → List Nat → Option Nat × List Nat × List Nat
+  | [], _, ps, sk => (none, ps, sk)
+  | x :: rest, i, ps, sk =>
+    match x.s.st with
+    | .done => scanSAux rest (i + 1) ps sk
+    | .running => if x.s.k = .parallel then scanSAux rest (i + 1) ps sk else (none, ps, sk)
+    | .queued =>
+      if x.skippable then scanSAux rest (i + 1) ps (i :: sk)
+      else if !x.s.ready then
+        (if x.s.k = .parallel then scanSAux rest (i + 1) ps sk else (none, ps, sk))
+      else if x.s.k = .parallel then scanSAux rest (i + 1) (i :: ps) sk
+      else (some i, ps, sk)
+
+/-- `distributed_ready_set` from position `cur`: (ready set, skipped). -/
+def scanS (l : List SStep) (cur : Nat) : List Nat × List Nat :=
+  let (serial, ps, sk) := scanSAux (l.drop cur) cur [] []
+  ((if ps.isEmpty then serial.toList else ps.reverse), sk.reverse)
+
+def plain (l : List SStep) : List Step := l.map (·.s)
+
+def allSSteps : List SStep :=
+  (allSteps.map fun st => ⟨st, false⟩) ++
+    ([K.serial, K.parallel].flatMap fun k => [true, false].map fun r => ⟨⟨k, .queued, r⟩, true⟩)
+
+def exactlyS : Nat → List (List SStep)
+  | 0 => [[]]
+  | n + 1 => (exactlyS n).flatMap fun l => allSSteps.map fun s => s :: l
+
+def allListsS (n : Nat) : List (List SStep) := (List.range (n + 1)).flatMap exactlyS
+
+/-- Skip the skipped positions (they become done), then start the ready set. -/
+def afterScan (l : List SStep) (cur : Nat) : List Step :=
+  let (ready, skipped) := scanS l cur
+  startAll ((plain l).mapIdx fun i st => if skipped.contains i then { st with st := .done } else st) ready
+
+/-- With nothing skippable, the scan is `readySet` and skips nothing. -/
+theorem scan_without_skips_is_readySet :
+    ((allListsS 4).filter fun l => l.all fun x => !x.skippable).all (fun l =>
+      (List.range (l.length + 1)).all fun cur =>
+        scanS l cur == (readySet (plain l) cur, [])) = true := by
+  native_decide
+
+/-- Skipping in place and starting the ready set keep the serial barrier,
+from every legal cursor, for every Workflow of up to four Steps. -/
+theorem scan_with_skips_preserves_barrier :
+    (allListsS 4).all (fun l =>
+      (List.range (l.length + 1)).all fun cur =>
+        !(serialBarrier (plain l) && cursorOk (plain l) cur) || serialBarrier (afterScan l cur)) = true := by
+  native_decide
+
+/-- The Workflow once the scan's skips are done. -/
+def afterSkips (l : List SStep) (cur : Nat) : List Step :=
+  (plain l).mapIdx fun i st => if (scanS l cur).2.contains i then { st with st := .done } else st
+
+/-- Every skipped Step lies behind finished serial Steps only (counting the
+serial Steps skipped before it). -/
+theorem skips_only_behind_finished_serials :
+    (allListsS 4).all (fun l =>
+      (List.range (l.length + 1)).all fun cur =>
+        !(serialBarrier (plain l) && cursorOk (plain l) cur) ||
+          (scanS l cur).2.all fun p => cursorOk (afterSkips l cur) p) = true := by
+  native_decide
+
 end ReadySet
 end SyrusModel

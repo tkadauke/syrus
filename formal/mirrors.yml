@@ -380,14 +380,17 @@ models:
     mode: fixture
     oracle: ready_set
     spec: spec/formal/ready_set_conformance_spec.rb
-    domain: 'The model''s Steps are serial or parallel, and queued (ready or not),
-      running or done. Ruby scans only active Steps, so every terminal state (succeeded,
-      failed, cancelled, skipped) is the model''s done. Longer Workflows follow the
-      same scan; the barrier theorems are checked by exhaustion up to five Steps.
-      Gap: the scan also skips a skippable queued Step (`skippable_queued_step?`)
-      in place. The model proves that skip preserves the barrier (`skip_queued_preserves_barrier`),
-      but `readySet`, which this fixture checks, has no skippable Steps, and the spec
-      stubs the predicate to false.'
+    domain: 'The model''s Steps are serial or parallel, and queued (ready or not,
+      skippable or not), running or done. Ruby scans only active Steps, so every terminal
+      state (succeeded, failed, cancelled, skipped) is the model''s done. A Step is
+      skippable when its kind declares skip_if_artifact and that artifact is present
+      (`skippable_queued_step?`: submit_report, test_plan, review_plan, the briefing
+      dive); the scan checks it after running and before ready, as `scanS` does, and
+      the spec checks the skipped positions too. Readiness, parallelism and skippability
+      are the three predicates the model abstracts; the spec stubs them per Step.
+      Longer Workflows follow the same scan; the barrier theorems are checked by exhaustion
+      up to five Steps, and the scan with skips (`scan_with_skips_preserves_barrier`)
+      up to four.'
   mirrors:
   - path: app/services/step_dispatcher.rb
     owner: StepDispatcher
