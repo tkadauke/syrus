@@ -91,7 +91,14 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     acquire_lifecycle
     expect(provider).to receive(:stop_session).with(session.id).twice
     response = call(session_id: session.id)
-    expect(payload(response)).to include(state: "stopped")
+    expect(payload(response)).to include(state: "stopping")
+    expect(session.reload.current_runtime_operation).to include(
+      "kind" => "stop", "state" => "active", "outcome" => "awaiting_superseded_completion"
+    )
+
+    expect do
+      RuntimeSessions::Operation.new(session: session, kind: :startup).call { raise "must remain fenced" }
+    end.to raise_error(RuntimeSessions::Operation::AlreadyActive)
 
     release << true
     Timeout.timeout(2) do
@@ -121,7 +128,7 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     end
     expect(result).to be_timed_out
     acquire_lifecycle
-    expect(payload(call(session_id: session.id))).to include(state: "stopped")
+    expect(payload(call(session_id: session.id))).to include(state: "stopping")
 
     release << true
     Timeout.timeout(2) do
@@ -132,5 +139,53 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     expect(resource_created).to be(true)
     expect(provider).to have_received(:stop_session).with(session.id).twice
     expect(session).to have_attributes(state: "stopped", last_error: nil)
+  end
+
+  it "keeps a superseding stop durably heartbeating until the older provider call exits" do
+    stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
+    stub_const("RuntimeSessions::Operation::HEARTBEAT_INTERVAL", 0.01.seconds)
+    release = Queue.new
+    provider = instance_double(stub_runtime_provider_class, stop_session: true)
+    allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+
+    startup = RuntimeSessions::Operation.new(session: session, kind: :startup)
+    expect(startup.call(on_superseded: ->(_value) { provider.stop_session(session.id) }) { release.pop }).to be_timed_out
+    expect(payload(call(session_id: session.id))).to include(state: "stopping")
+    first_heartbeat = Time.iso8601(session.reload.current_runtime_operation.fetch("heartbeat_at"))
+
+    Timeout.timeout(2) do
+      sleep 0.01 until Time.iso8601(session.reload.current_runtime_operation.fetch("heartbeat_at")) > first_heartbeat
+    end
+    operation = session.current_runtime_operation
+    operation["deadline_at"] = 1.minute.ago.iso8601
+    session.update!(metadata: session.metadata.merge("runtime_operation" => operation))
+
+    expect(RuntimeSessions::Operation.reconcile_expired!(session)).to include(
+      "kind" => "stop", "state" => "active", "outcome" => "awaiting_superseded_completion"
+    )
+    expect(session.reload).to have_attributes(state: "stopping")
+
+    release << true
+    Timeout.timeout(2) { sleep 0.01 until session.reload.state == "stopped" }
+  end
+
+  it "fails closed when cleanup of a superseded provider resource fails" do
+    stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
+    release = Queue.new
+    provider = instance_double(stub_runtime_provider_class)
+    allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+    allow(provider).to receive(:stop_session).with(session.id).and_return(true, RuntimeError.new("resource still live"))
+
+    startup = RuntimeSessions::Operation.new(session: session, kind: :startup)
+    expect(startup.call(on_superseded: ->(_value) { raise provider.stop_session(session.id) }) { release.pop }).to be_timed_out
+    expect(payload(call(session_id: session.id))).to include(state: "stopping")
+
+    release << true
+    Timeout.timeout(2) { sleep 0.01 until session.reload.state == "failed" }
+    expect(session.current_runtime_operation).to include(
+      "state" => "completed", "outcome" => "superseded_cleanup_failed",
+      "superseded_cleanup_error" => "RuntimeError: resource still live"
+    )
+    expect(session.last_error).to eq("RuntimeError: resource still live")
   end
 end

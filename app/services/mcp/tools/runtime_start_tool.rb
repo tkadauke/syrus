@@ -123,7 +123,7 @@ module Mcp::Tools
           active_state: was_running ? nil : "starting",
           clear_error: !was_running
         )
-        abandoned_operation = current&.fetch("outcome", nil) == "abandoned_after_restart"
+        abandoned_operation = %w[abandoned_after_restart superseded_cleanup_failed].include?(current&.fetch("outcome", nil))
         result = operation.call(on_superseded: ->(_value) { provider_class.new.stop_session(runtime_session.id) }) do
           ensure_runtime_job_active!(owner)
           source = refresh_runtime_source(chat_session, repository, owner)
