@@ -79,6 +79,14 @@ RSpec.describe ChatWorkspace, :ci_only do
 
       expect(described_class.materialize_repository!(chat_session, repository)).to eq(path)
     end
+
+    it "rejects a repository outside the chat's authorized attachments" do
+      unattached = Factories.repository(user: user, owner: "acme", name: "unattached")
+
+      expect { described_class.materialize_repository!(chat_session, unattached) }
+        .to raise_error(ArgumentError, "repository is not attached to this chat")
+      expect(described_class.repo_path_for(chat_session, unattached)).not_to exist
+    end
   end
 
   describe ".agent_home_for" do

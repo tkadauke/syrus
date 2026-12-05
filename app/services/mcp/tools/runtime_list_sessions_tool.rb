@@ -18,8 +18,7 @@ module Mcp::Tools
 
     class << self
       def call(server_context:)
-        chat_session = server_context.fetch(:chat_session)
-        guard = require_coding_mode(chat_session)
+        chat_session, guard = runtime_chat_session_from(server_context)
         return guard if guard
 
         sessions = chat_session.runtime_sessions.order(:created_at).map { |session| runtime_session_payload(session) }

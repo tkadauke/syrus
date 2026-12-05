@@ -21,8 +21,7 @@ module Mcp::Tools
 
     class << self
       def call(session_id: nil, options: nil, server_context:)
-        chat_session = server_context.fetch(:chat_session)
-        guard = require_coding_mode(chat_session)
+        chat_session, guard = runtime_chat_session_from(server_context)
         return guard if guard
 
         session, error = resolve_runtime_session(chat_session, session_id)
