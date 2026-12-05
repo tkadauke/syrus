@@ -20,6 +20,7 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
   end
 
   def payload(response)
+    expect(response).not_to be_error, response.content.first[:text]
     JSON.parse(response.content.first[:text], symbolize_names: true)
   end
 
@@ -69,7 +70,6 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
   end
 
   it "supersedes a timed-out startup and cleans up its late-created resource" do
-    stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     started = Queue.new
     release = Queue.new
     provider = instance_double(stub_runtime_provider_class)
@@ -81,7 +81,7 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     end
     allow(provider).to receive(:stop_session).with(session.id)
 
-    startup = RuntimeSessions::Operation.new(session: session, kind: :startup)
+    startup = RuntimeSessions::Operation.new(session: session, kind: :startup, timeout: 0.01.seconds)
     startup_result = startup.call(on_superseded: ->(_value) { provider.stop_session(session.id) }) do
       provider.start_session("a", runtime_session: session)
     end
@@ -109,7 +109,6 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
   end
 
   it "supersedes an in-flight build and cleans up a resource reported through a late failure" do
-    stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     release = Queue.new
     provider = instance_double(stub_runtime_provider_class)
     allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
@@ -121,7 +120,7 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     end
     allow(provider).to receive(:stop_session).with(session.id).and_return(stopped: true)
 
-    result = RuntimeSessions::Operation.new(session: session, kind: :build).call(
+    result = RuntimeSessions::Operation.new(session: session, kind: :build, timeout: 0.01.seconds).call(
       on_superseded: ->(_value) { provider.stop_session(session.id) }
     ) do
       provider.build_or_reload(session.id, {})
@@ -142,13 +141,12 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
   end
 
   it "keeps a superseding stop durably heartbeating until the older provider call exits" do
-    stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     stub_const("RuntimeSessions::Operation::HEARTBEAT_INTERVAL", 0.01.seconds)
     release = Queue.new
     provider = instance_double(stub_runtime_provider_class, stop_session: true)
     allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
 
-    startup = RuntimeSessions::Operation.new(session: session, kind: :startup)
+    startup = RuntimeSessions::Operation.new(session: session, kind: :startup, timeout: 0.01.seconds)
     expect(startup.call(on_superseded: ->(_value) { provider.stop_session(session.id) }) { release.pop }).to be_timed_out
     expect(payload(call(session_id: session.id))).to include(state: "stopping")
     first_heartbeat = Time.iso8601(session.reload.current_runtime_operation.fetch("heartbeat_at"))
@@ -205,13 +203,12 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
   end
 
   it "fails closed when cleanup of a superseded provider resource fails" do
-    stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     release = Queue.new
     provider = instance_double(stub_runtime_provider_class)
     allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
     allow(provider).to receive(:stop_session).with(session.id).and_return(true, RuntimeError.new("resource still live"))
 
-    startup = RuntimeSessions::Operation.new(session: session, kind: :startup)
+    startup = RuntimeSessions::Operation.new(session: session, kind: :startup, timeout: 0.01.seconds)
     expect(startup.call(on_superseded: ->(_value) { raise provider.stop_session(session.id) }) { release.pop }).to be_timed_out
     expect(payload(call(session_id: session.id))).to include(state: "stopping")
 
