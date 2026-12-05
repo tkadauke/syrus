@@ -36,6 +36,25 @@ RSpec.describe PollRepositoryJob, :ci_only do
     "<!-- syrus-epic: #{value} -->"
   end
 
+  # Regression: duplicate Jobs for one issue. Polls of a repository are kept
+  # apart only by limits_concurrency, whose semaphore expires (Solid Queue's
+  # default period, three minutes); a longer poll can run beside the next,
+  # and each read "no Job for this issue yet" at its start. Creating a Job
+  # now re-checks for one under the repository row lock.
+  describe "ingesting an issue another poll has just ingested" do
+    it "dedupes against the Job created since this poll read its snapshot" do
+      github_issue = issue(number: 77)
+      args = { prior_jobs_by_issue_number: {}, linked_open_prs: {}, linked_lookup_numbers: [], linked_lookup_overflow_numbers: [] }
+
+      first = described_class.new.send(:ingest, github_issue, repository, **args)
+      second = described_class.new.send(:ingest, github_issue, repository, **args)
+
+      expect(first).to eq(:created)
+      expect(second).to eq(:deduped)
+      expect(Job.where(repository: repository, issue_number: 77).count).to eq(1)
+    end
+  end
+
   describe "#perform with per-issue controls" do
     before do
       allow_any_instance_of(GithubClient).to receive(:linked_open_prs_for_issues).and_return({})
