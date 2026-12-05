@@ -56,12 +56,7 @@ class SyrusBrowser::RepoVisualReviewPlan
     return nil unless bare_clone_path.directory?
 
     Dir.mktmpdir("syrus-visual-review-plan") do |dir|
-      GitRunner.new.run(
-        "--git-dir", bare_clone_path.to_s,
-        "--work-tree", dir,
-        "checkout", "-f", repository.default_branch, "--", ".",
-        chdir: dir
-      )
+      checkout_config_files(repository:, bare_clone_path:, destination: dir)
       graph = Syrus::Host::TargetGraphCompiler.compile(Pathname.new(dir))
       enabled_project_rounds = graph.projects.values
         .reject(&:root?)
@@ -74,6 +69,24 @@ class SyrusBrowser::RepoVisualReviewPlan
   rescue StandardError => e
     Rails.logger.warn("[RepoVisualReviewPlan] project visual_review unavailable for #{job.try(:slug) || job.inspect}: #{e.class}: #{e.message}")
     nil
+  end
+
+  def self.checkout_config_files(repository:, bare_clone_path:, destination:)
+    git = GitRunner.new
+    ref = "refs/heads/#{repository.default_branch}"
+    paths = git.run(
+      "--git-dir", bare_clone_path.to_s,
+      "ls-tree", "-r", "-z", "--name-only", ref,
+      chdir: destination
+    ).split("\0").select { |path| File.basename(path) == SyrusYml::CONFIG_FILE }
+    return if paths.empty?
+
+    git.run(
+      "--git-dir", bare_clone_path.to_s,
+      "--work-tree", destination,
+      "checkout", "-f", ref, "--", *paths,
+      chdir: destination
+    )
   end
 
   def self.rounds_for_enabled_project(project)
