@@ -32,6 +32,18 @@ models:
     method: materialize_branch_steps!
     sha: 6d3776d8f46540b2
 - model: SignerPrefix.lean
+  conformance:
+    mode: fixture
+    oracle: signer_prefix
+    spec: spec/formal/signer_prefix_conformance_spec.rb
+    domain: The model's name always has a prefix and a signer owns at most one prefix.
+      owns_name? also accepts any signer when the name is nil, and a blank prefix
+      compares unequal to every real one. Neither reaches an install path. The Verifier's
+      name is always a manifest name, from the Validator (PluginInstaller) or from
+      a PluginRelease the installer created from one. The Validator rejects any name
+      outside /\A[a-z][a-z0-9_]*\z/, so the name is present and its prefix non-blank;
+      the spec checks those rejections. parse_entries' listing rule (`listed`) is
+      mirrored too, but this fixture covers only owns_name? through Verifier#call.
   mirrors:
   - path: app/services/syrus/plugin_package/verifier.rb
     owner: Verifier

@@ -5,6 +5,7 @@ import SyrusModel.QueueExecution
 import SyrusModel.ReviewBarrier
 import SyrusModel.ReadySet
 import SyrusModel.PluginDeletion
+import SyrusModel.SignerPrefix
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -273,14 +274,47 @@ def pluginDeletion : Model :=
       edgeSets.flatMap fun edges => [[], [0], [1], [2]].map fun unknownFrom =>
         ⟨owners, dependent, .plugin target, edges, unknownFrom⟩)
 
+/-! ## `signer_prefix`: `Syrus::PluginPackage::Verifier#owns_name?` -/
+
+def signerPrefixTable : List (SignerPrefix.Prefix × String) := [(0, "p0"), (1, "p1"), (2, "p2")]
+
+structure SignerPrefixInput where
+  /-- A local upload rather than a registry install. -/
+  local_upload : Bool
+  /-- The prefix the signing publisher owns in the trust store, if any. -/
+  signer_prefix : Option String
+  /-- The plugin name's prefix (`TrustStore.name_prefix`). -/
+  name_prefix : String
+  deriving ToJson, FromJson
+
+structure SignerPrefixOutput where
+  accepted : Bool
+  deriving ToJson, FromJson
+
+def signerPrefixAnswer (i : SignerPrefixInput) : Except String SignerPrefixOutput := do
+  let decode (s : String) := enumFromJson "name prefix" signerPrefixTable (toJson s)
+  let signer ← match i.signer_prefix with
+    | none => pure none
+    | some s => some <$> decode s
+  let name ← decode i.name_prefix
+  pure { accepted := SignerPrefix.acceptsAfter i.local_upload signer name }
+
+/-- As `SignerPrefix.acceptsAfter`: local or registry, every signer prefix or
+none, every name prefix. -/
+def signerPrefix : Model :=
+  let prefixes := signerPrefixTable.map (·.2)
+  Model.ofPartial "signer_prefix" .fixture signerPrefixAnswer
+    ([true, false].flatMap fun isLocal => (none :: prefixes.map some).flatMap fun signer =>
+      prefixes.map fun name => ⟨isLocal, signer, name⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion]
+  [autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, signerPrefix]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 48, 64, 32, 2048, 1024]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 48, 64, 32, 2048, 1024, 24]
 
 end Oracle
 end SyrusModel
