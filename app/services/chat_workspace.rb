@@ -107,6 +107,27 @@ class ChatWorkspace
     new(chat_session).attach_repository!(repository)
   end
 
+  # A chat attachment is durable, but its checkout is worker-local. Runtime
+  # tools can therefore arrive on a worker that has the attachment record but
+  # not the repository directory yet (notably one-off coworker workflows).
+  # Materialize through the same attachment path chat turns use, serialized
+  # per chat/repository so concurrent runtime starts cannot race two clones.
+  def self.materialize_repository!(chat_session, repository)
+    path = repo_path_for(chat_session, repository)
+    return path if path.join(".git").directory?
+
+    lock_path = data_root.join("chat-workspaces", ".locks", chat_session.id.to_s, "repository-#{repository.id}.lock")
+    FileUtils.mkdir_p(lock_path.dirname.to_s)
+    File.open(lock_path, File::RDWR | File::CREAT, 0o600) do |lock|
+      lock.flock(File::LOCK_EX)
+      return path if path.join(".git").directory?
+
+      attach_repository!(chat_session, repository)
+    ensure
+      lock.flock(File::LOCK_UN)
+    end
+  end
+
   def self.protect_repository_read_only!(chat_session, repository)
     protect_path_read_only!(repo_path_for(chat_session, repository))
   end

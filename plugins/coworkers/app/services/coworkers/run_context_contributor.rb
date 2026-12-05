@@ -13,11 +13,15 @@ module Coworkers
       coworker = Coworkers::Coworker.find_by(id: run.job.origin_id)
       return {} unless coworker
 
-      main_chat = coworker.coworker_chats.find_by(role: "main")&.chat_session
+      # One-off runs must retain the chat they were launched from: that chat
+      # owns the authorized repository attachments and any Runtime Sessions
+      # created by the background agent. Scheduled runs intentionally fall
+      # back to the coworker's main chat through BackgroundRunDestination.
+      destination_chat = Coworkers::BackgroundRunDestination.for_workflow!(run.workflow)
       permission_entries = coworker.permission_rules.entries
       allowed_capabilities = Coworkers::PrivilegedGrantGate.allowed_capabilities_from_entries(permission_entries)
       {
-        chat_session: main_chat,
+        chat_session: destination_chat,
         allowed_memory_scopes: %w[ global repository instance ],
         allowed_chat_session_ids: coworker.readable_chat_session_ids,
         granted_capabilities: allowed_capabilities,

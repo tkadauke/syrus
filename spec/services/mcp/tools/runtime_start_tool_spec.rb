@@ -8,6 +8,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
   before do
     enable_coding_mode!
     register_stub_runtime_provider!
+    allow(ChatWorkspace).to receive(:materialize_repository!).and_return(nil)
   end
 
   after { Syrus::PluginRegistry.reset! }
@@ -100,6 +101,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
           workspace_path: runtime_workspace, source_revision: "product-sha",
           source_target_ref: "main", source_target_revision: "product-sha"
         )
+      expect(ChatWorkspace).to receive(:materialize_repository!).with(chat_session, product_repository)
       expect_any_instance_of(stub_runtime_provider_class).to receive(:start_session)
         .with(runtime_workspace, hash_including(chat_session: chat_session, workspace_path: runtime_workspace))
         .and_call_original
@@ -230,13 +232,18 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
-  it "returns an error when the chat has no repository workspace yet" do
+  it "returns an actionable error when repository workspace materialization fails" do
     allow(ChatWorkspace).to receive(:repo_path_for).with(chat_session, repository).and_return(Pathname.new("/nonexistent/path"))
+    allow(ChatWorkspace).to receive(:materialize_repository!).with(chat_session, repository)
+      .and_raise(RuntimeSessionProviders::ConfigurationError, "could not clone product repository")
 
     response = call(provider: "stub")
 
     expect(response).to be_error
-    expect(response.content.first[:text]).to include("no repository workspace for this chat yet")
+    expect(response.content.first[:text]).to include(
+      "failed to prepare repository workspace for runtime",
+      "could not clone product repository"
+    )
   end
 
   it "marks the session failed when the provider raises while starting" do
