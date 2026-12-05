@@ -221,6 +221,8 @@ structure ReadyStepJson where
   kind : ReadySet.K
   state : ReadySet.St
   ready : Bool
+  /-- `skippable_queued_step?`: its `skip_if_artifact` is already present. -/
+  skippable : Bool
   deriving ToJson, FromJson
 
 structure ReadySetInput where
@@ -232,21 +234,26 @@ structure ReadySetInput where
 
 structure ReadySetOutput where
   ready_set : List Nat
+  /-- Positions the scan skipped in place (`skip_queued_step!`). -/
+  skipped : List Nat
   deriving ToJson, FromJson
 
-/-- The eight Step variants the scan distinguishes: serial or parallel, and
-queued-ready, queued-not-ready, running or done. -/
+/-- The ten Step variants the scan distinguishes: serial or parallel, and
+queued-ready, queued-not-ready, queued-skippable (ready or not), running or
+done. -/
 def readyStepVariants : List ReadyStepJson :=
   [ReadySet.K.serial, .parallel].flatMap fun k =>
-    [⟨k, .queued, true⟩, ⟨k, .queued, false⟩, ⟨k, .running, false⟩, ⟨k, .done, false⟩]
+    [⟨k, .queued, true, false⟩, ⟨k, .queued, false, false⟩, ⟨k, .queued, false, true⟩,
+     ⟨k, .running, false, false⟩, ⟨k, .done, false, false⟩]
 
-/-- As `ReadySet.readySet`, for every Workflow of three Steps and every
-cursor. -/
+/-- As `ReadySet.scanS`, for every Workflow of three Steps and every cursor. -/
 def readySet : Model :=
   Model.ofFn "ready_set" .fixture
     (fun (i : ReadySetInput) =>
-      let steps : List ReadySet.Step := i.steps.map fun s => { k := s.kind, st := s.state, ready := s.ready }
-      ({ ready_set := ReadySet.readySet steps i.cursor } : ReadySetOutput))
+      let steps : List ReadySet.SStep :=
+        i.steps.map fun s => ⟨{ k := s.kind, st := s.state, ready := s.ready }, s.skippable⟩
+      let (ready, skipped) := ReadySet.scanS steps i.cursor
+      ({ ready_set := ready, skipped := skipped } : ReadySetOutput))
     (readyStepVariants.flatMap fun a => readyStepVariants.flatMap fun b => readyStepVariants.flatMap fun c =>
       (List.range 4).map fun cursor => ⟨[a, b, c], cursor⟩)
 
@@ -331,7 +338,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 624, 64, 32, 2048, 1024, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 624, 64, 32, 4000, 1024, 24]
 
 end Oracle
 end SyrusModel
