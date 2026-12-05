@@ -98,19 +98,24 @@ models:
     mode: fixture
     oracle: approval_effect
     spec: spec/formal/approval_effect_conformance_spec.rb
-    domain: 'The model''s three Booleans are read from the descriptor: core is a non-nil
-      tool class, claims_effect is approval_effect (nil reads as false), and registered_card
-      is PendingActions.registered? for the tool''s name. A PendingActions constant
-      that never registers itself does not count. registered_card says a pending action
-      of that name is registered, not that the tool creates it: NY12 decided registration
-      is the evidence, so a plugin tool named like an action registered by core or
-      another plugin would be backed by a card it does not create. That gap is open:
-      nothing checks that the registered action is the one the tool creates.'
+    domain: 'The model''s four Booleans are read from the descriptor: core is a non-nil
+      tool class, claims_effect is approval_effect (nil reads as false), registered_card
+      is PendingActions.registered? for the tool''s name, and own_card is PendingActions.owning_plugin
+      (the plugin whose directory defines the card class, nil for core or an anonymous
+      class) equal to PluginRegistry.plugin_name_for of the descriptor''s provider.
+      A PendingActions constant that never registers itself does not count. A provider
+      the registry does not know, or a nil provider, owns no card. own_card still
+      says the tool''s plugin registered that card, not that the tool creates it:
+      within one plugin, registration is the evidence (NY12).'
   mirrors:
   - path: app/services/mcp/tools/authorization_support.rb
     owner: AuthorizationSupport
     method: approval_effect_backed?
-    sha: 886f5e68d637b703
+    sha: 710f6633f4e10944
+  - path: app/services/pending_actions.rb
+    owner: PendingActions
+    method: self.owning_plugin
+    sha: 96bc00b0f811a4da
 - model: SupersededCiRepair.lean
   conformance:
     mode: fixture

@@ -5165,6 +5165,35 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F218. A plugin tool could skip the owner's ask by borrowing another card's name -- fixed
+
+Found from the ApprovalEffectBacking conformance domain note.
+
+**Invariant.** As NY12: on "ask", a coworker's tool runs without the
+generic permission request only if its effect is backed, by being a core
+tool or by creating its own confirmation card. "Plugin-contributed
+capabilities cannot bypass the evaluator."
+
+**Counterexample.** `AuthorizationSupport.approval_effect_backed?` honoured
+a plugin definition's `approval_effect` claim when
+`PendingActions.registered?(tool_name)` was true, that is, when *any*
+pending action of that name was registered. A plugin tool named
+`approve_job` (core's card) or after another plugin's card skipped the
+generic request without creating a card of its own. Nothing tied the
+registered card to the tool's plugin. `any_card_borrows` exhibits it, and
+the spec "still asks through the generic request when the card is core's"
+reproduced it: no request was created.
+
+**Fix.** `PendingActions.owning_plugin(key)` names the plugin whose
+directory defines the card's class (nil for core). The claim is honoured
+only when that equals `PluginRegistry.plugin_name_for` of the tool's
+provider. The coworkers spawn tools register their own cards and keep
+skipping the generic request (their specs pass unchanged).
+
+**Proof.** `ApprovalEffectBacking.lean` gained `ownCard`.
+`after_skip_implies_backed` and `after_backed_claim_skips` hold over all 16
+tools, and the fixture grew from 8 to 16 cases. The Ruby agrees on all 16.
+
 ## F217. Auto-approval approved a follow-up before its graded commits were pushed -- fixed
 
 Found while reviewing the conformance domain notes (formal/ORACLE.md): the
