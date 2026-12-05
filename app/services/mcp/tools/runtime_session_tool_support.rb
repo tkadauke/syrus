@@ -19,12 +19,29 @@ module Mcp::Tools
       nil
     end
 
+    # Chat runtime tools are also exposed to coworker workflow Runs. Resolve
+    # the origin chat contributed to that Run instead of requiring the chat
+    # sidecar's direct `:chat_session` context shape.
+    def runtime_chat_session_from(server_context)
+      chat_session = if server_context.key?(:chat_session)
+        server_context.fetch(:chat_session)
+      else
+        McpToolContext.from_server_context(server_context).chat_session
+      end
+      return [ nil, Mcp::Tools.invalid("runtime tools require a chat context") ] unless chat_session
+
+      [ chat_session, require_coding_mode(chat_session) ]
+    end
+
     def runtime_owner_from(server_context)
       if server_context.key?(:chat_session)
         chat_session = server_context.fetch(:chat_session)
         [ chat_session, require_coding_mode(chat_session) ]
       else
         run = Mcp::Tools.run_from_context(server_context)
+        chat_session = McpToolContext.from_run(run).chat_session
+        return [ chat_session, require_coding_mode(chat_session) ] if chat_session
+
         unless run.step&.kind == "visual_review"
           return [ nil, Mcp::Tools.invalid("runtime tools are only available to visual_review workflow runs") ]
         end

@@ -63,6 +63,7 @@ RSpec.describe "runtime_* MCP tools (DOC-17)", full_chat_access: :all do
 
   it "walks the full session lifecycle: start -> build/reload -> snapshot -> acquire lease -> input -> release lease -> stop" do
     Dir.mktmpdir do |workspace|
+      allow(ChatWorkspace).to receive(:materialize_repository!).with(chat_session, repository).and_return(Pathname.new(workspace))
       allow(ChatWorkspace).to receive(:repo_path_for).with(chat_session, repository).and_return(Pathname.new(workspace))
       # The temp directory is not a git checkout; the source refresh is covered in runtime_start_tool_spec.
       allow(ChatWorkspace).to receive(:refresh_runtime_source!).and_return(

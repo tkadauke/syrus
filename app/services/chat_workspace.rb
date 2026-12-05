@@ -113,10 +113,16 @@ class ChatWorkspace
   # Materialize through the same attachment path chat turns use, serialized
   # per chat/repository so concurrent runtime starts cannot race two clones.
   def self.materialize_repository!(chat_session, repository)
+    authorized_ids = chat_session.attached_repositories.ids
+    authorized_ids << chat_session.repository_id if chat_session.repository_id
+    unless authorized_ids.include?(repository.id)
+      raise ArgumentError, "repository is not attached to this chat"
+    end
+
     path = repo_path_for(chat_session, repository)
     return path if path.join(".git").directory?
 
-    lock_path = data_root.join("chat-workspaces", ".locks", chat_session.id.to_s, "repository-#{repository.id}.lock")
+    lock_path = path_for(chat_session).join(".locks", "repository-#{repository.id}.lock")
     FileUtils.mkdir_p(lock_path.dirname.to_s)
     File.open(lock_path, File::RDWR | File::CREAT, 0o600) do |lock|
       lock.flock(File::LOCK_EX)
