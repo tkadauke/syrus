@@ -71,7 +71,9 @@ describe("public language selector", () => {
   })
 
   it("sends an explicit locale during sign-in when storage is unavailable", async () => {
-    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("denied") })
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("denied")
+    })
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => new Promise<Response>(() => {}))
 
     try {
@@ -211,8 +213,7 @@ describe("authRedirectTarget", () => {
     // after_authentication_path can replay session[:return_to_after_authenticating],
     // which is stored as the full request.url; prefixing it would build
     // "/app-shellhttp://..." and 404.
-    expect(authRedirectTarget("/app-shell", "http://127.0.0.1:3000/app-shell/jobs/5"))
-      .toBe("http://127.0.0.1:3000/app-shell/jobs/5")
+    expect(authRedirectTarget("/app-shell", "http://127.0.0.1:3000/app-shell/jobs/5")).toBe("http://127.0.0.1:3000/app-shell/jobs/5")
   })
 
   it("is a no-op outside the shell", () => {
