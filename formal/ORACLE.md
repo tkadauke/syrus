@@ -2,8 +2,9 @@
 
 Design for extending the conformance layer (INTEGRATION.md, layer 3) from
 seven hand-written fixtures to every mirrored model, core and plugin. Status:
-steps 1 and 2 built (the protocol, core `syrus_oracle`, and the seven
-fixtures ported to it); the rest proposed.
+steps 1 to 3 built (the protocol, core `syrus_oracle`, the seven fixtures
+ported to it, and `conformance:` declarations with their architecture spec);
+the rest proposed.
 
 ## The problem
 
@@ -134,9 +135,9 @@ model a package's oracle `list`s has a committed fixture (for
 `bin/formal-mirrors --update` must keep the block. It does today:
 `update_manifest!` rewrites only each mirror's `sha` in the loaded hash, so
 every other key survives in order. Multi-line `domain:`/`note:` text comes
-back re-wrapped by `to_yaml`, with the same content. A spec in
-`formal_mirrors_spec.rb` pins this: updating a manifest with a `conformance:`
-block leaves the parsed block unchanged.
+back re-wrapped by `to_yaml`, with the same content.
+`spec/architecture/formal_conformance_spec.rb` pins this: updating a manifest
+with a `conformance:` block leaves the parsed block unchanged.
 
 `pending` is allowed by the spec. A ratchet (a count of `pending` models that
 may only go down) is a later choice, once the backfill is done.

@@ -114,18 +114,53 @@ models:
     method: enablement_records
     sha: 2c29ccc42890fb99
 - model: TrainEvidence.lean
+  conformance:
+    mode: fixture
+    oracle: train_evidence
+    spec: spec/formal/train_evidence_conformance_spec.rb
+    domain: "`recorded` is whether the member's last implementation LandedCommit row
+      exists; with none, Ruby returns false before any git query, as the model does.
+      `ancestry` is the three symbols `ancestor_of_integration` returns. The other
+      three inputs are the Booleans of their git predicates. The leaves are git queries
+      the spec stubs, so this checks how they combine, not the git queries themselves.
+      No Ruby input falls outside the model."
   mirrors:
   - path: app/services/steps/merge_train_land.rb
     owner: MergeTrainLand
     method: member_landed?
     sha: 000f2bbfe666a040
 - model: AutoApproval.lean
+  conformance:
+    mode: fixture
+    oracle: auto_approval
+    spec: spec/formal/auto_approval_conformance_spec.rb
+    domain: 'The model''s Job is running, implemented, approved or failed, and has
+      a PR or not. An external PR counts as a PR in Ruby (`external_pr_number`). Job
+      also has backlog, needs_triage, triaging, blocked_by_epic, queued, coding, no_change_needed,
+      landing and closed, which the model cannot express. For those the AASM guards
+      decide (`may_mark_implemented?`, `may_approve?`). A queued Job with a PR would
+      be marked implemented and then approved, and an infrastructure Job is closed
+      instead. Nothing yet shows grader success cannot arrive in those states, so
+      the no-PR proof covers only the four modelled states. Gap: widen the model or
+      prove the states unreachable.'
   mirrors:
   - path: app/services/auto_approval_rule.rb
     owner: AutoApprovalRule
     method: approve_after_grader_success!
     sha: 643fb8f56c211807
 - model: EpicTurn.lean
+  conformance:
+    mode: fixture
+    oracle: epic_turn
+    spec: spec/formal/epic_turn_conformance_spec.rb
+    domain: 'The model is a linear Epic of three children with no Job dependencies.
+      In Ruby, a non-linear Epic, a Job outside an Epic, or a non-implementation trigger
+      kind returns false before the turn rule (never blocking). Only queued and running
+      implementation Workflows are read, so the model''s failed and succeeded children
+      are absent rows. Larger Epics follow the same oldest-queued rule, but `fixed_preserves_one_running`
+      is checked by exhaustion only up to four children. Gap: the turn-winner skip
+      of a queued child waiting on a queued sibling (`epic_sibling_turn_winner`, JobDependency)
+      is not modelled, and the fixture has no dependencies.'
   mirrors:
   - path: app/services/step_dispatcher.rb
     owner: StepDispatcher
@@ -202,6 +237,17 @@ models:
     method: with_target_merge_lock
     sha: 5701fc0d9f7a7b1f
 - model: PluginDeletion.lean
+  conformance:
+    mode: fixture
+    oracle: plugin_deletion
+    spec: spec/formal/plugin_deletion_conformance_spec.rb
+    domain: "`verdict` takes any owner map, edge list, removed set and unresolved
+      nodes; the fixture covers every graph on three nodes (core and two plugins),
+      and `safe_means_closed` covers graphs of any size. Edge kinds are ignored by
+      both. `removed_plugin_names_for` returns no plugins for a non-bundled name.
+      Production always passes `unknown_from: []`. The fixture's dependency shapes
+      are none and one direct dependent; deeper chains go through `graph.dependents_for`,
+      which the fixture does not exercise."
   mirrors:
   - path: app/services/formal/plugin_deletion.rb
     owner: PluginDeletion
@@ -212,18 +258,50 @@ models:
     method: removed_plugin_names_for
     sha: d8fff22aa1a05640
 - model: QueueExecution.lean
+  conformance:
+    mode: fixture
+    oracle: orphaned_queue_job
+    spec: spec/formal/orphaned_queue_job_conformance_spec.rb
+    domain: The five flags are the SolidQueue execution rows the snapshot found. `old`
+      is whether the later of `created_at` and `updated_at` is past the grace. With
+      both timestamps nil, `older_than?` is false, which is the model's `old = false`.
+      No other input reaches the method. The snapshot query that produces the flags
+      is not checked here (the test database has no SolidQueue tables).
   mirrors:
   - path: app/services/work_engine/reconciler.rb
     owner: Reconciler
     method: orphaned_queue_job?
     sha: 8f915f7a928d2740
 - model: ReviewBarrier.lean
+  conformance:
+    mode: fixture
+    oracle: review_barrier
+    spec: spec/formal/review_barrier_conformance_spec.rb
+    domain: The model is one required review. Ruby requires every required review
+      snapshot to pass (`all?`), which is the model applied per review. It returns
+      true before the rule when there are no required reviews, when the Step is itself
+      review work, or when the Workflow has no reviewed HEAD. The last is the model's
+      `tracked_head = false`, which passes. Missing terminal evidence reads as not
+      succeeded. The evidence lookups are stubbed, so this checks how they combine.
+      No Ruby input falls outside the model.
   mirrors:
   - path: app/services/workflows/immutable_review_head_barrier.rb
     owner: ImmutableReviewHeadBarrier
     method: self.satisfied_for?
     sha: bb1bc62b67670339
 - model: ReadySet.lean
+  conformance:
+    mode: fixture
+    oracle: ready_set
+    spec: spec/formal/ready_set_conformance_spec.rb
+    domain: 'The model''s Steps are serial or parallel, and queued (ready or not),
+      running or done. Ruby scans only active Steps, so every terminal state (succeeded,
+      failed, cancelled, skipped) is the model''s done. Longer Workflows follow the
+      same scan; the barrier theorems are checked by exhaustion up to five Steps.
+      Gap: the scan also skips a skippable queued Step (`skippable_queued_step?`)
+      in place. The model proves that skip preserves the barrier (`skip_queued_preserves_barrier`),
+      but `readySet`, which this fixture checks, has no skippable Steps, and the spec
+      stubs the predicate to false.'
   mirrors:
   - path: app/services/step_dispatcher.rb
     owner: StepDispatcher

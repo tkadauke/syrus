@@ -36,6 +36,24 @@ module Syrus
       def fixtures_dir = "#{package_dir}/fixtures"
     end
 
+    # How a model's conformance is checked (formal/ORACLE.md, Part 1). A model
+    # entry without a `conformance:` block reads as `pending`, so a package
+    # added before its models are classified stays valid.
+    MODES = %w[fixture sampled simulator none pending].freeze
+    # Why a `none` model has no conformance check.
+    REASONS = %w[concurrency external_service side_effect counterexample_only].freeze
+
+    # spec: relative to the package owner's root, like mirror paths.
+    Conformance = Data.define(:mode, :oracle, :spec, :domain, :reason, :note, :declared) do
+      def self.pending = new(mode: "pending", oracle: nil, spec: nil, domain: nil, reason: nil, note: nil, declared: false)
+    end
+
+    ModelEntry = Data.define(:model, :manifest, :conformance) do
+      def model_path = "#{manifest.models_dir}/#{model}"
+      def spec_path = conformance.spec && (manifest.base.empty? ? conformance.spec : "#{manifest.base}/#{conformance.spec}")
+      def fixture_path = conformance.oracle && "#{manifest.fixtures_dir}/#{conformance.oracle}.json"
+    end
+
     Mirror = Data.define(:model, :path, :owner, :method, :sha, :base, :models_dir) do
       def source_path = base.empty? ? path : "#{base}/#{path}"
       def model_path = "#{models_dir}/#{model}"
@@ -74,6 +92,22 @@ module Syrus
       Array(data.fetch("models")).flat_map do |entry|
         Array(entry.fetch("mirrors")).map { |mirror| build_mirror(entry, mirror, manifest) }
       end
+    end
+
+    # Every model entry of every manifest, with its conformance declaration.
+    def models(root)
+      manifests(root).flat_map do |manifest|
+        Array(YAML.safe_load_file(Pathname.new(root).join(manifest.path)).fetch("models")).map do |entry|
+          ModelEntry.new(model: entry.fetch("model"), manifest:, conformance: build_conformance(entry["conformance"]))
+        end
+      end
+    end
+
+    def build_conformance(raw)
+      return Conformance.pending if raw.nil?
+
+      Conformance.new(mode: raw["mode"].to_s, oracle: raw["oracle"], spec: raw["spec"], domain: raw["domain"],
+        reason: raw["reason"], note: raw["note"], declared: true)
     end
 
     def build_mirror(entry, mirror, manifest)
