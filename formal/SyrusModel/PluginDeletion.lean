@@ -113,5 +113,6 @@ theorem safe_means_closed (g : Graph) (removed : List Nat) (unknownFrom : List N
 /-- Example: plugins 0 and 1, where 1 depends on 0. Deleting 0 removes 1 too. -/
 example : removedPlugins [0, 1] (fun q => if q = 1 then [0] else []) 0 2 = [0, 1] := by decide
 
+
 end PluginDeletion
 end SyrusModel
