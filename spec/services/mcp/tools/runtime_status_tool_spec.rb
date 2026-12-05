@@ -90,6 +90,25 @@ RSpec.describe Mcp::Tools::RuntimeStatusTool do
     expect(session.reload.runtime_operation_logs.last.fetch("message")).to include("reconciliation released the fence")
   end
 
+  it "keeps an expired operation fenced while another worker refreshes its durable heartbeat" do
+    session = RuntimeSession.create!(
+      repository: repository, chat_session: chat_session, workspace_ref: "a",
+      provider_key: "browser", display_name: "Browser", state: "building",
+      metadata: {
+        "runtime_operation" => {
+          "id" => "live-on-another-worker", "kind" => "build", "state" => "active",
+          "deadline_at" => 1.minute.ago.iso8601, "heartbeat_at" => Time.current.iso8601
+        }
+      }
+    )
+
+    body = payload(call(session_id: session.id))
+
+    expect(body).to include(state: "building", last_error: nil)
+    expect(body[:operation]).to include(id: "live-on-another-worker", state: "active")
+    expect(session.reload.runtime_operation_logs).to be_empty
+  end
+
   it "returns an error when there is no active session" do
     response = call
 

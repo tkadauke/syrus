@@ -100,15 +100,22 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     expect(session.current_runtime_operation).to include("kind" => "stop", "outcome" => "succeeded")
   end
 
-  it "supersedes an in-flight build and preserves stopped state after late failure" do
+  it "supersedes an in-flight build and cleans up a resource reported through a late failure" do
     stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     release = Queue.new
     provider = instance_double(stub_runtime_provider_class)
     allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
-    allow(provider).to receive(:build_or_reload) { release.pop; raise "late build failure" }
+    resource_created = false
+    allow(provider).to receive(:build_or_reload) do
+      release.pop
+      resource_created = true
+      raise "late build failure"
+    end
     allow(provider).to receive(:stop_session).with(session.id).and_return(stopped: true)
 
-    result = RuntimeSessions::Operation.new(session: session, kind: :build).call do
+    result = RuntimeSessions::Operation.new(session: session, kind: :build).call(
+      on_superseded: ->(_value) { provider.stop_session(session.id) }
+    ) do
       provider.build_or_reload(session.id, {})
     end
     expect(result).to be_timed_out
@@ -116,8 +123,12 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
 
     release << true
     Timeout.timeout(2) do
-      sleep 0.01 until session.reload.runtime_operation_logs.any? { |entry| entry.fetch("message").include?("late failure") }
+      sleep 0.01 until session.reload.runtime_operation_logs.any? do |entry|
+        entry.fetch("message").include?("late failure") && entry.fetch("message").include?("superseded resource cleaned up")
+      end
     end
+    expect(resource_created).to be(true)
+    expect(provider).to have_received(:stop_session).with(session.id).twice
     expect(session).to have_attributes(state: "stopped", last_error: nil)
   end
 end
