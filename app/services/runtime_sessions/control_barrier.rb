@@ -6,7 +6,8 @@ module RuntimeSessions
   # connection-scoped MySQL lock across pods; SQLite uses a process-safe file
   # lock for local development and tests.
   class ControlBarrier
-    MYSQL_WAIT_SECONDS = 300
+    WAIT_SECONDS = 1
+    LOCAL_RETRY_INTERVAL = 0.01
 
     class Unavailable < StandardError; end
 
@@ -19,7 +20,7 @@ module RuntimeSessions
     def call
       return with_local_lock { yield } unless connection.adapter_name.match?(/mysql/i)
 
-      acquired = connection.select_value("SELECT GET_LOCK(#{connection.quote(lock_name)}, #{MYSQL_WAIT_SECONDS})").to_i == 1
+      acquired = connection.select_value("SELECT GET_LOCK(#{connection.quote(lock_name)}, #{WAIT_SECONDS})").to_i == 1
       raise Unavailable, "runtime session #{@runtime_session.id} control barrier is busy" unless acquired
 
       yield
@@ -39,10 +40,21 @@ module RuntimeSessions
       directory = Rails.root.join("tmp", "runtime_operation_locks")
       FileUtils.mkdir_p(directory)
       File.open(directory.join("#{@runtime_session.id}.lock"), File::RDWR | File::CREAT, 0o600) do |file|
-        file.flock(File::LOCK_EX)
+        acquire_local_lock!(file)
         yield
       ensure
         file.flock(File::LOCK_UN)
+      end
+    end
+
+    def acquire_local_lock!(file)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + WAIT_SECONDS
+      until file.flock(File::LOCK_EX | File::LOCK_NB)
+        if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+          raise Unavailable, "runtime session #{@runtime_session.id} control barrier is busy"
+        end
+
+        sleep LOCAL_RETRY_INTERVAL
       end
     end
   end
