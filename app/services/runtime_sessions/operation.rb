@@ -45,7 +45,11 @@ module RuntimeSessions
         )
         metadata = session.metadata.deep_dup
         logs = Array(metadata["runtime_operation_logs"]).last(LOG_LIMIT - 1)
-        logs << { "at" => Time.current.iso8601, "operation_id" => operation.fetch("id"), "message" => "#{message}; its durable heartbeat expired, so reconciliation released the fence" }
+        logs << {
+          "at" => Time.current.iso8601,
+          "operation_id" => operation.fetch("id"),
+          "message" => I18n.t("mcp.runtime_operation.reconciliation_released_fence", message: message)
+        }
         metadata["runtime_operation"] = operation
         metadata["runtime_operation_logs"] = logs
         session.update!(metadata: metadata, state: "failed", last_error: message)
@@ -205,12 +209,17 @@ module RuntimeSessions
     end
 
     def finish(operation, status, value, late:, on_superseded:)
-      @session.reload
-      current_id = self.class.current(@session)&.fetch("id", nil)
+      current_operation = self.class.current(@session.reload)
+      current_id = current_operation&.fetch("id", nil)
       if current_id != operation.fetch("id")
         record_superseded_completion(operation, status, value, on_superseded)
         return Result.new(status: status, value: status == :succeeded ? value : nil, error: status == :failed ? value : nil)
       end
+
+      # Superseded cleanup may have acknowledged this generation while the
+      # current provider call was still finishing. Continue from the durable
+      # value so a stale in-memory waiting list cannot restore that fence.
+      operation = current_operation
 
       if operation["superseded_operation_ids"].present?
         return defer_superseding_completion(operation, status, value)
@@ -302,7 +311,10 @@ module RuntimeSessions
         logs << {
           "at" => Time.current.iso8601,
           "operation_id" => current.fetch("id"),
-          "message" => "#{current.fetch('kind', 'runtime')} provider operation #{outcome} after superseded cleanup completed"
+          "message" => I18n.t(
+            "mcp.runtime_operation.completed_after_cleanup",
+            kind: current.fetch("kind", "runtime"), outcome: outcome
+          )
         }
         metadata["runtime_operation"] = current
         metadata["runtime_operation_logs"] = logs
@@ -321,10 +333,11 @@ module RuntimeSessions
       Thread.new do
         loop do
           sleep HEARTBEAT_INTERVAL
-          break unless touch_heartbeat(operation.fetch("id"))
+          alive = ActiveRecord::Base.connection_pool.with_connection do
+            touch_heartbeat(operation.fetch("id"))
+          end
+          break unless alive
         end
-      ensure
-        ActiveRecord::Base.connection_handler.clear_active_connections!
       end
     end
 
@@ -378,7 +391,14 @@ module RuntimeSessions
 
           operation["superseded_operation_ids"] = Array(existing["superseded_operation_ids"]) + [ existing.fetch("id") ]
           logs = Array(metadata["runtime_operation_logs"]).last(LOG_LIMIT - 2)
-          logs << { "at" => Time.current.iso8601, "operation_id" => existing.fetch("id"), "message" => "#{existing.fetch('kind', 'runtime')} provider operation superseded by #{@kind}" }
+          logs << {
+            "at" => Time.current.iso8601,
+            "operation_id" => existing.fetch("id"),
+            "message" => I18n.t(
+              "mcp.runtime_operation.superseded",
+              previous_kind: existing.fetch("kind", "runtime"), kind: @kind
+            )
+          }
           metadata["runtime_operation_logs"] = logs
         end
 

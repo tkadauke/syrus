@@ -1,4 +1,12 @@
 la:
+  mcp:
+    runtime_operation:
+      reconciliation_released_fence: "%{message}; pulsus durabilis exspiravit, itaque reconciliatio saepem solvit"
+      completed_after_cleanup: "Operatio provisoris %{kind} %{outcome}, postquam purgatio operationis superatae perfecta est"
+      superseded: "Operatio provisoris %{previous_kind} ab operatione %{kind} superata est"
+    runtime_stop:
+      failed: "Sessio Runtime sisti non potuit: %{error}"
+      already_in_progress: "Sessio Runtime iam sistitur; runtime_stop iterum tenta."
   errors:
     messages:
       prerequisites_unhealthy: "excitari non potest donec omnia requisita sana sint"

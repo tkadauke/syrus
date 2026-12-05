@@ -28,6 +28,14 @@
 #       enabled: "ON"
 
 en:
+  mcp:
+    runtime_operation:
+      reconciliation_released_fence: "%{message}; its durable heartbeat expired, so reconciliation released the fence"
+      completed_after_cleanup: "%{kind} provider operation %{outcome} after superseded cleanup completed"
+      superseded: "%{previous_kind} provider operation superseded by %{kind}"
+    runtime_stop:
+      failed: "Failed to stop runtime session: %{error}"
+      already_in_progress: "Runtime session stop is already in progress; retry runtime_stop."
   errors:
     messages:
       prerequisites_unhealthy: "cannot be enabled until every prerequisite is healthy"
