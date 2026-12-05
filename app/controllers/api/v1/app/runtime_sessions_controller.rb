@@ -84,6 +84,12 @@ module Api
           render_error("validation_failed", e.message, status: :unprocessable_content)
         rescue ActiveRecord::RecordInvalid => e
           render_error("validation_failed", e.record.errors.full_messages.to_sentence, status: :unprocessable_content)
+        rescue RuntimeSessions::ControlBarrier::Unavailable
+          render_error(
+            "runtime_control_busy",
+            "A provider operation is in progress. Retry taking control in a moment.",
+            status: :service_unavailable
+          )
         end
 
         # POST /api/v1/app/chats/:chat_id/runtime_sessions/:id/release_control

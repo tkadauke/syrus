@@ -218,6 +218,21 @@ RSpec.describe "App API runtime sessions", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
     end
+
+    it "returns a retryable error when a provider operation blocks operator takeover" do
+      sign_in_as(user)
+      session = build_runtime_session
+      allow(RuntimeControlLease).to receive(:abort_agent_control!)
+        .and_raise(RuntimeSessions::ControlBarrier::Unavailable, "control barrier is busy")
+
+      post "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{session.id}/take_control"
+
+      expect(response).to have_http_status(:service_unavailable)
+      expect(parse_body.fetch("error")).to include(
+        "code" => "runtime_control_busy",
+        "message" => "A provider operation is in progress. Retry taking control in a moment."
+      )
+    end
   end
 
   describe "POST /api/v1/app/chats/:chat_id/runtime_sessions/:id/release_control" do
