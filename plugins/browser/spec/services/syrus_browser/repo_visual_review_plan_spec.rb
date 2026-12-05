@@ -116,6 +116,7 @@ RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
       write_bare_clone(
         files: {
           ".syrus.yml" => "visual_review:\n  enabled: false\n",
+          "README.md" => "unrelated repository content\n",
           "apps/web/.syrus.yml" => <<~YAML
             project:
               id: web
@@ -130,6 +131,12 @@ RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
       allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(
         loaded(config: parse("visual_review:\n  enabled: false\n"), source: ".syrus.yml")
       )
+      expect(Syrus::Host::TargetGraphCompiler).to receive(:compile).and_wrap_original do |method, checkout|
+        expect(checkout.join(".syrus.yml")).to exist
+        expect(checkout.join("apps/web/.syrus.yml")).to exist
+        expect(checkout.join("README.md")).not_to exist
+        method.call(checkout)
+      end
 
       result = described_class.for_job(job)
 
