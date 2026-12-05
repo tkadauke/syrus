@@ -92,6 +92,7 @@ import SyrusModel.RollbackImage
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.WakeupChain
 import SyrusModel.PluginDeletion
+import SyrusModel.PluginRemoval
 import SyrusModel.MergeExclusion
 import SyrusModel.CacheLease
 import SyrusModel.BuildAdmission
