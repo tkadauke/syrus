@@ -119,7 +119,7 @@ module Mcp::Tools
             "#{liveness.error.class}: #{liveness.error.message}; retry runtime_start"
           )
         end
-        abandoned_operation = current&.fetch("outcome", nil) == "abandoned_after_restart"
+        abandoned_operation = %w[abandoned_after_restart superseded_cleanup_failed].include?(current&.fetch("outcome", nil))
         result = operation.call(on_superseded: ->(_value) { provider_class.new.stop_session(runtime_session.id) }) do
           source = ChatWorkspace.refresh_runtime_source!(chat_session, repository)
           previous_revision = runtime_session.metadata["source_revision"]

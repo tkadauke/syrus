@@ -29,7 +29,7 @@ module Mcp::Tools
 
         lease = require_runtime_control(session, "lifecycle", chat_session)
         operation = RuntimeSessions::Operation.new(
-          session: session, kind: :stop, lease: lease, supersede: true, success_state: "stopped"
+          session: session, kind: :stop, lease: lease, supersede: true, success_state: "stopped", active_state: "stopping"
         )
         result = operation.call { provider_instance_for(session).stop_session(session.id) }
         return Mcp::Tools.invalid("failed to stop runtime session: #{result.error.message}") if result.error && !result.timed_out?
