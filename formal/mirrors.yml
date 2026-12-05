@@ -151,15 +151,32 @@ models:
       and from EpicDependency rows, and a pending dependency adds no edge; those are
       outside the model and covered by spec/models/job_dependency_spec.rb. The fixture
       assumes the stored dependencies are already unit-acyclic, as they are when each
-      passed this validation. That assumption is open: nothing re-validates stored
-      dependencies when a Job joins or leaves an Epic, so a membership change can
-      form a unit cycle the validation never saw. The spec checks only the landing-unit
-      error; Job-level cycles and the Epic chain rule are other validations.'
+      passed this validation. The assumption holds: Job#epic_change_closes_no_landing_unit_cycle
+      checks the unit graph, with the Job in its new Epic, whenever a Job joins or
+      leaves one (F222; membership_change_can_close_cycle and leaving_an_epic_can_close_cycle
+      are what it prevents). The spec checks only the landing-unit error; Job-level
+      cycles and the Epic chain rule are other validations.'
   mirrors:
   - path: app/models/job_dependency.rb
     owner: JobDependency
     method: no_landing_unit_cycle
     sha: c5d1fe43e52019a9
+  - path: app/models/job.rb
+    owner: Job
+    method: epic_change_closes_no_landing_unit_cycle
+    sha: b5f84e18d716b5e6
+  - path: app/models/job_dependency/landing_unit_graph.rb
+    owner: LandingUnitGraph
+    method: cycle_through
+    sha: f52a9103f5be7972
+  - path: app/models/job_dependency/landing_unit_graph.rb
+    owner: LandingUnitGraph
+    method: member_ids
+    sha: 13cffcefda6f23bc
+  - path: app/models/job_dependency/landing_unit_graph.rb
+    owner: LandingUnitGraph
+    method: successors
+    sha: 7d6a3dbe7a3d9860
 - model: ClosedIntent.lean
   conformance:
     mode: fixture
