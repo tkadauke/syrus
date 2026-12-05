@@ -172,14 +172,17 @@ models:
     mode: fixture
     oracle: epic_turn
     spec: spec/formal/epic_turn_conformance_spec.rb
-    domain: 'The model is a linear Epic of three children with no Job dependencies.
-      In Ruby, a non-linear Epic, a Job outside an Epic, or a non-implementation trigger
-      kind returns false before the turn rule (never blocking). Only queued and running
-      implementation Workflows are read, so the model''s failed and succeeded children
-      are absent rows. Larger Epics follow the same oldest-queued rule, but `fixed_preserves_one_running`
-      is checked by exhaustion only up to four children. Gap: the turn-winner skip
-      of a queued child waiting on a queued sibling (`epic_sibling_turn_winner`, JobDependency)
-      is not modelled, and the fixture has no dependencies.'
+    domain: 'The model is a linear Epic of three children whose Job dependencies form
+      one of the 13 chains `JobDependency` validation admits there (no self reference,
+      no merge, no fork: `linear_chain_within_epic`; no cycle: `no_cycle`), each unsatisfied
+      while its upstream is still queued. In Ruby, a non-linear Epic, a Job outside
+      an Epic, or a non-implementation trigger kind returns false before the turn
+      rule (never blocking). Only queued and running implementation Workflows are
+      read, so the model''s failed and succeeded children are absent rows. A dependency
+      the upstream already satisfies is not in the waiting set in Ruby, and the model
+      leaves it out the same way. Larger Epics follow the same rule; `fixed_preserves_one_running`,
+      `skip_preserves_one_running` and `winner_never_waits_on_queued` are checked
+      by exhaustion up to four children.'
   mirrors:
   - path: app/services/step_dispatcher.rb
     owner: StepDispatcher

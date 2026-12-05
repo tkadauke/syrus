@@ -5892,6 +5892,32 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M103. A linear Epic's turn skip never hands the turn to a child that waits on a queued sibling — proved
+
+The gap the EpicTurn conformance note recorded (formal/ORACLE.md, step 3):
+`StepDispatcher.epic_sibling_turn_winner` skips a queued child whose Job waits
+on another queued child, and the model did not cover that skip.
+`EpicTurn.lean` now has the dependency relation, restricted to what
+`JobDependency` validation admits in a linear Epic: one chain, with no self
+reference, no merge, no fork and no cycle. For three children that is 13
+chains (`three_children_have_thirteen_chains`).
+
+- **No dependencies: same as the old rule** (`no_waits_is_old_rule`).
+- **Safety untouched: holds.** Starting under the skip keeps at most one
+  running child for every state, chain and child, up to four children
+  (`skip_preserves_one_running`).
+- **Liveness: holds.** With no child running, the winner never waits on a
+  queued sibling, so its own dependency gate cannot hold it on a sibling that
+  cannot start (`winner_never_waits_on_queued`).
+- **Why the cycle check matters.** Two queued children that wait on each
+  other deadlock: the fallback gives the turn to one that waits on the other
+  (`cycle_deadlocks`). `no_cycle` rejects that shape.
+
+The `epic_turn` fixture grew from 48 to 624 cases (every chain). The
+conformance spec builds the matching unsatisfied `JobDependency` rows and
+the Ruby agrees on all 624, including the 18 cases where the skip hands the
+turn to a younger child.
+
 ## M102. A coworker background run finalizes each attempt and posts once — proved (first plugin model)
 
 The first model in a plugin package (`plugins/coworkers/formal/`,

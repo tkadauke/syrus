@@ -122,6 +122,9 @@ def trainEvidence : Model :=
 structure EpicTurnInput where
   /-- Each child's implementation Workflow, in creation order. -/
   states : List EpicTurn.W
+  /-- The sibling each child's Job waits on (an unsatisfied JobDependency),
+  if any. Always one of the 13 chains a linear Epic admits. -/
+  waits_on : List (Option Nat)
   candidate : Nat
   deriving ToJson, FromJson
 
@@ -129,21 +132,35 @@ structure EpicTurnOutput where
   may_start : Bool
   deriving ToJson, FromJson
 
-/-- As `EpicTurn.mayStart` (the Ruby's `!epic_sibling_blocking?`), for a linear
-Epic of three children, every state of each child's Workflow, and every queued
-candidate. No Job dependencies: the Ruby's skip of a queued child that waits on
-a queued sibling is not modelled. -/
+/-- `waits_on` as the model's relation, or none when it is malformed. -/
+def epicWaits (k : Nat) (ws : List (Option Nat)) : Option (Fin k → Option (Fin k)) :=
+  if hl : ws.length = k then
+    if ws.all (fun o => match o with | none => true | some j => j < k) then
+      some fun i => match ws[i.val]'(by omega) with
+        | none => none
+        | some j => if h : j < k then some ⟨j, h⟩ else none
+    else none
+  else none
+
+/-- As `EpicTurn.mayStartW` (the Ruby's `!epic_sibling_blocking?`), for a linear
+Epic of three children, every state of each child's Workflow, every chain of
+Job dependencies the Epic admits, and every queued candidate. -/
 def epicTurn : Model :=
   let states := epicWorkflowTable.map (·.1)
+  let chains : List (List (Option Nat)) :=
+    (EpicTurn.validWaits 3).map fun w => (List.finRange 3).map fun i => (w i).map (·.val)
   Model.ofPartial "epic_turn" .fixture
     (fun (i : EpicTurnInput) =>
       if h : i.candidate < i.states.length then
-        .ok ({ may_start := EpicTurn.mayStart (fun k : Fin i.states.length => i.states[k]) ⟨i.candidate, h⟩ } :
-          EpicTurnOutput)
+        match epicWaits i.states.length i.waits_on with
+        | some w => .ok ({ may_start := EpicTurn.mayStartW (fun k : Fin i.states.length => i.states[k]) w ⟨i.candidate, h⟩ } :
+            EpicTurnOutput)
+        | none => .error s!"waits_on must name one of {i.states.length} children per child"
       else .error s!"candidate {i.candidate} is not one of {i.states.length} children")
     (states.flatMap fun a => states.flatMap fun b => states.flatMap fun c =>
       let l := [a, b, c]
-      (List.range 3).filterMap fun i => if l[i]? == some .queued then some ⟨l, i⟩ else none)
+      chains.flatMap fun ws =>
+        (List.range 3).filterMap fun i => if l[i]? == some .queued then some ⟨l, ws, i⟩ else none)
 
 /-! ## `orphaned_queue_job`: `WorkEngine::Reconciler#orphaned_queue_job?` -/
 
@@ -314,7 +331,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 48, 64, 32, 2048, 1024, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 624, 64, 32, 2048, 1024, 24]
 
 end Oracle
 end SyrusModel
