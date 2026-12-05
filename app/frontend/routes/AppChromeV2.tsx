@@ -12,6 +12,7 @@ import {
   TeamIcon,
   UserIcon
 } from "./appChromeV2/icons"
+import { markPublicLocaleReconciled } from "../i18n/publicLocale"
 import {
   SIDEBAR_COLLAPSED_KEY,
   SIDEBAR_COLLAPSED_WIDTH,
@@ -2157,6 +2158,7 @@ function SettingsPopup({
     try {
       const payload = await signOut()
       const currentBootstrap = queryClient.getQueryData<BootstrapPayload>(["bootstrap"])
+      markPublicLocaleReconciled(user.locale)
       queryClient.clear()
       if (currentBootstrap) {
         queryClient.setQueryData<BootstrapPayload>(["bootstrap"], signedOutBootstrapPayload(currentBootstrap))

@@ -7,6 +7,7 @@ import i18n from "../i18n"
 import * as credentialsApi from "../api/credentials"
 import type { CredentialsPayload } from "../api/credentials"
 import { PreferencesRoute } from "./AccountSettings"
+import { PUBLIC_LOCALE_STORAGE_KEY } from "../i18n/publicLocale"
 
 function makePayload(locale = "en"): CredentialsPayload {
   return {
@@ -86,6 +87,7 @@ function renderPreferences(payload: CredentialsPayload) {
 describe("Language switcher", () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    localStorage.clear()
   })
 
   it("renders a language select with English, Deutsch, and Latina options", async () => {
@@ -137,5 +139,6 @@ describe("Language switcher", () => {
     await waitFor(() => {
       expect(updateCredentials).toHaveBeenCalledWith(expect.objectContaining({ locale: "la" }))
     })
+    expect(JSON.parse(localStorage.getItem(PUBLIC_LOCALE_STORAGE_KEY) ?? "null")).toEqual({ locale: "la", pending: false })
   })
 })

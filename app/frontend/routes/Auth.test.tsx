@@ -1,10 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { describe, expect, it, vi, afterEach } from "vitest"
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import type { ReactNode } from "react"
 import { authRedirectTarget, PasswordRequestRoute, PasswordResetRoute, SignInRoute } from "./Auth"
 import * as passkey from "../lib/passkey"
+import i18n from "../i18n"
+import { PUBLIC_LOCALE_STORAGE_KEY, PUBLIC_LOCALE_TEACHING_KEY } from "../i18n/publicLocale"
 
 function renderAt(path: string, routePath: string, element: ReactNode) {
   return render(
@@ -28,6 +30,46 @@ function pressKey(element: Element, type: "keydown" | "keyup", capsLock: boolean
   })
   fireEvent(element, event)
 }
+
+describe("public language selector", () => {
+  beforeEach(async () => {
+    localStorage.clear()
+    await i18n.changeLanguage("en")
+  })
+
+  afterEach(async () => {
+    localStorage.clear()
+    await i18n.changeLanguage("en")
+  })
+
+  it("is visible with endonyms and teaches the inferred browser choice", () => {
+    renderAt("/session/new", "/session/new", <SignInRoute />)
+
+    const select = screen.getByRole("combobox", { name: "Language" })
+    expect(Array.from(select.querySelectorAll("option")).map((option) => option.textContent)).toEqual(["English", "Deutsch", "Latina"])
+    expect(screen.getByText(/We chose English from your browser settings/)).toBeInTheDocument()
+  })
+
+  it("changes all localized output, document language, and persists a pending preference", async () => {
+    renderAt("/session/new", "/session/new", <SignInRoute />)
+    fireEvent.change(screen.getByRole("combobox", { name: "Language" }), { target: { value: "de" } })
+
+    expect(await screen.findByRole("heading", { name: "Anmelden" })).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe("de")
+    expect(JSON.parse(localStorage.getItem(PUBLIC_LOCALE_STORAGE_KEY) ?? "null")).toEqual({ locale: "de", pending: true })
+    expect(localStorage.getItem(PUBLIC_LOCALE_TEACHING_KEY)).toBe("dismissed")
+    expect(screen.getByText(/Sprache wurde für diesen Browser/)).toBeInTheDocument()
+  })
+
+  it("converges on locale changes from another tab", async () => {
+    renderAt("/passwords/new", "/passwords/new", <PasswordRequestRoute />)
+    localStorage.setItem(PUBLIC_LOCALE_STORAGE_KEY, JSON.stringify({ locale: "la", pending: true }))
+    window.dispatchEvent(new StorageEvent("storage", { key: PUBLIC_LOCALE_STORAGE_KEY }))
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Tesseram reponere" })).toBeInTheDocument())
+    expect((screen.getByRole("combobox", { name: "Lingua" }) as HTMLSelectElement).value).toBe("la")
+  })
+})
 
 describe("SignInRoute", () => {
   it("shows the live email validity hint while typing", () => {

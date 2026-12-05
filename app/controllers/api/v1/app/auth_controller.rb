@@ -36,6 +36,7 @@ module Api
           user = User.authenticate_by(credentials)
 
           if user
+            reconcile_public_locale(user)
             start_new_session_for(user)
             render json: { redirect_to: after_authentication_path }
           else
@@ -59,8 +60,10 @@ module Api
 
         def create_user
           invitation = invitation_from_user_params
+          attributes = user_params.except(:invitation_token)
+          attributes.delete(:locale) unless User::LOCALES.include?(attributes[:locale])
           result = Signups::Creator.call(
-            attributes: user_params.except(:invitation_token),
+            attributes: attributes,
             invitation: invitation
           )
           user = result.user
@@ -102,7 +105,7 @@ module Api
         private
 
         def user_params
-          params.expect(user: [ :email_address, :password, :password_confirmation, :invitation_token ])
+          params.expect(user: [ :email_address, :password, :password_confirmation, :invitation_token, :locale ])
         end
 
         def invitation_from_params
@@ -131,6 +134,11 @@ module Api
           return I18n.t("api.auth.welcome_admin") if user.admin?
 
           I18n.t("api.auth.welcome")
+        end
+
+        def reconcile_public_locale(user)
+          locale = params[:locale].to_s
+          user.update!(locale: locale) if User::LOCALES.include?(locale)
         end
 
         def invitation_payload(invitation)
