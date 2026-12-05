@@ -71,6 +71,8 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
         provider_key: "cli_tui"
       ).on_queue("chat")
 
+      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent",
+                                   owner_ref: "coding_mode_chat:#{chat_session.id}", mode: "lifecycle", reason: "stop")
       stop_response = Mcp::Tools::RuntimeStopTool.call(
         session_id: runtime_session.id,
         server_context: { chat_session: chat_session }
@@ -230,6 +232,8 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
       ))
       expect(preempted).to include("error" => "lease_required")
 
+      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent",
+                                   owner_ref: "coding_mode_chat:#{chat_session.id}", mode: "lifecycle", reason: "stop")
       stopped = Mcp::Tools::RuntimeStopTool.call(
         session_id: runtime_session.id, server_context: { chat_session: chat_session }
       )

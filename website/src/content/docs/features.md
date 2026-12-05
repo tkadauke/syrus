@@ -468,8 +468,11 @@ Runtime startup and build/reload calls record their provider operation before
 doing work. `runtime_status` reports whether that operation is active, timed
 out and retryable, failed, or completed (including a late completion), while
 `runtime_logs` includes its durable lifecycle and error entries alongside
-provider output. Retrying reuses the existing session and provider resource;
-a timed-out build also releases the agent's build lease.
+provider output. Initial session creation needs no lease. Build/reload requires
+an agent-owned `build` lease, while restarting, revalidating, or stopping an
+existing session requires an agent-owned `lifecycle` lease. Retrying reuses the
+existing session and provider resource; each provider operation records and
+returns its lease attribution, then releases the lease on every terminal path.
 One-off coworker background tasks use the originating chat's attached
 repositories and keep their Runtime Sessions visible in that chat. If the
 selected repository checkout is missing on the worker, startup prepares it;
@@ -478,7 +481,7 @@ repository.
 Sending input to a
 Runtime Session (`runtime_input`, and the equivalent direct
 `browser_click`/`browser_fill`/`browser_hover` tools) requires the agent to
-first request a short-lived control lease with `runtime_acquire_control` and
+first request a short-lived `input` control lease with `runtime_acquire_control` and
 release it with `runtime_release_control` when finished, so agent-driven
 interaction never races an operator who is looking at the same session;
 browser sessions use the semantic `browser_click`, `browser_fill`,

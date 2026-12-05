@@ -38,6 +38,13 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     )
   end
 
+  def acquire_lifecycle(session)
+    RuntimeControlLease.acquire!(
+      runtime_session: session, owner: "agent", owner_ref: "coding_mode_chat:#{chat_session.id}",
+      mode: "lifecycle", reason: "start or revalidate"
+    )
+  end
+
   it "starts a session with an explicit provider and marks it primary and running" do
     with_workspace do |dir|
       response = call(provider: "stub")
@@ -292,6 +299,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         provider_key: "stub", display_name: "Stub Provider", state: "failed", last_error: "timeout",
         metadata: { "source_revision" => "old-sha", "runtime_operation" => { "state" => "timed_out", "outcome" => "retryable_timeout" } }
       )
+      acquire_lifecycle(existing)
 
       body = payload(call(provider: "stub"))
 
@@ -325,6 +333,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         provider_key: "stub", display_name: "Stub Provider", state: "running",
         metadata: { "source_revision" => "old-sha" }
       )
+      acquire_lifecycle(session)
       provider = instance_double(stub_runtime_provider_class)
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).to receive(:session_live?).with(session.id).and_return(true)
@@ -334,6 +343,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       body = payload(call(provider: "stub"))
 
       expect(body).to include(id: session.id, state: "running")
+      expect(body[:control_lease]).to include(mode: "lifecycle", state: "released")
       expect(body[:metadata]).to include(source_revision: "current-sha", pid: 456)
     end
   end
@@ -381,12 +391,46 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         provider_key: "stub", display_name: "Stub Provider", state: "running",
         metadata: { "runtime_operation" => { "id" => "op-done", "kind" => "startup", "state" => "completed", "outcome" => "succeeded" } }
       )
+      acquire_lifecycle(session)
       expect_any_instance_of(stub_runtime_provider_class).not_to receive(:start_session)
 
       body = payload(call(provider: "stub"))
 
       expect(body).to include(id: session.id, state: "running")
       expect(session.reload.current_runtime_operation).to include("kind" => "startup", "outcome" => "succeeded")
+    end
+  end
+
+
+  it "requires lifecycle control before mutating an existing session" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running"
+      )
+      expect_any_instance_of(stub_runtime_provider_class).not_to receive(:session_live?)
+      expect_any_instance_of(stub_runtime_provider_class).not_to receive(:start_session)
+
+      response = call(provider: "stub")
+
+      expect(response).to be_error
+      expect(response.content.first[:text]).to include("lease_required")
+      expect(session.reload.state).to eq("running")
+    end
+  end
+
+  it "honors operator revocation before restarting an existing session" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running"
+      )
+      acquire_lifecycle(session)
+      RuntimeControlLease.abort_agent_control!(runtime_session: session, reason: "operator abort")
+      expect_any_instance_of(stub_runtime_provider_class).not_to receive(:session_live?)
+      expect_any_instance_of(stub_runtime_provider_class).not_to receive(:start_session)
+
+      expect(call(provider: "stub").content.first[:text]).to include("lease_required")
     end
   end
 
@@ -397,6 +441,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         provider_key: "stub", display_name: "Stub Provider", state: "running",
         metadata: { "pid" => 999, "source_revision" => "old-sha", "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
       )
+      acquire_lifecycle(session)
       provider = instance_double(stub_runtime_provider_class)
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).to receive(:session_live?).with(session.id)
@@ -441,6 +486,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         provider_key: "stub", display_name: "Stub Provider", state: "running",
         metadata: { "pid" => 999, "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
       )
+      acquire_lifecycle(session)
       provider = instance_double(stub_runtime_provider_class)
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       allow(provider).to receive(:session_live?).with(session.id).and_return(false)
@@ -458,6 +504,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         provider_key: "stub", display_name: "Stub Provider", state: "running",
         metadata: { "pid" => 999, "runtime_operation" => { "id" => "old-start", "kind" => "startup", "state" => "completed" } }
       )
+      acquire_lifecycle(session)
       provider = instance_double(stub_runtime_provider_class)
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       allow(provider).to receive(:session_live?).with(session.id).and_return(false)
@@ -537,6 +584,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
         provider_key: "stub", display_name: "Stub Provider", state: "starting",
         metadata: { "runtime_operation" => { "id" => "abandoned-op", "kind" => "startup", "state" => "active", "deadline_at" => 1.minute.ago.iso8601 } }
       )
+      acquire_lifecycle(session)
 
       body = payload(call(provider: "stub"))
 

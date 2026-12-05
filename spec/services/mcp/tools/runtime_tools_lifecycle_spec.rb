@@ -82,9 +82,11 @@ RSpec.describe "runtime_* MCP tools (DOC-17)", full_chat_access: :all do
       status = call_tool("runtime_status", session_id: session_id)
       expect(payload(status)[:state]).to eq("running")
 
+      build_control = call_tool("runtime_acquire_control", session_id: session_id, mode: "build", reason: "reload")
+      expect(build_control.dig(:result, :isError)).to be_falsey
       reload = call_tool("runtime_build_or_reload", session_id: session_id)
       expect(reload.dig(:result, :isError)).to be_falsey
-      expect(payload(reload)).to eq(reloaded: true)
+      expect(payload(reload)).to include(reloaded: true, control_lease: include(mode: "build", state: "released"))
 
       snapshot = call_tool("runtime_snapshot", session_id: session_id)
       expect(payload(snapshot)).to eq(snapshot: true, options: {})
@@ -111,6 +113,8 @@ RSpec.describe "runtime_* MCP tools (DOC-17)", full_chat_access: :all do
       expect(released.size).to eq(1)
       expect(released.first[:id]).to eq(lease[:id])
 
+      lifecycle_control = call_tool("runtime_acquire_control", session_id: session_id, mode: "lifecycle", reason: "stop")
+      expect(lifecycle_control.dig(:result, :isError)).to be_falsey
       stop = call_tool("runtime_stop", session_id: session_id)
       expect(payload(stop)[:state]).to eq("stopped")
 
