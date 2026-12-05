@@ -82,14 +82,15 @@ module RuntimeSessions
 
     def call(&provider_call)
       queue = Queue.new
-      thread = nil
-      operation = begin_operation! do
-        thread = Thread.new do
-          queue << [ :succeeded, provider_call.call ]
+      operation = begin_operation!
+      thread = Thread.new do
+        begin
+          ActiveRecord::Base.connection_pool.with_connection do
+            revalidate_provider_control!
+            queue << [ :succeeded, provider_call.call ]
+          end
         rescue Exception => error # rubocop:disable Lint/RescueException
           queue << [ :failed, error ]
-        ensure
-          ActiveRecord::Base.connection_handler.clear_active_connections!
         end
       end
 
@@ -129,7 +130,7 @@ module RuntimeSessions
 
     private
 
-    def begin_operation!(&launch_provider)
+    def begin_operation!
       now = Time.current
       operation = {
         "id" => SecureRandom.uuid,
@@ -149,12 +150,25 @@ module RuntimeSessions
         state: @active_state,
         error: @clear_error ? nil : :unchanged,
         require_idle: true,
-        validate_lease: true,
-        &launch_provider
+        validate_lease: true
       )
       raise AlreadyActive, "a #{@kind} provider operation is already running for this session" unless began
 
       operation
+    end
+
+    # The provider runs on a different thread from the durable operation
+    # write. Revalidate on that thread at its dispatch boundary so an operator
+    # abort that wins after operation creation still prevents provider I/O.
+    # Do not retain the row lock across the provider call: timeout recording
+    # and lease release must remain able to proceed when provider I/O hangs.
+    def revalidate_provider_control!
+      return unless @lease
+
+      @session.with_lock do
+        @session.reload(lock: true)
+        RuntimeControlLease.require_active_operation_control!(@lease)
+      end
     end
 
     def mark_timed_out!(operation)
@@ -212,7 +226,6 @@ module RuntimeSessions
         attributes[:state] = state if state
         attributes[:last_error] = error unless error == :unchanged
         @session.update!(attributes)
-        yield if block_given?
         true
       end
     end

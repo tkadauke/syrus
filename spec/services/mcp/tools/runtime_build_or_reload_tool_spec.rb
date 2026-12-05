@@ -133,6 +133,34 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     caller&.join
   end
 
+  it "rejects operator revocation after operation creation but before provider invocation" do
+    lease = acquire_build
+    provider_dispatch = Queue.new
+    resume_provider = Queue.new
+    allow_any_instance_of(RuntimeSessions::Operation).to receive(:revalidate_provider_control!).and_wrap_original do |original|
+      provider_dispatch << true
+      resume_provider.pop
+      original.call
+    end
+    expect_any_instance_of(stub_runtime_provider_class).not_to receive(:build_or_reload)
+
+    response = nil
+    caller = Thread.new { response = call(session_id: session.id) }
+    provider_dispatch.pop
+    RuntimeControlLease.abort_agent_control!(runtime_session: session, reason: "operator abort")
+    resume_provider << true
+    caller.join
+
+    expect(response).to be_error
+    expect(response.content.first[:text]).to include("lease_required")
+    expect(lease.reload.state).to eq("cancelled")
+    expect(session.reload.state).to eq("failed")
+    expect(session.current_runtime_operation).to include("outcome" => "failed", "lease_id" => lease.id)
+  ensure
+    resume_provider << true if caller&.alive?
+    caller&.join
+  end
+
   it "returns an error for an unknown session" do
     response = call(session_id: 999_999_999)
 
