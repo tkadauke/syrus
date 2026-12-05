@@ -9,6 +9,16 @@ RSpec.describe "native macOS worker updater" do
   let(:root) { File.expand_path("../..", __dir__) }
   let(:script) { File.join(root, "bin/syrus-macos-updater") }
 
+  # The host's PATH, for the system tools the updater shells out to. Entries
+  # with spaces are dropped: the updater sources worker.env as a shell file,
+  # so an unquoted value with a space (a developer PATH holding
+  # "Application Support" or "Visual Studio Code") failed every example. The
+  # operator-written worker.env on a real Mac defaults to
+  # /usr/bin:/bin:/usr/sbin:/sbin.
+  def host_path
+    ENV.fetch("PATH").split(":").reject { |entry| entry.include?(" ") }.join(":")
+  end
+
   def write_executable(path, body)
     FileUtils.mkdir_p(File.dirname(path))
     File.write(path, body)
@@ -171,7 +181,7 @@ RSpec.describe "native macOS worker updater" do
     File.write(path, <<~ENV)
       SYRUS_MACOS_RUBIES_ROOT=#{File.join(dir, "rubies")}
       SYRUS_MACOS_TOOLS_ROOT=#{install_fake_tools(dir)}
-      SYRUS_MACOS_SYSTEM_PATH=#{File.join(dir, "bin")}:#{ENV.fetch("PATH")}
+      SYRUS_MACOS_SYSTEM_PATH=#{File.join(dir, "bin")}:#{host_path}
       SYRUS_UPDATE_METADATA_URL=file://#{metadata}
       SYRUS_MACOS_UPDATE_PUBLIC_KEY_FILE=#{File.join(File.dirname(metadata), "update-public.pem")}
       SYRUS_MACOS_UPDATE_ALLOW_FILE_URLS=1
@@ -212,7 +222,7 @@ RSpec.describe "native macOS worker updater" do
       BASH
 
       stdout, stderr, status = Open3.capture3(
-        { "PATH" => "#{bin_dir}:#{ENV.fetch("PATH")}" },
+        { "PATH" => "#{bin_dir}:#{host_path}" },
         "bash",
         script,
         "--env-file",
@@ -247,7 +257,7 @@ RSpec.describe "native macOS worker updater" do
       BASH
 
       stdout, stderr, status = Open3.capture3(
-        { "PATH" => "#{bin_dir}:#{ENV.fetch("PATH")}" },
+        { "PATH" => "#{bin_dir}:#{host_path}" },
         "bash",
         script,
         "--env-file",
@@ -286,7 +296,7 @@ RSpec.describe "native macOS worker updater" do
       env_file = File.join(dir, "worker.env")
       write_metadata(metadata, artifact: artifact, sha: new_sha, retention_count: 2)
       write_env(env_file, metadata: metadata)
-      path = "#{stub_prepare_commands(dir)}:#{ENV.fetch("PATH")}"
+      path = "#{stub_prepare_commands(dir)}:#{host_path}"
 
       stdout, stderr, status = Open3.capture3(
         {
@@ -350,7 +360,7 @@ RSpec.describe "native macOS worker updater" do
 
       stdout, stderr, status = Open3.capture3(
         {
-          "PATH" => "#{bin_dir}:#{ENV.fetch("PATH")}",
+          "PATH" => "#{bin_dir}:#{host_path}",
           "SYRUS_MACOS_INSTALL_ROOT" => install_root,
           "SYRUS_MACOS_CURRENT_LINK" => current_link
         },
@@ -491,7 +501,7 @@ RSpec.describe "native macOS worker updater" do
 
       stdout, stderr, status = Open3.capture3(
         {
-          "PATH" => "#{stub_prepare_commands(dir)}:#{ENV.fetch("PATH")}",
+          "PATH" => "#{stub_prepare_commands(dir)}:#{host_path}",
           "SYRUS_MACOS_INSTALL_ROOT" => install_root,
           "SYRUS_MACOS_CURRENT_LINK" => current_link
         },
@@ -533,7 +543,7 @@ RSpec.describe "native macOS worker updater" do
       File.open(env_file, "a") do |file|
         file.puts "SYRUS_MACOS_INSTALL_ROOT=#{install_root}"
       end
-      path = "#{stub_prepare_commands(dir)}:#{ENV.fetch("PATH")}"
+      path = "#{stub_prepare_commands(dir)}:#{host_path}"
 
       stdout, stderr, status = Open3.capture3(
         { "PATH" => path },
@@ -691,7 +701,7 @@ RSpec.describe "native macOS worker updater" do
 
       stdout, stderr, status = Open3.capture3(
         {
-          "PATH" => "#{bin_dir}:#{ENV.fetch("PATH")}",
+          "PATH" => "#{bin_dir}:#{host_path}",
           "SYRUS_MACOS_INSTALL_ROOT" => install_root,
           "SYRUS_MACOS_CURRENT_LINK" => current_link
         },
@@ -741,7 +751,7 @@ RSpec.describe "native macOS worker updater" do
       BASH
 
       stdout, stderr, status = Open3.capture3(
-        { "PATH" => "#{bin_dir}:#{ENV.fetch("PATH")}", "SYRUS_MACOS_INSTALL_ROOT" => install_root,
+        { "PATH" => "#{bin_dir}:#{host_path}", "SYRUS_MACOS_INSTALL_ROOT" => install_root,
           "SYRUS_MACOS_CURRENT_LINK" => current_link },
         "bash", script, "--env-file", env_file, "--once", "--skip-restart"
       )
