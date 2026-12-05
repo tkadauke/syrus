@@ -1,0 +1,100 @@
+# Runs the specs that compare the Ruby with a live Lean oracle (tagged
+# :lean_oracle; formal/ORACLE.md, Part 3). They skip wherever the oracle is not
+# built, which includes every other CI job, so without this workflow they never
+# run. Kept apart from formal-ci.yml so a Ruby change runs these specs without
+# re-checking every proof.
+name: Formal oracle conformance
+
+on:
+  pull_request:
+    paths:
+      - "formal/**"
+      - "plugins/*/formal/**"
+      # The Ruby the simulator specs compare with the oracle, and the specs.
+      - "app/models/**"
+      - "app/services/work_engine/**"
+      - "app/services/work_units/**"
+      - "app/services/work_intents/**"
+      - "spec/support/lean_oracle.rb"
+      - "spec/support/formal_conformance.rb"
+      - "spec/services/work_engine/**"
+      - "spec/fixtures/work_engine_simulations/**"
+      - "spec/formal/**"
+      - "plugins/*/spec/formal/**"
+      - ".github/workflows/formal-oracle-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "formal/**"
+      - "plugins/*/formal/**"
+      # The Ruby the simulator specs compare with the oracle, and the specs.
+      - "app/models/**"
+      - "app/services/work_engine/**"
+      - "app/services/work_units/**"
+      - "app/services/work_intents/**"
+      - "spec/support/lean_oracle.rb"
+      - "spec/support/formal_conformance.rb"
+      - "spec/services/work_engine/**"
+      - "spec/fixtures/work_engine_simulations/**"
+      - "spec/formal/**"
+      - "plugins/*/spec/formal/**"
+      - ".github/workflows/formal-oracle-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  lean-oracle-specs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache Lean toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('formal/lean-toolchain') }}
+
+      - name: Install elan
+        run: |
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build every package's oracle
+        # Core's syrus_oracle, and each plugin's <directory>_oracle where its
+        # lakefile defines one (found by globbing, as in formal-ci.yml).
+        run: |
+          (cd formal && lake build syrus_oracle)
+          for lakefile in plugins/*/formal/lakefile.toml; do
+            [ -e "$lakefile" ] || continue
+            package=$(dirname "$lakefile")
+            exe="$(basename "$(dirname "$package")")_oracle"
+            if grep -q "^name = \"$exe\"" "$lakefile"; then
+              (cd "$package" && lake build "$exe")
+            fi
+          done
+
+      - name: Install native image libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y libvips42t64 ||
+            sudo apt-get install --no-install-recommends -y libvips42 ||
+            sudo apt-get install --no-install-recommends -y libvips
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+
+      - name: Prepare the test database
+        run: bin/rails db:test:prepare
+
+      - name: Run the :lean_oracle specs
+        # Fails if the tag matches nothing, so a renamed tag cannot turn this
+        # job into a silent pass.
+        run: |
+          mkdir -p tmp
+          bin/rspec --tag lean_oracle --format progress --format json --out tmp/lean-oracle.json spec plugins
+          ruby -rjson -e 'n = JSON.parse(File.read("tmp/lean-oracle.json")).dig("summary", "example_count"); abort("no :lean_oracle examples ran") if n.zero?; puts "#{n} :lean_oracle examples"'
