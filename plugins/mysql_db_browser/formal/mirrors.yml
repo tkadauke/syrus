@@ -4,6 +4,26 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: MysqlDbBrowserModel/ReadOnly.lean
+  conformance:
+    mode: fixture
+    oracle: read_only
+    spec: spec/formal/read_only_conformance_spec.rb
+    domain: "Each case runs QueryExecutor#execute on real SQL (several statements per
+      kind: SELECT, SHOW, DESCRIBE, EXPLAIN and CTE reads; UPDATE, DELETE, INSERT, a
+      CTE DELETE and an executable-comment write; a SELECT of a writing stored function
+      as the disguised write; INTO OUTFILE and an executable-comment INTO DUMPFILE as
+      file writes) for both coworker roles, or no context and a chat-planner context,
+      on a connection with allow_writes on or off. The MySQL server is a stand-in (an
+      external service): the spec declares which statements really write, and the
+      stand-in applies a write outside a transaction and refuses it inside START
+      TRANSACTION READ ONLY, which is the MySQL behaviour the model assumes. Outside
+      the model: a blank statement raises BlankStatement before any connection; a
+      read the classifier takes for a write (e.g. a SELECT carrying a harmless /*!
+      */ comment) is reachable and is gated like a write, so it is rejected or runs
+      without changing data, which the model has no kind for; connection and
+      credential failures raise Unavailable and run nothing; execute_select (the
+      content grid) always runs read-only and is not this method. Multi-statement
+      calls are not enabled on the client, which the stand-in does not model."
   mirrors:
   - path: app/services/mysql_db_browser/query_executor.rb
     owner: QueryExecutor
