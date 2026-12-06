@@ -1203,6 +1203,26 @@ models:
     method: blocked_evidence_reason
     sha: 6d092ccecbcb3688
 - model: PasswordReset.lean
+  conformance:
+    mode: fixture
+    oracle: password_reset
+    spec: spec/formal/password_reset_conformance_spec.rb
+    domain: "Each case is one of the model's 30 interleavings of two resets that
+      present the same freshly issued token and one validate. The spec runs each reset
+      as a real PATCH auth/passwords/:token (#update_password) in its own Fiber, pausing
+      before user.with_lock (after the first resolve), and the validate as a real GET
+      auth/passwords/:token (#validate_password); it compares each event's outcome
+      (resolve valid or invalid, write changed, refused or skipped, validate usable
+      or invalid), the number of password_digest changes, and whether the token still
+      resolves. Outside the model and reachable: a reset whose password is blank or
+      whose confirmation mismatches renders validation_failed and writes nothing; the
+      model has no failing write, so every fixture reset submits a valid matching
+      password (the existing request spec covers the blank case keeping the token).
+      Token expiry (15 minutes) also invalidates without a write; the spec runs within
+      the window. Not shown: that the row lock serialises two database connections
+      (one thread, SQLite; a write runs to the end in one resume), which is the model's
+      lock assumption. The re-check's user-id comparison is always true when the token
+      resolves, because the token names its user."
   mirrors:
   - path: app/controllers/api/v1/app/auth_controller.rb
     owner: AuthController

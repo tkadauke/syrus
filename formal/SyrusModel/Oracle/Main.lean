@@ -11,6 +11,7 @@ import SyrusModel.Oracle.BackfillE
 import SyrusModel.Oracle.BackfillJ
 import SyrusModel.Oracle.BackfillL
 import SyrusModel.Oracle.BackfillH
+import SyrusModel.Oracle.BackfillM
 
 /-!
 # `syrus_oracle`: the core package's oracle executable
@@ -26,7 +27,7 @@ namespace SyrusModel
 namespace Oracle
 
 /-- The core models this oracle serves. -/
-def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels ++ simulatedModels ++ backfillDModels ++ backfillGModels ++ backfillFModels ++ backfillEModels ++ backfillIModels ++ backfillJModels ++ backfillLModels ++ backfillHModels
+def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels ++ simulatedModels ++ backfillDModels ++ backfillGModels ++ backfillFModels ++ backfillEModels ++ backfillIModels ++ backfillJModels ++ backfillLModels ++ backfillHModels ++ backfillMModels
 
 end Oracle
 end SyrusModel
