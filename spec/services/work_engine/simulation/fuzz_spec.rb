@@ -177,13 +177,13 @@ RSpec.describe WorkEngine::Simulation::Fuzz do
       known = %w[
         advance_main approve inject_outcome break_main_branch heal_main_branch exhaust_provider_usage refresh_provider_usage
         wake_provider_admission set_pr_checks report_ci_failure merge_pr set_job_provider resume_deferred_phase wake pause_work
-        unpause_work lose_worker deploy_restart github_outage join_worker leave_worker
+        unpause_work lose_worker deploy_restart github_outage join_worker leave_worker crash_after_reopen
       ]
 
       events = catalog.kinds.uniq.flat_map { |kind| catalog.send(:build, kind, 0) }
 
       expect(events.flat_map { |event| event["do"].keys }.uniq - known).to be_empty
-      expect(events.map { |event| event["fuzz"] }).to include("deploy_restart", "github_outage", "main_churn", "operator_race", "join_worker")
+      expect(events.map { |event| event["fuzz"] }).to include("deploy_restart", "github_outage", "main_churn", "operator_race", "join_worker", "arm_crash")
       churn = events.select { |event| event["fuzz"] == "main_churn" }
       expect(churn.size).to be >= 3
       expect(churn.map { |event| event.dig("when", "tick", "at_least") }).to eq(churn.map { |event| event.dig("when", "tick", "at_least") }.sort)

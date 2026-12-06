@@ -1,0 +1,31 @@
+name: queued step with terminal run
+# A queued Step whose only Run already failed, with no reopen since: nothing
+# will ever create its next Run, so the reconciler's
+# running_step_with_terminal_runs repair must fail the Step from its Run and
+# let the retry ladder take over.
+repository:
+  owner: simulation
+  name: queued-step-with-terminal-run
+jobs:
+  job:
+    title: Queued step with terminal run
+    state: running
+    workflow:
+      kind: initial
+      state: running
+      work_unit:
+        state: running
+      steps:
+        - kind: implement
+          state: queued
+          run:
+            state: failed
+            head_sha: abc123
+        - kind: pr_open
+          state: queued
+outcomes:
+  default: success
+success_states:
+  job:
+    - implemented
+
