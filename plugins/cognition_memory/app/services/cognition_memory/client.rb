@@ -188,6 +188,8 @@ module CognitionMemory
       text
     end
 
+    NEGATION = /\b(?:not|never|no|nothing|unable|cannot|failed|fails|error)\b|n't\b/
+
     def normalize_remember(value)
       source = value.stringify_keys
       status = source["status"].to_s.downcase
@@ -207,6 +209,10 @@ module CognitionMemory
           "drafted"
         elsif message.match?(/reject|declin|not saved|not stored/)
           "rejected"
+        elsif message.match?(NEGATION)
+          # "could not be saved", "was never stored": a negated message is
+          # never read as a save; the tool then reports it as unverified.
+          "unknown"
         elsif message.match?(/saved|stored|remembered|created/)
           "saved"
         else

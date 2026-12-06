@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "cognition-memory",
+      "title": "Cognition memory",
+      "summary": "A memory write is reported as saved only when Cognition confirms it."
+    }
+  ],
+  "items": [
+    {
+      "id": "cognition-saved-only-when-saved",
+      "area": "cognition-memory",
+      "title": "A Cognition memory write is reported saved only when Cognition says so",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F236",
+      "notes": "RememberOutcome.saved_only_when_affirmed and reply_claims_save_only_when_saved over every combination of message features. Before, a negated message such as 'could not be saved' was reported as saved."
+    }
+  ],
+  "needs_you": []
+}

@@ -1,0 +1,15 @@
+# Which Ruby methods the cognition_memory Lean models mirror, with a hash of
+# each method source (Syrus::FormalMirrors). Paths are relative to the plugin
+# root, model names to this directory. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: CognitionMemoryModel/RememberOutcome.lean
+  mirrors:
+  - path: app/services/cognition_memory/client.rb
+    owner: Client
+    method: normalize_remember
+    sha: 332f6372acde6303
+  - path: app/services/cognition_memory/write_memory_tool.rb
+    owner: WriteMemoryTool
+    method: call
+    sha: ee733ccfa5be2338
