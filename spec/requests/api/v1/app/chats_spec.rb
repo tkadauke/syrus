@@ -3007,6 +3007,8 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
   end
 
   it "reports coding_mode_enabled false by default" do
+    Feature.where(slug: "coding_mode").delete_all
+    Feature.clear_enabled_cache!
     sign_in_as(user)
     get "/api/v1/app/bootstrap"
 

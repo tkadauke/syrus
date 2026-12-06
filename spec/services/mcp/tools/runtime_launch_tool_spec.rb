@@ -13,6 +13,8 @@ RSpec.describe Mcp::Tools::RuntimeLaunchTool, full_chat_access: :all do
     register_stub_runtime_provider!
   end
 
+  after { Syrus::PluginRegistry.reset! }
+
   def call(server_context: { chat_session: chat_session }, **arguments)
     described_class.call(server_context: server_context, **arguments)
   end
