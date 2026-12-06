@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "operator-briefing",
+      "title": "Operator briefing",
+      "summary": "Scheduled briefings replace the live one atomically."
+    }
+  ],
+  "items": [
+    {
+      "id": "operator-briefing-supersede",
+      "area": "operator-briefing",
+      "title": "A scheduled briefing never leaves a user without a live briefing",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F232",
+      "notes": "ScheduledSupersede.never_left_without_briefing, at_most_one_live and success_replaces over every failure point. Before, a generation that failed after superseding the live briefing committed the close inside the scheduler's transaction."
+    }
+  ],
+  "needs_you": []
+}
