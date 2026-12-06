@@ -4,6 +4,28 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: OperatorBriefingModel/ScheduledSupersede.lean
+  conformance:
+    mode: fixture
+    oracle: scheduled_supersede
+    spec: spec/formal/scheduled_supersede_conformance_spec.rb
+    domain: 'The spec runs the real Scheduler.run! tick over the real Generator for
+      a due user with one subscribed repository and fresh activity, and raises a
+      StandardError at each of the model''s failure points: first thing inside the
+      generation''s Jobs.transaction (before_close), at Briefing.create! after the
+      close and the replacement Job (after_close; the model counts a Job without
+      a briefing as no replacement), and at the workflow launch after both exist
+      (after_create). Only WorkUnits::Launcher is stubbed: a successful launch
+      instantiates the briefing workflow without starting a runner. Outside the
+      model: skips (not due, no activity, budget, archived or inaccessible
+      repository, an on-demand generation already started) return before any write,
+      as before_close does; several repositories each get their own savepoint and
+      supersede only their own briefings, so one is representative; a user starting
+      with several live briefings for one repository (the model starts with zero
+      or one) has all of them closed on success and kept on failure by the same
+      savepoint; a non-StandardError escapes the rescue and rolls back the whole
+      tick. The settings row lock that serialises two ticks for one user is not
+      exercised: the replay is one connection. Removing requires_new fails the
+      after_close and after_create cases.'
   mirrors:
   - path: app/services/operator_briefing/scheduler.rb
     owner: Scheduler
