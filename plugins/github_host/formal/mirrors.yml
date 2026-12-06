@@ -5,6 +5,21 @@
 # When a hash goes stale, review the model, then run `bin/formal-mirrors --update`.
 models:
 - model: GithubHostModel/FileAnswer.lean
+  conformance:
+    mode: fixture
+    oracle: github_host_file_answer
+    spec: spec/formal/github_host_file_answer_conformance_spec.rb
+    domain: 'The spec answers each model state the way GitHub does (a file, a plain
+      404, or "No commit found"; the commit lookup succeeding or 404ing) and runs
+      the real ContentProvider#read over the real GithubClient#file_bytes_at. Outside
+      the model: any other GitHub or network error (rate limit, 5xx, auth, timeout,
+      including one while confirming the commit) is Unavailable and falls through,
+      as an unknown revision does; the spec drives both. The model''s Truth names
+      only "a file" and "no file". A directory at the path is answered as no file
+      (NotFound), which the spec drives; a submodule, or a symlink GitHub reports
+      as type "symlink", is also read as NotFound although git has an entry there.
+      That gap is open: such a NotFound is final for the chain, and neither the
+      model nor the spec says whether it is true for those entry kinds.'
   mirrors:
   - path: app/services/github_host/content_provider.rb
     owner: ContentProvider

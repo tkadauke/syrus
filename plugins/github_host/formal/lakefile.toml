@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "GithubHostModel"
+
+[[lean_exe]]
+name = "github_host_oracle"
+root = "GithubHostModel.Oracle"
