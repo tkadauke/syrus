@@ -4,6 +4,28 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: ReviewPlanningModel/BestEffort.lean
+  conformance:
+    mode: fixture
+    oracle: review_plan_best_effort
+    spec: spec/formal/review_plan_best_effort_conformance_spec.rb
+    domain: 'Driven through ReviewPlanning::Step#call on a real post-PR workflow,
+      stubbing only run_agent and GitHub''s comment API. pr_opened is a pr_open step
+      in the workflow; enabled is review_plan: true in the workspace .syrus.yml, and
+      a missing or unparseable file reads as off (the spec drives a parse error);
+      plan_recorded is the review_plan artifact. The agent outcomes are what run_agent
+      can do: record the plan, return without it (verify_review_plan! raises StepFailed),
+      raise StepFailed, raise StepFailed after logging lost Codex resume state and
+      then record the plan on the retry, raise anything else, or raise AwaitingOperatorAnswer
+      (AuthorizationCheckpointReached propagates the same way). A retry that fails
+      again is a caught StepFailed, which the spec drives. A StepFailed from workspace.setup
+      is caught too, before the skip checks. workflow_failed is read from the step
+      kind''s registered fail_policy (:advance); the dispatcher''s use of it is the
+      core CascadeReplay check. comments counts marked PR comments when the job has
+      a PR number and the plan has items; an empty plan or a missing PR number posts
+      nothing. Outside the model, and a real gap in one_comment: when listing the
+      PR''s comments fails, find_existing_review_plan_comment answers nil and the
+      step posts a second marked comment; the spec drives it. Any error while posting
+      is logged and swallowed.'
   mirrors:
   - path: app/services/review_planning/step.rb
     owner: Step
