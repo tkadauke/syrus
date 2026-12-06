@@ -4,6 +4,25 @@
 # `bin/formal-mirrors --update`.
 models:
 - model: MailModel/ResultShape.lean
+  conformance:
+    mode: fixture
+    oracle: mail_result_shape
+    spec: spec/formal/mail_result_shape_conformance_spec.rb
+    domain: 'The model''s body is a size class of the text after markup is stripped,
+      measured in bytes against MAX_INLINE_BODY_BYTES; the spec drives several bodies
+      per class (markup that strips to nothing, a body exactly at the limit, markup
+      that is over the limit only before stripping, one byte past it, and multibyte
+      text past it). A nil or missing body inside messages is shaped as an empty
+      one (to_s), so it is the empty class. GAP: call shapes the top level only
+      when it has a body key, so a read result without one is not shaped at all and
+      any fetched attachment content stays inline, against no_inline_attachment_content.
+      The model has no such message; whether an adapter returns one is adapter
+      behaviour, and the spec does not drive it. An attachment counts as fetched when
+      it has a content key, even with a nil content (written as an empty file),
+      which the spec does not drive. More than two attachments repeat the per-attachment
+      partition the model already covers. A shaper exception (an unwritable workspace)
+      is outside the model. The trust marking the model''s header states is checked
+      on every case. Each case runs as a read result and as a search result.'
   mirrors:
   - path: app/services/syrus_mail/result_shaper.rb
     owner: ResultShaper

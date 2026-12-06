@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "MailModel"
+
+[[lean_exe]]
+name = "mail_oracle"
+root = "MailModel.Oracle"
