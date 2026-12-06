@@ -1,1 +1,2 @@
 import AgentMemoryModel.Visibility
+import AgentMemoryModel.Conformance

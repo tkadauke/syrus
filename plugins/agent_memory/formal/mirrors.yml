@@ -5,6 +5,30 @@
 # mirror tool cannot hash; the model states it in its header.
 models:
 - model: AgentMemoryModel/Visibility.lean
+  conformance:
+    mode: fixture
+    oracle: memory_context
+    spec: spec/formal/memory_context_conformance_spec.rb
+    domain: >
+      One oracle answer composes valid, visible and render as
+      Store.chat_context_lines does; the spec drives every memory shape in
+      every context alone, and every list of up to three of the user's own
+      global memories against every budget boundary. Outside the model:
+      more users or repositories are symmetric (another user is owner 1, a
+      repository outside the context behaves like one never named, which the
+      spec checks); team- and instance-scoped memories are valid but no
+      branch of visible_to selects them (checked); a negative byte_budget
+      reaches `remaining <= 0` at once and renders like 0 (checked). Rank
+      order (Store::ORDER: repository scope first, then confidence,
+      verification and age) is the input order here, and the spec sets
+      descending confidence to match; the model does not decide order.
+      Contents are ASCII. Multi-byte content is a recorded gap:
+      safe_byteslice may clip a line to fewer bytes than the model's
+      min(length, remaining) to keep a character whole, leaving remaining
+      above zero for the next memory. The label is ASCII, so each line still
+      renders at least one byte and the budget still holds, but the rendered
+      byte counts differ from the model's. Content is squished before
+      rendering; the model's length is the squished line's.
   mirrors:
   - path: app/services/agent_memory/store.rb
     owner: Store
