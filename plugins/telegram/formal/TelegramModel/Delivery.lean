@@ -12,10 +12,12 @@ one update: one message, and at most one agent turn (`one_message_per_update`).
 
 **Outbound.** `Telegram::PlatformAdapter#split_for_telegram` cuts a reply
 longer than Telegram's limit at the last newline inside the limit (or at the
-limit), dropping the whitespace that starts the next chunk. Proved for every
+limit), dropping the whitespace that starts the next chunk, and posts no
+piece without a visible character (whitespace before a first newline used
+to post a blank first chunk, `before_blank_chunk`). Proved for every
 text of up to seven characters over a three-character alphabet (letter,
-space, newline) with a limit of three: every chunk is non-empty and within
-the limit (`chunks_within_limit`), and no non-whitespace character is lost
+space, newline) with a limit of three: every chunk has a visible character
+and is within the limit (`chunks_within_limit`), and no non-whitespace character is lost
 or reordered (`no_visible_text_lost`).
 -/
 
@@ -76,8 +78,14 @@ def lstrip : List C → List C
 def lastNl (xs : List C) : Option Nat :=
   ((xs.zipIdx.filter fun (c, _) => c == .nl).map Prod.snd).getLast?
 
-/-- `split_for_telegram`, with fuel. -/
-def split (max : Nat) : Nat → List C → List (List C)
+def visible (xs : List C) : List C := xs.filter (! isWs ·)
+
+/-- A chunk Telegram accepts: at least one visible character. -/
+def notBlank (xs : List C) : Bool := xs.any (! isWs ·)
+
+/-- `split_for_telegram`, with fuel. `dropBlank` is the fix: a piece with
+no visible character (whitespace before the first newline) is not posted. -/
+def split (dropBlank : Bool) (max : Nat) : Nat → List C → List (List C)
   | 0, _ => []
   | fuel + 1, xs =>
     if xs.length ≤ max then (if xs.isEmpty then [] else [xs])
@@ -86,26 +94,31 @@ def split (max : Nat) : Nat → List C → List (List C)
       let at_ := match lastNl chunk with
         | some i => if i > 0 then i else max
         | none => max
-      xs.take at_ :: split max fuel (lstrip (xs.drop at_))
+      let piece := xs.take at_
+      let rest := split dropBlank max fuel (lstrip (xs.drop at_))
+      if dropBlank && !notBlank piece then rest else piece :: rest
 
 /-- The top level returns `[text]` when it fits, even if empty. -/
-def splitTop (max : Nat) (xs : List C) : List (List C) :=
-  if xs.length ≤ max then [xs] else split max xs.length xs
+def splitTop (dropBlank : Bool) (max : Nat) (xs : List C) : List (List C) :=
+  if xs.length ≤ max then [xs] else split dropBlank max xs.length xs
 
 def texts : Nat → List (List C)
   | 0 => [[]]
   | n + 1 => [] :: (texts n).flatMap fun t => [C.a, .sp, .nl].map (· :: t)
 
-def visible (xs : List C) : List C := xs.filter (! isWs ·)
-
 def okChunks (xs : List C) : Bool :=
-  let cs := splitTop 3 xs
-  xs.length ≤ 3 || cs.all (fun c => 0 < c.length && c.length ≤ 3)
+  let cs := splitTop true 3 xs
+  xs.length ≤ 3 || cs.all (fun c => notBlank c && c.length ≤ 3)
 
 theorem chunks_within_limit : (texts 7).all okChunks = true := by native_decide
 
 theorem no_visible_text_lost :
-    (texts 7).all (fun xs => visible ((splitTop 3 xs).flatMap id) == visible xs) = true := by native_decide
+    (texts 7).all (fun xs => visible ((splitTop true 3 xs).flatMap id) == visible xs) = true := by native_decide
+
+/-- Before the fix a newline after leading whitespace cut a blank first
+chunk, which Telegram rejects (and `deliver`'s rescue dropped the rest). -/
+theorem before_blank_chunk :
+    (splitTop false 3 [.sp, .nl, .a, .a]).head? = some [.sp] := by native_decide
 
 end Delivery
 end TelegramModel

@@ -25,15 +25,19 @@ models:
       messages; the model has only the receipt. Outbound: the alphabet is a letter,
       a space and a newline. Ruby cuts only at "\n", so every other character acts
       as the letter or, where lstrip removes it at the start of a chunk, as the
-      space (tab, carriage return, vertical tab, form feed, NUL). One gap: blank?
+      space (tab, carriage return, vertical tab, form feed, NUL); strip.empty?,
+      which drops a blank piece, uses the same whitespace, so it matches the model''s
+      notBlank. One gap: blank?
       also counts Unicode spaces lstrip keeps, so a text of only those posts nothing
       where the letter would post it. Lengths are characters in both. Every case
       is at TELEGRAM_MAX_CHARS (the spec pins it), so the constant is not stubbed;
       the answer adds deliver''s blank? guard in front of splitTop. extract_text_from_content
       only decides which text arrives; the spec uses the Hash form. The Bot API
       is stubbed with WebMock (getMe, getUpdates handing both polls the same update,
-      sendMessage accepting every message), so a rejected chunk is outside the
-      check.'
+      sendMessage accepting every message), so Telegram''s rejection of a blank
+      message (and the rescue that drops the rest of the reply) is outside the
+      check; the spec stands in for it by asserting that no posted chunk is blank
+      and that every visible character is posted.'
   mirrors:
   - path: app/jobs/telegram/poll_updates_job.rb
     owner: PollUpdatesJob
@@ -46,4 +50,4 @@ models:
   - path: app/services/telegram/platform_adapter.rb
     owner: PlatformAdapter
     method: split_for_telegram
-    sha: 33d06418ae4ce99c
+    sha: 87ab41fb682966fc

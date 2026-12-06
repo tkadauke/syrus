@@ -106,9 +106,9 @@ structure SplitOutput where
 
 /-- What `deliver` posts for a text: nothing for a blank text (`blank?`: no
 visible character), else `split_for_telegram`'s chunks, the model's
-`splitTop`. -/
+`splitTop` with the blank-piece fix. -/
 def deliverChunks (max : Nat) (xs : List C) : List (List C) :=
-  if Delivery.visible xs == [] then [] else Delivery.splitTop max xs
+  if Delivery.visible xs == [] then [] else Delivery.splitTop true max xs
 
 def splitAnswer (i : SplitInput) : Except String SplitOutput := do
   unless i.max > 0 do throw "the limit must be positive"
@@ -173,11 +173,13 @@ def models : List Model := [telegramDelivery]
 #guard inboundCases.length == 6
 #guard deliverChunks 3 [.nl, .a, .a, .a] == [[.nl, .a, .a], [.a]]
 #guard deliverChunks 3 [.sp, .nl, .nl, .sp] == []
+-- Whitespace before the first newline is not posted as a blank chunk.
+#guard deliverChunks 3 [.sp, .nl, .a, .a] == [[.a, .a]]
 #guard (decode (encode [.a, .a, .nl, .sp, .sp])).toOption == some [.a, .a, .nl, .sp, .sp]
 
 /-- Every committed case answers; every interleaving leaves one message and
-one turn (`one_message_per_update`); every posted chunk is non-empty and
-within the limit and no visible character is lost (the outbound theorems, at
+one turn (`one_message_per_update`); every posted chunk has a visible
+character and is within the limit and no visible character is lost (the outbound theorems, at
 the code's limit). A `def` taking `Unit`, so the oracle does not run it at
 start-up. -/
 def check (_ : Unit) : Bool :=
@@ -190,7 +192,7 @@ def check (_ : Unit) : Bool :=
     | .error _ => false
     | .ok xs =>
       let cs := deliverChunks i.max xs
-      cs.all (fun c => 0 < c.length && c.length ≤ i.max) &&
+      cs.all (fun c => Delivery.notBlank c && c.length ≤ i.max) &&
         Delivery.visible (cs.flatMap id) == Delivery.visible xs
 
 #guard check ()

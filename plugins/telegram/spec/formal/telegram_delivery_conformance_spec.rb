@@ -119,8 +119,26 @@ RSpec.describe "Telegram Delivery model conformance" do
         Telegram::PlatformAdapter.new.deliver(message:, platform_identity: identity)
 
         expect(posted.map { |body| body.fetch("chat_id") }.uniq).to eq(sent.empty? ? [] : [ "42" ])
-        expect(posted.map { |body| body.fetch("text") }).to eq(sent)
+        texts = posted.map { |body| body.fetch("text") }
+        expect(texts).to eq(sent)
+        expect(texts).to all(satisfy { |chunk| !chunk.strip.empty? })
+        expect(texts.join.delete(" \n")).to eq(text.delete(" \n"))
       end
+    end
+
+    # Regression: a reply opening with whitespace and a newline was cut at
+    # that newline, so the first posted message was blank; Telegram rejects
+    # it and deliver's rescue dropped the rest of the reply.
+    it "never posts a blank chunk when a long reply opens with whitespace" do
+      text = " \n" + ("a" * 5000)
+      message = ChatMessage.new(chat_session: session, role: "assistant", content: { "text" => text })
+
+      Telegram::PlatformAdapter.new.deliver(message:, platform_identity: identity)
+
+      texts = posted.map { |body| body.fetch("text") }
+      expect(texts).not_to be_empty
+      expect(texts).to all(satisfy { |chunk| !chunk.strip.empty? })
+      expect(texts.join.delete(" \n")).to eq("a" * 5000)
     end
   end
 end
