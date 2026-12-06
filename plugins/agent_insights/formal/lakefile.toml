@@ -1,0 +1,17 @@
+# The agent_insights plugin's Lean models (formal/PLUGINS.md). Requires the
+# core models by path and is never named by core, so deleting the plugin
+# removes its models with it.
+name = "agent_insights_model"
+version = "0.1.0"
+defaultTargets = ["AgentInsightsModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "AgentInsightsModel"
+
+[[lean_exe]]
+name = "agent_insights_oracle"
+root = "AgentInsightsModel.Oracle"

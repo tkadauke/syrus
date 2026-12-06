@@ -5165,6 +5165,33 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F231. Accepting a dismissed or already-accepted insight with "save memory" left a stray memory -- fixed
+
+Found for formal/PLUGINS.md tier 3 (`agent_insights`).
+
+**Invariant.** Accepting an insight suggestion creates its Job or memory
+once, and only while the suggestion is pending.
+
+**Counterexample.** `AgentInsights::Proposals::SaveMemory#accept!` (the
+`accept` action with `save_memory: true`) created the memory entry, then
+tried to accept, and raised `ActiveRecord::Rollback` when that failed. No
+transaction was open (the controller opens none), so the memory stayed and
+the exception answered 500. A repeated accept (double click, another tab)
+saved a second memory; an accept of a dismissed suggestion saved one for a
+suggestion that stayed dismissed. The request specs saw two memories, and
+one for a dismissed suggestion. `AcceptOnce.before_orphan_memory`.
+
+**Fix.** The memory and the acceptance commit together under the
+suggestion's lock after a `pending?` re-check, as the create-job proposal
+already did; a suggestion that is no longer pending saves nothing and
+answers 422. The separate `save_memory` action, which deliberately saves a
+memory for an accepted suggestion, is unchanged. Specs first: "refuses
+without saving a memory when the suggestion was dismissed", "saves one
+memory when the same accept is sent twice".
+
+**Proof.** `plugins/agent_insights/formal/AgentInsightsModel/AcceptOnce.lean`:
+`at_most_one_effect`, `no_effect_unless_pending`, `effect_iff_accepted`.
+
 ## F230. The pipeline history view kept a reopened Job deployed, and dropped two states -- fixed
 
 Found by the StagePlacement conformance work, for formal/PLUGINS.md tier 3
