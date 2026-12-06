@@ -148,6 +148,7 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
 
     startup = RuntimeSessions::Operation.new(session: session, kind: :startup, timeout: 0.01.seconds)
     expect(startup.call(on_superseded: ->(_value) { provider.stop_session(session.id) }) { release.pop }).to be_timed_out
+    acquire_lifecycle
     expect(payload(call(session_id: session.id))).to include(state: "stopping")
     first_heartbeat = Time.iso8601(session.reload.current_runtime_operation.fetch("heartbeat_at"))
 
@@ -186,6 +187,7 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     startup = RuntimeSessions::Operation.new(session: session, kind: :startup, timeout: 0.01.seconds)
     expect(startup.call(on_superseded: ->(_value) { provider.stop_session(session.id) }) { startup_release.pop }).to be_timed_out
 
+    acquire_lifecycle
     response = Queue.new
     stop_thread = Thread.new { response << call(session_id: session.id) }
     stop_started.pop
@@ -210,6 +212,7 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
 
     startup = RuntimeSessions::Operation.new(session: session, kind: :startup, timeout: 0.01.seconds)
     expect(startup.call(on_superseded: ->(_value) { raise provider.stop_session(session.id) }) { release.pop }).to be_timed_out
+    acquire_lifecycle
     expect(payload(call(session_id: session.id))).to include(state: "stopping")
 
     release << true
