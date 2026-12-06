@@ -12,7 +12,10 @@ read and the ensure (hold, then stop) was undone by the ensure that followed,
 and every later tick only re-reads a held service, so it stayed running for
 good while the page showed it stopped (`before_stop_undone`). Now each ensure
 re-checks the hold afterwards and stops the service if it is held
-(`unless_held_since`).
+(`unless_held_since`). The re-check and its stop are two calls, and an
+operator's Start can land between them, so the model takes them as two
+steps (`tickCheck`, `tickStop`): a Start there is stopped again, which is
+what the next tick repairs.
 
 Proved over every interleaving of one tick with an operator Stop, Start,
 Stop-then-Start or Start-then-Stop, from every starting state: once both are
@@ -32,8 +35,11 @@ inductive Ev where
   | readHolds
   /-- The tick ensures the service, unless its read saw a hold. -/
   | tickEnsure
-  /-- Now: the tick re-checks the hold and stops a newly held service. -/
-  | tickRecheck
+  /-- Now: the tick re-checks the hold (`Holds.held?`)... -/
+  | tickCheck
+  /-- ...and, in a separate call, stops a service the check found newly held.
+  An operator's Start can land between the two. -/
+  | tickStop
   /-- Stop: hold, then stop the container. -/
   | hold
   | stop
@@ -47,13 +53,16 @@ structure S where
   held : Bool
   /-- What the tick's read of the holds saw. -/
   sawHeld : Option Bool
+  /-- The tick's re-check found the service newly held; its stop is due. -/
+  stopping : Bool
   deriving DecidableEq, Repr
 
 def step (fixed : Bool) (s : S) : Ev → S
   | .readHolds => { s with sawHeld := some s.held }
   | .tickEnsure => if s.sawHeld == some false then { s with running := true } else s
-  | .tickRecheck =>
-    if fixed && s.sawHeld == some false && s.held then { s with running := false } else s
+  | .tickCheck =>
+    if fixed && s.sawHeld == some false && s.held then { s with stopping := true } else s
+  | .tickStop => if s.stopping then { s with running := false, stopping := false } else s
   | .hold => { s with held := true }
   | .stop => { s with running := false }
   | .release => { s with held := false }
@@ -68,7 +77,7 @@ def merge : List Ev → List Ev → List (List Ev)
   | xs, [] => [xs]
   | x :: xs, y :: ys => (merge xs (y :: ys)).map (x :: ·) ++ (merge (x :: xs) ys).map (y :: ·)
 
-def tick : List Ev := [.readHolds, .tickEnsure, .tickRecheck]
+def tick : List Ev := [.readHolds, .tickEnsure, .tickCheck, .tickStop]
 
 def stopOp : List Ev := [.hold, .stop]
 def startOp : List Ev := [.release, .startEnsure]
@@ -76,7 +85,7 @@ def startOp : List Ev := [.release, .startEnsure]
 def operators : List (List Ev) := [stopOp, startOp, stopOp ++ startOp, startOp ++ stopOp]
 
 def starts : List S :=
-  [true, false].flatMap fun r => [true, false].map fun h => ⟨r, h, none⟩
+  [true, false].flatMap fun r => [true, false].map fun h => ⟨r, h, none, false⟩
 
 /-- A state is settled when a held service is not running. -/
 def settled (s : S) : Bool := !s.held || !s.running
@@ -88,7 +97,7 @@ def outcomes (fixed : Bool) : List S :=
 theorem held_is_stopped : (outcomes true).all settled = true := by native_decide
 
 /-- One more tick on its own (the next minute). -/
-def nextTick (s : S) : S := run true { s with sawHeld := none } tick
+def nextTick (s : S) : S := run true { s with sawHeld := none, stopping := false } tick
 
 theorem unheld_runs_after_next_tick :
     (outcomes true).all (fun s => let s' := nextTick s; settled s' && (s'.held || s'.running)) = true := by
@@ -98,7 +107,7 @@ theorem unheld_runs_after_next_tick :
 tick's ensure started the service again; the next tick sees the hold and
 leaves it running. -/
 theorem before_stop_undone :
-    let s := run false ⟨true, false, none⟩ [.readHolds, .hold, .stop, .tickEnsure, .tickRecheck]
+    let s := run false ⟨true, false, none, false⟩ [.readHolds, .hold, .stop, .tickEnsure, .tickCheck, .tickStop]
     s.held = true ∧ s.running = true ∧ (run false { s with sawHeld := none } tick).running = true := by
   decide
 

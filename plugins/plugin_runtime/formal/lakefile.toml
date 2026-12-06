@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "PluginRuntimeModel"
+
+[[lean_exe]]
+name = "plugin_runtime_oracle"
+root = "PluginRuntimeModel.Oracle"
