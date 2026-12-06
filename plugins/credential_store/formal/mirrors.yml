@@ -9,10 +9,11 @@ models:
     oracle: completion_audit
     spec: spec/formal/completion_audit_conformance_spec.rb
     domain: >
-      The fixture pins the current rule that a completion arriving at or after
-      the lease's expiry is refused. Whether a long command's late completion
-      should be accepted instead is an open operator question; the model and
-      this fixture record today's behaviour, not a decision. expires_in reaches
+      A completion is accepted whenever it arrives, also at or after the
+      lease's expiry (the operator's decision, so a long command's late
+      completion is still audited); it stays once per lease, run and tool. The
+      fixture's elapsed times past the ttl check that expiry refuses nothing.
+      The lease lifetime still matters for the lease itself: expires_in reaches
       the model as the integer Ruby's Integer() parses; a blank or non-integer
       request is the model's none and takes the default (the spec drives "",
       "soon" and "1.5"). issued_at and expires_at are stored to the second, so
