@@ -12,7 +12,7 @@ module SdlcPipeline
         key: "landed",
         label: "Landed",
         kind: "lifecycle",
-        matcher: ->(job) { job.landed_sha.present? || job.no_change_needed? || (job.closed? && Syrus::Host::Epic::SUCCESSFUL_JOB_CLOSURE_REASONS.include?(job.closure_reason)) }
+        matcher: ->(job) { finished?(job) && (job.landed_sha.present? || job.no_change_needed? || Syrus::Host::Epic::SUCCESSFUL_JOB_CLOSURE_REASONS.include?(job.closure_reason)) }
       )
     ].freeze
 
@@ -22,9 +22,16 @@ module SdlcPipeline
           key: "deployment:#{stage.name}",
           label: stage.label,
           kind: "deployment",
-          matcher: ->(job) { job.deployment_stage_statuses.any? { |status| status.stage_name == stage.name } }
+          matcher: ->(job) { finished?(job) && job.deployment_stage_statuses.any? { |status| status.stage_name == stage.name } }
         )
       end
+    end
+
+    # Landing and deployment evidence describe a finished Job. Reopening keeps
+    # the earlier landed_sha and deployment statuses as history, so an active
+    # Job is placed by its state alone.
+    def self.finished?(job)
+      Syrus::Host::JobRecord::TERMINAL_STATES.include?(job.state.to_s)
     end
 
     def self.for(job, entries)

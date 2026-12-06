@@ -39,6 +39,23 @@ RSpec.describe SdlcPipeline::Projection do
     )
   end
 
+  # Regression: reopening a landed Job keeps its landed_sha and deployment
+  # statuses (they record the earlier landing), and the stage matchers took
+  # the furthest match, so the reopened Job sat in "Landed" or a deployment
+  # column while it was back in triage.
+  it "places a reopened Job by its current state, not its earlier landing" do
+    reopened = Factories.job_record(repository: repository, user: user, state: "triaging", landed_sha: "abc123", issue_title: "Reopened")
+    JobDeploymentStageStatus.create!(job: reopened, stage_name: "staging", reached_at: 1.day.ago, tag_sha: "abc123")
+    running = Factories.job_record(repository: repository, user: user, state: "running", landed_sha: "def456", issue_number: 77)
+
+    payload = described_class.new(repository: repository, user: user).call
+    totals = payload[:stages].to_h { |stage| [ stage[:key], stage[:total] ] }
+
+    expect(totals).to include("triaging" => 1, "implementing" => 1, "landed" => 0, "deployment:staging" => 0)
+    expect(payload[:evidence]).to eq(status: "complete", incomplete_count: 0)
+    expect(running.reload.landed_sha).to eq("def456")
+  end
+
   it "reports partial delivery evidence and links to the latest Workflow" do
     landed = Factories.job_with_run(repository: repository, user: user, state: "running")
     workflow = landed.latest_workflow

@@ -20,10 +20,24 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "done",
-      "done_by": "ReviewDebt",
-      "notes": "handled_stays_handled over every sequence of note operations; counts_agree (Note#open_for_pr_debt? and DebtRollup) and comment_never_adds_debt over every note state and set of up to two placed comments. The 'dismissed' state is declared but nothing sets it."
+      "status": "partial",
+      "done_by": "",
+      "notes": "handled_stays_handled and comment_never_adds_debt hold. counts_agree holds only in a model that shares one version flag between the two counts; Ruby's rollup ignores the comment's diff version while Note#covered_by_user_comment_range? requires the note's own or an extra version, and the two disagree in the all-changes view (reproduced). NY57 asks which rule is intended."
     }
   ],
-  "needs_you": []
+  "needs_you": [
+    {
+      "id": "NY57",
+      "item": "cognitive-review-debt",
+      "title": "Should a review comment on one diff version clear a review note on another version?",
+      "context": "Review notes are attached to a diff version. In the all-changes view the plugin counts open notes twice and the counts disagree. The sidebar's 'Review Notes' only lets a user line comment clear a note when the comment is on that note's own version (or an explicitly included one). The debt rollup's 'Open notes' lets a comment on any shown version clear a note at the same path, side and line. Reproduced: notes on V1 and V2 at one range plus one comment on V1 give 'Review Notes' 1 but 'Open notes' 0. A comment's line number refers to its own version, which favours the strict rule; but the note-to-comment matching in the diff view also ignores the version.",
+      "options": [
+        "A. Strict: a comment clears only notes on its own version (or an explicitly included one). Fix the rollup and the diff-view matching.",
+        "B. Loose: a comment clears any shown note at the same path, side and line, whatever the version. Fix the sidebar count.",
+        "C. Strict, but a comment also clears notes on later versions when the line did not move between them."
+      ],
+      "recommendation": "A. Line numbers are only meaningful within one version; a note on a later version at the same number may describe different code. C is the most precise but needs line mapping between versions, which the plugin does not have.",
+      "decision": ""
+    }
+  ]
 }
