@@ -37,7 +37,9 @@ of two plugins' declared defaults and operator records, and both build modes:
 outside an asset build, the answer is exactly what the first non-transient
 read within the attempt budget says (records, or the defaults for a missing
 database or table), or unavailable, and never "every installed plugin"
-(`never_enables_disabled_and_answers_when_readable`).
+(`never_enables_disabled_and_answers_when_readable`). In an asset build
+the answer is every plugin whatever the reads would have said, since Ruby
+returns before the first read (`build_mode_reads_nothing`).
 -/
 
 namespace SyrusModel
@@ -58,18 +60,23 @@ deriving DecidableEq, Repr
 
 def attempts : Nat := 3
 
-/-- After: defaults for a missing database or table, records when read,
-    unavailable after `attempts` transient failures. -/
-def readAfter (buildTime : Bool) (defaults records : List Bool) : List Read → Nat → Answer
+/-- The read loop: defaults for a missing database or table, records when
+    read, unavailable after `attempts` transient failures. -/
+def readRecords (defaults records : List Bool) : List Read → Nat → Answer
   | _, 0 => .unavailable
   | [], _ => .unavailable
   | r :: rs, k + 1 =>
-    if buildTime then .enabled (defaults.map (fun _ => true))
-    else match r with
+    match r with
       | .ok => .enabled records
       | .noDatabase => .enabled defaults
       | .noTable => .enabled defaults
-      | .transient => readAfter buildTime defaults records rs k
+      | .transient => readRecords defaults records rs k
+
+/-- After: an asset build answers every plugin without reading at all (Ruby
+    returns before the first read); otherwise the read loop decides. -/
+def readAfter (buildTime : Bool) (defaults records : List Bool) (rs : List Read) (k : Nat) : Answer :=
+  if buildTime then .enabled (defaults.map (fun _ => true))
+  else readRecords defaults records rs k
 
 /-- Before: any error at all answered "every installed plugin is enabled". -/
 def readBefore (defaults records : List Bool) : List Read → Answer
@@ -106,6 +113,14 @@ def check : Bool :=
     answer == decided dflt rec rs && neverAllInstalled dflt rec answer)))
 
 theorem never_enables_disabled_and_answers_when_readable : check = true := by native_decide
+
+/-- An asset build never reads, so it answers every plugin even when every
+    read would have failed (regression: the build check once sat behind the
+    read list, so an empty list answered unavailable). -/
+theorem build_mode_reads_nothing (defaults records : List Bool) (rs : List Read) (k : Nat) :
+    readAfter true defaults records rs k = .enabled (defaults.map (fun _ => true)) := rfl
+
+#guard readAfter true [true, false] [false, true] [] attempts == .enabled [true, true]
 
 /-- Before: one transient error enabled a plugin the operator had disabled. -/
 theorem blip_enables_disabled :
