@@ -118,6 +118,7 @@ import SyrusModel.Oracle.Gates
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
 import SyrusModel.Oracle.Examples
+import SyrusModel.Oracle.BackfillD
 import SyrusModel.GithubFileAnswer
 import SyrusModel.IssueIngestion
 import SyrusModel.ExecutionRouting
