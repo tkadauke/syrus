@@ -1273,6 +1273,45 @@ models:
     method: call_provider_with_control
     sha: 01ba60879bb07ec5
 - model: EvidenceHold.lean
+  conformance:
+    mode: fixture
+    oracle: evidence_hold
+    spec: spec/formal/evidence_hold_conformance_spec.rb
+    domain: >
+      Every trace of four events (2401) plus the 49 eight-event traces that grant
+      an override, do one thing, land, fail back to the queue, do one thing and
+      land again: the shortest that reach a leftover override meeting a new
+      warning. Each is replayed on one Job through the real entry points (the
+      shared examples in spec/support/shared_examples/evidence_hold_conformance.rb):
+      WorkflowWarnings.record! with the visual review's kind, the dismiss
+      endpoint, AutoApprovalRule#apply_after_grader_success! after a
+      repo-committed grader, the approve endpoint, the override_landing_blocker
+      endpoint, a LandingQueueProcessor.call tick, and the landing Workflow's
+      fail! with a transient GitHub error (its lifecycle hook defers the Job back
+      to approved through LandingFailureHandler). The main branch repair
+      auto-approver replays the same fixture as its rule-approval path from its
+      plugin's spec/formal. Overrides: the model grants one whenever a warning is
+      pending, but both override paths re-read the current landing blocker and
+      refuse unless it is the hold, and refuse while any unused override stands,
+      including one left over for warnings since dismissed; the oracle grants one
+      only then and treats a refused one as no event, which the spec observes as a
+      422. A failed landing that is not transient (fail_landing, approval cleared)
+      is outside the model, whose failed landing keeps the approval; two transient
+      failures at most occur per trace, inside the landing queue's zero backoff.
+      Dismissal: the model's pending is one flag, the code holds while any holding
+      warning is pending; the model's dismiss is the operator dismissing every
+      pending one, and dismissing only some of several keeps the hold (the safe
+      side, outside the model). Landing: every other blocker in blockage_for is
+      cleared by the Job's setup (auto-merge, PR, clean mergeability, no active
+      workflow), so the hold is the only one; its place in blockage_for's order
+      matters only when another blocker also applies. Both approvals' inline
+      try_land! is stubbed so a landing happens only at a land event through the
+      same blockage decision; the person approval's GitHub review is an external
+      service and stubbed. Rule decline reasons for a Job that is already approved
+      or landing (job_not_approvable, not_approvable, not_implemented) read as
+      not_approvable. Raising the warning goes through WorkflowWarnings.record!,
+      the call the visual review step makes; the step's own decision to raise it
+      is VisualReviewEvidence's check.
   mirrors:
   - path: app/models/workflow_warning.rb
     owner: WorkflowWarning
