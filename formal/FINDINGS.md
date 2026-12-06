@@ -5165,6 +5165,31 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F237. A whiteboard save could silently overwrite the agent's drawing -- fixed
+
+Found for formal/PLUGINS.md tier 3 (`whiteboard`).
+
+**Invariant.** A whiteboard save never silently overwrites another edit:
+it applies on the version it saw, or answers 409 with the current scene.
+
+**Counterexample.** The agent's draw tools (`Whiteboard::Canvas.mutate`)
+lock the board row. The UI save (`ChatWhiteboardsController#update`)
+locked the chat session row and read the board without a lock, so the two
+did not exclude each other. A save that read version v before an agent edit
+committed v+1 still matched its expected version and replaced the scene,
+dropping the agent's shape; both sides then believed they were current.
+The request spec committed an agent draw after the save's read and the save
+answered 200 and removed the shape. `NoLostEdit.before_lost_edit`.
+
+**Fix.** The save locks and re-reads the board row (`.lock!`) inside the
+chat session lock before comparing versions, so it sees any committed agent
+edit and answers 409. Every board write now goes through one of the two
+locked paths. Spec first: "does not overwrite an agent edit committed after
+the save read the board".
+
+**Proof.** `plugins/whiteboard/formal/WhiteboardModel/NoLostEdit.lean`:
+`no_silent_loss`, `version_counts_writes`.
+
 ## F236. A Cognition memory write that failed could be reported as saved -- fixed
 
 Found for formal/PLUGINS.md tier 3 (`cognition_memory`).

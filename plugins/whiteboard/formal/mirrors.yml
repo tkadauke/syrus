@@ -1,0 +1,19 @@
+# Which Ruby methods the whiteboard Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: WhiteboardModel/NoLostEdit.lean
+  mirrors:
+  - path: app/controllers/api/v1/app/chat_whiteboards_controller.rb
+    owner: ChatWhiteboardsController
+    method: update
+    sha: 31ad7f21e1135f10
+  - path: app/services/whiteboard/canvas.rb
+    owner: Canvas
+    method: mutate
+    sha: 5d3ba6cd3064d76f
+  - path: app/models/whiteboard/board.rb
+    owner: Board
+    method: replace_scene!
+    sha: 86afc011cf5513ed

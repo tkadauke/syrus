@@ -39,7 +39,11 @@ module Api
           whiteboard = nil
 
           chat_session.with_lock do
-            whiteboard = Whiteboard::Board.for!(chat_session)
+            # The agent's draw tools (Canvas.mutate) lock the board row, not
+            # the chat session, so lock and re-read the board too: comparing
+            # against a version read before an agent edit committed would
+            # overwrite that edit.
+            whiteboard = Whiteboard::Board.for!(chat_session).lock!
             if expected_version == whiteboard.version
               whiteboard.replace_scene!(scene)
             else
