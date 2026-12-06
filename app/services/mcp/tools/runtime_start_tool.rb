@@ -94,9 +94,13 @@ module Mcp::Tools
         end
 
         # The first provider start creates the resource before a lease could
-        # be acquired. Every later start/revalidation mutates an existing
-        # session and therefore requires lifecycle control.
-        lease = require_runtime_control(runtime_session, "lifecycle", chat_session) unless created
+        # be acquired. A concurrent caller can find that new `starting`
+        # session before its operation is recorded; it is still competing for
+        # the same initial start, and Operation will serialize the callers.
+        # Every later start/revalidation mutates an existing resource and
+        # therefore requires lifecycle control.
+        initial_start = created || (runtime_session.state == "starting" && current.nil?)
+        lease = require_runtime_control(runtime_session, "lifecycle", chat_session) unless initial_start
         RuntimeSessions::Operation.reconcile_expired!(runtime_session)
         was_running = runtime_session.reload.state == "running"
         operation = RuntimeSessions::Operation.new(
