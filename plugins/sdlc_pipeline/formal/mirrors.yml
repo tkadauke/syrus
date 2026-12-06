@@ -1,0 +1,19 @@
+# Which Ruby methods the sdlc_pipeline Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: SdlcPipelineModel/StagePlacement.lean
+  mirrors:
+  - path: app/services/sdlc_pipeline/stage.rb
+    owner: Stage
+    method: self.entries
+    sha: 5fda53e36ab2a4bd
+  - path: app/services/sdlc_pipeline/stage.rb
+    owner: Stage
+    method: self.finished?
+    sha: 2f412fdbe12741c6
+  - path: app/services/sdlc_pipeline/stage.rb
+    owner: Stage
+    method: self.for
+    sha: 527a05a2a655a7c6

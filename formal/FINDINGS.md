@@ -5165,6 +5165,29 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F229. A reopened Job showed in the pipeline's Landed or deployment column -- fixed
+
+Found for formal/PLUGINS.md tier 3 (`sdlc_pipeline`).
+
+**Invariant.** Every Job in the repository pipeline sits in one column, and
+an active Job in the column of its current state.
+
+**Counterexample.** `SdlcPipeline::Stage.for` takes the furthest column whose
+matcher accepts the Job. Landed accepted any Job with a `landed_sha`, and a
+deployment column any Job with a status for that stage. `Job#reopen` clears
+the closure reason and finish time but keeps `landed_sha` and the deployment
+statuses (history of the earlier landing), so a reopened Job back in triage
+sat in Landed or a deployment column and counted as delivery evidence. The
+spec put a triaging Job with an old landing in staging and a running one in
+Landed. `StagePlacement.before_reopened_shows_landed`.
+
+**Fix.** Landed and deployment matchers also require a finished Job
+(`closed` or `no_change_needed`). Spec first: "places a reopened Job by its
+current state, not its earlier landing".
+
+**Proof.** `plugins/sdlc_pipeline/formal/SdlcPipelineModel/StagePlacement.lean`:
+`active_by_state`, `finished_by_outcome`, `furthest_deployment`.
+
 ## F228. A visual review could approve with no screenshot and leave no trace -- fixed
 
 Found for formal/PLUGINS.md tier 3 (`browser`).
@@ -6205,7 +6228,7 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
-## M113. Cognitive-review debt only goes down, and both counts of it agree -- proved
+## M113. Cognitive-review debt only goes down -- proved; the two debt counts disagree on versions (NY57)
 
 Found for formal/PLUGINS.md tier 3 (`cognitive_review`). No bug.
 
@@ -6215,6 +6238,18 @@ Found for formal/PLUGINS.md tier 3 (`cognitive_review`). No bug.
 pick the same comments: the comment states are exactly draft, submitted,
 resolved and superseded); `comment_never_adds_debt`. The `dismissed` note
 state is declared and displayed but nothing sets it.
+
+**Correction (found by the conformance work).** `counts_agree` gives each
+comment one version flag for both counts, and the Ruby does not. The note
+rule (`Note#covered_by_user_comment_range?`) accepts only a comment on the
+note's own or an explicitly extra diff version. The rollup
+(`DebtRollup#comment_covers_note?`) never checks the version, and
+`review_comments_for` fetches comments for every note's version, so in the
+all-changes view a comment on version 1 covers a version-2 note at the same
+path, side and line. Reproduced: open notes on V1 and V2 at one range plus a
+draft comment on V1 give "Review Notes" 1 but rollup "Open notes" 0. Which
+rule is intended is NY57; the model takes a three-way comment placement once
+it is answered.
 
 ## M112. The review workspace shows the commit the review gates judge -- proved
 
