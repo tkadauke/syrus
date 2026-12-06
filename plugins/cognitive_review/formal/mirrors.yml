@@ -4,6 +4,38 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: CognitiveReviewModel/ReviewDebt.lean
+  conformance:
+    mode: fixture
+    oracle: review_debt
+    spec: spec/formal/review_debt_conformance_spec.rb
+    domain: >
+      Note states are exactly Note::STATES and comment states exactly
+      DiffReviewComment::STATES (both validated). Comments come from
+      review_comments_for, which reads only line-anchored comments of the note's
+      own Job, so review-anchored comments and other Jobs' comments never reach
+      covers?. The version relation is five-way: the comment's own version is
+      the note's (own); the diff view shows an aggregate all-changes version, the
+      only version a caller includes (included); an earlier version whose
+      compared revision equals the note's, whose patch leaves the line alone, or
+      which does not change the path (earlier_unmoved); an earlier version whose
+      patch moves or rewrites the line, renames or deletes the path, has no
+      patch text, or cannot be compared at all, as with an Unavailable content
+      provider (earlier_moved); a later version (later). Reading the patch itself
+      is LineMapping's, checked by its own fixture. same_place is the path and
+      the side matching the note's (new to right, old to left); a comment
+      without a line on its side cannot be validated, and a missing line reads
+      as out of range. The spec realises every relation with real versions and
+      a stubbed content provider (standing in for the git mirror or the GitHub
+      compare), on both note sides, and reads all three callers at once through
+      DiffReviewAnnotationProvider.review_annotations. Outside the model: which
+      notes each count sums over (the sidebar takes every non-dismissed note of
+      the Job, the rollup the viewed version's notes and those an all-changes
+      patch reaches) is note selection, not coverage, and the model is per
+      note, so the spec uses one note per Job. Comment sets are at most two
+      comments; covering is a disjunction over the set. Nothing in the plugin
+      moves a note to dismissed, so a dismissed note is only ever an
+      initial state. Note operations run under with_lock; their interleavings
+      are not modelled.
   mirrors:
   - path: app/models/cognitive_review/note.rb
     owner: Note

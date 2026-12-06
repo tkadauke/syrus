@@ -1,3 +1,4 @@
+import CognitiveReviewModel.ReviewDebt
 import CognitiveReviewModel.LineMapping
 import SyrusModel.Oracle.Protocol
 
@@ -21,6 +22,99 @@ def nameOf {α : Type} [BEq α] (table : List (α × String)) (a : α) : String 
 
 def decodeName {α : Type} (what : String) (table : List (α × String)) (name : String) : Except String α :=
   enumFromJson what table (toJson name)
+
+/-! ## `review_debt`: `Note` operations, and the sidebar, rollup and diff-view debt -/
+
+def noteStateTable : List (ReviewDebt.NoteState × String) :=
+  [(.open_, "open"), (.acknowledged, "acknowledged"), (.discussed, "discussed"), (.dismissed, "dismissed")]
+
+def opTable : List (ReviewDebt.Op × String) :=
+  [(.acknowledge, "acknowledge"), (.startDiscussion, "start_discussion"),
+   (.addEntry, "add_discussion_entry"), (.resubmit, "resubmit")]
+
+def commentStateTable : List (ReviewDebt.CommentState × String) :=
+  [(.draft, "draft"), (.submitted, "submitted"), (.resolved, "resolved"), (.superseded, "superseded")]
+
+def versionTable : List (ReviewDebt.Version × String) :=
+  [(.own, "own"), (.included, "included"), (.earlierUnmoved, "earlier_unmoved"),
+   (.earlierMoved, "earlier_moved"), (.later, "later")]
+
+structure CommentInput where
+  /-- `DiffReviewComment#state`. -/
+  state : String
+  /-- The comment's diff version relative to the note's (`ReviewDebt.Version`). -/
+  version : String
+  /-- Same path, and the side matching the note's. -/
+  same_place : Bool
+  /-- The commented line is inside the note's range. -/
+  in_range : Bool
+  deriving ToJson, FromJson
+
+structure ReviewDebtInput where
+  /-- The note's state when it is created. -/
+  note_state : String
+  /-- `Note` operations applied in order, then debt is read. -/
+  ops : List String
+  /-- The user line comments on the note's Job. -/
+  comments : List CommentInput
+  deriving ToJson, FromJson
+
+structure ReviewDebtOutput where
+  /-- The note's state after the operations. -/
+  final_state : String
+  /-- `Note.open_for_pr_debt` (the sidebar count): `noteDebt`. -/
+  sidebar_debt : Bool
+  /-- `DebtRollup#open_unhandled_count`: `rollupDebt`. -/
+  rollup_debt : Bool
+  /-- The diff view's `open_unhandled` note prop, over `review_comments_for`
+  (which drops superseded comments): `noteDebt`. -/
+  diff_view_debt : Bool
+  deriving ToJson, FromJson
+
+def commentInput (c : ReviewDebt.Comment) : CommentInput :=
+  ⟨nameOf commentStateTable c.state, nameOf versionTable c.version, c.samePlace, c.inRange⟩
+
+def decodeComment (c : CommentInput) : Except String ReviewDebt.Comment := do
+  pure ⟨← decodeName "comment state" commentStateTable c.state, ← decodeName "version" versionTable c.version,
+    c.same_place, c.in_range⟩
+
+def reviewDebtAnswer (i : ReviewDebtInput) : Except String ReviewDebtOutput := do
+  let s ← decodeName "note state" noteStateTable i.note_state
+  let ops ← i.ops.mapM (decodeName "operation" opTable)
+  let cs ← i.comments.mapM decodeComment
+  let s' := ReviewDebt.runOps s ops
+  pure { final_state := nameOf noteStateTable s', sidebar_debt := ReviewDebt.noteDebt s' cs,
+         rollup_debt := ReviewDebt.rollupDebt s' cs, diff_view_debt := ReviewDebt.noteDebt s' cs }
+
+/-- Every note state under every sequence of up to three operations (the
+domain of `handled_stays_handled`), with no comments. -/
+def opCases : List ReviewDebtInput :=
+  ReviewDebt.states.flatMap fun s => (ReviewDebt.seqs 3).map fun l =>
+    ⟨nameOf noteStateTable s, l.map (nameOf opTable), []⟩
+
+/-- Every note state against every single comment (state, version relation,
+placement, range). -/
+def commentCases : List ReviewDebtInput :=
+  ReviewDebt.states.flatMap fun s => ReviewDebt.comments.map fun c =>
+    ⟨nameOf noteStateTable s, [], [commentInput c]⟩
+
+/-- An open note against every pair of in-place, in-range comments, draft or
+superseded, over every version relation: one comment covering is enough. -/
+def pairCases : List ReviewDebtInput :=
+  let candidates := ReviewDebt.comments.filter fun c =>
+    c.samePlace && c.inRange && (c.state == .draft || c.state == .superseded)
+  candidates.flatMap fun a => candidates.map fun b =>
+    ⟨"open", [], [commentInput a, commentInput b]⟩
+
+def reviewDebt : Model :=
+  Model.ofPartial "review_debt" .fixture reviewDebtAnswer (opCases ++ commentCases ++ pairCases)
+
+#guard [opCases.length, commentCases.length, pairCases.length] == [340, 320, 100]
+-- The three callers agree on every case (`counts_agree`).
+#guard (opCases ++ commentCases ++ pairCases).all fun i =>
+  match reviewDebtAnswer i with
+  | .ok o => o.sidebar_debt == o.rollup_debt && o.rollup_debt == o.diff_view_debt
+  | .error _ => false
 
 /-! ## `line_mapping`: `CommentCoverage.line_unmoved?` -/
 
@@ -159,7 +253,7 @@ def lineMapping : Model :=
 #guard (lineMappingAnswer ⟨"ki", "unified0", false, false⟩).toOption.map (·.patch) == some "@@ -1,0 +2 @@\n+inserted\n"
 
 /-- The cognitive_review models, in fixture order. -/
-def models : List Model := [lineMapping]
+def models : List Model := [lineMapping, reviewDebt]
 
 end Conformance
 end CognitiveReviewModel
