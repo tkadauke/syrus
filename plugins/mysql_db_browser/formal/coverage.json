@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "mysql-db-browser",
+      "title": "MySQL browser",
+      "summary": "Read-only connections and coworkers never write, and nothing is written to the server's filesystem."
+    }
+  ],
+  "items": [
+    {
+      "id": "mysql-read-only",
+      "area": "mysql-db-browser",
+      "title": "A read-only MySQL connection, or a coworker, never writes",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "ReadOnly",
+      "notes": "writes_only_when_allowed (including a write the classifier mistakes for a read, stopped by START TRANSACTION READ ONLY) and no_filesystem_write. The client does not enable multi-statements."
+    }
+  ],
+  "needs_you": []
+}
