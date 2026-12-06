@@ -878,7 +878,7 @@ module Syrus
         RunHeartbeat: [ "Records liveness for a running run.", %w[touch] ],
         WorkflowActivityEvent: [ "Queryable workflow activity events; columns are not promised.", %w[where] ],
         WorkflowVisualEvidence: [ "Draft visual evidence value plugins may type-check; shape is not promised.", %w[stable_id] ],
-        WorkflowWarnings: [ "Records a warning against a workflow.", %w[record!] ],
+        WorkflowWarnings: [ "Records a warning against a workflow and reports whether a pending one holds automatic approval.", %w[record! holds_automation?] ],
         StateTransition: [ "Queries state-transition audit records and scopes a block of work to a transition source.", %w[where with_source] ],
         JobApproval: [ "Queries job approval records.", %w[where joins] ],
         JobLog: [ "Appends to and queries run transcript chunks.", %w[append! where] ],

@@ -21,6 +21,9 @@ Two production shapes approved a Job too early:
    (`pr_only_strands_follow_up`). Fixed: approve only when no Step of the
    grader's Workflow is left to run; the Workflow's success re-evaluates.
 
+A third decline, a pending visual-review evidence warning (NY56 B), is
+modelled in `EvidenceHold.lean`; no case here has such a warning.
+
 The decision (`approve`) is what `formal/fixtures/auto_approval.json` checks
 against the Ruby. The lifecycle below checks it in both Workflow shapes.
 -/

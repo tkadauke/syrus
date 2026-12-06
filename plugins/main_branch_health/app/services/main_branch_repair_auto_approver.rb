@@ -24,6 +24,8 @@ class MainBranchRepairAutoApprover
         reason = "not_implemented"
       elsif !@job.may_approve?
         reason = "not_approvable"
+      elsif Syrus::Host::WorkflowWarnings.holds_automation?(@job)
+        reason = "evidence_warning_pending"
       else
         @job.approve!(
           via: "auto_rule",

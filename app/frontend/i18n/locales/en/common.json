@@ -433,6 +433,7 @@
   "blocked_reasons": {
     "landing_paused": "Landing paused",
     "landing_paused_main_broken": "Landing paused: main branch broken",
+    "evidence_warning_pending": "Landing held: visual review approved without usable screenshots",
     "manual_pause": "Manually paused",
     "provider_availability": "Provider availability paused",
     "admission_control": "Admission control",

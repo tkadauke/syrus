@@ -87,6 +87,10 @@ class AutoApprovalRule
       @job.reload(lock: true)
       @job.mark_implemented! if @job.may_mark_implemented?
       return Result.new(approved: false, reason: "job_not_approvable", mode: mode, source: source) unless @job.may_approve?
+      # NY56 (B): a pending evidence warning means a person has to look.
+      if WorkflowWarning.holds_automation?(@job)
+        return Result.new(approved: false, reason: "evidence_warning_pending", mode: mode, source: source)
+      end
 
       @job.approve!(
         via: "auto_rule",

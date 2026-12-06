@@ -27,6 +27,7 @@ describe("translateBlockedReason", () => {
     expect(translateBlockedReason({ key: "waiting_epicless_bundle" }, mockT)).toBe("common:blocked_reasons.waiting_epicless_bundle")
     expect(translateBlockedReason({ key: "blocked_by_active_landing_unit" }, mockT)).toBe("common:blocked_reasons.blocked_by_active_landing_unit")
     expect(translateBlockedReason({ key: "auto_merge_not_enabled" }, mockT)).toBe("common:blocked_reasons.auto_merge_not_enabled")
+    expect(translateBlockedReason({ key: "evidence_warning_pending" }, mockT)).toBe("common:blocked_reasons.evidence_warning_pending")
     expect(translateBlockedReason({ key: "review_requested_changes" }, mockT)).toBe("common:blocked_reasons.review_requested_changes")
     expect(translateBlockedReason({ key: "missing_pull_request" }, mockT)).toBe("common:blocked_reasons.missing_pull_request")
     expect(translateBlockedReason({ key: "active_workflow" }, mockT)).toBe("common:blocked_reasons.active_workflow")

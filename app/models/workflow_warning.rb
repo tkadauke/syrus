@@ -1,6 +1,10 @@
 class WorkflowWarning < ApplicationRecord
   SEVERITIES = %w[low medium high].freeze
   STATES = %w[pending dismissed].freeze
+  # Kinds that, while pending, hold automatic approval and the landing of a
+  # rule-approved Job: a person has to look, by approving the Job themselves
+  # or by dismissing the warning. formal/SyrusModel/VisualReviewEvidence.lean.
+  HOLDS_AUTOMATION_KINDS = [ VisualReviewEvidenceGuard::WARNING_KIND ].freeze
 
   belongs_to :job
   belongs_to :workflow
@@ -14,6 +18,10 @@ class WorkflowWarning < ApplicationRecord
 
   scope :pending, -> { where(state: "pending") }
   scope :dismissed, -> { where(state: "dismissed") }
+
+  def self.holds_automation?(job)
+    pending.where(job_id: job.id, kind: HOLDS_AUTOMATION_KINDS).exists?
+  end
 
   def pending? = state == "pending"
   def dismissed? = state == "dismissed"

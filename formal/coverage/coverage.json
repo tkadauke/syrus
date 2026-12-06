@@ -3430,8 +3430,8 @@
       "prod_skipped": 0,
       "simulator": [],
       "status": "done",
-      "done_by": "F228",
-      "notes": "VisualReviewEvidence.unflagged_approval_has_evidence: an approval carries no warning only with at least one screenshot that is not a login/credentials/error wall. Before, an approval with no screenshot at all was silent. The flag is a soft workflow warning by the documented policy; NY56 asks whether such approvals should fail instead."
+      "done_by": "F228, F244",
+      "notes": "VisualReviewEvidence.unflagged_approval_has_evidence: an approval carries no warning only with at least one screenshot that is not a login/credentials/error wall. Before, an approval with no screenshot at all was silent. The flag is a soft workflow warning by the documented policy; Per NY56 (B), F244: while the warning is pending, no rule approves the Job and a rule-approved Job does not land (EvidenceHold.rule_landing_needs_person)."
     },
     {
       "id": "password-reset-once",
@@ -4157,7 +4157,7 @@
         "C. Keep it as it is: a visible warning only."
       ],
       "recommendation": "B. It keeps reviews that genuinely have no visual surface flowing while making sure nothing lands on an approval nobody could see, without turning flaky preview environments into failed Jobs.",
-      "decision": ""
+      "decision": "B (2026-12-06, answered on the lean-plan site): keep the soft warning; while it is pending no rule approves the Job and a rule-approved Job does not land (F244, EvidenceHold.lean)."
     }
   ]
 }

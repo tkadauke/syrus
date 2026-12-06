@@ -1209,6 +1209,43 @@ RSpec.describe LandingQueueProcessor, :ci_only do
     expect(entry.blocked_reason).to eq({ key: "auto_merge_not_enabled" })
   end
 
+  # NY56 (B): a rule's approval does not land while a visual-review evidence
+  # warning stands; a person's approval, or dismissing the warning, does.
+  describe "while a visual-review evidence warning is pending" do
+    def warned_job(via:)
+      job = Factories.job_record(user: user, repository: repository, issue_number: 1, pr_number: 1, state: "implemented")
+      workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "succeeded")
+      warning = WorkflowWarning.create!(
+        job: job, workflow: workflow, kind: VisualReviewEvidenceGuard::WARNING_KIND,
+        title: "Visual review completed with blocked evidence", severity: "medium", state: "pending"
+      )
+      job.approve!(via: via)
+      [ job, warning ]
+    end
+
+    it "holds a rule-approved Job" do
+      job, = warned_job(via: "auto_rule")
+
+      entry = described_class.entries(Job.where(id: job.id)).first
+      expect(entry.blocked_reason).to eq({ key: "evidence_warning_pending" })
+    end
+
+    it "releases it once the warning is dismissed" do
+      job, warning = warned_job(via: "auto_rule")
+      warning.dismiss!
+
+      entry = described_class.entries(Job.where(id: job.id)).first
+      expect(entry.blocked_reason).not_to eq({ key: "evidence_warning_pending" })
+    end
+
+    it "does not hold a Job a person approved" do
+      job, = warned_job(via: "operator")
+
+      entry = described_class.entries(Job.where(id: job.id)).first
+      expect(entry.blocked_reason).not_to eq({ key: "evidence_warning_pending" })
+    end
+  end
+
   it "uses a matching landing blocker override exactly once" do
     blocked = queue_job(issue_number: 1, approved_at: 2.minutes.ago)
     ready = queue_job(issue_number: 2, approved_at: 1.minute.ago)

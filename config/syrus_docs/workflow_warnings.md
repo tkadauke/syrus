@@ -23,6 +23,10 @@ their triggers are:
 - `review_execution_skipped` — a review could not execute and was skipped under
   the configured policy.
 - `visual_review_blocked` — visual review could not collect required evidence.
+- `visual_review_blocked_evidence` — visual review approved without capturing
+  usable screenshots. While it is pending, auto-approval rules do not approve
+  the Job and a rule-approved Job does not land; approving the Job yourself,
+  dismissing the warning, or overriding the landing blocker releases it.
 - `skipped_target_ci_failure` — target CI reported a failure on a skipped path.
 - `coverage_branches_threshold_miss` — branch coverage missed its configured
   threshold while the configured policy allowed the Workflow to continue.

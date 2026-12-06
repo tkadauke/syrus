@@ -898,6 +898,12 @@ class LandingQueueProcessor
     # with a clear blocked_reason; once the repo flips
     # auto_merge_enabled=true the queue picks it up immediately.
     check_blocker.call({ key: "auto_merge_not_enabled" }) unless job.auto_merge_enabled?
+    # NY56 (B): a rule's approval does not land past a pending evidence
+    # warning; a person's approval, the warning's dismissal, or an operator
+    # override does.
+    if job.approved_via_auto_rule? && WorkflowWarning.holds_automation?(job)
+      check_blocker.call({ key: "evidence_warning_pending" })
+    end
     attention_blocker_key = ATTENTION_BLOCKER_KEYS[job.needs_attention_reason]
     check_blocker.call({ key: attention_blocker_key }) if attention_blocker_key
     return blocked({ key: "missing_pull_request" }) if job.pr_number.blank? && job.external_pr_number.blank?
