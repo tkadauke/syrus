@@ -1232,3 +1232,21 @@ models:
     owner: AuthController
     method: validate_password
     sha: 90091d72b03c1c25
+- model: RuntimeAbortBarrier.lean
+  mirrors:
+  - path: app/services/runtime_sessions/control_barrier.rb
+    owner: ControlBarrier
+    method: call
+    sha: b04fa382c2714b07
+  - path: app/models/runtime_control_lease.rb
+    owner: RuntimeControlLease
+    method: self.require_active_operation_control!
+    sha: a3e216bc02b08c40
+  - path: app/models/runtime_control_lease.rb
+    owner: RuntimeControlLease
+    method: self.abort_agent_control!
+    sha: 19489019ed834aaf
+  - path: app/services/runtime_sessions/operation.rb
+    owner: Operation
+    method: call_provider_with_control
+    sha: 01ba60879bb07ec5
