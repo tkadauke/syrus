@@ -3894,6 +3894,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       end
 
       it "returns false and does not change state when feature flag is off" do
+        enable_coding_mode!(enabled: false)
         job = Factories.job_record(user: user, repository: repository, state: "queued")
 
         result = job.lock_for_coding_mode!(chat_session)
@@ -4005,6 +4006,7 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       end
 
       it "returns false when coding_mode feature is disabled" do
+        enable_coding_mode!(enabled: false)
         job = Factories.job_record(user: user, repository: repository, state: "coding",
                                    linked_chat_id: chat_session.id)
 
