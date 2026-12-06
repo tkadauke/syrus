@@ -4,6 +4,34 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: AgentInsightsModel/AcceptOnce.lean
+  conformance:
+    mode: fixture
+    oracle: agent_insights_accept_once
+    spec: spec/formal/accept_once_conformance_spec.rb
+    domain: >
+      The fixture is the locked code (run true) from a pending or dismissed
+      suggestion over every sequence of up to three accepts and dismisses,
+      the inputs the theorems quantify over. The spec gives every caller its
+      own copy loaded before anyone acts, then acts on those stale copies one
+      after another in one thread: an accept through the save-memory
+      proposal's Proposals::Base.for(copy).accept!, once saving the memory
+      and once with create_job (which SaveMemory hands to CreateJob#accept!),
+      and a dismiss through Suggestion#dismiss!, as the controller and the
+      Accept mutation call them. That replay cannot show that the row lock
+      really serialises two database connections; it shows that the
+      pending? re-check under the lock, not the caller's copy, decides.
+      Outside the model: a retired suggestion refuses an accept and a
+      dismiss exactly as a dismissed one does (the spec checks the accept);
+      an accepted start is the state after the first accept, which the
+      sequences reach. undismiss! (dismissed back to pending) is not an
+      operation of the model; after it the suggestion is pending again and
+      the same locked check allows one accept. A blank memory_suggestion, or
+      a create_job accept with a blank prompt or an unknown provider, is
+      refused before the lock and changes nothing (the spec checks the
+      blank memory). An accept with neither save_memory nor create_job goes
+      straight to Suggestion#accept!, which has no effect to duplicate.
+      More than three callers are not enumerated; each act sees only the
+      previous one's committed state, so longer sequences add nothing.
   mirrors:
   - path: app/services/agent_insights/proposals/save_memory.rb
     owner: SaveMemory
