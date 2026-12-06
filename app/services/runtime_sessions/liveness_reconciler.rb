@@ -22,7 +22,9 @@ module RuntimeSessions
     class << self
       def reconcile!(session, diagnostic_error: nil, use_cache: true)
         return Result.new(status: :not_applicable, error: nil) unless LIVE_STATES.include?(session.state)
-        return Result.new(status: :live, error: nil) if RuntimeSessions::Operation.provider_call_active?(RuntimeSessions::Operation.current(session))
+        if diagnostic_error.nil? && RuntimeSessions::Operation.provider_call_active?(RuntimeSessions::Operation.current(session))
+          return Result.new(status: :live, error: nil)
+        end
         return Result.new(status: :live, error: nil) if use_cache && live_cached?(session)
 
         provider_class = RuntimeSessionProviders.for(session.provider_key)
