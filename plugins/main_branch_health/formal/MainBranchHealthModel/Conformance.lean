@@ -1,4 +1,5 @@
 import MainBranchHealthModel.Verdict
+import MainBranchHealthModel.RepairApproval
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -52,11 +53,38 @@ def verdict : Model :=
     (Verdict.cis.flatMap fun c => Verdict.graders.map fun g =>
       ⟨(enumToJson ciTable c).getStr?.toOption.getD "", (enumToJson graderTable g).getStr?.toOption.getD ""⟩)
 
+/-! ## `repair_approval`: `MainBranchRepairAutoApprover#call` -/
+
+structure RepairInput where
+  repair : Bool
+  enabled : Bool
+  implemented : Bool
+  approvable : Bool
+  warning_pending : Bool
+  deriving ToJson, FromJson
+
+structure RepairOutput where
+  /-- The skip reason, or `approved`. -/
+  result : String
+  deriving ToJson, FromJson
+
+def repairAnswer (i : RepairInput) : RepairOutput :=
+  { result := (RepairApproval.decide ⟨i.repair, i.enabled, i.implemented, i.approvable, i.warning_pending⟩).getD "approved" }
+
+/-- As `RepairApproval.decide` over every combination of its inputs
+(`RepairApproval.ins`): 32 cases. -/
+def repairApproval : Model :=
+  Model.ofFn "repair_approval" .fixture repairAnswer
+    (RepairApproval.ins.map fun i => ⟨i.repair, i.enabled, i.implemented, i.approvable, i.warningPending⟩)
+
 /-- The main_branch_health models, in fixture order. -/
-def models : List Model := [verdict]
+def models : List Model := [verdict, repairApproval]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard models.map (·.fixtureInputs.length) == [20]
+#guard models.map (·.fixtureInputs.length) == [20, 32]
+-- The warning holds an otherwise approvable repair.
+#guard (repairAnswer ⟨true, true, true, true, true⟩).result == "evidence_warning_pending"
+#guard (repairAnswer ⟨true, true, true, true, false⟩).result == "approved"
 -- Every signal has its stored name, so no case is built from a missing one.
 #guard Verdict.cis.all (fun c => (enumToJson ciTable c) != Json.null) &&
   Verdict.graders.all (fun g => (enumToJson graderTable g) != Json.null)

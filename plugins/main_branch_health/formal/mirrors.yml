@@ -28,6 +28,29 @@ models:
     method: health
     sha: 730c2c2b8302b58a
 - model: MainBranchHealthModel/RepairApproval.lean
+  conformance:
+    mode: fixture
+    oracle: repair_approval
+    spec: spec/formal/repair_approval_conformance_spec.rb
+    domain: >
+      Every combination of the five inputs, each built as records and run through
+      MainBranchRepairAutoApprover.call. repair is Job#main_branch_repair? (a
+      main branch repair system Job, otherwise an ordinary issue Job); enabled
+      is the repository's main_branch_repair_auto_approve; implemented is the
+      Job's state, with running standing for every state that is not
+      implemented (the approver reads only implemented?). approvable is
+      may_approve?, which for an implemented Job is always true: Job#approve's
+      only guard, strict_epic_dependencies_satisfied_for_approval?, returns
+      true. So an implemented Job that may not be approved cannot be built, and
+      the spec stubs may_approve? for those cases; for a Job that is not
+      implemented, approvable is never read. warning_pending is a pending
+      visual_review_blocked_evidence warning recorded through
+      WorkflowWarnings.record!, read through the host's
+      WorkflowWarnings.holds_automation?; other warning kinds do not hold, which
+      core's EvidenceHold check covers. The inline landing after an approval is
+      stubbed. How this approval then interacts with dismissal, overrides and
+      landing is checked by spec/formal/repair_evidence_hold_conformance_spec.rb,
+      which replays core's evidence_hold traces with this approver as the rule.
   mirrors:
   - path: app/services/main_branch_repair_auto_approver.rb
     owner: MainBranchRepairAutoApprover
