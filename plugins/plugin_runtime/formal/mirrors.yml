@@ -4,6 +4,29 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: PluginRuntimeModel/OperatorHold.lean
+  conformance:
+    mode: fixture
+    oracle: operator_hold
+    spec: spec/formal/operator_hold_conformance_spec.rb
+    domain: >
+      Each model event is one Ruby call, and the spec interleaves the tick and
+      the operator's calls at those call boundaries, using two fibers in one
+      thread. In production the tick (worker) and the admin page (web) run in
+      separate processes; the model takes each call as atomic, which holds
+      because a Holds update runs under the plugin record's row lock and each
+      manager call is one request. The tick's hold re-check and its stop are
+      two calls, so the model now has them as two events (tick_check,
+      tick_stop) and the fixture includes a Start landing between them. One
+      desired service in managed mode, run in both the generic and the
+      privileged lane, which share unless_held_since. The manager stand-in
+      always succeeds: a refused or failing ensure leaves the container as it
+      was, an unreachable manager aborts the tick and writes "unavailable"
+      statuses, and a Stop answered "not found" (still pulling) only holds;
+      the manager's asynchronous pull finishing later is its own contract and
+      outside the model. The tick's Holds.prune! keeps this hold because the
+      service is desired; a hold on a service nobody wants is pruned, and that
+      service is removed rather than run. Restart! (release, then restart or
+      ensure) is not mirrored and not driven.
   mirrors:
   - path: app/services/plugin_runtime/managed_driver.rb
     owner: ManagedDriver
