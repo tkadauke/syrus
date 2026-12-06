@@ -928,6 +928,26 @@ models:
     method: cleanup_cancelled_and_interrupted?
     sha: ce86927fef9e9945
 - model: WorkspaceLoss.lean
+  conformance:
+    mode: fixture
+    oracle: workspace_loss
+    spec: spec/formal/workspace_loss_conformance_spec.rb
+    domain: >
+      Inputs are zero to three active Runs. The classes are how WorkflowWorkspaceRecovery
+      reads a Run: live is a running replay-safe Run with a heartbeat inside
+      LIVE_EXECUTION_HEARTBEAT_WINDOW; a live Run that may mutate the workspace is
+      control_unsafe, because Resume's unsafe check reads it before the heartbeat.
+      reconstructed collapses Inspect and Reconstruct: no durable candidate, a rebuilt
+      HEAD that differs and a reconstruct error all reach RetryRequired, and the spec
+      drives no candidate. workspace_free is no_live_run_uses_workspace?, which Ruby
+      derives from Step placements: it is false with no Runs and whenever a control_unsafe
+      Run is present (a workspace-free placement makes a Step replay-safe), so those
+      inputs are excluded; the spec places every Step outside the workspace or leaves
+      every Step pinned. The model's failed placement is the caller's:
+      RepairExecutor#fail_for_retry! fails every active Run on a retry_required result,
+      which the spec reads from the result; a live Run is left alone by the recovery
+      itself in every outcome. A Run that finishes between the read and requeue! is
+      skipped by requeue!'s compare-and-set; that interleaving is outside the model.
   mirrors:
   - path: app/services/workflow_workspace_recovery.rb
     owner: Resume

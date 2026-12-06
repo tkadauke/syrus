@@ -1,4 +1,5 @@
 import SyrusModel.AttemptSupersession
+import SyrusModel.WorkspaceLoss
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -122,8 +123,68 @@ def attemptSupersession : Model :=
 -- The in-flight answer to a source does not replace it.
 #guard (attemptSupersessionAnswer ⟨[⟨.failed, none⟩, ⟨.inflight, some 0⟩]⟩).live == [true, false]
 
+/-! ## `workspace_loss`: `WorkflowWorkspaceRecovery.call` -/
+
+def runClassTable : List (WorkspaceLoss.RunClass × String) :=
+  [(.live, "live"), (.graderStranded, "grader_stranded"), (.controlQueued, "control_queued"),
+   (.controlReplaySafe, "control_replay_safe"), (.controlUnsafe, "control_unsafe")]
+instance runClassToJson : ToJson WorkspaceLoss.RunClass := ⟨enumToJson runClassTable⟩
+instance runClassFromJson : FromJson WorkspaceLoss.RunClass := ⟨enumFromJson "run class" runClassTable⟩
+
+def placementTable : List (WorkspaceLoss.Placement × String) :=
+  [(.untouchedLive, "untouched_live"), (.rebuilt, "rebuilt"), (.anywhere, "anywhere"), (.failed, "failed"),
+   (.lostStorage, "lost_storage")]
+instance placementToJson : ToJson WorkspaceLoss.Placement := ⟨enumToJson placementTable⟩
+instance placementFromJson : FromJson WorkspaceLoss.Placement := ⟨enumFromJson "placement" placementTable⟩
+
+structure WorkspaceLossInput where
+  /-- The Workflow's active Runs, in creation order. -/
+  runs : List WorkspaceLoss.RunClass
+  /-- A durable head exists and the workspace was rebuilt from it. -/
+  reconstructed : Bool
+  /-- `no_live_run_uses_workspace?`. -/
+  workspace_free : Bool
+  deriving ToJson, FromJson
+
+structure WorkspaceLossOutput where
+  placements : List WorkspaceLoss.Placement
+  deriving ToJson, FromJson, BEq
+
+/-- The fixed recovery (`lastOnly := false`). -/
+def workspaceLossAnswer (i : WorkspaceLossInput) : WorkspaceLossOutput :=
+  { placements := WorkspaceLoss.placements false i.runs i.reconstructed i.workspace_free }
+
+/-- `no_live_run_uses_workspace?` is true only for a non-empty Run list whose
+every Step is placed outside the workspace, and a Step that may mutate the
+workspace is never placed outside it (such a placement makes it replay-safe).
+So `workspace_free` is realizable only without a `controlUnsafe` Run and with
+at least one Run. -/
+def workspaceLossRealizable (i : WorkspaceLossInput) : Bool :=
+  !i.workspace_free || (!i.runs.isEmpty && !i.runs.contains .controlUnsafe)
+
+/-- Every Run list of length zero to three, every reconstruction result and
+every realizable workspace-free answer. -/
+def workspaceLossInputs : List WorkspaceLossInput :=
+  let classes : List WorkspaceLoss.RunClass := [.live, .graderStranded, .controlQueued, .controlReplaySafe, .controlUnsafe]
+  let rec lists : Nat → List (List WorkspaceLoss.RunClass)
+    | 0 => [[]]
+    | n + 1 => (lists n).flatMap fun pre => classes.map fun c => pre ++ [c]
+  let runLists := [0, 1, 2, 3].flatMap lists
+  (runLists.flatMap fun runs => [true, false].flatMap fun r => [true, false].map fun w => ⟨runs, r, w⟩).filter
+    workspaceLossRealizable
+
+def workspaceLoss : Model :=
+  Model.ofFn "workspace_loss" .fixture workspaceLossAnswer workspaceLossInputs
+
+-- 156 Run lists × 2 reconstruction results, plus the workspace-free answer
+-- for the 1 + 4 + 16 + 64 non-empty lists without an unsafe Run.
+#guard workspaceLossInputs.length == 156 * 2 + 2 * (4 + 16 + 64)
+-- The fixed recovery never leaves a Run on the lost storage (`after_no_pinned`).
+#guard workspaceLossInputs.all fun i => !(workspaceLossAnswer i).placements.contains .lostStorage
+#guard workspaceLossAnswer ⟨[.controlQueued, .controlQueued], true, false⟩ == { placements := [.rebuilt, .rebuilt] }
+
 /-- The models this module serves, in fixture order. -/
-def backfillEModels : List Model := [attemptSupersession]
+def backfillEModels : List Model := [attemptSupersession, workspaceLoss]
 
 #guard backfillEModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 
