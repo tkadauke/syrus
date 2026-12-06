@@ -51,6 +51,25 @@ RSpec.describe RuntimeSessions::JobCleanup do
     )
   end
 
+  # Regression: the cleanup's operation had no deadline_at, and Operation reads
+  # a blank deadline as elapsed, so a startup racing the stop could begin over
+  # it (or time it out) while the provider was still being stopped.
+  it "keeps its operation active and unexpired while the provider stop runs" do
+    session = runtime_for(job, run)
+    seen = nil
+    allow(provider).to receive(:stop_session).with(session.id) do
+      seen = RuntimeSessions::Operation.reconcile_expired!(session.reload)
+      expect(session.reload.state).to eq("stopping")
+      true
+    end
+
+    described_class.new(job, trigger: "closed:cancelled").call
+
+    expect(seen).to include("kind" => "job_cleanup", "state" => "active")
+    expect(Time.iso8601(seen.fetch("deadline_at"))).to be > Time.current
+    expect(session.reload.state).to eq("stopped")
+  end
+
   it "is idempotent and retains a durable retryable failure audit" do
     session = runtime_for(job, run)
     allow(provider).to receive(:stop_session).with(session.id).and_raise("provider unavailable")
