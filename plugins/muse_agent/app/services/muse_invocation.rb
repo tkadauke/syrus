@@ -28,7 +28,10 @@ class MuseInvocation
   MUSE_RULES_CONTEXT_LIMIT_BYTES = 65_536
   MUSE_RULES_CONTEXT_OUTCOME = "muse_rules_context_too_large".freeze
   SESSION_LOG_DISCOVERY_INTERVAL_SECONDS = 5
-  SESSION_ID_PATTERN = /\A[0-9A-Za-z._-]+\z/
+  # A plain file-name segment: starts with a letter or digit, so "." and ".."
+  # (which climb a directory) never match. Same rule as the Codex and agy
+  # adapters.
+  SESSION_ID_PATTERN = /\A[A-Za-z0-9][A-Za-z0-9._-]{0,200}\z/
 
   def initialize(workspace_path, prompt:, api_key:,
                  log_sink: ->(*, **) { },
@@ -868,6 +871,11 @@ class MuseInvocation
   def capture_transcript(workspace_path:, session_id:, policy:, transcript_dir:, exec_jsonl:, log_sink:, stop_requested:)
     return { jsonl: redacted_exec_jsonl(exec_jsonl).presence, path: nil, export_failure: nil } if policy == :exec_jsonl
     return { jsonl: redacted_exec_jsonl(exec_jsonl).presence, path: nil, export_failure: nil } if session_id.blank?
+    # The export path is built from the session id; never from one that
+    # could leave transcript_dir.
+    unless SESSION_ID_PATTERN.match?(session_id.to_s)
+      return { jsonl: redacted_exec_jsonl(exec_jsonl).presence, path: nil, export_failure: nil }
+    end
 
     FileUtils.mkdir_p(transcript_dir)
     path = File.join(transcript_dir, "muse-#{session_id}-#{policy}.jsonl")

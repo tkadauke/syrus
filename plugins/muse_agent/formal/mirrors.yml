@@ -1,0 +1,15 @@
+# Which Ruby methods the muse_agent Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: MuseAgentModel/SessionPath.lean
+  mirrors:
+  - path: app/services/muse_invocation.rb
+    owner: MuseInvocation
+    method: muse_session_activity_probe
+    sha: 309c784420317c90
+  - path: app/services/muse_invocation.rb
+    owner: MuseInvocation
+    method: capture_transcript
+    sha: 4ae16b0cf1e6bb5b

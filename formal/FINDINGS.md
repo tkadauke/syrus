@@ -5165,6 +5165,31 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F240. Muse built paths from session ids that could be "." or "..", or unchecked -- fixed
+
+Found for formal/PLUGINS.md tier 4 (`muse_agent`).
+
+**Invariant.** A session id used in a path names one plain file or
+directory inside its parent, as in the Claude, Codex and agy adapters.
+
+**Counterexample.** `MuseInvocation#muse_session_activity_probe` accepted
+ids matching `\A[0-9A-Za-z._-]+\z`, which includes `.` and `..`, and
+`#capture_transcript` put the id into the export file name without any
+check, so an id such as `../x` named a file outside the transcript
+directory. The ids come from Syrus (a generated UUID) or from the Muse
+runtime's own events, not from the agent, so this is hardening rather than
+an exploitable path. The specs passed `.`, `..` and `../x`; five of six
+cases built the path. `SessionPath.before_unsafe_ids`.
+
+**Fix.** The pattern is now the Codex/agy one
+(`\A[A-Za-z0-9][A-Za-z0-9._-]{0,200}\z`), and the export returns the exec
+transcript instead of exporting when the id does not match. Specs first:
+"does not build a session-log glob from the session id ...", "does not
+export a transcript to a path built from the session id ...".
+
+**Proof.** `plugins/muse_agent/formal/MuseAgentModel/SessionPath.lean`:
+`accepted_id_is_one_plain_segment`, `probe_and_export_agree`.
+
 ## F239. Tailscale's tailnet hostname never passes host authorization -- found, fix is NY59
 
 Found for formal/PLUGINS.md tier 3 (`tailscale`), the last tier 3 plugin.
