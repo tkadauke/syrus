@@ -4,6 +4,23 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: DesignDocsModel/SuggestionAccept.lean
+  conformance:
+    mode: fixture
+    oracle: design_doc_autosave_accept
+    spec: spec/formal/design_doc_autosave_accept_conformance_spec.rb
+    domain: 'The spec runs the real flow: CreateSuggestion marks the other pending
+      suggestion, CreateSuggestion with autosave adds the unmarked one, ReviewSuggestion.accept
+      accepts it (with refresh_active_anchors! and NormalizeAnchorMarkers), and the
+      raw body is compared token for token. Ranges the fixture leaves out cannot be
+      created: an empty autosave range fails the presence of original_markdown, and
+      a non-empty one overlapping the pending suggestion raises PendingOverlap; an
+      autosave whose text changed is marked stale, not accepted. The spec drives each.
+      Not modelled: newlines and Markdown block syntax (block_safe_placement puts a
+      marker on its own line before a list item, heading or table row, and the raw/visible
+      offset walks skip that newline), point anchors, comment anchors without a pending
+      suggestion (they may overlap and are re-projected by exact text), more than one
+      other anchor, and proposed text other than `ba`. The model''s bodies are one
+      to three letters from a two-letter alphabet with plain-text markers only.'
   mirrors:
   - path: app/services/design_docs/review_suggestion.rb
     owner: ReviewSuggestion

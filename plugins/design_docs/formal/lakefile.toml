@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "DesignDocsModel"
+
+[[lean_exe]]
+name = "design_docs_oracle"
+root = "DesignDocsModel.Oracle"
