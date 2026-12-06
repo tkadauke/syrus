@@ -6,6 +6,8 @@ module RuntimeSessions
   # finish after the caller's wait budget; that late result is still recorded.
   class Operation
     DEFAULT_TIMEOUT = 45.seconds
+    HEARTBEAT_INTERVAL = 5.seconds
+    HEARTBEAT_STALE_AFTER = 15.seconds
     LOG_LIMIT = 100
 
     Result = Data.define(:status, :value, :error) do
@@ -24,25 +26,30 @@ module RuntimeSessions
     def self.reconcile_expired!(session)
       operation = current(session)
       return operation unless operation&.fetch("state", nil) == "active" && deadline_elapsed?(operation)
+      return operation unless heartbeat_stale?(operation)
 
       lease_id = nil
 
       session.with_lock do
         session.reload(lock: true)
         operation = current(session)
-        next unless operation&.fetch("state", nil) == "active" && deadline_elapsed?(operation)
+        next unless operation&.fetch("state", nil) == "active" && deadline_elapsed?(operation) && heartbeat_stale?(operation)
 
         kind = operation.fetch("kind", "runtime")
         message = "#{kind} provider operation exceeded its durable deadline"
         operation = operation.merge(
           "state" => "timed_out",
           "completed_at" => Time.current.iso8601,
-          "outcome" => "retryable_timeout",
+          "outcome" => "abandoned_after_restart",
           "error" => message
         )
         metadata = session.metadata.deep_dup
         logs = Array(metadata["runtime_operation_logs"]).last(LOG_LIMIT - 1)
-        logs << { "at" => Time.current.iso8601, "operation_id" => operation.fetch("id"), "message" => "#{message}; the existing session remains retryable" }
+        logs << {
+          "at" => Time.current.iso8601,
+          "operation_id" => operation.fetch("id"),
+          "message" => I18n.t("mcp.runtime_operation.reconciliation_released_fence", message: message)
+        }
         metadata["runtime_operation"] = operation
         metadata["runtime_operation_logs"] = logs
         session.update!(metadata: metadata, state: "failed", last_error: message)
@@ -60,45 +67,59 @@ module RuntimeSessions
       true
     end
 
+    def self.heartbeat_stale?(operation)
+      heartbeat = operation["heartbeat_at"]
+      heartbeat.blank? || Time.iso8601(heartbeat) <= HEARTBEAT_STALE_AFTER.ago
+    rescue ArgumentError
+      true
+    end
+
     def self.release_lease(session, lease_id)
       return if lease_id.blank?
 
       lease = session.runtime_control_leases.find_by(id: lease_id)
       lease&.release! if lease&.state == "active"
     end
-    private_class_method :deadline_elapsed?, :release_lease
+    private_class_method :deadline_elapsed?, :heartbeat_stale?, :release_lease
 
-    def initialize(session:, kind:, timeout: DEFAULT_TIMEOUT, lease: nil)
+    def initialize(session:, kind:, timeout: DEFAULT_TIMEOUT, lease: nil, supersede: false, success_state: "running", active_state: nil)
       @session = session
       @kind = kind.to_s
       @timeout = timeout
       @lease = lease
+      @supersede = supersede
+      @success_state = success_state
+      @active_state = active_state
     end
 
     # Another operation on the session is still within its deadline (F147).
     class AlreadyActive < StandardError; end
 
-    def call(&provider_call)
+    def call(on_superseded: nil, &provider_call)
       operation = begin_operation!
       queue = Queue.new
+      heartbeat_thread = start_heartbeat(operation)
       thread = Thread.new do
-        queue << [ :succeeded, provider_call.call ]
+        ActiveRecord::Base.connection_pool.with_connection do
+          queue << [ :succeeded, provider_call.call ]
+        end
       rescue Exception => error # rubocop:disable Lint/RescueException
         queue << [ :failed, error ]
       ensure
-        ActiveRecord::Base.connection_handler.clear_active_connections!
+        heartbeat_thread.kill
+        heartbeat_thread.join
       end
 
       if thread.join(@timeout)
         status, value = queue.pop
-        return finish(operation, status, value, late: false)
+        return finish(operation, status, value, late: false, on_superseded: on_superseded)
       end
 
       mark_timed_out!(operation)
       Thread.new do
         thread.join
         status, value = queue.pop
-        ActiveRecord::Base.connection_pool.with_connection { finish(operation, status, value, late: true) }
+        ActiveRecord::Base.connection_pool.with_connection { finish(operation, status, value, late: true, on_superseded: on_superseded) }
       end
       Result.new(status: :timed_out, value: nil, error: timeout_message)
     ensure
@@ -123,6 +144,14 @@ module RuntimeSessions
       )
     end
 
+    def record_cleanup!(message)
+      operation = self.class.current(@session.reload)
+      return false unless operation
+
+      append_log(operation.fetch("id"), message)
+      true
+    end
+
     private
 
     def begin_operation!
@@ -133,13 +162,21 @@ module RuntimeSessions
         "state" => "active",
         "started_at" => now.iso8601,
         "deadline_at" => (now + @timeout).iso8601,
+        "heartbeat_at" => now.iso8601,
+        "success_state" => @success_state,
         "lease_id" => @lease&.id
       }.compact
       # Checked under the session lock, not only by the caller beforehand:
       # two callers that both saw no active operation would otherwise both
       # begin one, the second overwriting the first, and run the provider
       # twice (F147).
-      began = persist(operation, "#{@kind} provider operation started", require_idle: true)
+      began = persist(
+        operation,
+        "#{@kind} provider operation started",
+        state: @active_state,
+        require_idle: !@supersede,
+        supersede: @supersede
+      )
       raise AlreadyActive, "a #{@kind} provider operation is already running for this session" unless began
 
       operation
@@ -147,25 +184,34 @@ module RuntimeSessions
 
     def mark_timed_out!(operation)
       operation = operation.merge(
-        "state" => "timed_out",
-        "completed_at" => Time.current.iso8601,
-        "outcome" => "retryable_timeout",
+        "caller_timed_out_at" => Time.current.iso8601,
+        "outcome" => "provider_still_running",
         "error" => timeout_message
       )
-      persist(operation, "#{@kind} provider operation timed out; the existing session remains retryable", state: "failed", error: timeout_message, require_current: true)
+      persist(operation, "#{@kind} caller timed out; provider operation remains fenced until completion or stop supersedes it", error: timeout_message, require_current: true)
     end
 
-    def finish(operation, status, value, late:)
-      if late
-        @session.reload
-        current_id = self.class.current(@session)&.fetch("id", nil)
-        return Result.new(status: status, value: status == :succeeded ? value : nil, error: status == :failed ? value : nil) if current_id != operation.fetch("id")
+    def finish(operation, status, value, late:, on_superseded:)
+      current_operation = self.class.current(@session.reload)
+      current_id = current_operation&.fetch("id", nil)
+      if current_id != operation.fetch("id")
+        record_superseded_completion(operation, status, value, on_superseded)
+        return Result.new(status: status, value: status == :succeeded ? value : nil, error: status == :failed ? value : nil)
+      end
+
+      # Superseded cleanup may have acknowledged this generation while the
+      # current provider call was still finishing. Continue from the durable
+      # value so a stale in-memory waiting list cannot restore that fence.
+      operation = current_operation
+
+      if operation["superseded_operation_ids"].present?
+        return defer_superseding_completion(operation, status, value)
       end
 
       if status == :succeeded
         outcome = late ? "late_succeeded" : "succeeded"
         completed = operation.merge("state" => "completed", "completed_at" => Time.current.iso8601, "outcome" => outcome)
-        persist(completed, "#{@kind} provider operation #{outcome.tr('_', ' ')}", state: "running", error: nil, result: value, require_current: true)
+        persist(completed, "#{@kind} provider operation #{outcome.tr('_', ' ')}", state: @success_state, error: nil, result: value, require_current: true)
         Result.new(status: :succeeded, value: value, error: nil)
       else
         error = value
@@ -179,14 +225,162 @@ module RuntimeSessions
       Result.new(status: status, value: value, error: status == :failed ? value : nil)
     end
 
-    def persist(operation, log_message, state: nil, error: :unchanged, result: nil, require_current: false, require_idle: false)
+    def record_superseded_completion(operation, status, value, cleanup)
+      outcome = status == :succeeded ? "late success" : "late failure: #{value.class}: #{value.message}"
+      cleanup_message = nil
+      cleanup_error = nil
+      if cleanup
+        begin
+          cleanup.call(value)
+          cleanup_message = "; superseded resource cleaned up"
+        rescue StandardError => error
+          cleanup_error = "#{error.class}: #{error.message}"
+          cleanup_message = "; cleanup failed: #{error.class}: #{error.message}"
+        end
+      end
+      append_log(operation.fetch("id"), "#{@kind} provider operation completed after supersession (#{outcome})#{cleanup_message}")
+      acknowledge_superseded_completion(operation.fetch("id"), cleanup_error: cleanup_error)
+    end
+
+    def defer_superseding_completion(operation, status, value)
+      error = value if status == :failed
+      message = "#{error.class}: #{error.message}" if error
+      deferred = operation.merge(
+        "provider_completed_at" => Time.current.iso8601,
+        "provider_completion_status" => status.to_s,
+        "outcome" => "awaiting_superseded_completion"
+      )
+      deferred["error"] = message if message
+      persist(
+        deferred,
+        "#{@kind} provider operation completed; waiting for superseded provider cleanup",
+        state: @active_state,
+        error: message || nil,
+        result: status == :succeeded ? value : nil,
+        require_current: true
+      )
+      Result.new(status: status, value: status == :succeeded ? value : nil, error: error)
+    end
+
+    def acknowledge_superseded_completion(operation_id, cleanup_error:)
+      @session.with_lock do
+        @session.reload(lock: true)
+        metadata = @session.metadata.deep_dup
+        current = metadata["runtime_operation"]
+        waiting = Array(current&.fetch("superseded_operation_ids", nil))
+        next false unless current&.fetch("state", nil) == "active" && waiting.include?(operation_id)
+
+        waiting.delete(operation_id)
+        current = current.merge("superseded_operation_ids" => waiting)
+        if cleanup_error
+          current = current.merge("superseded_cleanup_error" => cleanup_error)
+        end
+        unless waiting.empty? && current["provider_completed_at"].present?
+          metadata["runtime_operation"] = current
+          @session.update!(metadata: metadata)
+          next true
+        end
+
+        succeeded = current["provider_completion_status"] == "succeeded" && current["superseded_cleanup_error"].blank?
+        outcome = if current["superseded_cleanup_error"].present?
+          "superseded_cleanup_failed"
+        elsif succeeded
+          "succeeded"
+        else
+          "failed"
+        end
+        current = current.merge("state" => "completed", "completed_at" => Time.current.iso8601, "outcome" => outcome)
+        logs = Array(metadata["runtime_operation_logs"]).last(LOG_LIMIT - 1)
+        logs << {
+          "at" => Time.current.iso8601,
+          "operation_id" => current.fetch("id"),
+          "message" => I18n.t(
+            "mcp.runtime_operation.completed_after_cleanup",
+            kind: current.fetch("kind", "runtime"), outcome: outcome
+          )
+        }
+        metadata["runtime_operation"] = current
+        metadata["runtime_operation_logs"] = logs
+        @session.update!(
+          metadata: metadata,
+          state: succeeded ? current.fetch("success_state", "running") : "failed",
+          last_error: succeeded ? nil : (current["superseded_cleanup_error"] || current["error"])
+        )
+        true
+      end
+    rescue ActiveRecord::RecordNotFound
+      false
+    end
+
+    def start_heartbeat(operation)
+      Thread.new do
+        loop do
+          sleep HEARTBEAT_INTERVAL
+          alive = ActiveRecord::Base.connection_pool.with_connection do
+            touch_heartbeat(operation.fetch("id"))
+          end
+          break unless alive
+        end
+      end
+    end
+
+    def touch_heartbeat(operation_id)
+      @session.with_lock do
+        @session.reload(lock: true)
+        metadata = @session.metadata.deep_dup
+        operation = metadata["runtime_operation"]
+        next false unless operation&.fetch("state", nil) == "active"
+
+        current_id = operation.fetch("id", nil)
+        superseded_ids = Array(operation["superseded_operation_ids"])
+        next false unless current_id == operation_id || superseded_ids.include?(operation_id)
+
+        metadata["runtime_operation"] = operation.merge("heartbeat_at" => Time.current.iso8601)
+        @session.update!(metadata: metadata)
+        true
+      end
+    rescue ActiveRecord::RecordNotFound
+      false
+    rescue StandardError => error
+      Rails.logger.warn("[RuntimeSessions::Operation] heartbeat update failed for #{operation_id}: #{error.class}: #{error.message}")
+      true
+    end
+
+    def append_log(operation_id, message)
+      @session.with_lock do
+        @session.reload(lock: true)
+        metadata = @session.metadata.deep_dup
+        logs = Array(metadata["runtime_operation_logs"]).last(LOG_LIMIT - 1)
+        logs << { "at" => Time.current.iso8601, "operation_id" => operation_id, "message" => message }
+        metadata["runtime_operation_logs"] = logs
+        @session.update!(metadata: metadata)
+      end
+    end
+
+    def persist(operation, log_message, state: nil, error: :unchanged, result: nil, require_current: false, require_idle: false, supersede: false)
       @session.with_lock do
         @session.reload(lock: true)
         metadata = @session.metadata.deep_dup
         next false if require_current && metadata.dig("runtime_operation", "id") != operation.fetch("id")
         if require_idle
           existing = metadata["runtime_operation"]
-          next false if existing&.fetch("state", nil) == "active" && !self.class.send(:deadline_elapsed?, existing)
+          next false if existing&.fetch("state", nil) == "active"
+        end
+        existing = metadata["runtime_operation"]
+        if supersede && existing&.fetch("state", nil) == "active"
+          next false if existing.fetch("kind", nil) == @kind
+
+          operation["superseded_operation_ids"] = Array(existing["superseded_operation_ids"]) + [ existing.fetch("id") ]
+          logs = Array(metadata["runtime_operation_logs"]).last(LOG_LIMIT - 2)
+          logs << {
+            "at" => Time.current.iso8601,
+            "operation_id" => existing.fetch("id"),
+            "message" => I18n.t(
+              "mcp.runtime_operation.superseded",
+              previous_kind: existing.fetch("kind", "runtime"), kind: @kind
+            )
+          }
+          metadata["runtime_operation_logs"] = logs
         end
 
         logs = Array(metadata["runtime_operation_logs"]).last(LOG_LIMIT - 1)
