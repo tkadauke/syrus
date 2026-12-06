@@ -288,7 +288,8 @@ A first assignment, to be confirmed model by model as each is reviewed:
 | `fixture` (reassessed) | RetryTermination (`landing_deferral`): one automatic step of the landing loop, the decision behind the model's landing counterexample and its ranking function, driven through the landing Workflow's create and failure and `LandingFailureHandler`. The ladder, identical-failure budget and outage window are proved over counts and constants; a fixture of `outageAdmitted` would re-check two constants, and a `simulator` check of the retry ladder is still the useful next one. |
 | `simulator` | the kernel (Reconciler and its repairs; `spec/services/work_engine/lean_oracle_conformance_spec.rb`) |
 | `simulator` (built since) | CascadeReplay (`fail!`'s branch), ReopenedStepLiveness (the two queued-Step checks), ApprovedProgress (`blockage_for`'s naming, without lanes), BranchBound (`try_node_for`) |
-| `none` | MergeExclusion, LockOrder, CacheLease, BuildAdmission (`concurrency`); StackConflictRecovery (`side_effect`: git and agent rebases) |
+| `none` | MergeExclusion, LockOrder, CacheLease, BuildAdmission (`concurrency`) |
+| `fixture` (converted from `none`) | StackConflictRecovery (`after`, `validationAfter`): the conflict or clean replay is built in real git, the agent's answer and the grade loop's verdict are inputs, and the real Try around pr_open is played through StepDispatcher (`BackfillL`) |
 | `pending` | everything else until reviewed |
 
 Plugin packages, from the lean-bug-hunter session:

@@ -1,0 +1,18 @@
+{"model": "stack_conflict_recovery", "mode": "fixture", "cases": [
+  {"input":{"agentResolves":true,"gradeLoopPasses":true,"parentMovesAgain":true,"trigger":"conflict"},"output":{"outcome":"failed_final","prOpens":2}},
+  {"input":{"agentResolves":true,"gradeLoopPasses":true,"parentMovesAgain":false,"trigger":"conflict"},"output":{"outcome":"published","prOpens":2}},
+  {"input":{"agentResolves":true,"gradeLoopPasses":false,"parentMovesAgain":true,"trigger":"conflict"},"output":{"outcome":"failed_final","prOpens":1}},
+  {"input":{"agentResolves":true,"gradeLoopPasses":false,"parentMovesAgain":false,"trigger":"conflict"},"output":{"outcome":"failed_final","prOpens":1}},
+  {"input":{"agentResolves":false,"gradeLoopPasses":true,"parentMovesAgain":true,"trigger":"conflict"},"output":{"outcome":"failed_final","prOpens":1}},
+  {"input":{"agentResolves":false,"gradeLoopPasses":true,"parentMovesAgain":false,"trigger":"conflict"},"output":{"outcome":"failed_final","prOpens":1}},
+  {"input":{"agentResolves":false,"gradeLoopPasses":false,"parentMovesAgain":true,"trigger":"conflict"},"output":{"outcome":"failed_final","prOpens":1}},
+  {"input":{"agentResolves":false,"gradeLoopPasses":false,"parentMovesAgain":false,"trigger":"conflict"},"output":{"outcome":"failed_final","prOpens":1}},
+  {"input":{"agentResolves":true,"gradeLoopPasses":true,"parentMovesAgain":true,"trigger":"validation"},"output":{"outcome":"failed_final","prOpens":2}},
+  {"input":{"agentResolves":true,"gradeLoopPasses":true,"parentMovesAgain":false,"trigger":"validation"},"output":{"outcome":"published","prOpens":2}},
+  {"input":{"agentResolves":true,"gradeLoopPasses":false,"parentMovesAgain":true,"trigger":"validation"},"output":{"outcome":"failed_final","prOpens":1}},
+  {"input":{"agentResolves":true,"gradeLoopPasses":false,"parentMovesAgain":false,"trigger":"validation"},"output":{"outcome":"failed_final","prOpens":1}},
+  {"input":{"agentResolves":false,"gradeLoopPasses":true,"parentMovesAgain":true,"trigger":"validation"},"output":{"outcome":"failed_final","prOpens":2}},
+  {"input":{"agentResolves":false,"gradeLoopPasses":true,"parentMovesAgain":false,"trigger":"validation"},"output":{"outcome":"published","prOpens":2}},
+  {"input":{"agentResolves":false,"gradeLoopPasses":false,"parentMovesAgain":true,"trigger":"validation"},"output":{"outcome":"failed_final","prOpens":1}},
+  {"input":{"agentResolves":false,"gradeLoopPasses":false,"parentMovesAgain":false,"trigger":"validation"},"output":{"outcome":"failed_final","prOpens":1}}
+]}
