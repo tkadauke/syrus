@@ -4,6 +4,26 @@
 # the model, then run `bin/formal-mirrors --update`.
 models:
 - model: S3BackupDestinationModel/PartLimit.lean
+  conformance:
+    mode: sampled
+    oracle: s3_part_limit
+    spec: spec/formal/s3_part_limit_conformance_spec.rb
+    domain: >
+      The model takes the minimum part size, the part limit and the artifact
+      size as positive, positive and any natural number. In Ruby the first two
+      are the constants PART_SIZE (8 MiB) and MAX_PARTS (10,000), which
+      part_size_for reads through self::, so the spec stubs them to each
+      case's values; the boundary cases include the production constants at
+      and past 80 GiB, checked through part_size_for alone because streaming
+      gigabytes is not a spec. The size is digest_io's byte count, never
+      negative. Two Ruby paths send no parts and are outside the model: an
+      existing verified object returns before part_size_for runs, and a source
+      whose bytes change between digest_io and the stream can yield a
+      different number of parts, but its checksum no longer matches and
+      upload raises VerificationFailed (aborting the multipart upload) instead
+      of recording it. The model's part count assumes io.read(size) returns
+      size bytes until the last part; the backup_artifact_source opens a
+      rewound tempfile of the archive, where read does.
   mirrors:
   - path: app/services/s3_backup_destination/destination.rb
     owner: Destination
