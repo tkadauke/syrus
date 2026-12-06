@@ -1,0 +1,16 @@
+# Which Ruby methods the agent_memory Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`. Entry.visible_to is a scope, which the
+# mirror tool cannot hash; the model states it in its header.
+models:
+- model: AgentMemoryModel/Visibility.lean
+  mirrors:
+  - path: app/services/agent_memory/store.rb
+    owner: Store
+    method: self.chat_context_lines
+    sha: 12cd296e6fe284de
+  - path: app/models/agent_memory/entry.rb
+    owner: Entry
+    method: published_only_for_repository_scope
+    sha: b82efd494c966011
