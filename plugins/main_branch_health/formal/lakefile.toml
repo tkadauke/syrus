@@ -1,0 +1,13 @@
+# The main_branch_health plugin's Lean models (formal/PLUGINS.md). Requires the
+# core models by path and is never named by core, so deleting the plugin
+# removes its models with it.
+name = "main_branch_health_model"
+version = "0.1.0"
+defaultTargets = ["MainBranchHealthModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "MainBranchHealthModel"

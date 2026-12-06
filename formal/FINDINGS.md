@@ -6179,6 +6179,21 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M110. A main commit's verdict never reads healthy on a missing or failing signal -- proved
+
+Found for formal/PLUGINS.md tier 3 (`main_branch_health`).
+
+**Proof.** `plugins/main_branch_health/formal/MainBranchHealthModel/Verdict.lean`:
+`broken_iff_either`, `healthy_needs_both` and `broken_dominates` over every
+pair of CI and grader signals.
+
+**Open.** `HealthCheck.record_ci_poll` and `record_grader_workflow`
+find-or-create the commit's record without serializing against each other.
+A CI poll and a grader workflow finishing in the same instant could create
+two records, and a later summary read could take the one without the grader
+verdict. Production read (2026-12-05): no commit had two non-quorum records
+in any of the 12 repositories' recent health history. Recorded as partial.
+
 ## M109. A credential lease is granted only for a credential the caller may use -- proved
 
 Found for formal/PLUGINS.md tier 2 (`credential_store`).

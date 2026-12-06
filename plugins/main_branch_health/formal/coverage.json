@@ -1,0 +1,46 @@
+{
+  "areas": [
+    {
+      "id": "main-branch-health",
+      "title": "Main branch health",
+      "summary": "One verdict per main commit, never healthy on a missing or failing signal."
+    }
+  ],
+  "items": [
+    {
+      "id": "main-health-verdict",
+      "area": "main-branch-health",
+      "title": "A main commit never reads healthy on a missing or failing signal",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "Verdict",
+      "notes": "broken_iff_either, healthy_needs_both and broken_dominates over every pair of CI and grader signals."
+    },
+    {
+      "id": "main-health-one-record",
+      "area": "main-branch-health",
+      "title": "One health record per main commit",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "record_ci_poll and record_grader_workflow find-or-create without serializing against each other, so a CI poll and a grader finishing in the same instant could create two records, and a later summary could read the one without the grader verdict. Production (2026-12-05): no duplicate commit in any repository's recent health records. Not yet fixed or modelled."
+    }
+  ],
+  "needs_you": []
+}
