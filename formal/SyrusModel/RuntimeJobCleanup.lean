@@ -23,6 +23,14 @@ is needed: without the check after the provider start, a cleanup between the
 first check and the start leaks the resource (`before_no_recheck_leaks`);
 without `require_current`, a startup finishing after cleanup marks the
 stopped session `running` (`before_no_current_check_reports_running`).
+
+`VisualReviewRuntimeSession#start!` (the visual-review step's own Job-owned
+sessions) starts the provider without a runtime operation. Its
+`mark_running!` re-reads the Job under the session lock after the start and,
+for a terminal Job, stops the resource instead of marking it running
+(`visual_review_start_leaves_nothing_running`); before, it wrote `running`
+and its stale metadata over the cleanup's record
+(`before_visual_review_overwrites_cleanup`).
 -/
 
 namespace SyrusModel
@@ -48,11 +56,19 @@ structure St where
 structure Guards where
   recheck : Bool := true
   requireCurrent : Bool := true
+  /-- `VisualReviewRuntimeSession#start!` instead of `runtime_start`: no
+  runtime operation, and one locked step after the provider start
+  (`mark_running!`) that either marks the session running or, for a terminal
+  Job, stops the resource; a stopped session is never marked failed. -/
+  visualReview : Bool := false
+  /-- Before: the visual-review start wrote `running` unconditionally. -/
+  vrGuarded : Bool := true
 
 /-- One startup step. -/
 def sStep (g : Guards) (s : St) : St :=
   match s.sPc with
   | 0 =>
+    if g.visualReview then { s with row := .starting, sPc := 2 } else
     -- Operation begin: refused while cleanup's operation is active.
     if s.cleanupActive then { s with sPc := 5 }
     else { s with current := .startup, row := .starting, sPc := 1 }
@@ -63,7 +79,11 @@ def sStep (g : Guards) (s : St) : St :=
     else { s with sPc := 2 }
   | 2 => { s with resource := true, sPc := 3 }
   | 3 =>
-    if g.recheck && s.terminal then
+    if g.visualReview then
+      if g.vrGuarded && s.terminal then
+        { s with resource := false, sPc := 5, row := if s.row == .stopped then .stopped else .failed }
+      else { s with row := .running, sPc := 5 }
+    else if g.recheck && s.terminal then
       { s with resource := false, sPc := 5, row := if s.current == .startup then .failed else s.row }
     else { s with sPc := 4 }
   | 4 =>
@@ -101,6 +121,16 @@ theorem terminal_job_leaves_nothing_running :
 theorem cleanup_ends_stopped :
     (schedules 5 4).all (fun sch => (runSched {} sch).row == .stopped || (runSched {} sch).row == .failed) = true := by
   native_decide
+
+/-- The visual-review start path, with `mark_running!`. -/
+theorem visual_review_start_leaves_nothing_running :
+    (schedules 5 4).all (fun sch => settled (runSched { visualReview := true } sch)) = true := by native_decide
+
+/-- Before `mark_running!`: a cleanup during the provider start is
+overwritten and the resource keeps running. -/
+theorem before_visual_review_overwrites_cleanup :
+    let s := runSched { visualReview := true, vrGuarded := false } [true, false, false, false, false, true, true]
+    s.resource = true ∧ s.row = .running := by decide
 
 theorem before_no_recheck_leaks :
     (runSched { recheck := false } [true, true, false, false, false, false, true, true, true]).resource = true := by
