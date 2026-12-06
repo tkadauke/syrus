@@ -95,8 +95,10 @@ module Mcp::Tools
       session = if session_id.present?
         scope.find_by(id: session_id)
       else
-        active = scope.active
-        active.primary.first || active.order(created_at: :desc).first
+        candidates = scope.active.order(created_at: :desc).to_a
+        RuntimeSessions::LivenessReconciler.reconcile_all!(candidates)
+        live_candidates = candidates.select(&:active?)
+        live_candidates.find(&:primary?) || live_candidates.first
       end
 
       unless session
@@ -119,20 +121,36 @@ module Mcp::Tools
     # and normalizes both configuration and runtime errors into an `invalid`
     # tool response instead of raising out of the sidecar.
     def with_provider_call(runtime_session)
+      liveness_error = runtime_liveness_error(runtime_session)
+      return liveness_error if liveness_error
+
       provider = provider_instance_for(runtime_session)
       Mcp::Tools.success(yield(provider))
     rescue RuntimeSessionProviders::ConfigurationError => e
       Mcp::Tools.invalid(e.message)
     rescue StandardError => e
+      RuntimeSessions::LivenessReconciler.reconcile!(runtime_session, diagnostic_error: e, use_cache: false)
       Mcp::Tools.invalid("#{e.class}: #{e.message}")
+    end
+
+    def runtime_liveness_error(runtime_session)
+      liveness = RuntimeSessions::LivenessReconciler.reconcile!(runtime_session)
+      if liveness.dead?
+        return Mcp::Tools.invalid("runtime session is no longer live: #{runtime_session.reload.last_error}; call runtime_start to recover it")
+      end
+      if liveness.inconclusive?
+        return Mcp::Tools.invalid("could not verify runtime session liveness after #{RuntimeSessions::LivenessReconciler::PROBE_ATTEMPTS} attempts: #{liveness.error.class}: #{liveness.error.message}; retry the action")
+      end
+
+      nil
     end
 
     def normalize_options(options)
       (options || {}).to_h.symbolize_keys
     end
 
-    def runtime_session_payload(session)
-      RuntimeSessionPresenter.session_payload(session)
+    def runtime_session_payload(session, reconcile_liveness: true)
+      RuntimeSessionPresenter.session_payload(session, reconcile_liveness: reconcile_liveness)
     end
 
     def lease_payload(lease)

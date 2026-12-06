@@ -46,6 +46,25 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     expect(session.last_error).to include("dev server crashed")
   end
 
+  it "retains the provider exception when the resource dies during build" do
+    session.update!(state: "running", last_error: nil)
+    probes = 0
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:build_or_reload)
+      .and_raise(Errno::ECONNREFUSED, "dev server refused the connection")
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:session_live?) do
+      probes += 1
+      probes == 1
+    end
+
+    response = call(session_id: session.id)
+
+    expect(response).to be_error
+    expect(probes).to eq(2)
+    expect(session.reload.metadata.fetch("runtime_liveness")).to include(
+      "status" => "dead", "error_class" => "Errno::ECONNREFUSED", "message" => a_string_including("refused the connection")
+    )
+  end
+
   it "records a bounded timeout and releases the associated build lease" do
     stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     release = Queue.new

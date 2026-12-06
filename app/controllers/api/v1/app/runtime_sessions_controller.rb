@@ -20,7 +20,9 @@ module Api
         # GET /api/v1/app/chats/:chat_id/runtime_sessions
         def index
           sessions = @chat_session.runtime_sessions.preload(:active_input_leases).order(:created_at)
-          payload = { runtime_sessions: sessions.map { |session| session_payload(session) } }
+          records = sessions.to_a
+          RuntimeSessions::LivenessReconciler.reconcile_all!(records)
+          payload = { runtime_sessions: records.map { |session| session_payload(session, reconcile_liveness: false) } }
           # The panel polls this; unchanged payloads answer 304 with no body.
           render json: payload if stale?(etag: payload)
         end
@@ -34,7 +36,7 @@ module Api
         def logs
           cursor = params[:cursor].presence || 0
           limit = clamped_log_limit
-          result = provider_for(@runtime_session).logs(@runtime_session.id, cursor, { limit: limit })
+          result = with_runtime_provider(@runtime_session) { |provider| provider.logs(@runtime_session.id, cursor, { limit: limit }) }
           render json: bound_log_result(result, cursor, limit)
         rescue RuntimeSessionProviders::ConfigurationError => e
           render_error("validation_failed", e.message, status: :unprocessable_content)
@@ -42,7 +44,7 @@ module Api
 
         # POST /api/v1/app/chats/:chat_id/runtime_sessions/:id/capture
         def capture
-          provider_for(@runtime_session).snapshot(@runtime_session.id, artifact_type: params[:artifact_type])
+          with_runtime_provider(@runtime_session) { |provider| provider.snapshot(@runtime_session.id, artifact_type: params[:artifact_type]) }
           render json: { runtime_session: session_payload(@runtime_session.reload) }
         rescue RuntimeSessionProviders::ConfigurationError => e
           render_error("validation_failed", e.message, status: :unprocessable_content)
@@ -135,7 +137,7 @@ module Api
           end
 
           payload = input_event_hash(event).merge("_runtime_control_owner" => "user")
-          result = provider_for(@runtime_session).input(@runtime_session.id, payload)
+          result = with_runtime_provider(@runtime_session) { |provider| provider.input(@runtime_session.id, payload) }
           if provider_input_error?(result)
             render_error("validation_failed", provider_input_error_message(result), status: :unprocessable_content)
             return
@@ -167,11 +169,30 @@ module Api
         end
 
         def provider_for(runtime_session)
+          liveness = RuntimeSessions::LivenessReconciler.reconcile!(runtime_session)
+          if liveness.dead?
+            raise RuntimeSessionProviders::ConfigurationError,
+              "Runtime session is no longer live: #{runtime_session.reload.last_error}. Start it again to recover."
+          end
+          if liveness.inconclusive?
+            raise RuntimeSessionProviders::ConfigurationError,
+              "Could not verify runtime session liveness after #{RuntimeSessions::LivenessReconciler::PROBE_ATTEMPTS} attempts: #{liveness.error.class}: #{liveness.error.message}. Retry the action."
+          end
+
           RuntimeSessionProviders.for(runtime_session.provider_key).new
         end
 
-        def session_payload(runtime_session)
-          RuntimeSessionPresenter.session_payload(runtime_session).merge(
+        def with_runtime_provider(runtime_session)
+          yield provider_for(runtime_session)
+        rescue RuntimeSessionProviders::ConfigurationError
+          raise
+        rescue StandardError => error
+          RuntimeSessions::LivenessReconciler.reconcile!(runtime_session, diagnostic_error: error, use_cache: false)
+          raise
+        end
+
+        def session_payload(runtime_session, reconcile_liveness: true)
+          RuntimeSessionPresenter.session_payload(runtime_session, reconcile_liveness: reconcile_liveness).merge(
             active_user_input_lease: RuntimeSessionPresenter.lease_payload(current_user_input_lease(runtime_session))
           )
         end
