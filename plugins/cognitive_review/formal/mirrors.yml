@@ -46,6 +46,28 @@ models:
     method: coverage
     sha: 0475b36b418bf9a3
 - model: CognitiveReviewModel/LineMapping.lean
+  conformance:
+    mode: sampled
+    oracle: line_mapping
+    spec: spec/formal/line_mapping_conformance_spec.rb
+    domain: >
+      Only a modified path's patch text reaches line_unmoved?: CommentCoverage
+      answers an unchanged path or an identical compared revision before it,
+      and a rename, deletion or missing patch never covers. The model renders
+      an edit script at zero context (git's --unified=0 headers, zero-count
+      convention included) and as one whole-file hunk, with or without a
+      section heading after the header and with a "\ No newline at end of file"
+      marker when both files end without a newline (only where git's edit script
+      keeps the same meaning). The spec also renders every script with real
+      git diff at 0, 3 and whole-file context, strips git's file header (a
+      content provider's patch starts at the first hunk; Ruby ignores anything
+      before a header anyway), and expects the same answers. Lines are 1 to the
+      old file's length. Gap: a line past the old file's end is outside the
+      model (no such line is kept), but DiffReviewComment validates only that a
+      line is positive and the Ruby cannot see the file's length, so it answers
+      such a line from the hunks alone and can call it unmoved; a comment
+      anchored past the end of its own file reaches this only if a client
+      posts it, since the diff view anchors comments on rendered lines.
   mirrors:
   - path: app/services/cognitive_review/comment_coverage.rb
     owner: CommentCoverage
