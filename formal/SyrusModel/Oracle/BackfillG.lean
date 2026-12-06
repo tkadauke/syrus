@@ -1,11 +1,12 @@
 import SyrusModel.StackReplayRestore
 import SyrusModel.Agreement
+import SyrusModel.IssueIngestion
 import SyrusModel.Oracle.Protocol
 
 /-!
-# Conformance backfill: replay restore, retry enqueue
+# Conformance backfill: replay restore, retry enqueue, issue ingestion
 
-Two `fixture` models (formal/ORACLE.md). Each answer is the model's own
+Three `fixture` models (formal/ORACLE.md). Each answer is the model's own
 definition on decoded input, each fixture is every small input, and the field
 names are the ones the specs under `spec/formal/` read.
 
@@ -14,6 +15,8 @@ names are the ones the specs under `spec/formal/` read.
   parent versions 0 to 2 with either validator outcome.
 * `retry_enqueue`: `Agreement.schedule true`, whether a scheduled
   AutoRetryAttempt is left pending and whether a pending one has a driver.
+* `issue_ingestion`: `IssueIngestion.run true` over each of the six
+  interleavings of two polls of one new issue.
 -/
 
 namespace SyrusModel
@@ -97,8 +100,51 @@ def retryEnqueue : Model :=
 #guard !(retryEnqueueAnswer ⟨false⟩).pending
 #guard (retryEnqueueAnswer ⟨true⟩).driven
 
+/-! ## `issue_ingestion`: `PollRepositoryJob#perform` (`ingest`, `create_issue_job_once`) -/
+
+structure IngestionEvent where
+  /-- Which of the two polls, 0 or 1. -/
+  poll : Nat
+  /-- `"snapshot"`: the poll reads its existing Jobs. `"create"`: it ingests the issue. -/
+  event : String
+  deriving ToJson, FromJson
+
+structure IssueIngestionInput where
+  events : List IngestionEvent
+  deriving ToJson, FromJson
+
+structure IssueIngestionOutput where
+  /-- Jobs for the issue after both polls. -/
+  jobs : Nat
+  deriving ToJson, FromJson
+
+def ingestionEventOf (e : IngestionEvent) : Except String IssueIngestion.Ev :=
+  if h : e.poll < 2 then
+    match e.event with
+    | "snapshot" => pure (.snapshot ⟨e.poll, h⟩)
+    | "create" => pure (.create ⟨e.poll, h⟩)
+    | other => throw s!"unknown event {other.quote}"
+  else throw s!"poll {e.poll} out of range"
+
+def ingestionEventToJson : IssueIngestion.Ev → IngestionEvent
+  | .snapshot p => ⟨p.val, "snapshot"⟩
+  | .create p => ⟨p.val, "create"⟩
+
+def issueIngestionAnswer (i : IssueIngestionInput) : Except String IssueIngestionOutput := do
+  let es ← i.events.mapM ingestionEventOf
+  pure { jobs := (IssueIngestion.run true IssueIngestion.init es).jobs }
+
+def issueIngestion : Model :=
+  Model.ofPartial "issue_ingestion" .fixture issueIngestionAnswer
+    (IssueIngestion.interleavings.map fun es => ⟨es.map ingestionEventToJson⟩)
+
+#guard issueIngestion.fixtureInputs.length == 6
+-- `issue_gets_a_job` and `at_most_one_job`: every interleaving ends with one Job.
+#guard IssueIngestion.interleavings.all fun es =>
+  (issueIngestionAnswer ⟨es.map ingestionEventToJson⟩).toOption.map (·.jobs) == some 1
+
 /-- This module's models, in fixture order. -/
-def backfillGModels : List Model := [stackReplayRestore, retryEnqueue]
+def backfillGModels : List Model := [stackReplayRestore, retryEnqueue, issueIngestion]
 
 #guard backfillGModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 

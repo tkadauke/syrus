@@ -862,6 +862,20 @@ models:
     method: commit_tree_sha
     sha: 8c8d846c32692463
 - model: IssueIngestion.lean
+  conformance:
+    mode: fixture
+    oracle: issue_ingestion
+    spec: spec/formal/issue_ingestion_conformance_spec.rb
+    domain: The model has two polls of one new issue with no prior Job; the spec runs
+      each as a real PollRepositoryJob#perform_now in a Fiber, paused after latest_jobs_by_issue_number,
+      so every interleaving runs on one thread and one SQLite connection. The row
+      lock that create_issue_job_once takes is the mutual exclusion the model assumes;
+      the spec's sequential Fibers cannot test that MySQL's lock really serializes
+      two connections, which is the database's guarantee. An issue with a prior Job,
+      an issue already known as an Epic or carrying an Epic marker, one IngestPolicy
+      refuses, and one with a linked external PR are outside the model. The linked-PR
+      path creates through the same create_issue_job_once; the Epic marker paths
+      create through their own code, not this check.
   mirrors:
   - path: app/jobs/poll_repository_job.rb
     owner: PollRepositoryJob
