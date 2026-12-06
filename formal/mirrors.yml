@@ -309,7 +309,9 @@ models:
       A queued Job with a PR and nothing left to run would be marked implemented and
       then approved, and an infrastructure Job is closed instead. Nothing yet shows
       grader success cannot arrive in those states, so the proof covers only the four
-      modelled states. Gap: widen the model or prove the states unreachable.'
+      modelled states. Gap: widen the model or prove the states unreachable. No
+      holding warning is pending in any case; the evidence_warning_pending decline
+      is checked by EvidenceHold''s conformance spec.'
   mirrors:
   - path: app/services/auto_approval_rule.rb
     owner: AutoApprovalRule
