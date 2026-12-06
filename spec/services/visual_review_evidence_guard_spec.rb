@@ -64,4 +64,19 @@ RSpec.describe VisualReviewEvidenceGuard do
 
     expect(reason).to be_nil
   end
+
+  # Regression: an approval with no screenshot at all recorded no warning,
+  # although an approval whose screenshots all show a login or error wall
+  # does. The operator could not tell an unexercised approval from a real one.
+  it "flags an approval that captured no screenshot" do
+    reason = described_class.blocked_evidence_reason(job: job, artifacts: [], verdict: "approved", critique: "Looks good.")
+
+    expect(reason).to include("without capturing any screenshot")
+  end
+
+  it "does not flag a needs-work verdict without screenshots" do
+    reason = described_class.blocked_evidence_reason(job: job, artifacts: [], verdict: "needs_work", critique: "The button is missing.")
+
+    expect(reason).to be_nil
+  end
 end

@@ -5165,6 +5165,32 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F228. A visual review could approve with no screenshot and leave no trace -- fixed
+
+Found for formal/PLUGINS.md tier 3 (`browser`).
+
+**Invariant.** A visual-review approval without usable evidence is visible
+to the operator.
+
+**Counterexample.** `VisualReviewEvidenceGuard#blocked_evidence_reason`
+flagged an approval whose screenshots all showed a login, credentials or
+error wall, and a skip caused by a blocked preview, as a workflow warning
+(the documented soft policy). An approval with no screenshot at all carried
+no reason: `submit_visual_review` only told the agent, and the stored
+iteration looked like a reviewed approval. The spec asked the guard about an
+approval with no artifacts and got nil.
+`VisualReviewEvidence.before_silent_approval`.
+
+**Fix.** The guard returns "the review approved without capturing any
+screenshot" for that case, so the iteration carries the reason and the step
+records the same `visual_review_blocked_evidence` warning. Needs-work and
+skipped verdicts are unchanged. The previews page documents it. Whether such
+approvals should fail rather than warn is NY56.
+
+**Proof.** `formal/SyrusModel/VisualReviewEvidence.lean`:
+`unflagged_approval_has_evidence`,
+`needs_work_not_flagged_for_missing_screenshots`.
+
 ## F227. A build-cache clear could run twice, or after it was cancelled -- fixed
 
 Found for formal/PLUGINS.md tier 3 (`build_cache`).
