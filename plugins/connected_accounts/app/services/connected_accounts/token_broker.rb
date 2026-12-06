@@ -15,10 +15,13 @@ module ConnectedAccounts
       raise Error, "provider API origins are not configured" if origins.empty?
       label = label.to_s.strip.presence || identity_label(declaration, secret)
 
-      Account.transaction do
+      # The provider is told to revoke the previous token only after the
+      # rotation committed: revoking first lost the working link whenever a
+      # later write rolled the account back to that (already revoked) token.
+      previous = nil
+      account = Account.transaction do
         account = Account.find_or_initialize_by(owner_kind: "instance", owner_user_id: nil, provider: provider)
         previous = account.credential_store_credential
-        revoke_failure = revoke_previous(declaration, previous)
         credential = CredentialStore::Credential.create!(name: "connected-account-#{provider}-instance-#{SecureRandom.hex(6)}",
           credential_type: AccountClient::CREDENTIAL_TYPE, scope_type: "instance", scope_id: nil, owner_user: nil,
           created_by: admin, payload: JSON.generate(access_token: secret), safe_metadata: { "refreshable" => false },
@@ -31,9 +34,11 @@ module ConnectedAccounts
         previous&.update!(revoked_at: Time.current)
         CredentialStore::CredentialAccessEvent.record!(credential:, user: admin, surface: "admin",
           tool_name: AccountClient::BROKER_TOOL_NAME, action: previous ? "rotate" : "create", result: "allowed",
-          metadata: { provider:, connected_account_id: account.id, provider_revoke_failure: revoke_failure }.compact)
+          metadata: { provider:, connected_account_id: account.id })
         account
       end
+      record_revoke_failure(previous, admin, provider, account, revoke_previous(declaration, previous))
+      account
     rescue StandardError => error
       raise Error, CredentialStore::Broker.redact(error.message, extra_secrets: [ token.to_s ])
     end
@@ -52,6 +57,17 @@ module ConnectedAccounts
       nil
     end
     private_class_method :identity_label
+
+    def self.record_revoke_failure(previous, admin, provider, account, failure)
+      return unless previous && failure
+
+      CredentialStore::CredentialAccessEvent.record!(credential: previous, user: admin, surface: "admin",
+        tool_name: AccountClient::BROKER_TOOL_NAME, action: "revoke", result: "failed",
+        metadata: { provider:, connected_account_id: account.id, provider_revoke_failure: failure })
+    rescue StandardError => error
+      Rails.logger.warn("[ConnectedAccounts::TokenBroker] could not record a provider revoke failure: #{error.class}")
+    end
+    private_class_method :record_revoke_failure
 
     def self.revoke_previous(declaration, credential)
       return unless credential

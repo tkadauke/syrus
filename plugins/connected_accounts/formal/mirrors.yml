@@ -1,0 +1,19 @@
+# Which Ruby methods the connected_accounts Lean models mirror, with a hash of
+# each method source (Syrus::FormalMirrors). Paths are relative to the plugin
+# root, model names to this directory. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: ConnectedAccountsModel/TokenRotation.lean
+  mirrors:
+  - path: app/services/connected_accounts/token_broker.rb
+    owner: TokenBroker
+    method: self.connect!
+    sha: 6daae297bb2194cb
+  - path: app/services/connected_accounts/token_broker.rb
+    owner: TokenBroker
+    method: self.record_revoke_failure
+    sha: 9b0a9bc5ffc8513e
+  - path: app/services/connected_accounts/token_maintenance.rb
+    owner: TokenMaintenance
+    method: self.call
+    sha: 0ef435997c6af407

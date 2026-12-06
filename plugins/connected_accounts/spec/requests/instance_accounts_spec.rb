@@ -46,6 +46,34 @@ RSpec.describe "Connected account instance tokens", type: :request do
     expect(account.reload).to be_revoked
   end
 
+  # Regression: rotating an instance token revoked the previous token at the
+  # provider before the new credential and account update committed. When a
+  # later write failed, the database rolled back to the old credential, which
+  # the provider had already revoked: the working link was lost.
+  it "does not revoke the working token when a rotation fails to commit" do
+    first = ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "first-secret-token", label: "Bot", admin: admin)
+    first_credential = first.credential_store_credential
+    allow(ConnectedAccounts::FakeProvider).to receive(:revoke).and_call_original
+    allow(CredentialStore::CredentialAccessEvent).to receive(:record!).and_raise(ActiveRecord::RecordInvalid)
+
+    expect {
+      ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "second-secret-token", label: "Bot", admin: admin)
+    }.to raise_error(ConnectedAccounts::TokenBroker::Error)
+
+    expect(ConnectedAccounts::FakeProvider).not_to have_received(:revoke)
+    expect(first.reload.credential_store_credential).to eq(first_credential)
+    expect(first_credential.reload).not_to be_revoked
+  end
+
+  it "revokes the previous token at the provider once the rotation committed" do
+    ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "first-secret-token", label: "Bot", admin: admin)
+    allow(ConnectedAccounts::FakeProvider).to receive(:revoke).and_call_original
+
+    ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "second-secret-token", label: "Bot", admin: admin)
+
+    expect(ConnectedAccounts::FakeProvider).to have_received(:revoke).once
+  end
+
   it "pins a manifest-declared API origin and derives the label from the provider's identity" do
     declared = ConnectedAccounts::ProviderDeclaration.build(plugin_name: "example_plugin", attributes: {
       provider: "ConnectedAccounts::FakeProvider", key: "declared_origin", display_name: "Declared origin",
