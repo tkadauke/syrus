@@ -322,10 +322,13 @@ Plugin packages, from the lean-bug-hunter session:
     versions, plugins, encryption, in-flight work) blocks independently, so
     the spec sets every known check to pass and varies only which facts are
     missing and which codes are accepted: 32 × 32 = 1,024 cases.
-- `coworkers`: `BackgroundRunPersistence` is `none`, reason `side_effect`:
-  an op-sequence lifecycle, where `finalize_background!` is a git push and
-  merge with no deterministic spec observation, and `at_most_one_message`
-  covers the interleavings.
+- `coworkers`: `BackgroundRunPersistence` was first planned as `none`
+  (`side_effect`: `finalize_background!` is a git push and merge). Built as
+  `fixture` instead: that push's outcome is the model's input, not what it
+  decides, so the spec stubs it per case and runs each operation (`persist`,
+  both posts) from every recorded merge state, comparing the record, whether
+  it finalized, and what it posted. `at_most_one_message` still covers the
+  interleavings.
 - `scheduled_tasks`: fire-window and occurrence decisions are likely
   `fixture` or `sampled`. To be decided when that package lands.
 

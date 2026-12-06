@@ -4,6 +4,25 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: CoworkersModel/BackgroundRunPersistence.lean
+  conformance:
+    mode: fixture
+    oracle: coworker_background_persistence
+    spec: spec/formal/coworker_background_persistence_conformance_spec.rb
+    domain: 'finalize_background! (the git push and home merge) is the model''s input,
+      not its subject: the spec stubs it to return each outcome it can return (merged,
+      pending_resolution, conflict, unavailable) or, for persist, to raise a push
+      GitError (the model''s `failed`), and runs RunStep#call, PostToChat#call and
+      PostToChat.post_failure! for real with the merge record and message id as Workflow
+      artifacts. post_failure! with no failed Run returns unavailable without calling
+      finalize_background! and records it, which is the model''s outcome unavailable.
+      Gaps: a GitError during either post raises out of finalize_once! before anything
+      is recorded or posted, so a retried post finalizes again; the model''s posts
+      have no raising outcome and the fixture leaves `failed` out for them. A successful
+      journaling run (the JOURNALING system schedule) records its result and posts
+      nothing where the model posts; the spec''s Job has no schedule. Each case is one
+      operation from any state, so sequences are covered only by composing cases;
+      interleavings under the Workflow row lock are at_most_one_message''s, and the
+      spec runs one thread.'
   mirrors:
   - path: app/services/coworkers/run_step.rb
     owner: RunStep
