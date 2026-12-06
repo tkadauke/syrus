@@ -130,3 +130,4 @@ import SyrusModel.GithubFileAnswer
 import SyrusModel.IssueIngestion
 import SyrusModel.ExecutionRouting
 import SyrusModel.VisualReviewEvidence
+import SyrusModel.PasswordReset

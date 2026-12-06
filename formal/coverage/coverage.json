@@ -3432,6 +3432,23 @@
       "status": "done",
       "done_by": "F228",
       "notes": "VisualReviewEvidence.unflagged_approval_has_evidence: an approval carries no warning only with at least one screenshot that is not a login/credentials/error wall. Before, an approval with no screenshot at all was silent. The flag is a soft workflow warning by the documented policy; NY56 asks whether such approvals should fail instead."
+    },
+    {
+      "id": "password-reset-once",
+      "area": "plugin-host",
+      "title": "A password reset token changes the password at most once",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "PasswordReset",
+      "notes": "at_most_one_change, validate_is_read_only, token_dies_with_the_change over every interleaving of two resets and a validate; before_double_use shows the locked re-check (main c3dfd0a604) is load-bearing. Placed under plugin-host for want of an auth area."
     }
   ],
   "needs_you": [
