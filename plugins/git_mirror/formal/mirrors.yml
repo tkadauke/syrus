@@ -7,6 +7,22 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: GitMirrorModel/ContentChain.lean
+  conformance:
+    mode: fixture
+    oracle: git_mirror_content_chain
+    spec: spec/formal/git_mirror_content_chain_conformance_spec.rb
+    domain: 'The model''s `mirror` has a Go half and a Ruby half. The spec answers
+      each mirror state over HTTP as the Go server does (unknown_revision, not_found,
+      unavailable) and runs the Ruby half for real: Client#raise_for, ContentProvider#registered,
+      and the core content chain with the mirror ahead of a truthful-or-down upstream,
+      for both a file read and a directory listing. The Go half (Store#Children and
+      #Read reporting an unreadable tree as unavailable rather than not found) is
+      not reached by this spec; container/internal/mirror/mirror_test.go pins it.
+      Outside the model''s states, every other error code (unknown_repository, bad_request,
+      an unknown code), an unreadable error body and a network failure are Unavailable
+      and fall through, and unregistered is retried once after registering; the spec
+      drives each. unsupported is a fall-through answer the model names but no mirror
+      state produces for a read or listing.'
   mirrors:
   - path: app/services/git_mirror/client.rb
     owner: Client
