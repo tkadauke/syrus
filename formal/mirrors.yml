@@ -457,11 +457,28 @@ models:
     sha: 55658a63dc4d0d36
 - model: MergeExclusion.lean
   conformance:
-    mode: none
-    reason: concurrency
-    note: The property is that no other writer's write falls between a lane's base
-      check and its merge, which is a property of interleavings under MergeLock. A
-      single-threaded spec only ever sees one writer.
+    mode: fixture
+    oracle: merge_exclusion
+    spec: spec/formal/merge_exclusion_conformance_spec.rb
+    domain: "Each case is three writers of one landing branch in landing-start order
+      (two auto-merge lanes and a hotfix sync publish, a promotion publish or an
+      emergency land) and every schedule of six turns; the spec runs each writer's
+      real entry point (Steps::AutoMerge#call, HotfixSyncPublish#call in auto mode,
+      PromotionPublish#call in direct mode, Lander.land) in its own Fiber, pausing
+      at refusal (the poll's sleep), first code under the lock, the base check and
+      the write, and reads the holder from the WorkUnitLock rows. The oracle's
+      admission adds MergeLock's FIFO (a queued writer defers to an earlier-started
+      waiter) to the model's lock; every fixture trace is valid and intrusion-free
+      (`fixture_traces_safe`). Not shown: that the unique WorkUnitLock row really
+      serialises two database connections (one thread, SQLite; the RecordNotUnique
+      rescue is not reached); the lane's `land` is stubbed to its check and merge,
+      so the spec shows it runs under the lock, not what it checks; the PR-mode
+      publishes (`merge_pull_request!`) share `with_target_merge_lock` with the
+      direct push but are not replayed; merge_train_land and external_pr_merge take
+      the same MergeLockControl lock and are not replayed; a writer's step is marked
+      finished as it releases, so the window where a finished lane's still-running
+      step keeps a later lane waiting (liveness only) is outside the cases; lock
+      wait timeouts and stale-lock release by the reconciler are not modelled."
   mirrors:
   - path: app/services/emergency_land/lander.rb
     owner: Lander
