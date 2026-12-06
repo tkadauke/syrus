@@ -4,6 +4,8 @@ RSpec.describe SyrusBrowser::SessionContext do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
 
+  before { allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:session_live?).and_return(true) }
+
   describe ".resolve" do
     context "with a run-shaped server_context (workflow visual_review)" do
       let(:run) do

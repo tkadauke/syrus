@@ -50,7 +50,10 @@ RSpec.describe SyrusBrowser::SnapshotTool do
       )
     end
 
-    before { runtime_session }
+    before do
+      runtime_session
+      allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:session_live?).and_return(true)
+    end
 
     it "does not persist anything when the upstream response has no image content" do
       allow(session).to receive(:call_tool).and_return(text_response)

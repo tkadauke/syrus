@@ -87,11 +87,13 @@ module Mcp::Tools
         # An overlapping caller may observe the initial creation already in
         # progress. Reporting that operation performs no provider mutation and
         # needs no lease; this keeps concurrent initial creation possible.
-        current = RuntimeSessions::Operation.current(runtime_session)
+        current = RuntimeSessions::Operation.reconcile_expired!(runtime_session)
+        current ||= RuntimeSessions::Operation.current(runtime_session.reload)
         if active_operation?(current)
           state = runtime_session.reload.state
           if state == "starting"
-            return Mcp::Tools.success(runtime_session_payload(runtime_session).merge(control_lease: nil))
+            payload = runtime_session_payload(runtime_session, reconcile_liveness: false)
+            return Mcp::Tools.success(payload.merge(control_lease: nil))
           end
 
           return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
@@ -104,9 +106,16 @@ module Mcp::Tools
         # Every later start/revalidation mutates an existing resource and
         # therefore requires lifecycle control.
         initial_start = created || (runtime_session.state == "starting" && current.nil?)
-        lease = require_runtime_control(runtime_session, "lifecycle", chat_session) unless initial_start
+        lease = require_runtime_control(runtime_session, "lifecycle", owner) unless initial_start
         RuntimeSessions::Operation.reconcile_expired!(runtime_session)
         was_running = runtime_session.reload.state == "running"
+        liveness = RuntimeSessions::LivenessReconciler.reconcile!(runtime_session, use_cache: false) if was_running
+        if liveness&.inconclusive?
+          return Mcp::Tools.invalid(
+            "could not verify runtime session liveness after #{RuntimeSessions::LivenessReconciler::PROBE_ATTEMPTS} attempts: " \
+            "#{liveness.error.class}: #{liveness.error.message}; retry runtime_start"
+          )
+        end
         operation = RuntimeSessions::Operation.new(
           session: runtime_session,
           kind: :startup,
@@ -114,25 +123,21 @@ module Mcp::Tools
           active_state: was_running ? nil : "starting",
           clear_error: !was_running
         )
-        result = operation.call do
+        abandoned_operation = %w[abandoned_after_restart superseded_cleanup_failed].include?(current&.fetch("outcome", nil))
+        result = operation.call(on_superseded: ->(_value) { provider_class.new.stop_session(runtime_session.id) }) do
           ensure_runtime_job_active!(owner)
           source = refresh_runtime_source(chat_session, repository, owner)
           previous_revision = runtime_session.metadata["source_revision"]
           source_changed = previous_revision.present? && previous_revision != source.fetch(:source_revision)
           provider = provider_class.new
-          if was_running
-            begin
-              provider_live = provider.session_live?(runtime_session.id)
-              next source if provider_live && !source_changed
-
-              unless provider_live
-                raise RuntimeSessionProviders::ConfigurationError,
-                      "#{provider_class.display_name} provider session is no longer live"
-              end
-            rescue StandardError => error
-              operation.record_stale!(error)
-            end
+          if abandoned_operation
             stop_stale_provider_resource(provider, runtime_session)
+            operation.record_cleanup!("startup reconciliation cleaned up any resource left by the abandoned provider operation")
+          end
+          if was_running
+            next source if liveness.live? && !source_changed
+
+            stop_stale_provider_resource(provider, runtime_session) if liveness.dead? || source_changed
           end
 
           provider_result = provider.start_session(workspace_path, config.merge(runtime_session: runtime_session))
@@ -145,13 +150,15 @@ module Mcp::Tools
         return Mcp::Tools.invalid("failed to start runtime session: #{result.error.message}") if result.error && !result.timed_out?
         return Mcp::Tools.invalid(result.error) if result.timed_out?
 
-        Mcp::Tools.success(runtime_session_payload(runtime_session.reload).merge(control_lease: lease_payload(lease)))
+        payload = RuntimeSessionPresenter.session_payload(runtime_session.reload, reconcile_liveness: false)
+        Mcp::Tools.success(payload.merge(control_lease: lease_payload(lease)))
       rescue RuntimeSessions::Operation::AlreadyActive
         if was_running
           return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
         end
 
-        Mcp::Tools.success(runtime_session_payload(runtime_session.reload).merge(control_lease: lease_payload(lease)))
+        payload = runtime_session_payload(runtime_session.reload, reconcile_liveness: false)
+        Mcp::Tools.success(payload.merge(control_lease: lease_payload(lease)))
       rescue ActiveRecord::RecordInvalid => e
         Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
       rescue RuntimeControlLease::ControlRequired => e
@@ -161,12 +168,7 @@ module Mcp::Tools
       private
 
       def active_operation?(operation)
-        return false unless operation&.fetch("state", nil) == "active"
-
-        deadline = operation["deadline_at"]
-        deadline.present? && Time.iso8601(deadline) > Time.current
-      rescue ArgumentError
-        false
+        operation&.fetch("state", nil) == "active"
       end
 
       # Runtime operation locking starts after a RuntimeSession exists. Keep

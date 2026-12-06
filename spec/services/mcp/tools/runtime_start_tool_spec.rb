@@ -266,7 +266,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
-  it "bounds a provider timeout, records evidence, and accepts a successful late completion" do
+  it "bounds a caller timeout while fencing retries until the provider completes" do
     stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     release = Queue.new
 
@@ -280,10 +280,14 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       session = RuntimeSession.last
 
       expect(response).to be_error
-      expect(session.reload).to have_attributes(state: "failed")
+      expect(session.reload).to have_attributes(state: "starting")
       expect(session.last_error).to include("timed out")
-      expect(session.current_runtime_operation).to include("state" => "timed_out", "outcome" => "retryable_timeout")
+      expect(session.current_runtime_operation).to include("state" => "active", "outcome" => "provider_still_running")
       expect(session.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("started"), a_string_including("timed out"))
+
+      retry_response = call(provider: "stub")
+      expect(retry_response).not_to be_error
+      expect(payload(retry_response)).to include(id: session.id, state: "starting")
 
       release << true
       Timeout.timeout(2) { sleep 0.01 until session.reload.current_runtime_operation["outcome"] == "late_succeeded" }
@@ -419,6 +423,31 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
+  it "uses Job-owned lifecycle control when a background run restarts its session" do
+    with_workspace do |workspace|
+      owner = Factories.job_record(repository: repository, user: user, state: "running")
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, job: owner, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running"
+      )
+      lease = RuntimeControlLease.acquire!(
+        runtime_session: session, owner: "agent", owner_ref: "job:#{owner.id}",
+        mode: "lifecycle", reason: "restart"
+      )
+      allow(described_class).to receive(:runtime_context_from).and_return([ chat_session, owner, nil ])
+      allow(described_class).to receive(:runtime_workspace_path).and_return(workspace)
+      allow(described_class).to receive(:refresh_runtime_source).and_return(
+        workspace_path: workspace, source_revision: "current-sha",
+        source_target_ref: "main", source_target_revision: "current-sha"
+      )
+
+      response = call(provider: "stub")
+
+      expect(response).not_to be_error
+      expect(payload(response)[:control_lease]).to include(id: lease.id, state: "released")
+    end
+  end
+
   it "honors operator revocation before restarting an existing session" do
     with_workspace do |workspace|
       session = RuntimeSession.create!(
@@ -444,8 +473,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       acquire_lifecycle(session)
       provider = instance_double(stub_runtime_provider_class)
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
-      expect(provider).to receive(:session_live?).with(session.id)
-        .and_raise(RuntimeSessionProviders::ConfigurationError, "provider process is missing")
+      expect(provider).to receive(:session_live?).with(session.id).at_least(:once).and_return(false, true)
       allow(provider).to receive(:stop_session).with(session.id)
       expect(provider).to receive(:start_session).once
         .with(workspace, hash_including(runtime_session: session))
@@ -468,7 +496,6 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       expect(launch).to include(launched: true)
       expect(inspection).to include(tree: [ { role: "main", name: "Syrus" } ])
       messages = session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }
-      expect(messages).to include(a_string_including("transitioned it to failed", "provider process is missing"))
       expect(messages).to include(a_string_including("startup provider operation succeeded"))
     end
   end
@@ -586,12 +613,43 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       )
       acquire_lifecycle(session)
 
+      provider = instance_double(stub_runtime_provider_class)
+      allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+      expect(provider).to receive(:stop_session).with(session.id).ordered
+      expect(provider).to receive(:start_session).ordered.and_return(pid: 123, port: 4000)
+
       body = payload(call(provider: "stub"))
 
       expect(body).to include(id: session.id, state: "running")
       expect(RuntimeSession.count).to eq(1)
       expect(session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("exceeded its durable deadline"))
+      expect(session.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("cleaned up any resource"))
       expect(session.current_runtime_operation).to include("kind" => "startup", "outcome" => "succeeded")
+    end
+  end
+
+  it "cleans up a resource left by failed supersession cleanup before retrying" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "failed",
+        metadata: {
+          "runtime_operation" => {
+            "id" => "failed-cleanup", "kind" => "stop", "state" => "completed",
+            "outcome" => "superseded_cleanup_failed"
+          }
+        }
+      )
+      acquire_lifecycle(session)
+      provider = instance_double(stub_runtime_provider_class)
+      allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+      expect(provider).to receive(:stop_session).with(session.id).ordered
+      expect(provider).to receive(:start_session).ordered.and_return(pid: 123, port: 4000)
+
+      expect(payload(call(provider: "stub"))).to include(id: session.id, state: "running")
+      expect(session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(
+        a_string_including("cleaned up any resource left")
+      )
     end
   end
 

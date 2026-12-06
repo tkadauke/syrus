@@ -19,6 +19,7 @@ RSpec.describe Mcp::Tools::RuntimeWaitTool do
   it "delegates provider-neutral wait conditions through inspection" do
     provider = instance_double(stub_runtime_provider_class)
     allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+    allow(provider).to receive(:session_live?).with(kind_of(Integer)).and_return(true)
     expect(provider).to receive(:inspect).with(
       kind_of(Integer),
       {

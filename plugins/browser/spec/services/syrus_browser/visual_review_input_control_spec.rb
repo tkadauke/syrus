@@ -23,6 +23,7 @@ RSpec.describe "Visual review input control of its own Runtime Session" do
 
   before do
     allow(Mcp::Tools).to receive(:run_from_context).with(context).and_return(run)
+    allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:session_live?).and_return(true)
     SyrusBrowser::SessionRegistry.session_factory = ->(_key) { browser_session }
   end
 
