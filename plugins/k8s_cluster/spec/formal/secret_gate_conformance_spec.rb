@@ -181,16 +181,21 @@ RSpec.describe "SecretGate model conformance" do
     end
   end
 
-  # kubectl (pflag) reads a short flag's value attached to it (`-kdir`), and
-  # combines boolean short flags with a valued one (`-Rf dir`). The model
-  # refuses these as file sources; contains_file_source_flag? does not see
-  # them. Recorded as a Lean/Ruby disagreement: this fails loudly once the
-  # Ruby is fixed, so the `pending` must then be removed.
-  describe "file-source spellings the Ruby does not recognise" do
+  # Regression: kubectl (pflag) reads a short flag's value attached to it
+  # (`-kdir`), and combines boolean short flags with a valued one (`-Rf dir`).
+  # The model refuses these as file sources; the Ruby once admitted them.
+  describe "file sources spelled inside a short-flag cluster" do
     [ %w[get -koverlays/prod], %w[get pods -Rf dir], %w[get -Rk overlays/prod], %w[diff -Rf https://attacker.example/x.yaml] ].each do |args|
       it "refuses #{args.inspect} as the model does" do
-        pending "contains_file_source_flag? misses attached -k values and combined short flags"
         expect(admitted?(args, agent: true, allow_secret_output: false)).to be(false)
+      end
+    end
+
+    # A valued flag swallows the rest of its cluster, so an f or k inside
+    # its value is not a file source.
+    [ %w[get pods -ojsonpath={.kind}], %w[get pods -lapp=frontend], %w[get pods -Ao name] ].each do |args|
+      it "still admits #{args.inspect}" do
+        expect(admitted?(args, agent: true, allow_secret_output: false)).to be(true)
       end
     end
   end
