@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "SdlcPipelineModel"
+
+[[lean_exe]]
+name = "sdlc_pipeline_oracle"
+root = "SdlcPipelineModel.Oracle"

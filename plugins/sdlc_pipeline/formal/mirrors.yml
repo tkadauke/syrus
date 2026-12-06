@@ -4,6 +4,26 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: SdlcPipelineModel/StagePlacement.lean
+  conformance:
+    mode: fixture
+    oracle: stage_placement
+    spec: spec/formal/stage_placement_conformance_spec.rb
+    domain: 'The model''s thirteen states are Job''s AASM states (the spec checks).
+      landed_sha is `present?`, driven as nil or a sha. successful_closure is closure_reason
+      in Epic::SUCCESSFUL_JOB_CLOSURE_REASONS; every other reason, including delivered
+      ones such as emergency_landed that the list leaves out, reads as false, and the
+      spec drives each listed reason plus nil, a declined and an unlisted delivered
+      reason. The model allows a successful closure on an active state, which the code
+      only reaches through history (reopening clears closure_reason): wider than the
+      code. Ruby takes any number of deployment stages; the model has two. Every stage
+      entry has the same matcher and the last match wins, so two stages capture the
+      order; zero or three or more stages are not driven. A status for a stage the
+      repository does not configure matches no entry, and one pass drives it. The spec
+      goes through Projection#call, whose own filter (finished Jobs only when finished
+      or updated in the last 30 days, at most 50 of them) is outside the model and
+      held satisfied. History does not call Stage.for: it reconstructs past columns
+      from reached_at and finished_at with its own stage_at, which this model does
+      not cover.'
   mirrors:
   - path: app/services/sdlc_pipeline/stage.rb
     owner: Stage
