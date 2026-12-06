@@ -1,0 +1,8 @@
+{"model": "host_allowlist", "mode": "fixture", "cases": [
+  {"input":{"boot":"authorization_off","hostname":true},"output":{"accepted":true,"configured":true,"hint":false,"read_only":true}},
+  {"input":{"boot":"authorization_off","hostname":false},"output":{"accepted":true,"configured":false,"hint":false,"read_only":true}},
+  {"input":{"boot":"listed","hostname":true},"output":{"accepted":true,"configured":true,"hint":false,"read_only":true}},
+  {"input":{"boot":"listed","hostname":false},"output":{"accepted":true,"configured":false,"hint":false,"read_only":true}},
+  {"input":{"boot":"not_listed","hostname":true},"output":{"accepted":false,"configured":false,"hint":true,"read_only":true}},
+  {"input":{"boot":"not_listed","hostname":false},"output":{"accepted":false,"configured":false,"hint":false,"read_only":true}}
+]}
