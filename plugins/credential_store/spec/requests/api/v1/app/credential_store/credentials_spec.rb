@@ -623,6 +623,37 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
     )
   end
 
+  # NY55 (operator decision A): a wrapper command may run longer than its
+  # two-minute lease. Its completion audit is still accepted afterwards --
+  # once, from the same runtime context, tool and credential -- instead of
+  # being refused, which left long commands unaudited and failed the CLI.
+  it "accepts a completion audit after the lease expired, still only once" do
+    job = Factories.job_with_run(user: operator, repository: repository, run_attrs: { state: "running" })
+    credential = create_credential(
+      scope_type: "repository", scope_id: repository.id, credential_type: "credential_store.url_token",
+      payload: "exec-secret-token", allowed_surfaces: [ "workflow" ], allowed_tools: [ "credential.exec" ]
+    )
+    token = McpInvocationContext.issue_for_app_run(job.runs.first, expires_in: 30.minutes)
+    post "/api/v1/app/credential_store/exec_material",
+      params: { credential_exec: { credential: credential.name, type: credential.credential_type, purpose: "deploy", target: { host: "github.com" } } },
+      headers: { "Authorization" => "Bearer #{token}" }
+    lease_id = parse_body.dig("lease", "lease_id")
+
+    travel 10.minutes
+    audit = ->(status) {
+      post "/api/v1/app/credential_store/exec/audit",
+        params: { credential_exec_audit: { credential: credential.name, lease_id: lease_id, tool_name: "credential.exec", exit_status: status, duration_ms: 600_000, mode: "env-var" } },
+        headers: { "Authorization" => "Bearer #{token}" }
+    }
+
+    audit.call(0)
+    expect(response).to have_http_status(:no_content)
+    expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(action: "use", result: "allowed", credential: credential)
+
+    audit.call(0)
+    expect(response).to have_http_status(:unprocessable_content)
+  end
+
   it "records generic exec completion audits with materialization mode" do
     job = Factories.job_with_run(user: operator, repository: repository, run_attrs: { state: "running" })
     credential = create_credential(

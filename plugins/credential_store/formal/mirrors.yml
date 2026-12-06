@@ -34,7 +34,7 @@ models:
   - path: app/controllers/api/v1/app/credential_store/leases_controller.rb
     owner: LeasesController
     method: validate_completion_audit!
-    sha: c15320d1b0a10c72
+    sha: 2d0e6ca3ff0290d6
   - path: app/controllers/api/v1/app/credential_store/leases_controller.rb
     owner: LeasesController
     method: audit_context_matches?

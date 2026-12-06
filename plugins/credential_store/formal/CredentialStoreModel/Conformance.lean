@@ -165,11 +165,12 @@ def models : List Model := [completionAudit, leaseGrant]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 #guard completionAudit.fixtureInputs.length == ttlCases.length + sequenceCases.length - 1
--- The five-minute command of `long_command_unaudited` records nothing.
-#guard (completionAuditAnswer ⟨none, [⟨true, true, 300⟩]⟩).recorded.isEmpty
+-- NY55 (A): the five-minute command of `long_command_audited` is recorded.
+#guard (completionAuditAnswer ⟨none, [⟨true, true, 300⟩]⟩).recorded.length == 1
 #guard [none, some (-5), some 0, some 1, some 30, some 121].map CompletionAudit.leaseTtl == [120, 1, 1, 1, 30, 120]
--- A thirty-second lease refuses at its thirtieth second.
-#guard (completionAuditAnswer ⟨some 30, [⟨true, true, 30⟩]⟩).recorded.isEmpty
+-- Expiry no longer refuses a completion: at and after a thirty-second lease's
+-- end it is still recorded.
+#guard (completionAuditAnswer ⟨some 30, [⟨true, true, 30⟩]⟩).recorded.length == 1
 #guard (completionAuditAnswer ⟨some 30, [⟨true, true, 29⟩]⟩).recorded.length == 1
 #guard (leaseGrantAnswer {}).toOption.isNone
 #guard (multisets [1, 2] 2) == [[], [1], [1, 1], [1, 2], [2], [2, 2]]

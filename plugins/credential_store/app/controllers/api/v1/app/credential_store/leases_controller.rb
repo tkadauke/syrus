@@ -294,9 +294,10 @@ module Api
             raise InvalidAudit, "lease does not belong to this runtime context" unless audit_context_matches?(event, context)
             raise InvalidAudit, "lease completion was already recorded" if ::CredentialStore::CredentialAccessEvent.exists?(completion_of_event: event)
 
-            expires_at = Time.iso8601(event.metadata.fetch("expires_at"))
-            raise InvalidAudit, "lease has expired" if Time.current >= expires_at
-
+            # No expiry check: a wrapper command may outlive its lease, and its
+            # completion still has to be recorded (once, from the same runtime
+            # context, tool and credential -- all checked above). The lease
+            # bounds handing out material, not reporting on its use.
             [ credential, event, exit_status ]
           rescue KeyError, ArgumentError
             raise InvalidAudit, "lease metadata is invalid"
