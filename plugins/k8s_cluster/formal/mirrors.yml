@@ -8,8 +8,12 @@ models:
   - path: app/services/k8s_cluster/kubectl.rb
     owner: Kubectl
     method: validate_inputs!
-    sha: bf66e5eeea7c05bc
+    sha: f166a0204dc26ce8
   - path: app/services/k8s_cluster/kubectl.rb
     owner: Kubectl
     method: secret_output_command?
     sha: f2ded0851da7e94c
+  - path: app/services/k8s_cluster/kubectl.rb
+    owner: Kubectl
+    method: contains_file_source_flag?
+    sha: b28f0905caea38a6

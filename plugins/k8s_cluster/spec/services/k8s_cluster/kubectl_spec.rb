@@ -285,6 +285,35 @@ RSpec.describe K8sCluster::Kubectl do
     expect(runner).not_to have_received(:call)
   end
 
+  # NY58 (operator decision A): -f/--filename and -k/--kustomize make kubectl
+  # read a path on the Syrus host or fetch a URL from it, so the read-only
+  # commands reject them for every caller. (`logs -f` is follow, rejected as
+  # streaming above.)
+  it "rejects file and kustomize sources on read commands for every caller" do
+    credential = create_credential(allowed_surfaces: %w[chat workflow api admin].uniq)
+    allow(runner).to receive(:call)
+
+    [
+      [ "get", "-f", "/etc/hosts" ],
+      [ "get", "-f/etc/hosts" ],
+      [ "get", "-f=/etc/hosts" ],
+      [ "describe", "--filename", "manifest.yaml" ],
+      [ "describe", "--filename=https://attacker.example/x.yaml" ],
+      [ "diff", "-f", "https://attacker.example/x.yaml" ],
+      [ "wait", "--for=condition=ready", "-f", "pod.yaml" ],
+      [ "get", "-k", "overlays/prod" ],
+      [ "get", "--kustomize=overlays/prod" ],
+      [ "get", "pods", "-R", "-f", "dir" ]
+    ].each do |args|
+      [ context, chat_context ].each do |caller|
+        expect {
+          described_class.call(context: caller, credential: credential.id, kube_context: "prod", args: args, allow_risky_command: true)
+        }.to raise_error(K8sCluster::Kubectl::InvalidCommand, /file|kustomize/), "#{args.inspect} was not rejected"
+      end
+    end
+    expect(runner).not_to have_received(:call)
+  end
+
   it "rejects mutating commands even when risky-command allowance is supplied" do
     credential = create_credential
 

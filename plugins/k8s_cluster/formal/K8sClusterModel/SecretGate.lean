@@ -16,8 +16,10 @@ raw-secret path (yes or no), caller (agent or operator) and
 to an agent (`agent_never_sees_secret_values`), and no mutating command is
 admitted (`read_only`).
 
-Not covered: `get`/`diff` with `-f`/`--filename` or `-k` read a local file
-or fetch a URL from the Syrus host. That is NY58.
+File and kustomize sources (`-f`/`--filename`, `-k`/`--kustomize`) made
+`get`/`diff`/`describe`/`wait` read a path on the Syrus host or fetch a URL
+from it; per the operator's NY58 decision they are now rejected for every
+caller (`no_host_file_or_url`; F241).
 -/
 
 namespace K8sClusterModel
@@ -34,6 +36,8 @@ structure Call where
   rawSecretPath : Bool
   agent : Bool
   allowSecretOutput : Bool
+  /-- `-f`/`--filename` or `-k`/`--kustomize` among the args. -/
+  fileSource : Bool
   deriving DecidableEq, Repr
 
 /-- `secret_output_command?`. -/
@@ -47,18 +51,23 @@ def secretOutput (c : Call) : Bool :=
 /-- `validate_inputs!` admits the call. -/
 def admitted (c : Call) : Bool :=
   c.cmd != .mutating &&
+    !c.fileSource &&
     !(c.agent && c.allowSecretOutput) &&
     !(secretOutput c && !c.allowSecretOutput)
 
 def bools : List Bool := [true, false]
 def calls : List Call :=
   [Cmd.get, .describe, .mutating].flatMap fun cmd => bools.flatMap fun s => [Fmt.name, .yaml, .none].flatMap fun f =>
-    bools.flatMap fun v => bools.flatMap fun r => bools.flatMap fun a => bools.map fun o => ⟨cmd, s, f, v, r, a, o⟩
+    bools.flatMap fun v => bools.flatMap fun r => bools.flatMap fun a => bools.flatMap fun o => bools.map fun fs => ⟨cmd, s, f, v, r, a, o, fs⟩
 
 theorem agent_never_sees_secret_values :
     calls.all (fun c => !(admitted c && c.agent) || !secretOutput c) = true := by native_decide
 
 theorem read_only : calls.all (fun c => !admitted c || c.cmd != .mutating) = true := by native_decide
+
+/-- NY58 (A): no admitted call reads a file or URL on the Syrus host, for any
+caller. -/
+theorem no_host_file_or_url : calls.all (fun c => !admitted c || !c.fileSource) = true := by native_decide
 
 end SecretGate
 end K8sClusterModel

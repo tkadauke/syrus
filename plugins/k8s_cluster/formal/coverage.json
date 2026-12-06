@@ -37,9 +37,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "get/diff/describe accept -f/--filename and -k, so kubectl reads a local path on the Syrus host or fetches a URL from it. kubectl runs in the Syrus app directory, so workspace manifests are not reachable by relative path anyway. NY58."
+      "status": "done",
+      "done_by": "F241",
+      "notes": "Per NY58 (A), -f/--filename and -k/--kustomize are rejected on every read command for every caller (logs -f is follow, already rejected as streaming). SecretGate.no_host_file_or_url."
     },
     {
       "id": "k8s-refresh-keeps-link",
@@ -71,7 +71,7 @@
         "C. Keep them, but allow only paths inside the agent's workspace and no URLs."
       ],
       "recommendation": "A. There is no working use for them today (wrong working directory), and they turn a read-only gate into a file-read and outbound-fetch primitive on the Syrus host. C can follow if diffing workspace manifests becomes a real need.",
-      "decision": ""
+      "decision": "A (2026-12-06, answered on the lean-plan site): reject -f/--filename/-k/--kustomize on the read commands for every caller. Done as F241."
     }
   ]
 }
