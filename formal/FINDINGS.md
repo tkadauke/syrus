@@ -12497,7 +12497,30 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   faster). No code change, so no invariant. Not rebased onto this branch
   yet; it touches no file the branch changes.
 
-Checked through main `d62db92a45`. Each loop iteration continues from there:
+- `6d56445a13`..`c3dfd0a604` (password reset): a new read-only `GET
+  auth/passwords/:token` validates a reset token, and `update_password` now
+  re-resolves the token under the user's row lock before writing.
+  - **Invariant:** a reset token changes the password at most once, and
+    validating it changes nothing.
+  - **Proof:** `formal/SyrusModel/PasswordReset.lean`
+    (`at_most_one_change`, `validate_is_read_only`,
+    `token_dies_with_the_change`; `before_double_use` shows the locked
+    re-check is what makes it single-use). Holds.
+  - Noted, pre-existing: the token travels in the URL path, which request
+    logs print in full (`filter_parameters` covers params, not paths);
+    the new GET adds a second such route.
+- `5f87614608`..`39b4a50959` (public language selection): the login and
+  passkey paths store a requested locale only when it is in
+  `User::LOCALES`; no engine invariant.
+- `085a6839f0` (deployment stage polling): an unavailable repository
+  content read is logged instead of failing the poll job; consistent with
+  the content-chain rule that `Unavailable` is never "absent".
+- `99e58b03f5`, `b9d5808269`: catalog refresh and a merge-train landing of
+  the above.
+
+  Rebased onto main `b9d5808269` (no overlapping files).
+
+Checked through main `b9d5808269`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 

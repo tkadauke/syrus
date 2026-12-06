@@ -1202,3 +1202,13 @@ models:
     owner: VisualReviewEvidenceGuard
     method: blocked_evidence_reason
     sha: 6d092ccecbcb3688
+- model: PasswordReset.lean
+  mirrors:
+  - path: app/controllers/api/v1/app/auth_controller.rb
+    owner: AuthController
+    method: update_password
+    sha: a4b38e14f90cbdf6
+  - path: app/controllers/api/v1/app/auth_controller.rb
+    owner: AuthController
+    method: validate_password
+    sha: 90091d72b03c1c25
