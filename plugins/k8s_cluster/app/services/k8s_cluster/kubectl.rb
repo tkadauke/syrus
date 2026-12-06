@@ -47,6 +47,10 @@ module K8sCluster
     ].freeze
     FORBIDDEN_FLAG_PREFIXES = FORBIDDEN_FLAGS.map { |flag| "#{flag}=" }.freeze
     FORBIDDEN_SHORT_FLAG_PREFIXES = %w[-s].freeze
+    FILE_SOURCE_SHORT_FLAGS = %w[f k].freeze
+    # Short flags (lower-cased, as normalized_args is) that take a value, so
+    # the rest of their cluster is that value rather than more flags.
+    VALUED_SHORT_FLAGS = %w[o l n c v s].freeze
     FORBIDDEN_CONTEXT_PREFIXES = %w[--context= --namespace=].freeze
     FORBIDDEN_NAMESPACE_PREFIXES = %w[--namespace= -n].freeze
 
@@ -244,11 +248,25 @@ module K8sCluster
       return false if command == "logs"
 
       normalized_args.any? do |arg|
-        arg == "-f" || arg.start_with?("-f") ||
-          arg == "--filename" || arg.start_with?("--filename=") ||
-          arg == "-k" || arg.start_with?("-k=") ||
-          arg == "--kustomize" || arg.start_with?("--kustomize=")
+        arg == "--filename" || arg.start_with?("--filename=") ||
+          arg == "--kustomize" || arg.start_with?("--kustomize=") ||
+          short_flag_cluster_names_file_source?(arg)
       end
+    end
+
+    # kubectl (pflag) reads a single-dash argument as a cluster of short
+    # flags: boolean ones combine (`-Rf dir`), and the first flag that takes a
+    # value swallows the rest of the cluster (`-kdir`, `-ojsonpath={.kind}`).
+    # Walk the cluster the same way, so a file source is found wherever it
+    # sits, and letters inside another flag's value are not mistaken for one.
+    def short_flag_cluster_names_file_source?(arg)
+      return false unless arg.match?(/\A-[^-]/)
+
+      arg[1..].each_char do |letter|
+        return true if FILE_SOURCE_SHORT_FLAGS.include?(letter)
+        return false if VALUED_SHORT_FLAGS.include?(letter) || letter == "="
+      end
+      false
     end
 
     def contains_all_namespaces_flag?

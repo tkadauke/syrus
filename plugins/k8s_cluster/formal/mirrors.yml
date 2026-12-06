@@ -9,24 +9,25 @@ models:
     oracle: secret_gate
     spec: spec/formal/secret_gate_conformance_spec.rb
     domain: 'The spec renders each of the 576 calls as three concrete argv from adversarial
-      spellings (-o name, -oname, --output=name, -o=name, repeated -o, -v=6, -v8, --v 10,
-      percent-encoded and upper-case --raw paths, -f x, -f=x, -fx, --filename=URL,
+      spellings (-o name, -oname, --output=name, -o=name, repeated -o, -v=6, -v8,
+      --v 10, percent-encoded and upper-case --raw paths, -f x, -f=x, -fx, --filename=URL,
       -k=dir, --kustomize dir, -R -f dir, upper case) and runs K8sCluster::Kubectl.call
       with a real credential; only the kubectl process (Kubectl.runner) is stubbed.
-      Agents are a Run or a chat context, the operator the admin surface. Outside the
-      model: (1) the model''s commands are get, describe and one mutating class. Every
-      other allowlisted read command (diff, wait, events, top, explain, api-resources,
+      Agents are a Run or a chat context, the operator the admin surface. Outside
+      the model: (1) the model''s commands are get, describe and one mutating class.
+      Every other allowlisted read command (diff, wait, events, top, explain, api-resources,
       version, auth can-i/whoami, logs) never counts as secret output, so it behaves
-      as a get of a non-secret resource; the spec checks that mapping. logs keeps -f
-      as follow and is refused as streaming instead. (2) Guards before the modelled
+      as a get of a non-secret resource; the spec checks that mapping. logs keeps
+      -f as follow and is refused as streaming instead. (2) Guards before the modelled
       decision (plugin disabled, blank args, a leading global flag, --context/--namespace/-n,
-      connection and identity flags, --all-namespaces with a namespace, streaming and
-      watch forms) only refuse, so they cannot admit a call the model refuses. (3) Known
-      gap, a Lean/Ruby disagreement: kubectl reads a short flag''s attached value (-kdir)
-      and combined short flags (-Rf dir, -Rk dir), which the model counts as file sources
-      but contains_file_source_flag? does not see, so Ruby admits get -koverlays/prod and
-      get pods -Rf dir. The spec records these as pending examples that fail once the
-      Ruby is fixed.'
+      connection and identity flags, --all-namespaces with a namespace, streaming
+      and watch forms) only refuse, so they cannot admit a call the model refuses.
+      (3) Short-flag clusters: kubectl reads a short flag''s attached value (-kdir)
+      and combines boolean short flags with a valued one (-Rf dir). contains_file_source_flag?
+      walks the cluster the same way, so these count as file sources, and letters
+      inside a valued flag''s value (-ojsonpath={.kind}) do not; the spec checks both.
+      A short flag the walk does not know is read as boolean, which can only refuse
+      more.'
   mirrors:
   - path: app/services/k8s_cluster/kubectl.rb
     owner: Kubectl
@@ -39,4 +40,4 @@ models:
   - path: app/services/k8s_cluster/kubectl.rb
     owner: Kubectl
     method: contains_file_source_flag?
-    sha: b28f0905caea38a6
+    sha: 1322a6d6724128c2
