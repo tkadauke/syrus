@@ -1395,6 +1395,26 @@ models:
     method: mark_failed!
     sha: 7c49fd4f42d23737
 - model: IsolatedRepro.lean
+  conformance:
+    mode: fixture
+    oracle: isolated_repro
+    spec: spec/formal/isolated_repro_conformance_spec.rb
+    domain: The fixture pins today's rule, dismissLatest (the most recent same-SHA
+      attempt decides), pending the open operator question NY60; if the answer changes
+      the rule, the model, this fixture and its spec must be regenerated together.
+      The model is one failing test's attempt sequence of up to four attempts, all at
+      the graded SHA. Attempts at another SHA are filtered out by the provider lookup
+      before the decision. More attempts only lengthen the sequence, and only the
+      last one is read. Several failing tests or grader Steps combine per test with
+      "every test's latest attempt did not reproduce", so each test is this model
+      once. The earlier guards (problem code, workflow, repository opt-in, landing
+      workflow, recorded head SHA, a grader Run with failing tests the grader exit
+      is explained by, no changed failing test file) all decline before the attempts
+      are read and are outside the model; the spec satisfies each of them. The failing
+      test list and the explained-by-tests check come from JUnit ingestion and are
+      stubbed on the real provider; the attempts are real records written through
+      the provider's own writer, and the decision runs through Adjudicators.call.
+      Two attempts recorded in the same instant are ordered by id, as recorded.
   mirrors:
   - path: app/services/adjudicators/isolated_repro_dismissal.rb
     owner: IsolatedReproDismissal
