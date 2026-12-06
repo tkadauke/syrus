@@ -61,7 +61,9 @@ module Mockups
         raise InvalidPath, "old_string appears #{occurrences} times in #{relative_path.inspect} -- pass replace_all: true or include more surrounding context to make it unique"
       end
 
-      updated = replace_all ? content.gsub(old_string, new_string) : content.sub(old_string, new_string)
+      # Block form: a replacement string would have its backslash sequences
+      # (\0, \&, \\) interpreted, altering JavaScript or regex text.
+      updated = replace_all ? content.gsub(old_string) { new_string } : content.sub(old_string) { new_string }
       if updated.bytesize > MAX_FILE_BYTES
         raise InvalidPath, "#{relative_path.inspect} would be #{updated.bytesize} bytes, over the #{MAX_FILE_BYTES}-byte scratch file limit"
       end
