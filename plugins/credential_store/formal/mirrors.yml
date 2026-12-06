@@ -4,6 +4,32 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: CredentialStoreModel/CompletionAudit.lean
+  conformance:
+    mode: fixture
+    oracle: completion_audit
+    spec: spec/formal/completion_audit_conformance_spec.rb
+    domain: >
+      The fixture pins the current rule that a completion arriving at or after
+      the lease's expiry is refused. Whether a long command's late completion
+      should be accepted instead is an open operator question; the model and
+      this fixture record today's behaviour, not a decision. expires_in reaches
+      the model as the integer Ruby's Integer() parses; a blank or non-integer
+      request is the model's none and takes the default (the spec drives "",
+      "soon" and "1.5"). issued_at and expires_at are stored to the second, so
+      a lease issued at a fractional second ends up to one second before
+      issued_at + ttl; the spec issues on a whole second. same_tool false is a
+      completion posted to the other wrapper's audit endpoint, whose lease
+      lookup filters by tool; a tool_name parameter naming another tool, a
+      blank lease_id, a malformed exit_status, an unknown lease id or a
+      credential reference that does not name the leased credential are
+      refused before the model's checks and are not modelled (the CLI posts
+      what it leased with). same_context false is another run of the same user
+      and repository; audit_context_matches? compares six ids, and a mismatch
+      in any one refuses the same way. exit_status only labels the recorded
+      use allowed or failed, never whether it is recorded. Two racing
+      submissions are serialised by the unique completion_of_event_id index
+      (RecordNotUnique answers 422); the spec submits one at a time, so the
+      fixture covers sequences of up to two submissions, not interleavings.
   mirrors:
   - path: app/controllers/api/v1/app/credential_store/leases_controller.rb
     owner: LeasesController
