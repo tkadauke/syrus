@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "cognitive-review",
+      "title": "Cognitive review notes",
+      "summary": "Review debt only goes down, and every surface counts it the same way."
+    }
+  ],
+  "items": [
+    {
+      "id": "cognitive-review-debt",
+      "area": "cognitive-review",
+      "title": "Review debt only goes down, and both counts of it agree",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "ReviewDebt",
+      "notes": "handled_stays_handled over every sequence of note operations; counts_agree (Note#open_for_pr_debt? and DebtRollup) and comment_never_adds_debt over every note state and set of up to two placed comments. The 'dismissed' state is declared but nothing sets it."
+    }
+  ],
+  "needs_you": []
+}

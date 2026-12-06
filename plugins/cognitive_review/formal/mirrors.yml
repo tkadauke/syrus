@@ -1,0 +1,39 @@
+# Which Ruby methods the cognitive_review Lean models mirror, with a hash of
+# each method source (Syrus::FormalMirrors). Paths are relative to the plugin
+# root, model names to this directory. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: CognitiveReviewModel/ReviewDebt.lean
+  mirrors:
+  - path: app/models/cognitive_review/note.rb
+    owner: Note
+    method: acknowledge!
+    sha: 0bbde05ed3f74c6b
+  - path: app/models/cognitive_review/note.rb
+    owner: Note
+    method: start_discussion!
+    sha: 828585779194481f
+  - path: app/models/cognitive_review/note.rb
+    owner: Note
+    method: add_discussion_entry!
+    sha: 93945ec2f0b3f1bc
+  - path: app/models/cognitive_review/note.rb
+    owner: Note
+    method: self.upsert_from_submission!
+    sha: 3ce50ac0c849b1f1
+  - path: app/models/cognitive_review/note.rb
+    owner: Note
+    method: self.review_comments_for
+    sha: 56a80b24c33d1cb4
+  - path: app/models/cognitive_review/note.rb
+    owner: Note
+    method: covered_by_user_comment_range?
+    sha: ca808a3b6580849d
+  - path: app/services/cognitive_review/debt_rollup.rb
+    owner: DebtRollup
+    method: covering_user_comments
+    sha: 7a2c1e777b178d8b
+  - path: app/services/cognitive_review/debt_rollup.rb
+    owner: DebtRollup
+    method: comment_covers_note?
+    sha: 3ce6c82ac938be25
