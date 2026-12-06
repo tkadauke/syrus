@@ -1,0 +1,9 @@
+{"model": "token_rotation", "mode": "fixture", "cases": [
+  {"input":{"fail":"none","operation":"rotate","refreshes":null},"output":{"held":1,"issued":null,"old_revoked_at_provider":true,"stored":null,"working":true}},
+  {"input":{"fail":"db_write","operation":"rotate","refreshes":null},"output":{"held":0,"issued":null,"old_revoked_at_provider":false,"stored":null,"working":true}},
+  {"input":{"fail":"provider_revoke","operation":"rotate","refreshes":null},"output":{"held":1,"issued":null,"old_revoked_at_provider":false,"stored":null,"working":true}},
+  {"input":{"fail":null,"operation":"refresh","refreshes":[true,true]},"output":{"held":null,"issued":2,"old_revoked_at_provider":null,"stored":2,"working":null}},
+  {"input":{"fail":null,"operation":"refresh","refreshes":[true,false]},"output":{"held":null,"issued":1,"old_revoked_at_provider":null,"stored":1,"working":null}},
+  {"input":{"fail":null,"operation":"refresh","refreshes":[false,true]},"output":{"held":null,"issued":1,"old_revoked_at_provider":null,"stored":1,"working":null}},
+  {"input":{"fail":null,"operation":"refresh","refreshes":[false,false]},"output":{"held":null,"issued":0,"old_revoked_at_provider":null,"stored":0,"working":null}}
+]}

@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "ConnectedAccountsModel"
+
+[[lean_exe]]
+name = "connected_accounts_oracle"
+root = "ConnectedAccountsModel.Oracle"

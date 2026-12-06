@@ -4,6 +4,32 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: ConnectedAccountsModel/TokenRotation.lean
+  conformance:
+    mode: fixture
+    oracle: token_rotation
+    spec: spec/formal/token_rotation_conformance_spec.rb
+    domain: >
+      Rotation: the model starts from an instance account holding an old token,
+      so the spec always rotates over a previous credential; a first connect has
+      nothing to revoke and record_revoke_failure returns without a previous.
+      Failures before the transaction (no admin, a provider without token entry,
+      a blank token, a token the provider's validate rejects, no API origins)
+      raise before any write or provider call and are not model inputs; an
+      identity lookup failure is rescued to a nil label. A db_write failure is
+      played at each of the transaction's four writes. The provider is
+      FakeProvider, whose revoke is observed and made to raise for
+      provider_revoke; a failure inside record_revoke_failure itself is rescued
+      and logged and is not varied. Refresh: the model's two refreshes run as two
+      real TokenMaintenance.call runs on stale copies of one account loaded before
+      either refreshes, so the second must refresh from the payload it re-reads
+      under the credential row lock; that MySQL serializes two connections on
+      that lock is the database's guarantee. The provider is a stand-in that
+      honours only its latest refresh token, fails a refresh with a transient or a
+      permanent error, and always returns a refresh token and validates healthy.
+      Tokens with no expires_at, or not yet inside REFRESH_WINDOW, are never
+      refreshed (validate only) and are outside the model, as are
+      refresh_credential! denials (a credential type the plugin does not own, a
+      revoked credential), which raise before the provider is asked.
   mirrors:
   - path: app/services/connected_accounts/token_broker.rb
     owner: TokenBroker
