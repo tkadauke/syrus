@@ -1,0 +1,15 @@
+# Which Ruby methods the achievements Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: AchievementsModel/UnlockOnce.lean
+  mirrors:
+  - path: app/models/achievements/unlock.rb
+    owner: Unlock
+    method: self.record!
+    sha: 2523dd83f8e91d17
+  - path: app/services/achievements/evaluation.rb
+    owner: Evaluation
+    method: evaluate
+    sha: 7b2f862c2adda516

@@ -6463,6 +6463,19 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M118. Each achievement is unlocked once per owner and never lost -- proved
+
+Found for formal/PLUGINS.md tier 3 (`achievements`). No bug.
+
+**Proof.** `plugins/achievements/formal/AchievementsModel/UnlockOnce.lean`:
+`exactly_one_unlock`, `one_created`, `never_lost` over every interleaving of
+two deliveries of one event; `no_index_duplicates` shows the unique
+`(definition_key, owner_key)` index is what keeps it so. A racer whose
+uniqueness validation runs after the winner committed raises
+`RecordInvalid` rather than `RecordNotUnique`; `Evaluation` skips it, which
+is the right outcome (the unlock exists), but logs it as an invalid
+definition outcome.
+
 ## M117. Agent memories are visible only to their owner or as published repository memories -- proved
 
 Found for formal/PLUGINS.md tier 3 (`agent_memory`). No bug.
