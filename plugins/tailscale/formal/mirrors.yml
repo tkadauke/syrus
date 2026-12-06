@@ -4,6 +4,30 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: TailscaleModel/HostAllowlist.lean
+  conformance:
+    mode: fixture
+    oracle: host_allowlist
+    spec: spec/formal/host_allowlist_conformance_spec.rb
+    domain: 'The model''s three boot states stand for every config.hosts list: empty
+      (host authorization off), a list that allows the tailnet hostname, or one that
+      does not. host_allowed? decides with ActionDispatch::HostAuthorization::Permissions,
+      the same class the middleware Rails built at boot uses, so the spec plays each
+      state with exact names, a leading-dot subdomain (one label only, so ".ts.net"
+      does not allow "a.b.ts.net"), Regexps, IPAddr ranges and exact IPs, and checks
+      acceptance against a real HostAuthorization built from the same list. The model''s
+      hostname Bool is `status&.dig("hostname").presence`: the spec drives a reported
+      name, a null name, a blank name, a container error and no endpoint (the last
+      three make RemoteStatus nil). The daemon''s hostname arrives without a trailing
+      dot (the tailscale-service container trims it). The container''s /status answer
+      is the only stub (WebMock and PluginRuntime::Services.endpoint_for), standing
+      in for tailscaled. Outside the model: the payload is not computed when the plugin
+      is disabled (the controller 404s first); the hint is the expression AdminTailscale.tsx
+      evaluates (allowed_host present and not allowed_host_configured), re-evaluated
+      over the JSON rather than rendered; status_is_read_only is checked as no config.hosts
+      mutation or reassignment and no database write besides the plugin router''s request
+      counter; a HostAuthorization exclude (production''s /up and /readyz) and X-Forwarded-Host
+      are request properties the payload does not see. before_runtime_edit_never_applied
+      is about the removed runtime sync and has no Ruby counterpart left.'
   mirrors:
   - path: app/services/tailscale/status_payload.rb
     owner: StatusPayload

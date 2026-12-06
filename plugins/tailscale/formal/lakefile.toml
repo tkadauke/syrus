@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "TailscaleModel"
+
+[[lean_exe]]
+name = "tailscale_oracle"
+root = "TailscaleModel.Oracle"
