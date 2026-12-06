@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "MuseAgentModel"
+
+[[lean_exe]]
+name = "muse_agent_oracle"
+root = "MuseAgentModel.Oracle"
