@@ -52,6 +52,7 @@ RSpec.describe SyrusBrowser::ScreenshotTool do
 
     before do
       runtime_session
+      allow_any_instance_of(SyrusBrowser::RuntimeSessionProvider).to receive(:session_live?).and_return(true)
       allow(session).to receive(:call_tool).and_return(image_response)
     end
 

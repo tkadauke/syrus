@@ -52,6 +52,22 @@ RSpec.describe RuntimeSessions::LivenessReconciler do
     expect(historical.map(&:state)).to eq(%w[stopped failed])
   end
 
+  it "does not probe while a provider call has a fresh durable heartbeat" do
+    runtime_session = session(state: "building")
+    runtime_session.update!(metadata: {
+      "runtime_operation" => {
+        "id" => "active-build", "state" => "active",
+        "deadline_at" => 1.minute.ago.iso8601, "heartbeat_at" => Time.current.iso8601
+      }
+    })
+    expect_any_instance_of(stub_runtime_provider_class).not_to receive(:session_live?)
+
+    result = described_class.reconcile!(runtime_session, use_cache: false)
+
+    expect(result).to be_live
+    expect(runtime_session.reload.state).to eq("building")
+  end
+
   it "uses each session's provider when reconciling multiple providers" do
     other_provider = Class.new(stub_runtime_provider_class) do
       def self.provider_key = "other"

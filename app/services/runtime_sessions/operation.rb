@@ -74,6 +74,10 @@ module RuntimeSessions
       true
     end
 
+    def self.provider_call_active?(operation)
+      operation&.fetch("state", nil) == "active" && !heartbeat_stale?(operation)
+    end
+
     def self.release_lease(session, lease_id)
       return if lease_id.blank?
 
