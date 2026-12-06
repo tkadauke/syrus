@@ -6205,6 +6205,19 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M111. The review-plan step never fails its workflow and leaves one PR comment -- proved
+
+Found for formal/PLUGINS.md tier 3 (`review_planning`). No bug.
+
+**Proof.** `plugins/review_planning/formal/ReviewPlanningModel/BestEffort.lean`:
+`never_fails_workflow` over every combination of PR-opened, opted-in,
+plan-recorded and agent outcome (submits, no tool call, step failure, Codex
+resume gone, unexpected error, parked on a question); `policy_is_needed`
+shows the step kind's `fail_policy: :advance` is what keeps an unexpected
+error from failing the workflow; `agent_only_when_wanted`; `one_comment`.
+The dispatcher's `:advance` branch is checked against the Ruby by the core
+CascadeReplay oracle.
+
 ## M110. A main commit's verdict never reads healthy on a missing or failing signal -- proved
 
 Found for formal/PLUGINS.md tier 3 (`main_branch_health`).
