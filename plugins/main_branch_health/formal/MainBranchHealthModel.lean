@@ -1,2 +1,3 @@
 import MainBranchHealthModel.Verdict
+import MainBranchHealthModel.RepairApproval
 import MainBranchHealthModel.Conformance

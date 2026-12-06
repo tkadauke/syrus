@@ -899,10 +899,10 @@ class LandingQueueProcessor
     # auto_merge_enabled=true the queue picks it up immediately.
     check_blocker.call({ key: "auto_merge_not_enabled" }) unless job.auto_merge_enabled?
     # NY56 (B): a rule's approval does not land past a pending evidence
-    # warning; a person's approval, the warning's dismissal, or an operator
-    # override does.
-    if job.approved_via_auto_rule? && WorkflowWarning.holds_automation?(job)
-      check_blocker.call({ key: "evidence_warning_pending" })
+    # warning; dismissing it, or an operator override for exactly these
+    # warnings, does.
+    if job.approved_via_auto_rule? && (warning_ids = WorkflowWarning.holding_automation_ids(job)).any?
+      check_blocker.call({ key: "evidence_warning_pending", params: { warning_ids: warning_ids } })
     end
     attention_blocker_key = ATTENTION_BLOCKER_KEYS[job.needs_attention_reason]
     check_blocker.call({ key: attention_blocker_key }) if attention_blocker_key

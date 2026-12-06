@@ -23,6 +23,13 @@ class WorkflowWarning < ApplicationRecord
     pending.where(job_id: job.id, kind: HOLDS_AUTOMATION_KINDS).exists?
   end
 
+  # The pending warnings holding the Job, in id order: they identify the
+  # landing blocker's instance, so an override decides about these warnings
+  # and no later one.
+  def self.holding_automation_ids(job)
+    pending.where(job_id: job.id, kind: HOLDS_AUTOMATION_KINDS).order(:id).pluck(:id)
+  end
+
   def pending? = state == "pending"
   def dismissed? = state == "dismissed"
 

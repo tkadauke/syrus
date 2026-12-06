@@ -771,7 +771,7 @@ creating `JobApproval` records. This is intentional: auto-approval means
 Syrus already validated the work through required graders, and requiring
 human sign-off on top of that would defeat the purpose.
 
-A visual review that approves without capturing usable screenshots raises a `visual_review_blocked_evidence` warning. While that warning is pending, auto-approval rules (including main branch repair auto-approval) do not approve the Job, and a Job a rule already approved does not land; the landing queue shows "Landing held: visual review approved without usable screenshots". A person releases it by approving the Job themselves, dismissing the warning, or overriding the landing blocker.
+A visual review that approves without capturing usable screenshots raises a `visual_review_blocked_evidence` warning. While that warning is pending, auto-approval rules (including main branch repair auto-approval) do not approve the Job, and a Job a rule already approved does not land; the landing queue shows "Landing held: visual review approved without usable screenshots". Before a rule approves the Job, a person can still approve it themselves; a person's approval is not held. Once a rule has approved it, dismissing the warning or overriding that landing blocker releases it. An override applies only to the warnings it was granted for, so a later warning holds the Job again.
 
 The default workflow is not a free-form per-repo template yet. In the
 current implementation, issue ingestion always starts the `initial`

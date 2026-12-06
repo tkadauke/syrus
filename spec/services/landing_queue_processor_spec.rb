@@ -1224,10 +1224,36 @@ RSpec.describe LandingQueueProcessor, :ci_only do
     end
 
     it "holds a rule-approved Job" do
-      job, = warned_job(via: "auto_rule")
+      job, warning = warned_job(via: "auto_rule")
 
       entry = described_class.entries(Job.where(id: job.id)).first
-      expect(entry.blocked_reason).to eq({ key: "evidence_warning_pending" })
+      expect(entry.blocked_reason).to eq({ key: "evidence_warning_pending", params: { warning_ids: [ warning.id ] } })
+    end
+
+    # An override is a decision about one warning. One granted for a warning
+    # that was then dismissed stays unused on the Job; it must not let a later
+    # warning through unseen.
+    it "does not let an override for an earlier warning release a later one" do
+      job, earlier = warned_job(via: "auto_rule")
+      job.update_columns(landing_blocker_override_key: "evidence_warning_pending",
+                         landing_blocker_override_params: { "warning_ids" => [ earlier.id ] })
+      earlier.dismiss!
+      later = WorkflowWarning.create!(
+        job: job, workflow: earlier.workflow, kind: VisualReviewEvidenceGuard::WARNING_KIND,
+        title: "Visual review completed with blocked evidence", severity: "medium", state: "pending"
+      )
+
+      entry = described_class.entries(Job.where(id: job.id)).first
+      expect(entry.blocked_reason).to eq({ key: "evidence_warning_pending", params: { warning_ids: [ later.id ] } })
+    end
+
+    it "lets an override for the pending warning release it" do
+      job, warning = warned_job(via: "auto_rule")
+      job.update_columns(landing_blocker_override_key: "evidence_warning_pending",
+                         landing_blocker_override_params: { "warning_ids" => [ warning.id ] })
+
+      entry = described_class.entries(Job.where(id: job.id)).first
+      expect(entry.blocked_reason.to_h[:key]).not_to eq("evidence_warning_pending")
     end
 
     it "releases it once the warning is dismissed" do
@@ -1235,14 +1261,14 @@ RSpec.describe LandingQueueProcessor, :ci_only do
       warning.dismiss!
 
       entry = described_class.entries(Job.where(id: job.id)).first
-      expect(entry.blocked_reason).not_to eq({ key: "evidence_warning_pending" })
+      expect(entry.blocked_reason.to_h[:key]).not_to eq("evidence_warning_pending")
     end
 
     it "does not hold a Job a person approved" do
       job, = warned_job(via: "operator")
 
       entry = described_class.entries(Job.where(id: job.id)).first
-      expect(entry.blocked_reason).not_to eq({ key: "evidence_warning_pending" })
+      expect(entry.blocked_reason.to_h[:key]).not_to eq("evidence_warning_pending")
     end
   end
 
