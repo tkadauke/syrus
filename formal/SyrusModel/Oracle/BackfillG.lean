@@ -1,16 +1,19 @@
 import SyrusModel.StackReplayRestore
+import SyrusModel.Agreement
 import SyrusModel.Oracle.Protocol
 
 /-!
-# Conformance backfill: replay restore
+# Conformance backfill: replay restore, retry enqueue
 
-One `fixture` model (formal/ORACLE.md). Each answer is the model's own
+Two `fixture` models (formal/ORACLE.md). Each answer is the model's own
 definition on decoded input, each fixture is every small input, and the field
 names are the ones the specs under `spec/formal/` read.
 
 * `stack_replay_restore`: `StackReplayRestore.run true` from a validated head
   on parent version 0, over every sequence of up to two pr_open passes against
   parent versions 0 to 2 with either validator outcome.
+* `retry_enqueue`: `Agreement.schedule true`, whether a scheduled
+  AutoRetryAttempt is left pending and whether a pending one has a driver.
 -/
 
 namespace SyrusModel
@@ -68,8 +71,34 @@ def stackReplayRestore : Model :=
   let o := stackReplayAnswer i
   o.head.validated && o.published.all fun t => t.all StackReplayRestore.Tree.validated
 
+/-! ## `retry_enqueue`: `AutoRetryAttempt#enqueue_retry_job!` -/
+
+structure RetryEnqueueInput where
+  /-- The queue accepts the AutoRetryJob (`perform_later` answers truthy). -/
+  accepted : Bool
+  deriving ToJson, FromJson
+
+structure RetryEnqueueOutput where
+  /-- The attempt is still pending. -/
+  pending : Bool
+  /-- `Agreement.Driven`: a pending attempt has a job that will run it. -/
+  driven : Bool
+  deriving ToJson, FromJson
+
+def retryEnqueueAnswer (i : RetryEnqueueInput) : RetryEnqueueOutput :=
+  match Agreement.schedule true i.accepted with
+  | .pending d => { pending := true, driven := d }
+  | _ => { pending := false, driven := true }
+
+def retryEnqueue : Model :=
+  Model.ofFn "retry_enqueue" .fixture retryEnqueueAnswer [⟨true⟩, ⟨false⟩]
+
+-- An unaccepted enqueue skips the attempt; an accepted one is driven.
+#guard !(retryEnqueueAnswer ⟨false⟩).pending
+#guard (retryEnqueueAnswer ⟨true⟩).driven
+
 /-- This module's models, in fixture order. -/
-def backfillGModels : List Model := [stackReplayRestore]
+def backfillGModels : List Model := [stackReplayRestore, retryEnqueue]
 
 #guard backfillGModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 
