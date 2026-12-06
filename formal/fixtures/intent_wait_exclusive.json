@@ -1,0 +1,18 @@
+{"model": "intent_wait_exclusive", "mode": "fixture", "cases": [
+  {"input":{"active_unit":true,"gates_pass":true,"managed_reason":true,"waiting":true},"output":{"active_unit_repair_clears":true,"ready_for_recheck":false,"recheck_clears":true,"with_active_unit":true}},
+  {"input":{"active_unit":true,"gates_pass":true,"managed_reason":false,"waiting":true},"output":{"active_unit_repair_clears":true,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":true}},
+  {"input":{"active_unit":false,"gates_pass":true,"managed_reason":true,"waiting":true},"output":{"active_unit_repair_clears":false,"ready_for_recheck":true,"recheck_clears":true,"with_active_unit":false}},
+  {"input":{"active_unit":false,"gates_pass":true,"managed_reason":false,"waiting":true},"output":{"active_unit_repair_clears":false,"ready_for_recheck":true,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":true,"gates_pass":false,"managed_reason":true,"waiting":true},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":true,"gates_pass":false,"managed_reason":false,"waiting":true},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":false,"gates_pass":false,"managed_reason":true,"waiting":true},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":false,"gates_pass":false,"managed_reason":false,"waiting":true},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":true,"gates_pass":true,"managed_reason":true,"waiting":false},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":true,"gates_pass":true,"managed_reason":false,"waiting":false},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":false,"gates_pass":true,"managed_reason":true,"waiting":false},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":false,"gates_pass":true,"managed_reason":false,"waiting":false},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":true,"gates_pass":false,"managed_reason":true,"waiting":false},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":true,"gates_pass":false,"managed_reason":false,"waiting":false},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":false,"gates_pass":false,"managed_reason":true,"waiting":false},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}},
+  {"input":{"active_unit":false,"gates_pass":false,"managed_reason":false,"waiting":false},"output":{"active_unit_repair_clears":false,"ready_for_recheck":false,"recheck_clears":false,"with_active_unit":false}}
+]}

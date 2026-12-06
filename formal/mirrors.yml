@@ -334,6 +334,27 @@ models:
       path is known to reach that state (the retry enqueuer revives Steps and creates
       their Runs in one transaction), so no scenario seeds it.'
 - model: IntentWaitExclusive.lean
+  conformance:
+    mode: fixture
+    oracle: intent_wait_exclusive
+    spec: spec/formal/intent_wait_exclusive_conformance_spec.rb
+    domain: >
+      Both classifiers select `waiting?` intents first and both repairs skip an
+      intent that is not waiting, so every other state (requested, satisfied,
+      failed, cancelled) is the model's waiting=false; the spec uses requested.
+      A non-waiting intent has no wait reason, so `managed_reason` only matters
+      while waiting. `gates_pass` is `intent_gates_pass?`, every gate of the
+      intent's definition; an unknown kind rescues to false, which is the
+      model's gates_pass=false. The spec fails the gates through the Dependency
+      gate; which gate fails does not change either classifier, and
+      `Scheduler.evaluate!` re-parks the intent on the failing gate, still
+      waiting, as the model says. `managed_reason` is covered by one reason the
+      `initial` definition's gates manage (dependency) and one they do not
+      (approval); other kinds differ only in which reasons are managed. An
+      active unit is one in ACTIVE_UNIT_STATES (the spec uses queued). The
+      classifiers read the reconciler's snapshot and the repairs re-read the
+      database; facts changing between the two is an interleaving, which the
+      model does not cover.
   mirrors:
   - path: app/services/work_engine/reconciler.rb
     owner: Reconciler
