@@ -36,6 +36,23 @@ RSpec.describe MainBranchRepairAutoApprover do
     )
   end
 
+  it "skips a repair job while a visual-review evidence warning is pending" do
+    job = repair_job
+    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "succeeded")
+    WorkflowWarning.create!(
+      job: job, workflow: workflow, kind: "visual_review_blocked_evidence",
+      title: "Visual review completed with blocked evidence", severity: "medium", state: "pending"
+    )
+
+    expect(LandingQueueProcessor).not_to receive(:try_land!)
+
+    result = described_class.call(job)
+
+    expect(result).not_to be_approved
+    expect(result.reason).to eq("evidence_warning_pending")
+    expect(job.reload).to be_implemented
+  end
+
   it "skips repair jobs when the repository setting is disabled" do
     repository.update!(main_branch_repair_auto_approve: false)
     job = repair_job

@@ -433,6 +433,7 @@
   "blocked_reasons": {
     "landing_paused": "Landing pausiert",
     "landing_paused_main_broken": "Landing pausiert: Hauptbranch defekt",
+    "evidence_warning_pending": "Landing angehalten: visuelle Prüfung ohne brauchbare Screenshots freigegeben",
     "manual_pause": "Manuell pausiert",
     "provider_availability": "Provider-Verfügbarkeit pausiert",
     "admission_control": "Zulassungskontrolle",

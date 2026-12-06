@@ -302,4 +302,43 @@ RSpec.describe AutoApprovalRule do
 
     expect(job.reload.state).to eq("landing")
   end
+
+  # NY56 (B): a visual review that approved without usable screenshots leaves
+  # a soft warning. While it stands, no rule approves the Job: a person has to
+  # look, by approving it themselves or by dismissing the warning.
+  # formal/SyrusModel/VisualReviewEvidence.lean.
+  describe "while a visual-review evidence warning is pending" do
+    def evidence_warning!(job, step, state: "pending")
+      WorkflowWarning.create!(
+        job: job, workflow: step.workflow, step: step,
+        kind: VisualReviewEvidenceGuard::WARNING_KIND,
+        title: "Visual review completed with blocked evidence", severity: "medium", state: state
+      )
+    end
+
+    it "declines to approve" do
+      repository.update!(auto_approve_mode: "if_graders_pass")
+      job = approvable_job
+      step = build_grade_context(job)
+      evidence_warning!(job, step)
+
+      result = described_class.for(job).apply_after_grader_success!(step)
+
+      expect(result).not_to be_approved
+      expect(result.reason).to eq("evidence_warning_pending")
+      expect(job.reload.approved_via).to be_nil
+    end
+
+    it "approves once the warning is dismissed" do
+      repository.update!(auto_approve_mode: "if_graders_pass")
+      job = approvable_job
+      step = build_grade_context(job)
+      evidence_warning!(job, step).dismiss!
+
+      result = described_class.for(job).apply_after_grader_success!(step)
+
+      expect(result).to be_approved
+      expect(job.reload.approved_via).to eq("auto_rule")
+    end
+  end
 end

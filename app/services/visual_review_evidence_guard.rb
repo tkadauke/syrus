@@ -46,6 +46,11 @@ class VisualReviewEvidenceGuard
     new(job: job, prompt: prompt, artifacts: artifacts).validate_visual_diff_after_artifacts
   end
 
+  # The workflow warning a visual review records when it approved without
+  # usable evidence. While it is pending, rules neither approve nor land the
+  # Job (WorkflowWarning::HOLDS_AUTOMATION_KINDS).
+  WARNING_KIND = "visual_review_blocked_evidence".freeze
+
   def self.blocked_evidence_reason(job:, artifacts:, verdict:, critique:, prompt: nil)
     new(job: job, prompt: prompt, artifacts: artifacts).blocked_evidence_reason(verdict: verdict, critique: critique)
   end

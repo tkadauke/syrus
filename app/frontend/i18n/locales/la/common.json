@@ -433,6 +433,7 @@
   "blocked_reasons": {
     "landing_paused": "Landing suspensa",
     "landing_paused_main_broken": "Landing suspensa: ramus principalis fractus",
+    "evidence_warning_pending": "Landing retenta: recognitio visualis sine imaginibus utilibus probata",
     "manual_pause": "Manu intermissum",
     "provider_availability": "Intermissio ob praebitorem indisponibilem",
     "admission_control": "Admissio cursus",

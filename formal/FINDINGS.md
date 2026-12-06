@@ -5165,6 +5165,38 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F244. A visual review approved without screenshots still auto-approved and landed -- fixed (NY56 = B)
+
+Follows F228; the operator chose option B.
+
+**Invariant.** A Job does not land on a rule's approval while a
+`visual_review_blocked_evidence` warning is pending, unless a person
+overrode the landing blocker.
+
+**Counterexample.** F228 made the screenshotless approval raise the warning,
+but nothing read it: `AutoApprovalRule` approved the Job after its graders
+passed and `LandingQueueProcessor` landed it, so the change reached main
+without anyone seeing it (`EvidenceHold.before_rule_lands_unseen`).
+
+**Fix.** `WorkflowWarning::HOLDS_AUTOMATION_KINDS` names the kind
+(`VisualReviewEvidenceGuard::WARNING_KIND`) and
+`WorkflowWarning.holds_automation?(job)` asks for a pending one.
+`AutoApprovalRule#approve_after_grader_success!` and
+`MainBranchRepairAutoApprover#call` decline with `evidence_warning_pending`;
+`LandingQueueProcessor#blockage_for` blocks a Job approved `via: auto_rule`
+with the overridable `evidence_warning_pending` key (localized in en/de/la).
+A person's approval is not held; dismissing the warning or a landing
+override releases the Job. Documented in the website configuration
+reference, the workflow-warnings doc and the visual-review doc. Specs first:
+"declines to approve", "approves once the warning is dismissed", "holds a
+rule-approved Job", "releases it once the warning is dismissed", "does not
+hold a Job a person approved", and the main-branch-repair decline.
+
+**Proof.** `formal/SyrusModel/EvidenceHold.lean`, over every sequence of up
+to six events (raise, dismiss, rule approval, person approval, override,
+landing): `rule_landing_needs_person`, `no_rule_approval_while_pending`,
+`dismissal_releases`, `person_approval_releases`.
+
 ## F243. Tailscale's tailnet hostname comes from boot configuration, with an admin hint -- done (NY59 = B)
 
 Follows F239; the operator chose option B.

@@ -314,7 +314,7 @@ models:
   - path: app/services/auto_approval_rule.rb
     owner: AutoApprovalRule
     method: approve_after_grader_success!
-    sha: 45460b21947b840f
+    sha: 06a28faff7d0ae83
 - model: EpicTurn.lean
   conformance:
     mode: fixture
@@ -1270,3 +1270,17 @@ models:
     owner: Operation
     method: call_provider_with_control
     sha: 01ba60879bb07ec5
+- model: EvidenceHold.lean
+  mirrors:
+  - path: app/models/workflow_warning.rb
+    owner: WorkflowWarning
+    method: self.holds_automation?
+    sha: 42f7756e3e77b25c
+  - path: app/services/auto_approval_rule.rb
+    owner: AutoApprovalRule
+    method: approve_after_grader_success!
+    sha: 06a28faff7d0ae83
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: blockage_for
+    sha: 56905fa1e307b468

@@ -5,6 +5,11 @@
 # frontend code required per new kind. Grader side-effect detection
 # (Steps::Grader) is the first consumer; see config/syrus_docs/workflow_warnings.md.
 module WorkflowWarnings
+  # Whether a pending warning holds automatic approval and landing of the Job.
+  def self.holds_automation?(job)
+    WorkflowWarning.holds_automation?(job)
+  end
+
   def self.record!(workflow:, kind:, title:, step: nil, severity: "medium", evidence: nil, suggested_prompt: nil)
     WorkflowWarning.create!(
       workflow: workflow,
