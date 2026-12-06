@@ -1,0 +1,8 @@
+{"model": "issue_ingestion", "mode": "fixture", "cases": [
+  {"input":{"events":[{"event":"snapshot","poll":0},{"event":"create","poll":0},{"event":"snapshot","poll":1},{"event":"create","poll":1}]},"output":{"jobs":1}},
+  {"input":{"events":[{"event":"snapshot","poll":0},{"event":"snapshot","poll":1},{"event":"create","poll":0},{"event":"create","poll":1}]},"output":{"jobs":1}},
+  {"input":{"events":[{"event":"snapshot","poll":0},{"event":"snapshot","poll":1},{"event":"create","poll":1},{"event":"create","poll":0}]},"output":{"jobs":1}},
+  {"input":{"events":[{"event":"snapshot","poll":1},{"event":"snapshot","poll":0},{"event":"create","poll":0},{"event":"create","poll":1}]},"output":{"jobs":1}},
+  {"input":{"events":[{"event":"snapshot","poll":1},{"event":"snapshot","poll":0},{"event":"create","poll":1},{"event":"create","poll":0}]},"output":{"jobs":1}},
+  {"input":{"events":[{"event":"snapshot","poll":1},{"event":"create","poll":1},{"event":"snapshot","poll":0},{"event":"create","poll":0}]},"output":{"jobs":1}}
+]}
