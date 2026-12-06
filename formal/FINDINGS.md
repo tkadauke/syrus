@@ -12575,7 +12575,26 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 
   Rebased onto main `b9d5808269` (no overlapping files).
 
-Checked through main `b9d5808269`. Each loop iteration continues from there:
+- `5b971db8ea`..`d8bef3b0c6` (runtime control leases): agent provider
+  mutations (start, stop, build/reload) now need the agent's exact runtime
+  control lease. The lease is re-checked under the session row lock when
+  the operation begins, and again inside a per-session `ControlBarrier`
+  (MySQL `GET_LOCK`) right before dispatch. Operator abort takes the same
+  barrier before revoking.
+  - **Invariant:** no provider mutation is dispatched after an operator
+    abort has returned, and every dispatch had an active lease.
+  - **Proof:** `formal/SyrusModel/RuntimeAbortBarrier.lean`
+    (`no_dispatch_after_abort`, `abort_revokes_or_reports_busy`,
+    `dispatch_had_a_lease`; `before_dispatch_after_abort` shows the barrier
+    is what keeps it so). Holds.
+  - **Liveness, by design:** the barrier waits one second; an abort that
+    finds it held by a longer mutation answers 503 "runtime control busy"
+    without revoking, and the operator retries.
+
+  Rebased onto main `d8bef3b0c6` (only the website features page changed on
+  both sides; merged cleanly).
+
+Checked through main `d8bef3b0c6`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
