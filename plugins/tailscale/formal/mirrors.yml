@@ -1,0 +1,15 @@
+# Which Ruby methods the tailscale Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: TailscaleModel/HostAllowlist.lean
+  mirrors:
+  - path: app/services/tailscale/host_allowlist.rb
+    owner: HostAllowlist
+    method: sync
+    sha: 5fa2416ec9ab92ff
+  - path: app/services/tailscale/callbacks.rb
+    owner: Callbacks
+    method: on_tick
+    sha: fba0ce47703091a0

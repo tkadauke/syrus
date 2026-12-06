@@ -1,0 +1,43 @@
+{
+  "areas": [
+    {
+      "id": "tailscale",
+      "title": "Tailscale",
+      "summary": "Requests over the tailnet pass host authorization."
+    }
+  ],
+  "items": [
+    {
+      "id": "tailscale-host-allowed",
+      "area": "tailscale",
+      "title": "Requests over the tailnet hostname pass Rails host authorization",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "liveness",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "Does not hold: HostAllowlist.sync appends to config.hosts after the HostAuthorization middleware copied it (the stack is built before after_initialize and ticks run in the worker). Confirmed on a booted app. HostAllowlist.snapshot_never_allows_late_host. Fix design is NY59. Not in use in production (no auth key)."
+    }
+  ],
+  "needs_you": [
+    {
+      "id": "NY59",
+      "item": "tailscale-host-allowed",
+      "title": "How should Tailscale make its tailnet hostname pass host authorization?",
+      "context": "The Tailscale plugin tries to allow its tailnet hostname by appending it to Rails' config.hosts at boot, on enable and every 30 seconds. That never works: Rails copies config.hosts into the HostAuthorization middleware when the middleware stack is built, before plugin boot callbacks run, and the 30-second tick runs in the job worker, not the web processes. Confirmed on a booted app: the host is in config.hosts but the middleware rejects it. So with host authorization on (production), requests over the tailnet name are blocked unless the operator also lists it in SYRUS_ALLOWED_HOSTS. Tailscale is experimental and not enabled in production today. A Proc in config.hosts is consulted per request, which allows a live fix.",
+      "options": [
+        "A. Core adds one live matcher to config.hosts in production.rb that asks plugins for extra allowed hosts through a new provider point; Tailscale provides it from names its tick writes to the shared cache. Remove the config.hosts mutation.",
+        "B. Drop the automatic allowlist and document that the tailnet hostname goes in SYRUS_ALLOWED_HOSTS (the admin page can show the exact value to add).",
+        "C. Leave it as it is."
+      ],
+      "recommendation": "B now, A if Tailscale graduates from experimental. B is a docs-and-UI change with no new core surface, and it is honest about what works today; A is the right shape once more than one plugin needs dynamic hosts.",
+      "decision": ""
+    }
+  ]
+}
