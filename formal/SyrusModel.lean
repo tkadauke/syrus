@@ -125,6 +125,7 @@ import SyrusModel.Oracle.BackfillF
 import SyrusModel.Oracle.BackfillI
 import SyrusModel.Oracle.BackfillJ
 import SyrusModel.Oracle.BackfillL
+import SyrusModel.Oracle.BackfillH
 import SyrusModel.GithubFileAnswer
 import SyrusModel.IssueIngestion
 import SyrusModel.ExecutionRouting

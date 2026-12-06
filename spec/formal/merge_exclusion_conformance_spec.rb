@@ -1,0 +1,202 @@
+require "rails_helper"
+require "ostruct"
+
+# Conformance (formal/ORACLE.md): formal/fixtures/merge_exclusion.json is
+# `lake exe syrus_oracle fixture merge_exclusion`
+# (formal/SyrusModel/Oracle/BackfillH.lean). Each case names three writers of
+# one landing branch in landing-start order -- two landing lanes and a hotfix
+# sync publish, a promotion publish or an emergency land -- and a schedule of
+# turns. The oracle says what each turn does under the merge lock and who holds
+# the lock after it; its traces are proved free of a write between a lane's
+# base check and its merge (MergeExclusion.lean).
+#
+# Every writer here is its real entry point running in its own Fiber:
+# Steps::AutoMerge#call, Steps::HotfixSyncPublish#call,
+# Steps::PromotionPublish#call and EmergencyLand::Lander.land. A writer pauses
+# at the model's event boundaries: when it is refused the lock (the merge-lock
+# poll's sleep), when its code first runs under the lock (`acquire`), at the
+# lane's base check, and at its write (the lane's merge, the publish's push,
+# the emergency land's merge). A writer's `release` is its entry point
+# returning. Fibers replay every schedule deterministically in one thread; the
+# holder after each turn is read from the active WorkUnitLock rows, never from
+# the spec's own bookkeeping.
+RSpec.describe "MergeExclusion model conformance" do
+  cases = FormalConformance.cases("merge_exclusion")
+
+  let(:user) { Factories.user(github_token: "ghp_test") }
+  let(:repository) do
+    Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main", auto_merge_enabled: true)
+  end
+  let(:key) { "merge:repository:#{repository.id}" }
+  let(:client) { instance_double(GithubClient) }
+  let(:git) { instance_double(GitRunner) }
+  let(:workspace) { instance_double(WorkflowWorkspace, setup: nil, branch_name: "syrus/publish", path: Pathname.new("/tmp/workspace")) }
+
+  # Writer index of the handler or lander now running, and the event log.
+  let(:recorder) { { events: [], current: nil } }
+
+  def holder(writers)
+    lock = WorkUnitLock.active.find_by(lock_key: key)
+    return nil unless lock
+
+    writers.index { |writer| writer[:unit_id] == lock.work_unit_id } ||
+      writers.index { |writer| writer[:kind] == "emergency_land" && lock.work_unit.kind == "emergency_land" }
+  end
+
+  # Records one model event and pauses the writer until its next turn.
+  def event!(name)
+    recorder[:events] << [ recorder[:current], name ]
+    Fiber.yield(name)
+  end
+
+  def started_at(index) = Time.zone.parse("2026-01-01 00:00") + index.hours
+
+  def lane!(index)
+    job = Factories.job(user: user, repository: repository, pr_number: 100 + index, branch_name: "syrus/issue-#{index}-1")
+    workflow = Workflows::AutoMerge.instantiate(job: job)
+    unit = attach_work_unit(workflow, state: "running")
+    unit.update!(started_at: started_at(index))
+    step = workflow.steps.last
+    step.update_columns(state: "running")
+    run = Run.create!(job: job, step: step, trigger_kind: "auto_merge")
+    { kind: "lane", unit_id: unit.id, step_id: step.id, run_id: run.id }
+  end
+
+  def publish!(index, kind)
+    job = Job.create!(user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Publish #{index}")
+    workflow_kind, step_kind, source = kind == "hotfix_sync_publish" ? %w[hotfix_sync hotfix_sync_publish release] : %w[promotion promotion_publish develop]
+    workflow = WorkUnits::Launcher.instantiate(
+      kind: workflow_kind, job: job,
+      artifacts: { "#{workflow_kind}_source_branch" => source, "#{workflow_kind}_target_branch" => "main" }
+    )
+    workflow.work_unit.update!(started_at: started_at(index))
+    step = workflow.steps.find_by!(kind: step_kind)
+    step.update_columns(state: "running")
+    run = Run.create!(job: job, step: step, trigger_kind: workflow_kind)
+    { kind: kind, unit_id: workflow.work_unit.id, step_id: step.id, run_id: run.id }
+  end
+
+  def emergency!(index)
+    chat = ChatSession.create!(user: user, repository: repository, mode: "coding", coding_checkout_branch: "syrus/emergency-#{index}")
+    job = Factories.job(user: user, repository: repository, state: "coding", linked_chat_id: chat.id,
+      branch_name: "syrus/emergency-#{index}", issue_title: "Fix the incident")
+    stub_repository_history(repository, base: "main", head: job.branch_name, commits: [ { sha: "abc123" } ], merge_base_sha: "base")
+    allow(client).to receive(:pull_request).with("acme/widgets", 900, bypass_cache: true).and_return(OpenStruct.new(
+      mergeable: true,
+      head: OpenStruct.new(sha: "headsha123", ref: job.branch_name, repo: OpenStruct.new(full_name: repository.slug)),
+      base: OpenStruct.new(ref: "main")
+    ))
+    { kind: "emergency_land", job_id: job.id }
+  end
+
+  # The writer's whole entry point; returns when it has released the lock.
+  def entry_point(writer)
+    case writer[:kind]
+    when "lane", "hotfix_sync_publish", "promotion_publish"
+      run = Run.find(writer[:run_id])
+      handler = { "lane" => Steps::AutoMerge, "hotfix_sync_publish" => Steps::HotfixSyncPublish,
+                  "promotion_publish" => Steps::PromotionPublish }.fetch(writer[:kind]).new(run)
+      allow(handler).to receive(:sleep) { Fiber.yield(:blocked) }
+      if writer[:kind] == "lane"
+        allow(handler).to receive_messages(waiting_for_parent_merge?: false, settle_transient_mergeability: nil)
+        # The lane's landing sequence: the base check, then the merge.
+        allow(handler).to receive(:land) do
+          event!("acquire")
+          event!("check")
+          event!("write")
+        end
+      else
+        allow(handler).to receive_messages(workspace: workspace, streaming_git: git)
+      end
+      handler.call
+      Step.find(writer[:step_id]).update_columns(state: "succeeded")
+    when "emergency_land"
+      EmergencyLand::Lander.land(job: Job.find(writer[:job_id]), user: user, client: client,
+        sleeper: ->(_) { Fiber.yield(:blocked) })
+    end
+  end
+
+  before do
+    Steps::MergeLockControl.merge_lock_wait = 1.hour
+    Steps::MergeLockControl.merge_lock_poll = 1
+    allow(Feature).to receive(:emergency_land_enabled?).and_return(true)
+    allow(GithubClient).to receive(:for).and_return(client)
+    allow(client).to receive(:access_token).and_return("token")
+    allow(client).to receive(:open_pull_request_for_head).and_return(nil)
+    allow(client).to receive(:create_pull_request).and_return(OpenStruct.new(number: 900))
+    allow(client).to receive(:merge_pull_request) do
+      event!("acquire")
+      event!("write")
+      OpenStruct.new(merged: true, sha: "mergedsha123")
+    end
+    allow(DeliveryPolicy).to receive(:for).and_call_original
+    allow(DeliveryPolicy).to receive(:for).with(repository: repository).and_return(
+      instance_double(DeliveryPolicy, hotfix_sync_mode: "auto", promotion_mode: "direct",
+        requires_operator_approval_for_promotion?: false, job_landing_branch: "main")
+    )
+    allow_any_instance_of(Repository).to receive(:authenticated_push_url).and_return("https://push.example/repo.git")
+    allow(git).to receive(:run).with("push", "https://push.example/repo.git", "HEAD:refs/heads/main", chdir: "/tmp/workspace") do
+      event!("acquire")
+      event!("write")
+    end
+  end
+
+  after do
+    Steps::MergeLockControl.merge_lock_wait = nil
+    Steps::MergeLockControl.merge_lock_poll = nil
+  end
+
+  def replay(writers, schedule)
+    recorder[:events].clear
+    fibers = writers.each_with_index.map do |writer, index|
+      Fiber.new do
+        recorder[:current] = index
+        entry_point(writer)
+        recorder[:events] << [ index, "release" ]
+        :done
+      end
+    end
+    schedule.map do |index|
+      before = recorder[:events].size
+      recorder[:current] = index
+      result = fibers.fetch(index).resume
+      taken = recorder[:events][before..]
+      expect(taken.map(&:first)).to all(eq(index))
+      expect(taken.size).to be <= 1
+      event = taken.empty? ? result.to_s : taken.first.last
+      [ event, holder(writers) ]
+    end
+  end
+
+  it "covers every writer kind and every schedule of six turns" do
+    expect(cases.size).to eq(4592)
+    expect(cases.map { |c| c["writers"] }.uniq.size).to eq(7)
+    expect(cases.flat_map { |c| c["events"] }.uniq).to match_array(%w[acquire blocked check write release])
+    expect(cases).to all(include("valid" => true, "intruded" => false))
+  end
+
+  cases.group_by { |c| c["writers"] }.each do |writers, examples|
+    it "takes the model's turns for #{writers.join(', ')} under every schedule" do
+      built = writers.each_with_index.map do |kind, index|
+        case kind
+        when "lane" then lane!(index)
+        when "emergency_land" then emergency!(index)
+        else publish!(index, kind)
+        end
+      end
+
+      mismatches = []
+      examples.each do |example|
+        observed = nil
+        ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
+          observed = replay(built, example["schedule"])
+          raise ActiveRecord::Rollback
+        end
+        expected = example["events"].zip(example["holders"])
+        mismatches << { schedule: example["schedule"], expected:, observed: } unless observed == expected
+      end
+
+      expect(mismatches.first(3)).to eq([])
+    end
+  end
+end
