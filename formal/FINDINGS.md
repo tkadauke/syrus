@@ -6205,6 +6205,15 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M112. The review workspace shows the commit the review gates judge -- proved
+
+Found for formal/PLUGINS.md tier 3 (`review_workspace`). No bug.
+
+**Proof.** `plugins/review_workspace/formal/ReviewWorkspaceModel/CurrentHead.lean`:
+`matches_barrier` (`CurrentHead` equals `ImmutableReviewHeadBarrier.reviewed_head_sha`
+of the newest workflow that has one) and `absent_only_when_unknown`, for
+every Job of up to two workflows with up to two succeeded mutation steps each.
+
 ## M111. The review-plan step never fails its workflow and leaves one PR comment -- proved
 
 Found for formal/PLUGINS.md tier 3 (`review_planning`). No bug.
