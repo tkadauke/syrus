@@ -1,12 +1,13 @@
 import SyrusModel.StackReplayRestore
 import SyrusModel.Agreement
 import SyrusModel.IssueIngestion
+import SyrusModel.ExecutionRouting
 import SyrusModel.Oracle.Protocol
 
 /-!
-# Conformance backfill: replay restore, retry enqueue, issue ingestion
+# Conformance backfill: replay restore, retry enqueue, issue ingestion, routing
 
-Three `fixture` models (formal/ORACLE.md). Each answer is the model's own
+Four `fixture` models (formal/ORACLE.md). Each answer is the model's own
 definition on decoded input, each fixture is every small input, and the field
 names are the ones the specs under `spec/formal/` read.
 
@@ -17,6 +18,8 @@ names are the ones the specs under `spec/formal/` read.
   AutoRetryAttempt is left pending and whether a pending one has a driver.
 * `issue_ingestion`: `IssueIngestion.run true` over each of the six
   interleavings of two polls of one new issue.
+* `execution_routing`: `ExecutionRouting.route` over every list of up to three
+  provider answers, fail-closed or not.
 -/
 
 namespace SyrusModel
@@ -143,8 +146,47 @@ def issueIngestion : Model :=
 #guard IssueIngestion.interleavings.all fun es =>
   (issueIngestionAnswer ⟨es.map ingestionEventToJson⟩).toOption.map (·.jobs) == some 1
 
+/-! ## `execution_routing`: `Execution::Router#run` (`backend_for`, `authorize!`) -/
+
+def routingAnswerTable : List (ExecutionRouting.Ans × String) :=
+  [(.yes, "available"), (.no, "unavailable"), (.dbError, "database_error"), (.otherError, "other_error")]
+instance : ToJson ExecutionRouting.Ans := ⟨enumToJson routingAnswerTable⟩
+instance : FromJson ExecutionRouting.Ans := ⟨enumFromJson "provider answer" routingAnswerTable⟩
+
+structure ExecutionRoutingInput where
+  /-- The request's workload policy is fail-closed. -/
+  fail_closed : Bool
+  /-- Each enabled `:execution_backend` provider's `available_for?`, in registry order. -/
+  providers : List ExecutionRouting.Ans
+  deriving ToJson, FromJson
+
+structure ExecutionRoutingOutput where
+  /-- `"provider"`, `"local"`, `"backend_unavailable"` or `"provider_error"`. -/
+  outcome : String
+  /-- The chosen provider's index, for `"provider"`. -/
+  provider : Option Nat
+  /-- The location `authorize!` gates: `"host"` for local, `"container"` for a
+  provider, none when routing raised. -/
+  location : Option String
+  deriving ToJson, FromJson
+
+def executionRoutingAnswer (i : ExecutionRoutingInput) : ExecutionRoutingOutput :=
+  match ExecutionRouting.route i.fail_closed i.providers 0 with
+  | .provider n => ⟨"provider", some n, some "container"⟩
+  | .local => ⟨"local", none, some "host"⟩
+  | .raiseUnavailable => ⟨"backend_unavailable", none, none⟩
+  | .raiseOther => ⟨"provider_error", none, none⟩
+
+def executionRouting : Model :=
+  Model.ofFn "execution_routing" .fixture executionRoutingAnswer
+    ([true, false].flatMap fun fc => (ExecutionRouting.lists 3).map fun l => ⟨fc, l⟩)
+
+#guard executionRouting.fixtureInputs.length == 170
+-- `fail_closed_never_local`.
+#guard (ExecutionRouting.lists 3).all fun l => (executionRoutingAnswer ⟨true, l⟩).location != some "host"
+
 /-- This module's models, in fixture order. -/
-def backfillGModels : List Model := [stackReplayRestore, retryEnqueue, issueIngestion]
+def backfillGModels : List Model := [stackReplayRestore, retryEnqueue, issueIngestion, executionRouting]
 
 #guard backfillGModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 
