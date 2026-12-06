@@ -4,6 +4,24 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: MuseAgentModel/SessionPath.lean
+  conformance:
+    mode: fixture
+    oracle: muse_session_path
+    spec: spec/formal/muse_session_path_conformance_spec.rb
+    domain: 'The input is the session id string; a concrete id is mapped character
+      by character onto the model''s classes ([A-Za-z0-9] letter, - and _ dash, . dot,
+      / slash, anything else `other`, which the model refuses anywhere, as the ASCII-only
+      Ruby class does), and the model bounds the body at 200 characters as the pattern
+      does. A blank id never reaches either method as itself: the constructor replaces
+      it with a fresh UUID, and the spec checks that for the fixture''s blank ids. The
+      probe also returns nil without a muse home; the spec always sets one, since that
+      guard is about configuration, not the id. The exec_jsonl policy never exports,
+      so the spec runs under the redacted export policy (raw export builds the same
+      path with another suffix). The id is also passed to muse exec as --session-id;
+      where Muse itself stores that session is Muse''s behaviour and not modelled. The
+      fixture is every id of up to two characters over a, Z, 0, _, -, ., /, *, space,
+      backslash and a non-ASCII letter, plus traversal, glob, control-character, zero-width,
+      full-width, real ids and ids of 201, 202 and 240 characters.'
   mirrors:
   - path: app/services/muse_invocation.rb
     owner: MuseInvocation
