@@ -743,6 +743,23 @@ models:
     method: in_flight_answer_to?
     sha: 434292a00810ffe9
 - model: StackReplayRestore.lean
+  conformance:
+    mode: fixture
+    oracle: stack_replay_restore
+    spec: spec/formal/stack_replay_restore_conformance_spec.rb
+    domain: The model holds the parent still for a whole pass. ensure_fresh! re-fetches
+      after each replay and replays again if the parent moved during validation,
+      up to max_rebases, then raises AwaitingStableBase; the spec moves the parent
+      only between passes, so each pass replays at most once. The model's validator
+      answers true or false. Ruby treats any answer other than false as a pass and
+      an exception like false (validate_or_restore! restores, then re-raises); pr_open's
+      validator, post_rebase_validation_passed?, answers a boolean or raises. A rebase
+      conflict aborts and restores the original head before validation runs, and
+      a blank live head raises before any replay, so both leave HEAD as the model's
+      raised pass does; neither is in the fixture. Which base the child's own commits
+      are replayed from (recorded prepared sha, earlier Workflows' bases, cherry-picking
+      after a merge of main) is outside the model; the spec's child has one commit
+      and no merge.
   mirrors:
   - path: app/services/stack_base_freshness.rb
     owner: StackBaseFreshness
