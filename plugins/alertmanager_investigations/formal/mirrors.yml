@@ -4,6 +4,30 @@
 # the model, then run `bin/formal-mirrors --update`.
 models:
 - model: AlertmanagerInvestigationsModel/OneInvestigation.lean
+  conformance:
+    mode: fixture
+    oracle: one_investigation
+    spec: spec/formal/one_investigation_conformance_spec.rb
+    domain: >
+      The model has two pollers, each handling one firing alert on one shared
+      host, with one fingerprint or two, each runbook resolving or not. The spec runs
+      each as a real Poller#call in a Fiber, paused at RunbookResolver.call after the
+      unlocked checks, so every interleaving runs on one thread and one SQLite
+      connection; the plugin record row lock is the mutual exclusion the model
+      assumes, and that MySQL serializes two connections on it is the database's
+      guarantee. Alertmanager is stubbed, and a non-resolving runbook is the
+      resolver answering nil (missing, unavailable, not opted in); a runbook
+      repository without an owner takes the same record_resolution_failure path.
+      Outside the model - an alert that is not actionable or lacks a runbook URL or
+      host returns before any check and writes nothing; the per-tick limit and the
+      per-repository open limit are held unreached (one alert per poller, limit 10),
+      and a reached limit only refuses a create or writes a deferred row after the
+      same fingerprint and host re-checks, a third outcome the model does not have;
+      a Job creator error raises out of the lock (rolling back its writes) and is
+      recorded as a failure by #call's rescue, which the model does not interleave;
+      hosts that match only through open_for_host's port patterns, and alerts
+      outside the rate-limit window, are not varied. Poller#process_alert is never
+      called.
   mirrors:
   - path: app/services/alertmanager_investigations/poller.rb
     owner: Poller
