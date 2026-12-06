@@ -3481,8 +3481,8 @@
       "prod_skipped": 0,
       "simulator": [],
       "status": "done",
-      "done_by": "M125 (RuntimeJobCleanup.lean)",
-      "notes": "RuntimeJobCleanup.terminal_job_leaves_nothing_running: over every interleaving of one runtime_start with the Job turning terminal and RuntimeSessions::JobCleanup, no provider resource runs and the session is not running once both finish. The post-start terminal check (before_no_recheck_leaks) and Operation#finish's current-operation check (before_no_current_check_reports_running) are each necessary."
+      "done_by": "M125, F247, F248 (RuntimeJobCleanup.lean)",
+      "notes": "RuntimeJobCleanup.terminal_job_leaves_nothing_running: over every interleaving of one runtime_start with the Job turning terminal and RuntimeSessions::JobCleanup, no provider resource runs and the session is not running once both finish. The post-start terminal check (before_no_recheck_leaks) and Operation#finish's current-operation check (before_no_current_check_reports_running) are each necessary. The visual-review start path (VisualReviewRuntimeSession#start! via mark_running!) is covered too: visual_review_start_leaves_nothing_running (F248). Conformance over 126 runtime_start interleavings (F247 found by it)."
     },
     {
       "id": "isolated-repro-dismissal",
