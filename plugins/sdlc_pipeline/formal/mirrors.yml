@@ -21,9 +21,7 @@ models:
       repository does not configure matches no entry, and one pass drives it. The spec
       goes through Projection#call, whose own filter (finished Jobs only when finished
       or updated in the last 30 days, at most 50 of them) is outside the model and
-      held satisfied. History does not call Stage.for: it reconstructs past columns
-      from reached_at and finished_at with its own stage_at, which this model does
-      not cover.'
+      held satisfied.'
   mirrors:
   - path: app/services/sdlc_pipeline/stage.rb
     owner: Stage
