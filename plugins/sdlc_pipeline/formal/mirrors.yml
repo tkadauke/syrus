@@ -36,6 +36,32 @@ models:
     method: self.for
     sha: 527a05a2a655a7c6
 - model: SdlcPipelineModel/HistoryPlacement.lean
+  conformance:
+    mode: fixture
+    oracle: history_placement
+    spec: spec/formal/history_placement_conformance_spec.rb
+    domain: 'Two parts. With no events, every AASM state (the spec checks) is placed
+      by lifecycle_key. The spec drives each state with a recorded transition into it
+      and as a legacy row with no transitions, where stage_at falls back to job.state;
+      both agree. Timelines start from a closed Job with no landing evidence and apply
+      up to three events: a status for one of two configured stages, a recorded reopen
+      to triaging, a recorded move between active states (running to implemented,
+      otherwise to running), a recorded re-close. The model counts the same events
+      for reopened_at? as Ruby: a reopen while already active and a re-close while
+      already closed change nothing either way. A move needs an active Job, so orders
+      that move a closed Job are not in the fixture. A Job has at most one status
+      per stage (unique index), so the 22 fixture orders that reach a stage twice
+      cannot happen and are skipped. The spec drives the other 87, including stages
+      reached after a reopen, which the stage poller records for a reopened Job that
+      kept its landed commit. Not covered: (1) Landing evidence. The landed branch
+      sits behind the same reopened_at? guard, but the model has no landed_sha or
+      closure reason. (2) A reopen with no recorded transition. With no recorded
+      reopen or close, reopened_at? is false, so a legacy reopened row is still placed
+      by its deployment or landing evidence. The oracle rejects events that start
+      from a state other than closed. (3) Reopens to active states other than triaging,
+      and closes to no_change_needed. reopened_at? treats every terminal state alike.
+      (4) Points in the middle of a timeline, where stage_at reads following.from_state.
+      Each prefix is its own case and is evaluated at its end.'
   mirrors:
   - path: app/services/sdlc_pipeline/history.rb
     owner: History
