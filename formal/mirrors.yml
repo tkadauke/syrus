@@ -229,6 +229,33 @@ models:
     method: cancelled_after_job_closed?
     sha: 7eb6c53636f1e43a
 - model: EnablementRead.lean
+  conformance:
+    mode: fixture
+    oracle: enablement_read
+    spec: spec/formal/enablement_read_conformance_spec.rb
+    domain: >
+      The first comparison found the model checking an asset build only after
+      matching the read list, so an asset build with no successful read
+      answered unavailable where Ruby, which returns before any read, answers
+      every plugin. The model now decides the build first
+      (`build_mode_reads_nothing`), and the fixture covers that case. Read
+      outcomes map to errors: `ok` is the real rows; `no_database` is
+      NoDatabaseError; `no_table` is any other ActiveRecordError while
+      plugin_records_table_missing? holds (the spec answers StatementInvalid
+      with table_exists? false); `transient` is any other ActiveRecordError
+      with the table present (the spec uses ConnectionNotEstablished). A read
+      list shorter than the budget means every later attempt is transient. An
+      error from table_exists? itself counts as the table present, so it is
+      `transient`. Records are `effective_enabled?`; the spec writes `enabled`
+      on disableable plugins, where the two agree. A non-disableable plugin is
+      always enabled once read, and an experimental plugin also reads beta
+      mode, which is a separate read outside the model. Records missing for a
+      registered plugin are upserted inside the `ok` read with the defaults,
+      the model's `records` = `defaults` case. The model has two plugins; the
+      read decides every plugin's answer the same way. providers_for further
+      drops unhealthy plugins, which the spec's plugins never are. Whether
+      every other enablement caller uses this read is a call-site fact,
+      enforced by plugin_enablement_reads_fail_closed_spec.rb.
   mirrors:
   - path: lib/syrus/plugin_registry.rb
     owner: PluginRegistry
