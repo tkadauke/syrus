@@ -6463,6 +6463,28 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M119. Read-only kubectl never shows secret values to an agent -- proved; file and URL flags open (NY58)
+
+Found for formal/PLUGINS.md tier 3 (`k8s_cluster`).
+
+**Proof.** `plugins/k8s_cluster/formal/K8sClusterModel/SecretGate.lean`:
+`agent_never_sees_secret_values` and `read_only` for
+`K8sCluster::Kubectl#validate_inputs!` and `secret_output_command?`.
+
+**Open.** The read commands accept `-f`/`--filename` and `-k`/`--kustomize`,
+which make kubectl read a path on the Syrus host or fetch a URL from it
+(`diff -f https://...`, `get -f /path`). kubectl runs in the Syrus app
+directory, not the agent workspace, so the legitimate use (diffing a
+workspace manifest) does not work by relative path anyway; output is
+redacted for the cluster credential but not for the fetched content. The
+mutating `auth reconcile -f https://...` is already blocked. Policy is NY58.
+
+**Open.** `K8sCluster::CredentialRefresher` keeps the stored kubeconfig on a
+failed refresh, but if the identity provider has rotated the refresh token
+and a later step fails, the new refresh token is discarded and the old one
+no longer works; an operator must paste a replacement kubeconfig. Recorded
+as a partial item.
+
 ## M118. Each achievement is unlocked once per owner and never lost -- proved
 
 Found for formal/PLUGINS.md tier 3 (`achievements`). No bug.

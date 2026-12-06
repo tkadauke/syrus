@@ -1,0 +1,77 @@
+{
+  "areas": [
+    {
+      "id": "k8s-cluster",
+      "title": "Kubernetes clusters",
+      "summary": "Agents run read-only kubectl without secret values; cluster credentials refresh without being lost."
+    }
+  ],
+  "items": [
+    {
+      "id": "k8s-secret-gate",
+      "area": "k8s-cluster",
+      "title": "kubectl through Syrus never shows secret values to an agent, and stays read-only",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "SecretGate",
+      "notes": "agent_never_sees_secret_values and read_only over every command, resource, format, verbosity, raw path, caller and flag."
+    },
+    {
+      "id": "k8s-file-flag",
+      "area": "k8s-cluster",
+      "title": "Read-only kubectl cannot read Syrus host files or fetch URLs",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "get/diff/describe accept -f/--filename and -k, so kubectl reads a local path on the Syrus host or fetches a URL from it. kubectl runs in the Syrus app directory, so workspace manifests are not reachable by relative path anyway. NY58."
+    },
+    {
+      "id": "k8s-refresh-keeps-link",
+      "area": "k8s-cluster",
+      "title": "A failed OIDC refresh never loses the cluster credential",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "",
+      "notes": "CredentialRefresher serializes on the cluster lock and keeps the stored kubeconfig when a refresh fails. If the identity provider rotates the refresh token and a later step fails (no id_token expiry, a parse error, a read timeout after the provider processed the request), the new refresh token is discarded and the old one is no longer valid; an operator must paste a new kubeconfig. Not modelled."
+    }
+  ],
+  "needs_you": [
+    {
+      "id": "NY58",
+      "item": "k8s-file-flag",
+      "title": "Should agents' read-only kubectl be allowed to read files or fetch URLs with -f / -k?",
+      "context": "Syrus lets agents run read-only kubectl (get, describe, diff, ...) against registered clusters. These commands accept -f/--filename and -k/--kustomize, which make kubectl read a path on the Syrus host or fetch a URL from it (for example diff -f https://... or get -f /some/path). kubectl runs in the Syrus app's own directory, not the agent's workspace, so the legitimate use (diffing a manifest in the workspace) does not work by relative path anyway. Output is redacted for the cluster credential, but not for whatever the file or URL contains, which can surface in parse errors. The mutating auth reconcile -f https://... form is already blocked.",
+      "options": [
+        "A. Reject -f/--filename/-k/--kustomize on the read commands for every caller.",
+        "B. Reject them for agent callers only; operators keep them.",
+        "C. Keep them, but allow only paths inside the agent's workspace and no URLs."
+      ],
+      "recommendation": "A. There is no working use for them today (wrong working directory), and they turn a read-only gate into a file-read and outbound-fetch primitive on the Syrus host. C can follow if diffing workspace manifests becomes a real need.",
+      "decision": ""
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+# The k8s_cluster plugin's Lean models (formal/PLUGINS.md). Requires the
+# core models by path and is never named by core, so deleting the plugin
+# removes its models with it.
+name = "k8s_cluster_model"
+version = "0.1.0"
+defaultTargets = ["K8sClusterModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "K8sClusterModel"
