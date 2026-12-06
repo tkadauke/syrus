@@ -934,11 +934,11 @@ models:
   - path: app/services/run_completion_reconciler.rb
     owner: RunCompletionReconciler
     method: terminal_cleanup_cancelled_without_run?
-    sha: 66f7246d48e92b02
+    sha: e588f2ba9f9e6d53
   - path: app/services/work_engine/repair_executor.rb
     owner: ReviveCleanupCancelledStep
     method: perform
-    sha: f30ea5105d90d153
+    sha: e61baca4480ab6de
   - path: app/services/work_engine/repair_executor.rb
     owner: ReopenCancelledRetryUntilBarrier
     method: perform
@@ -946,11 +946,15 @@ models:
   - path: app/services/work_units/deferred_phase_resume.rb
     owner: DeferredPhaseResume
     method: terminal_workflow_cleanup_cancellation?
-    sha: 5161e6b9137dc578
+    sha: 60fab5021529dfa4
   - path: app/services/work_engine/reconciler.rb
     owner: Reconciler
     method: cleanup_cancelled_and_interrupted?
-    sha: ce86927fef9e9945
+    sha: 63f847e9e718227f
+  - path: app/models/step.rb
+    owner: Step
+    method: terminal_workflow_cleanup_cancelled?
+    sha: fecef00c5202d558
 - model: WorkspaceLoss.lean
   conformance:
     mode: fixture

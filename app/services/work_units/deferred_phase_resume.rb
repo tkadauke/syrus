@@ -86,7 +86,7 @@ module WorkUnits
     def terminal_workflow_cleanup_cancellation?(step)
       step.cancelled? &&
         !step.superseded_retry_until_failure? &&
-        step.details.to_h["cancelled_by"] == "terminal_workflow_cleanup" &&
+        step.terminal_workflow_cleanup_cancelled? &&
         step.details.to_h["cancelled_workflow_id"] == workflow.id
     end
 

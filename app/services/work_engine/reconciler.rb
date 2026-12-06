@@ -1436,7 +1436,7 @@ module WorkEngine
     def cleanup_cancelled_and_interrupted?(step, workflow)
       details = step.details.to_h
       !step.superseded_retry_until_failure? &&
-        details["cancelled_by"] == "terminal_workflow_cleanup" &&
+        step.terminal_workflow_cleanup_cancelled? &&
         details["cancelled_workflow_id"] == workflow.id &&
         step.runs.none? { |run| run.queued? || run.running? || run.succeeded? }
     end
