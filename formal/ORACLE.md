@@ -16,7 +16,15 @@ ReopenedStepLiveness, ApprovedProgress and BranchBound (served from
 replays every work-engine simulation scenario once with every recorder in
 `spec/support/formal_simulators.rb` installed, and asks the oracle once per
 model per scenario (`answers`). Each model's `domain:` note says which of its
-states the scenarios reach.
+states the scenarios reach. `spec/formal/simulator_fuzz_conformance_spec.rb`
+installs the same recorders under the work-engine fuzzer: each example is one
+deterministic fuzz iteration (a seed scenario's baseline run, then the run
+with injected perturbations and a quiet-time clock skip), 40 by default
+(`FORMAL_FUZZ_ITERATIONS`, `FORMAL_FUZZ_SEED` widen or move the sample). It
+adds orderings no scenario scripts, but still never strands a reopened Step or
+leaves a not-reopened Step with only terminal Runs: the engine re-dispatches
+too reliably for the catalog's perturbations to reach those states, so the
+domain notes' gaps stand.
 
 ## The problem
 
