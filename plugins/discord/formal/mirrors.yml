@@ -12,21 +12,25 @@ models:
       only at "\n" (rindex), so every other character acts as the letter or, where
       lstrip removes it at the start of the next chunk, as the space: a tab, carriage
       return, vertical tab, form feed or NUL strips like the space, everything else
-      is kept like the letter. One gap: blank? also counts Unicode spaces that lstrip
-      keeps, so a text made only of those posts nothing where the letter would post
-      it. Lengths are characters in both, not bytes. The model
+      is kept like the letter; strip.empty?, which drops a blank piece, uses the
+      same whitespace as lstrip, so it matches the model''s notBlank. One gap: blank?
+      also counts Unicode spaces that lstrip keeps, so a text made only of those
+      posts nothing where the letter would post it. Lengths are characters in both,
+      not bytes. The model
       is parametric in the limit; every case is at DISCORD_MAX_CHARS (the spec pins
       it), so the constant is not stubbed. The answer adds deliver''s blank? guard
       (no visible character: nothing is posted) in front of splitTop. extract_text''s
       content shapes (String, text blocks, a Hash) only decide which text arrives;
       the spec uses the Hash form. Discord''s API is stubbed with WebMock, accepting
-      every message, so a rejected chunk (and the rescue that drops the rest of
-      the reply) is outside the check.'
+      every message, so Discord''s rejection of a blank message (and the rescue
+      that drops the rest of the reply) is outside the check; the spec stands in
+      for it by asserting that no posted chunk is blank and that every visible
+      character is posted.'
   mirrors:
   - path: app/services/discord/platform_adapter.rb
     owner: PlatformAdapter
     method: split_for_discord
-    sha: 1c49d542ff7f2f35
+    sha: 158c7cd94074988e
   - path: app/services/discord/platform_adapter.rb
     owner: PlatformAdapter
     method: deliver
