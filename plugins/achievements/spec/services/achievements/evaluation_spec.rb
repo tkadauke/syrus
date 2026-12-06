@@ -74,11 +74,13 @@ RSpec.describe Achievements::Evaluation do
     end
 
     it "awards the threshold milestone only after enough landed jobs, from current state" do
-      (Achievements::Evaluators::Threshold::THRESHOLD - 1).times { Factories.job.update_columns(closure_reason: "pr_merged") }
+      (Achievements::Evaluators::Threshold::THRESHOLD - 1).times do
+        Factories.job_record(state: "closed", closure_reason: "pr_merged")
+      end
       described_class.call(job_closed(kind: "cron"))
       expect(Achievements::Unlock.where(definition_key: "example.secret_milestone")).to be_empty
 
-      Factories.job.update_columns(closure_reason: "pr_merged")
+      Factories.job_record(state: "closed", closure_reason: "pr_merged")
       described_class.call(job_closed(kind: "cron"))
       described_class.call(job_closed(kind: "cron"))
 
