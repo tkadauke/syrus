@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "ReviewWorkspaceModel"
+
+[[lean_exe]]
+name = "review_workspace_oracle"
+root = "ReviewWorkspaceModel.Oracle"
