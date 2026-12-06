@@ -1288,3 +1288,29 @@ models:
     owner: WorkflowWarning
     method: self.holding_automation_ids
     sha: e037aa601b624d66
+- model: RuntimeJobCleanup.lean
+  mirrors:
+  - path: app/services/runtime_sessions/job_cleanup.rb
+    owner: JobCleanup
+    method: stop
+    sha: 1c744ba3a82aedf8
+  - path: app/services/runtime_sessions/job_cleanup.rb
+    owner: JobCleanup
+    method: finalize
+    sha: be0c5ee862ccb502
+  - path: app/services/mcp/tools/runtime_start_tool.rb
+    owner: RuntimeStartTool
+    method: call
+    sha: 56082c267cc98a0d
+  - path: app/services/mcp/tools/runtime_start_tool.rb
+    owner: RuntimeStartTool
+    method: ensure_runtime_job_active!
+    sha: baacc771a9d6188e
+  - path: app/services/runtime_sessions/operation.rb
+    owner: Operation
+    method: finish
+    sha: 4122242cf1ffb22f
+  - path: app/models/job.rb
+    owner: Job
+    method: enqueue_runtime_session_cleanup
+    sha: 70016059d513703f
