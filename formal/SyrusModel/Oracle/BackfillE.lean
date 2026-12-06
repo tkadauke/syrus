@@ -1,5 +1,6 @@
 import SyrusModel.AttemptSupersession
 import SyrusModel.WorkspaceLoss
+import SyrusModel.RetryTermination
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -183,8 +184,76 @@ def workspaceLoss : Model :=
 #guard workspaceLossInputs.all fun i => !(workspaceLossAnswer i).placements.contains .lostStorage
 #guard workspaceLossAnswer ⟨[.controlQueued, .controlQueued], true, false⟩ == { placements := [.rebuilt, .rebuilt] }
 
+/-! ## `landing_deferral`: one automatic step of the landing loop
+
+`RetryTermination.auto true`: an approved Job's landing is launched
+(`LandingQueueProcessor#land`, whose Workflow create runs
+`Job#enforce_workflow_runaway_limits!`), or a landing Job's Workflow fails
+with a transient blocker (the failed Workflow runs the limits, then
+`LandingFailureHandler#call` defers, or fails the landing of a
+runaway-protected Job). -/
+
+def landingJobTable : List (RetryTermination.JS × String) :=
+  [(.approved, "approved"), (.landing, "landing"), (.implemented, "implemented"), (.failed, "failed")]
+instance landingJobToJson : ToJson RetryTermination.JS := ⟨enumToJson landingJobTable⟩
+instance landingJobFromJson : FromJson RetryTermination.JS := ⟨enumFromJson "job state" landingJobTable⟩
+
+structure LandingDeferralInput where
+  job : RetryTermination.JS
+  /-- Failed Workflows in a row, newest first, before any running landing. -/
+  streak : Nat
+  /-- Workflows since the latest reopen, a running landing included. -/
+  total : Nat
+  runaway : Bool
+  deriving ToJson, FromJson
+
+structure LandingDeferralOutput where
+  /-- The Job's state after the step. -/
+  next_job : RetryTermination.JS
+  next_runaway : Bool
+  next_total : Nat
+  deriving ToJson, FromJson, BEq
+
+/-- `none` only for a Job no automatic step moves, which no input is. The
+step's streak is not an output: after a trip the cancelled Workflow ends the
+Ruby streak, and in `landing` the model counts failures before the running
+Workflow; neither matters once runaway protection is set. -/
+def landingDeferralAnswer (i : LandingDeferralInput) : LandingDeferralOutput :=
+  let s : RetryTermination.L := ⟨i.job, i.streak, i.total, i.runaway⟩
+  let t := (RetryTermination.auto true s).getD s
+  { next_job := t.job, next_runaway := t.runaway, next_total := t.total }
+
+/-- A state the loop can be in: the streak is part of the history (a running
+landing is not failed), and without runaway protection neither limit has been
+reached yet, or `enforce_workflow_runaway_limits!` would already have set it. -/
+def landingDeferralReachable (i : LandingDeferralInput) : Bool :=
+  let history := if i.job == .landing then i.total - 1 else i.total
+  (i.job != .landing || 1 ≤ i.total) && i.streak ≤ history &&
+    (i.runaway || (i.streak < RetryTermination.maxStreak && i.total < RetryTermination.maxTotal))
+
+/-- Both automatic states, the streak and the total on both sides of their
+limits, with and without runaway protection. -/
+def landingDeferralInputs : List LandingDeferralInput :=
+  ([RetryTermination.JS.approved, .landing].flatMap fun job => [0, 1, 8, 9, 10, 11].flatMap fun streak =>
+    [1, 11, 12, 48, 49, 50, 51].flatMap fun total => [false, true].map fun runaway =>
+      ({ job, streak, total, runaway } : LandingDeferralInput)).filter landingDeferralReachable
+
+def landingDeferral : Model :=
+  Model.ofFn "landing_deferral" .fixture landingDeferralAnswer landingDeferralInputs
+
+-- Every input is a state some automatic step moves. A runaway-protected
+-- Job's transient failure stops at `implemented`, not `approved`.
+#guard landingDeferralInputs.all fun i =>
+  match RetryTermination.auto true ⟨i.job, i.streak, i.total, i.runaway⟩ with
+  | some _ => true
+  | none => false
+#guard landingDeferralAnswer ⟨.landing, 11, 60, true⟩ == ⟨.implemented, true, 60⟩
+#guard landingDeferralAnswer ⟨.landing, 9, 20, false⟩ == ⟨.failed, true, 20⟩
+#guard landingDeferralAnswer ⟨.approved, 0, 49, false⟩ == ⟨.failed, true, 50⟩
+#guard landingDeferralAnswer ⟨.landing, 0, 20, false⟩ == ⟨.approved, false, 20⟩
+
 /-- The models this module serves, in fixture order. -/
-def backfillEModels : List Model := [attemptSupersession, workspaceLoss]
+def backfillEModels : List Model := [attemptSupersession, workspaceLoss, landingDeferral]
 
 #guard backfillEModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 

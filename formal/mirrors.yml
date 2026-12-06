@@ -697,6 +697,30 @@ models:
       and blocked, and the rebase-slot wait; three paused rebases of other Jobs beside
       a Job that needs a rebase (the incident) only with the Job''s own rebase running.'
 - model: RetryTermination.lean
+  conformance:
+    mode: fixture
+    oracle: landing_deferral
+    spec: spec/formal/landing_deferral_conformance_spec.rb
+    domain: >
+      The fixture compares the landing deferral loop's single automatic step (auto true).
+      The auto-retry ladder, the identical-failure budget, the outage window and the
+      merge-train hold are proved over abstract counts and constants and are not compared
+      here. The approved step starts at LandingQueueProcessor#land's start_landing! and
+      the auto_merge Workflow's create, after the processor's lane, blockage and
+      mergeability guards; those decide only when the step happens, which the model leaves
+      to fairness. The failing step is a transient blocker read from the reason (a prepare
+      that could not build); every other LandingFailureCode leaves the loop through a
+      pause or fail_landing and is not the loop the model describes. Inputs are states the
+      loop can reach: the streak fits in the history and, without runaway protection,
+      neither limit is reached, or enforce_workflow_runaway_limits! would already have set
+      the flag; an operator clearing the flag of an over-limit Job without a reopen is
+      outside the model. The streak is not compared after the step: the Workflow a trip
+      cancels, or the running landing Workflow, ends Ruby's
+      consecutive_failed_workflows_count, while the model counts the failures before it,
+      and neither matters once the flag is set. Landing Workflows that failed with a
+      landing-start blocker do not count toward Ruby's streak; the history is retry
+      Workflows and the transient failure is not a start blocker. A closed Job returns
+      before the limits and is not an automatic state.
   mirrors:
   - path: app/services/runs/repeated_failure.rb
     owner: RepeatedFailure
