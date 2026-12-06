@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "S3BackupDestinationModel"
+
+[[lean_exe]]
+name = "s3_backup_destination_oracle"
+root = "S3BackupDestinationModel.Oracle"
