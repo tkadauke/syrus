@@ -9,8 +9,9 @@ and `none` for the five models that cannot have a check. Since then, every
 planned `fixture` model is built: ApprovalEffectBacking, ClosedIntent,
 WakeupChain and SupersededCiRepair (served from `SyrusModel.Oracle.Gates`).
 The `sampled` row is built for LandingUnitCycle, LandingOrder and SlotCapacity's
-rebase slots (served from `SyrusModel.Oracle.Sampled`). RetryTermination stays
-`pending` (see the table). The `simulator` row is built for CascadeReplay,
+rebase slots (served from `SyrusModel.Oracle.Sampled`). RetryTermination,
+AttemptSupersession and WorkspaceLoss are `fixture` (served from
+`SyrusModel.Oracle.BackfillE`; see the table). The `simulator` row is built for CascadeReplay,
 ReopenedStepLiveness, ApprovedProgress and BranchBound (served from
 `SyrusModel.Oracle.Simulated`): `spec/formal/simulator_conformance_spec.rb`
 replays every work-engine simulation scenario once with every recorder in
@@ -284,7 +285,7 @@ A first assignment, to be confirmed model by model as each is reviewed:
 | `fixture` (exists) | AutoApproval, TrainEvidence, EpicTurn, QueueExecution (orphaned queue job), ReviewBarrier, ReadySet, PluginDeletion |
 | `fixture` (built since) | SignerPrefix, ApprovalEffectBacking, ClosedIntent, WakeupChain, SupersededCiRepair (`moot_block?`, which `superseded_ci_repair_start_block?` and the queued path read) |
 | `sampled` (built since) | LandingUnitCycle (`no_landing_unit_cycle`), LandingOrder (`dependency_order` and `ordered_landing_units`), SlotCapacity (rebase slots; the landing lanes are still unchecked) |
-| `pending`, reassessed | RetryTermination. The model proves that retry loops end; its only Ruby-facing decision is `outageAdmitted`, which in Ruby sits inside `retry_budget_available?` beside the identical-failure budget the model does not define, and it has no backoff or budget-limit function to answer from. A fixture would re-check two constants. A `simulator` check of the retry ladder is the useful one. |
+| `fixture` (reassessed) | RetryTermination (`landing_deferral`): one automatic step of the landing loop, the decision behind the model's landing counterexample and its ranking function, driven through the landing Workflow's create and failure and `LandingFailureHandler`. The ladder, identical-failure budget and outage window are proved over counts and constants; a fixture of `outageAdmitted` would re-check two constants, and a `simulator` check of the retry ladder is still the useful next one. |
 | `simulator` | the kernel (Reconciler and its repairs; `spec/services/work_engine/lean_oracle_conformance_spec.rb`) |
 | `simulator` (built since) | CascadeReplay (`fail!`'s branch), ReopenedStepLiveness (the two queued-Step checks), ApprovedProgress (`blockage_for`'s naming, without lanes), BranchBound (`try_node_for`) |
 | `none` | MergeExclusion, LockOrder, CacheLease, BuildAdmission (`concurrency`); StackConflictRecovery (`side_effect`: git and agent rebases) |
