@@ -1,0 +1,15 @@
+# Which Ruby methods the mail Lean models mirror, with a hash of each method
+# source (Syrus::FormalMirrors). Paths are relative to the plugin root, model
+# names to this directory. When a hash goes stale, review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: MailModel/ResultShape.lean
+  mirrors:
+  - path: app/services/syrus_mail/result_shaper.rb
+    owner: ResultShaper
+    method: call
+    sha: 590dcb583127b8ef
+  - path: app/services/syrus_mail/result_shaper.rb
+    owner: ResultShaper
+    method: shape_message!
+    sha: e1b4b084971c42eb
