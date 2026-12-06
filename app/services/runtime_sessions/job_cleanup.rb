@@ -7,6 +7,10 @@ module RuntimeSessions
   # never an execution-ownership signal.
   class JobCleanup
     STOP_TIMEOUT = 30.seconds
+    # Room after the provider stop for finalize to take the row lock. The
+    # operation needs a deadline: Operation treats a blank one as elapsed, so a
+    # startup's require_idle would begin over a cleanup still stopping.
+    FINALIZE_MARGIN = 30.seconds
     LOG_LIMIT = RuntimeSessions::Operation::LOG_LIMIT
     ERROR_MAX_BYTES = 1_000
 
@@ -37,20 +41,22 @@ module RuntimeSessions
 
         metadata = session.metadata.deep_dup
         attempts = Array(metadata["job_cleanup_attempts"])
+        now = Time.current
         attempt = {
           "id" => operation_id,
           "job_id" => @job.id,
           "workflow_id" => session.workflow_id,
           "run_id" => session.run_id,
           "trigger" => @trigger,
-          "started_at" => Time.current.iso8601,
+          "started_at" => now.iso8601,
           "state" => session.stopped? ? "already_stopped" : "stopping"
         }
         attempts << attempt
         metadata["job_cleanup_attempts"] = attempts.last(LOG_LIMIT)
         metadata["runtime_operation"] = {
           "id" => operation_id, "kind" => "job_cleanup", "state" => "active",
-          "started_at" => attempt.fetch("started_at"), "job_id" => @job.id
+          "started_at" => attempt.fetch("started_at"),
+          "deadline_at" => (now + STOP_TIMEOUT + FINALIZE_MARGIN).iso8601, "job_id" => @job.id
         }
         session.update!(metadata: metadata, state: "stopping") unless session.stopped?
         session.update!(metadata: metadata) if session.stopped?
