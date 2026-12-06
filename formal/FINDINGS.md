@@ -5165,6 +5165,30 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F239. Tailscale's tailnet hostname never passes host authorization -- found, fix is NY59
+
+Found for formal/PLUGINS.md tier 3 (`tailscale`), the last tier 3 plugin.
+
+**Invariant.** With the plugin enabled, requests arriving over the tailnet
+hostname pass Rails host authorization (the plugin's stated purpose for
+`HostAllowlist`).
+
+**Counterexample.** `Tailscale::HostAllowlist.sync` appends the tailnet
+hostname and IPs to `Rails.application.config.hosts` on boot, on enable and
+every tick. `ActionDispatch::HostAuthorization` copies `config.hosts` into
+its `Permissions` when the middleware stack is built, which railties'
+Finisher does (`:build_middleware_stack`) before `after_initialize`, where
+plugin `on_boot` callbacks fire; ticks run in the job worker, not the web
+processes. Checked on a booted app: after appending a host, `config.hosts`
+includes it and the built middleware rejects it. The existing spec stubs
+`config.hosts` and asserts the mutation, so it cannot see this.
+`HostAllowlist.snapshot_never_allows_late_host`. Production does not use
+Tailscale today (no auth key, daemon not running).
+
+**Not fixed.** A Proc in `config.hosts` is consulted per request, so a live
+fix exists, but it needs a core extension point (core may not name the
+plugin) or a different product answer. NY59.
+
 ## F238. The mockup edit tool altered backslashes in what it wrote -- fixed
 
 Found for formal/PLUGINS.md tier 3 (`mockups`).
