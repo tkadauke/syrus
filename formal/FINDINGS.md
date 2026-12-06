@@ -12716,7 +12716,32 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   Rebased onto main `d8bef3b0c6` (only the website features page changed on
   both sides; merged cleanly).
 
-Checked through main `d8bef3b0c6`. Each loop iteration continues from there:
+- **`d8bef3b0c6..af8c44599a`** (Job-scoped Runtime Sessions and terminal
+  cleanup; spec stabilisation). Invariants and results:
+  - **A terminal Job leaves no Runtime running** -- proved,
+    `formal/SyrusModel/RuntimeJobCleanup.lean`
+    (`terminal_job_leaves_nothing_running`, `cleanup_ends_stopped`) over
+    every interleaving of one `runtime_start` with the Job turning terminal
+    and `RuntimeSessions::JobCleanup`. Both guards are load-bearing: the
+    second terminal check after the provider start
+    (`before_no_recheck_leaks`) and `Operation#finish` writing `running` only
+    for the current operation, which cleanup replaces with its own
+    (`before_no_current_check_reports_running`).
+  - **Ownership isolation** -- holds by construction, checked: a chat owner
+    sees only sessions with no Job (`runtime_sessions_for`), a coworker Job
+    or visual-review Run only its own; `find_or_create_runtime_session`
+    stamps the Job only for a Job or Run owner (`ChatSession` has no `job`);
+    `JobCleanup` re-reads `job_id` under the session lock before touching a
+    session.
+  - **Cleanup retries are idempotent** -- by construction: an already
+    stopped session is recorded `already_stopped` without a provider call;
+    a `failed` one is stopped again; `RuntimeSessionJobCleanupJob` re-checks
+    the Job is still terminal and retries `Failed` up to five times.
+  - The spec-stabilisation commits change no behaviour.
+
+  Rebased onto main `af8c44599a` (clean).
+
+Checked through main `af8c44599a`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
