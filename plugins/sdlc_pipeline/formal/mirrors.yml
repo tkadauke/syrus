@@ -17,3 +17,17 @@ models:
     owner: Stage
     method: self.for
     sha: 527a05a2a655a7c6
+- model: SdlcPipelineModel/HistoryPlacement.lean
+  mirrors:
+  - path: app/services/sdlc_pipeline/history.rb
+    owner: History
+    method: stage_at
+    sha: e73dc29fab97aa80
+  - path: app/services/sdlc_pipeline/history.rb
+    owner: History
+    method: reopened_since?
+    sha: 4d04c5870d3fe493
+  - path: app/services/sdlc_pipeline/history.rb
+    owner: History
+    method: lifecycle_key
+    sha: 752c34ed68d4169f

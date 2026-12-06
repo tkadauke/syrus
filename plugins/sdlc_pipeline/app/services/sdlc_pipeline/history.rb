@@ -110,12 +110,18 @@ module SdlcPipeline
     def stage_at(job, at, entries, transitions)
       return if job.created_at > at
 
-      deployment = job.deployment_stage_statuses.select { |status| status.reached_at <= at }.max_by(&:reached_at)
-      return entries.find { |entry| entry.key == "deployment:#{deployment.stage_name}" } if deployment
-      return entries.find { |entry| entry.key == "landed" } if landed_at?(job, at)
-
       following = transitions.find { |transition| transition.created_at > at }
       preceding = transitions.reverse_each.find { |transition| transition.created_at <= at }
+
+      # Landing and deployment evidence describe a finished Job, as in
+      # Stage.for. Reopening keeps both as history and records a transition
+      # back to an active state; after it, the Job is placed by that state.
+      deployment = job.deployment_stage_statuses.select { |status| status.reached_at <= at }.max_by(&:reached_at)
+      if deployment && !reopened_since?(preceding, deployment.reached_at)
+        return entries.find { |entry| entry.key == "deployment:#{deployment.stage_name}" }
+      end
+      return entries.find { |entry| entry.key == "landed" } if landed_at?(job, at) && !reopened_since?(preceding, job.finished_at)
+
       # Replay the audit trail instead of falling back to the row's current
       # state after every event. The latter made the state immediately after
       # the final recorded transition look like today's state, which could
@@ -125,14 +131,19 @@ module SdlcPipeline
       entries.find { |entry| entry.key == key }
     end
 
+    def reopened_since?(preceding, evidence_at)
+      preceding.present? && preceding.created_at > evidence_at &&
+        !Syrus::Host::JobRecord::TERMINAL_STATES.include?(preceding.to_state.to_s)
+    end
+
     def landed_at?(job, at)
       job.finished_at && job.finished_at <= at &&
         (job.landed_sha.present? || job.no_change_needed? || Syrus::Host::Epic::SUCCESSFUL_JOB_CLOSURE_REASONS.include?(job.closure_reason))
     end
 
     def lifecycle_key(state)
-      return "triaging" if %w[triaging].include?(state)
-      return "ready" if %w[backlog queued].include?(state)
+      return "triaging" if %w[needs_triage triaging].include?(state)
+      return "ready" if %w[backlog blocked_by_epic queued].include?(state)
       return "implementing" if %w[running coding failed].include?(state)
       return "review" if state == "implemented"
       return "landing" if %w[approved landing].include?(state)
