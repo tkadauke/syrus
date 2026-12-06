@@ -4,6 +4,26 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: CognitionMemoryModel/RememberOutcome.lean
+  conformance:
+    mode: fixture
+    oracle: remember_outcome
+    spec: spec/formal/remember_outcome_conformance_spec.rb
+    domain: >
+      Every message string matches each of normalize_remember's five
+      message patterns or not, so the five Booleans cover every message; the
+      spec builds each combination from rotating synonyms, as plain text and
+      as a JSON object with only `message`, and runs the real tool and
+      Client against a WebMock Cognition. Recorded gap: an answer with a
+      structured status or flag (`status`, `requires_confirmation`, `draft`,
+      `saved`, `rejected`) is decided by that field and never reaches the
+      message branch; the model does not cover that mapping, and
+      client_spec.rb checks it by example only. Outside the model and unable
+      to claim a save: an `isError` answer (ToolError), blank or malformed
+      content (MalformedResult), HTTP and JSON-RPC failures, and the tool's
+      own guards (blank or oversized content, another selected memory
+      provider, no write-capable account, a broker denial), which all reply
+      with an error. The connected-accounts broker's permission check is
+      stubbed; it only hands the Client its token.
   mirrors:
   - path: app/services/cognition_memory/client.rb
     owner: Client
