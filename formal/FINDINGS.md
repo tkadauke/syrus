@@ -5176,12 +5176,13 @@ text.
 `rindex("\n")` as is. A reply over 2000 characters whose first chunk's only
 newline was its first character was cut at 0, so the first chunk was empty;
 Discord rejects an empty message, and `deliver`'s rescue logged it and
-dropped the whole reply. Telegram's splitter already guarded this. The new
+dropped the whole reply. Telegram's splitter already guarded this. The
 adapter spec delivered "\n" followed by 2500 letters and nothing arrived.
 `Split.before_empty_chunk`.
 
 **Fix.** A newline at 0 cuts at the limit, as in Telegram. Spec first:
-"delivers a long reply that starts with a newline".
+"with a long message that starts with a newline / delivers every chunk,
+none of them empty".
 
 **Proof.** `plugins/discord/formal/DiscordModel/Split.lean`:
 `chunks_within_limit`, `no_visible_text_lost`.
