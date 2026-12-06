@@ -6712,6 +6712,23 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M126. Tier 5 sweep, part 2: test_insights -- one open question (NY60)
+
+- **Ingestion is replace-by-(run, grader)** and the unique index
+  `idx_test_runs_run_grader_unique` turns a concurrent duplicate into a
+  logged failure, not two runs. Test identities are created with
+  `insert_all`, which skips existing fingerprints, so concurrent creation
+  links every case. The wip-repair and grader-name backfills are
+  idempotent `update_all`s.
+- **Isolated-repro dismissal can be laundered by retries** (NY60). Each
+  attempt is honest (`IsolatedReproRecorder` derives and runs the command at
+  the graded SHA), but the agent picks how many to make and the provider
+  answers with the most recent, so reproduce, reproduce, pass dismisses a
+  failure that reproduced at that SHA
+  (`formal/SyrusModel/IsolatedRepro.lean`, `latest_rule_launders`). The
+  setting is off by default and the "most recent wins" rule is documented,
+  so this is filed as a question, not fixed.
+
 ## M124. Tier 5 sweep, part 1: global_search, terminal, admin_mysql -- no finding
 
 formal/PLUGINS.md tier 5 is modelled only where a sweep finds something.
