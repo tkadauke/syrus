@@ -29,6 +29,11 @@ RSpec.describe "bin/syrus-chat-sidecar", :ci_only do
     expect(essential.fetch("env")).to include("PATH" => ENV.fetch("PATH"))
     expect(deferred.fetch("env")).to include("PATH" => ENV.fetch("PATH"))
 
+    # The child boots Rails against the same persisted SQLite database. Release
+    # the parent's connection so a preceding non-transactional shard example
+    # cannot leave the sidecar contending with a retained connection.
+    ActiveRecord::Base.connection_handler.clear_all_connections!
+
     essential_tools = list_tools_via_stdio(essential)
     deferred_tools = list_tools_via_stdio(deferred)
 
