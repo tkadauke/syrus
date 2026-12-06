@@ -5181,15 +5181,23 @@ also left out `needs_triage` and `blocked_by_epic`, so Jobs in those states
 vanished from history. Specs: a reopened Job's deltas ended at the
 deployment column; needs-triage and epic-blocked Jobs produced no deltas.
 
-**Fix.** Landing and deployment evidence is ignored once a later recorded
-transition moved the Job back to an active state (`reopened_since?`; a
-reopen always records one). Legacy Jobs with no transition after the
-evidence are unaffected. The lifecycle columns match `Stage`. Specs first:
-"moves a reopened Job out of its deployment column when it reopens",
-"places needs-triage and epic-blocked Jobs as the live view does".
+**Fix.** Landing and deployment evidence is ignored while the Job's latest
+recorded reopen or close (by the instant shown) is a reopen
+(`reopened_at?`). A first version ignored evidence only when the latest
+transition was a reopen after it; the conformance work then found that a
+reopened Job keeps its landed commit, the stage poller can still record a
+later stage for it, and any active move after the reopen also lost the
+guard. Legacy Jobs with no reopen or close recorded are unaffected. The
+lifecycle columns match `Stage`. Specs first: "moves a reopened Job out of
+its deployment column when it reopens", "keeps a reopened Job out of a
+deployment stage reached after the reopen", "returns a re-closed Job to its
+deployment column", "places needs-triage and epic-blocked Jobs as the live
+view does".
 
 **Proof.** `plugins/sdlc_pipeline/formal/SdlcPipelineModel/HistoryPlacement.lean`:
-`history_lifecycle_matches_live`, `reopen_leaves_deployment`.
+`history_lifecycle_matches_live`, `reopen_leaves_deployment`,
+`reclose_restores_deployment` (two stages, every order of up to three
+events); `before_stage_after_reopen` exhibits the first version's gap.
 
 ## F229. A reopened Job showed in the pipeline's Landed or deployment column -- fixed
 

@@ -114,13 +114,14 @@ module SdlcPipeline
       preceding = transitions.reverse_each.find { |transition| transition.created_at <= at }
 
       # Landing and deployment evidence describe a finished Job, as in
-      # Stage.for. Reopening keeps both as history and records a transition
-      # back to an active state; after it, the Job is placed by that state.
-      deployment = job.deployment_stage_statuses.select { |status| status.reached_at <= at }.max_by(&:reached_at)
-      if deployment && !reopened_since?(preceding, deployment.reached_at)
-        return entries.find { |entry| entry.key == "deployment:#{deployment.stage_name}" }
+      # Stage.for. Reopening keeps both as history (and the stage poller can
+      # still record statuses for a reopened Job), so while the Job's latest
+      # reopen or close by `at` is a reopen it is placed by its active state.
+      unless reopened_at?(transitions, at)
+        deployment = job.deployment_stage_statuses.select { |status| status.reached_at <= at }.max_by(&:reached_at)
+        return entries.find { |entry| entry.key == "deployment:#{deployment.stage_name}" } if deployment
+        return entries.find { |entry| entry.key == "landed" } if landed_at?(job, at)
       end
-      return entries.find { |entry| entry.key == "landed" } if landed_at?(job, at) && !reopened_since?(preceding, job.finished_at)
 
       # Replay the audit trail instead of falling back to the row's current
       # state after every event. The latter made the state immediately after
@@ -131,9 +132,16 @@ module SdlcPipeline
       entries.find { |entry| entry.key == key }
     end
 
-    def reopened_since?(preceding, evidence_at)
-      preceding.present? && preceding.created_at > evidence_at &&
-        !Syrus::Host::JobRecord::TERMINAL_STATES.include?(preceding.to_state.to_s)
+    # Whether the latest transition by `at` that reopened (finished to
+    # active) or closed (to finished) the Job reopened it. A Job with neither
+    # recorded (legacy rows) is placed by its evidence.
+    def reopened_at?(transitions, at)
+      terminal = Syrus::Host::JobRecord::TERMINAL_STATES
+      latest = transitions.reverse_each.find do |transition|
+        transition.created_at <= at &&
+          (terminal.include?(transition.to_state.to_s) || terminal.include?(transition.from_state.to_s))
+      end
+      latest.present? && !terminal.include?(latest.to_state.to_s)
     end
 
     def landed_at?(job, at)
