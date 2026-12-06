@@ -1,16 +1,18 @@
 import SyrusModel.AttemptSupersession
 import SyrusModel.WorkspaceLoss
 import SyrusModel.RetryTermination
+import SyrusModel.StepReopen
 import SyrusModel.Oracle.Protocol
 
 /-!
 # Retry and recovery decisions as oracle models (formal/ORACLE.md)
 
 Conformance oracles for models whose Ruby decides whether a failed attempt is
-still live, where a Run lands when its workspace is lost, and where one
-automatic step of the landing loop leaves a Job. Each answer is the model's own definition (or a decidable form of it, proved
-equal), each fixture is every small input, and field names are the ones the
-specs under `spec/formal/` read.
+still live, where a Run lands when its workspace is lost, where one automatic
+step of the landing loop leaves a Job, and whether a cancelled Step may be
+reopened. Each answer is the model's own definition (or a decidable form of
+it, proved equal), each fixture is every small input, and field names are the
+ones the specs under `spec/formal/` read.
 -/
 
 namespace SyrusModel
@@ -252,8 +254,90 @@ def landingDeferral : Model :=
 #guard landingDeferralAnswer ⟨.approved, 0, 49, false⟩ == ⟨.failed, true, 50⟩
 #guard landingDeferralAnswer ⟨.landing, 0, 20, false⟩ == ⟨.approved, false, 20⟩
 
+/-! ## `step_reopen`: the four paths that reopen a cancelled Step -/
+
+def reopenStepStateTable : List (StepReopen.StepState × String) :=
+  [(.queued, "queued"), (.running, "running"), (.succeeded, "succeeded"), (.failed, "failed"),
+   (.cancelled, "cancelled"), (.skipped, "skipped")]
+instance reopenStepStateToJson : ToJson StepReopen.StepState := ⟨enumToJson reopenStepStateTable⟩
+instance reopenStepStateFromJson : FromJson StepReopen.StepState := ⟨enumFromJson "step state" reopenStepStateTable⟩
+
+def reopenWorkflowStateTable : List (StepReopen.WorkflowState × String) :=
+  [(.queued, "queued"), (.running, "running"), (.succeeded, "succeeded"), (.failed, "failed"),
+   (.cancelled, "cancelled"), (.blocked, "blocked")]
+instance reopenWorkflowStateToJson : ToJson StepReopen.WorkflowState := ⟨enumToJson reopenWorkflowStateTable⟩
+instance reopenWorkflowStateFromJson : FromJson StepReopen.WorkflowState :=
+  ⟨enumFromJson "workflow state" reopenWorkflowStateTable⟩
+
+def reopenCauseTable : List (StepReopen.Cause × String) :=
+  [(.cleanupThisWorkflow, "terminal_workflow_cleanup"), (.cleanupOtherWorkflow, "other_workflow_cleanup"),
+   (.loopRestart, "manual_grade_loop_restart"), (.other, "other")]
+instance reopenCauseToJson : ToJson StepReopen.Cause := ⟨enumToJson reopenCauseTable⟩
+instance reopenCauseFromJson : FromJson StepReopen.Cause := ⟨enumFromJson "cancel cause" reopenCauseTable⟩
+
+/-- The Step's Runs, as far as the guards can tell. -/
+inductive ReopenRuns | none | finishedOnly | liveOrSucceeded
+  deriving DecidableEq, Repr
+
+def reopenRunsTable : List (ReopenRuns × String) :=
+  [(.none, "none"), (.finishedOnly, "failed_only"), (.liveOrSucceeded, "succeeded")]
+instance reopenRunsToJson : ToJson ReopenRuns := ⟨enumToJson reopenRunsTable⟩
+instance reopenRunsFromJson : FromJson ReopenRuns := ⟨enumFromJson "step runs" reopenRunsTable⟩
+
+structure StepReopenInput where
+  state : StepReopen.StepState
+  cause : StepReopen.Cause
+  /-- Only the coherent Run facts: a queued, running or succeeded Run is a Run. -/
+  runs : ReopenRuns
+  barrier : Bool
+  superseded : Bool
+  workflow : StepReopen.WorkflowState
+  deriving ToJson, FromJson
+
+structure StepReopenOutput where
+  /-- Whether each path reopens the Step, in the model's `after` order:
+  the terminal-race revival, the cleanup repair, the barrier repair and the
+  deferred-phase tail walk. -/
+  reopened : List Bool
+  deriving ToJson, FromJson, BEq
+
+def StepReopenInput.candidate (i : StepReopenInput) : StepReopen.Candidate :=
+  ⟨i.state, i.cause, i.runs != .none, i.runs == .liveOrSucceeded, i.barrier, i.superseded, i.workflow⟩
+
+theorem stepReopen_candidate_coherent (i : StepReopenInput) : StepReopen.coherent i.candidate = true := by
+  cases h : i.runs <;> simp [StepReopenInput.candidate, StepReopen.coherent, h]
+
+def stepReopenAnswer (i : StepReopenInput) : StepReopenOutput :=
+  { reopened := StepReopen.after.map (· i.candidate) }
+
+/-- Three Step states (the one the paths reopen and two finished ones), every
+reachable cause, every coherent Run fact, barrier or not, superseded or not,
+and a running, a queued and a cancelled Workflow. `cleanupOtherWorkflow` is
+left out: only `Workflow#active_descendant_cancellation_details` writes the
+marker, always with its own Workflow's id. -/
+def stepReopenInputs : List StepReopenInput :=
+  [StepReopen.StepState.cancelled, .failed, .succeeded].flatMap fun state =>
+    [StepReopen.Cause.cleanupThisWorkflow, .loopRestart, .other].flatMap fun cause =>
+      [ReopenRuns.none, .finishedOnly, .liveOrSucceeded].flatMap fun runs =>
+        [false, true].flatMap fun barrier => [false, true].flatMap fun superseded =>
+          [StepReopen.WorkflowState.running, .queued, .cancelled].map fun workflow =>
+            { state, cause, runs, barrier, superseded, workflow }
+
+def stepReopen : Model :=
+  Model.ofFn "step_reopen" .fixture stepReopenAnswer stepReopenInputs
+
+#guard stepReopenInputs.length == 324
+-- Every answer reopens only a Step that `restores` (`after_safe`).
+#guard stepReopenInputs.all fun i =>
+  StepReopen.after.all fun path => !path i.candidate || StepReopen.restores i.candidate
+-- The unsuperseded cleanup-cancelled collector is reopened by every path (`after_live`).
+#guard stepReopenAnswer ⟨.cancelled, .cleanupThisWorkflow, .none, true, false, .running⟩ ==
+  { reopened := [true, true, true, true] }
+#guard stepReopenAnswer ⟨.cancelled, .cleanupThisWorkflow, .none, true, true, .running⟩ ==
+  { reopened := [false, false, false, false] }
+
 /-- The models this module serves, in fixture order. -/
-def backfillEModels : List Model := [attemptSupersession, workspaceLoss, landingDeferral]
+def backfillEModels : List Model := [attemptSupersession, workspaceLoss, landingDeferral, stepReopen]
 
 #guard backfillEModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 

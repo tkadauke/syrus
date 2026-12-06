@@ -10,7 +10,7 @@ planned `fixture` model is built: ApprovalEffectBacking, ClosedIntent,
 WakeupChain and SupersededCiRepair (served from `SyrusModel.Oracle.Gates`).
 The `sampled` row is built for LandingUnitCycle, LandingOrder and SlotCapacity's
 rebase slots (served from `SyrusModel.Oracle.Sampled`). RetryTermination,
-AttemptSupersession and WorkspaceLoss are `fixture` (served from
+AttemptSupersession, WorkspaceLoss and StepReopen are `fixture` (served from
 `SyrusModel.Oracle.BackfillE`; see the table). The `simulator` row is built for CascadeReplay,
 ReopenedStepLiveness, ApprovedProgress and BranchBound (served from
 `SyrusModel.Oracle.Simulated`): `spec/formal/simulator_conformance_spec.rb`
