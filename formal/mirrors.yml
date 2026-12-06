@@ -1291,11 +1291,38 @@ models:
     method: self.holding_automation_ids
     sha: e037aa601b624d66
 - model: RuntimeJobCleanup.lean
+  conformance:
+    mode: fixture
+    oracle: runtime_job_cleanup
+    spec: spec/formal/runtime_job_cleanup_conformance_spec.rb
+    domain: The model is one runtime_start from a one-off coworker Job's run interleaved
+      with that Job turning terminal and its Runtime cleanup, both guards in place. The
+      spec runs each as real code (RuntimeStartTool.call on its own thread with
+      Operation#call's provider block on another, and job.update! plus the enqueued
+      RuntimeSessionJobCleanupJob in a Fiber), paused at the model's step boundaries so
+      every interleaving runs one actor at a time; only the provider start_session and
+      stop_session are stubs, recording whether a provider resource runs. The repository
+      checkout (ChatWorkspace materialize/refresh, git) is stubbed, and the run's
+      destination chat, which the coworkers plugin contributes, comes from a direct
+      run-context contributor. The startup's first step is coarser than the code - the
+      operation pre-check, reconcile_expired! and begin_operation! run as one step after
+      the session is found or created - and the model's session reads stopped before
+      the startup begins where the code has already created it as starting, so the
+      cleanup's recorded provider-resource disposition is not compared. The session
+      row lock serializing two database connections, the Operation wait timeout and
+      late finish, the cleanup's stop timeout and a failing provider stop (retry),
+      several sessions per Job, restart/revalidation of a running session (lease
+      required), and the counterexamples (before_no_recheck_leaks,
+      before_no_current_check_reports_running) are outside the comparison. The
+      cleanup's operation carries a deadline_at (stop timeout plus a finalize margin),
+      so a startup whose begin finds it active is refused (AlreadyActive) as the model
+      says; without one, Operation read the missing deadline as elapsed and the
+      startup began over the cleanup (20 cases), which this check found.
   mirrors:
   - path: app/services/runtime_sessions/job_cleanup.rb
     owner: JobCleanup
     method: stop
-    sha: 1c744ba3a82aedf8
+    sha: 479de0e0c2d05b46
   - path: app/services/runtime_sessions/job_cleanup.rb
     owner: JobCleanup
     method: finalize
