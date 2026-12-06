@@ -1,4 +1,5 @@
 import CredentialStoreModel.CompletionAudit
+import CredentialStoreModel.LeaseGrant
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -66,8 +67,101 @@ def sequenceCases : List CompletionAuditInput :=
 def completionAudit : Model :=
   Model.ofFn "completion_audit" .fixture completionAuditAnswer (ttlCases ++ sequenceCases).eraseDups
 
+/-! ## `lease_grant`: `Broker.resolve_credential!` and `#authorized_credential!` -/
+
+def scopeTable : List (Fin 4 × String) :=
+  [(0, "user"), (1, "repository"), (2, "team"), (3, "instance")]
+
+structure CandJ where
+  scope : String
+  usable : Bool
+  live : Bool
+  deriving ToJson, FromJson, BEq
+
+def CandJ.ofCand (c : LeaseGrant.Cand) : CandJ :=
+  ⟨(scopeTable.find? (·.1 == c.prec)).map (·.2) |>.getD "?", c.usable, c.live⟩
+
+def CandJ.cand (c : CandJ) : Except String LeaseGrant.Cand := do
+  let prec ← enumFromJson "scope" scopeTable (toJson c.scope)
+  pure ⟨prec, c.usable, c.live⟩
+
+structure ChecksJ where
+  usable : Bool
+  not_revoked : Bool
+  not_expired : Bool
+  type_matches : Bool
+  surface_allowed : Bool
+  consumer_allowed : Bool
+  target_allowed : Bool
+  custom_allowed : Bool
+  deriving ToJson, FromJson, BEq
+
+def ChecksJ.checks (k : ChecksJ) : LeaseGrant.Checks :=
+  ⟨k.usable, k.not_revoked, k.not_expired, k.type_matches, k.surface_allowed, k.consumer_allowed,
+   k.target_allowed, k.custom_allowed⟩
+
+def ChecksJ.ofChecks (k : LeaseGrant.Checks) : ChecksJ :=
+  ⟨k.usable, k.notRevoked, k.notExpired, k.typeMatches, k.surfaceAllowed, k.consumerAllowed,
+   k.targetAllowed, k.customAllowed⟩
+
+/-- Exactly one of the two: a name resolved among same-named `candidates`, or
+one credential, referenced by id, put through every grant `checks`. -/
+structure LeaseGrantInput where
+  candidates : Option (List CandJ) := none
+  checks : Option ChecksJ := none
+  deriving ToJson, FromJson, BEq
+
+structure LeaseGrantOutput where
+  /-- `found`, `not_found` or `ambiguous` (`resolve`). -/
+  resolution : Option String := none
+  /-- The candidate a name resolved to. -/
+  found : Option CandJ := none
+  /-- Whether the lease is granted (`granted`). -/
+  granted : Option Bool := none
+  deriving ToJson, FromJson
+
+def leaseGrantAnswer (i : LeaseGrantInput) : Except String LeaseGrantOutput :=
+  match i.candidates, i.checks with
+  | some cs, none => do
+    let cands ← cs.mapM CandJ.cand
+    pure <| match LeaseGrant.resolve cands with
+      | .found c => { resolution := some "found", found := some (CandJ.ofCand c) }
+      | .notFound => { resolution := some "not_found" }
+      | .ambiguous => { resolution := some "ambiguous" }
+  | none, some k => pure { granted := some (LeaseGrant.granted k.checks) }
+  | _, _ => throw "give exactly one of candidates and checks"
+
+/-- A candidate set Ruby can build. A context with a user can use every
+instance credential, and the active-name uniqueness validation allows one
+live credential of a name per scope record: the context's own user record and
+the instance have one each, so at most one usable live user and instance
+candidate. -/
+def reachable (cs : List LeaseGrant.Cand) : Bool :=
+  !cs.any (fun c => c.prec == 3 && !c.usable) &&
+  (cs.filter fun c => c.prec == 0 && c.usable && c.live).length ≤ 1 &&
+  (cs.filter fun c => c.prec == 3 && c.usable && c.live).length ≤ 1
+
+/-- Every multiset of up to `n` elements of `xs`, each listed once in `xs` order. -/
+def multisets {α : Type} (xs : List α) : Nat → List (List α)
+  | 0 => [[]]
+  | n + 1 =>
+    [[]] ++ (List.range xs.length).flatMap fun i =>
+      match xs[i]? with
+      | some x => (multisets (xs.drop i) n).map (x :: ·)
+      | none => []
+
+def resolutionCases : List LeaseGrantInput :=
+  ((multisets LeaseGrant.allCands 3).filter reachable).map fun cs =>
+    { candidates := some (cs.map CandJ.ofCand) }
+
+def checkCases : List LeaseGrantInput :=
+  LeaseGrant.allChecks.map fun k => { checks := some (ChecksJ.ofChecks k) }
+
+def leaseGrant : Model :=
+  Model.ofPartial "lease_grant" .fixture leaseGrantAnswer (resolutionCases ++ checkCases)
+
 /-- The credential_store models, in fixture order. -/
-def models : List Model := [completionAudit]
+def models : List Model := [completionAudit, leaseGrant]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 #guard completionAudit.fixtureInputs.length == ttlCases.length + sequenceCases.length - 1
@@ -77,6 +171,8 @@ def models : List Model := [completionAudit]
 -- A thirty-second lease refuses at its thirtieth second.
 #guard (completionAuditAnswer ⟨some 30, [⟨true, true, 30⟩]⟩).recorded.isEmpty
 #guard (completionAuditAnswer ⟨some 30, [⟨true, true, 29⟩]⟩).recorded.length == 1
+#guard (leaseGrantAnswer {}).toOption.isNone
+#guard (multisets [1, 2] 2) == [[], [1], [1, 1], [1, 2], [2], [2, 2]]
 
 end Conformance
 end CredentialStoreModel
