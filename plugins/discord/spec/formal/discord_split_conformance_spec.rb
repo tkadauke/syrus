@@ -55,6 +55,21 @@ RSpec.describe "Discord Split model conformance" do
       Discord::PlatformAdapter.new.deliver(message:, platform_identity: identity)
 
       expect(posted).to eq(sent)
+      expect(posted).to all(satisfy { |chunk| !chunk.strip.empty? })
+      expect(posted.join.delete(" \n")).to eq(text.delete(" \n"))
     end
+  end
+
+  # Regression: a reply opening with whitespace and a newline was cut at that
+  # newline, so the first posted message was blank and Discord rejected it.
+  it "never posts a blank chunk when a long reply opens with whitespace" do
+    text = " \n" + ("a" * 2500)
+    message = ChatMessage.new(chat_session: session, role: "assistant", content: { "text" => text })
+
+    Discord::PlatformAdapter.new.deliver(message:, platform_identity: identity)
+
+    expect(posted).not_to be_empty
+    expect(posted).to all(satisfy { |chunk| !chunk.strip.empty? })
+    expect(posted.join.delete(" \n")).to eq("a" * 2500)
   end
 end
