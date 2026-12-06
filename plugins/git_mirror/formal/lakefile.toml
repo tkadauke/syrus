@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "GitMirrorModel"
+
+[[lean_exe]]
+name = "git_mirror_oracle"
+root = "GitMirrorModel.Oracle"

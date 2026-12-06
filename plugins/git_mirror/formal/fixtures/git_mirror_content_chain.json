@@ -1,0 +1,14 @@
+{"model": "git_mirror_content_chain", "mode": "fixture", "cases": [
+  {"input":{"mirror":"unknown_commit","truth":"present","upstream_up":true},"output":{"chain":"answered","mirror_answer":"unknown_revision"}},
+  {"input":{"mirror":"unknown_commit","truth":"present","upstream_up":false},"output":{"chain":"unavailable","mirror_answer":"unknown_revision"}},
+  {"input":{"mirror":"unknown_commit","truth":"absent","upstream_up":true},"output":{"chain":"not_found","mirror_answer":"unknown_revision"}},
+  {"input":{"mirror":"unknown_commit","truth":"absent","upstream_up":false},"output":{"chain":"unavailable","mirror_answer":"unknown_revision"}},
+  {"input":{"mirror":"readable","truth":"present","upstream_up":true},"output":{"chain":"answered","mirror_answer":"answered"}},
+  {"input":{"mirror":"readable","truth":"present","upstream_up":false},"output":{"chain":"answered","mirror_answer":"answered"}},
+  {"input":{"mirror":"readable","truth":"absent","upstream_up":true},"output":{"chain":"not_found","mirror_answer":"not_found"}},
+  {"input":{"mirror":"readable","truth":"absent","upstream_up":false},"output":{"chain":"not_found","mirror_answer":"not_found"}},
+  {"input":{"mirror":"unreadable","truth":"present","upstream_up":true},"output":{"chain":"answered","mirror_answer":"unavailable"}},
+  {"input":{"mirror":"unreadable","truth":"present","upstream_up":false},"output":{"chain":"unavailable","mirror_answer":"unavailable"}},
+  {"input":{"mirror":"unreadable","truth":"absent","upstream_up":true},"output":{"chain":"not_found","mirror_answer":"unavailable"}},
+  {"input":{"mirror":"unreadable","truth":"absent","upstream_up":false},"output":{"chain":"unavailable","mirror_answer":"unavailable"}}
+]}
