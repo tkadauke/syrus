@@ -26,10 +26,10 @@ module Mcp::Tools
 
         session, error = resolve_runtime_session(chat_session, session_id)
         return error if error
-        return liveness_error if (liveness_error = runtime_liveness_error(session))
 
         current = RuntimeSessions::Operation.reconcile_expired!(session)
         return Mcp::Tools.success(runtime_session_payload(session, reconcile_liveness: false)) if current&.fetch("state", nil) == "active"
+        return liveness_error if (liveness_error = runtime_liveness_error(session))
 
         lease = session.runtime_control_leases.active.held_by("agent").for_mode("build").first
         session.update!(state: "building", last_error: nil)
