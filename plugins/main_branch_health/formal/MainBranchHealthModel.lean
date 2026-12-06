@@ -1,1 +1,2 @@
 import MainBranchHealthModel.Verdict
+import MainBranchHealthModel.Conformance

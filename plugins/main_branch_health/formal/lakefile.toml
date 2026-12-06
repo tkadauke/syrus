@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "MainBranchHealthModel"
+
+[[lean_exe]]
+name = "main_branch_health_oracle"
+root = "MainBranchHealthModel.Oracle"
