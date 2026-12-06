@@ -1,5 +1,6 @@
 import SyrusModel.IntentWaitExclusive
 import SyrusModel.ClosureRename
+import SyrusModel.BundleSelection
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -95,11 +96,52 @@ def closureRename : Model :=
 #guard closureReasonTable.all fun (r, _) =>
   (closureRenameAnswer ⟨r⟩).succeeded == (closureRenameAnswer ⟨ClosureRename.normalize r⟩).succeeded
 
+/-! ## `bundle_selection`: `LandingBundleAssembler::Scopes::PriorityTier#capped_members` -/
+
+structure BundleSelectionInput where
+  /-- Candidates `0 … n-1` in the order the scope is handed them. -/
+  n : Nat
+  /-- `AppSetting.merge_train_max_size`. -/
+  cap : Nat
+  /-- `(a, b)`: candidate `a` depends on candidate `b`. -/
+  edges : List (Nat × Nat)
+  deriving ToJson, FromJson
+
+structure BundleSelectionOutput where
+  /-- The positions of the bundle's members, in order. -/
+  members : List Nat
+  deriving ToJson, FromJson
+
+def bundleSelectionAnswer (i : BundleSelectionInput) : Except String BundleSelectionOutput := do
+  unless i.edges.all fun (a, b) => a < i.n && b < i.n && a != b do
+    throw "an edge names a candidate out of range, or itself"
+  pure { members := BundleSelection.capped i.n i.cap i.edges }
+
+/-- Every graph on `n` candidates, links in either direction. The dependency
+order puts a prerequisite first, except in its cycle fallback. -/
+def bundleAnyGraphs (n : Nat) : List (List (Nat × Nat)) :=
+  BundleSelection.subsets ((List.range n).flatMap fun a => ((List.range n).filter (· != a)).map fun b => (a, b))
+
+/-- Every backward-linked graph on up to five candidates (the model's
+theorems' domain), every graph on up to three, and every cap from 1, the
+setting's minimum, to 5. -/
+def bundleSelectionInputs : List BundleSelectionInput :=
+  let graphs := (List.range 4).flatMap (fun n => (bundleAnyGraphs n).map (n, ·)) ++
+    [4, 5].flatMap fun n => (BundleSelection.graphs n).map (n, ·)
+  graphs.flatMap fun (n, edges) => [1, 2, 3, 4, 5].map fun cap => ⟨n, cap, edges⟩
+
+def bundleSelection : Model :=
+  Model.ofPartial "bundle_selection" .fixture bundleSelectionAnswer bundleSelectionInputs
+
+-- The model's witness: the cap keeps a linked pair together.
+#guard (bundleSelectionAnswer ⟨3, 2, [(2, 1)]⟩).toOption.map (·.members) == some [1, 2]
+#guard bundleSelectionInputs.length == 1158 * 5
+
 /-- The backfill's models, in fixture order. -/
-def backfillFModels : List Model := [intentWaitExclusive, closureRename]
+def backfillFModels : List Model := [intentWaitExclusive, closureRename, bundleSelection]
 
 #guard backfillFModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard backfillFModels.map (·.fixtureInputs.length) == [16, 11]
+#guard backfillFModels.map (·.fixtureInputs.length) == [16, 11, 5790]
 
 end Oracle
 end SyrusModel

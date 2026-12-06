@@ -740,6 +740,27 @@ models:
     method: runaway_retry_refused?
     sha: a366bdd3423383e7
 - model: BundleSelection.lean
+  conformance:
+    mode: fixture
+    oracle: bundle_selection
+    spec: spec/formal/bundle_selection_conformance_spec.rb
+    domain: >
+      The spec enters at PriorityTier#finalize, which LandingBundleAssembler#call
+      hands the dependency-ordered candidates, so it checks capped_members and
+      coalesced_dependency_members. Not checked here: the ordering
+      (LandingQueueProcessor.dependency_ordered, LandingOrder's conformance)
+      and candidates_with_satisfied_prerequisites, the mirrored fixpoint filter
+      that runs before it; the model has no definition of that filter, so it
+      remains a recorded gap. The model's edges are dependency_linked_pairs:
+      resolved JobDependencies on another candidate and parent_job_id links,
+      both of which the spec drives. A Job with dependencies_overridden_at
+      contributes no dependency pairs, and pending dependencies and links to
+      non-candidates are not pairs between candidates, so each is the same
+      graph without that edge. A cap of 0 cannot occur (the setting's minimum
+      is 1), and a cap above the candidate count takes everything, as caps 1
+      to 5 over up to five candidates show. Links pointing to a later
+      candidate (the order's cycle fallback) are covered for up to three
+      candidates; larger lists are not enumerated.
   mirrors:
   - path: app/services/landing_bundle_assembler/scopes/priority_tier.rb
     owner: PriorityTier
