@@ -1,0 +1,18 @@
+{"model": "build_admission", "mode": "fixture", "cases": [
+  {"input":{"already_in_flight":0,"picks":[0,0,0,1,1,1]},"output":{"events":["locked","checked_ok","admitted","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":0,"picks":[0,0,1,0,1,1,1]},"output":{"events":["locked","checked_ok","blocked","admitted","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":0,"picks":[0,1,0,0,1,1,1]},"output":{"events":["locked","blocked","checked_ok","admitted","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":0,"picks":[0,1,0,1,0,1,1,1]},"output":{"events":["locked","blocked","checked_ok","blocked","admitted","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":0,"picks":[1,0,1,0,1,0,0,0]},"output":{"events":["locked","blocked","checked_ok","blocked","admitted","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":0,"picks":[1,0,1,1,0,0,0]},"output":{"events":["locked","blocked","checked_ok","admitted","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":0,"picks":[1,1,0,1,0,0,0]},"output":{"events":["locked","checked_ok","blocked","admitted","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":0,"picks":[1,1,1,0,0,0]},"output":{"events":["locked","checked_ok","admitted","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":1,"picks":[0,0,0,1,1,1]},"output":{"events":["locked","checked_full","rejected","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":1,"picks":[0,0,1,0,1,1,1]},"output":{"events":["locked","checked_full","blocked","rejected","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":1,"picks":[0,1,0,0,1,1,1]},"output":{"events":["locked","blocked","checked_full","rejected","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":1,"picks":[0,1,0,1,0,1,1,1]},"output":{"events":["locked","blocked","checked_full","blocked","rejected","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":1,"picks":[1,0,1,0,1,0,0,0]},"output":{"events":["locked","blocked","checked_full","blocked","rejected","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":1,"picks":[1,0,1,1,0,0,0]},"output":{"events":["locked","blocked","checked_full","rejected","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":1,"picks":[1,1,0,1,0,0,0]},"output":{"events":["locked","checked_full","blocked","rejected","locked","checked_full","rejected"],"in_flight":1}},
+  {"input":{"already_in_flight":1,"picks":[1,1,1,0,0,0]},"output":{"events":["locked","checked_full","rejected","locked","checked_full","rejected"],"in_flight":1}}
+]}

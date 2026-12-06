@@ -593,11 +593,23 @@ models:
     sha: 16f7c8ff6960519d
 - model: BuildAdmission.lean
   conformance:
-    mode: none
-    reason: concurrency
-    note: The model enumerates every interleaving of two claimers to show the instance-wide
-      lock keeps admissions under the cap. Orchestrator#claim run serially cannot
-      exhibit the race.
+    mode: fixture
+    oracle: build_admission
+    spec: spec/formal/build_admission_conformance_spec.rb
+    domain: 'The fixture is the fixed code (step true) over every schedule of two
+      claimers in different namespaces under a global cap of one, from an empty or
+      a full pool; the pre-fix namespace-lock-only code (step false) is the model''s
+      counterexample and is not compared. The spec runs two real Orchestrator#claim
+      calls in Fibers; a lock arbiter keyed by the locked row (AppSetting, namespace,
+      request) makes a claimer wait while the other claimer''s outermost with_lock
+      is open, so the rows locked and their order are the code''s, but that MySQL
+      FOR UPDATE really serialises two connections is assumed, not shown (the test
+      database is SQLite, one connection). The per-namespace cap is set to one and
+      never binds, because the two claimers are in different namespaces; same-namespace
+      claims, caps above one and three or more claimers are outside the model. Each
+      claimer''s request is queued, uncancelled and due, so the early guards before
+      capacity_exhausted? (queued?, cancel_requested?, next_attempt_at) always pass;
+      claim_next''s candidate loop and builder_available? are not exercised.'
   mirrors:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
