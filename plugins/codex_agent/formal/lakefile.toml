@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "CodexAgentModel"
+
+[[lean_exe]]
+name = "codex_agent_oracle"
+root = "CodexAgentModel.Oracle"

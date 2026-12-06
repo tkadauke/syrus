@@ -4,6 +4,27 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: CodexAgentModel/RolloutPath.lean
+  conformance:
+    mode: fixture
+    oracle: codex_rollout_path
+    spec: spec/formal/codex_rollout_path_conformance_spec.rb
+    domain: 'The input is the resume session id string; a concrete id is mapped character
+      by character onto the model''s classes ([A-Za-z0-9] letter, - and _ dash, . dot,
+      / slash, *?[]{} star, anything else `other`, which the model refuses anywhere,
+      as the ASCII-only Ruby class does), and the model bounds the body at 200 characters
+      as the pattern does. A nil or blank id returns before any path and codex_command
+      starts fresh, which is the model''s refusal of "" and whitespace. The spec supplies
+      a rollout in Codex''s on-disk format and no stored rollout, so the sanitizer branches
+      (an unreadable stored rollout, a supplied transcript in the stdout format) are
+      held fixed: they decide whether a valid id resumes, not which ids reach a path,
+      and CodexRolloutSanitizer has its own specs. Not covered: the salvage glob in
+      noncanonical_rollout_path_for (`*<id>.jsonl`) also matches another session whose
+      id ends with this whole id; the model records that and the spec plants no other
+      session''s rollout. rollout_path_for is also called with the thread id Codex
+      reports, under the same predicate; the spec drives only the resume path. The
+      fixture is every id of up to two characters over a, Z, 0, _, -, ., /, *, space,
+      backslash and a non-ASCII letter, plus traversal, glob, control-character, zero-width,
+      full-width, real ids and ids of 201, 202 and 240 characters.'
   mirrors:
   - path: app/services/codex_invocation.rb
     owner: CodexInvocation

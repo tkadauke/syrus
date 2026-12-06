@@ -10,8 +10,13 @@ canonical file is `rollout-<timestamp>-<id>.jsonl`, matched exactly after
 the timestamp. Resume lineage (which session a Run resumes) is the same core
 logic as for Claude (`ClaudeAgentModel.SessionLineage`).
 
-Proved for every id of up to three characters over a letter, a dot, a slash,
-a star and a dash: an accepted id has no path separator or glob character
+A character is a letter (`[A-Za-z0-9]`), a dot, a slash, a star (a glob
+character), a dash (`-` or `_`, allowed after the first character), or any
+other character (a space, a control or non-ASCII character), which the
+pattern refuses anywhere. The body after the first character is at most 200
+characters (`maxBody`).
+
+Proved for every id of up to three characters over those six classes: an accepted id has no path separator or glob character
 and does not start with a dot, so it names a file inside the sessions tree
 (`accepted_id_is_a_plain_name`), and the canonical match for one id never
 selects another id's canonical file (`canonical_match_is_exact`).
@@ -25,19 +30,22 @@ identical ids; recorded, not changed.
 namespace CodexAgentModel
 namespace RolloutPath
 
-inductive C where | letter | dot | slash | star | dash deriving DecidableEq, Repr
+inductive C where | letter | dot | slash | star | dash | other deriving DecidableEq, Repr
 
 def alnum (c : C) : Bool := c == .letter
 def bodyOk (c : C) : Bool := c == .letter || c == .dot || c == .dash
 
+/-- The `{0,200}` bound on the characters after the first. -/
+def maxBody : Nat := 200
+
 /-- `canonical_rollout_session_id?`. -/
 def accepted : List C → Bool
   | [] => false
-  | c :: cs => alnum c && cs.all bodyOk
+  | c :: cs => alnum c && cs.all bodyOk && cs.length ≤ maxBody
 
 def ids : Nat → List (List C)
   | 0 => [[]]
-  | n + 1 => [] :: (ids n).flatMap fun s => [C.letter, .dot, .slash, .star, .dash].map (· :: s)
+  | n + 1 => [] :: (ids n).flatMap fun s => [C.letter, .dot, .slash, .star, .dash, .other].map (· :: s)
 
 theorem accepted_id_is_a_plain_name :
     (ids 3).all (fun id => !accepted id ||
