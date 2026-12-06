@@ -85,6 +85,29 @@ RSpec.describe Mockups::ScratchDirectory do
       expect(File.read(workspace_root.join("previews", "7", "index.html"))).to eq("<h1>goodbye</h1>")
     end
 
+    # Regression: new_string went through String#sub/gsub, which treat
+    # backslash sequences in the replacement (\0, \&, \\, \', \`) specially,
+    # so JavaScript or regex text in a mockup was written altered.
+    [
+      'a.replace(/\\/g, "\\\\")',
+      'insert \0 and \& here',
+      "trailing backslash \\"
+    ].each do |replacement|
+      it "writes new_string literally: #{replacement.inspect}" do
+        scratch.edit("index.html", "hello", replacement)
+
+        expect(File.read(workspace_root.join("previews", "7", "index.html"))).to eq("<h1>#{replacement}</h1>")
+      end
+    end
+
+    it "writes new_string literally with replace_all" do
+      scratch.write("dup.html", "one one")
+
+      scratch.edit("dup.html", "one", '\0\\', replace_all: true)
+
+      expect(File.read(workspace_root.join("previews", "7", "dup.html"))).to eq('\0\\ \0\\')
+    end
+
     it "raises when old_string is not found" do
       expect { scratch.edit("index.html", "missing", "x") }.to raise_error(described_class::InvalidPath, /not found/)
     end

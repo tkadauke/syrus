@@ -5165,6 +5165,28 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F238. The mockup edit tool altered backslashes in what it wrote -- fixed
+
+Found for formal/PLUGINS.md tier 3 (`mockups`).
+
+**Invariant.** `edit_preview_file` replaces `old_string` with `new_string`
+exactly (the harness Edit contract it advertises).
+
+**Counterexample.** `Mockups::ScratchDirectory#edit` passed `new_string` as
+the replacement argument of `String#sub`/`#gsub`, which reads backslash
+sequences in it: `\0` and `\&` insert the match, `\\` becomes one
+backslash. JavaScript or regex text in a mockup (`replace(/\\/g, "\\\\")`)
+was written altered. The specs wrote three such replacements and got
+different text back. `LiteralEdit.before_backslash_altered`.
+
+**Fix.** The block form (`sub(old) { new }`), which inserts the string as
+is. No other edit path in the codebase uses the variable-replacement form.
+Specs first: "writes new_string literally: ...", "writes new_string
+literally with replace_all".
+
+**Proof.** `plugins/mockups/formal/MockupsModel/LiteralEdit.lean`:
+`single_is_literal`, `only_the_match_changes`.
+
 ## F237. A whiteboard save could silently overwrite the agent's drawing -- fixed
 
 Found for formal/PLUGINS.md tier 3 (`whiteboard`).

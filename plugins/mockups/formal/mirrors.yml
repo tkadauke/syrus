@@ -1,0 +1,11 @@
+# Which Ruby methods the mockups Lean models mirror, with a hash of each method
+# source (Syrus::FormalMirrors). Paths are relative to the plugin root, model
+# names to this directory. When a hash goes stale, review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: MockupsModel/LiteralEdit.lean
+  mirrors:
+  - path: app/services/mockups/scratch_directory.rb
+    owner: ScratchDirectory
+    method: edit
+    sha: 15de85f4eb671976

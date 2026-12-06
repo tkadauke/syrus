@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "mockups",
+      "title": "Mockups",
+      "summary": "The preview edit tool writes exactly what the agent asked for, inside the panel's scratch directory."
+    }
+  ],
+  "items": [
+    {
+      "id": "mockups-literal-edit",
+      "area": "mockups",
+      "title": "The preview edit tool writes new_string literally",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F238",
+      "notes": "LiteralEdit.single_is_literal and only_the_match_changes. Before, String#sub/gsub read backslash sequences in new_string, altering JavaScript or regex text. Path jailing goes through the core PathJail with symlink rejection."
+    }
+  ],
+  "needs_you": []
+}
