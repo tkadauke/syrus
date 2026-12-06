@@ -90,6 +90,24 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     release << true if release
   end
 
+  it "returns an active persisted build without probing provider liveness" do
+    acquire_build
+    session.update!(state: "building", last_error: nil, metadata: {
+      "runtime_operation" => {
+        "id" => "active-build", "kind" => "build", "state" => "active",
+        "deadline_at" => 1.minute.from_now.iso8601, "heartbeat_at" => Time.current.iso8601
+      }
+    })
+    expect_any_instance_of(stub_runtime_provider_class).not_to receive(:session_live?)
+    expect_any_instance_of(stub_runtime_provider_class).not_to receive(:build_or_reload)
+
+    response = call(session_id: session.id)
+
+    expect(response).not_to be_error
+    expect(payload(response)).to include(state: "building", last_error: nil)
+    expect(payload(response)[:operation]).to include(id: "active-build", state: "active")
+  end
+
   it "rejects an expired build lease without calling the provider" do
     lease = acquire_build
     lease.update_column(:expires_at, 1.minute.ago)

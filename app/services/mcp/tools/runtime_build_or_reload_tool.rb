@@ -27,7 +27,6 @@ module Mcp::Tools
 
         session, error = resolve_runtime_session(chat_session, session_id)
         return error if error
-        return liveness_error if (liveness_error = runtime_liveness_error(session))
 
         lease = require_runtime_control(session, "build", chat_session)
         current = RuntimeSessions::Operation.reconcile_expired!(session)
@@ -37,6 +36,7 @@ module Mcp::Tools
             runtime_session_payload(session, reconcile_liveness: false).merge(control_lease: lease_payload(lease))
           )
         end
+        return liveness_error if (liveness_error = runtime_liveness_error(session))
 
         operation = RuntimeSessions::Operation.new(
           session: session, kind: :build, lease: lease, active_state: "building", clear_error: true
