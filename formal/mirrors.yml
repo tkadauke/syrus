@@ -325,10 +325,14 @@ models:
       pass reports for the Step. Not exported, as delays the model does not have:
       a Step with Runs whose in-place retry the auto-retry ladder already owns (pending_in_place_step_retry?),
       and a Step with Runs, not reopened, whose latest Run ended inside the grace
-      (the gap before the Run''s end reaches its Step). The scenarios reach the resume
-      repair and holds over reopened Steps, but no Step with terminal Runs that was
-      not reopened and no stranded Step: those states are abnormal, and the scripted
-      scenarios recover before them.'
+      (the gap before the Run''s end reaches its Step). Every flag is reached: the
+      crash_after_reopen_restarts_stranded_step scenario (and the fuzzer''s crash_after_reopen
+      perturbation, in simulator_fuzz_conformance_spec.rb) leaves a reopened Step without
+      its Run, before and after the grace, and queued_step_with_terminal_run seeds a
+      queued Step behind a failed Run with no reopen. A queued Step behind a succeeded
+      Run with no reopen is flagged but its repair cannot succeed a queued Step; no
+      path is known to reach that state (the retry enqueuer revives Steps and creates
+      their Runs in one transaction), so no scenario seeds it.'
 - model: IntentWaitExclusive.lean
   mirrors:
   - path: app/services/work_engine/reconciler.rb

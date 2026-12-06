@@ -21,10 +21,9 @@ installs the same recorders under the work-engine fuzzer: each example is one
 deterministic fuzz iteration (a seed scenario's baseline run, then the run
 with injected perturbations and a quiet-time clock skip), 40 by default
 (`FORMAL_FUZZ_ITERATIONS`, `FORMAL_FUZZ_SEED` widen or move the sample). It
-adds orderings no scenario scripts, but still never strands a reopened Step or
-leaves a not-reopened Step with only terminal Runs: the engine re-dispatches
-too reliably for the catalog's perturbations to reach those states, so the
-domain notes' gaps stand.
+adds orderings no scenario scripts; its `crash_after_reopen` perturbation (the
+process dying between a retry's reopen and its Run) is what strands reopened
+Steps, which the engine otherwise re-dispatches too reliably to reach.
 
 ## The problem
 
