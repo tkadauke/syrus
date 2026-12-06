@@ -1,1 +1,2 @@
 import MysqlDbBrowserModel.ReadOnly
+import MysqlDbBrowserModel.Conformance

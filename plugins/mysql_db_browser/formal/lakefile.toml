@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "MysqlDbBrowserModel"
+
+[[lean_exe]]
+name = "mysql_db_browser_oracle"
+root = "MysqlDbBrowserModel.Oracle"
