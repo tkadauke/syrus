@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "discord",
+      "title": "Discord",
+      "summary": "Long replies split into deliverable chunks without losing text."
+    }
+  ],
+  "items": [
+    {
+      "id": "discord-split",
+      "area": "discord",
+      "title": "A long Discord reply splits into deliverable chunks, losing no text",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F235",
+      "notes": "Split.chunks_within_limit and no_visible_text_lost. Before, a reply over the limit whose first chunk's only newline was its first character produced an empty chunk, Discord rejected it, and the whole reply was dropped. Inbound Discord messages go through the same InboundMessageRouter receipts as Telegram (one message per native message id)."
+    }
+  ],
+  "needs_you": []
+}

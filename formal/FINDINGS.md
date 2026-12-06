@@ -5165,6 +5165,27 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F235. A long Discord reply starting with a newline was dropped -- fixed
+
+Found for formal/PLUGINS.md tier 3 (`discord`).
+
+**Invariant.** A reply is delivered in chunks Discord accepts, losing no
+text.
+
+**Counterexample.** `Discord::PlatformAdapter#split_for_discord` cut at
+`rindex("\n")` as is. A reply over 2000 characters whose first chunk's only
+newline was its first character was cut at 0, so the first chunk was empty;
+Discord rejects an empty message, and `deliver`'s rescue logged it and
+dropped the whole reply. Telegram's splitter already guarded this. The new
+adapter spec delivered "\n" followed by 2500 letters and nothing arrived.
+`Split.before_empty_chunk`.
+
+**Fix.** A newline at 0 cuts at the limit, as in Telegram. Spec first:
+"delivers a long reply that starts with a newline".
+
+**Proof.** `plugins/discord/formal/DiscordModel/Split.lean`:
+`chunks_within_limit`, `no_visible_text_lost`.
+
 ## F234. Overlapping Linear polls could create two Jobs for one issue -- fixed
 
 Found for formal/PLUGINS.md tier 3 (`linear_source`); the Linear twin of

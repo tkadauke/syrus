@@ -1,0 +1,15 @@
+# Which Ruby methods the discord Lean models mirror, with a hash of each method
+# source (Syrus::FormalMirrors). Paths are relative to the plugin root, model
+# names to this directory. When a hash goes stale, review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: DiscordModel/Split.lean
+  mirrors:
+  - path: app/services/discord/platform_adapter.rb
+    owner: PlatformAdapter
+    method: split_for_discord
+    sha: 1c49d542ff7f2f35
+  - path: app/services/discord/platform_adapter.rb
+    owner: PlatformAdapter
+    method: deliver
+    sha: 40c254360dff5c7a

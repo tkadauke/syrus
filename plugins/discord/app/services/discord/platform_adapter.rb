@@ -46,7 +46,9 @@ module Discord
       remaining = text
       while remaining.length > DISCORD_MAX_CHARS
         chunk = remaining[0, DISCORD_MAX_CHARS]
-        split_at = chunk.rindex("\n") || DISCORD_MAX_CHARS
+        # A newline at 0 would make an empty chunk, which Discord rejects.
+        newline_index = chunk.rindex("\n")
+        split_at = newline_index.to_i.positive? ? newline_index : DISCORD_MAX_CHARS
         chunks << remaining[0, split_at]
         remaining = remaining[split_at..].lstrip
       end
