@@ -93,5 +93,16 @@ RSpec.describe "Mail ResultShape model conformance" do
         end
       end
     end
+
+    next unless example.fetch("body") == "empty"
+
+    # Regression: a read result without a body key was not shaped at all, so
+    # fetched attachment content stayed inline. It is the empty class.
+    it "shapes a body-less read result with attachments #{flags} as #{expected}" do
+      shaped = SyrusMail::ResultShaper.call({ "id" => "m1", "attachments" => attachments_for(flags) }, context:)
+
+      expect(observed(shaped)).to eq(expected)
+      expect(shaped).to include("trust" => "external_untrusted", "provenance" => "external_untrusted")
+    end
   end
 end

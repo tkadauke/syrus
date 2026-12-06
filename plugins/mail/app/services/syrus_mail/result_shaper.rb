@@ -14,7 +14,11 @@ module SyrusMail
     end
 
     def call
-      shape_message!(@result) if @result.key?("body")
+      # A read result is a message when it has a body or attachments. Shaping
+      # only bodied results left a body-less message's fetched attachment
+      # content inline; its missing body is shaped as an empty one, as it is
+      # inside messages.
+      shape_message!(@result) if @result.key?("body") || @result.key?("attachments")
       Array(@result["messages"]).each { |message| shape_message!(message) }
       @result.merge("trust" => "external_untrusted", "provenance" => "external_untrusted")
     end
