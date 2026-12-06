@@ -1,0 +1,13 @@
+{"model": "closure_rename", "mode": "fixture", "cases": [
+  {"input":{"reason":"no_changes"},"output":{"normalized":"not_needed","succeeded":true}},
+  {"input":{"reason":"not_needed"},"output":{"normalized":"not_needed","succeeded":true}},
+  {"input":{"reason":"promotion_landed"},"output":{"normalized":"pr_merged","succeeded":true}},
+  {"input":{"reason":"pr_merged"},"output":{"normalized":"pr_merged","succeeded":true}},
+  {"input":{"reason":"replaced"},"output":{"normalized":"superseded","succeeded":false}},
+  {"input":{"reason":"superseded"},"output":{"normalized":"superseded","succeeded":false}},
+  {"input":{"reason":"operator_cancelled"},"output":{"normalized":"cancelled","succeeded":false}},
+  {"input":{"reason":"cancelled"},"output":{"normalized":"cancelled","succeeded":false}},
+  {"input":{"reason":"preempted"},"output":{"normalized":"external_pr_closed","succeeded":false}},
+  {"input":{"reason":"external_pr_closed"},"output":{"normalized":"external_pr_closed","succeeded":false}},
+  {"input":{"reason":"external_pr_merged"},"output":{"normalized":"external_pr_merged","succeeded":true}}
+]}

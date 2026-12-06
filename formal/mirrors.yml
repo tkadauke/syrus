@@ -791,6 +791,24 @@ models:
     method: validate_or_restore!
     sha: 85097b23a18fb413
 - model: ClosureRename.lean
+  conformance:
+    mode: fixture
+    oracle: closure_rename
+    spec: spec/formal/closure_rename_conformance_spec.rb
+    domain: >
+      The model names the five legacy aliases, their five targets, and
+      external_pr_merged; the spec checks that the renamed cases are
+      exactly Job::ClosureReason::LEGACY_ALIASES, so a new alias fails it. Its
+      verdict is the landed reader's on a closed Job with a landed SHA. Outside
+      the model, and so unchecked here: a missing landed SHA (Landed then
+      succeeds only for not_needed, a guard independent of the rename); an open
+      prerequisite (never succeeded); a nil reason (normalized_closure_reason
+      is nil); and registered reasons the model does not name. Of those,
+      hotfix_sync_landed and emergency_landed succeed in Landed and every other
+      unnamed reason does not, and none of them is an alias, so the rename
+      cannot change their verdict. The other deciding readers the model's
+      header names (Job#dependency_succeeded?, Epic#complete?) are not mirrored
+      and not driven here.
   mirrors:
   - path: app/models/job.rb
     owner: Job
