@@ -30,7 +30,11 @@ sessions) starts the provider without a runtime operation. Its
 for a terminal Job, stops the resource instead of marking it running
 (`visual_review_start_leaves_nothing_running`); before, it wrote `running`
 and its stale metadata over the cleanup's record
-(`before_visual_review_overwrites_cleanup`).
+(`before_visual_review_overwrites_cleanup`). That start creates its session
+at its first step, and the cleanup reads the Job's sessions once, as it
+starts: a session created after that read is never marked or finalized by
+the cleanup, and `mark_running!` and `mark_failed!` leave it `failed`
+(`visual_review_seen_session_ends_stopped`).
 -/
 
 namespace SyrusModel
@@ -51,6 +55,14 @@ structure St where
   sPc : Nat := 0
   /-- Cleanup progress: 0 Job not terminal yet; 4 done. -/
   cPc : Nat := 0
+  /-- Whether the session row exists. A `runtime_start` finds or creates it
+  before its operation begins, so it exists from the start; the visual-review
+  start creates it at its first step (`initial`). -/
+  session : Bool := true
+  /-- Whether the cleanup saw the session: `JobCleanup#call` reads the Job's
+  sessions once, when it starts (`cStep` 1), and never touches a session
+  created after that read. -/
+  seen : Bool := false
   deriving DecidableEq, Repr
 
 structure Guards where
@@ -68,7 +80,7 @@ structure Guards where
 def sStep (g : Guards) (s : St) : St :=
   match s.sPc with
   | 0 =>
-    if g.visualReview then { s with row := .starting, sPc := 2 } else
+    if g.visualReview then { s with session := true, row := .starting, sPc := 2 } else
     -- Operation begin: refused while cleanup's operation is active.
     if s.cleanupActive then { s with sPc := 5 }
     else { s with current := .startup, row := .starting, sPc := 1 }
@@ -91,15 +103,18 @@ def sStep (g : Guards) (s : St) : St :=
     else { s with sPc := 5 }
   | _ => s
 
-/-- One step of the Job turning terminal, then its cleanup. -/
+/-- One step of the Job turning terminal, then its cleanup. The cleanup reads
+the Job's sessions as it starts (step 1) and acts only on one it saw. -/
 def cStep (s : St) : St :=
   match s.cPc with
   | 0 => { s with terminal := true, cPc := 1 }
   | 1 =>
-    { s with current := .cleanup, cleanupActive := true, cPc := 2,
-             row := if s.row == .stopped then .stopped else .stopping }
-  | 2 => { s with resource := false, cPc := 3 }
-  | 3 => { s with row := .stopped, cleanupActive := false, cPc := 4 }
+    if s.session then
+      { s with seen := true, current := .cleanup, cleanupActive := true, cPc := 2,
+               row := if s.row == .stopped then .stopped else .stopping }
+    else { s with cPc := 2 }
+  | 2 => if s.seen then { s with resource := false, cPc := 3 } else { s with cPc := 3 }
+  | 3 => if s.seen then { s with row := .stopped, cleanupActive := false, cPc := 4 } else { s with cPc := 4 }
   | _ => s
 
 /-- Every interleaving: `true` picks a startup step, `false` a cleanup step. -/
@@ -109,8 +124,11 @@ def schedules : Nat → Nat → List (List Bool)
   | 0, b + 1 => (schedules 0 b).map (false :: ·)
   | a + 1, b + 1 => (schedules a (b + 1)).map (true :: ·) ++ (schedules (a + 1) b).map (false :: ·)
 
+/-- Before either actor: the visual-review start has not created its session. -/
+def initial (g : Guards) : St := { session := !g.visualReview }
+
 def runSched (g : Guards) (sched : List Bool) : St :=
-  sched.foldl (fun s pick => if pick then sStep g s else cStep s) {}
+  sched.foldl (fun s pick => if pick then sStep g s else cStep s) (initial g)
 
 def settled (s : St) : Bool := !s.resource && s.row != .running
 
@@ -125,6 +143,15 @@ theorem cleanup_ends_stopped :
 /-- The visual-review start path, with `mark_running!`. -/
 theorem visual_review_start_leaves_nothing_running :
     (schedules 5 4).all (fun sch => settled (runSched { visualReview := true } sch)) = true := by native_decide
+
+/-- On the visual-review path, a session the cleanup saw ends `stopped`; one
+the start created after the cleanup read the Job's sessions is the start's
+own to settle, and ends `failed` (`mark_running!` finds the Job terminal). -/
+theorem visual_review_seen_session_ends_stopped :
+    (schedules 5 4).all (fun sch =>
+      let s := runSched { visualReview := true } sch
+      if s.seen then s.row == .stopped else s.row == .failed) = true := by
+  native_decide
 
 /-- Before `mark_running!`: a cleanup during the provider start is
 overwritten and the resource keeps running. -/
