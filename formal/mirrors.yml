@@ -805,6 +805,22 @@ models:
     method: live_execution?
     sha: '099f72eb1368db36'
 - model: GithubFileAnswer.lean
+  conformance:
+    mode: fixture
+    oracle: github_file_answer
+    spec: spec/formal/github_file_answer_conformance_spec.rb
+    domain: 'The spec drives GithubClient#file_bytes_at against GitHub''s stubbed
+      contents and commit APIs, mapping bytes to blob, nil to not_found and Octokit::NotFound
+      to fall_through (the github_host provider''s own translation is that plugin''s
+      FileAnswer model). Outside the model: a contents answer that is not a file (a
+      directory listing, a symlink or submodule entry) returns nil, which is a missing
+      file at that path, and the spec drives it; an encoding none or emptied large
+      file goes through the blob API and still answers blob; any other GitHub error
+      (rate limit, 5xx) while reading the contents or confirming the commit propagates
+      as its own Octokit error, never nil, and the spec drives a rate limit on the
+      commit read; with app-installation credentials track_rate_limits may retry a
+      NotFound once with a refreshed installation or the PAT fallback, and the model
+      sees only the answer that retry ends with. The spec uses PAT credentials.'
   mirrors:
   - path: app/services/github_client.rb
     owner: GithubClient
