@@ -12716,7 +12716,7 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   Rebased onto main `d8bef3b0c6` (only the website features page changed on
   both sides; merged cleanly).
 
-- **`d8bef3b0c6..af8c44599a`** (Job-scoped Runtime Sessions and terminal
+- **`d8bef3b0c6..af8c44599a`** (M125: Job-scoped Runtime Sessions and terminal
   cleanup; spec stabilisation). Invariants and results:
   - **A terminal Job leaves no Runtime running** -- proved,
     `formal/SyrusModel/RuntimeJobCleanup.lean`

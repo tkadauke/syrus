@@ -3466,6 +3466,23 @@
       "status": "done",
       "done_by": "RuntimeAbortBarrier",
       "notes": "no_dispatch_after_abort, abort_revokes_or_reports_busy, dispatch_had_a_lease over every interleaving of a mutation and an abort, with the barrier held past the abort's one-second wait or not; before_dispatch_after_abort shows the barrier is load-bearing. A busy abort answers 503 and changes nothing (main e1240c2118)."
+    },
+    {
+      "id": "runtime-job-cleanup",
+      "area": "concurrency",
+      "title": "A terminal Job leaves no Runtime Session running",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "M125 (RuntimeJobCleanup.lean)",
+      "notes": "RuntimeJobCleanup.terminal_job_leaves_nothing_running: over every interleaving of one runtime_start with the Job turning terminal and RuntimeSessions::JobCleanup, no provider resource runs and the session is not running once both finish. The post-start terminal check (before_no_recheck_leaks) and Operation#finish's current-operation check (before_no_current_check_reports_running) are each necessary."
     }
   ],
   "needs_you": [
