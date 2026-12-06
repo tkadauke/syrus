@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "OperatorBriefingModel"
+
+[[lean_exe]]
+name = "operator_briefing_oracle"
+root = "OperatorBriefingModel.Oracle"

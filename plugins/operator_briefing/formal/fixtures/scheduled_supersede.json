@@ -1,0 +1,10 @@
+{"model": "scheduled_supersede", "mode": "fixture", "cases": [
+  {"input":{"fail":"none","old_live":true},"output":{"new_live":true,"old_kept":false}},
+  {"input":{"fail":"before_close","old_live":true},"output":{"new_live":false,"old_kept":true}},
+  {"input":{"fail":"after_close","old_live":true},"output":{"new_live":false,"old_kept":true}},
+  {"input":{"fail":"after_create","old_live":true},"output":{"new_live":false,"old_kept":true}},
+  {"input":{"fail":"none","old_live":false},"output":{"new_live":true,"old_kept":false}},
+  {"input":{"fail":"before_close","old_live":false},"output":{"new_live":false,"old_kept":false}},
+  {"input":{"fail":"after_close","old_live":false},"output":{"new_live":false,"old_kept":false}},
+  {"input":{"fail":"after_create","old_live":false},"output":{"new_live":false,"old_kept":false}}
+]}
