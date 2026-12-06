@@ -1,0 +1,19 @@
+# Which Ruby methods the codex_agent Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: CodexAgentModel/RolloutPath.lean
+  mirrors:
+  - path: app/services/codex_invocation.rb
+    owner: CodexInvocation
+    method: canonical_rollout_session_id?
+    sha: 410fb7a32023203f
+  - path: app/services/codex_invocation.rb
+    owner: CodexInvocation
+    method: rollout_path_for
+    sha: 2c53e2b6d845d5d2
+  - path: app/services/codex_invocation.rb
+    owner: CodexInvocation
+    method: restore_resume_transcript
+    sha: e26abc694742f51e

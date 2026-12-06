@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "codex-agent",
+      "title": "Codex agent adapter",
+      "summary": "A Codex resume restores only its own session's rollout, inside the user's Codex home."
+    }
+  ],
+  "items": [
+    {
+      "id": "codex-rollout-path",
+      "area": "codex-agent",
+      "title": "A Codex resume restores only this session's rollout, under this user's Codex home",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "RolloutPath",
+      "notes": "accepted_id_is_a_plain_name and canonical_match_is_exact. Resume lineage is the shared core logic (ClaudeAgentModel.SessionLineage). The salvage glob matches by id suffix; harmless for full-length UUID ids, recorded."
+    }
+  ],
+  "needs_you": []
+}
