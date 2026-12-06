@@ -30,6 +30,37 @@ RSpec.describe SdlcPipeline::History do
     expect(payload.dig(:accuracy, :message)).to include("Card metadata is current")
   end
 
+  # Regression: History placed a Job in a deployment column from the moment
+  # that stage was reached, for good. Reopening keeps the deployment status as
+  # history, so a reopened Job stayed "deployed" in the history view while it
+  # was back in triage (the live view's Stage.for already required a finished
+  # Job).
+  it "moves a reopened Job out of its deployment column when it reopens" do
+    job = Factories.job_record(repository: repository, user: user, state: "triaging", landed_sha: "abc", created_at: now - 3.days)
+    job.update_columns(created_at: now - 3.days, finished_at: nil)
+    JobDeploymentStageStatus.create!(job: job, stage_name: "production", reached_at: now - 2.days)
+    StateTransition.create!(subject: job, from_state: "closed", to_state: "triaging", source: "aasm", created_at: now - 1.day)
+
+    payload = described_class.new(repository: repository, user: user, filter: filter, from: (now - 60.hours).iso8601, to: now.iso8601, now: now).call
+
+    expect(payload[:deltas].map { |delta| delta[:to_stage] }).to eq(%w[deployment:production triaging])
+  end
+
+  # Regression: History's lifecycle columns left out needs_triage and
+  # blocked_by_epic, which the live view places in Triaging and Ready, so
+  # those Jobs vanished from the history view.
+  it "places needs-triage and epic-blocked Jobs as the live view does" do
+    triage = Factories.job_record(repository: repository, user: user, state: "needs_triage", created_at: now - 1.day)
+    triage.update_columns(created_at: now - 1.day)
+    blocked = Factories.job_record(repository: repository, user: user, state: "blocked_by_epic", issue_number: 88, created_at: now - 1.day)
+    blocked.update_columns(created_at: now - 1.day)
+
+    payload = described_class.new(repository: repository, user: user, filter: filter, from: (now - 2.days).iso8601, to: now.iso8601, now: now).call
+
+    stages = payload[:deltas].to_h { |delta| [ delta[:job_id], delta[:to_stage] ] }
+    expect(stages).to eq(triage.id => "triaging", blocked.id => "ready")
+  end
+
   it "reconstructs ticks from real Job lifecycle events and successful completion" do
     job = Factories.job_record(repository: repository, user: user, state: "queued", created_at: now - 3.days)
     job.update_columns(created_at: now - 3.days)

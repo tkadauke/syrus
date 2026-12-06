@@ -5165,6 +5165,32 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F230. The pipeline history view kept a reopened Job deployed, and dropped two states -- fixed
+
+Found by the StagePlacement conformance work, for formal/PLUGINS.md tier 3
+(`sdlc_pipeline`).
+
+**Invariant.** At every past instant, the history view places a Job as the
+live view would have.
+
+**Counterexample.** `SdlcPipeline::History#stage_at` does not use
+`Stage.for`. It put a Job in a deployment column from the moment that stage
+was reached, for good, so a reopened Job stayed "deployed" in history while
+back in triage (the F229 bug, in the second view). Its lifecycle columns
+also left out `needs_triage` and `blocked_by_epic`, so Jobs in those states
+vanished from history. Specs: a reopened Job's deltas ended at the
+deployment column; needs-triage and epic-blocked Jobs produced no deltas.
+
+**Fix.** Landing and deployment evidence is ignored once a later recorded
+transition moved the Job back to an active state (`reopened_since?`; a
+reopen always records one). Legacy Jobs with no transition after the
+evidence are unaffected. The lifecycle columns match `Stage`. Specs first:
+"moves a reopened Job out of its deployment column when it reopens",
+"places needs-triage and epic-blocked Jobs as the live view does".
+
+**Proof.** `plugins/sdlc_pipeline/formal/SdlcPipelineModel/HistoryPlacement.lean`:
+`history_lifecycle_matches_live`, `reopen_leaves_deployment`.
+
 ## F229. A reopened Job showed in the pipeline's Landed or deployment column -- fixed
 
 Found for formal/PLUGINS.md tier 3 (`sdlc_pipeline`).
