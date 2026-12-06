@@ -5165,6 +5165,42 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F248. A visual-review Runtime start and a terminal capture overwrote a Job cleanup -- fixed
+
+Found in the tier 5 sweep (runtime_terminal), extending M125.
+
+**Invariant.** As M125: once a Job is terminal and its cleanup has run, none
+of its Runtime Sessions runs or reads `running`, and no writer erases the
+cleanup's or an active operation's record.
+
+**Counterexamples.**
+1. `VisualReviewRuntimeSession#start!` creates a Job-owned session too, but
+   wrote `running` and its in-memory metadata straight after the provider
+   start, with no runtime operation and no terminal check. A cleanup that
+   ran while the provider was starting was overwritten: the session read
+   `running`, the cleanup's attempts and operation record were gone, and the
+   resource just started kept running until the step's own `stop!` (or
+   forever, if the worker died first). `RuntimeJobCleanup.before_visual_review_overwrites_cleanup`.
+2. `RuntimeTerminal::ArtifactSink` wrote a capture's frame pointer by
+   merging into the session's in-memory metadata and writing it back whole,
+   without a lock. A capture taken after an operation or a cleanup recorded
+   itself erased that record; with the operation marker gone, a startup
+   could begin over a cleanup still stopping (the F247 shape) and a startup
+   in flight could no longer finish as current.
+
+**Fix.** `start!` now marks the session running in `mark_running!`, which
+re-reads the session and the Job under the row lock and, for a terminal Job,
+returns false so the caller stops the resource and fails the start;
+`mark_failed!` leaves a stopped session stopped. The sink merges in
+`record_latest_frame!` under the row lock after a reload. Specs first:
+"stops the resource and keeps the cleanup's record when the Job turns
+terminal during startup" and the sink's "keeps metadata recorded after the
+session was loaded".
+
+**Proof.** `RuntimeJobCleanup.visual_review_start_leaves_nothing_running`
+over every interleaving of the visual-review start with the terminal Job and
+its cleanup.
+
 ## F247. A runtime start could begin over a Job cleanup still stopping -- fixed
 
 Found by the RuntimeJobCleanup conformance check (M125).

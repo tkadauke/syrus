@@ -76,6 +76,30 @@ RSpec.describe VisualReviewRuntimeSession do
     expect(lease.reload.state).to eq("active")
   end
 
+  # The session is Job-owned, so RuntimeSessions::JobCleanup stops it when the
+  # Job turns terminal. A cleanup that ran while the provider was starting
+  # used to be overwritten: start! wrote `running` and its stale metadata
+  # over the cleanup's record, and the resource it had just started kept
+  # running. formal/SyrusModel/RuntimeJobCleanup.lean.
+  it "stops the resource and keeps the cleanup's record when the Job turns terminal during startup" do
+    lifecycle = described_class.new(run: run, target: target)
+    allow(provider).to receive(:start_session) do |_path, options|
+      session = options.fetch(:runtime_session)
+      job.update_columns(state: "closed")
+      RuntimeSessions::JobCleanup.new(job.reload, trigger: "closed").call
+      expect(session.reload.state).to eq("stopped")
+      { process_id: 123 }
+    end
+
+    expect(provider).to receive(:stop_session).twice
+    expect { lifecycle.start! }.to raise_error(RuntimeSessionProviders::ConfigurationError, /terminal/)
+
+    session = RuntimeSession.find_by!(run: run)
+    expect(session.state).not_to eq("running")
+    expect(session.metadata["job_cleanup_attempts"]).to be_present
+    expect(session.metadata["runtime_operation"]).to include("kind" => "job_cleanup")
+  end
+
   it "marks the session failed when startup fails" do
     allow(provider).to receive(:start_session).and_raise("terminal unavailable")
     lifecycle = described_class.new(run: run, target: target)

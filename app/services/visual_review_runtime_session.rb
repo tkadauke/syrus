@@ -57,13 +57,42 @@ class VisualReviewRuntimeSession
 
     provider = provider_class.new
     result = provider.start_session(target.workspace_path, options.merge(runtime_session: runtime_session))
-    runtime_session.update!(state: "running", metadata: runtime_session.metadata.merge(result.to_h.deep_stringify_keys))
+    unless mark_running!(result)
+      provider.stop_session(runtime_session.id)
+      raise RuntimeSessionProviders::ConfigurationError, "the owning Job became terminal during Runtime startup"
+    end
     provider_call!(provider.build_or_reload(runtime_session.id, target.build), "build") if target.build.present?
     provider_call!(provider.launch(runtime_session.id, target.launch), "launch") if target.launch.present?
     runtime_session
   rescue StandardError => e
-    runtime_session&.update!(state: "failed", last_error: "#{e.class}: #{e.message}")
+    mark_failed!(e) if runtime_session
     raise
+  end
+
+  # The session is Job-owned: RuntimeSessions::JobCleanup stops it once the
+  # Job is terminal, possibly while the provider was starting. Under the row
+  # lock, re-read the session and the Job; a terminal Job means the cleanup
+  # has run or will, so the caller stops the resource it just started instead
+  # of reporting it running over the cleanup's record (formal/SyrusModel/
+  # RuntimeJobCleanup.lean).
+  def mark_running!(result)
+    runtime_session.with_lock do
+      runtime_session.reload(lock: true)
+      return false if run.job.reload(lock: true).state.in?(Job::TERMINAL_STATES)
+
+      runtime_session.update!(state: "running", metadata: runtime_session.metadata.merge(result.to_h.deep_stringify_keys))
+      true
+    end
+  end
+
+  # A session a cleanup already stopped stays stopped.
+  def mark_failed!(error)
+    runtime_session.with_lock do
+      runtime_session.reload(lock: true)
+      next if runtime_session.stopped?
+
+      runtime_session.update!(state: "failed", last_error: "#{error.class}: #{error.message}")
+    end
   end
 
   def start_required?

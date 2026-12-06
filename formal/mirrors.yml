@@ -1343,6 +1343,18 @@ models:
     owner: Job
     method: enqueue_runtime_session_cleanup
     sha: 70016059d513703f
+  - path: app/services/visual_review_runtime_session.rb
+    owner: VisualReviewRuntimeSession
+    method: start!
+    sha: 61f67f5095f902f3
+  - path: app/services/visual_review_runtime_session.rb
+    owner: VisualReviewRuntimeSession
+    method: mark_running!
+    sha: 8a9bf7ca3291da63
+  - path: app/services/visual_review_runtime_session.rb
+    owner: VisualReviewRuntimeSession
+    method: mark_failed!
+    sha: 7c49fd4f42d23737
 - model: IsolatedRepro.lean
   mirrors:
   - path: app/services/adjudicators/isolated_repro_dismissal.rb

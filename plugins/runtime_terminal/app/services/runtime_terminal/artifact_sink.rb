@@ -18,11 +18,7 @@ module RuntimeTerminal
         content_type: "image/png",
         title: title
       )
-      runtime_session.update!(
-        latest_frame_url: frame_url,
-        latest_frame_at: Time.current,
-        metadata: runtime_session.metadata.merge("latest_frame_document_id" => document.id)
-      )
+      record_latest_frame!(frame_url, "latest_frame_document_id" => document.id)
       document
     end
 
@@ -56,12 +52,25 @@ module RuntimeTerminal
         }.merge(metadata.to_h.stringify_keys),
         **Syrus::Host::TypedArtifactProvenance.for_run(run)
       )
-      runtime_session.update!(
-        latest_frame_url: "/api/v1/app/workflows/#{workflow.id}/visual_artifact?type=#{CGI.escape(stored_type)}",
-        latest_frame_at: Time.current,
-        metadata: runtime_session.metadata.merge("latest_frame_artifact_type" => stored_type)
+      record_latest_frame!(
+        "/api/v1/app/workflows/#{workflow.id}/visual_artifact?type=#{CGI.escape(stored_type)}",
+        "latest_frame_artifact_type" => stored_type
       )
       Capture.new(id: stored_type)
+    end
+
+    # Merges into the session's current metadata under its row lock. The
+    # in-memory copy may predate a runtime operation or a Job cleanup's
+    # record; writing it back whole would erase them.
+    def record_latest_frame!(url, frame_metadata)
+      runtime_session.with_lock do
+        runtime_session.reload(lock: true)
+        runtime_session.update!(
+          latest_frame_url: url,
+          latest_frame_at: Time.current,
+          metadata: runtime_session.metadata.merge(frame_metadata)
+        )
+      end
     end
 
     def next_capture_number(workflow, run)
