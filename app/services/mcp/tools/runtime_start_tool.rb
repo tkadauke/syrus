@@ -106,7 +106,7 @@ module Mcp::Tools
         # Every later start/revalidation mutates an existing resource and
         # therefore requires lifecycle control.
         initial_start = created || (runtime_session.state == "starting" && current.nil?)
-        lease = require_runtime_control(runtime_session, "lifecycle", chat_session) unless initial_start
+        lease = require_runtime_control(runtime_session, "lifecycle", owner) unless initial_start
         RuntimeSessions::Operation.reconcile_expired!(runtime_session)
         was_running = runtime_session.reload.state == "running"
         liveness = RuntimeSessions::LivenessReconciler.reconcile!(runtime_session, use_cache: false) if was_running
@@ -168,12 +168,7 @@ module Mcp::Tools
       private
 
       def active_operation?(operation)
-        return false unless operation&.fetch("state", nil) == "active"
-
-        deadline = operation["deadline_at"]
-        deadline.present? && Time.iso8601(deadline) > Time.current
-      rescue ArgumentError
-        false
+        operation&.fetch("state", nil) == "active"
       end
 
       # Runtime operation locking starts after a RuntimeSession exists. Keep

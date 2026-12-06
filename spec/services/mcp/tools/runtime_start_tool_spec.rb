@@ -423,6 +423,31 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
+  it "uses Job-owned lifecycle control when a background run restarts its session" do
+    with_workspace do |workspace|
+      owner = Factories.job_record(repository: repository, user: user, state: "running")
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, job: owner, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running"
+      )
+      lease = RuntimeControlLease.acquire!(
+        runtime_session: session, owner: "agent", owner_ref: "job:#{owner.id}",
+        mode: "lifecycle", reason: "restart"
+      )
+      allow(described_class).to receive(:runtime_context_from).and_return([ chat_session, owner, nil ])
+      allow(described_class).to receive(:runtime_workspace_path).and_return(workspace)
+      allow(described_class).to receive(:refresh_runtime_source).and_return(
+        workspace_path: workspace, source_revision: "current-sha",
+        source_target_ref: "main", source_target_revision: "current-sha"
+      )
+
+      response = call(provider: "stub")
+
+      expect(response).not_to be_error
+      expect(payload(response)[:control_lease]).to include(id: lease.id, state: "released")
+    end
+  end
+
   it "honors operator revocation before restarting an existing session" do
     with_workspace do |workspace|
       session = RuntimeSession.create!(
@@ -615,6 +640,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
           }
         }
       )
+      acquire_lifecycle(session)
       provider = instance_double(stub_runtime_provider_class)
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).to receive(:stop_session).with(session.id).ordered
