@@ -5165,6 +5165,28 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F243. Tailscale's tailnet hostname comes from boot configuration, with an admin hint -- done (NY59 = B)
+
+Follows F239; the operator chose option B.
+
+**Change.** `Tailscale::HostAllowlist` and `Tailscale::Callbacks` are gone
+(the plugin no longer edits `config.hosts`, which never took effect), and
+with them the plugin's lifecycle callbacks and 30-second tick.
+`Tailscale::StatusPayload` reports `allowed_host` and
+`allowed_host_configured` (host authorization off, or Rails' own
+`Permissions` over the boot-time list accepts it), reading the list without
+editing it. **Admin -> Tailscale** adds "Tailnet host allowed" to its
+checklist and, when it is not, shows the exact hostname to add to
+`SYRUS_ALLOWED_HOSTS`. The plugin doc and the configuration reference say
+so. Specs first: the payload's "reports the tailnet host as not yet
+configured", "reports it as configured once SYRUS_ALLOWED_HOSTS lists it",
+"never adds the tailnet host to config.hosts", and the page's two hint
+tests.
+
+**Proof.** `plugins/tailscale/formal/TailscaleModel/HostAllowlist.lean`:
+`allowed_iff_configured_at_boot`, `hint_iff_rejected`,
+`status_is_read_only`; `before_runtime_edit_never_applied` keeps F239.
+
 ## F242. A credential command that outlived its lease went unaudited -- fixed (NY55 = A)
 
 Recorded as a gap in M108; the operator chose option A.

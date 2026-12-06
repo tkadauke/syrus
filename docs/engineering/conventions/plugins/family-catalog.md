@@ -165,7 +165,6 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `s3_backup_destination` | `S3BackupDestination::Lifecycle` | - | - | `domain_subscribers` |
 | `scheduled_tasks` | `ScheduledTasks::Lifecycle` | - | - | `callback_providers`, `domain_subscribers` |
 | `syrus_coverage` | `SyrusCoverage::Lifecycle` | - | - | `callback_providers`, `domain_subscribers` |
-| `tailscale` | `Tailscale::Lifecycle` | - | - | `callback_providers` |
 | `terminal` | `Terminal::Lifecycle` | - | - | `callback_providers` |
 | `test_insights` | `TestInsights::Lifecycle` | - | - | `domain_subscribers` |
 | `throughput` | `Throughput::Lifecycle` | - | - | `callback_providers` |

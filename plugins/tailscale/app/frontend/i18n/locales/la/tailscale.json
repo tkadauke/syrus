@@ -14,5 +14,7 @@
   "mobile_tip": "Applicationem Tailscale in telephono tuo instaura, in eodem tailnet te insinua, deinde URL ts.net supra scriptam aperi ut ad hanc instantiam Syrus peregre pervenias.",
   "checklist_heading": "Index constitutionis",
   "checklist_auth_key": "Clavis authenticationis constituta",
-  "checklist_daemon": "Daemon currit"
+  "checklist_daemon": "Daemon currit",
+  "checklist_allowed_host": "Hospes retis caudae admissus",
+  "allowed_host_hint": "Hunc hospitem ad SYRUS_ALLOWED_HOSTS adde et Syrum iterum incipe, ut petitiones per rete caudae accipiantur:"
 }

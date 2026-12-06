@@ -5,11 +5,11 @@
 models:
 - model: TailscaleModel/HostAllowlist.lean
   mirrors:
-  - path: app/services/tailscale/host_allowlist.rb
-    owner: HostAllowlist
-    method: sync
-    sha: 5fa2416ec9ab92ff
-  - path: app/services/tailscale/callbacks.rb
-    owner: Callbacks
-    method: on_tick
-    sha: fba0ce47703091a0
+  - path: app/services/tailscale/status_payload.rb
+    owner: StatusPayload
+    method: call
+    sha: 50896d20873ed79c
+  - path: app/services/tailscale/status_payload.rb
+    owner: StatusPayload
+    method: host_allowed?
+    sha: e069e72ca3e973f3

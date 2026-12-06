@@ -70,19 +70,24 @@ from its own `SYRUS_INTERNAL_WEB_URL` environment, defaulting to
 
 Plugin Runtime's own reconcile tick (`PluginRuntime::Callbacks#on_tick`,
 every minute) is what actually starts/replaces the container -- the same
-mechanism Git Mirror uses. This plugin's own `Tailscale::Callbacks` has one
-job left: keeping `Rails.application.config.hosts` in sync with the tailnet
-identity the container reports (`Tailscale::HostAllowlist`, via
-`Tailscale::RemoteStatus`), so requests arriving over `tailscale serve` with
-the tailnet hostname pass Rails' host-authorization middleware. It only
-removes the entries it added, leaving any pre-existing host allowlist entries
-intact.
+mechanism Git Mirror uses. The plugin has no callbacks of its own.
+
+### Allowing the tailnet hostname
+
+Requests arriving over `tailscale serve` carry the tailnet hostname, and in
+production Rails host authorization only accepts hosts listed when Syrus
+boots. Add the tailnet hostname to `SYRUS_ALLOWED_HOSTS` and restart Syrus.
+**Admin → Tailscale** shows the exact hostname to add and whether the running
+instance already accepts it. (The plugin used to add it to the allowed hosts
+at runtime, but Rails copies that list when it boots, so the change never
+took effect.)
 
 ## Admin page
 
 When enabled, **Admin → Tailscale** (`/admin/tailscale`, admin-only) shows
 live device status, a copyable `https://<hostname>` URL, and a setup
-checklist (auth key set, daemon running). The page fetches
+checklist (auth key set, daemon running, tailnet host allowed). When the host
+is not allowed yet, it shows the hostname to add to `SYRUS_ALLOWED_HOSTS`. The page fetches
 `GET /api/v1/app/admin/tailscale/status`, mirrored at
 `GET /api/v1/admin/tailscale/status` for external admin API clients:
 
@@ -92,7 +97,9 @@ checklist (auth key set, daemon running). The page fetches
   "connected": true,
   "hostname": "my-box.tail12345.ts.net",
   "tailscale_url": "https://my-box.tail12345.ts.net",
-  "auth_key_present": true
+  "auth_key_present": true,
+  "allowed_host": "my-box.tail12345.ts.net",
+  "allowed_host_configured": false
 }
 ```
 

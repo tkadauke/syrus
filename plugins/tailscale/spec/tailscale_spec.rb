@@ -10,7 +10,8 @@ RSpec.describe "Tailscale plugin" do
     expect(plugin.default_enabled).to eq(false)
     expect(plugin.disableable).to eq(true)
     expect(plugin.home_queue).to eq(:connectivity)
-    expect(plugin.tick_interval).to eq(30.seconds)
+    # No tick: Syrus no longer edits config.hosts at runtime (NY59).
+    expect(plugin.tick_interval).to be_nil
     expect(plugin.config_schema).to include(hash_including(key: "auth_key", type: :secret_env))
   end
 end

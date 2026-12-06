@@ -2,8 +2,7 @@ require "net/http"
 
 module Tailscale
   # Fetches the tailscale-service container's /status, which proxies
-  # tailscaled's local API. Shared by StatusPayload and HostAllowlist so
-  # neither duplicates the HTTP call or the "no endpoint yet" handling.
+  # tailscaled's local API, for StatusPayload.
   #
   # Returns nil when the container is not reachable at all (plugin disabled,
   # auth key not configured, container still pulling/starting) -- the same

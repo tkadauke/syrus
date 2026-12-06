@@ -14,5 +14,7 @@
   "mobile_tip": "Install the Tailscale app on your phone, sign in to the same tailnet, then open the ts.net URL above to reach this Syrus instance on the go.",
   "checklist_heading": "Setup checklist",
   "checklist_auth_key": "Auth key set",
-  "checklist_daemon": "Daemon running"
+  "checklist_daemon": "Daemon running",
+  "checklist_allowed_host": "Tailnet host allowed",
+  "allowed_host_hint": "Add this host to SYRUS_ALLOWED_HOSTS and restart Syrus so requests over the tailnet are accepted:"
 }
