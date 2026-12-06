@@ -1,4 +1,5 @@
 import SyrusModel.IntentWaitExclusive
+import SyrusModel.ClosureRename
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -59,11 +60,46 @@ def intentWaitExclusive : Model :=
   !(o.ready_for_recheck && o.with_active_unit) &&
     (!IntentWaitExclusive.stale i || o.ready_for_recheck || o.with_active_unit)
 
+/-! ## `closure_rename`: `Job#normalized_closure_reason` and the landed dependency reader -/
+
+/-- Ruby's closure reason names. -/
+def closureReasonTable : List (ClosureRename.R × String) :=
+  [(.noChanges, "no_changes"), (.notNeeded, "not_needed"), (.promotionLanded, "promotion_landed"),
+   (.prMerged, "pr_merged"), (.replaced, "replaced"), (.superseded, "superseded"),
+   (.operatorCancelled, "operator_cancelled"), (.cancelled, "cancelled"), (.preempted, "preempted"),
+   (.externalPrClosed, "external_pr_closed"), (.externalPrMerged, "external_pr_merged")]
+instance : ToJson ClosureRename.R := ⟨enumToJson closureReasonTable⟩
+instance : FromJson ClosureRename.R := ⟨enumFromJson "closure reason" closureReasonTable⟩
+
+structure ClosureRenameInput where
+  /-- The reason as stored, possibly a name from before the rename. -/
+  reason : ClosureRename.R
+  deriving ToJson, FromJson
+
+structure ClosureRenameOutput where
+  /-- `ClosureRename.normalize`. -/
+  normalized : ClosureRename.R
+  /-- The fixed reader's success verdict for a stored close with this reason. -/
+  succeeded : Bool
+  deriving ToJson, FromJson
+
+def closureRenameAnswer (i : ClosureRenameInput) : ClosureRenameOutput :=
+  { normalized := ClosureRename.normalize i.reason, succeeded := ClosureRename.fixedReader i.reason }
+
+def closureRename : Model :=
+  Model.ofFn "closure_rename" .fixture closureRenameAnswer (closureReasonTable.map fun (r, _) => ⟨r⟩)
+
+-- A stored no_changes close is the not_needed success it now means.
+#guard (closureRenameAnswer ⟨.noChanges⟩).succeeded
+-- Every stored name reads as the name the backfill rewrites it to.
+#guard closureReasonTable.all fun (r, _) =>
+  (closureRenameAnswer ⟨r⟩).succeeded == (closureRenameAnswer ⟨ClosureRename.normalize r⟩).succeeded
+
 /-- The backfill's models, in fixture order. -/
-def backfillFModels : List Model := [intentWaitExclusive]
+def backfillFModels : List Model := [intentWaitExclusive, closureRename]
 
 #guard backfillFModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard backfillFModels.map (·.fixtureInputs.length) == [16]
+#guard backfillFModels.map (·.fixtureInputs.length) == [16, 11]
 
 end Oracle
 end SyrusModel
