@@ -37,9 +37,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "long_command_unaudited: a lease lives at most two minutes and the child is unbounded, so a longer command's completion is refused and the CLI exits non-zero after a successful command. Documented behavior; NY55."
+      "status": "done",
+      "done_by": "F242",
+      "notes": "Per NY55 (A), a completion is accepted after the lease expired, still once per lease, run, tool and credential. CompletionAudit.long_command_audited; before_long_command_unaudited records the old refusal."
     },
     {
       "id": "credential-lease-scope",
@@ -71,7 +71,7 @@
         "C. Keep it as it is: wrapper commands must finish within two minutes."
       ],
       "recommendation": "A. Once the material is handed over the expiry no longer protects anything (the child holds the secret either way); the once-only index and the context check already stop forged or replayed completions, and dropping the audit of long commands loses exactly the uses worth auditing.",
-      "decision": ""
+      "decision": "A (2026-12-06, answered on the lean-plan site): accept the completion after expiry, still exactly once from the same run, tool and credential. Done as F242."
     }
   ]
 }

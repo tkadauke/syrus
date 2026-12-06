@@ -7,9 +7,9 @@
 child command, then post a completion audit (`#exec_audit` /
 `#ssh_agent_audit`). `validate_completion_audit!` accepts it only for an
 allowed lease event of the same wrapper tool, credential and runtime context
-(user, repository, Job, Workflow, Run, chat), with no completion yet, before
-the lease expires. The completion row's `completion_of_event_id` is unique,
-so of two racing submissions at most one inserts.
+(user, repository, Job, Workflow, Run, chat), with no completion yet. The
+completion row's `completion_of_event_id` is unique, so of two racing
+submissions at most one inserts.
 
 Proved over every sequence of up to three submissions, each from a matching
 or foreign context and tool, before or after expiry: at most one completion
@@ -18,10 +18,13 @@ tool (`only_the_leasing_run`).
 
 A lease lives at most two minutes (`DEFAULT_LEASE_TTL`, also the cap on a
 requested TTL, `leaseTtl` and `lease_ttl_bounded`), and the child command is
-not bounded by it. A command that runs longer finishes after expiry, its
-audit is refused, and the CLI exits with an error although the command
-succeeded (`long_command_unaudited`).
-That rule is documented; whether to keep it is NY55.
+not bounded by it. The completion used to be refused after expiry, so a
+longer command went unaudited and the CLI failed although the command
+succeeded (`before_long_command_unaudited`). Per the operator's NY55
+decision (A) the expiry no longer applies to the completion: the lease
+bounds handing out material, not reporting on its use
+(`long_command_audited`). `ttl` is kept as a parameter for the oracle's
+inputs; acceptance no longer depends on it.
 -/
 
 namespace CredentialStoreModel
@@ -53,8 +56,17 @@ theorem lease_ttl_bounded (r : Option Int) : 1 ≤ leaseTtl r ∧ leaseTtl r ≤
   | some n => simp only [leaseTtl, maxTtl]; omega
 
 /-- `validate_completion_audit!`, given whether a completion already exists. -/
-def accepts (ttl : Nat) (done : Bool) (s : Sub) : Bool :=
+def accepts (_ttl : Nat) (done : Bool) (s : Sub) : Bool :=
+  s.sameTool && s.sameContext && !done
+
+/-- Before NY55: refused after the lease expired. -/
+def acceptsBefore (ttl : Nat) (done : Bool) (s : Sub) : Bool :=
   s.sameTool && s.sameContext && !done && s.at_ < ttl
+
+def recordBefore (ttl : Nat) : Bool → List Sub → List Sub
+  | _, [] => []
+  | done, s :: rest =>
+    if acceptsBefore ttl done s then s :: recordBefore ttl true rest else recordBefore ttl done rest
 
 /-- Record each accepted submission; the unique index makes the check and
 insert one step (a loser's insert raises `RecordNotUnique`). -/
@@ -77,9 +89,11 @@ theorem only_the_leasing_run :
     (seqs 3).all (fun l => (record 120 false l).all fun s => s.sameContext && s.sameTool) = true := by
   native_decide
 
-/-- A five-minute command from the leasing run: its one honest completion is
-refused, so the use goes unrecorded. -/
-theorem long_command_unaudited : record 120 false [⟨true, true, 300⟩] = [] := by decide
+/-- A five-minute command from the leasing run: its completion is recorded. -/
+theorem long_command_audited : record 120 false [⟨true, true, 300⟩] = [⟨true, true, 300⟩] := by decide
+
+/-- Before NY55: that completion was refused, so the use went unrecorded. -/
+theorem before_long_command_unaudited : recordBefore 120 false [⟨true, true, 300⟩] = [] := by decide
 
 end CompletionAudit
 end CredentialStoreModel

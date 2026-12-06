@@ -5165,6 +5165,33 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F242. A credential command that outlived its lease went unaudited -- fixed (NY55 = A)
+
+Recorded as a gap in M108; the operator chose option A.
+
+**Invariant.** Every `syrus credential exec` / `ssh-agent` use has exactly
+one completion audit, recorded by the run that took the lease.
+
+**Counterexample.** A lease lives at most two minutes and the child command
+is not bounded by it. `LeasesController#validate_completion_audit!` refused
+a completion at or after expiry ("lease has expired"), so a command that ran
+longer was never audited and the CLI exited with an error although the
+command succeeded. The spec completed a lease ten minutes after issue and
+got 422.
+
+**Fix.** The expiry check is gone from the completion path. A completion is
+still accepted only once (the unique `completion_of_event_id` index and the
+existing check), only from the same runtime context, wrapper tool and
+credential; the lease's expiry still bounds handing out the material. Both
+docs (`credential_store.md`, the website features page) say so. Spec first:
+"accepts a completion audit after the lease expired, still only once".
+
+**Proof.** `plugins/credential_store/formal/CredentialStoreModel/CompletionAudit.lean`:
+`at_most_one_completion`, `only_the_leasing_run`, `long_command_audited`;
+`before_long_command_unaudited` keeps the old rule. The committed fixture is
+regenerated, and the conformance file's guards that pinned the old rule are
+updated to the new one.
+
 ## F241. Read-only kubectl could read Syrus host files or fetch URLs -- fixed (NY58 = A)
 
 Found for formal/PLUGINS.md tier 3 (`k8s_cluster`, M119); the operator

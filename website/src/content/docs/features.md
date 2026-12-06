@@ -2286,8 +2286,9 @@ Each user owns their own profile, credentials, defaults, and preferences:
   The audit trail includes denied SSH attempts, bounded command evidence and
   completion status, credential create/update policy changes, and explicit
   un-revocation during rotation. Runtime wrapper completion events must match
-  an unexpired lease issued for the same credential, tool, and runtime context,
-  and each lease accepts only one completion event.
+  a lease issued for the same credential, tool, and runtime context, and each
+  lease accepts only one completion event, also after it expired, so a command
+  that runs longer than its lease is still audited.
   Name-based leases ignore inactive credentials, prefer user scope over
   repository, team, and instance scopes, and reject equally ranked ambiguous
   matches. Personal user-scoped credentials remain private to their owner even
