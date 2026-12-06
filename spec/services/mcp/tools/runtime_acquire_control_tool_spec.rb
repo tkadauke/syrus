@@ -5,10 +5,15 @@ RSpec.describe Mcp::Tools::RuntimeAcquireControlTool, full_chat_access: :all do
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
   let(:session) do
-    RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "a", provider_key: "browser", display_name: "Browser", state: "running", primary: true)
+    RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "a", provider_key: "stub", display_name: "Browser", state: "running", primary: true)
   end
 
-  before { enable_coding_mode! }
+  before do
+    enable_coding_mode!
+    register_stub_runtime_provider!
+  end
+
+  after { Syrus::PluginRegistry.reset! }
 
   def call(server_context: { chat_session: chat_session }, **arguments)
     described_class.call(server_context: server_context, **arguments)
