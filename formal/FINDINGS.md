@@ -6205,6 +6205,17 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M113. Cognitive-review debt only goes down, and both counts of it agree -- proved
+
+Found for formal/PLUGINS.md tier 3 (`cognitive_review`). No bug.
+
+**Proof.** `plugins/cognitive_review/formal/CognitiveReviewModel/ReviewDebt.lean`:
+`handled_stays_handled` (acknowledge, discuss, add an entry, resubmit);
+`counts_agree` (`Note#open_for_pr_debt?` and `DebtRollup#open_unhandled_count`
+pick the same comments: the comment states are exactly draft, submitted,
+resolved and superseded); `comment_never_adds_debt`. The `dismissed` note
+state is declared and displayed but nothing sets it.
+
 ## M112. The review workspace shows the commit the review gates judge -- proved
 
 Found for formal/PLUGINS.md tier 3 (`review_workspace`). No bug.
