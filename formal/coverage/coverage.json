@@ -3430,7 +3430,7 @@
       "prod_skipped": 0,
       "simulator": [],
       "status": "done",
-      "done_by": "F228, F244",
+      "done_by": "F228, F244, F246",
       "notes": "VisualReviewEvidence.unflagged_approval_has_evidence: an approval carries no warning only with at least one screenshot that is not a login/credentials/error wall. Before, an approval with no screenshot at all was silent. The flag is a soft workflow warning by the documented policy; Per NY56 (B), F244: while the warning is pending, no rule approves the Job and a rule-approved Job does not land (EvidenceHold.rule_landing_needs_person)."
     },
     {
