@@ -1,0 +1,93 @@
+import DesignDocsModel.SuggestionAccept
+import SyrusModel.Oracle.Protocol
+
+/-!
+# The design_docs decisions as oracle models (formal/ORACLE.md)
+
+Served by `design_docs_oracle` (`DesignDocsModel.Oracle`). Each model's
+answer is the model's own definition; `formal/regenerate-fixtures` writes
+`plugins/design_docs/formal/fixtures/<name>.json`, which the specs under
+`plugins/design_docs/spec/formal/` compare with the Ruby.
+-/
+
+namespace DesignDocsModel
+namespace Conformance
+
+open Lean SyrusModel.Oracle SuggestionAccept
+
+/-! ## `design_doc_autosave_accept`: `DesignDocs::ReviewSuggestion.accept`
+
+A body of letters with one other range anchor (id `7`, a pending
+suggestion), and an autosave suggestion (id `9`, no marker) on `[s, e)`
+proposing `ba`. -/
+
+/-- The proposed text of every case: `ba`. -/
+def proposed : List Nat := [1, 0]
+
+def letter (c : Nat) : String := if c = 0 then "a" else "b"
+
+/-- A body as tokens: `a`/`b` for letters, `<id` and `>id` for a range
+anchor's start and end markers. -/
+def tokenName : Tok → String
+  | .text c => letter c
+  | .start id => s!"<{id}"
+  | .stop id => s!">{id}"
+
+structure AutosaveAcceptInput where
+  /-- The visible text, as letters `0` (`a`) and `1` (`b`). -/
+  letters : List Nat
+  /-- The other anchor's visible range `[other_start, other_end)`. -/
+  other_start : Nat
+  other_end : Nat
+  /-- The autosave suggestion's visible range. -/
+  autosave_start : Nat
+  autosave_end : Nat
+  deriving ToJson, FromJson
+
+structure AutosaveAcceptOutput where
+  /-- The body with the other anchor marked (`insertRange`). -/
+  marked : List String
+  /-- The body after the accept (`acceptAutosave`), or none when it fails. -/
+  accepted : Option (List String)
+  /-- The other anchor's text after the accept (`located`), or none when it is
+  lost. -/
+  other_text : Option String
+  deriving ToJson, FromJson, BEq
+
+def autosaveAccept (i : AutosaveAcceptInput) : AutosaveAcceptOutput :=
+  let b := insertRange (i.letters.map Tok.text) 7 i.other_start i.other_end
+  let after := acceptAutosave b 9 i.autosave_start i.autosave_end proposed
+  { marked := b.map tokenName,
+    accepted := after.map (·.map tokenName),
+    other_text := after.bind fun b' => (located b' 7).map fun t => String.join (t.map letter) }
+
+/-- Every autosave range Ruby can create beside a pending suggestion on
+`[a, c)`: a suggestion's `original_markdown` must be present, so the range is
+non-empty, and `CreateSuggestion#validate_pending_overlap!` refuses one that
+overlaps the pending range, so it is disjoint. -/
+def admitted (s e a c : Nat) : Bool := s < e && disjoint s e a c
+
+/-- Every body of one to three letters, every other anchor `a < c ≤ n`, every
+admitted autosave range. -/
+def autosaveCases : List AutosaveAcceptInput :=
+  [1, 2, 3].flatMap fun n => (words n).flatMap fun w =>
+    (List.range (n + 1)).flatMap fun a => ((List.range (n + 1)).filter (a < ·)).flatMap fun c =>
+      (List.range (n + 1)).flatMap fun s => ((List.range (n + 1)).filter (s ≤ ·)).filterMap fun e =>
+        if admitted s e a c then some ⟨w, a, c, s, e⟩ else none
+
+def autosaveAcceptModel : Model :=
+  Model.ofFn "design_doc_autosave_accept" .fixture autosaveAccept autosaveCases
+
+/-- The design_docs models, in fixture order. -/
+def models : List Model := [autosaveAcceptModel]
+
+#guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
+-- The other anchor keeps its text (`accept_keeps_other_anchors`).
+#guard autosaveCases.all fun i =>
+    (autosaveAccept i).other_text == some (String.join ((i.letters.drop i.other_start).take (i.other_end - i.other_start) |>.map letter))
+-- Adjacent ranges: `a|b` with the other anchor on `b`, autosave on `a`.
+#guard autosaveAccept ⟨[0, 1], 1, 2, 0, 1⟩ ==
+  { marked := ["a", "<7", "b", ">7"], accepted := some ["b", "a", "<7", "b", ">7"], other_text := some "b" }
+
+end Conformance
+end DesignDocsModel
