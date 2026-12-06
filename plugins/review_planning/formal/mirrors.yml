@@ -1,0 +1,15 @@
+# Which Ruby methods the review_planning Lean models mirror, with a hash of
+# each method source (Syrus::FormalMirrors). Paths are relative to the plugin
+# root, model names to this directory. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: ReviewPlanningModel/BestEffort.lean
+  mirrors:
+  - path: app/services/review_planning/step.rb
+    owner: Step
+    method: call
+    sha: 4edaa5e7bb82e7d5
+  - path: app/services/review_planning/step.rb
+    owner: Step
+    method: upsert_review_plan_comment
+    sha: 0dde8c52934e0ad8

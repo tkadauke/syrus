@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "review-planning",
+      "title": "Review plan",
+      "summary": "The optional self-review never fails a workflow and leaves one PR comment."
+    }
+  ],
+  "items": [
+    {
+      "id": "review-plan-best-effort",
+      "area": "review-planning",
+      "title": "The review-plan step never fails its workflow and posts one comment",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "BestEffort",
+      "notes": "never_fails_workflow (with policy_is_needed showing fail_policy: :advance is load-bearing), agent_only_when_wanted and one_comment. The dispatcher's :advance branch is checked against the Ruby by the core CascadeReplay oracle."
+    }
+  ],
+  "needs_you": []
+}
