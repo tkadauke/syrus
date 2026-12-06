@@ -14,5 +14,7 @@
   "mobile_tip": "Installiere die Tailscale-App auf deinem Smartphone, melde dich im selben Tailnet an und öffne dann die obige ts.net-URL, um von unterwegs auf diese Syrus-Instanz zuzugreifen.",
   "checklist_heading": "Einrichtungs-Checkliste",
   "checklist_auth_key": "Auth-Key gesetzt",
-  "checklist_daemon": "Daemon läuft"
+  "checklist_daemon": "Daemon läuft",
+  "checklist_allowed_host": "Tailnet-Host zugelassen",
+  "allowed_host_hint": "Füge diesen Host zu SYRUS_ALLOWED_HOSTS hinzu und starte Syrus neu, damit Anfragen über das Tailnet angenommen werden:"
 }

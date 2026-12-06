@@ -64,7 +64,16 @@ function StatusView({ payload }: { payload: AdminTailscaleStatus }) {
         <ul className="mt-3 space-y-2">
           <ChecklistItem done={payload.auth_key_present} label={t("checklist_auth_key")} />
           <ChecklistItem done={payload.daemon_running} label={t("checklist_daemon")} />
+          {payload.allowed_host ? (
+            <ChecklistItem done={payload.allowed_host_configured} label={t("checklist_allowed_host")} />
+          ) : null}
         </ul>
+        {payload.allowed_host && !payload.allowed_host_configured ? (
+          <div className="mt-4 rounded border border-border bg-surface p-3 text-sm text-text">
+            <p>{t("allowed_host_hint")}</p>
+            <CopyableSlug className="mt-2 text-sm" slug={payload.allowed_host} />
+          </div>
+        ) : null}
       </section>
     </div>
   )

@@ -835,7 +835,7 @@ needs durable workspace storage because it manages clones and worktrees.
 | `DB_POOL` | No | Active Record pool size per process; production MySQL defaults to `9`. Worker pools must be at least `JOB_CONCURRENCY + 3` |
 | `SYRUS_APP_HOST` | Web yes | Canonical app hostname for URL generation, mailer links, and Host header authorization |
 | `SYRUS_TIME_ZONE` | No | IANA deployment time zone (for example `Europe/Berlin`). An invalid explicit value stops boot; otherwise a valid process `TZ`, then `Etc/UTC`, is used. |
-| `SYRUS_ALLOWED_HOSTS` | No | Optional comma-separated extra hostnames; `SYRUS_APP_HOST` is always allowed, and a blank value falls back to only `SYRUS_APP_HOST` |
+| `SYRUS_ALLOWED_HOSTS` | No | Optional comma-separated extra hostnames; `SYRUS_APP_HOST` is always allowed, and a blank value falls back to only `SYRUS_APP_HOST`. With the Tailscale plugin, add the tailnet hostname shown on **Admin → Tailscale** |
 | `SYRUS_DATA_ROOT` | Worker recommended | Clone cache and per-workflow workspaces; defaults to `~/.syrus` |
 | `SYRUS_PREPARED_LAYER_CACHE_GB` | Worker optional | Overrides the instance prepared-workspace cache budget for a worker whose local disk differs from the fleet |
 | `SYRUS_WORKER_POOL_NAME` | External worker optional | Operator-facing pool label recorded in worker capability diagnostics, such as `macos-xcode` |

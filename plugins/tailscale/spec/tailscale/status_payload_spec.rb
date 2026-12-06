@@ -23,7 +23,9 @@ RSpec.describe Tailscale::StatusPayload do
           connected: false,
           hostname: nil,
           tailscale_url: nil,
-          auth_key_present: false
+          auth_key_present: false,
+          allowed_host: nil,
+          allowed_host_configured: false
         )
       end
     end
@@ -40,9 +42,45 @@ RSpec.describe Tailscale::StatusPayload do
           connected: true,
           hostname: "my-box.tail12345.ts.net",
           tailscale_url: "https://my-box.tail12345.ts.net",
-          auth_key_present: true
+          auth_key_present: true,
+          allowed_host: "my-box.tail12345.ts.net",
+          allowed_host_configured: true
         )
       end
+    end
+
+    # NY59 (operator decision B): Syrus no longer edits config.hosts at
+    # runtime (Rails copies it into host authorization at boot, so those edits
+    # never took effect). The page tells the operator the exact host to add to
+    # SYRUS_ALLOWED_HOSTS and whether host authorization already accepts it.
+    context "with host authorization on" do
+      before do
+        stub_remote_status("daemon_running" => true, "connected" => true, "hostname" => "my-box.tail12345.ts.net")
+        stub_auth_key_present(true)
+      end
+
+      it "reports the tailnet host as not yet configured" do
+        allow(Rails.application.config).to receive(:hosts).and_return([ "syrus.example.com" ])
+
+        expect(described_class.call).to include(allowed_host: "my-box.tail12345.ts.net", allowed_host_configured: false)
+      end
+
+      it "reports it as configured once SYRUS_ALLOWED_HOSTS lists it" do
+        allow(Rails.application.config).to receive(:hosts).and_return([ "syrus.example.com", "my-box.tail12345.ts.net" ])
+
+        expect(described_class.call).to include(allowed_host_configured: true)
+      end
+    end
+
+    it "never adds the tailnet host to config.hosts" do
+      stub_remote_status("daemon_running" => true, "connected" => true, "hostname" => "my-box.tail12345.ts.net")
+      stub_auth_key_present(true)
+      hosts = [ "syrus.example.com" ]
+      allow(Rails.application.config).to receive(:hosts).and_return(hosts)
+
+      described_class.call
+
+      expect(hosts).to eq([ "syrus.example.com" ])
     end
 
     context "when the container is up but the backend is still starting" do

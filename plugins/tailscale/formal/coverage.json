@@ -10,7 +10,7 @@
     {
       "id": "tailscale-host-allowed",
       "area": "tailscale",
-      "title": "Requests over the tailnet hostname pass Rails host authorization",
+      "title": "The tailnet hostname is allowed from boot configuration, and the admin page says when it is missing",
       "kind": "property",
       "issue_kinds": [],
       "classifiers": [],
@@ -20,9 +20,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "Does not hold: HostAllowlist.sync appends to config.hosts after the HostAuthorization middleware copied it (the stack is built before after_initialize and ticks run in the worker). Confirmed on a booted app. HostAllowlist.snapshot_never_allows_late_host. Fix design is NY59. Not in use in production (no auth key)."
+      "status": "done",
+      "done_by": "F243",
+      "notes": "Per NY59 (B) the runtime config.hosts sync is gone; SYRUS_ALLOWED_HOSTS carries the tailnet hostname, and Admin -> Tailscale shows it with whether it is already accepted. HostAllowlist.allowed_iff_configured_at_boot, hint_iff_rejected, status_is_read_only."
     }
   ],
   "needs_you": [
@@ -37,7 +37,7 @@
         "C. Leave it as it is."
       ],
       "recommendation": "B now, A if Tailscale graduates from experimental. B is a docs-and-UI change with no new core surface, and it is honest about what works today; A is the right shape once more than one plugin needs dynamic hosts.",
-      "decision": ""
+      "decision": "B (2026-12-06, answered on the lean-plan site): drop the automatic allowlist; document SYRUS_ALLOWED_HOSTS and show the value on the admin page. Done as F243."
     }
   ]
 }
