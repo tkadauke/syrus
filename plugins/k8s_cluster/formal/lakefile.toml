@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "K8sClusterModel"
+
+[[lean_exe]]
+name = "k8s_cluster_oracle"
+root = "K8sClusterModel.Oracle"
