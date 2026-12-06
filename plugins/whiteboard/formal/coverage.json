@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "whiteboard",
+      "title": "Whiteboard",
+      "summary": "Agent draws and UI saves never silently overwrite each other."
+    }
+  ],
+  "items": [
+    {
+      "id": "whiteboard-no-lost-edit",
+      "area": "whiteboard",
+      "title": "A whiteboard save never silently overwrites another edit",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F237",
+      "notes": "NoLostEdit.no_silent_loss and version_counts_writes over every interleaving of an agent edit and a UI save. Before, the save locked the chat session while agent draws locked the board, so a save could overwrite an agent's shape."
+    }
+  ],
+  "needs_you": []
+}

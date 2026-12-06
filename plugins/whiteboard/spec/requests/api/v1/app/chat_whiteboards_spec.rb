@@ -147,6 +147,25 @@ RSpec.describe "App API chat whiteboards", type: :request do
       expect(whiteboard.version).to eq(3)
     end
 
+    # Regression: the UI save locked the chat session row while the agent's
+    # draw tools (Canvas.mutate) lock the board row, so they did not exclude
+    # each other. A save that read the board before an agent draw committed
+    # compared against the old version and then overwrote the agent's shape.
+    it "does not overwrite an agent edit committed after the save read the board" do
+      board = Whiteboard::Board.create!(chat_session: chat, scene_json: { "elements" => [ element("first") ] }, version: 1)
+      stale = Whiteboard::Board.find(board.id)
+      Whiteboard::Canvas.mutate(chat, "draw_shape", {}) do |elements, _scene|
+        elements << element("agent-shape")
+        {}
+      end
+      allow(Whiteboard::Board).to receive(:for!).and_return(stale)
+
+      patch whiteboard_path(chat), params: { elements: [ element("first"), element("user-shape") ], expected_version: 1 }, as: :json
+
+      expect(response).to have_http_status(:conflict)
+      expect(board.reload.elements.map { |e| e["id"] }).to include("agent-shape")
+    end
+
     it "blocks access to chats owned by another user" do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user, owner: "other", name: "private")
