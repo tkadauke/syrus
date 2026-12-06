@@ -1,0 +1,46 @@
+{
+  "areas": [
+    {
+      "id": "agent-memory",
+      "title": "Agent memory",
+      "summary": "Memories are visible only to their owner or, when published, to a repository's users; the prompt context stays within budget."
+    }
+  ],
+  "items": [
+    {
+      "id": "agent-memory-visibility",
+      "area": "agent-memory",
+      "title": "A user sees only their own memories and others' published repository memories",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "Visibility",
+      "notes": "no_private_leak and repository_in_context over two users, three scopes, published/deleted and every context of up to two repositories. Entry.visible_to is a scope the mirror tool cannot hash, so its text is restated in the model header."
+    },
+    {
+      "id": "agent-memory-prompt-budget",
+      "area": "agent-memory",
+      "title": "The pinned memory context fits its budget and counts what it leaves out",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "Visibility",
+      "notes": "text_within_budget and nothing_silently_dropped. The budget counts memory text only, by design (the existing spec caps the text); the per-line prefix and ellipsis add a few bytes per line."
+    }
+  ],
+  "needs_you": []
+}

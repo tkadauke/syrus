@@ -6390,6 +6390,17 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M117. Agent memories are visible only to their owner or as published repository memories -- proved
+
+Found for formal/PLUGINS.md tier 3 (`agent_memory`). No bug.
+
+**Proof.** `plugins/agent_memory/formal/AgentMemoryModel/Visibility.lean`:
+`no_private_leak` and `repository_in_context` for `Entry.visible_to`;
+`text_within_budget` and `nothing_silently_dropped` for
+`Store.chat_context_lines`. The budget counts memory text only, by design
+(the existing spec "caps rendered memory text by byte budget"); the line
+prefix and ellipsis add a few bytes per line.
+
 ## M116. Mail results reach the agent marked untrusted, bounded, with attachments in files -- proved
 
 Found for formal/PLUGINS.md tier 3 (`mail`). No bug.
