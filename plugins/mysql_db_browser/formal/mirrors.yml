@@ -1,0 +1,19 @@
+# Which Ruby methods the mysql_db_browser Lean models mirror, with a hash of
+# each method source (Syrus::FormalMirrors). Paths are relative to the plugin
+# root, model names to this directory. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: MysqlDbBrowserModel/ReadOnly.lean
+  mirrors:
+  - path: app/services/mysql_db_browser/query_executor.rb
+    owner: QueryExecutor
+    method: execute
+    sha: 52a068d0bc268d6e
+  - path: app/services/mysql_db_browser/query_executor.rb
+    owner: QueryExecutor
+    method: read_only_statement?
+    sha: 60e5b2d123d72610
+  - path: app/services/mysql_db_browser/query_executor.rb
+    owner: QueryExecutor
+    method: run_read_only
+    sha: 11295f9f36f42ac1

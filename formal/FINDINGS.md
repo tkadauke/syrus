@@ -6463,6 +6463,17 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M120. A read-only MySQL connection, or a coworker, never writes -- proved
+
+Found for formal/PLUGINS.md tier 3 (`mysql_db_browser`). No bug.
+
+**Proof.** `plugins/mysql_db_browser/formal/MysqlDbBrowserModel/ReadOnly.lean`:
+`writes_only_when_allowed` and `no_filesystem_write` for
+`MysqlDbBrowser::QueryExecutor#execute`. The classifier is backed by a
+second line: every statement classified as read-only runs inside
+`START TRANSACTION READ ONLY`, so a write the classifier missed fails
+instead of changing data. The client does not enable multiple statements.
+
 ## M119. Read-only kubectl never shows secret values to an agent -- proved; file and URL flags open (NY58)
 
 Found for formal/PLUGINS.md tier 3 (`k8s_cluster`).
