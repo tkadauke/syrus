@@ -1,0 +1,13 @@
+# The muse_agent plugin's Lean models (formal/PLUGINS.md). Requires the
+# core models by path and is never named by core, so deleting the plugin
+# removes its models with it.
+name = "muse_agent_model"
+version = "0.1.0"
+defaultTargets = ["MuseAgentModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "MuseAgentModel"

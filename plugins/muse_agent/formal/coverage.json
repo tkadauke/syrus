@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "muse-agent",
+      "title": "Muse agent adapter",
+      "summary": "Session ids never name a path outside their directory."
+    }
+  ],
+  "items": [
+    {
+      "id": "muse-session-path",
+      "area": "muse-agent",
+      "title": "Muse session ids never name a path outside their directory",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F240",
+      "notes": "SessionPath.accepted_id_is_one_plain_segment and probe_and_export_agree. Before, the probe accepted '.' and '..' and the transcript export did not check the id. The ids come from Syrus or the Muse runtime, not from the agent, so this is hardening. Resume lineage is the shared core logic (ClaudeAgentModel.SessionLineage)."
+    }
+  ],
+  "needs_you": []
+}

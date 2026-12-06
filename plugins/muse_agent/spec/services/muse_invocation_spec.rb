@@ -409,6 +409,28 @@ RSpec.describe MuseInvocation do
     expect(invocation.send(:muse_session_activity_probe, "*")).to be_nil
   end
 
+  # Regression: the pattern accepted "." and "..", which as a path segment
+  # climbs a directory, and the transcript export built its file name from
+  # the session id without checking it at all.
+  [ ".", "..", "../x" ].each do |unsafe|
+    it "does not build a session-log glob from the session id #{unsafe.inspect}" do
+      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", muse_home: "/tmp/muse-home", transcript_policy: :exec_jsonl)
+
+      expect(Dir).not_to receive(:glob)
+      expect(invocation.send(:muse_session_activity_probe, unsafe)).to be_nil
+    end
+
+    it "does not export a transcript to a path built from the session id #{unsafe.inspect}" do
+      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", muse_home: "/tmp/muse-home", transcript_policy: :redacted_export)
+      expect(Syrus::Host::ProcessRunner).not_to receive(:new)
+
+      result = invocation.send(:capture_transcript, workspace_path: "/tmp/wkt", session_id: unsafe, policy: :redacted_export,
+        transcript_dir: Dir.mktmpdir, exec_jsonl: "{\"exec\":true}\n", log_sink: ->(*) {}, stop_requested: -> { false })
+
+      expect(result).to eq(jsonl: "{\"exec\":true}\n", path: nil)
+    end
+  end
+
   it "uses muse export redacted transcripts by default" do
     captured = []
     export_jsonl = "{\"redacted\":true}\n"
