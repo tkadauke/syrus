@@ -17,9 +17,10 @@ is recorded (`at_most_one_completion`), and only by the leasing context and
 tool (`only_the_leasing_run`).
 
 A lease lives at most two minutes (`DEFAULT_LEASE_TTL`, also the cap on a
-requested TTL), and the child command is not bounded by it. A command that
-runs longer finishes after expiry, its audit is refused, and the CLI exits
-with an error although the command succeeded (`long_command_unaudited`).
+requested TTL, `leaseTtl` and `lease_ttl_bounded`), and the child command is
+not bounded by it. A command that runs longer finishes after expiry, its
+audit is refused, and the CLI exits with an error although the command
+succeeded (`long_command_unaudited`).
 That rule is documented; whether to keep it is NY55.
 -/
 
@@ -33,6 +34,23 @@ structure Sub where
   /-- Seconds since the lease was issued. -/
   at_ : Nat
   deriving DecidableEq, Repr
+
+/-- `Broker::DEFAULT_LEASE_TTL` in seconds: the default lease lifetime, and
+the cap on a requested one. -/
+def maxTtl : Nat := 120
+
+/-- `expires_in_for`: a requested lifetime in seconds, clamped to one second
+up to `maxTtl`. `none` is a blank or non-integer request, which takes the
+default. -/
+def leaseTtl : Option Int → Nat
+  | none => maxTtl
+  | some n => (max 1 (min n maxTtl)).toNat
+
+/-- Every lease lives between one second and the cap. -/
+theorem lease_ttl_bounded (r : Option Int) : 1 ≤ leaseTtl r ∧ leaseTtl r ≤ maxTtl := by
+  cases r with
+  | none => simp [leaseTtl, maxTtl]
+  | some n => simp only [leaseTtl, maxTtl]; omega
 
 /-- `validate_completion_audit!`, given whether a completion already exists. -/
 def accepts (ttl : Nat) (done : Bool) (s : Sub) : Bool :=

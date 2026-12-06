@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "CredentialStoreModel"
+
+[[lean_exe]]
+name = "credential_store_oracle"
+root = "CredentialStoreModel.Oracle"
