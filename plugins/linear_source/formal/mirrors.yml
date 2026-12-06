@@ -1,0 +1,19 @@
+# Which Ruby methods the linear_source Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: LinearSourceModel/LinearIngestion.lean
+  mirrors:
+  - path: app/models/input_sources/linear.rb
+    owner: Linear
+    method: ingest
+    sha: 6ef3d998f50293be
+  - path: app/models/input_sources/linear.rb
+    owner: Linear
+    method: create_issue_job_once
+    sha: fd626095c56291ee
+  - path: app/models/input_sources/linear.rb
+    owner: Linear
+    method: ingest_with_epic_marker!
+    sha: 8900578e713f7b5d

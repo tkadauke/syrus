@@ -114,16 +114,32 @@ module InputSources
         return
       end
 
-      Syrus::Host::JobRecord.create!(
-        user: user,
-        repository: repository,
-        issue_title: issue["title"].to_s,
-        issue_body: issue_body,
-        state: Syrus::Host::JobRecord.initial_state_for_creator(nil),
-        input_source: self,
-        external_ref: dedup_key(issue)
-      )
-      Rails.logger.info("[InputSources::Linear] #{repository.slug} #{issue['identifier']} ingested as Job")
+      created = create_issue_job_once(issue) do
+        Syrus::Host::JobRecord.create!(
+          user: user,
+          repository: repository,
+          issue_title: issue["title"].to_s,
+          issue_body: issue_body,
+          state: Syrus::Host::JobRecord.initial_state_for_creator(nil),
+          input_source: self,
+          external_ref: dedup_key(issue)
+        )
+      end
+      Rails.logger.info("[InputSources::Linear] #{repository.slug} #{issue['identifier']} ingested as Job") if created
+    end
+
+    # The dedup check above runs without a lock, and polls of one source can
+    # overlap (the poll's concurrency semaphore expires). Re-check under the
+    # repository row lock and create only if no Job has appeared since, as
+    # the GitHub poll does.
+    def create_issue_job_once(issue)
+      created = nil
+      repository.with_lock do
+        unless Syrus::Host::JobRecord.where(input_source_id: id, external_ref: dedup_key(issue)).exists?
+          created = yield
+        end
+      end
+      created
     end
 
     def existing_job_for_issue(issue_id)
@@ -148,18 +164,22 @@ module InputSources
         candidate = Syrus::Host::Epic.find_by(user: user, github_issue_url: epic_url) || Syrus::Host::Epic.find_by(github_issue_url: epic_url)
         rejection = candidate&.epic_marker_rejection(marker_origin: "linear_issue", marker_user: user)
         epic = rejection ? nil : candidate
-        job = Syrus::Host::JobRecord.create!(
-          user: user,
-          repository: repository,
-          issue_title: issue["title"].to_s,
-          issue_body: issue_body,
-          state: Syrus::Host::JobRecord.initial_state_for_creator(nil),
-          epic: epic,
-          triaging_reason: epic || rejection ? "classifier_pending" : "pending_epic_ref",
-          pending_epic_reference: epic || rejection ? {} : { "github_issue_url" => epic_url, "origin" => "linear_issue" },
-          input_source: self,
-          external_ref: dedup_key(issue)
-        )
+        job = create_issue_job_once(issue) do
+          Syrus::Host::JobRecord.create!(
+            user: user,
+            repository: repository,
+            issue_title: issue["title"].to_s,
+            issue_body: issue_body,
+            state: Syrus::Host::JobRecord.initial_state_for_creator(nil),
+            epic: epic,
+            triaging_reason: epic || rejection ? "classifier_pending" : "pending_epic_ref",
+            pending_epic_reference: epic || rejection ? {} : { "github_issue_url" => epic_url, "origin" => "linear_issue" },
+            input_source: self,
+            external_ref: dedup_key(issue)
+          )
+        end
+        return unless job
+
         job.advance_after_triage! if job.epic && job.may_advance_after_triage?
         job.record_ignored_epic_marker!(rejection) if rejection
         Rails.logger.info("[InputSources::Linear] #{repository.slug} #{issue['identifier']} ingested as child-of-epic Job")

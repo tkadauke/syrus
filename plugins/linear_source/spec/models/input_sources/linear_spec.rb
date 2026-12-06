@@ -117,6 +117,19 @@ RSpec.describe InputSources::Linear do
       expect { source.poll! }.not_to change(Job, :count)
     end
 
+    # Regression: the dedup check and the insert were not serialized, and
+    # polls of one source overlap once the poll's concurrency semaphore
+    # expires; jobs (input_source_id, external_ref) is not unique. A poll
+    # whose check ran before another poll's insert created a second Job for
+    # the same Linear issue.
+    it "does not create a second Job when another poll ingested the issue after the check" do
+      Factories.job_record(user: user, repository: repository, input_source: source, external_ref: "abc-1", state: "triaging")
+      allow_any_instance_of(LinearClient).to receive(:issues).and_return([ linear_issue ])
+      allow(source).to receive(:existing_job_for_issue).and_return(nil)
+
+      expect { source.poll! }.not_to change(Job, :count)
+    end
+
     it "does not re-ingest a Linear issue after its prior Job closed" do
       Factories.job_record(
         user: user,

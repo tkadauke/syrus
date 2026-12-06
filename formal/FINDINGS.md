@@ -5165,6 +5165,31 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F234. Overlapping Linear polls could create two Jobs for one issue -- fixed
+
+Found for formal/PLUGINS.md tier 3 (`linear_source`); the Linear twin of
+F224.
+
+**Invariant.** One Job per Linear issue.
+
+**Counterexample.** `InputSources::Linear#ingest` checks for a Job with the
+issue's id and creates one if there is none, without a lock. Polls of one
+source are kept apart only by `PollInputSourceJob`'s `limits_concurrency`,
+whose semaphore expires, and `jobs (input_source_id, external_ref)` is not
+unique, so a poll whose check ran before another poll's insert created a
+second Job. The window is narrower than F224's (the check runs just before
+the insert, not at the start of the poll) but open. The spec made the check
+stale while a Job existed and saw a second one.
+
+**Fix.** Both creation paths (a plain issue and a child of an Epic) go
+through `create_issue_job_once`, which re-checks under the repository row
+lock before creating, as the GitHub poll does. Spec first: "does not create
+a second Job when another poll ingested the issue after the check".
+
+**Proof.** `plugins/linear_source/formal/LinearSourceModel/LinearIngestion.lean`
+reuses the core `IssueIngestion` model: `linear_at_most_one_job`,
+`linear_issue_gets_a_job`, `linear_before_duplicates`.
+
 ## F233. A failed token rotation lost the working connected-account link -- fixed
 
 Found for formal/PLUGINS.md tier 3 (`connected_accounts`).
