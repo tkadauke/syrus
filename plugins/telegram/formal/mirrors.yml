@@ -4,6 +4,36 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: TelegramModel/Delivery.lean
+  conformance:
+    mode: sampled
+    oracle: telegram_delivery
+    spec: spec/formal/telegram_delivery_conformance_spec.rb
+    domain: 'One oracle for both halves. Inbound: the six interleavings of two
+      deliveries of one update, each a real PollUpdatesJob#perform_now in a Fiber
+      paused after InboundMessageRouter#claim_receipt! returns. The model counts
+      two deliveries of one update by one linked sender with text; an update with
+      no message, no sender, blank text or a /start link never reaches the router,
+      an unlinked sender gets a reply and no message, and an update without a
+      chat id falls back to the sender id for the receipt key, so two deliveries
+      of it still share a key. A failing update is logged and its offset advanced
+      (the spec pins the offset); retries past the two the model has are the same
+      claim-or-find. Turns: the model counts one per created message, which is
+      the Ruby when the session''s trigger policy fires (a new platform session,
+      as in the spec); a message whose mentions delegate the turn triggers none
+      in either delivery. In Ruby a create that slipped past the receipt re-check
+      would also hit the unique (sender, client_idempotency_key) index on chat
+      messages; the model has only the receipt. Outbound: the alphabet is a letter,
+      a space and a newline. Ruby cuts only at "\n", so every other character acts
+      as the letter or, where lstrip removes it at the start of a chunk, as the
+      space (tab, carriage return, vertical tab, form feed, NUL). One gap: blank?
+      also counts Unicode spaces lstrip keeps, so a text of only those posts nothing
+      where the letter would post it. Lengths are characters in both. Every case
+      is at TELEGRAM_MAX_CHARS (the spec pins it), so the constant is not stubbed;
+      the answer adds deliver''s blank? guard in front of splitTop. extract_text_from_content
+      only decides which text arrives; the spec uses the Hash form. The Bot API
+      is stubbed with WebMock (getMe, getUpdates handing both polls the same update,
+      sendMessage accepting every message), so a rejected chunk is outside the
+      check.'
   mirrors:
   - path: app/jobs/telegram/poll_updates_job.rb
     owner: PollUpdatesJob
