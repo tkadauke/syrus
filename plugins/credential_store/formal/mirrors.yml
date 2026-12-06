@@ -44,6 +44,34 @@ models:
     method: expires_in_for
     sha: 7cc1b0a5fb81925a
 - model: CredentialStoreModel/LeaseGrant.lean
+  conformance:
+    mode: fixture
+    oracle: lease_grant
+    spec: spec/formal/lease_grant_conformance_spec.rb
+    domain: >
+      Resolution covers every multiset of up to three same-named candidates
+      Ruby can build, 650 of the model's sets. Excluded as unreachable: an
+      unusable instance credential (InstanceScope is usable by every context
+      with a user, and a context without a user can use nothing, so every name
+      is not found; the spec drives that), and a second usable live user or
+      instance credential (the active-name uniqueness validation allows one
+      live credential of a name per scope record, and a context has one user
+      and one instance). Ambiguity is therefore reachable only among
+      repository credentials (a context allowing several repositories) and
+      team credentials, which the spec builds. A candidate that is not live is
+      revoked or expired, alternating. Ruby's candidate order is database
+      order; the model's answer does not depend on order. An integer reference
+      resolves by id to any usable credential, live or not (the spec drives
+      it), and liveness is then a grant check, so the checks cases lease by id.
+      Each grant check is driven by one concrete failure: another repository's
+      scope, revoked_at, a past expires_at, a different requested type, a
+      surface list without workflow, the raw credential.exec wrapper without
+      its opt-in, a host outside allowed_hosts, and a validator returning a
+      reason. Other ways to fail the same check (typed consumers, plugin-managed
+      types, unregistered tool names, other target constraints, a validator
+      that raises) fold into the same Boolean and are not driven. The model
+      answers only granted or not; the spec checks the one lease event's
+      result, not which reason Ruby reports first.
   mirrors:
   - path: app/services/credential_store/broker.rb
     owner: Broker
