@@ -62,7 +62,10 @@ def restores (c : Candidate) : Bool :=
 
 /-- The paths before F197. `cleanupRace` runs after the Workflow is reopened
 through AASM, so it sees a running Workflow; its guard reads the cleanup
-cancellation reason and the absence of Runs. -/
+marker all four paths share (`Step#terminal_workflow_cleanup_cancelled?`) and
+the absence of Runs. It used to read one cleanup reason instead, the
+reconciler repair's, and so missed a Step another cleanup (workspace recovery's)
+had cancelled; `cause` here is the marker. -/
 def cleanupRaceBefore (c : Candidate) : Bool :=
   c.state == .cancelled && c.cause == .cleanupThisWorkflow && !c.anyRun && c.workflow == .running
 

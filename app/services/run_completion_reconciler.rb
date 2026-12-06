@@ -330,7 +330,7 @@ class RunCompletionReconciler
     candidate.cancelled? &&
       !candidate.superseded_retry_until_failure? &&
       candidate.runs.none? &&
-      candidate.cancellation_reason == "cancel_terminal_workflow_active_descendants"
+      candidate.terminal_workflow_cleanup_cancelled?
   end
 
   def revive_terminal_cleanup_step!(candidate, reason)

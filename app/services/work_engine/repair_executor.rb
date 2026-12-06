@@ -1083,7 +1083,7 @@ module WorkEngine
           workflow = step.workflow
           return skipped("Workflow is #{workflow&.state}, not running") unless workflow&.running?
           return skipped("Workflow has an active Run") if workflow.runs.active.exists?
-          unless step.details.to_h["cancelled_by"] == "terminal_workflow_cleanup" && step.runs.none? { |run| run.queued? || run.running? || run.succeeded? }
+          unless step.terminal_workflow_cleanup_cancelled? && step.runs.none? { |run| run.queued? || run.running? || run.succeeded? }
             return skipped("Step was not interrupted by failure cleanup")
           end
           return skipped("Step's grade loop was superseded by a restart") if step.superseded_retry_until_failure?

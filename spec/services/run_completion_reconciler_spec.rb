@@ -209,6 +209,40 @@ RSpec.describe RunCompletionReconciler do
       expect(StepDispatcher).to have_received(:advance_from).with(fanout)
     end
 
+    # Regression: the race path revived only Steps whose cancellation reason
+    # was the reconciler repair's, while the other three reopen paths read the
+    # cleanup marker. A Workflow failed by workspace recovery cancels its tail
+    # with reason workspace_recovery_failed, so a handler that then returned
+    # successfully reopened the Workflow with that tail still cancelled, until
+    # the reconciler's stranded-cleanup repair revived it after its grace.
+    it "revives a tail cancelled by workspace recovery's cleanup when fanout recovers after a terminal race" do
+      workflow.steps.destroy_all
+      loop_id = SecureRandom.uuid
+      fanout = Step.create!(workflow: workflow, kind: "grader_fanout", position: 1, loop_id: loop_id)
+      grader = Step.create!(workflow: workflow, kind: "grader", position: 2, loop_id: loop_id)
+      collect = Step.create!(workflow: workflow, kind: "grader_collect", position: 3, loop_id: loop_id)
+      fanout.update!(next_step: grader)
+      grader.update!(next_step: collect)
+      run = fanout.runs.create!(job: job, trigger_kind: "initial", agent_provider: job.agent_provider)
+
+      workflow.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago)
+      fanout.update_columns(state: "failed", started_at: 5.minutes.ago, finished_at: 1.minute.ago)
+      run.update_columns(state: "failed", started_at: 5.minutes.ago, finished_at: 1.minute.ago)
+      workflow.reload.cancel_active_descendants!(reason: "workspace_recovery_failed")
+      expect([ grader.reload, collect.reload ].map { |step| [ step.state, step.cancellation_reason, step.details["cancelled_by"] ] })
+        .to all(eq([ "cancelled", "workspace_recovery_failed", "terminal_workflow_cleanup" ]))
+      allow(StepDispatcher).to receive(:advance_from)
+
+      result = described_class.call(run, allow_terminal_recovery: true)
+
+      expect(result).to be_reconciled
+      expect(workflow.reload).to be_running
+      expect(grader.reload).to have_attributes(state: "queued", cancellation_reason: nil)
+      expect(collect.reload).to have_attributes(state: "queued", cancellation_reason: nil)
+      expect(grader.details).not_to include("cancelled_by")
+      expect(collect.details).not_to include("cancelled_by")
+    end
+
     context "with a running pr_open step" do
       it "returns unreconciled when no matching log entries exist" do
         run = make_pr_open_run

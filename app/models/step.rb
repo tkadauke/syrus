@@ -103,6 +103,9 @@ class Step < ApplicationRecord
     cancelled_source_step_kind
     cancellation_attribution
   ].freeze
+  # The `cancelled_by` marker `Workflow#active_descendant_cancellation_details`
+  # writes, whatever cleanup reason the cancellation carried.
+  TERMINAL_WORKFLOW_CLEANUP = "terminal_workflow_cleanup".freeze
 
   # MySQL 8 rejects defaults on JSON columns, so seed `{}` on new
   # records via after_initialize instead of a column default. Existing
@@ -272,6 +275,16 @@ class Step < ApplicationRecord
 
   def retry_until_barrier_superseded?
     details.to_h[RETRY_UNTIL_BARRIER_SUPERSEDED_DETAIL_KEY] == true
+  end
+
+  # Cancelled by its Workflow's terminal cleanup. Every path that revives such
+  # a Step reads this one marker, not the cleanup's reason: the reason varies
+  # with the caller (a reconciler repair, the default cleanup,
+  # `workspace_recovery_failed`), and a path keyed on one reason left the
+  # others cancelled under a reopened Workflow until the reconciler's
+  # stranded-cleanup repair noticed them.
+  def terminal_workflow_cleanup_cancelled?
+    details.to_h["cancelled_by"] == TERMINAL_WORKFLOW_CLEANUP
   end
 
   # A review-panel fanout or member. The panel's review_panel_collect Step owns
