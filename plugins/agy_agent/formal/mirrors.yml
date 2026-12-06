@@ -4,6 +4,23 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: AgyAgentModel/SessionPaths.lean
+  conformance:
+    mode: fixture
+    oracle: agy_session_paths
+    spec: spec/formal/agy_session_paths_conformance_spec.rb
+    domain: 'The input is the session id; home and cwd only choose the directory
+      and are held fixed. A concrete id is mapped character by character onto the
+      model''s classes ([A-Za-z0-9] letter, . dot, - and _ dash, / slash, *?[]{} star,
+      anything else `other`, which the model refuses anywhere, as the ASCII-only Ruby
+      class does), and the model bounds the body at 200 characters as the pattern does.
+      valid_session_id? calls to_s, so nil is "" and refused by both. restore! also
+      returns early for a blank transcript; the spec always supplies one, since that
+      guard is about the content, not the path. The search reads the newest of several
+      matches; the spec plants one, since the model is about which ids may be searched
+      for, not which match wins. The fixture is every id of up to two characters over
+      a, Z, 0, _, -, ., /, *, space, backslash and a non-ASCII letter, plus traversal,
+      glob, control-character, zero-width, full-width, real ids and ids of 201, 202
+      and 240 characters.'
   mirrors:
   - path: app/services/agy_agent/session_paths.rb
     owner: SessionPaths
