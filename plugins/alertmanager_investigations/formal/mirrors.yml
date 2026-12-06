@@ -1,0 +1,15 @@
+# Which Ruby methods the alertmanager_investigations Lean models mirror, with a
+# hash of each method source (Syrus::FormalMirrors). Paths are relative to the
+# plugin root, model names to this directory. When a hash goes stale, review
+# the model, then run `bin/formal-mirrors --update`.
+models:
+- model: AlertmanagerInvestigationsModel/OneInvestigation.lean
+  mirrors:
+  - path: app/services/alertmanager_investigations/poller.rb
+    owner: Poller
+    method: process
+    sha: 0f38f0ecad1e3ad6
+  - path: app/services/alertmanager_investigations/poller.rb
+    owner: Poller
+    method: record_resolution_failure
+    sha: fb56f30e7cf2a610

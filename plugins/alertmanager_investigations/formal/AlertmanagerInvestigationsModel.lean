@@ -1,0 +1,1 @@
+import AlertmanagerInvestigationsModel.OneInvestigation

@@ -6343,6 +6343,18 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M114. One open investigation per alerting host, one row per alert per window -- proved
+
+Found for formal/PLUGINS.md tier 3 (`alertmanager_investigations`). No bug.
+
+**Proof.** `plugins/alertmanager_investigations/formal/AlertmanagerInvestigationsModel/OneInvestigation.lean`:
+`one_job_per_host` and `one_row_per_fingerprint` over every interleaving of
+two pollers on one alert or two alerts on one host, each resolving its
+runbook or failing; `unlocked_creates_two` shows the re-check under the
+plugin record lock is what keeps it so. `Poller#process_alert`, a
+savepointed variant of `process`, is dead code; each `process` runs in its
+own lock transaction already.
+
 ## M113. Cognitive-review debt only goes down -- proved; the two debt counts disagree on versions (NY57)
 
 Found for formal/PLUGINS.md tier 3 (`cognitive_review`). No bug.
