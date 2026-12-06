@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "BuildCacheModel"
+
+[[lean_exe]]
+name = "build_cache_oracle"
+root = "BuildCacheModel.Oracle"

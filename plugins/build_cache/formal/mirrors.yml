@@ -4,6 +4,27 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: BuildCacheModel/ClearConfirm.lean
+  conformance:
+    mode: fixture
+    oracle: build_cache_clear_confirm
+    spec: spec/formal/build_cache_clear_confirm_conformance_spec.rb
+    domain: >
+      The fixture is the locked code over two callers, each confirming,
+      confirming with a failing clear, or cancelling, in every interleaving of
+      loading a copy and acting on it. The spec runs the acts one after
+      another in one thread, which is what the row lock makes of them; the
+      interleavings that matter are of stale copies, and those it builds.
+      Outside the model: confirm! returns false before taking the lock when
+      the scope is not xcode_local and the bucket is no longer configured,
+      changing nothing (a no-op the model does not list; it cannot clear or
+      change state, so no property depends on it). A failure after the clear
+      (writing the result or the AdminAction) rolls back the same transaction
+      as a failing clear, which is the model's confirm with fails. The
+      partial and xcode_local scopes differ only in what execute_clear! runs
+      (xcode_local cannot fail and enqueues its fan-out after the lock); the
+      spec uses the full scope. More than two callers are not modelled; every
+      act is serialized by the lock, so each act sees the previous one's
+      committed state as in the pairwise cases.
   mirrors:
   - path: app/models/build_cache/clear_request.rb
     owner: ClearRequest
