@@ -88,11 +88,29 @@ models:
     sha: 2334a9a2572a30a4
 - model: StackConflictRecovery.lean
   conformance:
-    mode: none
-    reason: side_effect
-    note: Each outcome is a git replay, an agent rebase or a validation loop. The
-      model's inputs (whether the replay conflicts, whether the agent resolves it)
-      are the results of those effects, which a spec cannot produce deterministically.
+    mode: fixture
+    oracle: stack_conflict_recovery
+    spec: spec/formal/stack_conflict_recovery_conformance_spec.rb
+    domain: The fixture compares after and validationAfter. The spec builds the
+      conflict or clean replay in real git repositories and plays the real Try
+      around pr_open through Run/Step lifecycle propagation and StepDispatcher,
+      running PrOpen#ensure_stack_base_fresh! (not PrOpen#call, whose push and
+      PR opening need GitHub) and StackBaseAgentRebase#call. Inputs are the agent's
+      answer (resolve and continue, or leave the rebase in progress; a dirty tree
+      or a HEAD not on the live parent fails through the same verify_rebase_complete!
+      code), the grade loop's verdict (pass at the first check, after one landing_fix,
+      or never, with a one-iteration budget; larger budgets only add iterations),
+      and a parent move into a fresh conflict; a clean parent move instead replays
+      and validates, which StackReplayRestore covers. The child has one commit
+      and no merge of main. Not compared, and recorded as gaps -- before and
+      validationBefore model the replaced retry behaviour; the grader-selection
+      section (StackBaseValidationRegrade.grader_names, GraderFanout#force_stack_base_unverified_graders)
+      is not exercised because the loop verdict is an input, and is covered only
+      by unit specs and the stacked validation-repair work-engine scenarios; the
+      head-restore section (restore_stack_base_repair_head!, stack_base_repair_run,
+      WorkflowWorkspaceRecovery.latest_mutation_head) is not exercised because
+      the trailing pr_open runs in the workspace that already holds the repaired
+      head.
   mirrors:
   - path: app/services/steps/pr_open.rb
     owner: PrOpen
