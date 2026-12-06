@@ -419,12 +419,31 @@ models:
     sha: 1ea71399e9e0713a
 - model: LockOrder.lean
   conformance:
-    mode: none
-    reason: concurrency
-    note: The model proves the recorded lock-before graph is acyclic under the hierarchy
-      order, so no two transactions can deadlock. Deadlock freedom is about interleavings,
-      and the graph comes from an audit of lock sites rather than from one method's
-      answer.
+    mode: simulator
+    oracle: lock_order
+    spec: spec/formal/simulator_conformance_spec.rb
+    domain: Exported for every application transaction that takes two or more locks
+      while a scenario (or a fuzz iteration, spec/formal/simulator_fuzz_conformance_spec.rb)
+      runs, in the order taken. A request is every Syrus::LockOrder::Checker.observe
+      call (a locking query, or a row write, which specs count as a lock) on one of
+      the model's nine models or any model the Ruby ranks, with each row's "this
+      transaction inserted it" flag as the checker reads it, plus every NOWAIT locking
+      query, which the checker drops before observing and the recorder taps from the
+      query. The Ruby's answer, per request, is whether the checker reported an
+      inversion; an inversion both sides agree on fails the check too. So a drift
+      between Syrus::LockOrder::MODELS and hierRank, in the self-created, relock or
+      NOWAIT rules, or a lock site the scenarios drive against the hierarchy, fails.
+      Outside it, and why. Locks outside an application transaction end with their
+      statement, and the checker ignores them. Relation-wide update_all/delete_all
+      and writes without a single primary key are not seen by the checker, so neither
+      side has them. The scenarios run one thread on SQLite, so the check compares
+      each transaction's own order; that the order makes two MySQL connections unable
+      to deadlock is the model's proof (proposed_acyclic, the hierarchy ranks), not
+      something a replay shows. The 170 scenarios export about 9,400 transactions and
+      75,000 requests, including AvailabilitySelector#reservation_mutex!'s NOWAIT User
+      lock in 105 of them and rows the transaction created; lock sites no scenario
+      drives are covered only by the full spec suite's checker in raise mode, not by
+      the oracle.
   mirrors:
   - path: app/services/provider_routing/availability_selector.rb
     owner: AvailabilitySelector
