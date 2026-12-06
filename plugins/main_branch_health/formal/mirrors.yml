@@ -1,0 +1,11 @@
+# Which Ruby methods the main_branch_health Lean models mirror, with a hash of
+# each method source (Syrus::FormalMirrors). Paths are relative to the plugin
+# root, model names to this directory. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: MainBranchHealthModel/Verdict.lean
+  mirrors:
+  - path: app/models/main_branch_health/health_check.rb
+    owner: HealthCheck
+    method: health
+    sha: 730c2c2b8302b58a
