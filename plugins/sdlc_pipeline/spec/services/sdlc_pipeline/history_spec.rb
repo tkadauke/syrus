@@ -46,6 +46,34 @@ RSpec.describe SdlcPipeline::History do
     expect(payload[:deltas].map { |delta| delta[:to_stage] }).to eq(%w[deployment:production triaging])
   end
 
+  # Regression: a reopened Job keeps its landed_sha and the stage poller still
+  # records statuses for it, so it can reach a stage after the reopen. The
+  # reopen then preceded the evidence and History showed the active Job as
+  # deployed, also after it moved on to later active states.
+  it "keeps a reopened Job out of a deployment stage reached after the reopen" do
+    job = Factories.job_record(repository: repository, user: user, state: "running", landed_sha: "abc", created_at: now - 3.days)
+    job.update_columns(created_at: now - 3.days, finished_at: nil)
+    StateTransition.create!(subject: job, from_state: "closed", to_state: "triaging", source: "aasm", created_at: now - 2.days)
+    StateTransition.create!(subject: job, from_state: "triaging", to_state: "running", source: "aasm", created_at: now - 36.hours)
+    JobDeploymentStageStatus.create!(job: job, stage_name: "production", reached_at: now - 1.day)
+
+    payload = described_class.new(repository: repository, user: user, filter: filter, from: (now - 60.hours).iso8601, to: now.iso8601, now: now).call
+
+    expect(payload[:deltas].map { |delta| delta[:to_stage] }).to eq(%w[triaging implementing])
+  end
+
+  it "returns a re-closed Job to its deployment column" do
+    job = Factories.job_record(repository: repository, user: user, state: "closed", landed_sha: "abc", created_at: now - 3.days)
+    job.update_columns(created_at: now - 3.days, finished_at: now - 12.hours)
+    StateTransition.create!(subject: job, from_state: "closed", to_state: "triaging", source: "aasm", created_at: now - 2.days)
+    JobDeploymentStageStatus.create!(job: job, stage_name: "production", reached_at: now - 1.day)
+    StateTransition.create!(subject: job, from_state: "landing", to_state: "closed", source: "aasm", created_at: now - 12.hours)
+
+    payload = described_class.new(repository: repository, user: user, filter: filter, from: (now - 60.hours).iso8601, to: now.iso8601, now: now).call
+
+    expect(payload[:deltas].last).to include(to_stage: "deployment:production", at: (now - 12.hours).iso8601(6))
+  end
+
   # Regression: History's lifecycle columns left out needs_triage and
   # blocked_by_epic, which the live view places in Triaging and Ready, so
   # those Jobs vanished from the history view.

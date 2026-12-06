@@ -39,7 +39,7 @@
       "simulator": [],
       "status": "done",
       "done_by": "F230",
-      "notes": "HistoryPlacement.history_lifecycle_matches_live and reopen_leaves_deployment. Before, a reopened Job stayed in its deployment column in history, and needs_triage / blocked_by_epic Jobs vanished from it."
+      "notes": "HistoryPlacement.history_lifecycle_matches_live, reopen_leaves_deployment and reclose_restores_deployment over every order of up to three events among two deployment stages, a reopen, an active move and a re-close. Before, a reopened Job stayed in its deployment column in history (and after a first fix, a stage reached after the reopen or an active move after it still put it there); needs_triage / blocked_by_epic Jobs vanished."
     }
   ],
   "needs_you": []

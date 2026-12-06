@@ -22,11 +22,11 @@ models:
   - path: app/services/sdlc_pipeline/history.rb
     owner: History
     method: stage_at
-    sha: e73dc29fab97aa80
+    sha: 2c38678a0342ae66
   - path: app/services/sdlc_pipeline/history.rb
     owner: History
-    method: reopened_since?
-    sha: 4d04c5870d3fe493
+    method: reopened_at?
+    sha: c5d0be4f3e6674cc
   - path: app/services/sdlc_pipeline/history.rb
     owner: History
     method: lifecycle_key
