@@ -4,6 +4,25 @@
 # `bin/formal-mirrors --update`.
 models:
 - model: MockupsModel/LiteralEdit.lean
+  conformance:
+    mode: fixture
+    oracle: literal_edit
+    spec: spec/formal/literal_edit_conformance_spec.rb
+    domain: >
+      The spec drives the edit_preview_file tool (ChatToolSet#handle), the
+      only caller of ScratchDirectory#edit, after writing the case's file with
+      write_preview_file. Its path checks (panel lookup, PathJail, symlinks,
+      a missing file) and the 2 MB size limits only refuse, before or after
+      the replacement is computed, and never change what an edit writes, so
+      the model leaves them out; the existing tool and ScratchDirectory specs cover them. The model's
+      alphabet is a letter, a backslash and a zero, which spells the
+      backslash sequences sub and gsub interpret (\0, \\); \& and named or
+      numbered groups other than \0 are the same mechanism and are not spelled.
+      Texts are short (file up to three characters, old_string one or two,
+      new_string up to two), enough for overlapping and repeated matches.
+      old_string.blank? also refuses a whitespace-only old_string; the model
+      has no whitespace and refuses only the empty one, which the fixture
+      includes once per file and mode.
   mirrors:
   - path: app/services/mockups/scratch_directory.rb
     owner: ScratchDirectory

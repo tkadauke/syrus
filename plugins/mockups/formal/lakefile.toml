@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "MockupsModel"
+
+[[lean_exe]]
+name = "mockups_oracle"
+root = "MockupsModel.Oracle"
