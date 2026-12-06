@@ -1,9 +1,6 @@
 require "rails_helper"
 
-# These examples exercise the tool class directly; permission enforcement is
-# covered at the MCP dispatch layer, so installing every chat permission rule
-# here only adds unrelated setup work.
-RSpec.describe Mcp::Tools::RuntimeLaunchTool do
+RSpec.describe Mcp::Tools::RuntimeLaunchTool, full_chat_access: :all do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
@@ -15,6 +12,8 @@ RSpec.describe Mcp::Tools::RuntimeLaunchTool do
     enable_coding_mode!
     register_stub_runtime_provider!
   end
+
+  after { Syrus::PluginRegistry.reset! }
 
   def call(server_context: { chat_session: chat_session }, **arguments)
     described_class.call(server_context: server_context, **arguments)
