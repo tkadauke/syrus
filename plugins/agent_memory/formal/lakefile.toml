@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "AgentMemoryModel"
+
+[[lean_exe]]
+name = "agent_memory_oracle"
+root = "AgentMemoryModel.Oracle"
