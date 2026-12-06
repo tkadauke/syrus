@@ -15,9 +15,11 @@ naming another Job's Run is refused (`foreign_source_refused`).
 
 **Path.** `AgentProviders::Claude#session_capture` and
 `ClaudeAgent::SessionPaths` build `~/.claude/projects/<project>/<id>.jsonl`
-only for a session id matching `\A[A-Za-z0-9_-]+\z`. Proved for every id of
-up to three characters over a letter, a dash, a slash and a dot: an
-accepted id contains no path separator or dot, so the file stays directly
+only for a session id matching `\A[A-Za-z0-9_-]+\z`. A character is a
+letter (`[A-Za-z0-9_]`), a dash, a slash, a dot, or any other character
+(a space, a glob character, a control or non-ASCII character), which the
+pattern refuses anywhere. Proved for every id of up to three characters
+over those five classes: an accepted id contains no path separator or dot, so the file stays directly
 in the project directory (`accepted_id_stays_in_project`), and `..` is
 never accepted (`dot_dot_refused`).
 -/
@@ -51,14 +53,14 @@ theorem foreign_source_refused : resumedFrom 0 (.explicitResume 1) = none := by 
 
 /-! ## Path -/
 
-inductive C where | letter | dash | slash | dot deriving DecidableEq, Repr
+inductive C where | letter | dash | slash | dot | other deriving DecidableEq, Repr
 
 /-- `SESSION_ID_PATTERN`: non-empty, letters, digits, `_` and `-`. -/
 def accepted (id : List C) : Bool := !id.isEmpty && id.all fun c => c == .letter || c == .dash
 
 def ids : Nat → List (List C)
   | 0 => [[]]
-  | n + 1 => [] :: (ids n).flatMap fun s => [C.letter, .dash, .slash, .dot].map (· :: s)
+  | n + 1 => [] :: (ids n).flatMap fun s => [C.letter, .dash, .slash, .dot, .other].map (· :: s)
 
 theorem accepted_id_stays_in_project :
     (ids 3).all (fun id => !accepted id || (!id.contains .slash && !id.contains .dot)) = true := by decide

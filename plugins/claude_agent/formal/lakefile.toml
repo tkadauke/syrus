@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "ClaudeAgentModel"
+
+[[lean_exe]]
+name = "claude_agent_oracle"
+root = "ClaudeAgentModel.Oracle"
