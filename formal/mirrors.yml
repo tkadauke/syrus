@@ -780,6 +780,20 @@ models:
     method: dependency_succeeded?
     sha: 64af8c5bb32cce0e
 - model: Agreement.lean
+  conformance:
+    mode: fixture
+    oracle: retry_enqueue
+    spec: spec/formal/retry_enqueue_conformance_spec.rb
+    domain: Only enqueue_retry_job! is mirrored, which is Agreement.schedule with the
+      fix; the reconciler classifier instances in this file mirror no method, and
+      deliver (the AutoRetryJob redelivery) is not mirrored, so neither is in the
+      fixture. accepted is perform_later's truthiness. The spec refuses the enqueue
+      the way an adapter does, with ActiveJob::EnqueueError, which perform_later rescues
+      into false; a before_enqueue abort answers false the same way. Any other error
+      from the adapter propagates out of enqueue_retry_job! and leaves the attempt
+      pending without a job, a state outside the model; it reaches the caller as
+      an exception, never as a successful schedule. The wait_until and priority
+      arguments do not reach the decision.
   mirrors:
   - path: app/models/auto_retry_attempt.rb
     owner: AutoRetryAttempt

@@ -1,0 +1,4 @@
+{"model": "retry_enqueue", "mode": "fixture", "cases": [
+  {"input":{"accepted":true},"output":{"driven":true,"pending":true}},
+  {"input":{"accepted":false},"output":{"driven":true,"pending":false}}
+]}
