@@ -562,11 +562,26 @@ models:
     sha: 140c4a405d08cbdd
 - model: CacheLease.lean
   conformance:
-    mode: none
-    reason: concurrency
-    note: The property is that a live holder's image is never evicted while expired
-      holders release. It depends on how acquisitions, expiries and releases interleave
-      across processes.
+    mode: fixture
+    oracle: cache_lease
+    spec: spec/formal/cache_lease_conformance_spec.rb
+    domain: >
+      Each model event is one atomic statement (the lease's conditional UPDATE,
+      the release's scoped UPDATEs, the clock passing leased_until), so the spec replays
+      every sequence of up to five events in one thread through the public
+      WorkerCache#acquire and #release on one entry, and reads protection from
+      WorkerCache#evict. The replay does not show that the database serialises two
+      connections' UPDATEs on the row; the specs run one SQLite connection. The epoch
+      readback in WorkerCache#lease is a second statement after the UPDATE, while the model treats
+      acquire as atomic. A different epoch could only be read if this lease expired
+      (lease_seconds, an hour by default) and another acquisition started it over between
+      the two statements, which the replay does not exercise. Eviction claims racing a lease (the "evicting" state, LEASE_ATTEMPTS
+      retries) are a separate path the model does not describe; the spec's ceiling keeps
+      acquire's own eviction pass from claiming the entry. The model's live flag is not
+      compared directly. Ruby clears leased_until when the count reaches zero while the
+      model stays live, and both then answer unprotected with count zero, so only
+      protection is compared. Several older epochs are one stale pool in the model; Ruby
+      releases of any older epoch are equally no-ops.
   mirrors:
   - path: app/services/runtime_images/worker_cache.rb
     owner: WorkerCache

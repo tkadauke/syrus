@@ -6,6 +6,7 @@ import SyrusModel.Oracle.Simulated
 import SyrusModel.Oracle.BackfillD
 import SyrusModel.Oracle.BackfillG
 import SyrusModel.Oracle.BackfillF
+import SyrusModel.Oracle.BackfillI
 import SyrusModel.Oracle.BackfillE
 
 /-!
@@ -22,7 +23,7 @@ namespace SyrusModel
 namespace Oracle
 
 /-- The core models this oracle serves. -/
-def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels ++ simulatedModels ++ backfillDModels ++ backfillGModels ++ backfillFModels ++ backfillEModels
+def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels ++ simulatedModels ++ backfillDModels ++ backfillGModels ++ backfillFModels ++ backfillEModels ++ backfillIModels
 
 end Oracle
 end SyrusModel
