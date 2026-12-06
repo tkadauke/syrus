@@ -6487,6 +6487,20 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M122. A Codex resume restores only its own session's rollout, inside the user's Codex home -- proved
+
+Found for formal/PLUGINS.md tier 4 (`codex_agent`). No bug.
+
+**Proof.** `plugins/codex_agent/formal/CodexAgentModel/RolloutPath.lean`:
+`accepted_id_is_a_plain_name` and `canonical_match_is_exact` for
+`CodexInvocation#canonical_rollout_session_id?` and the canonical rollout
+glob. Resume lineage is the shared core logic proved in M121.
+
+**Recorded.** The salvage lookup (`noncanonical_rollout_path_for`) matches
+any `*<id>.jsonl`, so another session whose id ends with this whole id would
+be picked up; Codex ids are 36-character UUIDs, for which that means equal
+ids. Not changed.
+
 ## M121. A resumed Claude session belongs to the same Job, and its transcript stays in the project directory -- proved
 
 Found for formal/PLUGINS.md tier 4 (`claude_agent`). No bug.
