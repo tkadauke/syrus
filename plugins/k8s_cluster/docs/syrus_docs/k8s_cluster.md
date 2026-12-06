@@ -325,7 +325,11 @@ broker can validate target constraints; `-A`/`--all-namespaces` cannot override
  `events`, `api-resources`, `api-versions`, `version`, `explain`, `wait`, and
  `diff` are allowed; `auth` is limited to `can-i` and `whoami`. This allowlist
  also prevents arbitrary `kubectl-<name>` plugins, configuration commands,
- streaming or interactive modes, and all mutating commands. Secret-value
+ streaming or interactive modes, and all mutating commands. File and kustomize
+ sources (`-f`/`--filename`, `-k`/`--kustomize`) are rejected on every read
+ command, for every caller: they would make kubectl read a path on the Syrus
+ host or fetch a URL from it (`logs -f` means follow, which is rejected as
+ streaming). Secret-value
  exposure patterns such as `get secrets -o yaml`, named or comma-separated
  Secret resources, `get secrets -o=jsonpath=...`, Secret projections via
  `custom-columns`/`custom-columns-file`, `describe secret`, or `get --raw` Kubernetes

@@ -121,6 +121,7 @@ module K8sCluster
       raise InvalidCommand, "kubectl connection, identity, and output flags are not allowed" if contains_forbidden_flag?
       raise InvalidCommand, "all-namespaces cannot override the validated namespace" if namespace && contains_all_namespaces_flag?
       raise RiskyCommand, "kubectl command is not in the read-only allowlist" unless allowed_read_command?
+      raise InvalidCommand, "kubectl file and kustomize sources (-f, -k) are not allowed: they read files or URLs from the Syrus host" if contains_file_source_flag?
       raise RiskyCommand, "streaming or interactive kubectl commands are not allowed" if streaming_command?
       raise OperatorConfirmationRequired, "agent kubectl calls cannot self-authorize secret output" if agent_context? && allow_secret_output
       raise RiskyCommand, "kubectl command could expose secret values" if secret_output_command? && !allow_secret_output
@@ -234,6 +235,19 @@ module K8sCluster
         FORBIDDEN_FLAGS.include?(arg) ||
           FORBIDDEN_FLAG_PREFIXES.any? { |prefix| arg.start_with?(prefix) } ||
           FORBIDDEN_SHORT_FLAG_PREFIXES.any? { |prefix| arg.start_with?(prefix) }
+      end
+    end
+
+    # -f/--filename and -k/--kustomize read a local path on the Syrus host or
+    # fetch a URL from it. For `logs`, -f means follow (rejected as streaming).
+    def contains_file_source_flag?
+      return false if command == "logs"
+
+      normalized_args.any? do |arg|
+        arg == "-f" || arg.start_with?("-f") ||
+          arg == "--filename" || arg.start_with?("--filename=") ||
+          arg == "-k" || arg.start_with?("-k=") ||
+          arg == "--kustomize" || arg.start_with?("--kustomize=")
       end
     end
 

@@ -5165,6 +5165,34 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F241. Read-only kubectl could read Syrus host files or fetch URLs -- fixed (NY58 = A)
+
+Found for formal/PLUGINS.md tier 3 (`k8s_cluster`, M119); the operator
+chose option A.
+
+**Invariant.** A read-only kubectl command run through Syrus reads only the
+cluster, never a file or URL from the Syrus host.
+
+**Counterexample.** `get`, `describe`, `diff` and `wait` accepted
+`-f`/`--filename` and `-k`/`--kustomize`, so `diff -f https://...` made the
+Syrus host fetch a URL and `get -f /path` made it read a local file, with
+the content able to surface in kubectl's errors. kubectl runs in the Syrus
+app directory, so the legitimate use (a workspace manifest) did not work by
+relative path anyway. The spec passed ten file and kustomize forms, for an
+agent and a chat caller, and the first was not rejected.
+
+**Fix.** `Kubectl#contains_file_source_flag?` rejects `-f`, `-f<path>`,
+`-f=<path>`, `--filename`, `-k` and `--kustomize` (and their `=` forms) on
+every allowed read command, for every caller, after the read-only allowlist
+check (so mutating commands keep their allowlist error). `logs -f` means
+follow and stays rejected as streaming. The plugin doc states it. Spec
+first: "rejects file and kustomize sources on read commands for every
+caller".
+
+**Proof.** `plugins/k8s_cluster/formal/K8sClusterModel/SecretGate.lean`:
+`no_host_file_or_url`, alongside `agent_never_sees_secret_values` and
+`read_only`.
+
 ## F240. Muse built paths from session ids that could be "." or "..", or unchecked -- fixed
 
 Found for formal/PLUGINS.md tier 4 (`muse_agent`).
