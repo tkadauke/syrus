@@ -4,6 +4,24 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: MainBranchHealthModel/Verdict.lean
+  conformance:
+    mode: fixture
+    oracle: main_branch_verdict
+    spec: spec/formal/main_branch_verdict_conformance_spec.rb
+    domain: >
+      The model's signals are Repository::CI_HEALTH_STATES and
+      GRADER_HEALTH_STATES, and the fixture covers every pair. HealthCheck
+      itself does not validate ci_health or grader_health (both are non-null
+      strings defaulting to "unknown"), so another string would reach #health
+      and read as unknown or inconclusive. None is written: every writer of a
+      record (record_ci_poll, record_grader_workflow, record_concern_quorum)
+      passes a literal from those lists (PollMainBranchHealthJob,
+      Workflows::MainBranchRepair, MainHealthChangedService), MainGrader's
+      aggregate (aggregate_target_statuses returns only grader states, and the
+      unknown fallback reuses a stored broken or inconclusive), or the
+      repository's own health, which its enum validates. The spec writes each pair through record_ci_poll then
+      record_grader_workflow on one commit, the production order, and checks
+      the second call updates the first record.
   mirrors:
   - path: app/models/main_branch_health/health_check.rb
     owner: HealthCheck
