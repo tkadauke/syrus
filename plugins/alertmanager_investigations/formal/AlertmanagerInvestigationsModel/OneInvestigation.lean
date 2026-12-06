@@ -16,10 +16,10 @@ runbook or failing to: at most one investigation Job is created
 fingerprint within the window (`one_row_per_fingerprint`). The unlocked
 pre-checks alone would not suffice (`unlocked_creates_two`).
 
-Approximation: a failed runbook resolution (`record_resolution_failure`)
-re-checks only the fingerprint under the lock, not the host; the model's
-failed path re-checks both. Neither property depends on it (rows are per
-fingerprint, and a failed path creates no Job). `Poller#process_alert`, a
+A failed runbook resolution (`record_resolution_failure`) re-checks only
+the fingerprint under the lock, not the host, and so does the model's failed
+path: a failure on a host another alert has just opened a Job for still
+records its row. `Poller#process_alert`, a
 savepointed variant of `process`, is never called; each `process` already
 runs in its own lock transaction.
 -/
@@ -52,7 +52,9 @@ def step (locked : Bool) (fp : Fin 2 → Fin 2) (ok : Fin 2 → Bool) (s : S) : 
   | .lockedCreate p =>
     match s.passed p with
     | some true =>
-      let still := s.rows (fp p) == 0 && s.openJobs == 0
+      -- the created path re-checks the fingerprint and the host; the failed
+      -- path (`record_resolution_failure`) only the fingerprint
+      let still := s.rows (fp p) == 0 && (!ok p || s.openJobs == 0)
       if locked && !still then s
       else if ok p then { s with rows := upd s.rows (fp p) (s.rows (fp p) + 1), openJobs := s.openJobs + 1 }
       else { s with rows := upd s.rows (fp p) (s.rows (fp p) + 1) }

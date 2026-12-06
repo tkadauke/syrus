@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "AlertmanagerInvestigationsModel"
+
+[[lean_exe]]
+name = "alertmanager_investigations_oracle"
+root = "AlertmanagerInvestigationsModel.Oracle"
