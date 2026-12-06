@@ -5165,6 +5165,34 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F233. A failed token rotation lost the working connected-account link -- fixed
+
+Found for formal/PLUGINS.md tier 3 (`connected_accounts`).
+
+**Invariant.** A failed token rotation or refresh never loses a working
+link.
+
+**Counterexample.** `ConnectedAccounts::TokenBroker.connect!` rotates an
+instance account's token in one transaction: create the new credential,
+point the account at it, mark the previous credential revoked, audit. Inside
+that transaction, before the writes, it asked the provider to revoke the
+previous token. When a later write failed, the database rolled the account
+back to the previous token, which the provider had already revoked. The
+spec made the audit write fail on the second connect and saw the provider
+revoke called. `TokenRotation.before_rotation_loses_link`.
+
+**Fix.** The provider revoke runs after the commit. A failure there is
+recorded as a failed `revoke` audit event on the previous credential, which
+the old rotate event used to carry. Refresh was already safe:
+`CredentialStore::Broker.refresh_credential!` rewrites the payload under the
+credential lock from the payload it re-read, and a raising refresh rolls
+back. The plugin doc states it. Specs first: "does not revoke the working
+token when a rotation fails to commit", "revokes the previous token at the
+provider once the rotation committed".
+
+**Proof.** `plugins/connected_accounts/formal/ConnectedAccountsModel/TokenRotation.lean`:
+`rotation_keeps_a_working_token`, `rotation_completes`, `refresh_never_stale`.
+
 ## F232. A failed scheduled briefing left the user without a live briefing -- fixed
 
 Found for formal/PLUGINS.md tier 3 (`operator_briefing`).
