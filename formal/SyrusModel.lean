@@ -117,6 +117,7 @@ import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Gates
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
+import SyrusModel.Oracle.BackfillE
 import SyrusModel.Oracle.Examples
 import SyrusModel.Oracle.BackfillD
 import SyrusModel.Oracle.BackfillG

@@ -802,6 +802,25 @@ models:
     method: candidates_with_satisfied_prerequisites
     sha: '0123190337b50114'
 - model: AttemptSupersession.lean
+  conformance:
+    mode: fixture
+    oracle: attempt_supersession
+    spec: spec/formal/attempt_supersession_conformance_spec.rb
+    domain: >
+      The model's attempts are whole-Job attempts on one Job, in creation order.
+      later_job_attempt_for answers nil for a source that is not failed or not a whole-Job
+      trigger kind, and drops candidates of any other trigger kind, before the rule the
+      model describes (spec/services/workflows/auto_retry_supersession_spec.rb covers
+      both). The model's later is created after the source finished: whole-Job attempts
+      are serialized by the Job's WorkUnit lock, and the spec builds that order. Every
+      Ruby state but succeeded, failed and cancelled is the model's in_flight, since
+      in_flight_answer_to? reads only that; the spec drives queued and running. A source
+      has at most one launched retry_workflow AutoRetryAttempt (the unique index
+      idx_auto_retry_attempts_unique_retry_workflow), so at most one attempt answers each
+      source and the fixture enumerates only such lists. The model's validating flag
+      belongs to the old rule and is not an input. superseded? also reads
+      ValidationSupersession and branch divergence recovery; the spec compares superseded?
+      itself, so anything they add beyond the model's replacement would fail it.
   mirrors:
   - path: app/services/workflows/auto_retry_supersession.rb
     owner: AutoRetrySupersession

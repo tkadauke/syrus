@@ -1,0 +1,131 @@
+import SyrusModel.AttemptSupersession
+import SyrusModel.Oracle.Protocol
+
+/-!
+# Retry and recovery decisions as oracle models (formal/ORACLE.md)
+
+Conformance oracles for models whose Ruby decides whether a failed attempt is
+still live, where a Run lands when its workspace is lost, and where one
+automatic step of the landing loop leaves a Job. Each answer is the model's own definition (or a decidable form of it, proved
+equal), each fixture is every small input, and field names are the ones the
+specs under `spec/formal/` read.
+-/
+
+namespace SyrusModel
+namespace Oracle
+
+open Lean
+
+/-! ## `attempt_supersession`: `Workflows::AutoRetrySupersession` -/
+
+namespace AttemptSupersessionOracle
+
+open AttemptSupersession
+
+/-- `replaces`, decidably. -/
+def replacesB (as : List A) (i j : Nat) : Bool :=
+  decide (i < j) && match as[j]? with
+    | some a => a.st != .cancelled && !(a.st == .inflight && a.answers == some i)
+    | none => false
+
+theorem replacesB_iff (as : List A) (i j : Nat) : replacesB as i j = true ↔ replaces as i j := by
+  unfold replacesB replaces
+  cases h : as[j]? with
+  | none => simp
+  | some a => by_cases hs : a.st = .inflight <;> simp [hs]
+
+/-- The first attempt that replaces `i`: Ruby's `later_job_attempt_for`
+orders by id, which is creation order. -/
+def replacer (as : List A) (i : Nat) : Option Nat := (List.range as.length).find? (replacesB as i)
+
+theorem replacer_sound (as : List A) (i j : Nat) (h : replacer as i = some j) : replaces as i j :=
+  (replacesB_iff as i j).1 (List.find?_some h)
+
+theorem replacer_none_iff (as : List A) (i : Nat) : replacer as i = none ↔ ∀ j, ¬ replaces as i j := by
+  unfold replacer
+  rw [List.find?_eq_none]
+  constructor
+  · intro h j hr
+    obtain ⟨_, a, ha, _⟩ := id hr
+    have hj : j < as.length := (List.getElem?_eq_some_iff.1 ha).1
+    exact h j (List.mem_range.2 hj) ((replacesB_iff as i j).2 hr)
+  · intro h j _ hb
+    exact h j ((replacesB_iff as i j).1 hb)
+
+/-- `live`, decidably. -/
+def liveB (as : List A) (i : Nat) : Bool :=
+  (as[i]?.map (·.st == .failed)).getD false && (replacer as i).isNone
+
+theorem liveB_iff (as : List A) (i : Nat) : liveB as i = true ↔ live as i := by
+  unfold liveB live
+  rw [Bool.and_eq_true, Option.isNone_iff_eq_none, replacer_none_iff]
+  apply and_congr_left'
+  cases h : as[i]? with
+  | none => simp
+  | some a => simp
+
+end AttemptSupersessionOracle
+
+def attemptStTable : List (AttemptSupersession.St × String) :=
+  [(.failed, "failed"), (.succeeded, "succeeded"), (.cancelled, "cancelled"), (.inflight, "in_flight")]
+instance attemptStToJson : ToJson AttemptSupersession.St := ⟨enumToJson attemptStTable⟩
+instance attemptStFromJson : FromJson AttemptSupersession.St := ⟨enumFromJson "attempt state" attemptStTable⟩
+
+/-- One whole-Job attempt, in creation order. -/
+structure SupersessionAttempt where
+  state : AttemptSupersession.St
+  /-- The index of the attempt this one is the auto-retry for. -/
+  answers : Option Nat
+  deriving ToJson, FromJson
+
+structure AttemptSupersessionInput where
+  attempts : List SupersessionAttempt
+  deriving ToJson, FromJson
+
+structure AttemptSupersessionOutput where
+  /-- Per attempt: failed, and no attempt replaces it. -/
+  live : List Bool
+  /-- Per attempt: the first attempt that replaces it, for a failed one. -/
+  replaced_by : List (Option Nat)
+  deriving ToJson, FromJson, BEq
+
+def attemptSupersessionAnswer (i : AttemptSupersessionInput) : AttemptSupersessionOutput :=
+  let as : List AttemptSupersession.A := i.attempts.map fun a => ⟨a.state, a.answers, true⟩
+  let idx := List.range as.length
+  { live := idx.map (AttemptSupersessionOracle.liveB as)
+    replaced_by := idx.map fun k =>
+      if (as[k]?.map (·.st == .failed)).getD false then AttemptSupersessionOracle.replacer as k else none }
+
+/-- Every attempt list of length one to three, each attempt in every state,
+answering nothing or an earlier attempt no other attempt answers: a source has
+at most one launched `retry_workflow` AutoRetryAttempt
+(`idx_auto_retry_attempts_unique_retry_workflow`), so at most one Workflow
+carries an `auto_retry_attempt_id` for it. -/
+def attemptSupersessionInputs : List AttemptSupersessionInput :=
+  let states : List AttemptSupersession.St := [.failed, .succeeded, .cancelled, .inflight]
+  let attemptsAfter (pre : List SupersessionAttempt) : List SupersessionAttempt :=
+    let free := (List.range pre.length).filter fun k => !pre.any (·.answers == some k)
+    states.flatMap fun s => (none :: free.map some).map fun ans => ⟨s, ans⟩
+  let rec lists : Nat → List (List SupersessionAttempt)
+    | 0 => [[]]
+    | n + 1 => (lists n).flatMap fun pre => (attemptsAfter pre).map fun a => pre ++ [a]
+  ([1, 2, 3].flatMap lists).map fun as => ⟨as⟩
+
+def attemptSupersession : Model :=
+  Model.ofFn "attempt_supersession" .fixture attemptSupersessionAnswer attemptSupersessionInputs
+
+#guard attemptSupersessionInputs.length == 4 + 32 + 320
+-- The production shape: retry 0 failed, retry 1 failed answering it, a
+-- non-validating resume succeeded. Retry 0 is replaced by retry 1.
+#guard attemptSupersessionAnswer ⟨[⟨.failed, none⟩, ⟨.failed, some 0⟩, ⟨.succeeded, none⟩]⟩ ==
+  { live := [false, false, false], replaced_by := [some 1, some 2, none] }
+-- The in-flight answer to a source does not replace it.
+#guard (attemptSupersessionAnswer ⟨[⟨.failed, none⟩, ⟨.inflight, some 0⟩]⟩).live == [true, false]
+
+/-- The models this module serves, in fixture order. -/
+def backfillEModels : List Model := [attemptSupersession]
+
+#guard backfillEModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
+
+end Oracle
+end SyrusModel
