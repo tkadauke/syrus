@@ -15,7 +15,9 @@ locks and re-reads the board row too.
 Proved over every interleaving of an agent edit and a UI save (the save's
 read, compare-and-write as separate steps): every committed edit survives
 or is rejected visibly (the save answers 409) (`no_silent_loss`), and the
-version counts the committed writes (`version_counts_writes`).
+version counts the committed writes (`version_counts_writes`). The
+`no_lost_edit` oracle model (`Conformance`) serves `run true` to the Ruby,
+which replays each interleaving against the real controller and `mutate`.
 -/
 
 namespace WhiteboardModel

@@ -1,0 +1,11 @@
+{"model": "no_lost_edit", "mode": "fixture", "cases": [
+  {"input":{"events":["agent","ui_read","ui_write"],"expected":0},"output":{"agent_shape":true,"conflict":true,"ui_scene":false,"version":1,"writes":1}},
+  {"input":{"events":["agent","ui_read","ui_write"],"expected":1},"output":{"agent_shape":false,"conflict":false,"ui_scene":true,"version":2,"writes":2}},
+  {"input":{"events":["agent","ui_read","ui_write"],"expected":2},"output":{"agent_shape":true,"conflict":true,"ui_scene":false,"version":1,"writes":1}},
+  {"input":{"events":["ui_read","agent","ui_write"],"expected":0},"output":{"agent_shape":true,"conflict":true,"ui_scene":false,"version":1,"writes":1}},
+  {"input":{"events":["ui_read","agent","ui_write"],"expected":1},"output":{"agent_shape":false,"conflict":false,"ui_scene":true,"version":2,"writes":2}},
+  {"input":{"events":["ui_read","agent","ui_write"],"expected":2},"output":{"agent_shape":true,"conflict":true,"ui_scene":false,"version":1,"writes":1}},
+  {"input":{"events":["ui_read","ui_write","agent"],"expected":0},"output":{"agent_shape":true,"conflict":false,"ui_scene":true,"version":2,"writes":2}},
+  {"input":{"events":["ui_read","ui_write","agent"],"expected":1},"output":{"agent_shape":true,"conflict":true,"ui_scene":false,"version":1,"writes":1}},
+  {"input":{"events":["ui_read","ui_write","agent"],"expected":2},"output":{"agent_shape":true,"conflict":true,"ui_scene":false,"version":1,"writes":1}}
+]}

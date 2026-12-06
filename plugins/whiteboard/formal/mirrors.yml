@@ -4,6 +4,27 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: WhiteboardModel/NoLostEdit.lean
+  conformance:
+    mode: fixture
+    oracle: no_lost_edit
+    spec: spec/formal/no_lost_edit_conformance_spec.rb
+    domain: >
+      Concurrency replayed in one thread: the UI save is a real PATCH to
+      ChatWhiteboardsController#update in a Fiber that pauses right after its
+      first read of the board row (Board.for!), and the agent edit is a real
+      Canvas.mutate run at the fixture's point. In production the two run in
+      separate processes under MySQL row locks; the test database has none,
+      so the replay checks the part the fix owns, that the save re-reads the
+      board under lock! before comparing, and takes each writer's critical
+      section as atomic, as the model does. One agent edit and one save from
+      version 0, as in the model; each case runs with the board already
+      created and with none yet (for! creates it at version 0). The UI's scene
+      never contains the agent's element, the model's assumption for a save
+      built before that edit. Requests the controller refuses before the
+      decision (elements not an array, over MAX_ELEMENTS, a bad scene raising
+      ArgumentError in replace_scene!, a chat the user cannot see) write
+      nothing and are covered by the request specs. A writer that rolls back
+      after taking the lock is not modelled.
   mirrors:
   - path: app/controllers/api/v1/app/chat_whiteboards_controller.rb
     owner: ChatWhiteboardsController
