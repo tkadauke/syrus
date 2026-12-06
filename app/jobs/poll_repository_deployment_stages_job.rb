@@ -28,6 +28,8 @@ class PollRepositoryDeploymentStagesJob < ApplicationJob
     ).call
     Rails.logger.info("[PollRepositoryDeploymentStagesJob] #{repository.slug}: recorded #{recorded} deployment stage status(es)") if recorded.positive?
     Rails.logger.info("[PollRepositoryDeploymentStagesJob] #{repository.slug}: capped deployment stage poll at #{jobs.size} job(s)") if jobs.size >= MAX_JOBS_PER_POLL
+  rescue RepositoryContent::Unavailable => e
+    Rails.logger.warn("[PollRepositoryDeploymentStagesJob] could not inspect #{repository.slug}: #{e.class}: #{e.message}")
   end
 
   private

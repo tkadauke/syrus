@@ -62,4 +62,20 @@ RSpec.describe PollRepositoryDeploymentStagesJob do
     expect(DeploymentStageDetector).not_to receive(:new)
     described_class.perform_now(repository.id)
   end
+
+  it "defers detection when repository content is temporarily unavailable" do
+    job = Factories.job_record(repository: repository, landed_sha: "sha1", state: "closed", issue_number: 300)
+    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(plan)
+    detector = instance_double(DeploymentStageDetector)
+    allow(detector).to receive(:call).and_raise(RepositoryContent::Unavailable, "host unavailable")
+    allow(DeploymentStageDetector).to receive(:new)
+      .with(repository: repository, deployment_stages: [ staging, production ], jobs: [ job ])
+      .and_return(detector)
+
+    expect(Rails.logger).to receive(:warn).with(
+      /\[PollRepositoryDeploymentStagesJob\] could not inspect .*RepositoryContent::Unavailable: host unavailable/
+    )
+
+    expect { described_class.perform_now(repository.id) }.not_to raise_error
+  end
 end
