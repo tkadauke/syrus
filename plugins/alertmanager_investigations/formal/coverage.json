@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "alertmanager-investigations",
+      "title": "Alertmanager investigations",
+      "summary": "One investigation per alerting host, and one per alert per rate window."
+    }
+  ],
+  "items": [
+    {
+      "id": "alertmanager-one-investigation",
+      "area": "alertmanager-investigations",
+      "title": "One open investigation per alerting host, one row per alert per window",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "OneInvestigation",
+      "notes": "one_job_per_host and one_row_per_fingerprint over every interleaving of two pollers on one alert or two alerts on one host, each resolving or failing; unlocked_creates_two shows the locked re-check is load-bearing."
+    }
+  ],
+  "needs_you": []
+}
