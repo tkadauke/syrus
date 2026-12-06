@@ -1,6 +1,7 @@
 import SyrusModel.IntentWaitExclusive
 import SyrusModel.ClosureRename
 import SyrusModel.BundleSelection
+import SyrusModel.EnablementRead
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -137,11 +138,60 @@ def bundleSelection : Model :=
 #guard (bundleSelectionAnswer ⟨3, 2, [(2, 1)]⟩).toOption.map (·.members) == some [1, 2]
 #guard bundleSelectionInputs.length == 1158 * 5
 
+/-! ## `enablement_read`: `PluginRegistry#enablement_records`, through `providers_for` -/
+
+/-- One read attempt's outcome. -/
+def enablementReadTable : List (EnablementRead.Read × String) :=
+  [(.ok, "ok"), (.noDatabase, "no_database"), (.noTable, "no_table"), (.transient, "transient")]
+instance : ToJson EnablementRead.Read := ⟨enumToJson enablementReadTable⟩
+instance : FromJson EnablementRead.Read := ⟨enumFromJson "read outcome" enablementReadTable⟩
+
+structure EnablementReadInput where
+  /-- An asset build (`SECRET_KEY_BASE_DUMMY`). -/
+  build_time : Bool
+  /-- Each of two plugins' declared `default_enabled`. -/
+  defaults : List Bool
+  /-- Each plugin's `PluginRecord#effective_enabled?`. -/
+  records : List Bool
+  /-- The outcome of each read attempt in turn; every attempt past the list
+  fails transiently. -/
+  reads : List EnablementRead.Read
+  deriving ToJson, FromJson
+
+structure EnablementReadOutput where
+  /-- Which plugins are enabled, or none when enablement is unavailable. -/
+  enabled : Option (List Bool)
+  deriving ToJson, FromJson
+
+def enablementReadAnswer (i : EnablementReadInput) : Except String EnablementReadOutput := do
+  unless i.defaults.length == 2 && i.records.length == 2 do throw "defaults and records name two plugins"
+  unless i.reads.length ≤ EnablementRead.attempts do throw "more reads than the attempt budget"
+  pure { enabled := match EnablementRead.readAfter i.build_time i.defaults i.records i.reads EnablementRead.attempts with
+    | .enabled set => some set
+    | .unavailable => none }
+
+def enablementReadInputs : List EnablementReadInput :=
+  [false, true].flatMap fun build => EnablementRead.bools2.flatMap fun dflt =>
+    EnablementRead.bools2.flatMap fun rec => (EnablementRead.seqs EnablementRead.attempts).map fun rs =>
+      ⟨build, dflt, rec, rs⟩
+
+def enablementRead : Model :=
+  Model.ofPartial "enablement_read" .fixture enablementReadAnswer enablementReadInputs
+
+-- Regression: an asset build answers every plugin even when no read
+-- succeeds; the model once answered unavailable here.
+#guard (enablementReadAnswer ⟨true, [true, false], [false, false], []⟩).toOption.map (·.enabled) ==
+  some (some [true, true])
+-- Three transient failures outside a build: no answer.
+#guard (enablementReadAnswer ⟨false, [true, true], [true, false], [.transient, .transient, .transient]⟩).toOption.map (·.enabled) ==
+  some none
+#guard enablementReadInputs.length == 2720
+
 /-- The backfill's models, in fixture order. -/
-def backfillFModels : List Model := [intentWaitExclusive, closureRename, bundleSelection]
+def backfillFModels : List Model := [intentWaitExclusive, closureRename, bundleSelection, enablementRead]
 
 #guard backfillFModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard backfillFModels.map (·.fixtureInputs.length) == [16, 11, 5790]
+#guard backfillFModels.map (·.fixtureInputs.length) == [16, 11, 5790, 2720]
 
 end Oracle
 end SyrusModel
