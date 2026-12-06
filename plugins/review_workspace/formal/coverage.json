@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "review-workspace",
+      "title": "Review workspace",
+      "summary": "The decision brief shows the commit the review gates judge."
+    }
+  ],
+  "items": [
+    {
+      "id": "review-workspace-current-head",
+      "area": "review-workspace",
+      "title": "The review workspace shows the commit the review gates judge",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "CurrentHead",
+      "notes": "matches_barrier and absent_only_when_unknown for every Job of up to two workflows with up to two mutation steps each. CurrentHead reads at most 50 candidate steps; a Job with more than 50 newer headless mutation steps is outside the model."
+    }
+  ],
+  "needs_you": []
+}

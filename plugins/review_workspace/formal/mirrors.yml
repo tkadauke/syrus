@@ -1,0 +1,11 @@
+# Which Ruby methods the review_workspace Lean models mirror, with a hash of
+# each method source (Syrus::FormalMirrors). Paths are relative to the plugin
+# root, model names to this directory. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: ReviewWorkspaceModel/CurrentHead.lean
+  mirrors:
+  - path: app/services/review_workspace_plugin/current_head.rb
+    owner: CurrentHead
+    method: self.call
+    sha: 6b5236315f0d9cef
