@@ -36,7 +36,11 @@ module Telegram
         chunk = remaining[0, TELEGRAM_MAX_CHARS]
         newline_index = chunk.rindex("\n")
         split_at = newline_index.to_i.positive? ? newline_index : TELEGRAM_MAX_CHARS
-        chunks << remaining[0, split_at]
+        piece = remaining[0, split_at]
+        # Whitespace before the first newline would post a blank message,
+        # which Telegram rejects; drop it (only the first piece can be blank,
+        # since every later one starts after an lstrip).
+        chunks << piece unless piece.strip.empty?
         remaining = remaining[split_at..].lstrip
       end
       chunks << remaining unless remaining.empty?
