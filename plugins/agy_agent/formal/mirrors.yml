@@ -1,0 +1,19 @@
+# Which Ruby methods the agy_agent Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: AgyAgentModel/SessionPaths.lean
+  mirrors:
+  - path: app/services/agy_agent/session_paths.rb
+    owner: SessionPaths
+    method: self.canonical_path_for
+    sha: 01f0625158ad3d8e
+  - path: app/services/agy_agent/session_paths.rb
+    owner: SessionPaths
+    method: self.transcript_path_for
+    sha: 71229c6064937f68
+  - path: app/services/agy_agent/session_paths.rb
+    owner: SessionPaths
+    method: self.restore!
+    sha: b9b8717da79f5ada
