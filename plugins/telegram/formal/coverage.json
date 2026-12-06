@@ -1,0 +1,46 @@
+{
+  "areas": [
+    {
+      "id": "telegram",
+      "title": "Telegram",
+      "summary": "Each inbound update becomes one chat message; long replies split without losing text."
+    }
+  ],
+  "items": [
+    {
+      "id": "telegram-inbound-once",
+      "area": "telegram",
+      "title": "Each inbound Telegram update becomes at most one chat message and turn",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "Delivery",
+      "notes": "one_message_per_update over every interleaving of two deliveries of one update (the offset advances after processing, so a crash or overlapping poll redelivers); backed by the unique ChatIngressReceipt (sender, key) index and the receipt lock in InboundMessageRouter."
+    },
+    {
+      "id": "telegram-split",
+      "area": "telegram",
+      "title": "Long Telegram replies split into chunks within the limit, losing no text",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "Delivery",
+      "notes": "chunks_within_limit and no_visible_text_lost for every text of up to seven characters (letter, space, newline) with a limit of three. The limit counts Ruby characters; Telegram's own counting may differ for astral characters, which the model does not cover."
+    }
+  ],
+  "needs_you": []
+}

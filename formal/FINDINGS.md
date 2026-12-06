@@ -6368,6 +6368,19 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M115. Each inbound Telegram update becomes one chat message; long replies split without losing text -- proved
+
+Found for formal/PLUGINS.md tier 3 (`telegram`). No bug.
+
+**Proof.** `plugins/telegram/formal/TelegramModel/Delivery.lean`:
+`one_message_per_update` (the poll advances its offset after processing, so
+updates can be redelivered; `InboundMessageRouter` claims a unique receipt
+per sender and update and creates the message under its lock);
+`chunks_within_limit` and `no_visible_text_lost` for `split_for_telegram`.
+Outbound delivery swallows errors, so a reply is sent at most once and may
+be lost or partial; it is never duplicated. The split limit counts Ruby
+characters, not Telegram's own units, which the model does not cover.
+
 ## M114. One open investigation per alerting host, one row per alert per window -- proved
 
 Found for formal/PLUGINS.md tier 3 (`alertmanager_investigations`). No bug.

@@ -1,0 +1,19 @@
+# Which Ruby methods the telegram Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: TelegramModel/Delivery.lean
+  mirrors:
+  - path: app/jobs/telegram/poll_updates_job.rb
+    owner: PollUpdatesJob
+    method: poll_once
+    sha: 72ae1918a40c74f1
+  - path: app/jobs/telegram/poll_updates_job.rb
+    owner: PollUpdatesJob
+    method: process_update
+    sha: 332ccb3171da31a8
+  - path: app/services/telegram/platform_adapter.rb
+    owner: PlatformAdapter
+    method: split_for_telegram
+    sha: 33d06418ae4ce99c
