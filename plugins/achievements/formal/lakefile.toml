@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "AchievementsModel"
+
+[[lean_exe]]
+name = "achievements_oracle"
+root = "AchievementsModel.Oracle"

@@ -4,6 +4,24 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: AchievementsModel/UnlockOnce.lean
+  conformance:
+    mode: fixture
+    oracle: unlock_once
+    spec: spec/formal/unlock_once_conformance_spec.rb
+    domain: >
+      The model is two deliveries of one event for one (definition, owner),
+      each a lookup, a validation and an insert, with the unique index on
+      (definition_key, owner_key) that the schema always has; the spec replays
+      all 20 interleavings through two real Evaluation.call Fibers. Outside
+      it: different owners or definitions write different rows and never
+      meet; three or more deliveries are not modelled (each extra one is a
+      further racer of the same shape). In production each save! is its own
+      transaction on its own connection; the spec runs save! without its
+      savepoint, because two Fibers on the test's one connection would nest
+      their savepoints, so a row is visible to the other delivery from its
+      INSERT on, as it is once a one-statement transaction commits. The
+      `invalid` outcome is observed as Evaluation's invalid-outcome log; the
+      `existing` one as an empty result with no such log.
   mirrors:
   - path: app/models/achievements/unlock.rb
     owner: Unlock
