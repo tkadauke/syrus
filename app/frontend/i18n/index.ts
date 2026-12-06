@@ -2,6 +2,7 @@ import i18n, { type BackendModule, type ReadCallback, type ResourceLanguage } fr
 import { initReactI18next } from "react-i18next"
 
 import { readInitialBootstrap } from "../api/bootstrap"
+import { detectBrowserLocale, readPublicLocale } from "./publicLocale"
 
 type LocaleModule = { default: ResourceLanguage }
 type LocaleLoader = () => Promise<LocaleModule>
@@ -63,8 +64,9 @@ const localeBackend: BackendModule = {
 
 const bootstrap = readInitialBootstrap()
 const storedLocale = bootstrap?.current_user?.locale
-const browserLocale = navigator.language?.split("-")[0]
-const detectedLocale = storedLocale ?? (supportedLocales.includes(browserLocale as SupportedLocale) ? browserLocale : "en")
+const publicPreference = readPublicLocale()
+const detectedLocale = publicPreference?.pending ? publicPreference.locale : (storedLocale ?? publicPreference?.locale ?? detectBrowserLocale())
+document.documentElement.lang = detectedLocale
 
 export const i18nReady = i18n
   .use(localeBackend)
@@ -79,6 +81,10 @@ export const i18nReady = i18n
     interpolation: { escapeValue: false },
     react: { useSuspense: true }
   })
+
+i18n.on("languageChanged", (language) => {
+  document.documentElement.lang = language
+})
 
 /** Load a plugin's translations at the same lazy boundary as its UI module. */
 export async function loadPluginLocales(plugin: string) {

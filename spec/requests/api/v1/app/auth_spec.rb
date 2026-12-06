@@ -31,6 +31,32 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     expect(parse_body["redirect_to"]).to eq(root_path)
   end
 
+  it "reconciles a supported explicit public locale only after successful sign-in" do
+    user = Factories.user(email_address: "operator@example.com", password: "supersecret", locale: "en")
+
+    post "/api/v1/app/auth/session", params: {
+      email_address: "operator@example.com", password: "wrong", locale: "de"
+    }, as: :json
+    expect(user.reload.locale).to eq("en")
+
+    post "/api/v1/app/auth/session", params: {
+      email_address: "operator@example.com", password: "supersecret", locale: "de"
+    }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(user.reload.locale).to eq("de")
+  end
+
+  it "ignores unsupported public locales at sign-in" do
+    user = Factories.user(email_address: "operator@example.com", password: "supersecret", locale: "la")
+
+    post "/api/v1/app/auth/session", params: {
+      email_address: "operator@example.com", password: "supersecret", locale: "not-a-locale"
+    }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(user.reload.locale).to eq("la")
+  end
+
   it "rejects invalid sign-in credentials as JSON" do
     Factories.user(email_address: "operator@example.com", password: "supersecret")
 
@@ -199,6 +225,34 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     expect(parse_body["redirect_to"]).to eq(onboarding_path)
   end
 
+  it "creates a user with the explicit public locale" do
+    post "/api/v1/app/auth/users", params: {
+      user: {
+        email_address: "latin@example.com",
+        password: "supersecret",
+        password_confirmation: "supersecret",
+        locale: "la"
+      }
+    }, as: :json
+
+    expect(response).to have_http_status(:created)
+    expect(User.last.locale).to eq("la")
+  end
+
+  it "ignores an unsupported public locale at sign-up" do
+    post "/api/v1/app/auth/users", params: {
+      user: {
+        email_address: "unsupported-locale@example.com",
+        password: "supersecret",
+        password_confirmation: "supersecret",
+        locale: "not-a-locale"
+      }
+    }, as: :json
+
+    expect(response).to have_http_status(:created)
+    expect(User.last.locale).to eq("en")
+  end
+
   it "creates an invited user through JSON sign-up" do
     admin = Factories.user
     invitation = Invitation.create!(invited_by: admin, email_address: "guest@example.com")
@@ -294,8 +348,38 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     expect(ActionMailer::Base.deliveries.last.subject).to eq("Passwort zurücksetzen")
   end
 
+  it "validates a reset token without consuming it and permits repeated checks" do
+    user = Factories.user
+    token = user.password_reset_token
+
+    2.times do
+      get "/api/v1/app/auth/passwords/#{token}", as: :json
+      expect(response).to have_http_status(:ok)
+      expect(parse_body).to include("usable" => true)
+    end
+
+    expect(User.find_by_password_reset_token!(token)).to eq(user)
+  end
+
+  it "rejects expired, already-used, empty, malformed, very long, and Unicode reset tokens" do
+    user = Factories.user(password: "oldsecret")
+    expired_token = travel_to(16.minutes.ago) { user.password_reset_token }
+    used_token = user.password_reset_token
+    user.update!(password: "changedsecret", password_confirmation: "changedsecret")
+
+    [expired_token, used_token, "not-a-token", "x" * 10_000, "期限切れ🔑"].each do |token|
+      get "/api/v1/app/auth/passwords/#{ERB::Util.url_encode(token)}", as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(parse_body.dig("error", "code")).to eq("invalid_token")
+    end
+
+    get "/api/v1/app/auth/passwords/", as: :json
+    expect(response).to have_http_status(:not_found)
+  end
+
   it "updates a password with a valid reset token" do
     user = Factories.user(password: "oldsecret")
+    user.sessions.create!
     token = user.password_reset_token
 
     patch "/api/v1/app/auth/passwords/#{token}", params: {
@@ -305,6 +389,24 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(User.authenticate_by(email_address: user.email_address, password: "newsecret")).to eq(user)
+    expect(user.sessions.reload).to be_empty
+  end
+
+  it "lets only the lock winner use a concurrently presented token" do
+    user = Factories.user(password: "oldsecret")
+    token = user.password_reset_token
+    expect(User).to receive(:find_by_password_reset_token!).with(token).and_return(user).ordered
+    expect(User).to receive(:find_by_password_reset_token!).with(token)
+      .and_raise(ActiveSupport::MessageVerifier::InvalidSignature).ordered
+
+    patch "/api/v1/app/auth/passwords/#{token}", params: {
+      password: "newsecret",
+      password_confirmation: "newsecret"
+    }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "code")).to eq("invalid_token")
+    expect(User.authenticate_by(email_address: user.email_address, password: "oldsecret")).to eq(user)
   end
 
   it "rejects a blank password without destroying sessions or consuming the reset token" do

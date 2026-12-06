@@ -46,6 +46,7 @@ Rails.application.routes.draw do
         delete "auth/session", to: "auth#destroy_session"
         post "auth/users", to: "auth#create_user"
         post "auth/passwords", to: "auth#create_password"
+        get "auth/passwords/:token", to: "auth#validate_password"
         patch "auth/passwords/:token", to: "auth#update_password"
         resource :passkeys, only: [] do
           get :registration_options

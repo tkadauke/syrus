@@ -1,10 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { describe, expect, it, vi, afterEach } from "vitest"
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import type { ReactNode } from "react"
 import { authRedirectTarget, PasswordRequestRoute, PasswordResetRoute, SignInRoute } from "./Auth"
 import * as passkey from "../lib/passkey"
+import i18n from "../i18n"
+import { markPublicLocaleReconciled, PUBLIC_LOCALE_STORAGE_KEY, PUBLIC_LOCALE_TEACHING_KEY } from "../i18n/publicLocale"
 
 function renderAt(path: string, routePath: string, element: ReactNode) {
   return render(
@@ -28,6 +30,73 @@ function pressKey(element: Element, type: "keydown" | "keyup", capsLock: boolean
   })
   fireEvent(element, event)
 }
+
+describe("public language selector", () => {
+  beforeEach(async () => {
+    localStorage.clear()
+    await i18n.changeLanguage("en")
+  })
+
+  afterEach(async () => {
+    localStorage.clear()
+    await i18n.changeLanguage("en")
+  })
+
+  it("is visible with endonyms and teaches the inferred browser choice", () => {
+    renderAt("/session/new", "/session/new", <SignInRoute />)
+
+    const select = screen.getByRole("combobox", { name: "Language" })
+    expect(Array.from(select.querySelectorAll("option")).map((option) => option.textContent)).toEqual(["English", "Deutsch", "Latina"])
+    expect(screen.getByText(/We chose English from your browser settings/)).toBeInTheDocument()
+  })
+
+  it("changes all localized output, document language, and persists a pending preference", async () => {
+    renderAt("/session/new", "/session/new", <SignInRoute />)
+    fireEvent.change(screen.getByRole("combobox", { name: "Language" }), { target: { value: "de" } })
+
+    expect(await screen.findByRole("heading", { name: "Anmelden" })).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe("de")
+    expect(JSON.parse(localStorage.getItem(PUBLIC_LOCALE_STORAGE_KEY) ?? "null")).toEqual({ locale: "de", pending: true })
+    expect(localStorage.getItem(PUBLIC_LOCALE_TEACHING_KEY)).toBe("dismissed")
+    expect(screen.getByText(/Sprache wurde für diesen Browser/)).toBeInTheDocument()
+  })
+
+  it("converges on locale changes from another tab", async () => {
+    renderAt("/passwords/new", "/passwords/new", <PasswordRequestRoute />)
+    localStorage.setItem(PUBLIC_LOCALE_STORAGE_KEY, JSON.stringify({ locale: "la", pending: true }))
+    window.dispatchEvent(new StorageEvent("storage", { key: PUBLIC_LOCALE_STORAGE_KEY }))
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Tesseram reponere" })).toBeInTheDocument())
+    expect((screen.getByRole("combobox", { name: "Lingua" }) as HTMLSelectElement).value).toBe("la")
+  })
+
+  it("sends an explicit locale during sign-in when storage is unavailable", async () => {
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("denied")
+    })
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => new Promise<Response>(() => {}))
+
+    try {
+      renderAt("/session/new", "/session/new", <SignInRoute />)
+      fireEvent.change(screen.getByRole("combobox", { name: "Language" }), { target: { value: "de" } })
+      fireEvent.change(screen.getByLabelText("E-Mail-Adresse"), { target: { value: "ada@example.org" } })
+      fireEvent.change(screen.getByLabelText("Passwort"), { target: { value: "supersecret" } })
+      fireEvent.click(screen.getByRole("button", { name: "Anmelden" }))
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+      const [, request] = fetchSpy.mock.calls[0]
+      expect(JSON.parse(request?.body as string)).toEqual({
+        email_address: "ada@example.org",
+        password: "supersecret",
+        locale: "de"
+      })
+    } finally {
+      storageWrite.mockRestore()
+      fetchSpy.mockRestore()
+      markPublicLocaleReconciled("de")
+    }
+  })
+})
 
 describe("SignInRoute", () => {
   it("shows the live email validity hint while typing", () => {
@@ -118,16 +187,53 @@ describe("PasswordRequestRoute", () => {
 })
 
 describe("PasswordResetRoute", () => {
-  it("offers a way back to sign in", () => {
+  function validationResponse(ok = true) {
+    return new Response(
+      JSON.stringify(
+        ok
+          ? { usable: true }
+          : {
+              error: { code: "invalid_token", message: "Password reset link is invalid or has expired." }
+            }
+      ),
+      { status: ok ? 200 : 422, headers: { "Content-Type": "application/json" } }
+    )
+  }
+
+  it("validates before showing password inputs and offers a way back to sign in", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(validationResponse()))
     renderAt("/passwords/reset-token/edit", "/passwords/:token/edit", <PasswordResetRoute />)
 
+    expect(screen.queryByLabelText("New password")).toBeNull()
+    expect(screen.getByRole("status")).toHaveTextContent("Checking your password reset link")
+    expect(await screen.findByLabelText("New password")).toHaveFocus()
     expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/session/new")
   })
 
-  it("keeps the back link inside the /app-shell prefix", () => {
+  it("keeps invalid-token recovery links inside the /app-shell prefix", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(validationResponse(false)))
     renderAt("/app-shell/passwords/reset-token/edit", "/app-shell/passwords/:token/edit", <PasswordResetRoute />)
 
+    expect(await screen.findByRole("alert")).toHaveTextContent("invalid or has expired")
+    expect(screen.queryByLabelText("New password")).toBeNull()
+    expect(screen.getByRole("link", { name: "Request a new reset link" })).toHaveAttribute("href", "/app-shell/passwords/new")
     expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/app-shell/session/new")
+  })
+
+  it("clears both password fields after a terminal reset error", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(validationResponse()).mockResolvedValueOnce(validationResponse(false))
+    vi.stubGlobal("fetch", fetch)
+    renderAt("/passwords/reset-token/edit", "/passwords/:token/edit", <PasswordResetRoute />)
+
+    const password = await screen.findByLabelText("New password")
+    const confirmation = screen.getByLabelText("Confirm password")
+    fireEvent.change(password, { target: { value: "new-secret-value" } })
+    fireEvent.change(confirmation, { target: { value: "different-secret" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("invalid or has expired")
+    expect(screen.queryByLabelText("New password")).toBeNull()
+    expect(screen.queryByLabelText("Confirm password")).toBeNull()
   })
 })
 
@@ -144,8 +250,7 @@ describe("authRedirectTarget", () => {
     // after_authentication_path can replay session[:return_to_after_authenticating],
     // which is stored as the full request.url; prefixing it would build
     // "/app-shellhttp://..." and 404.
-    expect(authRedirectTarget("/app-shell", "http://127.0.0.1:3000/app-shell/jobs/5"))
-      .toBe("http://127.0.0.1:3000/app-shell/jobs/5")
+    expect(authRedirectTarget("/app-shell", "http://127.0.0.1:3000/app-shell/jobs/5")).toBe("http://127.0.0.1:3000/app-shell/jobs/5")
   })
 
   it("is a no-op outside the shell", () => {

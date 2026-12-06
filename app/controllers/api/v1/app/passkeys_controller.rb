@@ -86,6 +86,8 @@ module Api
 
           passkey.update!(sign_count: credential.sign_count, last_used_at: Time.current)
           challenge.destroy
+          locale = params[:locale].to_s
+          passkey.user.update!(locale: locale) if User::LOCALES.include?(locale)
           start_new_session_for(passkey.user)
           render json: { redirect_to: after_authentication_path }
         rescue WebAuthn::Error => e
