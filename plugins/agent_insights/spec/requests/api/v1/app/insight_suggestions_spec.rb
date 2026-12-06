@@ -1001,6 +1001,44 @@ RSpec.describe "App API insight suggestions", type: :request do
     end
   end
 
+  describe "PATCH /api/v1/app/insight_suggestions/:id — accept with save_memory when no longer pending" do
+    before do
+      enable_feature
+      sign_in_as(user)
+    end
+
+    # Regression: SaveMemory created the memory, then tried to accept the
+    # suggestion, and raised ActiveRecord::Rollback when that failed -- outside
+    # any transaction. A second accept (double click, another tab) or an
+    # accept of a dismissed suggestion left a memory behind and answered 500.
+    it "refuses without saving a memory when the suggestion was dismissed" do
+      suggestion = create_suggestion(memory_suggestion: "Always warm the cache")
+      suggestion.dismiss!
+
+      expect {
+        patch "/api/v1/app/insight_suggestions/#{suggestion.id}",
+              params: { action_type: "accept", save_memory: true }, as: :json
+      }.not_to change(::AgentMemory::Entry, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(suggestion.reload.dismissed?).to be true
+    end
+
+    it "saves one memory when the same accept is sent twice" do
+      suggestion = create_suggestion(memory_suggestion: "Always warm the cache")
+
+      expect {
+        2.times do
+          patch "/api/v1/app/insight_suggestions/#{suggestion.id}",
+                params: { action_type: "accept", save_memory: true }, as: :json
+        end
+      }.to change(::AgentMemory::Entry, :count).by(1)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(suggestion.reload.accepted?).to be true
+    end
+  end
+
   describe "PATCH /api/v1/app/insight_suggestions/:id — save_memory on accepted suggestion" do
     before do
       enable_feature

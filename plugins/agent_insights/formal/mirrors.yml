@@ -1,0 +1,23 @@
+# Which Ruby methods the agent_insights Lean models mirror, with a hash of
+# each method source (Syrus::FormalMirrors). Paths are relative to the plugin
+# root, model names to this directory. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: AgentInsightsModel/AcceptOnce.lean
+  mirrors:
+  - path: app/services/agent_insights/proposals/save_memory.rb
+    owner: SaveMemory
+    method: accept!
+    sha: eb7c057c9edcb540
+  - path: app/services/agent_insights/proposals/create_job.rb
+    owner: CreateJob
+    method: accept!
+    sha: 934452bc15bd9cb4
+  - path: app/models/agent_insights/suggestion.rb
+    owner: Suggestion
+    method: accept!
+    sha: 86da682a7faae612
+  - path: app/models/agent_insights/suggestion.rb
+    owner: Suggestion
+    method: dismiss!
+    sha: 42b31aef8002cc6e
