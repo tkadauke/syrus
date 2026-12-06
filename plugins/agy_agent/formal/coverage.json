@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "agy-agent",
+      "title": "agy agent adapter",
+      "summary": "Session transcripts are read and restored only under the agent home."
+    }
+  ],
+  "items": [
+    {
+      "id": "agy-session-paths",
+      "area": "agy-agent",
+      "title": "agy session transcripts are read and restored only under the agent home",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "SessionPaths",
+      "notes": "only_plain_ids_reach_a_path and restore_guarded. Resume lineage is the shared core logic (ClaudeAgentModel.SessionLineage)."
+    }
+  ],
+  "needs_you": []
+}

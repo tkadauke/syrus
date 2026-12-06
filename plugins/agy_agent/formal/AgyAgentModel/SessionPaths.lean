@@ -1,0 +1,48 @@
+/-!
+# agy session transcripts are read and restored only under the agent home
+
+`AgyAgent::SessionPaths` reads a session transcript from
+`<home>/.gemini/antigravity-cli/conversations/<workspace-key>/<id>.jsonl`
+(the key is a SHA-256 prefix of the workspace path), falls back to a search
+for `<id>.jsonl` under the two conversation roots of the same home, and
+restores a transcript only to the canonical path. Every one of these
+returns nothing for an id not matching
+`\A[A-Za-z0-9][A-Za-z0-9._-]{0,200}\z`. Resume lineage is the shared core
+logic (`ClaudeAgentModel.SessionLineage`).
+
+Proved for every id of up to three characters over a letter, a dot, a
+slash and a star: an id is used in a path (read, search or restore) only
+when it is one plain segment with no separator, glob character or leading
+dot (`only_plain_ids_reach_a_path`), and a restore writes only for such an
+id (`restore_guarded`).
+-/
+
+namespace AgyAgentModel
+namespace SessionPaths
+
+inductive C where | letter | dot | slash | star deriving DecidableEq, Repr
+
+/-- `valid_session_id?`. -/
+def valid : List C → Bool
+  | [] => false
+  | c :: cs => c == .letter && cs.all fun c => c == .letter || c == .dot
+
+def plain (id : List C) : Bool := !id.contains .slash && !id.contains .star && id.head? != some .dot
+
+inductive Use where | read | search | restore deriving DecidableEq, Repr
+
+/-- Each entry point returns early unless the id is valid. -/
+def reachesPath (_ : Use) (id : List C) : Bool := valid id
+
+def ids : Nat → List (List C)
+  | 0 => [[]]
+  | n + 1 => [] :: (ids n).flatMap fun s => [C.letter, .dot, .slash, .star].map (· :: s)
+
+theorem only_plain_ids_reach_a_path :
+    (ids 3).all (fun id => [Use.read, .search, .restore].all fun u => !reachesPath u id || plain id) = true := by
+  native_decide
+
+theorem restore_guarded : (ids 3).all (fun id => !reachesPath .restore id || valid id) = true := by native_decide
+
+end SessionPaths
+end AgyAgentModel

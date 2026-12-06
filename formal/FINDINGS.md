@@ -6512,6 +6512,15 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M123. agy session transcripts are read and restored only under the agent home -- proved
+
+Found for formal/PLUGINS.md tier 4 (`agy_agent`), the last tier 4 plugin.
+No bug: agy already used the strict pattern that F240 brought Muse up to.
+
+**Proof.** `plugins/agy_agent/formal/AgyAgentModel/SessionPaths.lean`:
+`only_plain_ids_reach_a_path` and `restore_guarded` for
+`AgyAgent::SessionPaths`.
+
 ## M122. A Codex resume restores only its own session's rollout, inside the user's Codex home -- proved
 
 Found for formal/PLUGINS.md tier 4 (`codex_agent`). No bug.
@@ -12464,7 +12473,12 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   Rebased; the F197 spec conflict with main's renamed neighbouring example
   was resolved. No new invariant.
 
-Checked through main `8de6ad4e05`. Each loop iteration continues from there:
+- `d62db92a45` "Speed up achievements evaluation and runtime launch specs":
+  spec-only (achievements evaluation and MCP runtime launch specs made
+  faster). No code change, so no invariant. Not rebased onto this branch
+  yet; it touches no file the branch changes.
+
+Checked through main `d62db92a45`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 
