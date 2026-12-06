@@ -1,0 +1,21 @@
+# Which Ruby methods the claude_agent Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`. The lineage half rests on core methods
+# (Steps::Base#parent_session_id, Step#upstream_session_id,
+# ResumeWorkflowEnqueuer#call), which a plugin manifest cannot name.
+models:
+- model: ClaudeAgentModel/SessionLineage.lean
+  mirrors:
+  - path: app/services/agent_providers/claude.rb
+    owner: Claude
+    method: session_capture
+    sha: 5f3f9409c917b46f
+  - path: app/services/agent_providers/claude.rb
+    owner: Claude
+    method: normalized_session_id
+    sha: 99e53087afc381ed
+  - path: app/services/claude_agent/session_paths.rb
+    owner: SessionPaths
+    method: self.canonical_transcript_jsonl
+    sha: e10d99a0ef41d863

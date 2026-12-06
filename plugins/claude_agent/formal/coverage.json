@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "claude-agent",
+      "title": "Claude agent adapter",
+      "summary": "Resumed sessions stay in their Job, and session transcripts stay in Claude's project directory."
+    }
+  ],
+  "items": [
+    {
+      "id": "claude-session-lineage",
+      "area": "claude-agent",
+      "title": "A resumed Claude session belongs to the same Job; its transcript path stays in the project directory",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "SessionLineage",
+      "notes": "resume_stays_in_job, foreign_source_refused, accepted_id_stays_in_project, dot_dot_refused. The lineage half rests on core methods (Steps::Base#parent_session_id, Step#upstream_session_id, ResumeWorkflowEnqueuer#call) that this plugin manifest cannot mirror."
+    }
+  ],
+  "needs_you": []
+}

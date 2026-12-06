@@ -6487,6 +6487,18 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M121. A resumed Claude session belongs to the same Job, and its transcript stays in the project directory -- proved
+
+Found for formal/PLUGINS.md tier 4 (`claude_agent`). No bug.
+
+**Proof.** `plugins/claude_agent/formal/ClaudeAgentModel/SessionLineage.lean`:
+`resume_stays_in_job` and `foreign_source_refused` over every source of a
+resumed session (explicit resume, which `ResumeWorkflowEnqueuer` refuses for
+another Job's Run; smart retry; failed-step retry; an upstream Step of the
+same Workflow); `accepted_id_stays_in_project` and `dot_dot_refused` for the
+session-id pattern guarding transcript paths. The lineage half rests on core
+methods a plugin manifest cannot mirror.
+
 ## M120. A read-only MySQL connection, or a coworker, never writes -- proved
 
 Found for formal/PLUGINS.md tier 3 (`mysql_db_browser`). No bug.
