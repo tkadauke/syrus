@@ -6390,6 +6390,17 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M116. Mail results reach the agent marked untrusted, bounded, with attachments in files -- proved
+
+Found for formal/PLUGINS.md tier 3 (`mail`). No bug.
+
+**Proof.** `plugins/mail/formal/MailModel/ResultShape.lean`:
+`body_inline_or_file`, `no_inline_attachment_content`,
+`attachments_written_once` for `SyrusMail::ResultShaper`; the result is
+marked `external_untrusted` unconditionally. Accounts are looked up only
+among the caller's own (`owner_user_id`), and access goes through the
+connected-account broker with the `mail.read` scope.
+
 ## M115. Each inbound Telegram update becomes one chat message; long replies split without losing text -- proved
 
 Found for formal/PLUGINS.md tier 3 (`telegram`). No bug.

@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "mail",
+      "title": "Mail",
+      "summary": "Mail reaches the agent marked untrusted, bounded, with attachment contents only in files."
+    }
+  ],
+  "items": [
+    {
+      "id": "mail-result-shape",
+      "area": "mail",
+      "title": "Mail results are marked untrusted, bounded inline, and keep attachment contents in files",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "ResultShape",
+      "notes": "body_inline_or_file, no_inline_attachment_content and attachments_written_once over every body size class and up to two attachments. The external_untrusted marking is set unconditionally in ResultShaper#call."
+    }
+  ],
+  "needs_you": []
+}
