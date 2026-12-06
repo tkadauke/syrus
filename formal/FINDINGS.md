@@ -6512,6 +6512,25 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M124. Tier 5 sweep, part 1: global_search, terminal, admin_mysql -- no finding
+
+formal/PLUGINS.md tier 5 is modelled only where a sweep finds something.
+This pass swept the three with the most access-control weight:
+
+- `global_search`: every result type is scoped before it is returned --
+  Jobs through `JobRecord.visible_to`, Epics and repositories through
+  `accessible_to`, chat messages through the user's own unhidden
+  participation in an active chat session, filters re-applied on the
+  scoped relation.
+- `terminal`: creating a terminal requires an admin; listing, showing and
+  killing are scoped to the caller's own sessions, and a workflow or chat
+  workspace is looked up through the caller's own records.
+- `admin_mysql`: the kill tool needs an admin chat and only creates a
+  pending action for the operator to confirm; the action carries a
+  statement verifier so a reused thread id is not killed.
+
+No model; ordinary specs cover these.
+
 ## M123. agy session transcripts are read and restored only under the agent home -- proved
 
 Found for formal/PLUGINS.md tier 4 (`agy_agent`), the last tier 4 plugin.
