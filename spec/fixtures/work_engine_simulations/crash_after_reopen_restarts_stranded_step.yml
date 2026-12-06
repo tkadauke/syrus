@@ -1,0 +1,34 @@
+name: crash after reopen restarts stranded step
+# The worker dies under implement, the in-place retry reopens the Step, and
+# the process dies before the retry's Run exists. The Step is left queued
+# behind only terminal Runs; the reconciler's queued_step_without_run repair
+# must restart it once the grace has passed.
+repository:
+  owner: simulation
+  name: crash-after-reopen-restarts-stranded-step
+jobs:
+  job:
+    title: Crash after reopen restarts stranded step
+    state: queued
+    workflow:
+      template: true
+      kind: initial
+outcomes:
+  default: success
+  steps:
+    job:implement:
+      - worker_died
+      - success
+runner:
+  quiet_time_skip_seconds: 3600
+events:
+  - name: arm the crash
+    once: true
+    when:
+      tick:
+        at_least: 0
+    do:
+      crash_after_reopen: job
+success_states:
+  job:
+    - implemented

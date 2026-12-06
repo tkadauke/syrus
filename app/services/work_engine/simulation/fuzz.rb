@@ -113,7 +113,8 @@ module WorkEngine
               "grader_killed_by_deploy" => 2, "main_break_heal" => 2, "provider_outage" => 2,
               "ci_flake" => 2, "report_ci_failure" => 1, "close_externally" => 1, "merge_externally" => 1,
               "set_job_provider" => 1, "resume_deferred_phase" => 2, "spurious_wake" => 1, "pause_unpause" => 3,
-              "deploy_restart" => 2, "github_outage" => 2, "main_churn" => 2, "operator_race" => 2, "fleet_churn" => 2
+              "deploy_restart" => 2, "github_outage" => 2, "main_churn" => 2, "operator_race" => 2, "fleet_churn" => 2,
+              "crash_after_reopen" => 2
             }
             weighted["rewrite_stack_parent"] = 3 if context.stack_children.any?
             weighted["lose_worker"] = 2 if context.workers.any?
@@ -222,6 +223,13 @@ module WorkEngine
             race = [ event("operator_race #{first}", index, at, first => key), event("operator_race #{second}", index, at, second => key) ]
             race << event("unpause", index, lifted(at), "unpause_work" => key) if [ first, second ].include?("pause_work")
             race
+          when "crash_after_reopen"
+            # The worker dies under a Step, and the process then dies again
+            # between the in-place retry's reopen and its Run: the Step is left
+            # queued behind only terminal Runs until the reconciler restarts it.
+            key = job
+            [ event("arm_crash", index, at, "crash_after_reopen" => key),
+              event("worker_died", index, at, "inject_outcome" => { "job" => key, "outcome" => "worker_died" }) ]
           when "fleet_churn"
             hostname = "fuzz-worker-#{index}"
             [ event("join_worker", index, at, "join_worker" => { "hostname" => hostname }),

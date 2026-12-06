@@ -92,7 +92,7 @@ module WorkEngine
       end
 
       def self.translate_reference(key, value, world)
-        if key.in?(%w[job approve fail close operator_recover set_pr_checks landing_front lose_storage pause_work unpause_work rewrite_stack_parent pr_becomes_dirty pr_mergeability_unknown])
+        if key.in?(%w[job approve fail close operator_recover set_pr_checks landing_front lose_storage pause_work unpause_work rewrite_stack_parent pr_becomes_dirty pr_mergeability_unknown crash_after_reopen])
           return translate_job_reference(value, world)
         end
 

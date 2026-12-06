@@ -38,6 +38,8 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
   SCENARIO_FIXTURE_ROOT = Rails.root.join("spec/fixtures/work_engine_simulations")
   SCENARIOS_WITH_SPECIFIC_ASSERTIONS = %w[
     active_run_on_terminal_step
+    crash_after_reopen_restarts_stranded_step
+    queued_step_with_terminal_run
     active_work_unit_without_workflow
     already_landed_stack_rebase
     automatic_recovers_failed_implement
@@ -699,6 +701,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     "zombie_terminal_unit_orphaned_run" => "running_run_without_live_worker_evidence",
     "closed_job_active_work_unit" => "closed_job_active_runtime_work",
     "running_step_with_terminal_run" => "running_step_with_terminal_runs",
+    "queued_step_with_terminal_run" => "running_step_with_terminal_runs",
     "active_run_on_terminal_step" => "active_run_on_terminal_step",
     "terminal_workflow_active_descendants" => "cleanup_blocked_by_active_descendants",
     "cancelled_retry_until_barrier_blocks_tail" => "cancelled_retry_until_barrier_blocking_tail",
@@ -713,6 +716,15 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
       expect(result).to be_success
       expect(result.events.join("\n")).to include(expected_event)
     end
+  end
+
+  it "restarts a Step stranded by a crash between its reopen and its Run" do
+    result = run_scenario("crash_after_reopen_restarts_stranded_step")
+    events = result.events.join("\n")
+
+    expect(result).to be_success
+    expect(events).to include("crashed after reopening implement Step")
+    expect(events).to include("queued_step_without_run")
   end
 
   {

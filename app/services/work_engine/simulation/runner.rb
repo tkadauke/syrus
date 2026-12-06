@@ -212,41 +212,43 @@ module WorkEngine
         with_simulated_repository_revisions do
           with_simulated_workspaces do
             with_stubbed_judgment_runner do
-              register_runtime_fleet!
-              seed_worker_environments!
-              @mergeability_poll_cursor = enqueued_job_backlog
-              @phase_admission_cursor = enqueued_job_backlog
-              max_ticks.times do |tick|
-                @current_tick = tick
-                before = fingerprint
-                apply_scenario_events!(tick)
-                @tick_observer&.call(tick)
-                reconcile!(tick)
-                process_auto_retry_attempts!(tick)
-                retry_failed_jobs!(tick)
-                wake_jobs!(tick)
-                process_landing_queue!(tick)
-                answer_mergeability_polls!(tick)
-                execute_active_runs!(tick)
-                run_due_phase_admissions!(tick)
-                if (failures = observe_invariants!(tick)).present?
-                  return violated(tick + 1, failures)
-                end
-                next if retryable_failed_jobs?
-                return finish(success(tick + 1), quiescent: false) if complete?
-                return finish(waiting(tick + 1), quiescent: true) if no_active_runs? && valid_waiting?
+              with_crash_after_reopen do
+                register_runtime_fleet!
+                seed_worker_environments!
+                @mergeability_poll_cursor = enqueued_job_backlog
+                @phase_admission_cursor = enqueued_job_backlog
+                max_ticks.times do |tick|
+                  @current_tick = tick
+                  before = fingerprint
+                  apply_scenario_events!(tick)
+                  @tick_observer&.call(tick)
+                  reconcile!(tick)
+                  process_auto_retry_attempts!(tick)
+                  retry_failed_jobs!(tick)
+                  wake_jobs!(tick)
+                  process_landing_queue!(tick)
+                  answer_mergeability_polls!(tick)
+                  execute_active_runs!(tick)
+                  run_due_phase_admissions!(tick)
+                  if (failures = observe_invariants!(tick)).present?
+                    return violated(tick + 1, failures)
+                  end
+                  next if retryable_failed_jobs?
+                  return finish(success(tick + 1), quiescent: false) if complete?
+                  return finish(waiting(tick + 1), quiescent: true) if no_active_runs? && valid_waiting?
 
-                after = fingerprint
-                if after == before && no_active_runs? && !pending_scheduled_events?
-                  next if skip_clock_once!(tick)
+                  after = fingerprint
+                  if after == before && no_active_runs? && !pending_scheduled_events?
+                    next if skip_clock_once!(tick)
 
-                  return finish(stuck(tick + 1, "no state changed"), quiescent: true)
+                    return finish(stuck(tick + 1, "no state changed"), quiescent: true)
+                  end
                 end
+
+                return finish(waiting(max_ticks), quiescent: true) if valid_waiting? && no_active_runs?
+
+                finish(stuck(max_ticks, "max ticks exhausted"), quiescent: false)
               end
-
-              return finish(waiting(max_ticks), quiescent: true) if valid_waiting? && no_active_runs?
-
-              finish(stuck(max_ticks, "max ticks exhausted"), quiescent: false)
             end
           end
         end
@@ -521,6 +523,7 @@ module WorkEngine
           when "github_outage" then github_outage!(tick, value)
           when "join_worker" then join_worker!(value)
           when "leave_worker" then leave_worker!(value)
+          when "crash_after_reopen" then arm_crash_after_reopen!(value)
           else raise ArgumentError, "unknown simulation event action #{key.inspect}"
           end
         end
@@ -608,6 +611,38 @@ module WorkEngine
 
       # The operator's pause and unpause (JobManualPause, the same service the
       # Job page and the API call).
+      # The process dies between committing a Step's reopen and creating its
+      # next Run: a retry reopens the Step (its own transaction) and then
+      # StepDispatcher.create_run_and_enqueue never runs. The Step is left
+      # queued behind only terminal Runs, which only the reconciler's
+      # queued_step_without_run repair can restart. Armed per Job, it fires
+      # once, on the first Run creation for a Step reopened since its latest
+      # Run ended.
+      def arm_crash_after_reopen!(value)
+        job = Job.find(value.is_a?(Hash) ? value.fetch("job") : value)
+        @crash_after_reopen_job_ids << job.id
+        events << "armed a crash after the next reopen of #{job.slug}"
+      end
+
+      def with_crash_after_reopen
+        @crash_after_reopen_job_ids = Set.new
+        armed = @crash_after_reopen_job_ids
+        log = events
+        original = ::StepDispatcher.method(:create_run_and_enqueue)
+        ::StepDispatcher.define_singleton_method(:create_run_and_enqueue) do |step, workflow, **kwargs|
+          if armed.include?(workflow.job_id) && WorkEngine::Reconciler.reopened_awaiting_run_at(step.reload)
+            armed.delete(workflow.job_id)
+            log << "crashed after reopening #{step.kind} Step #{step.id}, before its Run"
+            next nil
+          end
+
+          original.call(step, workflow, **kwargs)
+        end
+        yield
+      ensure
+        ::StepDispatcher.define_singleton_method(:create_run_and_enqueue, original) if original
+      end
+
       def pause_work!(value)
         job = Job.find(value.is_a?(Hash) ? value.fetch("job") : value)
         if !job.open? || job.manual_paused?
