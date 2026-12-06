@@ -27,7 +27,13 @@ module OperatorBriefing
             repository = subscription.repository
             next if repository.archived?
 
-            Generator.generate!(user: user, repository: repository, mode: :scheduled, now: now)
+            # Each generation gets its own savepoint: the failures rescued
+            # below happen inside the settings lock's transaction, and a
+            # generation that superseded the live briefing before failing to
+            # start its replacement must not commit the close.
+            Syrus::Host::Record.transaction(requires_new: true) do
+              Generator.generate!(user: user, repository: repository, mode: :scheduled, now: now)
+            end
             successful_generations += 1
           rescue StandardError => e
             Rails.logger.warn("[OperatorBriefing::Scheduler] user=#{user.id} repository=#{subscription.repository_id} failed: #{e.class}: #{e.message}")

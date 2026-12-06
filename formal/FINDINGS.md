@@ -5165,6 +5165,32 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F232. A failed scheduled briefing left the user without a live briefing -- fixed
+
+Found for formal/PLUGINS.md tier 3 (`operator_briefing`).
+
+**Invariant.** Superseding a live briefing and starting its replacement
+commit together.
+
+**Counterexample.** `OperatorBriefing::Scheduler#run!` locks the user's
+briefing settings and, inside that transaction, generates each subscribed
+repository's briefing, rescuing and logging each failure.
+`Generator#generate_under_lock!` closes the current live briefing's Job
+(`briefing_superseded`) and then creates and launches the replacement in a
+`Jobs.transaction`, which joined the scheduler's. A generation that failed
+after the close (the launcher raising, say) still committed it, so the user
+had no live briefing until a later tick. The spec made the launcher raise
+and saw the live briefing's Job closed. `ScheduledSupersede.before_left_without_briefing`.
+
+**Fix.** Each generation in the scheduler runs in its own savepoint
+(`transaction(requires_new: true)`), so a failed generation rolls back as a
+whole and the settings stay due. On-demand generation already ran in its own
+transaction. Spec first: "keeps the live briefing when its replacement fails
+to start".
+
+**Proof.** `plugins/operator_briefing/formal/OperatorBriefingModel/ScheduledSupersede.lean`:
+`never_left_without_briefing`, `at_most_one_live`, `success_replaces`.
+
 ## F231. Accepting a dismissed or already-accepted insight with "save memory" left a stray memory -- fixed
 
 Found for formal/PLUGINS.md tier 3 (`agent_insights`).

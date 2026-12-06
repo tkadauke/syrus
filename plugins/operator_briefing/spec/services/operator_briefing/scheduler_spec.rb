@@ -61,6 +61,29 @@ RSpec.describe OperatorBriefing::Scheduler do
     expect(settings).to be_due(now: now)
   end
 
+  # Regression: the scheduler rescues each repository's failure inside the
+  # settings lock's transaction, and Generator's own transaction joins it. A
+  # generation that failed after superseding the live briefing (closing its
+  # Job) but before starting the replacement still committed the close, so the
+  # user was left with no live briefing.
+  it "keeps the live briefing when its replacement fails to start" do
+    OperatorBriefing::BriefingSubscription.create!(user: user, repository: repository, enabled: true)
+    allow(OperatorBriefing::Generator).to receive(:generate!).and_call_original
+    live_job = Job.create!(user: user, owner_user: user, repository: repository, kind: "briefing_generate", priority: "low")
+    OperatorBriefing::Briefing.create!(job: live_job, repository: repository, owner_user: user,
+                                       window_start: now - 4.days, window_end: now - 2.days)
+    travel_to(now - 1.day) do
+      Job.create!(user: user, owner_user: user, repository: repository, kind: "direct", issue_number: nil, issue_title: "Fresh activity", priority: "low")
+    end
+    allow(WorkUnits::Launcher).to receive(:create_and_start!).and_raise("launcher unavailable")
+
+    travel_to(now) { described_class.run!(now: now) }
+
+    expect(live_job.reload).not_to be_closed
+    expect(OperatorBriefing::Briefing.count).to eq(1)
+    expect(OperatorBriefing::BriefingSettings.find_by!(user: user)).to be_due(now: now)
+  end
+
   it "disables enabled subscriptions for repositories the user can no longer access" do
     owner = Factories.user
     revoked_repository = Factories.repository(user: owner)

@@ -1,0 +1,19 @@
+# Which Ruby methods the operator_briefing Lean models mirror, with a hash of
+# each method source (Syrus::FormalMirrors). Paths are relative to the plugin
+# root, model names to this directory. When a hash goes stale, review the
+# model, then run `bin/formal-mirrors --update`.
+models:
+- model: OperatorBriefingModel/ScheduledSupersede.lean
+  mirrors:
+  - path: app/services/operator_briefing/scheduler.rb
+    owner: Scheduler
+    method: run!
+    sha: 5ae61667b55453f8
+  - path: app/services/operator_briefing/generator.rb
+    owner: Generator
+    method: generate_under_lock!
+    sha: 65eb8ceaf19ec433
+  - path: app/services/operator_briefing/generator.rb
+    owner: Generator
+    method: close_current_live_briefings!
+    sha: 1c27238e25cebc7f
