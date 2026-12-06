@@ -4,6 +4,20 @@
 # model, then run `bin/formal-mirrors --update`.
 models:
 - model: ReviewWorkspaceModel/CurrentHead.lean
+  conformance:
+    mode: fixture
+    oracle: review_workspace_current_head
+    spec: spec/formal/current_head_conformance_spec.rb
+    domain: 'Built from real workflows, steps and runs, asking both ReviewWorkspacePlugin::CurrentHead.call
+      and Workflows::ImmutableReviewHeadBarrier.reviewed_head_sha. The model lists
+      only succeeded implement/respond steps; both queries filter every other kind
+      and state the same way (the spec adds a failed implement and a succeeded grader
+      that carry heads). A step''s head is its newest run''s head_sha, blank counting
+      as none, on both sides; an older run''s head never counts, and the spec drives
+      it. Workflow order is id, step order position then id, on both sides. Outside
+      the model: CurrentHead reads at most CANDIDATE_LIMIT (50) candidate steps, so
+      a Job whose newest 50 succeeded mutation steps all lack a head answers nil where
+      the model would look further; the model''s Jobs have at most four steps.'
   mirrors:
   - path: app/services/review_workspace_plugin/current_head.rb
     owner: CurrentHead
