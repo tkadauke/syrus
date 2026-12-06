@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "linear-source",
+      "title": "Linear issues",
+      "summary": "One Job per Linear issue, even when polls overlap."
+    }
+  ],
+  "items": [
+    {
+      "id": "linear-one-job-per-issue",
+      "area": "linear-source",
+      "title": "One Job per Linear issue, even when polls overlap",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "F234",
+      "notes": "LinearIngestion reuses the core IssueIngestion model (F224): at most one Job and a Job for a new issue, over every interleaving of two polls. Before, the unlocked check-then-create let overlapping polls create two Jobs for one issue."
+    }
+  ],
+  "needs_you": []
+}
