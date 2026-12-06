@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "achievements",
+      "title": "Achievements",
+      "summary": "Each achievement is unlocked once per owner, however often its event is delivered."
+    }
+  ],
+  "items": [
+    {
+      "id": "achievements-unlock-once",
+      "area": "achievements",
+      "title": "An achievement is unlocked once per owner, and never lost",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "UnlockOnce",
+      "notes": "exactly_one_unlock, one_created and never_lost over every interleaving of two deliveries; no_index_duplicates shows the unique index is load-bearing. A racer that loses at validation (RecordInvalid) is skipped by Evaluation, correctly, though it is logged as an invalid outcome."
+    }
+  ],
+  "needs_you": []
+}
