@@ -4,6 +4,34 @@
 # run `bin/formal-mirrors --update`.
 models:
 - model: ScheduledTasksModel/FireOccurrence.lean
+  conformance:
+    mode: fixture
+    oracle: scheduled_task_fire_occurrence
+    spec: spec/formal/scheduled_task_fire_occurrence_conformance_spec.rb
+    domain: >
+      The fixture is every sequence of up to three poll deliveries in one
+      hourly window, each succeeding or raising, fresh or a re-run at the
+      exact failed_at, for an ordinary and a system schedule, driven through
+      FireDueTaskJob#perform. Gaps, each outside the model. The `conflict` op
+      is not in the fixture: converge_after_uniqueness_conflict runs only when
+      the handler's Job insert hits the unique scheduled_task_occurrence_id
+      while the occurrence is not completed, which needs a Job for the
+      occurrence written outside the task lock, a state the model's invariant
+      excludes (a Job exists exactly when the occurrence is completed); the
+      model's conflict from a reachable state is a no-op, and Ruby never gets
+      there because the completed check returns first. That path is covered
+      by scheduled_task_fire_spec. Auto-pause is not modelled: an ordinary
+      task's record_failure! pauses it at max_job_failures consecutive
+      failures (default 3), after which a fresh delivery is not_due though the
+      model would fire it; with at most three deliveries the pause can only
+      follow the last one, so the fixture never reaches it. A system
+      schedule's catch_up_due? is not modelled: it can make the task due, but
+      the fired-in-window check that follows still skips a non-retry, so the
+      decision in the window is unchanged; the spec's definition keeps the
+      default (false). Archived, one-shot-fired, repository-write and
+      pr_pileup_policy skips return before the handler and are separate
+      decisions; the spec's task passes all of them. A schedule change during
+      the fire (the reclaim loop) is outside the window the model is about.
   mirrors:
   - path: app/services/scheduled_tasks/fire.rb
     owner: Fire

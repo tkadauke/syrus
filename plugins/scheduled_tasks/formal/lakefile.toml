@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "ScheduledTasksModel"
+
+[[lean_exe]]
+name = "scheduled_tasks_oracle"
+root = "ScheduledTasksModel.Oracle"
