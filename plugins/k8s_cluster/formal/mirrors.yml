@@ -1,0 +1,15 @@
+# Which Ruby methods the k8s_cluster Lean models mirror, with a hash of each
+# method source (Syrus::FormalMirrors). Paths are relative to the plugin root,
+# model names to this directory. When a hash goes stale, review the model, then
+# run `bin/formal-mirrors --update`.
+models:
+- model: K8sClusterModel/SecretGate.lean
+  mirrors:
+  - path: app/services/k8s_cluster/kubectl.rb
+    owner: Kubectl
+    method: validate_inputs!
+    sha: bf66e5eeea7c05bc
+  - path: app/services/k8s_cluster/kubectl.rb
+    owner: Kubectl
+    method: secret_output_command?
+    sha: f2ded0851da7e94c
