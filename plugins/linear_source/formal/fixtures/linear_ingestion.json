@@ -1,0 +1,14 @@
+{"model": "linear_ingestion", "mode": "fixture", "cases": [
+  {"input":{"epic_child":false,"events":[{"event":"check","poll":0},{"event":"create","poll":0},{"event":"check","poll":1},{"event":"create","poll":1}]},"output":{"jobs":1}},
+  {"input":{"epic_child":false,"events":[{"event":"check","poll":0},{"event":"check","poll":1},{"event":"create","poll":0},{"event":"create","poll":1}]},"output":{"jobs":1}},
+  {"input":{"epic_child":false,"events":[{"event":"check","poll":0},{"event":"check","poll":1},{"event":"create","poll":1},{"event":"create","poll":0}]},"output":{"jobs":1}},
+  {"input":{"epic_child":false,"events":[{"event":"check","poll":1},{"event":"check","poll":0},{"event":"create","poll":0},{"event":"create","poll":1}]},"output":{"jobs":1}},
+  {"input":{"epic_child":false,"events":[{"event":"check","poll":1},{"event":"check","poll":0},{"event":"create","poll":1},{"event":"create","poll":0}]},"output":{"jobs":1}},
+  {"input":{"epic_child":false,"events":[{"event":"check","poll":1},{"event":"create","poll":1},{"event":"check","poll":0},{"event":"create","poll":0}]},"output":{"jobs":1}},
+  {"input":{"epic_child":true,"events":[{"event":"check","poll":0},{"event":"create","poll":0},{"event":"check","poll":1},{"event":"create","poll":1}]},"output":{"jobs":1}},
+  {"input":{"epic_child":true,"events":[{"event":"check","poll":0},{"event":"check","poll":1},{"event":"create","poll":0},{"event":"create","poll":1}]},"output":{"jobs":1}},
+  {"input":{"epic_child":true,"events":[{"event":"check","poll":0},{"event":"check","poll":1},{"event":"create","poll":1},{"event":"create","poll":0}]},"output":{"jobs":1}},
+  {"input":{"epic_child":true,"events":[{"event":"check","poll":1},{"event":"check","poll":0},{"event":"create","poll":0},{"event":"create","poll":1}]},"output":{"jobs":1}},
+  {"input":{"epic_child":true,"events":[{"event":"check","poll":1},{"event":"check","poll":0},{"event":"create","poll":1},{"event":"create","poll":0}]},"output":{"jobs":1}},
+  {"input":{"epic_child":true,"events":[{"event":"check","poll":1},{"event":"create","poll":1},{"event":"check","poll":0},{"event":"create","poll":0}]},"output":{"jobs":1}}
+]}

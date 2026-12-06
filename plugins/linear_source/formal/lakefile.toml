@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "LinearSourceModel"
+
+[[lean_exe]]
+name = "linear_source_oracle"
+root = "LinearSourceModel.Oracle"
