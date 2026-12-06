@@ -1,14 +1,6 @@
 module CognitiveReview
   class DebtRollup
     COMMENT_STATES_THAT_HANDLE_NOTES = %w[draft submitted resolved].freeze
-    COMMENT_SIDE_FOR_NOTE_SIDE = {
-      "old" => "left",
-      "new" => "right"
-    }.freeze
-    COMMENT_LINE_READER_FOR_NOTE_SIDE = {
-      "old" => :old_line,
-      "new" => :new_line
-    }.freeze
 
     attr_reader :job, :diff_review_version
 
@@ -66,7 +58,7 @@ module CognitiveReview
 
     def user_commented_open_notes
       @user_commented_open_notes ||= open_notes.select do |note|
-        covering_user_comments.any? { |comment| comment_covers_note?(comment, note) }
+        covering_user_comments.any? { |comment| coverage.covers?(comment, note) }
       end
     end
 
@@ -85,14 +77,9 @@ module CognitiveReview
       Array(@comment_diff_review_versions).filter_map(&:id)
     end
 
-    def comment_covers_note?(comment, note)
-      expected_side = COMMENT_SIDE_FOR_NOTE_SIDE[note.side]
-      line_reader = COMMENT_LINE_READER_FOR_NOTE_SIDE[note.side]
-      return false unless expected_side && line_reader
-      return false unless comment.path == note.path && comment.side == expected_side
-
-      line = comment.public_send(line_reader)
-      line.present? && line >= note.start_line && line <= note.end_line
+    # The same rule the sidebar count uses (Note.open_for_pr_debt).
+    def coverage
+      @coverage ||= CognitiveReview::CommentCoverage.new(included_version_ids: extra_comment_diff_review_version_ids)
     end
 
     def submission_entry

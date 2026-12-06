@@ -1,11 +1,6 @@
 module CognitiveReview
   class DiffReviewAnnotationProvider
     include Syrus::Host::DiffReviewAnnotationProvider
-    COMMENT_SIDE_BY_NOTE_SIDE = { "old" => "left", "new" => "right" }.freeze
-    COMMENT_LINE_BY_NOTE_SIDE = {
-      "old" => ->(comment) { comment.old_line.to_i },
-      "new" => ->(comment) { comment.new_line.to_i }
-    }.freeze
 
     def self.review_annotations(job:, user:, version:, base_sha:, head_sha:, files:)
       all_notes = notes_for_sidebar(job: job)
@@ -235,16 +230,11 @@ module CognitiveReview
     def self.matching_comments_by_note_id(notes, diff_review_versions: [])
       return {} if notes.empty?
 
-      version_ids = (notes.map(&:diff_review_version_id) + Array(diff_review_versions).filter_map(&:id)).uniq
-      comments = Syrus::Host::DiffReviews.comments
-        .where(job_id: notes.map(&:job_id).uniq, diff_review_version_id: version_ids)
-        .where(anchor_kind: "line")
-        .where.not(state: "superseded")
-        .where(path: notes.map(&:path).uniq)
-        .to_a
+      comments = CognitiveReview::Note.review_comments_for(notes).to_a
+      coverage = CognitiveReview::CommentCoverage.new(included_version_ids: Array(diff_review_versions).filter_map(&:id))
 
       notes.each_with_object({}) do |note, matches|
-        matches[note.id] = comments.select { |comment| comment_matches_note_range?(comment, note) }
+        matches[note.id] = comments.select { |comment| coverage.covers?(comment, note) }
       end
     end
 
@@ -252,20 +242,6 @@ module CognitiveReview
       return "success" if note.handled? || matching_comments.any?
 
       "warning"
-    end
-
-    def self.comment_matches_note_range?(comment, note)
-      comment.path == note.path &&
-        comment.side == comment_side_for_note(note) &&
-        comment_line_number(comment, note).between?(note.start_line, note.end_line)
-    end
-
-    def self.comment_side_for_note(note)
-      COMMENT_SIDE_BY_NOTE_SIDE.fetch(note.side)
-    end
-
-    def self.comment_line_number(comment, note)
-      COMMENT_LINE_BY_NOTE_SIDE.fetch(note.side).call(comment)
     end
 
     def self.discussion_entries_for(note)

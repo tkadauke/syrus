@@ -5165,6 +5165,43 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F245. Review-note counts disagreed about comments on other diff versions -- fixed (NY57 = C)
+
+Recorded as partial in M113; the operator chose option C.
+
+**Invariant.** A user line comment covers a review note only when its line
+number means the same line in the note's version: the note's own version, an
+explicitly included aggregate version, or a later version where the
+commented line did not move. Every surface counts with that one rule.
+
+**Counterexample.** With notes on two versions at one range and a comment on
+the earlier version, the sidebar's "Review Notes" (`Note#open_for_pr_debt?`,
+own or included version only) showed 1 while the rollup's "Open notes"
+(`DebtRollup#comment_covers_note?`, any fetched version) showed 0, and the
+diff view also matched across versions
+(`ReviewDebt.before_counts_disagree`).
+
+**Fix.** `CognitiveReview::CommentCoverage#covers?` is the one rule;
+`Note#covered_by_user_comment?`, `DebtRollup` and the diff view's
+`matching_comments_by_note_id` all use it. For an earlier comment it reads the
+path's patch between the two versions' head (new side) or base (old side)
+SHAs through the host's repository content API and accepts only an unchanged
+line at the same number (`CommentCoverage.line_unmoved?`); no patch, a
+rename, a deletion or a content error does not cover. `review_comments_for`
+now fetches the Jobs' comments on every version, filtered by path. Specs
+first: "clears a later version's note when the commented line did not move",
+"counts the same in the sidebar and the rollup for notes on two versions",
+plus the moved, changed, earlier-version and unavailable-content cases and
+`line_unmoved?` unit cases. Documented in the plugin's cognitive_review doc.
+
+**Proof.** `plugins/cognitive_review/formal/CognitiveReviewModel/ReviewDebt.lean`:
+`counts_agree`, `comment_never_adds_debt`,
+`line_numbers_stay_in_their_version`. `LineMapping.lean`: over every edit
+script of up to seven operations, the Ruby walk agrees with the edit
+script's meaning on git's zero-context rendering and on a full-context one
+(`walk_agrees_unified0`, `walk_agrees_full_context`);
+`before_zero_count_misread` shows the zero-count header convention matters.
+
 ## F244. A visual review approved without screenshots still auto-approved and landed -- fixed (NY56 = B)
 
 Follows F228; the operator chose option B.

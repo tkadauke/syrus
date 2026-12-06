@@ -81,9 +81,15 @@ is submitted through the regular diff-review feedback flow. Submitted feedback
 marks those comments as Review Note-derived in the chat feedback body and
 includes the Review Note metadata in the structured `diff_comments` artifact.
 Older discussion-entry rows, if present, are displayed as read-only note
-history. An operator's regular diff comment also handles an open note when the
-comment is anchored to the same diff version, path, side, and line range; the
-comment remains a normal review-tab comment for sidebar and feedback behavior.
+history. An operator's regular diff comment also handles an open note when it is on the
+same path, side, and line range, and on the note's own diff version, on the
+"all changes" view the note is shown in, or on an earlier version whose
+commented line is unchanged and at the same line number in the note's version.
+A comment never handles a note on an earlier version, or one where the line
+moved or changed in between (line numbers only mean something within one
+version). The sidebar count, the "Open notes" count, and the diff view use the
+same rule. The comment remains a normal review-tab comment for sidebar and
+feedback behavior.
 
 This rollup is intentionally scoped to PR review. It answers: "Did this
 implementation diff receive plugin-authored notes, and have the flagged ranges

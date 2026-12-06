@@ -24,16 +24,30 @@ models:
   - path: app/models/cognitive_review/note.rb
     owner: Note
     method: self.review_comments_for
-    sha: 56a80b24c33d1cb4
+    sha: 704bfd4b0ee3a45e
   - path: app/models/cognitive_review/note.rb
     owner: Note
-    method: covered_by_user_comment_range?
-    sha: ca808a3b6580849d
+    method: covered_by_user_comment?
+    sha: dc75c8f02002823c
+  - path: app/services/cognitive_review/comment_coverage.rb
+    owner: CommentCoverage
+    method: covers?
+    sha: 642db8ef1b2629ab
+  - path: app/services/cognitive_review/comment_coverage.rb
+    owner: CommentCoverage
+    method: unmoved_into_later_version?
+    sha: ef9b57d04dc243ea
   - path: app/services/cognitive_review/debt_rollup.rb
     owner: DebtRollup
     method: covering_user_comments
     sha: 7a2c1e777b178d8b
   - path: app/services/cognitive_review/debt_rollup.rb
     owner: DebtRollup
-    method: comment_covers_note?
-    sha: 3ce6c82ac938be25
+    method: coverage
+    sha: 0475b36b418bf9a3
+- model: CognitiveReviewModel/LineMapping.lean
+  mirrors:
+  - path: app/services/cognitive_review/comment_coverage.rb
+    owner: CommentCoverage
+    method: self.line_unmoved?
+    sha: 97c64f2cc129eec5

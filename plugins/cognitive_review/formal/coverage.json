@@ -20,9 +20,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "handled_stays_handled and comment_never_adds_debt hold. counts_agree holds only in a model that shares one version flag between the two counts; Ruby's rollup ignores the comment's diff version while Note#covered_by_user_comment_range? requires the note's own or an extra version, and the two disagree in the all-changes view (reproduced). NY57 asks which rule is intended."
+      "status": "done",
+      "done_by": "M113, F245",
+      "notes": "handled_stays_handled, comment_never_adds_debt and counts_agree hold, with one CommentCoverage shared by the sidebar, the rollup and the diff view. Per NY57 (C), F245: a comment covers a note on its own version, an included aggregate version, or a later version where the line did not move (line_numbers_stay_in_their_version; LineMapping.walk_agrees_unified0 / walk_agrees_full_context prove the patch reading). Before, the counts disagreed (before_counts_disagree)."
     }
   ],
   "needs_you": [
@@ -37,7 +37,7 @@
         "C. Strict, but a comment also clears notes on later versions when the line did not move between them."
       ],
       "recommendation": "A. Line numbers are only meaningful within one version; a note on a later version at the same number may describe different code. C is the most precise but needs line mapping between versions, which the plugin does not have.",
-      "decision": ""
+      "decision": "C (2026-12-06, answered on the lean-plan site): strict, plus later versions where the line did not move (F245)."
     }
   ]
 }
