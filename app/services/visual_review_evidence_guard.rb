@@ -76,6 +76,7 @@ class VisualReviewEvidenceGuard
 
   def blocked_evidence_reason(verdict:, critique:)
     return "every captured screenshot shows an authentication, credentials, or error wall" if @artifacts.any? && @artifacts.all? { |artifact| wall_artifact?(artifact) }
+    return "the review approved without capturing any screenshot" if verdict == "approved" && @artifacts.empty?
     if verdict == "skipped" && critique.to_s.match?(ENVIRONMENT_CONTEXT_PATTERN) && critique.to_s.match?(BLOCKER_PATTERN)
       "the review was skipped because the preview environment was blocked"
     end

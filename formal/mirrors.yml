@@ -834,3 +834,9 @@ models:
     owner: Router
     method: fail_closed?
     sha: 268b11d8a5e3953b
+- model: VisualReviewEvidence.lean
+  mirrors:
+  - path: app/services/visual_review_evidence_guard.rb
+    owner: VisualReviewEvidenceGuard
+    method: blocked_evidence_reason
+    sha: 6d092ccecbcb3688

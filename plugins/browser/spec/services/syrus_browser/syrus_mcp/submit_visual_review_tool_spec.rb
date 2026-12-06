@@ -34,7 +34,8 @@ RSpec.describe Mcp::Tools::SubmitVisualReviewTool do
         "run_id" => run.id,
         "critique" => "The UI looks correct.",
         "verdict" => "approved",
-        "artifacts" => []
+        "artifacts" => [],
+        "blocked_evidence_reason" => "the review approved without capturing any screenshot"
       }
     ])
   end
