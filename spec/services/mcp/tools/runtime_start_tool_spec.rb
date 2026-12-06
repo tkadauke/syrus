@@ -615,6 +615,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
           }
         }
       )
+      acquire_lifecycle(session)
       provider = instance_double(stub_runtime_provider_class)
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
       expect(provider).to receive(:stop_session).with(session.id).ordered

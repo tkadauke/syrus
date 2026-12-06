@@ -83,8 +83,9 @@ module Mcp::Tools
         # An overlapping caller may observe the initial creation already in
         # progress. Reporting that operation performs no provider mutation and
         # needs no lease; this keeps concurrent initial creation possible.
-        current = RuntimeSessions::Operation.current(runtime_session)
-        if active_operation?(current)
+        current = RuntimeSessions::Operation.reconcile_expired!(runtime_session)
+        current ||= RuntimeSessions::Operation.current(runtime_session.reload)
+        if current&.fetch("state", nil) == "active"
           state = runtime_session.reload.state
           if state == "starting"
             return Mcp::Tools.success(
@@ -103,7 +104,6 @@ module Mcp::Tools
         # therefore requires lifecycle control.
         initial_start = created || (runtime_session.state == "starting" && current.nil?)
         lease = require_runtime_control(runtime_session, "lifecycle", chat_session) unless initial_start
-        RuntimeSessions::Operation.reconcile_expired!(runtime_session)
         was_running = runtime_session.reload.state == "running"
         operation = RuntimeSessions::Operation.new(
           session: runtime_session,
@@ -157,15 +157,6 @@ module Mcp::Tools
       end
 
       private
-
-      def active_operation?(operation)
-        return false unless operation&.fetch("state", nil) == "active"
-
-        deadline = operation["deadline_at"]
-        deadline.present? && Time.iso8601(deadline) > Time.current
-      rescue ArgumentError
-        false
-      end
 
       # Runtime operation locking starts after a RuntimeSession exists. Keep
       # the preceding lookup/create atomic as well so simultaneous starts for

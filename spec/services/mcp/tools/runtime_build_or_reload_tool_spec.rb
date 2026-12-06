@@ -54,6 +54,7 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
 
   it "retains the provider exception when the resource dies during build" do
     session.update!(state: "running", last_error: nil)
+    acquire_build
     probes = 0
     allow_any_instance_of(stub_runtime_provider_class).to receive(:build_or_reload)
       .and_raise(Errno::ECONNREFUSED, "dev server refused the connection")
