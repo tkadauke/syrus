@@ -6,6 +6,26 @@
 # ResumeWorkflowEnqueuer#call), which a plugin manifest cannot name.
 models:
 - model: ClaudeAgentModel/SessionLineage.lean
+  conformance:
+    mode: fixture
+    oracle: claude_session_path
+    spec: spec/formal/claude_session_path_conformance_spec.rb
+    domain: 'Only the path half is compared. The lineage half rests on core methods
+      (Steps::Base#parent_session_id, Step#upstream_session_id, ResumeWorkflowEnqueuer#call)
+      that this plugin manifest cannot name, so nothing here checks it. For the path
+      half the input is the session id string; a concrete id is mapped character by
+      character onto the model''s classes ([A-Za-z0-9_] letter, dash, slash, dot,
+      anything else `other`, which the model refuses anywhere, as the ASCII-only Ruby
+      class does). session_id.to_s turns nil into "" (refused by both), and Base#session_capture
+      returns nil for a blank id before normalized_session_id runs, so session_capture
+      reads nothing for exactly the ids the model refuses. A result that already carries
+      transcript_jsonl returns before any path is built, so the spec leaves it empty.
+      Neither the pattern nor the model bounds the length; the longest fixture id
+      is 240 characters so its file name still fits a file system. Home and cwd (the
+      encoded project directory) are not part of the decision and are held fixed. The
+      fixture is every id of up to two characters over a, Z, 0, _, -, ., /, *, space,
+      backslash and a non-ASCII letter, plus traversal, glob, control-character, zero-width,
+      full-width, real UUID and long ids.'
   mirrors:
   - path: app/services/agent_providers/claude.rb
     owner: Claude
