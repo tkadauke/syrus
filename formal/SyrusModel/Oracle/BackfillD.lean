@@ -1,11 +1,13 @@
 import SyrusModel.VisualReviewEvidence
+import SyrusModel.GithubFileAnswer
 import SyrusModel.Oracle.Protocol
 
 /-!
-# Visual-review evidence as an oracle model
+# Visual-review evidence and GitHub file answers as oracle models
 
-A small decision (formal/ORACLE.md, the `fixture` backfill): whether a
-submitted visual review carries a blocked-evidence warning. As in
+Two small decisions (formal/ORACLE.md, the `fixture` backfill): whether a
+submitted visual review carries a blocked-evidence warning, and what
+`GithubClient#file_bytes_at` answers for one read. As in
 `SyrusModel.Oracle.Gates`, each answer is the model's own definition and each
 fixture is every input the model enumerates; field names are the ones the
 specs under `spec/formal/` read.
@@ -47,16 +49,56 @@ def visualReviewEvidence : Model :=
         : VisualReviewEvidenceOutput))
     (VisualReviewEvidence.subs.map fun s => ⟨s.verdict, s.shots, s.walls, s.envBlocked⟩)
 
+/-! ## `github_file_answer`: `GithubClient#file_bytes_at` -/
+
+def githubRepoTable : List (GithubFileAnswer.Repo × String) :=
+  [(.reachable, "reachable"), (.unreachable, "unreachable"), (.unknownCommit, "unknown_commit")]
+instance backfillDToJsonGithubFileAnswerRepo : ToJson GithubFileAnswer.Repo := ⟨enumToJson githubRepoTable⟩
+instance backfillDFromJsonGithubFileAnswerRepo : FromJson GithubFileAnswer.Repo := ⟨enumFromJson "repository" githubRepoTable⟩
+
+def githubTruthTable : List (GithubFileAnswer.Truth × String) :=
+  [(.present, "present"), (.absent, "absent")]
+instance backfillDToJsonGithubFileAnswerTruth : ToJson GithubFileAnswer.Truth := ⟨enumToJson githubTruthTable⟩
+instance backfillDFromJsonGithubFileAnswerTruth : FromJson GithubFileAnswer.Truth := ⟨enumFromJson "file" githubTruthTable⟩
+
+/-- `blob`: the bytes; `not_found`: `nil`, a final "no such file";
+`fall_through`: `Octokit::NotFound` raised, which the provider turns into an
+unknown revision. -/
+def githubAnswerTable : List (GithubFileAnswer.Answer × String) :=
+  [(.blob, "blob"), (.notFound, "not_found"), (.fallThrough, "fall_through")]
+instance backfillDToJsonGithubFileAnswerAnswer : ToJson GithubFileAnswer.Answer := ⟨enumToJson githubAnswerTable⟩
+instance backfillDFromJsonGithubFileAnswerAnswer : FromJson GithubFileAnswer.Answer := ⟨enumFromJson "answer" githubAnswerTable⟩
+
+structure GithubFileAnswerInput where
+  /-- What GitHub can see of the repository and the ref. -/
+  repository : GithubFileAnswer.Repo
+  /-- Whether the commit really has the file. -/
+  file : GithubFileAnswer.Truth
+  deriving ToJson, FromJson
+
+structure GithubFileAnswerOutput where
+  answer : GithubFileAnswer.Answer
+  deriving ToJson, FromJson
+
+/-- As `GithubFileAnswer.answer`, over every repository state and file. -/
+def githubFileAnswer : Model :=
+  Model.ofFn "github_file_answer" .fixture
+    (fun (i : GithubFileAnswerInput) => ({ answer := GithubFileAnswer.answer i.repository i.file } : GithubFileAnswerOutput))
+    (GithubFileAnswer.repos.flatMap fun r => GithubFileAnswer.truths.map fun t => ⟨r, t⟩)
+
 /-- This module's models, in fixture order. -/
-def backfillDModels : List Model := [visualReviewEvidence]
+def backfillDModels : List Model := [visualReviewEvidence, githubFileAnswer]
 
 #guard backfillDModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard backfillDModels.map (·.fixtureInputs.length) == [60]
+#guard backfillDModels.map (·.fixtureInputs.length) == [60, 6]
 -- An approval with no screenshot is flagged; a needs-work one is not.
 #guard (visualReviewEvidence.answer (toJson ({ verdict := .approved, screenshots := 0, walls := 0, environment_blocked := false } : VisualReviewEvidenceInput))).toOption ==
   some (toJson ({ flagged := true } : VisualReviewEvidenceOutput))
 #guard (visualReviewEvidence.answer (toJson ({ verdict := .needsWork, screenshots := 0, walls := 0, environment_blocked := false } : VisualReviewEvidenceInput))).toOption ==
   some (toJson ({ flagged := false } : VisualReviewEvidenceOutput))
+-- An unreachable repository's 404 is not a missing file.
+#guard (githubFileAnswer.answer (toJson ({ repository := .unreachable, file := .absent } : GithubFileAnswerInput))).toOption ==
+  some (toJson ({ answer := .fallThrough } : GithubFileAnswerOutput))
 
 end Oracle
 end SyrusModel

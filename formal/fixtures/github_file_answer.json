@@ -1,0 +1,8 @@
+{"model": "github_file_answer", "mode": "fixture", "cases": [
+  {"input":{"file":"present","repository":"reachable"},"output":{"answer":"blob"}},
+  {"input":{"file":"absent","repository":"reachable"},"output":{"answer":"not_found"}},
+  {"input":{"file":"present","repository":"unreachable"},"output":{"answer":"fall_through"}},
+  {"input":{"file":"absent","repository":"unreachable"},"output":{"answer":"fall_through"}},
+  {"input":{"file":"present","repository":"unknown_commit"},"output":{"answer":"fall_through"}},
+  {"input":{"file":"absent","repository":"unknown_commit"},"output":{"answer":"fall_through"}}
+]}
