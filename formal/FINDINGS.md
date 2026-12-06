@@ -5165,6 +5165,29 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F247. A runtime start could begin over a Job cleanup still stopping -- fixed
+
+Found by the RuntimeJobCleanup conformance check (M125).
+
+**Invariant.** While `RuntimeSessions::JobCleanup` is stopping a session, no
+startup operation begins on it (the model's `AlreadyActive`).
+
+**Counterexample.** `JobCleanup#stop` recorded its `runtime_operation` as
+active with no `deadline_at`, and `Operation.deadline_elapsed?` reads a blank
+deadline as elapsed. A `runtime_start` racing the cleanup passed
+`require_idle`, replaced the cleanup's operation and set the session back to
+`starting` while the provider was still being stopped. The terminal-Job check
+then failed the start, so no resource leaked, but the session's operation
+record and state were the startup's, not the cleanup's; the conformance
+replay disagreed with the model on 20 of 126 interleavings.
+
+**Fix.** The cleanup's operation carries
+`deadline_at = now + STOP_TIMEOUT + FINALIZE_MARGIN` (30 s each). Spec first:
+the job_cleanup_spec regression fails without it.
+
+**Proof.** `RuntimeJobCleanup.lean` unchanged; its conformance fixture now
+agrees on all 126 interleavings.
+
 ## F246. An unused evidence-warning override could release a later warning -- fixed
 
 Found by the conformance session while checking F244's model against the code.
