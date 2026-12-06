@@ -11,3 +11,7 @@ path = "../../../formal"
 
 [[lean_lib]]
 name = "CognitionMemoryModel"
+
+[[lean_exe]]
+name = "cognition_memory_oracle"
+root = "CognitionMemoryModel.Oracle"
