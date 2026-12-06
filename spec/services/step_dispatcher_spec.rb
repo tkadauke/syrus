@@ -853,6 +853,7 @@ RSpec.describe StepDispatcher, :ci_only do
       end
 
       it "starts the workflow normally when the feature flag is off even if the job is in coding state" do
+        enable_coding_mode!(enabled: false)
         chat = ChatSession.create!(user: job.user)
         job.update!(state: "coding", linked_chat_id: chat.id)
 
