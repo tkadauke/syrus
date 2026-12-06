@@ -886,6 +886,22 @@ models:
     method: create_issue_job_once
     sha: 7242701ef3145213
 - model: ExecutionRouting.lean
+  conformance:
+    mode: fixture
+    oracle: execution_routing
+    spec: spec/formal/execution_routing_conformance_spec.rb
+    domain: A provider list is the enabled :execution_backend providers in registry
+      order; disabled plugins never reach backend_for (ServiceProvider.providers filters
+      them). The spec registers instances directly; a provider class differs only
+      in being instantiated after it is chosen. dbError is any ActiveRecord::ActiveRecordError
+      (the spec raises StatementInvalid); otherError is any other StandardError, which
+      propagates out of run, as does any exception outside StandardError. fail_closed
+      is workload_policy&.fail_closed? == true, so a nil policy or one answering anything
+      but true is open. authorize! is checked only for the location it is asked about
+      (host for Execution::Local, container otherwise); the authorizer's own allow,
+      ask and deny are Permissions::ExecutionGate's decision, outside this model.
+      Lists longer than three providers are not in the fixture; the scan is the same
+      at every position.
   mirrors:
   - path: app/services/execution/router.rb
     owner: Router
