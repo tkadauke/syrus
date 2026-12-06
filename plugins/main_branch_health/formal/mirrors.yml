@@ -27,3 +27,9 @@ models:
     owner: HealthCheck
     method: health
     sha: 730c2c2b8302b58a
+- model: MainBranchHealthModel/RepairApproval.lean
+  mirrors:
+  - path: app/services/main_branch_repair_auto_approver.rb
+    owner: MainBranchRepairAutoApprover
+    method: call
+    sha: 067a594012758bcb

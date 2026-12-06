@@ -5165,6 +5165,37 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F246. An unused evidence-warning override could release a later warning -- fixed
+
+Found by the conformance session while checking F244's model against the code.
+
+**Invariant.** A landing override is a decision about one blocker instance
+(`LandingOverride.lean`); for `evidence_warning_pending` the instance is the
+set of pending warnings.
+
+**Counterexample.** F244's blocker carried no parameters, so every
+evidence-warning hold was the same instance. An override is consumed only
+when a landing applies it: one granted for a warning that was then dismissed
+stayed on the Job unused. If that landing failed back to the queue and a new
+warning was raised, the old override matched and the Job landed past the new
+warning unseen (`EvidenceHold.before_leftover_override`).
+
+**Fix.** The blocker's parameters are the pending warnings' ids
+(`WorkflowWarning.holding_automation_ids`), so an override matches only the
+warnings it was granted for. Specs first: "does not let an override for an
+earlier warning release a later one" and "lets an override for the pending
+warning release it". The same review corrected F244's docs (a person cannot
+re-approve a rule-approved Job; only a dismissal or an override releases it,
+now `EvidenceHold.person_cannot_reapprove`) and added the
+`MainBranchRepairAutoApprover#call` mirror, in the plugin's own package
+(`plugins/main_branch_health/formal/MainBranchHealthModel/RepairApproval.lean`:
+`no_approval_while_pending`, `declines_only_for_warning`).
+
+**Proof.** `formal/SyrusModel/EvidenceHold.lean` now has warning instances,
+per-instance overrides consumed only when applied, and failed landings;
+`rule_landing_needs_person` and the release theorems hold over every
+sequence of up to six of its seven events.
+
 ## F245. Review-note counts disagreed about comments on other diff versions -- fixed (NY57 = C)
 
 Recorded as partial in M113; the operator chose option C.

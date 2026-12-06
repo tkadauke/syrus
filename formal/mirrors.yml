@@ -1283,4 +1283,8 @@ models:
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: blockage_for
-    sha: 56905fa1e307b468
+    sha: 76bb392972dd18dc
+  - path: app/models/workflow_warning.rb
+    owner: WorkflowWarning
+    method: self.holding_automation_ids
+    sha: e037aa601b624d66

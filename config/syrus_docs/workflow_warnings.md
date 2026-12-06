@@ -25,8 +25,9 @@ their triggers are:
 - `visual_review_blocked` — visual review could not collect required evidence.
 - `visual_review_blocked_evidence` — visual review approved without capturing
   usable screenshots. While it is pending, auto-approval rules do not approve
-  the Job and a rule-approved Job does not land; approving the Job yourself,
-  dismissing the warning, or overriding the landing blocker releases it.
+  the Job and a rule-approved Job does not land. A person can still approve the
+  Job before a rule does; once a rule has approved it, dismissing the warning or
+  overriding the landing blocker for that warning releases it.
 - `skipped_target_ci_failure` — target CI reported a failure on a skipped path.
 - `coverage_branches_threshold_miss` — branch coverage missed its configured
   threshold while the configured policy allowed the Workflow to continue.
