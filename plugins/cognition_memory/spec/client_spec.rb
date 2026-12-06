@@ -62,6 +62,39 @@ RSpec.describe CognitionMemory::Client do
       .to include("status" => "pending_confirmation")
   end
 
+  # Regression: with no structured status, the outcome was read from the
+  # message, and any message mentioning "saved" or "stored" counted as a save
+  # unless it said literally "not saved"/"not stored". A failure such as
+  # "could not be saved" was reported to the user as saved.
+  [
+    "The memory could not be saved.",
+    "Memory was never stored.",
+    "Unable to save: this memory wasn't stored.",
+    "Nothing was created."
+  ].each do |text|
+    it "does not report a save for the negated message #{text.inspect}" do
+      stub_request(:post, described_class::ENDPOINT.to_s).to_return(
+        { status: 200, body: fixture("initialize"), headers: { "Mcp-Session-Id" => "session-1" } },
+        { status: 202, body: "" },
+        { status: 200, body: JSON.generate(jsonrpc: "2.0", id: 2,
+          result: { content: [ { type: "text", text: text } ] }) }
+      )
+
+      expect(described_class.new(token: "secret-key").remember(text: "remember me").fetch("status")).not_to eq("saved")
+    end
+  end
+
+  it "still reads an affirmative plain-text message as a save" do
+    stub_request(:post, described_class::ENDPOINT.to_s).to_return(
+      { status: 200, body: fixture("initialize"), headers: { "Mcp-Session-Id" => "session-1" } },
+      { status: 202, body: "" },
+      { status: 200, body: JSON.generate(jsonrpc: "2.0", id: 2,
+        result: { content: [ { type: "text", text: "Memory saved." } ] }) }
+    )
+
+    expect(described_class.new(token: "secret-key").remember(text: "remember me").fetch("status")).to eq("saved")
+  end
+
   it "maps JSON-RPC authorization errors without returning sensitive upstream data" do
     stub_request(:post, described_class::ENDPOINT.to_s).to_return(
       { status: 200, body: fixture("initialize"), headers: { "Mcp-Session-Id" => "session-1" } },
