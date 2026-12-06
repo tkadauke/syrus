@@ -56,6 +56,9 @@ how the observed graph was made acyclic first.
 This file proves a property of the recorded graph, not of the code. The edges
 come from the audit, whose evidence is in FINDINGS M25. A new lock site
 changes the graph; that is the drift a lock-order check in CI would catch.
+The `lock_order` oracle (`SyrusModel/Oracle/Simulated.lean`) is that check
+for the hierarchical order: it answers, per lock request of every transaction
+the work-engine simulations take, whether it runs against `hierRank`.
 -/
 
 namespace SyrusModel

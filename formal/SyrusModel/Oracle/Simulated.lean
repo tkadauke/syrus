@@ -2,6 +2,7 @@ import SyrusModel.CascadeReplay
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.ApprovedProgress
 import SyrusModel.BranchBound
+import SyrusModel.LockOrder
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Protocol
 
@@ -146,8 +147,118 @@ def branchBoundAnswer (i : BranchBoundInput) : BranchBoundOutput :=
 
 def branchBound : Model := Model.ofFn "branch_bound" .simulator branchBoundAnswer
 
+/-! ## `lock_order`: `Syrus::LockOrder::Checker`, every transaction's row locks
+
+One input is one transaction's lock requests, in the order it took them: the
+model and rows of each, whether each row is one the transaction inserted
+itself, and whether the request was NOWAIT. The answer says, per request,
+whether it inverts the hierarchical order (`hierRank`).
+
+A request adds an edge to the wait-for graph only if it can wait: not NOWAIT
+(`nowait_never_waits`), and on at least one row the transaction did not create
+(`self_created_never_waits`; a request that returned no rows still counts).
+Such a request inverts when a request taken before it, that could also wait,
+ranks higher, unless every row it asks for is one the transaction already
+holds: locking a held row again never waits. -/
+
+section LockOrderJson
+open LockOrder
+
+def lockModelTable : List (LockOrder.Model × String) :=
+  [(.appSetting, "AppSetting"), (.user, "User"), (.epic, "Epic"), (.job, "Job"), (.workIntent, "WorkIntent"),
+   (.workUnit, "WorkUnit"), (.workflow, "Workflow"), (.step, "Step"), (.run, "Run")]
+instance lockModelToJson : ToJson LockOrder.Model := ⟨enumToJson lockModelTable⟩
+instance lockModelFromJson : FromJson LockOrder.Model := ⟨enumFromJson "lock model" lockModelTable⟩
+
+end LockOrderJson
+
+structure LockRow where
+  id : Nat
+  /-- The transaction inserted this row itself. -/
+  created : Bool
+  deriving ToJson, FromJson
+
+structure LockRequest where
+  model : LockOrder.Model
+  /-- The rows the locking query (or the write) touched. -/
+  rows : List LockRow
+  /-- Taken with NOWAIT. -/
+  nowait : Bool
+  deriving ToJson, FromJson
+
+structure LockOrderInput where
+  locks : List LockRequest
+  deriving ToJson, FromJson
+
+structure LockOrderOutput where
+  /-- Per request, in order: it runs against the hierarchy. -/
+  inverts : List Bool
+  deriving ToJson, FromJson
+
+def LockRow.origin (r : LockRow) : LockOrder.RowOrigin :=
+  if r.created then .createdBy .t1 else .committed
+
+/-- Whether the request can wait on another transaction, from the model's
+`waitsForReq`: some row it asks for is one another transaction could hold. -/
+def LockRequest.canWait (r : LockRequest) : Bool :=
+  !r.nowait && (r.rows.isEmpty || r.rows.any (fun row => LockOrder.waitsForReq r.nowait .t1 row.origin true))
+
+/-- The requests so far that could wait: the highest-ranked model, and every
+row they asked for. -/
+structure LockHeld where
+  top : Option LockOrder.Model := none
+  rows : List (LockOrder.Model × Nat) := []
+
+def lockStep (s : LockHeld) (r : LockRequest) : LockHeld × Bool :=
+  if !r.canWait then (s, false) else
+  let keys := r.rows.map (fun row => (r.model, row.id))
+  let relock := !keys.isEmpty && keys.all (fun k => s.rows.contains k)
+  match s.top with
+  | none => ({ top := some r.model, rows := s.rows ++ keys }, false)
+  | some t =>
+    let inverts := LockOrder.hierRank r.model < LockOrder.hierRank t && !relock
+    let top := if LockOrder.hierRank r.model ≤ LockOrder.hierRank t then t else r.model
+    ({ top := some top, rows := s.rows ++ keys }, inverts)
+
+def lockInversions : LockHeld → List LockRequest → List Bool
+  | _, [] => []
+  | s, r :: rest =>
+    let (s', b) := lockStep s r
+    b :: lockInversions s' rest
+
+def lockOrderAnswer (i : LockOrderInput) : LockOrderOutput :=
+  { inverts := lockInversions {} i.locks }
+
+def lockOrder : Model := Model.ofFn "lock_order" .simulator lockOrderAnswer
+
+/-- Ordinary locks, one committed row each, distinct rows. -/
+def plainLocks (ms : List LockOrder.Model) : LockOrderInput :=
+  { locks := (ms.zip (List.range ms.length)).map (fun (m, i) => ⟨m, [⟨i, false⟩], false⟩) }
+
+/-- Every model, in the hierarchy's order. -/
+def hierModels : List LockOrder.Model :=
+  [.appSetting, .user, .epic, .job, .workIntent, .workUnit, .workflow, .step, .run]
+
+/-- Two ordinary locks: the second inverts exactly when it ranks below the
+first, which is the model's `monotoneH` for the pair. -/
+theorem lockOrderAnswer_pair :
+    ∀ a ∈ hierModels, ∀ b ∈ hierModels,
+      (lockOrderAnswer (plainLocks [a, b])).inverts = [false, !LockOrder.monotoneH [a, b]] := by
+  native_decide
+
+/-- Every sequence `Lineage.lock_all!` can take (`lock_all_in_order`) has no
+inversion in the answer, and neither does any in-order sequence of all nine. -/
+theorem lockOrderAnswer_lock_all :
+    ∀ s ∈ LockOrder.subs LockOrder.lineageModels, (lockOrderAnswer (plainLocks s)).inverts.all (· == false) := by
+  native_decide
+
+theorem lockOrderAnswer_monotone :
+    ∀ s ∈ LockOrder.subs hierModels,
+      ((lockOrderAnswer (plainLocks s)).inverts.all (· == false)) = LockOrder.monotoneH s := by
+  native_decide
+
 /-- The simulator models. -/
-def simulatedModels : List Model := [cascadeReplay, reopenedStepLiveness, approvedProgress, branchBound]
+def simulatedModels : List Model := [cascadeReplay, reopenedStepLiveness, approvedProgress, branchBound, lockOrder]
 
 #guard (cascadeReplayAnswer ⟨.none, true, 1, false, false⟩).outcome == .infraRetry
 #guard (cascadeReplayAnswer ⟨.none, true, 3, true, false⟩).outcome == .tryBranch
@@ -160,6 +271,15 @@ def simulatedModels : List Model := [cascadeReplay, reopenedStepLiveness, approv
 -- A marked plain Step never expands; a Try expands its own branch.
 #guard (branchBoundAnswer ⟨none, false, 3⟩).expands == none
 #guard (branchBoundAnswer ⟨some 1, false, 3⟩).expands == some 1
+-- The pending-closure cascade before NY40 inverts at its Job; after, nothing does.
+#guard (lockOrderAnswer (plainLocks LockOrder.closureLineageBefore)).inverts == [false, false, true, true, true]
+#guard (lockOrderAnswer (plainLocks LockOrder.closureLineageAfter)).inverts.all (· == false)
+-- A row the transaction created, a NOWAIT lock and a relock never invert.
+#guard (lockOrderAnswer ⟨[⟨.workflow, [⟨1, false⟩], false⟩, ⟨.job, [⟨2, true⟩], false⟩]⟩).inverts == [false, false]
+#guard (lockOrderAnswer ⟨[⟨.workflow, [⟨1, false⟩], false⟩, ⟨.user, [⟨2, false⟩], true⟩]⟩).inverts == [false, false]
+#guard (lockOrderAnswer ⟨[⟨.job, [⟨1, false⟩], false⟩, ⟨.workflow, [⟨2, false⟩], false⟩,
+    ⟨.job, [⟨1, false⟩], false⟩]⟩).inverts == [false, false, false]
+#guard (lockOrderAnswer ⟨[⟨.workflow, [⟨2, false⟩], false⟩, ⟨.job, [⟨1, false⟩, ⟨3, false⟩], false⟩]⟩).inverts == [false, true]
 
 end Oracle
 end SyrusModel

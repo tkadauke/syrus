@@ -239,7 +239,120 @@ module FormalSimulators
     end
   end
 
-  RECORDERS = [ CascadeReplay, ReopenedStepLiveness, ApprovedProgress, BranchBound ].freeze
+  # LockOrder.lean: Syrus::LockOrder::Checker, the row-lock order. Every lock
+  # the checker sees (a locking query, or a row write: specs count writes as
+  # locks) is exported per transaction, in the order taken, with each row's
+  # "the transaction inserted it" flag as the checker reads it. NOWAIT
+  # requests, which the checker never sees, are tapped from the locking query
+  # so the model's NOWAIT rule is compared too. The Ruby's decision is, per
+  # request, whether the checker reported an inversion. An inversion both
+  # sides agree on is reported as well: the model proves the hierarchy free of
+  # lock cycles, so a lock site that runs against it fails here even where the
+  # engine rescued the checker's error.
+  class LockOrder < Recorder
+    MODEL = "lock_order".freeze
+    # The Lean model's nine. A model Syrus::LockOrder ranks outside them is
+    # exported too, and the oracle refuses it.
+    MODELS = %w[ AppSetting User Epic Job WorkIntent WorkUnit Workflow Step Run ].freeze
+    CHECKER = ::Syrus::LockOrder::Checker
+
+    class << self
+      attr_accessor :active
+    end
+
+    # The checker drops a NOWAIT request before it observes anything; this
+    # sees it, while a recorder is active.
+    module NowaitTap
+      private
+
+      def exec_queries(...)
+        records = super
+        recorder = LockOrder.active
+        recorder.nowait(klass, records.map(&:id)) if recorder && lock_value.is_a?(String) && lock_value.include?("NOWAIT")
+        records
+      end
+    end
+
+    def install
+      ActiveRecord::Relation.prepend(NowaitTap) unless ActiveRecord::Relation.ancestors.include?(NowaitTap)
+      LockOrder.active = self
+      @transactions = {}.compare_by_identity
+      recorder = self
+      reported = nil
+      # Reports are noted instead of raised, as bin/simulator's :record mode
+      # does, so the engine runs on and every later request is compared.
+      @context.allow(CHECKER).to @context.receive(:report).and_wrap_original do |_original, violation|
+        reported << violation if reported
+        nil
+      end
+      @context.allow(CHECKER).to @context.receive(:observe).and_wrap_original do |original, model_class, connection, ids: []|
+        request = recorder.request(model_class, connection, ids)
+        next original.call(model_class, connection, ids:) unless request
+
+        reported = []
+        begin
+          original.call(model_class, connection, ids:)
+        ensure
+          request[:ruby] = reported.any?
+          reported = nil
+        end
+      end
+    end
+
+    # A new request, recorded in its transaction, or nil outside the model:
+    # an unranked model, or no application transaction (a lock taken outside
+    # one ends with its statement).
+    def request(model_class, connection, ids)
+      name = model_class.base_class.name
+      return unless MODELS.include?(name) || ::Syrus::LockOrder.rank_for(model_class)
+
+      root = CHECKER.send(:application_transaction, connection)
+      return unless root
+
+      rows = ids.map { |id| { "id" => Integer(id), "created" => !!CHECKER.send(:created_in?, connection, root, [ name, id ]) } }
+      record(root, { "model" => name, "rows" => rows, "nowait" => false, ruby: false })
+    end
+
+    def nowait(model_class, ids)
+      name = model_class.base_class.name
+      root = CHECKER.send(:application_transaction, model_class.connection)
+      return unless root && MODELS.include?(name)
+
+      record(root, { "model" => name, "rows" => ids.map { |id| { "id" => Integer(id), "created" => false } }, "nowait" => true, ruby: false })
+    end
+
+    # One observation per transaction that took two or more locks: a single
+    # lock cannot run against an order.
+    def observations
+      @built ||= begin
+        LockOrder.active = nil if LockOrder.active.equal?(self)
+        @transactions.values.select { |locks| locks.size > 1 }.map do |locks|
+          Observation.new(
+            label: locks.map { |lock| lock["model"] }.join(" > "),
+            input: { "locks" => locks.map { |lock| lock.except(:ruby) } },
+            ruby: { "inverts" => locks.map { |lock| lock[:ruby] } }
+          )
+        end
+      end
+    end
+
+    def mismatch(observation, answer)
+      disagreement = super
+      return disagreement if disagreement
+      return unless answer["inverts"].any?
+
+      "#{observation.label} #{observation.input}: runs against the hierarchy (both sides report #{answer['inverts']})"
+    end
+
+    private
+
+    def record(root, request)
+      (@transactions[root] ||= []) << request
+      request
+    end
+  end
+
+  RECORDERS = [ CascadeReplay, ReopenedStepLiveness, ApprovedProgress, BranchBound, LockOrder ].freeze
 
   # An optional `->(scenario, recorders)` hook, to inspect what each scenario
   # reached while widening the scenarios.

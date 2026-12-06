@@ -12,7 +12,7 @@ The `sampled` row is built for LandingUnitCycle, LandingOrder and SlotCapacity's
 rebase slots (served from `SyrusModel.Oracle.Sampled`). RetryTermination,
 AttemptSupersession, WorkspaceLoss and StepReopen are `fixture` (served from
 `SyrusModel.Oracle.BackfillE`; see the table). The `simulator` row is built for CascadeReplay,
-ReopenedStepLiveness, ApprovedProgress and BranchBound (served from
+ReopenedStepLiveness, ApprovedProgress, BranchBound and LockOrder (served from
 `SyrusModel.Oracle.Simulated`): `spec/formal/simulator_conformance_spec.rb`
 replays every work-engine simulation scenario once with every recorder in
 `spec/support/formal_simulators.rb` installed, and asks the oracle once per
@@ -287,9 +287,9 @@ A first assignment, to be confirmed model by model as each is reviewed:
 | `sampled` (built since) | LandingUnitCycle (`no_landing_unit_cycle`), LandingOrder (`dependency_order` and `ordered_landing_units`), SlotCapacity (rebase slots; the landing lanes are still unchecked) |
 | `fixture` (reassessed) | RetryTermination (`landing_deferral`): one automatic step of the landing loop, the decision behind the model's landing counterexample and its ranking function, driven through the landing Workflow's create and failure and `LandingFailureHandler`. The ladder, identical-failure budget and outage window are proved over counts and constants; a fixture of `outageAdmitted` would re-check two constants, and a `simulator` check of the retry ladder is still the useful next one. |
 | `simulator` | the kernel (Reconciler and its repairs; `spec/services/work_engine/lean_oracle_conformance_spec.rb`) |
-| `simulator` (built since) | CascadeReplay (`fail!`'s branch), ReopenedStepLiveness (the two queued-Step checks), ApprovedProgress (`blockage_for`'s naming, without lanes), BranchBound (`try_node_for`) |
-| `none` | MergeExclusion, LockOrder, CacheLease, BuildAdmission (`concurrency`) |
-| `fixture` (converted from `none`) | StackConflictRecovery (`after`, `validationAfter`): the conflict or clean replay is built in real git, the agent's answer and the grade loop's verdict are inputs, and the real Try around pr_open is played through StepDispatcher (`BackfillL`) |
+| `simulator` (built since) | CascadeReplay (`fail!`'s branch), ReopenedStepLiveness (the two queued-Step checks), ApprovedProgress (`blockage_for`'s naming, without lanes), BranchBound (`try_node_for`), LockOrder (`Syrus::LockOrder::Checker` over every transaction's locks) |
+| `fixture` (converted from `none`) | StackConflictRecovery (`after`, `validationAfter`): the conflict or clean replay is built in real git, the agent's answer and the grade loop's verdict are inputs, and the real Try around pr_open is played through StepDispatcher (`BackfillL`); MergeExclusion (every interleaving of three writers' real entry points, replayed in Fibers, `BackfillH`); CacheLease (every sequence of acquire, expire and release, `BackfillI`); BuildAdmission (every schedule of two `Orchestrator#claim`s in Fibers, `BackfillJ`) |
+| `none` | none left in core |
 | `pending` | everything else until reviewed |
 
 Plugin packages, from the lean-bug-hunter session:
