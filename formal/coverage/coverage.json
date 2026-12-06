@@ -3483,6 +3483,23 @@
       "status": "done",
       "done_by": "M125 (RuntimeJobCleanup.lean)",
       "notes": "RuntimeJobCleanup.terminal_job_leaves_nothing_running: over every interleaving of one runtime_start with the Job turning terminal and RuntimeSessions::JobCleanup, no provider resource runs and the session is not running once both finish. The post-start terminal check (before_no_recheck_leaks) and Operation#finish's current-operation check (before_no_current_check_reports_running) are each necessary."
+    },
+    {
+      "id": "isolated-repro-dismissal",
+      "area": "concurrency",
+      "title": "An agent cannot get a reproducing test failure dismissed by retrying its isolated repro",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "partial",
+      "done_by": "M126 (IsolatedRepro.lean)",
+      "notes": "IsolatedReproRecorder makes each attempt honest (Syrus-derived command, run by Syrus at the graded SHA), but the agent chooses how many attempts to make and the test_insights provider answers with the most recent. IsolatedRepro.latest_rule_launders: reproduce, reproduce, pass is dismissed. any_rule_never_dismisses_reproduced shows the stricter rule. Off by default per repository. NY60 asks which rule is intended."
     }
   ],
   "needs_you": [
@@ -4175,6 +4192,19 @@
       ],
       "recommendation": "B. It keeps reviews that genuinely have no visual surface flowing while making sure nothing lands on an approval nobody could see, without turning flaky preview environments into failed Jobs.",
       "decision": "B (2026-12-06, answered on the lean-plan site): keep the soft warning; while it is pending no rule approves the Job and a rule-approved Job does not land (F244, EvidenceHold.lean)."
+    },
+    {
+      "id": "NY60",
+      "item": "isolated-repro-dismissal",
+      "title": "Should one passing isolated repro outweigh earlier ones that reproduced the failure?",
+      "context": "With isolated-repro dismissal enabled for a repository, a required-grader failure is dismissed when the failing test 'did not reproduce in isolation' at the graded SHA. Syrus runs the isolated command itself, so each attempt is honest, but the agent may record as many attempts as it likes and only the most recent counts. An agent can therefore re-run a test that does fail in isolation until one run passes, and the failure is dismissed even though Syrus saw it reproduce at that exact SHA. The setting is off by default.",
+      "options": [
+        "A. Any same-SHA attempt that reproduced blocks the dismissal; only a test that never reproduced in isolation is dismissed.",
+        "B. Keep it: the most recent attempt decides.",
+        "C. Require a fixed number of non-reproducing attempts (for example three) and no reproducing one."
+      ],
+      "recommendation": "A. A reproduction at the graded SHA is the strongest evidence the failure is real; letting a later pass override it turns repeated attempts into a way to wave off an intermittent regression the change introduced, which is the 'agent declares flaky' outcome the recorder was built to prevent.",
+      "decision": ""
     }
   ]
 }
