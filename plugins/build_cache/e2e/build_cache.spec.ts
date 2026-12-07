@@ -2,6 +2,10 @@ import { test, expect } from "@playwright/test"
 import { signInAsDemo } from "../../../e2e/support/auth"
 
 test("signed-in admin views the Build Cache admin page and a Job's cache hit-rate card", async ({ page }) => {
+  // The first plugin request loads its backend and frontend contributions in
+  // the preview process. Leave headroom for that cold path on a busy CI host.
+  test.slow()
+
   await signInAsDemo(page)
 
   await page.goto("/admin/build_cache")
@@ -11,7 +15,7 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
   await expect(main.getByText("Inspect and clear the shared sccache compiler-cache bucket.")).toBeVisible()
   const notConfiguredNotice = main.getByText(/SCCACHE_BUCKET is unset/)
   const statsCard = page.getByTestId("build-cache-stats")
-  await expect(notConfiguredNotice.or(statsCard).first()).toBeVisible()
+  await expect(notConfiguredNotice.or(statsCard).first()).toBeVisible({ timeout: 30_000 })
 
   if (await notConfiguredNotice.isVisible()) {
     await expect(statsCard).not.toBeVisible()
