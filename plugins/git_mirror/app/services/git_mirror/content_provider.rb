@@ -165,6 +165,12 @@ module GitMirror
     def registered
       yield
     rescue Client::Unregistered
+      # A successful registration response does not guarantee that the mirror
+      # retained it. Avoid re-fetching credentials for every read when the
+      # retry and later operations keep receiving the same answer.
+      raise if @reactive_registration_attempted
+
+      @reactive_registration_attempted = true
       raise unless register!
 
       yield
