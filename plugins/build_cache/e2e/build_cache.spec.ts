@@ -11,10 +11,7 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
 
   let loadSucceeded = false
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const dataResponse = page.waitForResponse(
-      (response) => new URL(response.url()).pathname === "/api/v1/app/admin/build_cache",
-      { timeout: 45_000 }
-    )
+    const dataResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/app/admin/build_cache", { timeout: 45_000 })
     await page.goto("/admin/build_cache")
     try {
       loadSucceeded = (await dataResponse).ok()
@@ -28,7 +25,7 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
   const main = page.getByRole("main", { name: "Admin build cache" })
   await expect(main.getByRole("heading", { name: "Build Cache", level: 1 })).toBeVisible()
   await expect(main.getByText("Inspect and clear the shared sccache compiler-cache bucket.")).toBeVisible()
-  const notConfiguredNotice = main.getByText(/SCCACHE_BUCKET is unset/)
+  const notConfiguredNotice = main.getByText(/shared sccache bucket is not configured/i)
   const statsCard = page.getByTestId("build-cache-stats")
   const loadedState = notConfiguredNotice.or(statsCard).first()
   await expect(loadedState).toBeVisible()
