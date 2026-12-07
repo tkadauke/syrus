@@ -176,6 +176,7 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
   it "reports why it could not set beta mode instead of failing silently" do
     example = Struct.new(:metadata).new({ file_path: "./spec/models/feature_spec.rb" })
     AppSetting.current.update!(beta_mode_enabled: true)
+    allow(described_class).to receive(:app_settings_table_available?).and_return(true)
     allow_any_instance_of(AppSetting).to receive(:update!).and_raise(ActiveRecord::RecordInvalid.new(AppSetting.current))
 
     expect {
