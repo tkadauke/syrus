@@ -52,7 +52,10 @@ RSpec.describe "plugin scaffold acceptance", :aggregate_failures do
     expect(JSON.parse(json_line)).to include("validation" => "passed", "tests" => "passed")
   end
 
-  it "generates every variant and validates the boundary variants end to end" do
+  # This boots nested Rails hosts twice. Keep it out of the parallel CI pass,
+  # where the nested hosts compete with the shard workers; bin/rspec-ci runs
+  # ci_only examples afterward in its isolated serial pass.
+  it "generates every variant and validates the boundary variants end to end", :ci_only do
     Dir.mktmpdir("plugin-scaffold-acceptance") do |temporary|
       variants = [ [], [ "--frontend" ], [ "--model" ], [ "--cli" ], [ "--frontend", "--model", "--cli" ] ]
       variants.each_with_index do |flags, index|
