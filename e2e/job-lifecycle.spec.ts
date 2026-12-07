@@ -26,10 +26,17 @@ test.slow()
 test.afterAll(() => {
   if (process.env.E2E_BASE_URL) return
 
-  execFileSync("bin/rails", ["runner", `
+  execFileSync(
+    "bin/rails",
+    [
+      "runner",
+      `
     job = Job.find_by(issue_title: "Inspect preview dashboard states")
     job&.update_columns(state: "implemented", approved_at: nil, approved_via: nil, approved_by_user_id: nil)
-  `], { env: process.env, stdio: "inherit" })
+  `
+    ],
+    { env: process.env, stdio: "inherit" }
+  )
 })
 
 async function dashboardRowFor(page: Page, title: string) {
@@ -67,12 +74,16 @@ test("retries a failed job from its failed step and reflects it in the dashboard
   // A failed Job keeps "Retry failed step" as the header's one inline action
   // (JobHeader's primary-action list); only the rest fold into the overflow
   // menu, which is where the cancel test below finds Cancel.
+  const retryResponse = page.waitForResponse(
+    (response) => response.request().method() === "POST" && /\/retry_(?:failed_step|step)$/.test(new URL(response.url()).pathname),
+    { timeout: 60_000 }
+  )
   await page.getByRole("button", { name: "Retry failed step" }).click()
+  expect((await retryResponse).ok()).toBe(true)
 
-  // Retrying rematerializes the workflow's owned work before the response
-  // returns. A cold CI process can legitimately exceed the shared assertion
-  // timeout even though this lifecycle-heavy file already uses test.slow().
-  await expect(page.getByText(/Retrying .* for WF-\d+/)).toBeVisible({ timeout: 30_000 })
+  // The notice is deliberately transient. On a cold server the query refresh
+  // can outlive it, so verify the durable state returned by a fresh load.
+  await page.reload()
   await expect(page.getByRole("button", { name: "Retry failed step" })).toHaveCount(0)
 
   const row = await dashboardRowFor(page, title)
