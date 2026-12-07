@@ -989,20 +989,10 @@ function ProviderAvailabilitySettings({
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={recheck.isPending}
-                onClick={() => recheck.mutate(provider)}
-                size="sm"
-                variant="secondary"
-              >
+              <Button disabled={recheck.isPending} onClick={() => recheck.mutate(provider)} size="sm" variant="secondary">
                 {t("account_settings.provider_availability_recheck")}
               </Button>
-              <Button
-                disabled={override.isPending}
-                onClick={() => override.mutate(provider)}
-                size="sm"
-                variant="secondary"
-              >
+              <Button disabled={override.isPending} onClick={() => override.mutate(provider)} size="sm" variant="secondary">
                 {t("account_settings.provider_availability_override")}
               </Button>
             </div>
