@@ -11,6 +11,7 @@ module AppApi
         first_signup: first_signup?,
         signups_open: AppSetting.signups_open?,
         valid_invitation: valid_invitation?,
+        sign_in_providers: sign_in_providers,
         cta: cta_payload
       }
     end
@@ -18,6 +19,12 @@ module AppApi
     private
 
     attr_reader :user, :invitation_token
+
+    def sign_in_providers
+      SignInProviders.available.map do |provider|
+        { key: provider.provider_key, display_name: provider.display_name, href: "/auth/#{CGI.escape(provider.provider_key)}" }
+      end
+    end
 
     def cta_payload
       if user.present?

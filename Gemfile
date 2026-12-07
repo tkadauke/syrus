@@ -75,6 +75,10 @@ gem "bcrypt_pbkdf", "~> 1.1", force_ruby_platform: true
 # WebAuthn server-side ceremony verification for passkey support
 gem "webauthn", "~> 3.0"
 
+# Standards-compliant discovery, token exchange, and ID-token verification for
+# sign-in provider plugins.
+gem "openid_connect", "~> 2.3"
+
 # Explicit, deny-by-default CORS policy for the API — see config/initializers/cors.rb.
 gem "rack-cors"
 

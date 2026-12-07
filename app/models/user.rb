@@ -47,6 +47,7 @@ class User < ApplicationRecord
   has_many :chat_pending_actions, dependent: :destroy
   has_many :invitations, foreign_key: :invited_by_id, dependent: :nullify
   has_many :passkeys, dependent: :destroy
+  has_many :sign_in_identities, dependent: :destroy
   has_many :platform_identities, dependent: :destroy
   has_many :provider_accounts, dependent: :destroy
   has_one :handle_record, as: :owner, class_name: "Handle", dependent: :destroy

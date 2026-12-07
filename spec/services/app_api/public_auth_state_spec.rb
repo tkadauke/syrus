@@ -14,6 +14,14 @@ RSpec.describe AppApi::PublicAuthState do
 
   before do
     AppSetting.current.update!(signups_open: false)
+    allow(SignInProviders).to receive(:available).and_return([])
+  end
+
+  it "advertises only available sign-in providers" do
+    provider = class_double("ExampleProvider", provider_key: "example", display_name: "Example")
+    allow(SignInProviders).to receive(:available).and_return([ provider ])
+
+    expect(payload[:sign_in_providers]).to eq([ { key: "example", display_name: "Example", href: "/auth/example" } ])
   end
 
   it "points first-run visitors at first account creation" do

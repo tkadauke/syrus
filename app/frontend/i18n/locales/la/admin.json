@@ -304,6 +304,7 @@
     "info_role": "Munus",
     "info_github_api_blocked": "API GitHub Obstructum",
     "info_created": "Creatum",
+    "info_sign_in_identities": "Identitates ingressus conexae",
     "info_agent_provider": "Praebens Agentis",
     "info_codex_auth_mode": "Modus Authenticationis Codicis",
     "info_max_turns": "Vices Maximae",

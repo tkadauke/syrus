@@ -60,6 +60,7 @@ module Syrus
       line_coverage_provider
       skill
       base_branch_health
+      sign_in_provider
     ].freeze
 
     # Qualified points hosted by the workflow kernel rather than by an
@@ -134,7 +135,8 @@ module Syrus
       work_gate: "May veto workflow or WorkUnit starts, and declares whether that veto also applies to landing.",
       repair_classifier: "Classifies failed Run or Workflow evidence for generic repair machinery.",
       system_alert_provider: "Contributes redacted operational alerts for administrators and configured outbound delivery.",
-      base_branch_health: "Tracks base-branch health and repair for core's dispatcher, landing, polling and CI-repair code, which otherwise assume nothing is known."
+      base_branch_health: "Tracks base-branch health and repair for core's dispatcher, landing, polling and CI-repair code, which otherwise assume nothing is known.",
+      sign_in_provider: "Starts external sign-in redirects and verifies callbacks while the host retains ownership of users, sessions, CSRF, and identity linking."
     }.freeze
 
     # Lambdas defer constant resolution until call time (autoload-friendly).
@@ -197,7 +199,8 @@ module Syrus
       work_gate:               -> { Syrus::Plugin::WorkGate },
       repair_classifier:       -> { Syrus::Plugin::RepairClassifier },
       system_alert_provider:   -> { Syrus::Plugin::SystemAlertProvider },
-      base_branch_health:      -> { Syrus::Plugin::BaseBranchHealth }
+      base_branch_health:      -> { Syrus::Plugin::BaseBranchHealth },
+      sign_in_provider:        -> { Syrus::Plugin::SignInProvider }
     }.freeze
 
     RegistrationError = Class.new(StandardError)

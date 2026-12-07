@@ -82,6 +82,7 @@ export type RecentAdminAction = {
 }
 
 export type AdminUserDetail = AdminUserRow & {
+  sign_in_identities: Array<{ id: number; provider: string; subject: string; email: string | null; name: string | null; groups: string[] }>
   recent_jobs: RecentJob[]
   recent_runs: RecentRun[]
   recent_admin_actions: RecentAdminAction[]

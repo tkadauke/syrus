@@ -117,6 +117,7 @@ Every manifest must explicitly declare `default_enabled`, `disableable`, `experi
 - `retention_policy` — Contributes expiry and cleanup policy for a plugin-owned or extensible host record type. Implement `Syrus::Plugin::RetentionPolicy`; interface contract: `lib/syrus/plugin/retention_policy.rb`.
 - `runtime_session_provider` — Creates and manages a long-lived plugin-owned runtime session used by agent work. Implement `Syrus::Plugin::RuntimeSessionProvider`; interface contract: `lib/syrus/plugin/runtime_session_provider.rb`.
 - `sidebar_page` — Registers a plugin-owned application page and its sidebar navigation entry. Implement `Syrus::Plugin::SidebarPage`; interface contract: `lib/syrus/plugin/sidebar_page.rb`.
+- `sign_in_provider` — Starts external sign-in redirects and verifies callbacks while the host retains ownership of users, sessions, CSRF, and identity linking. Implement `Syrus::Plugin::SignInProvider`; interface contract: `lib/syrus/plugin/sign_in_provider.rb`.
 - `skill` — Contributes built-in skills, each a named instruction set resolved like the host's own built-in skills. Implement `Syrus::Plugin::Skill`; interface contract: `lib/syrus/plugin/skill.rb`.
 - `slug_type` — Defines parsing, lookup, and presentation for a plugin-owned canonical identifier type. Implement `Syrus::Plugin::SlugType`; interface contract: `lib/syrus/plugin/slug_type.rb`.
 - `source_control_provider` — Implements repository-host operations such as issues, pull requests, reviews, and credentials for one source-control service. Implement `Syrus::Plugin::SourceControlProvider`; interface contract: `lib/syrus/plugin/source_control_provider.rb`.
@@ -551,6 +552,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::SearchRecord` (since 0.1.16) — Abstract base for models stored in the dedicated search database; plugins subclass it for their index tables and may run raw statements through its connection. Schema management is not promised. Supported members: `connection`.
 - `Syrus::Host::Settings` (since 0.1.16) — Reads instance-wide operator settings; setting storage is not promised. Supported members: `coworker_environment_automatic_rollback_threshold`, `coworker_environment_policy`, `coworker_environment_rollback_retention_count`, `ui_engagement_telemetry_enabled?`.
 - `Syrus::Host::SidebarPage` (since 0.1.16) — Declarative plugin point a plugin includes to contribute; the contribution hooks it documents are the contract and host dispatch is not promised. Only the listed members are supported.
+- `Syrus::Host::SignInProvider` (since 0.1.16) — Adapts an external authentication protocol while core retains users, routes, identity linking, CSRF, and sessions. Only the listed members are supported. Supported members: `authenticate_callback`, `authorization_url`, `available?`, `display_name`, `provider_key`.
 - `Syrus::Host::SkillBase` (since 0.1.16) — Bases plugin-contributed built-in skills; instruction rendering is not promised. Only the listed members are supported. Supported members: `definition`.
 - `Syrus::Host::SkillCatalog` (since 0.1.16) — Resolves, validates and renders named skills (resolve, validate_arguments!, render) and exposes the name_pattern and the resolution_errors and argument_errors they raise; skill discovery and markdown parsing are not promised. Only the listed members are supported. Supported members: `argument_errors`, `name_pattern`, `render`, `resolution_errors`, `resolve`, `validate_arguments!`.
 - `Syrus::Host::SkipIfPending` (since 0.1.16) — Prevents duplicate queued instances of a plugin job; queue-lock implementation details are not promised. Only the listed members are supported.
@@ -669,4 +671,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 153460 bytes (UTF-8, including this line).
+Size: 154042 bytes (UTF-8, including this line).
