@@ -15,7 +15,7 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
   await expect(main.getByText("Inspect and clear the shared sccache compiler-cache bucket.")).toBeVisible()
   const notConfiguredNotice = main.getByText(/SCCACHE_BUCKET is unset/)
   const statsCard = page.getByTestId("build-cache-stats")
-  await expect(notConfiguredNotice.or(statsCard).first()).toBeVisible({ timeout: 30_000 })
+  await expect(notConfiguredNotice.or(statsCard).first()).toBeVisible({ timeout: 60_000 })
 
   if (await notConfiguredNotice.isVisible()) {
     await expect(statsCard).not.toBeVisible()

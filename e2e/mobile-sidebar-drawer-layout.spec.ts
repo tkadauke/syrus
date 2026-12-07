@@ -79,10 +79,10 @@ test.describe("Mobile sidebar drawer layout", () => {
 
     // Scrolling the middle region reaches the last item; fixed controls do not move.
     const footerTopBefore = footerBox.y
-    await scrollRegion.evaluate((el) => {
-      el.scrollTop = el.scrollHeight
-    })
     const last = scrollRegion.getByRole("link", { name: "Maintenance item 60" })
+    // Let Playwright synchronize the browser's scroll and layout work before
+    // checking geometry; assigning scrollTop can be observed one frame early.
+    await last.scrollIntoViewIfNeeded()
     await expect(last).toBeInViewport()
     expect((await footer.boundingBox())!.y).toBeCloseTo(footerTopBefore, 0)
     await withinViewport(close)
