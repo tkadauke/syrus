@@ -41,51 +41,6 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
     JSON.parse(response.content.first[:text])
   end
 
-  it "starts and stops a mapped terminal session without using the terminal HTTP API" do
-    clear_enqueued_jobs
-    Dir.mktmpdir do |workspace|
-      init_git_checkout(workspace)
-      allow(ChatWorkspace).to receive(:repo_path_for).with(chat_session, repository).and_return(Pathname.new(workspace))
-
-      start_response = Mcp::Tools::RuntimeStartTool.call(
-        provider: "cli_tui",
-        server_context: { chat_session: chat_session }
-      )
-
-      expect(start_response).not_to be_error
-      runtime_payload = parse_tool_response(start_response)
-      runtime_session = RuntimeSession.find(runtime_payload.fetch("id"))
-      terminal_session = RuntimeTerminal::SessionLink.find_by!(runtime_session: runtime_session).terminal_session
-
-      expect(runtime_session).to have_attributes(
-        provider_key: "cli_tui",
-        display_name: "Terminal",
-        state: "running",
-        workspace_ref: workspace
-      )
-      expect(runtime_session.metadata).to include("terminal_session_id" => terminal_session.id)
-      expect(terminal_session).to have_attributes(user_id: user.id, workflow_id: nil, working_directory: workspace)
-      expect(TerminalSessionJob).to have_been_enqueued.with(
-        terminal_session.id,
-        runtime_session_id: runtime_session.id,
-        provider_key: "cli_tui"
-      ).on_queue("chat")
-
-      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent",
-                                   owner_ref: "coding_mode_chat:#{chat_session.id}", mode: "lifecycle", reason: "stop")
-      stop_response = Mcp::Tools::RuntimeStopTool.call(
-        session_id: runtime_session.id,
-        server_context: { chat_session: chat_session }
-      )
-
-      expect(stop_response).not_to be_error
-      expect(parse_tool_response(stop_response).fetch("state")).to eq("stopped")
-      expect(runtime_session.reload.state).to eq("stopped")
-      expect(terminal_session.reload.outcome).to eq("killed")
-      expect(terminal_session.finished_at).to be_present
-    end
-  end
-
   it "routes runtime_inspect and runtime_input through the terminal relay with lease enforcement" do
     relay = RuntimeTerminalFakeRelay.new(replay: "ready\n")
 
@@ -149,6 +104,7 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
 
   it "drives plain and alternate-screen checkpoints through the complete visual evidence loop" do
     relay = RuntimeTerminalFakeRelay.new(replay: TerminalAppTranscripts::PLAIN_INITIAL)
+    clear_enqueued_jobs
 
     Dir.mktmpdir do |workspace|
       init_git_checkout(workspace)
@@ -158,6 +114,14 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
       )
       runtime_session = RuntimeSession.find(parse_tool_response(started).fetch("id"))
       terminal_session = RuntimeTerminal::SessionLink.find_by!(runtime_session: runtime_session).terminal_session
+      expect(runtime_session).to have_attributes(
+        provider_key: "cli_tui", display_name: "Terminal", state: "running", workspace_ref: workspace
+      )
+      expect(runtime_session.metadata).to include("terminal_session_id" => terminal_session.id)
+      expect(terminal_session).to have_attributes(user_id: user.id, workflow_id: nil, working_directory: workspace)
+      expect(TerminalSessionJob).to have_been_enqueued.with(
+        terminal_session.id, runtime_session_id: runtime_session.id, provider_key: "cli_tui"
+      ).on_queue("chat")
       terminal_session.update!(relay_address: relay.address)
 
       acquired = Mcp::Tools::RuntimeAcquireControlTool.call(
@@ -238,7 +202,9 @@ RSpec.describe "runtime_terminal lifecycle through runtime_* MCP tools", full_ch
         session_id: runtime_session.id, server_context: { chat_session: chat_session }
       )
       expect(parse_tool_response(stopped)).to include("state" => "stopped")
-      expect(terminal_session.reload).to have_attributes(outcome: "killed")
+      expect(runtime_session.reload.state).to eq("stopped")
+      expect(terminal_session.reload.outcome).to eq("killed")
+      expect(terminal_session.finished_at).to be_present
     end
   ensure
     RuntimeTerminal::Provider.reset_relay_clients!
