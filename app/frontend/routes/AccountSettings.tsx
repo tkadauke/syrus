@@ -760,7 +760,9 @@ function SignInIdentitiesPanel({ identities }: { identities: NonNullable<Credent
     <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
       <SectionHeading>{t("account_settings.sign_in_identities_heading")}</SectionHeading>
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("account_settings.sign_in_identities_desc")}</p>
-      {identities.length === 0 ? <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">{t("account_settings.sign_in_identities_empty")}</p> : (
+      {identities.length === 0 ? (
+        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">{t("account_settings.sign_in_identities_empty")}</p>
+      ) : (
         <ul className="mt-3 divide-y divide-gray-100 dark:divide-gray-800">
           {identities.map((identity) => (
             <li className="py-2" key={identity.id}>
