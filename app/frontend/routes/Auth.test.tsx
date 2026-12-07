@@ -100,9 +100,14 @@ describe("public language selector", () => {
 
 describe("SignInRoute", () => {
   it("shows configured external sign-in providers", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({
-      sign_in_providers: [{ key: "authelia", display_name: "Authelia", href: "/auth/authelia" }]
-    }), { status: 200, headers: { "Content-Type": "application/json" } }))
+    vi.spyOn(window, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          sign_in_providers: [{ key: "authelia", display_name: "Authelia", href: "/auth/authelia" }]
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    )
 
     renderAt("/session/new", "/session/new", <SignInRoute />)
 
