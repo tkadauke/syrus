@@ -245,7 +245,10 @@ function UserDetail({ user }: { user: AdminUserDetail }) {
           <Info label={t("users.info_role")} value={<RoleOverride user={user} />} />
           <Info label={t("users.info_github_api_blocked")} value={user.github_api_blocked ? user.github_api_blocked_reason || t("users.yes") : t("users.no")} />
           <Info label={t("users.info_created")} value={<RelativeTimestamp value={user.created_at} />} />
-          <Info label={t("users.info_sign_in_identities")} value={user.sign_in_identities.map((identity) => `${identity.provider}: ${identity.name || identity.email || identity.subject}`).join(", ") || "-"} />
+          <Info
+            label={t("users.info_sign_in_identities")}
+            value={user.sign_in_identities.map((identity) => `${identity.provider}: ${identity.name || identity.email || identity.subject}`).join(", ") || "-"}
+          />
         </InfoPanel>
         <InfoPanel title={t("users.agent_tokens")}>
           <Info label={t("users.info_agent_provider")} value={user.agent_provider} />
