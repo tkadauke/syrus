@@ -71,8 +71,11 @@ RSpec.describe "engineering documentation hierarchy" do
     expect(overview).to include("External plugins cross a separate supply-chain boundary")
     expect(overview).to include("Plugins consume core only through declared `Syrus::Host` APIs")
     expect(overview).to include("Coworker-authored execution environments form a separate runtime-image")
+    expect(overview).to include("Short-lived\ncontrol leases serialize input separately from build and lifecycle mutations")
+    expect(overview).to include("plugin models, mirrors, fixtures, and coverage\nlive with their owning plugin")
+    expect(overview).to include("a shared oracle\nprotocol supports committed finite or sampled fixtures")
     expect(overview).to include("native iOS app")
-    expect(overview).to include("A separate Lean 4 model under `formal/`")
+    expect(overview).to include("Lean 4 packages specify selected WorkIntent")
     focused_guides.keys.each do |section|
       expect(overview).to include("docs/engineering/#{section}/")
     end
