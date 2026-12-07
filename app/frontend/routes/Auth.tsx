@@ -288,7 +288,7 @@ function SignUpForm({ payload, prefix }: { payload: SignupPayload; prefix: strin
         </button>
         {/* No accounts exist yet on the first signup — nobody to sign in as. */}
         {payload.first_signup ? null : (
-          <Link className="text-sm text-gray-700 dark:text-gray-300 underline hover:no-underline" to={`${prefix}/session/new`}>
+          <Link className="text-sm text-text-primary underline hover:no-underline" to={`${prefix}/session/new`}>
             {t("sign_up.have_account")}
           </Link>
         )}
@@ -450,7 +450,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: st
         <PublicLanguageSelector />
         <header>
           <PageHeading>{title}</PageHeading>
-          {subtitle ? <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-gray-400">{subtitle}</p> : null}
+          {subtitle ? <p className="mt-2 text-sm leading-6 text-text-secondary">{subtitle}</p> : null}
         </header>
         <section className="rounded border border-border bg-surface p-5">{children}</section>
       </div>
