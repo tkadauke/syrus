@@ -604,6 +604,7 @@ development_preview_seed = lambda do
       position: 1,
       iteration: 1,
       state: "failed",
+      details: { "remediation" => "resume_step" },
       started_at: 38.minutes.ago,
       finished_at: 25.minutes.ago
     )
