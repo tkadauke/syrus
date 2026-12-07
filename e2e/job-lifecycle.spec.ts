@@ -74,26 +74,13 @@ test("retries a failed job from its failed step and reflects it in the dashboard
   // A failed Job keeps "Retry failed step" as the header's one inline action
   // (JobHeader's primary-action list); only the rest fold into the overflow
   // menu, which is where the cancel test below finds Cancel.
-  let retryStatus = 0
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const retryResponse = page.waitForResponse(
-      (response) => response.request().method() === "POST" && /\/retry_(?:failed_step|step)$/.test(new URL(response.url()).pathname),
-      { timeout: 60_000 }
-    )
-    await page.getByRole("button", { name: "Retry failed step" }).click()
-    const response = await retryResponse
-    retryStatus = response.status()
-    if (response.ok()) break
-
-    // The preview server occasionally rejects a mutation while it is under
-    // load. Give the request queue time to drain, then re-read the durable
-    // state before making another bounded retry.
-    await page.waitForTimeout(2_000)
-    await page.reload()
-    await expect(page.getByRole("button", { name: "Retry failed step" })).toBeVisible()
-  }
-  expect(retryStatus, `retry endpoint returned HTTP ${retryStatus}`).toBeGreaterThanOrEqual(200)
-  expect(retryStatus, `retry endpoint returned HTTP ${retryStatus}`).toBeLessThan(300)
+  const retryResponse = page.waitForResponse(
+    (response) => response.request().method() === "POST" && /\/retry_(?:failed_step|step)$/.test(new URL(response.url()).pathname),
+    { timeout: 60_000 }
+  )
+  await page.getByRole("button", { name: "Retry failed step" }).click()
+  const response = await retryResponse
+  expect(response.ok(), `retry endpoint returned HTTP ${response.status()}: ${await response.text()}`).toBe(true)
 
   // The notice is deliberately transient. On a cold server the query refresh
   // can outlive it, and rendering the mutation response is not the behavior
