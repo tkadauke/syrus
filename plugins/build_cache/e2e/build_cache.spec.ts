@@ -9,7 +9,21 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
 
   await signInAsDemo(page)
 
-  await page.goto("/admin/build_cache")
+  let loadSucceeded = false
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const dataResponse = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/v1/app/admin/build_cache",
+      { timeout: 45_000 }
+    )
+    await page.goto("/admin/build_cache")
+    try {
+      loadSucceeded = (await dataResponse).ok()
+    } catch {
+      loadSucceeded = false
+    }
+    if (loadSucceeded) break
+  }
+  expect(loadSucceeded).toBe(true)
 
   const main = page.getByRole("main", { name: "Admin build cache" })
   await expect(main.getByRole("heading", { name: "Build Cache", level: 1 })).toBeVisible()
@@ -17,15 +31,7 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
   const notConfiguredNotice = main.getByText(/SCCACHE_BUCKET is unset/)
   const statsCard = page.getByTestId("build-cache-stats")
   const loadedState = notConfiguredNotice.or(statsCard).first()
-  try {
-    await expect(loadedState).toBeVisible({ timeout: 30_000 })
-  } catch {
-    // A loaded CI host can strand the initial data request even though the
-    // page shell is healthy. Retry through a real navigation, then continue
-    // to assert the API-backed state rather than accepting a loading shell.
-    await page.reload()
-    await expect(loadedState).toBeVisible({ timeout: 60_000 })
-  }
+  await expect(loadedState).toBeVisible()
 
   if (await notConfiguredNotice.isVisible()) {
     await expect(statsCard).not.toBeVisible()
