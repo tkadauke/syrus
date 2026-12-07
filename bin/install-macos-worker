@@ -18,8 +18,8 @@ SKIP_SERVICES=0
 # and an upgrade there has broken the worker's Ruby, Node, and mysql2. Each
 # release installs the toolchain it pins (bin/macos-runtime-env), and the
 # agent CLIs are installed with its Node.
-CLAUDE_CODE_VERSION="2.1.330"
-CODEX_CLI_VERSION="0.171.0"
+CLAUDE_CODE_VERSION="2.1.337"
+CODEX_CLI_VERSION="0.174.0"
 
 usage() {
   cat <<'USAGE'
