@@ -103,12 +103,27 @@ RSpec.describe ProviderCircuitClearance do
       end
 
       it "creates codex success evidence for codex provider" do
+        allow(ProviderAvailabilityEvidence).to receive(:record_codex_success!).and_call_original
+
         expect { clearance(provider: "codex") }
           .to change(ProviderAvailabilityEvidence, :count).by(1)
 
+        expect(ProviderAvailabilityEvidence).to have_received(:record_codex_success!).with(
+          hash_including(user: target_user, source: "operator_circuit_repair")
+        )
         evidence = ProviderAvailabilityEvidence.last
         expect(evidence.provider).to eq("codex")
         expect(evidence.source).to eq("operator_circuit_repair")
+      end
+
+      it "uses the default evidence recorder for providers without specialized behavior" do
+        expect(ProviderCircuitClearance::EvidenceRecorder.for("claude"))
+          .to eq(ProviderCircuitClearance::EvidenceRecorders::Default)
+      end
+
+      it "selects the specialized Codex evidence recorder by provider" do
+        expect(ProviderCircuitClearance::EvidenceRecorder.for(:codex))
+          .to eq(ProviderCircuitClearance::EvidenceRecorders::Codex)
       end
 
       it "proceeds when unrepaired structured quota evidence exists for a different provider" do
