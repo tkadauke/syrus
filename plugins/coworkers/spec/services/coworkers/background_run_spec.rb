@@ -172,7 +172,7 @@ RSpec.describe "Coworker background runs" do
     slug_payload = JSON.parse(by_slug.content.first.fetch(:text))
     RuntimeControlLease.acquire!(
       runtime_session: RuntimeSession.find(slug_payload.fetch("id")), owner: "agent",
-      owner_ref: "coding_mode_chat:#{side_chat.id}", mode: "lifecycle", reason: "revalidate"
+      owner_ref: "job:#{job.id}", mode: "lifecycle", reason: "revalidate"
     )
     by_id = Mcp::Tools::RuntimeStartTool.call(
       provider: "stub", repository_id: product_repository.id, server_context:
