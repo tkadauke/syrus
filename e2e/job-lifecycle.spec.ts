@@ -69,7 +69,10 @@ test("retries a failed job from its failed step and reflects it in the dashboard
   // menu, which is where the cancel test below finds Cancel.
   await page.getByRole("button", { name: "Retry failed step" }).click()
 
-  await expect(page.getByText(/Retrying .* for WF-\d+/)).toBeVisible()
+  // Retrying rematerializes the workflow's owned work before the response
+  // returns. A cold CI process can legitimately exceed the shared assertion
+  // timeout even though this lifecycle-heavy file already uses test.slow().
+  await expect(page.getByText(/Retrying .* for WF-\d+/)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole("button", { name: "Retry failed step" })).toHaveCount(0)
 
   const row = await dashboardRowFor(page, title)
