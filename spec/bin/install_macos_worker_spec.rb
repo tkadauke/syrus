@@ -15,8 +15,8 @@ RSpec.describe "macOS worker installer" do
     # Nothing comes from Homebrew, which other accounts on the host can
     # upgrade: the release's toolchain comes from bin/macos-runtime-env.
     expect(source).not_to match(%r{brew install|/opt/homebrew|BREW_FORMULAE})
-    expect(source).to include('CLAUDE_CODE_VERSION="2.1.330"')
-    expect(source).to include('CODEX_CLI_VERSION="0.171.0"')
+    expect(source).to include('CLAUDE_CODE_VERSION="2.1.337"')
+    expect(source).to include('CODEX_CLI_VERSION="0.174.0"')
     expect(source).to include('git config --global credential.helper ""')
   end
 
