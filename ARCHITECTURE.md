@@ -1,6 +1,6 @@
 # Syrus architecture
 
-_Last reviewed: 2026-11-29._
+_Last reviewed: 2026-12-06._
 
 This is the canonical system-wide overview and routing map. It explains how
 Syrus fits together; focused engineering documents own subsystem detail.
@@ -128,6 +128,15 @@ processes and workspace files live with their owning worker, so Rails routes
 access through it. External chat adapters link platform identities without
 changing the core ownership model.
 
+Provider-neutral `RuntimeSession`s connect chat and attached workflow Runs to
+interactive browser, terminal, and other plugin-owned runtimes. Short-lived
+control leases serialize input separately from build and lifecycle mutations;
+provider operations carry durable deadlines and heartbeats so late completion,
+abort, and restart recovery cannot race each other. Liveness reconciliation
+marks a session failed only after a definitive negative provider probe, while
+transport failures remain retryable. Job-scoped runtimes are isolated and
+cleaned up when their owning work ends.
+
 Tool exposure and approval flow through the shared permission policy
 (`PolicyEvaluator`); `Permissions::Enforcement` is the instance-wide master
 switch that disables policy asks and denials without affecting authentication,
@@ -182,13 +191,15 @@ Read [Plugins](docs/engineering/architecture/plugins.md),
 ## Verification boundary
 
 Rails models, services, schema, and tests remain the executable source of
-truth. A separate Lean 4 model under `formal/` specifies selected WorkIntent,
-WorkUnit, Workflow, Step, Run, lock, dependency, review-barrier, and reconciler
-invariants. Lean proofs check preservation and repair properties, while a
-versioned JSON contract corpus and executable oracle are compared with Ruby
-simulation scenarios and generated worlds. This is a verification and drift
-detection layer, not a runtime scheduler or a replacement for the Rails state
-machines.
+truth. Lean 4 packages specify selected WorkIntent, WorkUnit, Workflow, Step,
+Run, lock, dependency, review-barrier, reconciler, and plugin-owned invariants.
+Core models live under `formal/`; plugin models, mirrors, fixtures, and coverage
+live with their owning plugin so deleting it removes its verification package
+too. Manifests declare how each mirrored model is checked, and a shared oracle
+protocol supports committed finite or sampled fixtures and live simulator
+comparisons with Ruby. Proofs, mirror-drift checks, conformance tests, and the
+coverage inventory form a verification boundary, not a runtime scheduler or a
+replacement for the Rails state machines.
 
 Read the [formal model guide](formal/README.md) and
 [Domain model and work engine](docs/engineering/architecture/domain-model-and-work-engine.md).
