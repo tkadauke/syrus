@@ -22,7 +22,7 @@
     "@shikijs/engine-oniguruma": "^4.6.0",
     "@shikijs/langs": "^4.6.0",
     "@tanstack/react-query": "^5.108.6",
-    "@tanstack/react-virtual": "3.14.32",
+    "@tanstack/react-virtual": "3.14.15",
     "@xterm/addon-fit": "^0.11.0",
     "d3-scale": "^4.0.3",
     "d3-selection": "^3.0.1",
