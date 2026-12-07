@@ -84,7 +84,7 @@ describe("public language selector", () => {
       fireEvent.click(screen.getByRole("button", { name: "Anmelden" }))
 
       await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
-      const [, request] = fetchSpy.mock.calls[0]
+      const [, request] = fetchSpy.mock.calls.find(([, candidate]) => candidate?.body) || []
       expect(JSON.parse(request?.body as string)).toEqual({
         email_address: "ada@example.org",
         password: "supersecret",
@@ -99,6 +99,16 @@ describe("public language selector", () => {
 })
 
 describe("SignInRoute", () => {
+  it("shows configured external sign-in providers", async () => {
+    vi.spyOn(window, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({
+      sign_in_providers: [{ key: "authelia", display_name: "Authelia", href: "/auth/authelia" }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } }))
+
+    renderAt("/session/new", "/session/new", <SignInRoute />)
+
+    expect(await screen.findByRole("link", { name: "Sign in with Authelia" })).toHaveAttribute("href", "/auth/authelia")
+  })
+
   it("shows the live email validity hint while typing", () => {
     renderAt("/session/new", "/session/new", <SignInRoute />)
 

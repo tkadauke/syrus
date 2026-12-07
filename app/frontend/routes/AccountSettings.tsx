@@ -170,6 +170,7 @@ function CredentialsView({
           title={t("provider_routing.account_title")}
         />
         <PasskeysPanel />
+        <SignInIdentitiesPanel identities={payload.sign_in_identities || []} />
         {payload.options.chat_providers.length > 0 ? <ChatProviderPanel onNotice={onNotice} payload={payload} prefix={prefix} /> : null}
         {payload.user.admin ? <ApiTokenPanel onNotice={onNotice} payload={payload} /> : null}
         <McpBridgeTokensPanel />
@@ -749,6 +750,26 @@ function PasskeysPanel() {
 
       {addError ? <PanelMessage tone="error">{addError}</PanelMessage> : null}
       {dialog}
+    </section>
+  )
+}
+
+function SignInIdentitiesPanel({ identities }: { identities: NonNullable<CredentialsPayload["sign_in_identities"]> }) {
+  const { t } = useT("settings")
+  return (
+    <section className="rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5">
+      <SectionHeading>{t("account_settings.sign_in_identities_heading")}</SectionHeading>
+      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("account_settings.sign_in_identities_desc")}</p>
+      {identities.length === 0 ? <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">{t("account_settings.sign_in_identities_empty")}</p> : (
+        <ul className="mt-3 divide-y divide-gray-100 dark:divide-gray-800">
+          {identities.map((identity) => (
+            <li className="py-2" key={identity.id}>
+              <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{identity.provider}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">{identity.name || identity.email || identity.subject}</p>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   )
 }

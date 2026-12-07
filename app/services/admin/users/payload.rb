@@ -204,6 +204,7 @@ module Admin
           provider_availability: provider_availability_payload(user, provider_context),
           needs_attention_reason: provider_context.first_attention_for(user)&.fetch(:reason, nil),
           credential_attention: provider_context.first_attention_for(user),
+          sign_in_identities: user.sign_in_identities.order(:provider).as_json(only: %i[id provider subject email name groups created_at updated_at]),
           recent_jobs: user.jobs.order(created_at: :desc).limit(10).map do |job|
             {
               id: job.id,

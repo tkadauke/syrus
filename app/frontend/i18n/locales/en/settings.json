@@ -1589,7 +1589,10 @@
     "passkeys_nickname_placeholder": "e.g. Work MacBook (optional)",
     "passkeys_add_error": "Failed to register passkey.",
     "passkeys_load_error": "Unable to load passkeys.",
-    "passkeys_remove_error": "Unable to remove passkey."
+    "passkeys_remove_error": "Unable to remove passkey.",
+    "sign_in_identities_heading": "Linked sign-in identities",
+    "sign_in_identities_desc": "External identities linked to this account by their stable provider subject.",
+    "sign_in_identities_empty": "No external sign-in identities linked yet."
   },
   "provider_routing": {
     "advanced": "Advanced",

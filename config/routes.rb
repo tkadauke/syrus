@@ -5,6 +5,8 @@ Rails.application.routes.draw do
 
   get "session/new", to: "spa#show", as: :new_session
   resource :session, only: %i[ create destroy ]
+  get "auth/:provider", to: "sign_in_providers#start", as: :sign_in_provider
+  get "auth/:provider/callback", to: "sign_in_providers#callback", as: :sign_in_provider_callback
   get "passwords/new", to: "spa#show", as: :new_password
   post "passwords", to: "passwords#create", as: :passwords
   get "passwords/:token/edit", to: "spa#show", as: :edit_password

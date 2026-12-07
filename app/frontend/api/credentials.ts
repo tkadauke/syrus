@@ -102,10 +102,22 @@ export type CredentialsPayload = {
   github_rate_limit: GithubRateLimit | null
   provider_availability: Record<string, ProviderAvailability>
   provider_accounts?: ProviderAccount[]
+  sign_in_identities?: SignInIdentity[]
   options: CredentialsOptions
   provider_routing_rules: ProviderRoutingRule[]
   message?: string
   new_api_token?: string
+}
+
+export type SignInIdentity = {
+  id: number
+  provider: string
+  subject: string
+  email: string | null
+  name: string | null
+  groups: string[]
+  created_at: string
+  updated_at: string
 }
 
 export type ProviderAccount = {

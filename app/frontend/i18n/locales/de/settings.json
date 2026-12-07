@@ -1589,7 +1589,10 @@
     "passkeys_nickname_placeholder": "z. B. Arbeits-MacBook (optional)",
     "passkeys_add_error": "Passkey konnte nicht registriert werden.",
     "passkeys_load_error": "Passkeys konnten nicht geladen werden.",
-    "passkeys_remove_error": "Passkey konnte nicht entfernt werden."
+    "passkeys_remove_error": "Passkey konnte nicht entfernt werden.",
+    "sign_in_identities_heading": "Verknüpfte Anmeldeidentitäten",
+    "sign_in_identities_desc": "Externe Identitäten, die über ihre stabile Anbieter-ID mit diesem Konto verknüpft sind.",
+    "sign_in_identities_empty": "Noch keine externe Anmeldeidentität verknüpft."
   },
   "provider_routing": {
     "advanced": "Erweitert",

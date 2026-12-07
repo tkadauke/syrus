@@ -57,6 +57,7 @@ gem "my_plugin", path: "plugins/my_plugin"
 | `:source_control_provider` | `Syrus::Plugin::SourceControlProvider` | `.provider_key`, `.display_name`, `.available_for?(repository)`, `.client_for(repository:, user:)` |
 | `ecosystem` | Capability family | Language and toolchain detection, grading, review, autofix, audit, test, coverage, CI-log, and target-graph contributions |
 | `:speech_to_text_provider` | `Syrus::Plugin::SpeechToTextProvider` | `.provider_key`, `.display_name`, `.available?`, `.build(user:)`; instances inherit the `ChatSpeechToText::Providers::Base` batch/streaming contract |
+| `:sign_in_provider` | `Syrus::Plugin::SignInProvider` | `.provider_key`, `.display_name`, `.available?`, `.authorization_url`, `.authenticate_callback`; the host owns routes, identity linking, users, and sessions |
 
 Agent-callable tool definitions must include an explicit
 `capability_descriptor:`. Its capability and operation identifiers, plus any
