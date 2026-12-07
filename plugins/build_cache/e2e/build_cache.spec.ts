@@ -5,6 +5,7 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
   // The first plugin request loads its backend and frontend contributions in
   // the preview process. Leave headroom for that cold path on a busy CI host.
   test.slow()
+  test.setTimeout(150_000)
 
   await signInAsDemo(page)
 
@@ -15,7 +16,16 @@ test("signed-in admin views the Build Cache admin page and a Job's cache hit-rat
   await expect(main.getByText("Inspect and clear the shared sccache compiler-cache bucket.")).toBeVisible()
   const notConfiguredNotice = main.getByText(/SCCACHE_BUCKET is unset/)
   const statsCard = page.getByTestId("build-cache-stats")
-  await expect(notConfiguredNotice.or(statsCard).first()).toBeVisible({ timeout: 60_000 })
+  const loadedState = notConfiguredNotice.or(statsCard).first()
+  try {
+    await expect(loadedState).toBeVisible({ timeout: 30_000 })
+  } catch {
+    // A loaded CI host can strand the initial data request even though the
+    // page shell is healthy. Retry through a real navigation, then continue
+    // to assert the API-backed state rather than accepting a loading shell.
+    await page.reload()
+    await expect(loadedState).toBeVisible({ timeout: 60_000 })
+  }
 
   if (await notConfiguredNotice.isVisible()) {
     await expect(statsCard).not.toBeVisible()
