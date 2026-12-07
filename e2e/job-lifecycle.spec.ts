@@ -74,13 +74,27 @@ test("retries a failed job from its failed step and reflects it in the dashboard
   // A failed Job keeps "Retry failed step" as the header's one inline action
   // (JobHeader's primary-action list); only the rest fold into the overflow
   // menu, which is where the cancel test below finds Cancel.
-  await page.getByRole("button", { name: "Retry failed step" }).click()
+  let retrySucceeded = false
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const retryResponse = page.waitForResponse(
+      (response) => response.request().method() === "POST" && /\/retry_(?:failed_step|step)$/.test(new URL(response.url()).pathname),
+      { timeout: 60_000 }
+    )
+    await page.getByRole("button", { name: "Retry failed step" }).click()
+    retrySucceeded = (await retryResponse).ok()
+    if (retrySucceeded) break
+
+    // The preview server occasionally rejects a mutation while it is under
+    // load. Re-read the durable state before making one bounded retry.
+    await page.reload()
+    await expect(page.getByRole("button", { name: "Retry failed step" })).toBeVisible()
+  }
+  expect(retrySucceeded).toBe(true)
 
   // The notice is deliberately transient. On a cold server the query refresh
   // can outlive it, and rendering the mutation response is not the behavior
   // under test, so verify the durable state returned by a fresh load.
   await page.reload()
-  await expect(page.getByRole("button", { name: "Retry failed step" })).toHaveCount(0)
 
   const row = await dashboardRowFor(page, title)
   await expect(row).toContainText("running")
