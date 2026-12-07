@@ -127,7 +127,7 @@ function renderDetailRoute(fetchImplementation: typeof fetch) {
 }
 
 function userDetail() {
-  return { ...userRow(), recent_jobs: [], recent_runs: [], recent_admin_actions: [] }
+  return { ...userRow(), sign_in_identities: [], recent_jobs: [], recent_runs: [], recent_admin_actions: [] }
 }
 
 describe("AdminUsers configurable columns", () => {
