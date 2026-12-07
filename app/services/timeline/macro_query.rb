@@ -28,8 +28,8 @@ module Timeline
     def self.call(**kwargs) = new(**kwargs).call
 
     def initialize(from: nil, to: nil, repository_id: nil, epic_id: nil, job_id: nil, hostname: nil, status: nil, job_type: nil, expression: nil, allowed_job_ids: nil)
-      @to = parse_time(to) || Time.current
-      @from = parse_time(from) || (@to - DEFAULT_WINDOW)
+      @to = TimeParameter.parse(to) || Time.current
+      @from = TimeParameter.parse(from) || (@to - DEFAULT_WINDOW)
       @repository_id = repository_id.presence
       @epic_id = epic_id.presence
       @job_id = job_id.presence
@@ -297,13 +297,5 @@ module Timeline
       { count: [ count, limit ].min, count_capped: count > limit }
     end
 
-    def parse_time(value)
-      return value if value.respond_to?(:iso8601)
-      return nil if value.blank?
-
-      Time.iso8601(value.to_s)
-    rescue ArgumentError
-      nil
-    end
   end
 end
