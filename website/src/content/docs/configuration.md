@@ -845,6 +845,7 @@ needs durable workspace storage because it manages clones and worktrees.
 | `SYRUS_MAILER_FROM` | No | From address for password reset and invitation email; defaults to `Syrus <noreply@$SYRUS_APP_HOST>` |
 | `SYRUS_ALERT_WEBHOOK_URL` | No | JSON webhook URL for alarm-severity SystemAlerts; repeated alerts are deduplicated by dismissal key |
 | `SYRUS_ALERT_EMAIL_TO` | No | Comma-separated email recipients for alarm-severity SystemAlerts |
+| `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | No | Enables the Authelia sign-in plugin when all three are set. Register `https://<syrus-host>/auth/authelia/callback` (including any route prefix) for authorization code flow with S256 PKCE and `client_secret_basic`. |
 | `SMTP_ADDRESS` | No | Enables SMTP delivery for password reset and invitation email when set |
 | `SMTP_PORT` | No | SMTP port; defaults to `587` |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | No | SMTP credentials, when required by the server |

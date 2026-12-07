@@ -304,6 +304,7 @@
     "info_role": "Rolle",
     "info_github_api_blocked": "GitHub-API blockiert",
     "info_created": "Erstellt",
+    "info_sign_in_identities": "Verknüpfte Anmeldeidentitäten",
     "info_agent_provider": "Agent-Anbieter",
     "info_codex_auth_mode": "Codex-Authentifizierungsmodus",
     "info_max_turns": "Maximale Züge",
