@@ -296,6 +296,5 @@ module Timeline
     def capped_count_result(count, limit)
       { count: [ count, limit ].min, count_capped: count > limit }
     end
-
   end
 end

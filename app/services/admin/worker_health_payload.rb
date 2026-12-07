@@ -275,6 +275,5 @@ module Admin
     def worker_health_scalar_columns
       WorkerHostHealthSample.column_names - [ "raw_metrics" ]
     end
-
   end
 end
