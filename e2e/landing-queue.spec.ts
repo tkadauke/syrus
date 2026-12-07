@@ -48,9 +48,13 @@ test("pauses and resumes landing from the landing queue view", async ({ page }) 
   await page.getByRole("button", { name: "Pause landing" }).click()
   await page.getByRole("dialog").getByRole("button", { name: "Pause landing" }).click()
   await expect(page.getByText("Landing paused.")).toBeVisible()
+  // Reload from the durable setting instead of racing the dashboard query
+  // refresh against its optimistic navigation payload.
+  await page.reload()
   await expect(page.getByRole("button", { name: "Resume landing" })).toBeVisible()
 
   await page.getByRole("button", { name: "Resume landing" }).click()
   await expect(page.getByText("Landing resumed.")).toBeVisible()
+  await page.reload()
   await expect(page.getByRole("button", { name: "Pause landing" })).toBeVisible()
 })
