@@ -336,15 +336,12 @@ module Api
         def approve
           job = find_mutable_job
           return unless authorize_job_mutation!(job)
-          unless job.auto_merge_enabled? || Jobs::ApprovalCommand.applied?(job:, user: Current.user)
-            return render_error("validation_failed", lifecycle_t("auto_merge_disabled", slug: job.repository.slug), status: :unprocessable_content)
-          end
           if params[:expected_revision].present? && params[:expected_revision].to_i != job.reload.entity_revision &&
               !Jobs::ApprovalCommand.applied?(job:, user: Current.user)
             return render_error("stale_job", I18n.t("api.base.stale_job"), status: :conflict)
           end
 
-          result = Jobs::ApprovalCommand.call(job:, user: Current.user)
+          result = Jobs::ApprovalCommand.call(job:, user: Current.user, require_auto_merge: true)
           if result.retryable?
             return render_error("approval_retryable", lifecycle_t("approval_retryable"), status: :service_unavailable)
           end
@@ -357,6 +354,8 @@ module Api
           end
           changed = result.landing_workflow ? [ "state", "approval", "workflows", "runs" ] : [ "state", "approval" ]
           render_job(result.job.reload, message:, changed:)
+        rescue Jobs::ApprovalCommand::AutoMergeDisabled
+          render_error("validation_failed", lifecycle_t("auto_merge_disabled", slug: job.repository.slug), status: :unprocessable_content)
         rescue ArgumentError => e
           render_error("validation_failed", lifecycle_t("approval_forbidden"), status: :unprocessable_content)
         end
