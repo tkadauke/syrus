@@ -54,6 +54,20 @@ RSpec.describe Jobs::ApprovalCommand do
     expect(LandingQueueProcessor).not_to have_received(:try_land!)
   end
 
+  it "checks auto-merge eligibility after locking and reloading the Job" do
+    original_reload = job.method(:reload)
+    allow(job).to receive(:reload).with(lock: true) do
+      repository.update!(auto_merge_enabled: false)
+      original_reload.call(lock: true)
+    end
+
+    expect { described_class.call(job:, user:, require_auto_merge: true) }
+      .to raise_error(described_class::AutoMergeDisabled, /auto-merge is disabled/)
+    expect(Job.find(job.id)).to be_implemented
+    expect(job.job_approvals).to be_empty
+    expect(LandingQueueProcessor).not_to have_received(:try_land!)
+  end
+
   it "does not treat an approval withdrawn by competing feedback as committed" do
     described_class.call(job:, user:, perform_side_effects: false)
     job.reload.unapprove!

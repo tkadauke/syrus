@@ -64,6 +64,40 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     JSON.parse(response.dig(:result, :content, 0, :text), symbolize_names: true)
   end
 
+  it "returns the durable approval receipt from a repeated chat approval" do
+    job = Factories.job_record(repository:, state: "implemented")
+
+    first = call_tool("approve_job", job_id: job.id)
+    second = call_tool("approve_job", job_id: job.id)
+
+    expect(payload(first)).to include(job_id: job.id, new_state: "approved", receipt: "approved")
+    expect(payload(second)).to include(job_id: job.id, new_state: "approved", receipt: "already_applied")
+    expect(job.job_approvals.where(user:).count).to eq(1)
+  end
+
+  it "returns an actionable chat error for retryable approval contention" do
+    job = Factories.job_record(repository:, state: "implemented")
+    result = Jobs::ApprovalCommand::Result.new(
+      status: :retryable, job:, approval_created: false, landing_workflow: nil, github_message: nil
+    )
+    allow(Jobs::ApprovalCommand).to receive(:call).and_return(result)
+
+    response = call_tool("approve_job", job_id: job.id)
+
+    expect(response.dig(:result, :isError)).to be(true)
+    expect(response.dig(:result, :content, 0, :text)).to include("temporarily blocked by database contention; retry")
+  end
+
+  it "returns a chat validation error when approval is not permitted" do
+    job = Factories.job_record(repository:, state: "queued")
+
+    response = call_tool("approve_job", job_id: job.id)
+
+    expect(response.dig(:result, :isError)).to be(true)
+    expect(response.dig(:result, :content, 0, :text)).to include("approval is not permitted")
+    expect(job.reload).to be_queued
+  end
+
   # RetryWorkflowEligibility requires a prior initial workflow run before a
   # Job is eligible for a retry workflow, so retry_job specs need a Job whose
   # initial workflow has actually run rather than the bare Factories.job(_record).

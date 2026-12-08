@@ -3,6 +3,8 @@ module Jobs
   # The receipt is derived from durable state, so a retry after a lost response
   # reports the approval that committed instead of attempting it a second time.
   class ApprovalCommand
+    class AutoMergeDisabled < ArgumentError; end
+
     Result = Data.define(:status, :job, :approval_created, :landing_workflow, :github_message) do
       def success? = status.in?([ :approved, :already_applied, :approval_recorded ])
       def transitioned? = status == :approved
@@ -16,8 +18,8 @@ module Jobs
       ActiveRecord::ConnectionNotEstablished
     ].freeze
 
-    def self.call(job:, user:, via: "operator", evidence: {}, perform_side_effects: true)
-      new(job:, user:, via:, evidence:, perform_side_effects:).call
+    def self.call(job:, user:, via: "operator", evidence: {}, perform_side_effects: true, require_auto_merge: false)
+      new(job:, user:, via:, evidence:, perform_side_effects:, require_auto_merge:).call
     end
 
     def self.applied?(job:, user:)
@@ -26,12 +28,13 @@ module Jobs
         durable.approval_recorded? && durable.state.in?(%w[approved landing closed])
     end
 
-    def initialize(job:, user:, via:, evidence:, perform_side_effects:)
+    def initialize(job:, user:, via:, evidence:, perform_side_effects:, require_auto_merge:)
       @job = job
       @user = user
       @via = via
       @evidence = evidence
       @perform_side_effects = perform_side_effects
+      @require_auto_merge = require_auto_merge
     end
 
     def call
@@ -58,6 +61,9 @@ module Jobs
           next
         end
 
+        if @require_auto_merge && !@job.auto_merge_enabled?
+          raise AutoMergeDisabled, "auto-merge is disabled for #{@job.repository.slug}"
+        end
         raise ArgumentError, "approval is not permitted" unless @job.can_add_job_approval?(@user)
 
         approval = @job.job_approvals.find_or_initialize_by(user: @user)
