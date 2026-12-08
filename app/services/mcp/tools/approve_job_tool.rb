@@ -42,15 +42,15 @@ module Mcp::Tools
 
         unless bulk
           job = jobs.first
-          return Mcp::Tools.invalid("job must be in implemented state") unless job.implemented?
-
           previous_state = job.state
           autonomy = server_context[:coworker_job_autonomy]
-          job.approve!(via: "operator", by_user: chat_session.user)
+          result = Jobs::ApprovalCommand.call(job:, user: chat_session.user)
+          return Mcp::Tools.invalid("approval is temporarily blocked by database contention; retry") if result.retryable?
           actor = McpToolContext.from_server_context(server_context).agent_actor
           actor.record_job_autonomy!(authorization: autonomy, job:) if autonomy && actor&.respond_to?(:record_job_autonomy!)
 
-          return Mcp::Tools.success(job_id: job.id, previous_state: previous_state, new_state: job.reload.state)
+          return Mcp::Tools.success(job_id: job.id, previous_state: previous_state, new_state: result.job.state,
+            receipt: result.status.to_s)
         end
 
         not_implemented = jobs.reject(&:implemented?)
@@ -65,6 +65,8 @@ module Mcp::Tools
         bulk_action_response(group: group, message: "Approve #{jobs.size} Jobs?")
       rescue ActiveRecord::RecordInvalid => e
         invalid_record(e)
+      rescue ArgumentError => e
+        Mcp::Tools.invalid(e.message)
       end
     end
   end

@@ -896,6 +896,40 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(job.approval_withdrawn_at).to be_nil
   end
 
+  it "returns a truthful retryable response instead of a raw 500 on approval lock contention" do
+    job.update!(state: "implemented")
+    finish_work_units_for(job)
+    result = Jobs::ApprovalCommand::Result.new(
+      status: :retryable, job:, approval_created: false, landing_workflow: nil, github_message: nil
+    )
+    allow(Jobs::ApprovalCommand).to receive(:call).and_return(result)
+
+    post app_job_path(job, "approve"), as: :json
+
+    expect(response).to have_http_status(:service_unavailable)
+    expect(parse_body).to include(
+      "error" => include(
+        "code" => "approval_retryable",
+        "message" => include("retry the approval")
+      )
+    )
+  end
+
+  it "accepts a stale retry when that user's approval already committed" do
+    job.update!(state: "implemented")
+    finish_work_units_for(job)
+    stale_revision = job.entity_revision
+
+    post app_job_path(job, "approve"), params: { expected_revision: stale_revision }, as: :json
+    expect(response).to have_http_status(:ok)
+
+    post app_job_path(job, "approve"), params: { expected_revision: stale_revision }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(parse_body.fetch("message")).to include("already approved")
+    expect(job.job_approvals.where(user:).count).to eq(1)
+  end
+
   it "closes an implemented investigation job as reviewed" do
     investigation_job = Factories.job_record(
       repository: repo, issue_number: nil, kind: "direct", investigation: true, state: "implemented"
