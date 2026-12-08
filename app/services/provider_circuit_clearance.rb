@@ -35,36 +35,15 @@ class ProviderCircuitClearance
   end
 
   def record_positive_evidence!
-    if provider == "codex"
-      return ProviderAvailabilityEvidence.record_codex_success!(
-        user: target_user,
-        provider_account: target_user.default_provider_account(provider),
-        source: "operator_circuit_repair",
-        observed_at: Time.current,
-        details: {
-          mode: mode,
-          reason: reason,
-          positive_evidence: positive_evidence,
-          retry_after: parsed_retry_after&.iso8601,
-          repaired_by_user_id: user.id
-        }
-      )
-    end
-
-    ProviderAvailabilityEvidence.create!(
-      user: target_user,
+    EvidenceRecorder.for(provider).new(
       provider: provider,
-      status: "available",
-      source: "operator_circuit_repair",
-      observed_at: Time.current,
-      details: ProviderAvailabilityEvidence.sanitized_details(
-        mode: mode,
-        reason: reason,
-        positive_evidence: positive_evidence,
-        retry_after: parsed_retry_after&.iso8601,
-        repaired_by_user_id: user.id
-      )
-    )
+      target_user: target_user,
+      mode: mode,
+      reason: reason,
+      positive_evidence: positive_evidence,
+      retry_after: parsed_retry_after,
+      repaired_by_user_id: user.id
+    ).record!
   end
 
   def unrepaired_structured_quota_evidence?
