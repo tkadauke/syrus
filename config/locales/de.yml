@@ -1154,6 +1154,8 @@ de:
       landing_enqueued: "Landing-Workflow eingereiht."
       approved: "Job genehmigt."
       approval_recorded: "Genehmigung erfasst."
+      approval_already_applied: "Der Job war bereits genehmigt."
+      approval_retryable: "Die Genehmigung konnte die Datenbanksperre nicht erhalten. Es wurde kein Landing gestartet; versuche die Genehmigung erneut."
       unapprove_unavailable: "Nur genehmigte Jobs, die noch nicht mit dem Landing begonnen haben, können zurückgenommen werden."
       unapproved: "Job-Genehmigung zurückgenommen."
       close_investigation_unavailable: "Nur umgesetzte Untersuchungs-Jobs können als überprüft geschlossen werden."

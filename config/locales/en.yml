@@ -1214,6 +1214,8 @@ en:
       landing_enqueued: "Landing workflow enqueued."
       approved: "Job approved."
       approval_recorded: "Approval recorded."
+      approval_already_applied: "Job was already approved."
+      approval_retryable: "Approval could not acquire the database lock. No landing work was started; retry the approval."
       unapprove_unavailable: "Only approved Jobs that have not started landing can be unapproved."
       unapproved: "Job unapproved."
       close_investigation_unavailable: "Only implemented investigation Jobs can be closed as reviewed."

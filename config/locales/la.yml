@@ -1154,6 +1154,8 @@ la:
       landing_enqueued: "Fluxus descensus in ordinem positus est."
       approved: "Opus probatum est."
       approval_recorded: "Approbatio relata est."
+      approval_already_applied: "Job iam approbatum erat."
+      approval_retryable: "Approbatio claustrum datorum adipisci non potuit. Nullus descensus inceptus est; approbationem iterum tenta."
       unapprove_unavailable: "Sola opera probata quae descensum nondum inceperunt improbari possunt."
       unapproved: "Opus improbatum est."
       close_investigation_unavailable: "Sola opera investigationis effecta, tamquam recognita, claudi possunt."
