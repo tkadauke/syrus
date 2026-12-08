@@ -137,6 +137,7 @@ class MuseInvocation
           on_output_line: ->(line) do
             exec_jsonl << line
             exec_jsonl << "\n" unless line.end_with?("\n")
+            metadata[:saw_structured_event] ||= structured_event?(line)
             update = process_event(line, log_sink)
             metadata.merge!(update.compact) if update
           end
@@ -155,6 +156,12 @@ class MuseInvocation
         log_sink: log_sink,
         stop_requested: -> { stop_requested.call || @required_mcp_failed }
       )
+      transcript[:jsonl] = failure_transcript_jsonl(
+        primary_detail: metadata[:final_text],
+        outcome: metadata[:outcome],
+        session_id: metadata[:session_id],
+        export_failure: transcript[:export_failure]
+      ) if metadata[:is_error] && (transcript[:jsonl].blank? || !metadata[:saw_structured_event])
 
       Syrus::Host::InvocationResult.new(
         turns: metadata[:turns],
@@ -193,8 +200,15 @@ class MuseInvocation
       output_tokens: nil,
       cache_creation_input_tokens: nil,
       cache_read_input_tokens: nil,
-      startup_output: nil
+      startup_output: nil,
+      saw_structured_event: false
     }
+  end
+
+  def structured_event?(line)
+    JSON.parse(line.strip).is_a?(Hash)
+  rescue JSON::ParserError
+    false
   end
 
   def muse_env(workspace_path, muse_home: nil)
@@ -826,7 +840,11 @@ class MuseInvocation
     metadata.merge!(classified_failure(detail))
     return if metadata[:outcome].in?([ Syrus::Host::ProviderUsageLimit::OUTCOME, Syrus::Host::ProviderAuthFailure::OUTCOME ])
 
-    metadata[:outcome] = metadata[:startup_output].present? ? "error" : process_failure_outcome(runner_result)
+    metadata[:outcome] = if runner_result.success?
+      "error"
+    else
+      process_failure_outcome(runner_result)
+    end
   end
 
   def cleanup_timeout?(metadata, runner_result)
@@ -834,8 +852,8 @@ class MuseInvocation
   end
 
   def capture_transcript(workspace_path:, session_id:, policy:, transcript_dir:, exec_jsonl:, log_sink:, stop_requested:)
-    return { jsonl: exec_jsonl.presence, path: nil } if policy == :exec_jsonl
-    return { jsonl: exec_jsonl.presence, path: nil } if session_id.blank?
+    return { jsonl: redacted_exec_jsonl(exec_jsonl).presence, path: nil, export_failure: nil } if policy == :exec_jsonl
+    return { jsonl: redacted_exec_jsonl(exec_jsonl).presence, path: nil, export_failure: nil } if session_id.blank?
 
     FileUtils.mkdir_p(transcript_dir)
     path = File.join(transcript_dir, "muse-#{session_id}-#{policy}.jsonl")
@@ -856,32 +874,34 @@ class MuseInvocation
     ).run
 
     if result.success? && File.exist?(path)
-      { jsonl: File.read(path), path: path }
+      { jsonl: File.read(path), path: path, export_failure: nil }
     else
-      log_sink.call(
-        "[muse transcript] export failed (#{process_failure_outcome(result)}); falling back to exec JSONL",
-        kind: "system"
-      )
-      { jsonl: exec_jsonl.presence, path: nil }
+      failure = "Muse transcript export failed (#{process_failure_outcome(result)}); falling back to exec JSONL."
+      log_sink.call("[muse transcript] #{failure.delete_prefix('Muse transcript ').delete_suffix('.')}", kind: "system")
+      { jsonl: transcript_with_export_failure(exec_jsonl, failure), path: nil, export_failure: failure }
     end
   rescue Errno::ENOENT
-    log_sink.call(
-      "[muse transcript] export command unavailable; falling back to exec JSONL",
-      kind: "system"
-    )
-    { jsonl: exec_jsonl.presence, path: nil }
+    failure = "Muse transcript export command unavailable; falling back to exec JSONL."
+    log_sink.call("[muse transcript] #{failure.delete_prefix('Muse transcript ').delete_suffix('.')}", kind: "system")
+    { jsonl: transcript_with_export_failure(exec_jsonl, failure), path: nil, export_failure: failure }
   end
 
   def process_start_failure(error)
+    detail = sanitize("Muse process failed to start: #{error.message}")
     Syrus::Host::InvocationResult.new(
       turns: nil,
       exit_status: nil,
       timed_out: false,
       is_error: true,
       outcome: "process_failed",
-      final_text: sanitize("Muse process failed to start: #{error.message}"),
+      final_text: detail,
       session_id: @session_id,
-      transcript_jsonl: nil,
+      transcript_jsonl: failure_transcript_jsonl(
+        primary_detail: detail,
+        outcome: "process_failed",
+        session_id: @session_id,
+        export_failure: nil
+      ),
       transcript_path: nil,
       process_outcome: "process_failed",
       silent_timed_out: false,
@@ -943,9 +963,49 @@ class MuseInvocation
   end
 
   def sanitize(text)
-    sanitized = text.to_s
+    redact(text).safe_byteslice(0, STARTUP_ERROR_MAX_BYTES)
+  end
+
+  def redact(text)
+    sanitized = CommandRedactor.redact(text.to_s)
     sanitized = sanitized.gsub(@api_key, "[redacted]") if @api_key.present?
-    sanitized.safe_byteslice(0, STARTUP_ERROR_MAX_BYTES)
+    sanitized
+  end
+
+  def redacted_exec_jsonl(exec_jsonl)
+    redact(exec_jsonl)
+  end
+
+  def failure_transcript_jsonl(primary_detail:, outcome:, session_id:, export_failure:)
+    events = [
+      {
+        record_type: "event",
+        payload_type: "run.terminal.failed",
+        payload: {
+          outcome: outcome,
+          message: sanitize(primary_detail),
+          session_id: session_id
+        }.compact
+      }
+    ]
+    if export_failure.present?
+      events << {
+        record_type: "event",
+        payload_type: "syrus.transcript.export_failed",
+        payload: { message: sanitize(export_failure) }
+      }
+    end
+    events.map(&:to_json).join("\n") << "\n"
+  end
+
+  def transcript_with_export_failure(exec_jsonl, failure)
+    transcript = redacted_exec_jsonl(exec_jsonl)
+    transcript << "\n" if transcript.present? && !transcript.end_with?("\n")
+    transcript << {
+      record_type: "event",
+      payload_type: "syrus.transcript.export_failed",
+      payload: { message: sanitize(failure) }
+    }.to_json << "\n"
   end
 
   def current_run = Thread.current[:syrus_current_run]
