@@ -42,7 +42,7 @@ module Jobs
       return result unless result.success? && @perform_side_effects
 
       github_message = Job::ApprovalPropagator.approve(result.job, user: @user).message if result.transitioned?
-      landing_workflow = LandingQueueProcessor.try_land!(result.job) if result.job.approved?
+      landing_workflow = LandingQueueProcessor.try_land!(result.job) if result.transitioned? && result.job.approved?
       Result.new(**result.to_h.merge(job: result.job.reload, github_message:, landing_workflow:))
     rescue *RETRYABLE_DATABASE_ERRORS
       reconcile_after_ambiguous_database_failure

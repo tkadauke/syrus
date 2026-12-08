@@ -21,7 +21,7 @@ RSpec.describe Jobs::ApprovalCommand do
     expect(job.reload).to be_approved
     expect(job.job_approvals.where(user:).count).to eq(1)
     expect(Job::ApprovalPropagator).to have_received(:approve).once
-    expect(LandingQueueProcessor).to have_received(:try_land!).twice
+    expect(LandingQueueProcessor).to have_received(:try_land!).once
   end
 
   it "reconciles a timeout raised after the approval commit as success" do
