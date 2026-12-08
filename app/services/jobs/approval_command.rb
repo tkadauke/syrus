@@ -76,7 +76,7 @@ module Jobs
         end
         approval.save!
 
-        if (@user.admin? || @job.approval_satisfied?) && @job.may_approve?
+        if approval_transition_satisfied? && @job.may_approve?
           @job.approve!(via: @via, by_user: @user, evidence: @evidence)
           status = :approved
         else
@@ -96,6 +96,11 @@ module Jobs
     def stale_withdrawn?(approval)
       @job.approval_withdrawn? && approval.approved_at.present? &&
         approval.approved_at <= @job.approval_withdrawn_at
+    end
+
+    def approval_transition_satisfied?
+      policy = ReviewPolicies.for(@job.repository.review_policy).new(@job)
+      policy.satisfied? || (@user.admin? && !policy.multi_person?)
     end
 
     def reconcile_after_ambiguous_database_failure
