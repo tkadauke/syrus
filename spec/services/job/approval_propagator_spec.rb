@@ -126,6 +126,30 @@ RSpec.describe Job::ApprovalPropagator do
       expect(result.message).to include("GitHub review failed")
       expect(job.reload.approval_evidence).to eq({})
     end
+
+    it "keeps a posted review successful when landing locks the review-id bookkeeping write" do
+      AppSetting.current.update!(github_app_id: 123, github_app_slug: "operator-syrus")
+      installation = Factories.installation(user: user, account_login: "acme")
+      repository.update!(installation: installation)
+      job.update!(pr_number: 123)
+      bot_client = instance_double(GithubClient)
+      allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(read_client)
+      allow(read_client).to receive(:pull_request)
+        .with("acme/widgets", 123, bypass_cache: true)
+        .and_return(Struct.new(:user).new(Struct.new(:login).new("someone-else")))
+      allow(GithubClient).to receive(:for).with(repository: repository, user: nil).and_return(bot_client)
+      allow(bot_client).to receive(:create_pr_review).and_return(Struct.new(:id).new(111))
+      allow(job).to receive(:save!).and_raise(ActiveRecord::LockWaitTimeout, "Lock wait timeout exceeded")
+
+      expect(Rails.logger).to receive(:warn).with(
+        /could not record GitHub review id.*ActiveRecord::LockWaitTimeout.*Lock wait timeout exceeded/
+      )
+
+      result = described_class.approve(job, user: user)
+
+      expect(result).to be_success
+      expect(result.message).to eq("GitHub review left.")
+    end
   end
 
   describe ".dismiss" do
