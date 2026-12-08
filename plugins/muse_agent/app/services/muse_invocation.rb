@@ -138,6 +138,7 @@ class MuseInvocation
             exec_jsonl << line
             exec_jsonl << "\n" unless line.end_with?("\n")
             metadata[:saw_structured_event] ||= structured_event?(line)
+            metadata[:saw_terminal_event] ||= terminal_event?(line)
             update = process_event(line, log_sink)
             metadata.merge!(update.compact) if update
           end
@@ -157,11 +158,12 @@ class MuseInvocation
         stop_requested: -> { stop_requested.call || @required_mcp_failed }
       )
       transcript[:jsonl] = failure_transcript_jsonl(
+        transcript_jsonl: metadata[:saw_structured_event] ? transcript[:jsonl] : nil,
         primary_detail: metadata[:final_text],
         outcome: metadata[:outcome],
         session_id: metadata[:session_id],
         export_failure: transcript[:export_failure]
-      ) if metadata[:is_error] && (transcript[:jsonl].blank? || !metadata[:saw_structured_event])
+      ) if metadata[:is_error] && !metadata[:saw_terminal_event]
 
       Syrus::Host::InvocationResult.new(
         turns: metadata[:turns],
@@ -201,8 +203,20 @@ class MuseInvocation
       cache_creation_input_tokens: nil,
       cache_read_input_tokens: nil,
       startup_output: nil,
-      saw_structured_event: false
+      saw_structured_event: false,
+      saw_terminal_event: false
     }
+  end
+
+  def terminal_event?(line)
+    event = JSON.parse(line.strip)
+    return false unless event.is_a?(Hash)
+
+    (event["payload_type"].presence || event["type"].presence).in?(
+      [ "run.terminal.completed", "run.terminal.failed", "run.terminal.error" ]
+    )
+  rescue JSON::ParserError
+    false
   end
 
   def structured_event?(line)
@@ -897,6 +911,7 @@ class MuseInvocation
       final_text: detail,
       session_id: @session_id,
       transcript_jsonl: failure_transcript_jsonl(
+        transcript_jsonl: nil,
         primary_detail: detail,
         outcome: "process_failed",
         session_id: @session_id,
@@ -976,32 +991,34 @@ class MuseInvocation
     redact(exec_jsonl)
   end
 
-  def failure_transcript_jsonl(primary_detail:, outcome:, session_id:, export_failure:)
-    events = [
-      {
-        record_type: "event",
-        payload_type: "run.terminal.failed",
-        payload: {
-          outcome: outcome,
-          message: sanitize(primary_detail),
-          session_id: session_id
-        }.compact
-      }
-    ]
-    if export_failure.present?
-      events << {
-        record_type: "event",
-        payload_type: "syrus.transcript.export_failed",
-        payload: { message: sanitize(export_failure) }
-      }
-    end
-    events.map(&:to_json).join("\n") << "\n"
+  def failure_transcript_jsonl(transcript_jsonl:, primary_detail:, outcome:, session_id:, export_failure:)
+    transcript = transcript_jsonl.to_s.dup
+    export_event = transcript_export_failure_event(export_failure)
+    transcript = transcript.delete_suffix(export_event) if export_event.present?
+    transcript << "\n" if transcript.present? && !transcript.end_with?("\n")
+    transcript << {
+      record_type: "event",
+      payload_type: "run.terminal.failed",
+      payload: {
+        outcome: outcome,
+        message: sanitize(primary_detail),
+        session_id: session_id
+      }.compact
+    }.to_json << "\n"
+    transcript << export_event if export_event.present?
+    transcript
   end
 
   def transcript_with_export_failure(exec_jsonl, failure)
     transcript = redacted_exec_jsonl(exec_jsonl)
     transcript << "\n" if transcript.present? && !transcript.end_with?("\n")
-    transcript << {
+    transcript << transcript_export_failure_event(failure)
+  end
+
+  def transcript_export_failure_event(failure)
+    return "" if failure.blank?
+
+    {
       record_type: "event",
       payload_type: "syrus.transcript.export_failed",
       payload: { message: sanitize(failure) }

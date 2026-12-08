@@ -568,6 +568,19 @@ RSpec.describe MuseInvocation do
     expect(result.transcript_jsonl).to include("process exited with status 42")
   end
 
+  it "appends the inferred process failure after nonterminal structured events" do
+    lines = [
+      { record_type: "event", payload_type: "run.started", payload: { session_id: "muse-session" } }.to_json
+    ]
+    stub_process_runners(lines: lines, exit_status: 42)
+
+    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+
+    events = result.transcript_jsonl.lines.map { |line| JSON.parse(line) }
+    expect(events.map { |event| event.fetch("payload_type") }).to eq([ "run.started", "run.terminal.failed" ])
+    expect(events.last.dig("payload", "message")).to include("process exited with status 42")
+  end
+
   it "keeps bounded redacted launcher output for a nonzero exit without a terminal event" do
     stub_process_runners(lines: [ "launcher rejected muse-secret #{'x' * 5000}" ], exit_status: 17)
 
