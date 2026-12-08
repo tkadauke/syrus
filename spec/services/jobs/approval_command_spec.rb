@@ -1,0 +1,90 @@
+require "rails_helper"
+
+RSpec.describe Jobs::ApprovalCommand do
+  let(:user) { Factories.user }
+  let(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
+  let(:job) { Factories.job_record(user:, repository:, state: "implemented") }
+
+  before do
+    allow(Job::ApprovalPropagator).to receive(:approve).and_return(
+      Job::ApprovalPropagator::Result.new(message: nil, status: :skipped)
+    )
+    allow(LandingQueueProcessor).to receive(:try_land!).and_return(nil)
+  end
+
+  it "persists one approval and returns the same durable receipt on retry" do
+    first = described_class.call(job:, user:)
+    second = described_class.call(job: job.reload, user:)
+
+    expect(first.status).to eq(:approved)
+    expect(second.status).to eq(:already_applied)
+    expect(job.reload).to be_approved
+    expect(job.job_approvals.where(user:).count).to eq(1)
+    expect(Job::ApprovalPropagator).to have_received(:approve).once
+    expect(LandingQueueProcessor).to have_received(:try_land!).twice
+  end
+
+  it "reconciles a timeout raised after the approval commit as success" do
+    original = job.method(:reload)
+    calls = 0
+    allow(job).to receive(:reload) do |**kwargs|
+      value = original.call(**kwargs)
+      calls += 1
+      raise ActiveRecord::LockWaitTimeout, "response lost" if calls == 2
+      value
+    end
+
+    result = described_class.call(job:, user:)
+
+    expect(result.status).to eq(:already_applied)
+    expect(result.job).to be_approved
+    expect(result.job.job_approvals.where(user:).count).to eq(1)
+    expect(LandingQueueProcessor).not_to have_received(:try_land!)
+  end
+
+  it "returns a retryable receipt and starts no landing when the row lock times out before commit" do
+    allow(job).to receive(:reload).with(lock: true)
+      .and_raise(ActiveRecord::LockWaitTimeout, "lock wait timeout")
+
+    result = described_class.call(job:, user:)
+
+    expect(result).to be_retryable
+    expect(Job.find(job.id)).to be_implemented
+    expect(job.job_approvals).to be_empty
+    expect(LandingQueueProcessor).not_to have_received(:try_land!)
+  end
+
+  it "does not treat an approval withdrawn by competing feedback as committed" do
+    described_class.call(job:, user:, perform_side_effects: false)
+    job.reload.unapprove!
+
+    expect(described_class.applied?(job: job.reload, user:)).to be(false)
+  end
+
+  it "reuses the evidence row when feedback withdraws approval before a retry" do
+    described_class.call(job:, user:, perform_side_effects: false)
+    first_approved_at = job.job_approvals.find_by!(user:).approved_at
+    job.reload.unapprove!
+
+    result = described_class.call(job: job.reload, user:, perform_side_effects: false)
+
+    expect(result.status).to eq(:approved)
+    expect(job.reload).to be_approved
+    expect(job.job_approvals.where(user:).count).to eq(1)
+    expect(job.job_approvals.find_by!(user:).approved_at).to be > first_approved_at
+  end
+
+  it "reads back landing state when automatic landing races the response" do
+    allow(LandingQueueProcessor).to receive(:try_land!) do |approved_job|
+      approved_job.start_landing!
+      approved_job.save!
+      nil
+    end
+
+    result = described_class.call(job:, user:)
+
+    expect(result.status).to eq(:approved)
+    expect(result.job).to be_landing
+    expect(job.job_approvals.where(user:).count).to eq(1)
+  end
+end

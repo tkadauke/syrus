@@ -4,11 +4,10 @@ module PendingActions
 
     def execute
       job = action_permitted_job
-      raise ArgumentError, "job must be in implemented state" unless job.implemented?
-
       progress!("Approving #{job.slug}...")
-      job.approve!(via: "operator", by_user: user)
-      job
+      result = Jobs::ApprovalCommand.call(job:, user: user)
+      raise ArgumentError, "approval is temporarily blocked by database contention; retry" if result.retryable?
+      result.job
     end
 
     def execution_label

@@ -336,49 +336,29 @@ module Api
         def approve
           job = find_mutable_job
           return unless authorize_job_mutation!(job)
-          return if reject_stale_job_revision?(job)
-
-          approved = job.with_lock do
-            job.reload(lock: true)
-            unless job.auto_merge_enabled?
-              render_error("validation_failed", lifecycle_t("auto_merge_disabled", slug: job.repository.slug), status: :unprocessable_content)
-              return
-            end
-            unless job.can_add_job_approval?(Current.user)
-              render_error("validation_failed", lifecycle_t("approval_forbidden"), status: :unprocessable_content)
-              return
-            end
-
-            approval = job.job_approvals.find_or_initialize_by(user: Current.user)
-            stale_withdrawn_approval = job.approval_withdrawn? &&
-              approval.approved_at.present? &&
-              approval.approved_at <= job.approval_withdrawn_at
-            if stale_withdrawn_approval
-              approval.approved_at = Time.current
-            else
-              approval.approved_at ||= Time.current
-            end
-            approval.save!
-            Metrics::ProductUsage.record(:job_approved)
-
-            if job.approval_satisfied? && job.may_approve?
-              job.approve!(via: "operator", by_user: Current.user)
-              true
-            else
-              false
-            end
+          unless job.auto_merge_enabled? || Jobs::ApprovalCommand.applied?(job:, user: Current.user)
+            return render_error("validation_failed", lifecycle_t("auto_merge_disabled", slug: job.repository.slug), status: :unprocessable_content)
+          end
+          if params[:expected_revision].present? && params[:expected_revision].to_i != job.reload.entity_revision &&
+              !Jobs::ApprovalCommand.applied?(job:, user: Current.user)
+            return render_error("stale_job", I18n.t("api.base.stale_job"), status: :conflict)
           end
 
-          unless approved
-            render_job(job.reload, message: lifecycle_t("approval_recorded"), changed: [ "approval" ])
-            return
+          result = Jobs::ApprovalCommand.call(job:, user: Current.user)
+          if result.retryable?
+            return render_error("approval_retryable", lifecycle_t("approval_retryable"), status: :service_unavailable)
           end
 
-          github_note = Job::ApprovalPropagator.approve(job, user: Current.user).message
-          landing_workflow = LandingQueueProcessor.try_land!(job)
-          landing_note = landing_workflow ? lifecycle_t("landing_enqueued") : nil
-          changed = landing_workflow ? [ "state", "approval", "workflows", "runs" ] : [ "state", "approval" ]
-          render_job(job.reload, message: [ lifecycle_t("approved"), github_note, landing_note ].compact.join(" "), changed: changed)
+          message = if result.status == :approval_recorded
+            lifecycle_t("approval_recorded")
+          else
+            landing_note = result.landing_workflow ? lifecycle_t("landing_enqueued") : nil
+            [ lifecycle_t(result.already_applied? ? "approval_already_applied" : "approved"), result.github_message, landing_note ].compact.join(" ")
+          end
+          changed = result.landing_workflow ? [ "state", "approval", "workflows", "runs" ] : [ "state", "approval" ]
+          render_job(result.job.reload, message:, changed:)
+        rescue ArgumentError => e
+          render_error("validation_failed", lifecycle_t("approval_forbidden"), status: :unprocessable_content)
         end
 
         def unapprove

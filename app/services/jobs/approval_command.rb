@@ -1,0 +1,106 @@
+module Jobs
+  # The single, idempotent approval boundary used by human and agent surfaces.
+  # The receipt is derived from durable state, so a retry after a lost response
+  # reports the approval that committed instead of attempting it a second time.
+  class ApprovalCommand
+    Result = Data.define(:status, :job, :approval_created, :landing_workflow, :github_message) do
+      def success? = status.in?([ :approved, :already_applied, :approval_recorded ])
+      def transitioned? = status == :approved
+      def already_applied? = status == :already_applied
+      def retryable? = status == :retryable
+    end
+
+    RETRYABLE_DATABASE_ERRORS = [
+      ActiveRecord::LockWaitTimeout,
+      ActiveRecord::Deadlocked,
+      ActiveRecord::ConnectionNotEstablished
+    ].freeze
+
+    def self.call(job:, user:, via: "operator", evidence: {}, perform_side_effects: true)
+      new(job:, user:, via:, evidence:, perform_side_effects:).call
+    end
+
+    def self.applied?(job:, user:)
+      durable = Job.find(job.id)
+      durable.job_approvals.where(user: user).exists? &&
+        durable.approval_recorded? && durable.state.in?(%w[approved landing closed])
+    end
+
+    def initialize(job:, user:, via:, evidence:, perform_side_effects:)
+      @job = job
+      @user = user
+      @via = via
+      @evidence = evidence
+      @perform_side_effects = perform_side_effects
+    end
+
+    def call
+      result = persist
+      return result unless result.success? && @perform_side_effects
+
+      github_message = Job::ApprovalPropagator.approve(result.job, user: @user).message if result.transitioned?
+      landing_workflow = LandingQueueProcessor.try_land!(result.job) if result.job.approved?
+      Result.new(**result.to_h.merge(job: result.job.reload, github_message:, landing_workflow:))
+    rescue *RETRYABLE_DATABASE_ERRORS
+      reconcile_after_ambiguous_database_failure
+    end
+
+    private
+
+    def persist
+      status = nil
+      approval_created = false
+
+      Job.transaction do
+        @job.reload(lock: true)
+        if applied_to_durable_job?
+          status = :already_applied
+          next
+        end
+
+        raise ArgumentError, "approval is not permitted" unless @job.can_add_job_approval?(@user)
+
+        approval = @job.job_approvals.find_or_initialize_by(user: @user)
+        approval_created = approval.new_record?
+        if stale_withdrawn?(approval)
+          approval.approved_at = Time.current
+        else
+          approval.approved_at ||= Time.current
+        end
+        approval.save!
+
+        if @job.approval_satisfied? && @job.may_approve?
+          @job.approve!(via: @via, by_user: @user, evidence: @evidence)
+          status = :approved
+        else
+          status = :approval_recorded
+        end
+      end
+
+      Metrics::ProductUsage.record(:job_approved) if approval_created
+      Result.new(status:, job: @job.reload, approval_created:, landing_workflow: nil, github_message: nil)
+    end
+
+    def applied_to_durable_job?
+      @job.job_approvals.where(user: @user).exists? &&
+        @job.approval_recorded? && @job.state.in?(%w[approved landing closed])
+    end
+
+    def stale_withdrawn?(approval)
+      @job.approval_withdrawn? && approval.approved_at.present? &&
+        approval.approved_at <= @job.approval_withdrawn_at
+    end
+
+    def reconcile_after_ambiguous_database_failure
+      @job = Job.find(@job.id)
+      return Result.new(status: :already_applied, job: @job, approval_created: false,
+        landing_workflow: nil, github_message: nil) if applied_to_durable_job?
+
+      Result.new(status: :retryable, job: @job, approval_created: false,
+        landing_workflow: nil, github_message: nil)
+    rescue *RETRYABLE_DATABASE_ERRORS
+      Result.new(status: :retryable, job: @job, approval_created: false,
+        landing_workflow: nil, github_message: nil)
+    end
+  end
+end
