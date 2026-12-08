@@ -44,8 +44,7 @@ class Job::ApprovalPropagator
       body: "Approved by @#{user.email_address} via Syrus."
     )
     review_id = review.respond_to?(:id) ? review.id : review[:id]
-    job.approval_evidence = (job.approval_evidence || {}).merge("github_review_id" => review_id) if review_id
-    job.save! if job.changed?
+    persist_review_id(review_id) if review_id
     Result.new(message: "GitHub review left.", status: :success)
   rescue Octokit::Error => e
     Rails.logger.warn("[Job::ApprovalPropagator] GitHub review failed for #{job.slug}: #{e.class}: #{e.message}")
@@ -135,6 +134,20 @@ class Job::ApprovalPropagator
     return nil unless approved
 
     approved.respond_to?(:id) ? approved.id : approved[:id]
+  end
+
+  # The approval is already durable in Syrus and on GitHub before this
+  # bookkeeping write. Landing may lock the Job immediately after approval;
+  # do not turn that successful operator action into a 500 if recording the
+  # review id loses the race. Dismissal can recover by looking up the current
+  # approved review when the id is absent.
+  def persist_review_id(review_id)
+    job.approval_evidence = (job.approval_evidence || {}).merge("github_review_id" => review_id)
+    job.save!
+  rescue ActiveRecord::LockWaitTimeout, ActiveRecord::Deadlocked => e
+    Rails.logger.warn(
+      "[Job::ApprovalPropagator] could not record GitHub review id for #{job.slug}: #{e.class}: #{e.message}"
+    )
   end
 
   def skipped
