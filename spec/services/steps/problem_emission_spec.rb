@@ -12,6 +12,35 @@ require "rails_helper"
 # the RunJob path at all, because RunJob prefixes the reason with the exception
 # class. A train that needed rebuilding was hard-failed instead of deferred.
 RSpec.describe "Step problem emission" do
+  describe "agent provider failure diagnostics" do
+    let(:job) { Factories.job }
+    let(:run) { job.initial_run }
+    let(:handler) { Class.new(Steps::Base) { def call; end }.new(run) }
+
+    it "includes the provider's specific failure detail in the diagnostic input" do
+      result = AgentInvocation::Result.new(
+        turns: nil,
+        exit_status: 42,
+        timed_out: false,
+        is_error: true,
+        outcome: "process_failed",
+        final_text: "Muse process ended without a terminal event: the process exited with status 42.",
+        session_id: "muse-session"
+      )
+
+      error = handler.send(:agent_result_failure, result)
+      CaptureRunDiagnostic.capture(run, error)
+
+      diagnostic = run.reload.run_diagnostic
+      expect(diagnostic.error_message).to include("process exited with status 42")
+      expect(diagnostic.problem_evidence).to include(
+        "outcome" => "process_failed",
+        "final_text" => a_string_including("process exited with status 42")
+      )
+      expect(RunFailureClassifier.classify(run.reload).classification).to eq("provider_transient")
+    end
+  end
+
   describe Steps::Base::StepFailed do
     it "carries no problem when the step made no claim" do
       error = described_class.new("something went wrong")

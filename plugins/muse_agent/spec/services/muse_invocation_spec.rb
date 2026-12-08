@@ -5,13 +5,13 @@ require "open3"
 RSpec.describe MuseInvocation do
   FIXTURE_PATH = File.expand_path("../fixtures/local_mode_echo.jsonl", __dir__)
 
-  def process_result(exit_status: 0, timed_out: false, silent_timed_out: false, stopped: false)
+  def process_result(exit_status: 0, timed_out: false, silent_timed_out: false, stopped: false, operator_killed: false)
     ProcessRunner::Result.new(
       exit_status: exit_status,
       timed_out: timed_out,
       stopped: stopped,
       silent_timed_out: silent_timed_out,
-      operator_killed: false,
+      operator_killed: operator_killed,
       aliveness_failed: false,
       duration_s: 0.1,
       spawned_process_id: nil
@@ -461,6 +461,7 @@ RSpec.describe MuseInvocation do
 
     expect(result.transcript_path).to be_nil
     expect(result.transcript_jsonl).to include('"payload_type":"assistant.message"')
+    expect(result.transcript_jsonl).to include('"payload_type":"syrus.transcript.export_failed"')
     expect(events).to include([ "[muse transcript] export failed (process_failed); falling back to exec JSONL", { kind: "system" } ])
   end
 
@@ -518,6 +519,8 @@ RSpec.describe MuseInvocation do
     expect(result.process_outcome).to eq("process_failed")
     expect(result.session_id).to eq("11111111-2222-4333-8444-555555555555")
     expect(result.final_text).to include("Muse process failed to start")
+    expect(result.transcript_jsonl).to include('"payload_type":"run.terminal.failed"')
+    expect(result.transcript_jsonl).to include("Muse process failed to start")
   end
 
   it "maps terminal failure events" do
@@ -562,6 +565,33 @@ RSpec.describe MuseInvocation do
     expect(result).not_to be_success
     expect(result.outcome).to eq("process_failed")
     expect(result.final_text).to include("process exited with status 42")
+    expect(result.transcript_jsonl).to include("process exited with status 42")
+  end
+
+  it "keeps bounded redacted launcher output for a nonzero exit without a terminal event" do
+    stub_process_runners(lines: [ "launcher rejected muse-secret #{'x' * 5000}" ], exit_status: 17)
+
+    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+
+    expect(result.outcome).to eq("process_failed")
+    expect(result.final_text).to start_with("launcher rejected [redacted]")
+    expect(result.final_text.bytesize).to be <= described_class::STARTUP_ERROR_MAX_BYTES
+    expect(result.transcript_jsonl).not_to include("muse-secret")
+    expect(result.transcript_jsonl.bytesize).to be <= described_class::STARTUP_ERROR_MAX_BYTES + 512
+  end
+
+  it "retains the primary failure and failed-export evidence when no transcript was emitted" do
+    stub_process_runners(lines: [], exit_status: 23, export_jsonl: nil)
+
+    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret").run
+
+    events = result.transcript_jsonl.lines.map { |line| JSON.parse(line) }
+    expect(events.map { |event| event.fetch("payload_type") }).to eq([
+      "run.terminal.failed",
+      "syrus.transcript.export_failed"
+    ])
+    expect(events.first.dig("payload", "message")).to include("process exited with status 23")
+    expect(events.second.dig("payload", "message")).to include("export failed (process_failed)")
   end
 
   it "maps timeouts when no terminal event is emitted" do
@@ -575,6 +605,28 @@ RSpec.describe MuseInvocation do
     expect(result.timed_out).to be true
     expect(result.outcome).to eq("timed_out")
     expect(result.final_text).to include("wall-clock timeout")
+  end
+
+  it "keeps silent timeouts distinct when no terminal event is emitted" do
+    allow(ProcessRunner).to receive(:new).and_return(
+      instance_double(ProcessRunner, run: process_result(exit_status: nil, silent_timed_out: true))
+    )
+
+    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+
+    expect(result.outcome).to eq("silent_timed_out")
+    expect(result.final_text).to include("silent timeout")
+  end
+
+  it "keeps operator stops distinct when no terminal event is emitted" do
+    allow(ProcessRunner).to receive(:new).and_return(
+      instance_double(ProcessRunner, run: process_result(exit_status: nil, operator_killed: true))
+    )
+
+    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+
+    expect(result.outcome).to eq("operator_killed")
+    expect(result.final_text).to include("killed by an operator")
   end
 
   it "maps auth failures to the shared provider auth outcome" do

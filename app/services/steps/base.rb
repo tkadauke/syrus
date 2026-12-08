@@ -316,6 +316,7 @@ module Steps
       "error_max_turns" => "agent_max_turns",
       "mcp_sidecar_failed" => "mcp_sidecar_failure",
       "muse_rules_context_too_large" => "muse_rules_context_too_large",
+      "process_failed" => "provider_transient",
       "server_error" => "provider_transient",
       "turn_failed" => "provider_transient",
       ProviderAuthFailure::OUTCOME => "provider_auth_expired",
@@ -726,7 +727,9 @@ module Steps
         provider: agent_provider,
         final_text: result.final_text.to_s.truncate(500).presence
       }.compact
-      StepFailed.new("agent reported #{outcome}",
+      detail = result.final_text.to_s.truncate(500).presence
+      message = [ "agent reported #{outcome}", detail ].compact.join(": ")
+      StepFailed.new(message,
                      problem_code: agent_result_problem_code(result),
                      evidence: evidence)
     end
