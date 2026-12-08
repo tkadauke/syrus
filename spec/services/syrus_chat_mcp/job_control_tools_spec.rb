@@ -88,13 +88,13 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(response.dig(:result, :content, 0, :text)).to include("temporarily blocked by database contention; retry")
   end
 
-  it "returns a chat validation error when approval is not permitted" do
+  it "returns a chat validation error when the Job is not implemented" do
     job = Factories.job_record(repository:, state: "queued")
 
     response = call_tool("approve_job", job_id: job.id)
 
     expect(response.dig(:result, :isError)).to be(true)
-    expect(response.dig(:result, :content, 0, :text)).to include("approval is not permitted")
+    expect(response.dig(:result, :content, 0, :text)).to include("job must be in implemented state")
     expect(job.reload).to be_queued
   end
 
