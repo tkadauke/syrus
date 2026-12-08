@@ -24,6 +24,23 @@ RSpec.describe Jobs::ApprovalCommand do
     expect(LandingQueueProcessor).to have_received(:try_land!).once
   end
 
+  it "preserves the established validation error for a Job outside implemented state" do
+    job.update!(state: "queued")
+
+    expect { described_class.call(job:, user:) }
+      .to raise_error(ArgumentError, "job must be in implemented state")
+  end
+
+  it "lets an admin complete approval for a Job owned by another user" do
+    admin = Factories.user(admin: true)
+
+    result = described_class.call(job:, user: admin, perform_side_effects: false)
+
+    expect(result).to have_attributes(status: :approved)
+    expect(job.reload).to be_approved
+    expect(job.job_approvals.where(user: admin).count).to eq(1)
+  end
+
   it "reconciles a timeout raised after the approval commit as success" do
     original = job.method(:reload)
     calls = 0
