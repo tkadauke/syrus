@@ -461,6 +461,7 @@
     "info_role": "Role",
     "info_github_api_blocked": "GitHub API blocked",
     "info_created": "Created",
+    "info_sign_in_identities": "Linked sign-in identities",
     "info_agent_provider": "Agent provider",
     "info_codex_auth_mode": "Codex auth mode",
     "info_max_turns": "Max turns",

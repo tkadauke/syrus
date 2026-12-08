@@ -1,0 +1,9 @@
+project:
+  id: authelia_sign_in
+  label: "authelia_sign_in plugin"
+  kind: plugin
+
+grade:
+  - type: rspec
+    deps:
+      - "//:plugin-api"

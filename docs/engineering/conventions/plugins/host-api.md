@@ -4464,6 +4464,20 @@ Since: `0.1.16`
 
 Declarative plugin point a plugin includes to contribute; the contribution hooks it documents are the contract and host dispatch is not promised. Only the listed members are supported.
 
+### `Syrus::Host::SignInProvider`
+
+Since: `0.1.16`
+
+Adapts an external authentication protocol while core retains users, routes, identity linking, CSRF, and sessions. Only the listed members are supported.
+
+Supported members:
+
+- `authenticate_callback`
+- `authorization_url`
+- `available?`
+- `display_name`
+- `provider_key`
+
 ### `Syrus::Host::SkillBase`
 
 Since: `0.1.16`

@@ -18,6 +18,14 @@ export type AuthRedirectPayload = {
   message?: string
 }
 
+export type PublicAuthState = {
+  sign_in_providers: Array<{ key: string; display_name: string; href: string }>
+}
+
+export function fetchAuthState() {
+  return getJson<PublicAuthState>("/api/v1/app/auth/status")
+}
+
 export type PasswordRequestPayload = {
   message: string
   redirect_to: string

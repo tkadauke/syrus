@@ -5,7 +5,7 @@ import { Button } from "../components/Button"
 import { Checkbox } from "../components/Checkbox"
 import { Input } from "../components/Input"
 import { Select } from "../components/Select"
-import { Form, Pill } from "../components/ui"
+import { Form, Pill, Surface } from "../components/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { FormEvent } from "react"
 import { useEffect, useState } from "react"
@@ -170,6 +170,7 @@ function CredentialsView({
           title={t("provider_routing.account_title")}
         />
         <PasskeysPanel />
+        <SignInIdentitiesPanel identities={payload.sign_in_identities || []} />
         {payload.options.chat_providers.length > 0 ? <ChatProviderPanel onNotice={onNotice} payload={payload} prefix={prefix} /> : null}
         {payload.user.admin ? <ApiTokenPanel onNotice={onNotice} payload={payload} /> : null}
         <McpBridgeTokensPanel />
@@ -753,6 +754,28 @@ function PasskeysPanel() {
   )
 }
 
+function SignInIdentitiesPanel({ identities }: { identities: NonNullable<CredentialsPayload["sign_in_identities"]> }) {
+  const { t } = useT("settings")
+  return (
+    <Surface aria-labelledby="linked-sign-in-identities-heading" role="region">
+      <SectionHeading id="linked-sign-in-identities-heading">{t("account_settings.sign_in_identities_heading")}</SectionHeading>
+      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("account_settings.sign_in_identities_desc")}</p>
+      {identities.length === 0 ? (
+        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">{t("account_settings.sign_in_identities_empty")}</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-gray-100 dark:divide-gray-800">
+          {identities.map((identity) => (
+            <li className="py-2" key={identity.id}>
+              <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{identity.provider}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">{identity.name || identity.email || identity.subject}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Surface>
+  )
+}
+
 function ApiTokenPanel({ payload, onNotice }: { payload: CredentialsPayload; onNotice: (message: string | null) => void }) {
   const { t } = useT("settings")
   const { confirm, dialog } = useConfirm()
@@ -966,22 +989,12 @@ function ProviderAvailabilitySettings({
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button
-                className="rounded bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-                disabled={recheck.isPending}
-                onClick={() => recheck.mutate(provider)}
-                type="button"
-              >
+              <Button disabled={recheck.isPending} onClick={() => recheck.mutate(provider)} size="sm" variant="secondary">
                 {t("account_settings.provider_availability_recheck")}
-              </button>
-              <button
-                className="rounded bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-amber-950/40 dark:text-amber-200"
-                disabled={override.isPending}
-                onClick={() => override.mutate(provider)}
-                type="button"
-              >
+              </Button>
+              <Button disabled={override.isPending} onClick={() => override.mutate(provider)} size="sm" variant="secondary">
                 {t("account_settings.provider_availability_override")}
-              </button>
+              </Button>
             </div>
           </div>
         )

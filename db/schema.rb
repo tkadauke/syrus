@@ -14,8 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_03_134948) do
-
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_075408) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -42,6 +41,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_134948) do
     t.index ["subject_type", "subject_id"], name: "idx_achievements_unlocks_subject"
     t.index ["user_id"], name: "index_achievements_unlocks_on_user_id"
   end
+
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -1302,27 +1302,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_134948) do
     t.index ["environment_revision_id"], name: "idx_coworker_env_activations_revision"
   end
 
-  create_table "coworker_turn_environment_bindings", force: :cascade do |t|
-    t.bigint "chat_session_id", null: false
-    t.bigint "user_message_id", null: false
-    t.bigint "coworker_id", null: false
-    t.bigint "environment_activation_id"
-    t.bigint "environment_revision_id"
-    t.bigint "coworker_base_release_id", null: false
-    t.bigint "runtime_image_id", null: false
-    t.boolean "feature_gate_enabled", null: false
-    t.string "selection_kind", limit: 32, null: false
-    t.string "image_digest", limit: 191, null: false
-    t.string "base_digest", limit: 191, null: false
-    t.integer "runtime_abi", null: false
-    t.string "revocation_state", limit: 32, null: false
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["chat_session_id", "created_at"], name: "idx_coworker_turn_env_bindings_chat"
-    t.index ["image_digest"], name: "idx_coworker_turn_env_bindings_digest"
-    t.index ["user_message_id"], name: "idx_coworker_turn_env_bindings_message", unique: true
-  end
-
   create_table "coworker_environment_revisions", force: :cascade do |t|
     t.integer "coworker_environment_id", null: false
     t.integer "number", null: false
@@ -1442,6 +1421,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_134948) do
     t.datetime "updated_at", null: false
     t.index ["review_evidence_id"], name: "index_coworker_review_contexts_on_review_evidence_id", unique: true
     t.index ["run_id"], name: "index_coworker_review_contexts_on_run_id", unique: true
+  end
+
+  create_table "coworker_turn_environment_bindings", force: :cascade do |t|
+    t.bigint "chat_session_id", null: false
+    t.bigint "user_message_id", null: false
+    t.bigint "coworker_id", null: false
+    t.bigint "environment_activation_id"
+    t.bigint "environment_revision_id"
+    t.bigint "coworker_base_release_id", null: false
+    t.bigint "runtime_image_id", null: false
+    t.boolean "feature_gate_enabled", null: false
+    t.string "selection_kind", limit: 32, null: false
+    t.string "image_digest", limit: 191, null: false
+    t.string "base_digest", limit: 191, null: false
+    t.integer "runtime_abi", null: false
+    t.string "revocation_state", limit: 32, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_session_id", "created_at"], name: "idx_coworker_turn_env_bindings_chat"
+    t.index ["image_digest"], name: "idx_coworker_turn_env_bindings_digest"
+    t.index ["user_message_id"], name: "idx_coworker_turn_env_bindings_message", unique: true
   end
 
   create_table "coworker_workspace_conflicts", force: :cascade do |t|
@@ -2479,6 +2479,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_134948) do
     t.index ["sha", "landable_type", "landable_id"], name: "index_landed_commits_on_sha_and_landable", unique: true
   end
 
+  create_table "live_activities", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "job_id", null: false
+    t.integer "mobile_device_id", null: false
+    t.string "activity_id", null: false
+    t.string "push_token", null: false
+    t.datetime "started_at", null: false
+    t.datetime "expires_at", null: false
+    t.datetime "ended_at"
+    t.string "last_state"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["activity_id"], name: "index_live_activities_on_activity_id", unique: true
+    t.index ["expires_at"], name: "index_live_activities_on_expires_at"
+    t.index ["job_id"], name: "index_live_activities_on_job_id"
+    t.index ["mobile_device_id"], name: "index_live_activities_on_mobile_device_id"
+    t.index ["user_id"], name: "index_live_activities_on_user_id"
+  end
+
   create_table "local_backups_backups", force: :cascade do |t|
     t.string "uuid", null: false
     t.string "state", null: false
@@ -2898,25 +2917,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_134948) do
     t.index ["metric", "recorded_at"], name: "idx_metrics_dashboard_metric_recorded_at"
     t.index ["metric", "series_key", "recorded_at"], name: "idx_metrics_dashboard_series_minute", unique: true
     t.index ["recorded_at"], name: "index_metrics_dashboard_samples_on_recorded_at"
-  end
-
-  create_table "live_activities", force: :cascade do |t|
-    t.integer "user_id", null: false
-    t.integer "job_id", null: false
-    t.integer "mobile_device_id", null: false
-    t.string "activity_id", null: false
-    t.string "push_token", null: false
-    t.datetime "started_at", null: false
-    t.datetime "expires_at", null: false
-    t.datetime "ended_at"
-    t.string "last_state"
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["activity_id"], name: "index_live_activities_on_activity_id", unique: true
-    t.index ["expires_at"], name: "index_live_activities_on_expires_at"
-    t.index ["job_id"], name: "index_live_activities_on_job_id"
-    t.index ["mobile_device_id"], name: "index_live_activities_on_mobile_device_id"
-    t.index ["user_id"], name: "index_live_activities_on_user_id"
   end
 
   create_table "mobile_devices", force: :cascade do |t|
@@ -4674,6 +4674,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_03_134948) do
     t.string "user_agent"
     t.integer "user_id", null: false
     t.index ["user_id"], name: "index_sessions_on_user_id"
+  end
+
+  create_table "sign_in_identities", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "provider", null: false
+    t.string "subject", null: false
+    t.string "email"
+    t.string "name"
+    t.json "groups"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["provider", "subject"], name: "index_sign_in_identities_on_provider_and_subject", unique: true
+    t.index ["user_id"], name: "index_sign_in_identities_on_user_id"
   end
 
   create_table "smart_folders", force: :cascade do |t|

@@ -342,7 +342,8 @@ module Api
         def credentials_payload(user)
           credential_state_payload(user).merge(
             github_rate_limit: github_rate_limit_json(user),
-            provider_availability: ::App::ProviderAvailability.all_for_user(user)
+            provider_availability: ::App::ProviderAvailability.all_for_user(user),
+            sign_in_identities: user.sign_in_identities.order(:provider).as_json(only: %i[id provider subject email name groups created_at updated_at])
           )
         end
 

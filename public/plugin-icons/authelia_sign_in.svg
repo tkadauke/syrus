@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-label="Authelia sign-in">
+  <rect width="24" height="24" rx="5" fill="#1e3a5f"/>
+  <path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="#bfdbfe" stroke-width="2" stroke-linecap="round"/>
+  <rect x="5" y="10" width="14" height="10" rx="2" fill="#f8fafc"/>
+  <circle cx="12" cy="15" r="2" fill="#2563eb"/>
+  <path d="M12 17v1" stroke="#2563eb" stroke-width="2" stroke-linecap="round"/>
+</svg>

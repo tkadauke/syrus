@@ -16,6 +16,7 @@ import { Form, Select, Surface } from "../components/ui"
 import {
   authenticateWithPasskey,
   fetchPasskeyAuthenticationOptions,
+  fetchAuthState,
   fetchSignup,
   requestPasswordReset,
   resetPassword,
@@ -50,6 +51,7 @@ export function SignInRoute() {
   const [capsLock, setCapsLock] = useState(false)
   const [passkeyError, setPasskeyError] = useState<string | null>(null)
   const [passkeyLoading, setPasskeyLoading] = useState(false)
+  const authState = useQuery({ queryKey: ["auth", "status"], queryFn: fetchAuthState })
   const submit = useMutation({
     mutationFn: () => signIn({ email_address: emailAddress, password, locale: pendingPublicLocale() }),
     onSuccess: (payload) => finishAuthentication(prefix, payload.redirect_to)
@@ -129,6 +131,21 @@ export function SignInRoute() {
           {passkeyError ? <p className="text-sm text-red-600 dark:text-red-400 mt-1">{passkeyError}</p> : null}
         </div>
       ) : null}
+      {authState.data?.sign_in_providers.map((provider) => (
+        <div className="mt-4" key={provider.key}>
+          <div className="relative my-4">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-gray-300 dark:border-gray-600" />
+            </div>
+            <div className="relative flex justify-center text-sm">
+              <span className="bg-white dark:bg-gray-900 px-2 text-gray-500 dark:text-gray-400">{t("sign_in.or")}</span>
+            </div>
+          </div>
+          <a className={authPrimaryButtonClass} href={`${prefix}${provider.href}`}>
+            {t("sign_in.provider_submit", { provider: provider.display_name })}
+          </a>
+        </div>
+      ))}
     </AuthShell>
   )
 }
@@ -271,7 +288,7 @@ function SignUpForm({ payload, prefix }: { payload: SignupPayload; prefix: strin
         </button>
         {/* No accounts exist yet on the first signup — nobody to sign in as. */}
         {payload.first_signup ? null : (
-          <Link className="text-sm text-gray-700 dark:text-gray-300 underline hover:no-underline" to={`${prefix}/session/new`}>
+          <Link className="text-sm text-text-primary underline hover:no-underline" to={`${prefix}/session/new`}>
             {t("sign_up.have_account")}
           </Link>
         )}
@@ -433,7 +450,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: st
         <PublicLanguageSelector />
         <header>
           <PageHeading>{title}</PageHeading>
-          {subtitle ? <p className="mt-2 text-sm leading-6 text-gray-600 dark:text-gray-400">{subtitle}</p> : null}
+          {subtitle ? <p className="mt-2 text-sm leading-6 text-text-secondary">{subtitle}</p> : null}
         </header>
         <section className="rounded border border-border bg-surface p-5">{children}</section>
       </div>

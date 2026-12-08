@@ -14,8 +14,8 @@ module Admin
 
     def initialize(hostname: nil, since: nil, until_time: nil, sample_limit_per_host: SAMPLE_LIMIT_PER_HOST, minute_bucket_window_minutes: DEFAULT_MINUTE_BUCKET_WINDOW / 1.minute, include_raw_metrics: true, include_history: true, include_current: true)
       @hostname = hostname.presence
-      @until_time = parse_time(until_time) || Time.current
-      @since = parse_time(since) || (@until_time - DEFAULT_WINDOW)
+      @until_time = TimeParameter.parse(until_time) || Time.current
+      @since = TimeParameter.parse(since) || (@until_time - DEFAULT_WINDOW)
       @sample_limit_per_host = sample_limit_per_host.to_i.clamp(0, 100)
       @minute_bucket_window = minute_bucket_window_minutes.to_i.minutes.clamp(0.seconds, MAX_MINUTE_BUCKET_WINDOW)
       @include_raw_metrics = include_raw_metrics != false
@@ -274,15 +274,6 @@ module Admin
 
     def worker_health_scalar_columns
       WorkerHostHealthSample.column_names - [ "raw_metrics" ]
-    end
-
-    def parse_time(value)
-      return value if value.respond_to?(:iso8601)
-      return nil if value.blank?
-
-      Time.iso8601(value.to_s)
-    rescue ArgumentError
-      nil
     end
   end
 end

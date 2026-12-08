@@ -367,13 +367,13 @@ module Admin
       end
 
       def default_worker_health_since(until_time)
-        end_time = parse_time(until_time) || Time.current
+        end_time = TimeParameter.parse(until_time) || Time.current
         (end_time - 2.hours).iso8601
       end
 
       def default_worker_health_window_minutes(since, until_time)
-        start_time = parse_time(since)
-        end_time = parse_time(until_time) || Time.current
+        start_time = TimeParameter.parse(since)
+        end_time = TimeParameter.parse(until_time) || Time.current
         return 120 if start_time.blank?
 
         ((end_time - start_time) / 1.minute).ceil.clamp(1, (::Admin::WorkerHealthPayload::MAX_MINUTE_BUCKET_WINDOW / 1.minute).to_i)
@@ -414,7 +414,7 @@ module Admin
       def failed_since_from_chip(chip)
         case (chip["op"] || chip[:op]).to_s
         when "after"
-          parse_time(chip["value"] || chip[:value])
+          TimeParameter.parse(chip["value"] || chip[:value])
         when "within_last"
           duration_from_filter_value(chip["value"] || chip[:value]).ago
         end
@@ -426,15 +426,6 @@ module Admin
         unit_key = (spec["unit"] || spec[:unit]).to_s
         per = Filters::Chips::DateColumn::UNITS.fetch(unit_key)
         per * n
-      end
-
-      def parse_time(value)
-        return value if value.respond_to?(:iso8601)
-        return nil if value.blank?
-
-        Time.iso8601(value.to_s)
-      rescue ArgumentError
-        nil
       end
 
       def serialize_job(job, claimed_at: nil, ready_at: nil)

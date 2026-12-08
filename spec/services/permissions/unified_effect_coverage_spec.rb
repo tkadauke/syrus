@@ -123,7 +123,7 @@ RSpec.describe "Unified consequential-effect coverage" do
     end
   end
 
-  it "explains the policy for every effect and attributes a deny to its rule, then restores the default on revocation" do
+  it "explains every effect and records its deny and revocation in an append-only audit trail" do
     self.class.effects.each do |effect|
       descriptor = effect.descriptor
       baseline = explain(descriptor)
@@ -146,18 +146,11 @@ RSpec.describe "Unified consequential-effect coverage" do
 
       management.revoke_rule!(rule.id, actor: user)
       expect(explain(descriptor).policy).to eq(baseline.policy), effect.label
-    end
-  end
-
-  it "writes an append-only audit trail for every rule created and revoked for an effect" do
-    self.class.effects.each do |effect|
-      rule = deny(effect.descriptor)
-      management.revoke_rule!(rule.id, actor: user)
 
       events = rule.audit_events.reload
       expect(events.map(&:event_type)).to eq(%w[created revoked]), effect.label
       expect(events.map(&:actor_user).uniq).to eq([ user ]), effect.label
-      expect(events.first.snapshot).to include("capability" => effect.descriptor.capability, "operation" => effect.descriptor.operation)
+      expect(events.first.snapshot).to include("capability" => descriptor.capability, "operation" => descriptor.operation)
       expect { events.first.update!(event_type: "updated") }.to raise_error(ActiveRecord::ReadOnlyRecord)
     end
   end

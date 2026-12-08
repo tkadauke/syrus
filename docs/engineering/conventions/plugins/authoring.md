@@ -58,6 +58,18 @@ boot through `Syrus::PluginRegistry`. The registry currently supports:
 - `job_visibility_restriction`
 - `repository_filter`
 - `system_alert_provider`
+- `sign_in_provider`
+
+## Sign-in providers
+
+Sign-in plugins implement `Syrus::Host::SignInProvider`. The host exposes
+`/auth/:provider` and `/auth/:provider/callback`, creates and validates state,
+nonce, and PKCE values, links the returned stable `(provider, subject)` to an
+existing user, and starts the normal browser session. Providers return only a
+verified `Syrus::Plugin::SignInProvider::Identity`; they must never create or
+select users themselves. First-time linking is allowed only when the verified
+email exactly matches an existing Syrus account. Subsequent sign-ins use the
+stable subject even if the provider email changes.
 
 ## Question delivery channels
 
