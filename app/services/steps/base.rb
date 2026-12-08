@@ -727,7 +727,11 @@ module Steps
         provider: agent_provider,
         final_text: result.final_text.to_s.truncate(500).presence
       }.compact
-      detail = result.final_text.to_s.truncate(500).presence
+      # Process failures may happen before a provider emits any structured
+      # terminal event. In that case final_text is the only durable launcher
+      # diagnostic. Other provider outcomes keep their established exception
+      # copy while still exposing final_text through structured evidence.
+      detail = result.final_text.to_s.truncate(500).presence if outcome == "process_failed"
       message = [ "agent reported #{outcome}", detail ].compact.join(": ")
       StepFailed.new(message,
                      problem_code: agent_result_problem_code(result),
