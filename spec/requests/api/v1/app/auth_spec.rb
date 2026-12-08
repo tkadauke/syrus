@@ -118,6 +118,7 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
       "first_signup" => true,
       "signups_open" => false,
       "valid_invitation" => false,
+      "sign_in_providers" => [],
       "cta" => {
         "kind" => "create_first_account",
         "label" => "Create first account",

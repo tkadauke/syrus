@@ -9,6 +9,7 @@ module AutheliaSignIn
     homepage "https://www.authelia.com/integration/openid-connect/introduction/"
     author "Thomas Kadauke"
     category "connectivity"
+    icon_url "/plugin-icons/authelia_sign_in.svg"
     default_enabled true
     disableable true
     provides sign_in_provider: "AutheliaSignIn::Provider"
