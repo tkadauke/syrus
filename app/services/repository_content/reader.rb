@@ -189,7 +189,15 @@ module RepositoryContent
     def relation(base:, head:)
       base_id = revision_id(base)
       head_id = revision_id(head)
-      through_chain(:relation) { |provider| provider.relation(base_id, head_id) }.to_sym
+      key = cache_key("relation", base_id, head_id)
+      if (cached = cache.read(key))
+        record(CACHE_PROVIDER, :relation, "answered")
+        return cached.to_sym
+      end
+
+      result = through_chain(:relation) { |provider| provider.relation(base_id, head_id) }.to_sym
+      cache.write(key, result.to_s, expires_in: CONTENT_CACHE_TTL)
+      result
     end
 
     # The commits `head` introduced since its merge base with `base`

@@ -5,7 +5,7 @@ RSpec.describe RepositoryContent do
   let(:repository) { Factories.repository(user: user) }
 
   # A scripted provider: each operation either returns its value or raises.
-  def provider_class(key, role: :upstream, available: true, resolve: nil, tree: nil, children: nil, read: nil, changes: nil, history: nil, commits: nil, tree_sha: nil, log: [])
+  def provider_class(key, role: :upstream, available: true, resolve: nil, tree: nil, children: nil, read: nil, changes: nil, relation: nil, history: nil, commits: nil, tree_sha: nil, log: [])
     Class.new do
       include Syrus::Plugin::RepositoryContentProvider
 
@@ -32,6 +32,9 @@ RSpec.describe RepositoryContent do
       define_method(:read) { |id, path| answer.call(:read, read, id, path) }
       if changes
         define_method(:changes) { |base, head, patch: false| answer.call(:changes, changes, base, head, patch) }
+      end
+      if relation
+        define_method(:relation) { |base, head| answer.call(:relation, relation, base, head) }
       end
       if history
         define_method(:history) { |base, head| answer.call(:history, history, base, head) }
@@ -304,6 +307,22 @@ RSpec.describe RepositoryContent do
       result = described_class.for(repository, user: user).changes(base: revision("b" * 40), head: revision)
 
       expect(result).to eq([ change ])
+    end
+  end
+
+  describe "#relation" do
+    it "caches the answer for immutable revision pairs" do
+      with_memory_cache
+      log = []
+      described_class.provider_classes_override = [ provider_class(:github, relation: :ahead, log: log) ]
+      content = described_class.for(repository, user: user)
+      base = revision("b" * 40)
+      head = revision("h" * 40)
+
+      expect(content.relation(base: base, head: head)).to eq(:ahead)
+      expect(content.relation(base: base, head: head)).to eq(:ahead)
+
+      expect(log).to eq([ [ :github, :relation, "b" * 40, "h" * 40 ] ])
     end
   end
 
