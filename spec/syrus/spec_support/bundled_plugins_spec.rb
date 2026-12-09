@@ -174,6 +174,8 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
   # examples that need the default then failed with "requires beta mode",
   # far from the cause and with nothing naming it.
   it "reports why it could not set beta mode instead of failing silently" do
+    reported_failures = described_class.instance_variable_get(:@reported_beta_mode_failures)
+    described_class.instance_variable_set(:@reported_beta_mode_failures, Set.new)
     example = Struct.new(:metadata).new({ file_path: "./spec/models/feature_spec.rb" })
     AppSetting.current.update!(beta_mode_enabled: true)
     allow(described_class).to receive(:app_settings_table_available?).and_return(true)
@@ -182,6 +184,8 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
     expect {
       described_class.with_default_beta_mode(example) { nil }
     }.to output(%r{\[bundled_plugins\] could not set beta mode for \./spec/models/feature_spec\.rb: ActiveRecord::RecordInvalid}).to_stderr
+  ensure
+    described_class.instance_variable_set(:@reported_beta_mode_failures, reported_failures)
   end
 
   describe ".establish_default_beta_mode" do
