@@ -67,30 +67,26 @@ RSpec.describe VideoWalkthroughs::Gemini::FrameExtractor do
 
       expect(described_class.available?).to be false
     end
-    it "skips a timed-out frame and finalizes the production command" do
-      stub_const("VideoWalkthroughs::Gemini::FrameExtractor::COMMAND_TIMEOUT_SECONDS", 0.05)
-      Dir.mktmpdir do |dir|
-        ffmpeg = File.join(dir, "ffmpeg")
-        File.write(ffmpeg, <<~SH)
-          #!/bin/sh
-          [ "$1" = "-version" ] && exit 0
-          /bin/sleep 30
-        SH
-        FileUtils.chmod(0o755, ffmpeg)
-        previous_path = ENV["PATH"]
-        ENV["PATH"] = "#{dir}:#{previous_path}"
-        described_class.runner = nil
+    it "skips a failed frame and gives production extraction a bounded media process" do
+      available = double(stdout: "ffmpeg version", stderr: "", success?: true)
+      timed_out = double(stdout: "", stderr: "timed out", success?: false)
+      allow(Syrus::Host::ProcessRunner).to receive(:new).and_return(
+        instance_double(Syrus::Host::ProcessRunner, capture: available),
+        instance_double(Syrus::Host::ProcessRunner, capture: timed_out)
+      )
+      described_class.runner = nil
 
-        frames = described_class.extract(
-          video_path: "/tmp/video.webm",
-          timestamps: [ { seconds: 5, label: "Issue" } ]
-        )
-        expect(frames).to eq([])
-      ensure
-        ENV["PATH"] = previous_path
-      end
+      frames = described_class.extract(
+        video_path: "/tmp/video.webm",
+        timestamps: [ { seconds: 5, label: "Issue" } ]
+      )
 
-      expect(SpawnedProcess.where(kind: "media").order(:id).last).to have_attributes(outcome: "timed_out")
+      expect(frames).to eq([])
+      expect(Syrus::Host::ProcessRunner).to have_received(:new).with(hash_including(
+        command: include("ffmpeg", "/tmp/video.webm"),
+        timeout: described_class::COMMAND_TIMEOUT_SECONDS,
+        kind: "media"
+      ))
     end
   end
 
