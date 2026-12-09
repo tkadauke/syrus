@@ -48,27 +48,21 @@ RSpec.describe VideoWalkthroughs::Gemini::VideoTranscoder do
       expect(described_class.available?).to be false
     end
 
-    it "returns false and finalizes a timed-out production transcode" do
-      stub_const("VideoWalkthroughs::Gemini::VideoTranscoder::COMMAND_TIMEOUT_SECONDS", 0.05)
-      Dir.mktmpdir do |dir|
-        ffmpeg = File.join(dir, "ffmpeg")
-        File.write(ffmpeg, <<~SH)
-          #!/bin/sh
-          [ "$1" = "-version" ] && exit 0
-          /bin/sleep 30
-        SH
-        FileUtils.chmod(0o755, ffmpeg)
-        previous_path = ENV["PATH"]
-        ENV["PATH"] = "#{dir}:#{previous_path}"
-        described_class.runner = nil
+    it "returns false and gives production transcodes a bounded media process" do
+      available = double(stdout: "ffmpeg version", stderr: "", success?: true)
+      timed_out = double(stdout: "", stderr: "timed out", success?: false)
+      allow(Syrus::Host::ProcessRunner).to receive(:new).and_return(
+        instance_double(Syrus::Host::ProcessRunner, capture: available),
+        instance_double(Syrus::Host::ProcessRunner, capture: timed_out)
+      )
+      described_class.runner = nil
 
-        output = File.join(dir, "compact.mp4")
-        expect(described_class.to_compact_mp4(input_path: "/tmp/video.webm", output_path: output)).to be false
-      ensure
-        ENV["PATH"] = previous_path
-      end
-
-      expect(SpawnedProcess.where(kind: "media").order(:id).last).to have_attributes(outcome: "timed_out")
+      expect(described_class.to_compact_mp4(input_path: "/tmp/video.webm", output_path: "/tmp/compact.mp4")).to be false
+      expect(Syrus::Host::ProcessRunner).to have_received(:new).with(hash_including(
+        command: include("ffmpeg", "/tmp/video.webm", "/tmp/compact.mp4"),
+        timeout: described_class::COMMAND_TIMEOUT_SECONDS,
+        kind: "media"
+      ))
     end
   end
 

@@ -57,6 +57,13 @@ RSpec.describe Diagnostics::HeapDiagnostics do
       allow(RunProcessParallelism).to receive(:effective_memory_limit_bytes).and_return(limit)
     end
 
+    before do
+      # The signal-trigger integration only needs to prove that the requested
+      # window is honored. Sleeping for that entire window is covered by
+      # Kernel and adds two seconds to this focused service spec.
+      allow(described_class).to receive(:sleep)
+    end
+
     it "attributes surviving objects to the source line that allocated them" do
       stub_memory(current: 1_000, limit: 10_000)
       retained = []
@@ -66,6 +73,7 @@ RSpec.describe Diagnostics::HeapDiagnostics do
       thread.kill
 
       expect(payload["traced_seconds"]).to eq(1)
+      expect(described_class).to have_received(:sleep).with(1)
       expect(payload["allocated_during_window"]).to be_positive
       expect(payload["top_allocation_sites"]).to be_present
       expect(payload["top_allocation_sites"].first).to include("site", "count", "classes")
@@ -86,6 +94,7 @@ RSpec.describe Diagnostics::HeapDiagnostics do
 
       run({ "kind" => "allocation_trace", "seconds" => 1 })
 
+      expect(described_class).to have_received(:sleep).with(1)
       expect(ObjectSpace.trace_object_allocations_debug_start_count).to eq(0) if
         ObjectSpace.respond_to?(:trace_object_allocations_debug_start_count)
       # Tracing left on would double memory indefinitely; a subsequent capture
@@ -129,10 +138,12 @@ RSpec.describe Diagnostics::HeapDiagnostics do
 
     it "proceeds when there is headroom, and writes gzipped" do
       stub_memory(current: 1_000, limit: 10_000)
+      stub_heap_walk
 
       path = run({ "kind" => "heap_dump" })
 
       expect(Zlib::GzipReader.open(path) { |gz| gz.readline }).to include('"type"')
+      expect(ObjectSpace).to have_received(:dump_all)
     end
 
     it "proceeds when the cgroup is unreadable rather than refusing blindly" do
