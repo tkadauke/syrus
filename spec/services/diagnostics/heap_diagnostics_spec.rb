@@ -67,10 +67,11 @@ RSpec.describe Diagnostics::HeapDiagnostics do
     it "attributes surviving objects to the source line that allocated them" do
       stub_memory(current: 1_000, limit: 10_000)
       retained = []
-      thread = Thread.new { 200.times { retained << "leaked-#{_1}" }; sleep 2 }
+      allow(described_class).to receive(:sleep) do
+        200.times { retained << "leaked-#{_1}" }
+      end
 
       payload = payload_from(run({ "kind" => "allocation_trace", "seconds" => 1, "top_n" => 20 }))
-      thread.kill
 
       expect(payload["traced_seconds"]).to eq(1)
       expect(described_class).to have_received(:sleep).with(1)
