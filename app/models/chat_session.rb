@@ -81,7 +81,7 @@ class ChatSession < ApplicationRecord
   has_many :chat_loops, dependent: :destroy
 
   def active_loop
-    chat_loops.where(status: %w[active paused]).order(id: :desc).first
+    chat_loops.where(status: ChatLoop::NON_TERMINAL_STATUSES).order(id: :desc).first
   end
   has_many :scheduled_messages, class_name: "ScheduledChatMessage", dependent: :destroy
   has_many :agent_questions, class_name: "ChatAgentQuestion", dependent: :destroy

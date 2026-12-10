@@ -11,6 +11,44 @@ RSpec.describe ChatQueuedMessagePromoter do
   end
 
   describe "#deliver_one_if_idle!" do
+    it "discards a queued loop iteration when the loop is no longer active" do
+      chat.update!(turn_in_flight: true)
+      loop_record = ChatLoopCommand.new(chat_session: chat, user: user).start(prompt: "keep going")
+      queued_message = chat.chat_queued_messages.pending.find_by!("content LIKE ?", "%chat_loop_id%")
+      loop_record.update!(status: "paused", pending_iteration: false)
+      chat.update!(turn_in_flight: false)
+
+      expect(described_class.deliver_one_if_idle!(chat)).to be false
+      expect(ChatMessage.where(chat_session: chat)).to be_empty
+      expect(ChatQueuedMessage.exists?(queued_message.id)).to be false
+    end
+
+    it "expires rather than promoting a queued immediate iteration after its safety lifetime" do
+      chat.update!(turn_in_flight: true)
+      loop_record = ChatLoopCommand.new(chat_session: chat, user: user).start(prompt: "keep going")
+      loop_record.update!(expires_at: 1.second.ago)
+      chat.update!(turn_in_flight: false)
+
+      expect(described_class.deliver_one_if_idle!(chat)).to be false
+      expect(loop_record.reload).to be_completed
+      expect(loop_record.terminal_reason).to eq("safety_limit_reached")
+      expect(ChatMessage.where(chat_session: chat)).to be_empty
+      expect(chat.chat_queued_messages.pending).to be_empty
+    end
+
+    it "promotes loop iterations as agent-triggering system messages in group chats" do
+      group_chat = ChatSession.create!(user: user, conversation_kind: "group", turn_in_flight: true)
+      group_chat.chat_participants.create!(user: Factories.user, role: "member")
+      loop_record = ChatLoopCommand.new(chat_session: group_chat, user: user).start(prompt: "check the group")
+      group_chat.update!(turn_in_flight: false)
+
+      expect {
+        expect(described_class.deliver_one_if_idle!(group_chat)).to be true
+      }.to have_enqueued_job(ChatTurnJob).with(group_chat.id, kind_of(Integer))
+      expect(group_chat.messages.last).to have_attributes(role: "system")
+      expect(group_chat.messages.last.content).to include("chat_loop_id" => loop_record.id)
+    end
+
     it "returns false and does nothing when stop has been requested" do
       chat.update!(stop_requested_at: Time.current)
       enqueue_message

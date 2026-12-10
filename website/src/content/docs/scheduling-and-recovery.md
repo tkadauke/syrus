@@ -9,6 +9,30 @@ Syrus separates the operator-facing Job from the scheduler-owned work needed
 to move it forward. This keeps retries, pauses, deploy interruptions, and
 preemption visible without turning every internal state into a Job state.
 
+## Repeating work in chat with loops
+
+Use `/loop <prompt>` to repeat one exact prompt in the current chat. With no
+interval, the next iteration starts after the preceding loop turn finishes.
+Use an interval such as `/loop 5m Check CI and address failures`, `/loop 2h
+Review the latest results`, or `/loop 1d Summarize progress` for a fixed
+cadence. Periodic loops have a one-minute minimum.
+
+A loop never interrupts an active response. If an interval passes while the
+chat is busy, Syrus retains one pending iteration instead of accumulating a
+backlog. Every iteration receives the complete original prompt and identifies
+its loop and iteration. Loops expire after 30 days by default and do not run
+for deleted chats.
+
+Starting another loop replaces the current one. `/loop pause` prevents new
+iterations while preserving the loop, `/loop resume` restarts its cadence, and
+`/loop stop` cancels it. Agents can perform the same operations with the
+`start_loop`, `list_loops`, `pause_loop`, `resume_loop`, and `stop_loop` tools,
+including stopping their own loop when further work is no longer useful.
+
+Loops replay a specific prompt. A `/goal` instead pursues a completion
+condition autonomously. Wakeups are one-shot chat reminders, while unattended
+repository schedules create recurring repository work rather than chat turns.
+
 ## Work Intents and Work Units
 
 A Work Intent records desired work: implement this Job, land this approved PR,
