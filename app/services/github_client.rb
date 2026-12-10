@@ -454,19 +454,29 @@ class GithubClient
     raise
   end
 
-  def repo_info(repo_slug, default_branch:)
-    branches = track_rate_limits { @client.branches(repo_slug) }.map do |branch|
+  def repository_info(repo_slug_or_id)
+    repo = track_rate_limits { @client.repository(repo_slug_or_id) }
+    {
+      canonical_slug: repo.full_name,
+      default_branch: repo.default_branch
+    }
+  end
+
+  def repository_branches(repo_slug)
+    track_rate_limits { @client.branches(repo_slug) }.map do |branch|
       {
         name: branch.name,
         sha: branch.commit&.sha
       }
     end
+  end
 
-    commits = track_rate_limits do
+  def repository_commits(repo_slug, default_branch:, limit: 10)
+    track_rate_limits do
       @client.get(
         "repos/#{repo_slug}/commits",
         sha: default_branch,
-        per_page: 10
+        per_page: limit
       )
     end.map do |commit|
       {
@@ -474,15 +484,6 @@ class GithubClient
         subject: commit.commit&.message.to_s.lines.first.to_s.strip
       }
     end
-
-    {
-      default_branch: default_branch,
-      recent_commits: commits,
-      branches: branches
-    }
-  rescue Octokit::TooManyRequests => e
-    Rails.logger.warn("[GithubClient] #{@user.email_address} rate-limited inspecting #{repo_slug}: #{e.message}")
-    raise
   end
 
   # Bare Octokit client — Octokit defaults only, NO faraday-http-cache.

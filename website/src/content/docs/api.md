@@ -178,6 +178,13 @@ same permission rules. Each token acts in its own **MCP bridge** chat, where
 its confirmation cards and authorization requests appear for you to decide;
 Syrus's own chat agent never replies in that chat.
 
+Repository-aware clients can call `repo_info` after attaching a repository to
+the bridge chat. The tool always returns the attached repository's stored
+identity and configuration. GitHub-backed commit and branch fields include
+provenance and bounded availability errors, and may use a labeled local
+checkout snapshot when GitHub cannot read a private repository; raw provider
+errors and credentials are not exposed.
+
 ## Attention Report
 
 When the optional Attention Report plugin is enabled, authenticated app clients
