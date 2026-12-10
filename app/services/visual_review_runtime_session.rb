@@ -73,11 +73,15 @@ class VisualReviewRuntimeSession
   def stop!
     return unless runtime_session&.persisted?
 
-    runtime_session.runtime_control_leases.active.find_each(&:release!)
-    unless runtime_session.stopped?
+    if runtime_session.stopped?
+      RuntimeControlLease.revoke_for_stop!(runtime_session: runtime_session)
+    else
       runtime_session.update!(state: "stopping") unless runtime_session.failed?
       RuntimeSessionProviders.for(runtime_session.provider_key).new.stop_session(runtime_session.id)
-      runtime_session.update!(state: "stopped")
+      runtime_session.with_lock do
+        runtime_session.update!(state: "stopped")
+        RuntimeControlLease.revoke_for_stop!(runtime_session: runtime_session)
+      end
     end
   rescue StandardError => e
     runtime_session&.update!(state: "failed", last_error: "#{e.class}: #{e.message}")

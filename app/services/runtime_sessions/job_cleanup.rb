@@ -99,6 +99,7 @@ module RuntimeSessions
           state: error_message ? "failed" : "stopped",
           last_error: error_message
         )
+        RuntimeControlLease.revoke_for_stop!(runtime_session: session) unless error_message
       end
     end
 

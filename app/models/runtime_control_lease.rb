@@ -81,6 +81,11 @@ class RuntimeControlLease < ApplicationRecord
     duration = (duration_seconds || DEFAULT_DURATION).to_i.clamp(MIN_DURATION.to_i, MAX_DURATION.to_i)
 
     transaction do
+      runtime_session.lock!
+      if runtime_session.state.in?(%w[stopping stopped])
+        raise Conflict, "runtime session #{runtime_session.id} is #{runtime_session.state} and cannot grant control"
+      end
+
       reap_stale_holder!(runtime_session: runtime_session, group: group)
 
       begin
@@ -100,6 +105,20 @@ class RuntimeControlLease < ApplicationRecord
       rescue ActiveRecord::RecordInvalid => e
         raise unless e.record.errors.of_kind?(:active_group_key, :taken)
         raise Conflict, "runtime session #{runtime_session.id} already has an active #{group} lease"
+      end
+    end
+  end
+
+  # Ends every kind of control when provider teardown has succeeded. The
+  # session-row lock is shared with acquisition, so a lease acquisition either
+  # finishes before stopping begins and is revoked here, or observes the
+  # stopping/stopped state and is rejected. Call this in the same transaction
+  # that exposes the final stopped state.
+  def self.revoke_for_stop!(runtime_session:, reason: "runtime session stopped")
+    transaction do
+      runtime_session.lock!
+      runtime_session.runtime_control_leases.in_state("active").lock.map do |lease|
+        lease.abort!(reason: reason)
       end
     end
   end
