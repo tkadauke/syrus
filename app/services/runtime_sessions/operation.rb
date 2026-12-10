@@ -209,7 +209,7 @@ module RuntimeSessions
         "outcome" => "provider_still_running",
         "error" => timeout_message
       )
-      persist(operation, "#{@kind} caller timed out; provider operation remains fenced until completion or stop supersedes it", error: timeout_message, require_current: true)
+      persist(operation, "#{@kind} caller timed out; provider operation remains fenced until completion or stop supersedes it", error: nil, require_current: true)
     end
 
     def finish(operation, status, value, late:, on_superseded:)
