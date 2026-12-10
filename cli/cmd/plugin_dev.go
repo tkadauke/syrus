@@ -322,10 +322,11 @@ func (dockerPluginDevRuntime) Start(ctx context.Context, request pluginDevReques
 		}
 	}()
 	pluginTarget := "/plugins/" + instance.PluginName
-	args := []string{"run", "-d", "--name", instance.Container, "-p", "127.0.0.1:" + port + ":80", "-v", instance.Volume + ":/home/rails/.syrus", "-v", request.Directory + ":" + pluginTarget,
-		"-e", "DATABASE_URL=sqlite3:/home/rails/.syrus/plugin-dev.sqlite3", "-e", "SEARCH_DATABASE_PATH=/home/rails/.syrus/search.sqlite3", "-e", "SYRUS_PLUGIN_PATH=/plugins", "-e", "SYRUS_SQLITE=1",
-		"-e", "SECRET_KEY_BASE=" + secretKeyBase, "-e", "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY=" + primaryKey, "-e", "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY=" + deterministicKey, "-e", "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT=" + derivationSalt,
-		"-e", "SYRUS_FORCE_SSL=false", "-e", "SYRUS_ASSUME_SSL=false", request.Image}
+	args := []string{"run", "-d", "--name", instance.Container, "-p", "127.0.0.1:" + port + ":80", "-v", instance.Volume + ":/home/rails/.syrus", "-v", request.Directory + ":" + pluginTarget}
+	for _, variable := range pluginDevContainerEnv(pluginDevSecrets{SecretKeyBase: secretKeyBase, PrimaryKey: primaryKey, DeterministicKey: deterministicKey, DerivationSalt: derivationSalt}) {
+		args = append(args, "-e", variable)
+	}
+	args = append(args, request.Image)
 	if err := runDockerCommand(ctx, stdout, stderr, args...); err != nil {
 		return instance, err
 	}
@@ -351,6 +352,37 @@ func (dockerPluginDevRuntime) Start(ctx context.Context, request pluginDevReques
 	return instance, nil
 }
 
+type pluginDevSecrets struct {
+	SecretKeyBase    string
+	PrimaryKey       string
+	DeterministicKey string
+	DerivationSalt   string
+}
+
+// pluginDevContainerEnv is the whole environment of the throwaway instance.
+// The image boots the production Rails environment, so every variable that
+// environment requires must be here (TestPluginDevContainerEnvSatisfiesProduction
+// holds it to config/environments/production.rb). The instance is one
+// container, so Solid Queue runs inside Puma: /readyz -- which every wait
+// below polls -- is not ready until a queue worker has registered.
+func pluginDevContainerEnv(secrets pluginDevSecrets) []string {
+	return []string{
+		"SYRUS_APP_HOST=127.0.0.1",
+		"SYRUS_ALLOWED_HOSTS=localhost",
+		"SOLID_QUEUE_IN_PUMA=1",
+		"DATABASE_URL=sqlite3:/home/rails/.syrus/plugin-dev.sqlite3",
+		"SEARCH_DATABASE_PATH=/home/rails/.syrus/search.sqlite3",
+		"SYRUS_PLUGIN_PATH=/plugins",
+		"SYRUS_SQLITE=1",
+		"SECRET_KEY_BASE=" + secrets.SecretKeyBase,
+		"ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY=" + secrets.PrimaryKey,
+		"ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY=" + secrets.DeterministicKey,
+		"ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT=" + secrets.DerivationSalt,
+		"SYRUS_FORCE_SSL=false",
+		"SYRUS_ASSUME_SSL=false",
+	}
+}
+
 func waitPluginDevReady(ctx context.Context, container string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -364,7 +396,19 @@ func waitPluginDevReady(ctx context.Context, container string, timeout time.Dura
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
-	return errors.New("timed out waiting for the plugin development instance; inspect it with docker logs " + container)
+	return errors.New("timed out waiting for the plugin development instance " + container + pluginDevLogTail(container))
+}
+
+// pluginDevLogTail quotes the end of the container's log, so a boot failure
+// is visible where it is reported -- the container is removed right after.
+func pluginDevLogTail(container string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "docker", "logs", "--tail", "40", container).CombinedOutput()
+	if err != nil || len(strings.TrimSpace(string(output))) == 0 {
+		return "; inspect it with docker logs " + container
+	}
+	return "; its last log lines:\n" + strings.TrimRight(string(output), "\n")
 }
 
 func (dockerPluginDevRuntime) BuildFrontend(ctx context.Context, instance pluginDevInstance, stdout, stderr io.Writer) error {

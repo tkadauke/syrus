@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -50,6 +52,42 @@ func TestMarkedPluginDevOutputIgnoresContainerLogs(t *testing.T) {
 	if err != nil || got != `{"state":"ok"}` {
 		t.Fatalf("marked output = %q, %v", got, err)
 	}
+}
+
+// The dev instance boots the production Rails environment. Every variable
+// production.rb fetches without a default must be set, or the container dies
+// during boot and the readiness wait times out with nothing to show for it.
+func TestPluginDevContainerEnvSatisfiesProduction(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "config", "environments", "production.rb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fetched only inside a branch that first checks the variable is present.
+	guarded := map[string]bool{"SMTP_ADDRESS": true}
+	provided := map[string]bool{}
+	for _, variable := range pluginDevContainerEnv(pluginDevSecrets{}) {
+		provided[strings.SplitN(variable, "=", 2)[0]] = true
+	}
+	required := regexp.MustCompile(`ENV\.fetch\("([A-Z0-9_]+)"\)`).FindAllStringSubmatch(string(source), -1)
+	if len(required) == 0 {
+		t.Fatal("found no required variables in production.rb; the pattern no longer matches")
+	}
+	for _, match := range required {
+		if !guarded[match[1]] && !provided[match[1]] {
+			t.Errorf("production.rb requires %s but the plugin development container does not set it", match[1])
+		}
+	}
+}
+
+// /readyz reports an error until a Solid Queue worker registers, and the dev
+// instance is a single web container, so the queue must run inside Puma.
+func TestPluginDevContainerEnvRunsTheQueueInPuma(t *testing.T) {
+	for _, variable := range pluginDevContainerEnv(pluginDevSecrets{}) {
+		if variable == "SOLID_QUEUE_IN_PUMA=1" {
+			return
+		}
+	}
+	t.Fatal("plugin development container does not run Solid Queue inside Puma")
 }
 
 type recordingPluginDevRuntime struct {
