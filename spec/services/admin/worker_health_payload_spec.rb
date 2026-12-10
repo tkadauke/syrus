@@ -24,6 +24,44 @@ RSpec.describe Admin::WorkerHealthPayload do
     )
   end
 
+  describe "time range validation" do
+    it "rejects equal and reversed endpoints before querying samples" do
+      expect(WorkerHostHealthSample).not_to receive(:worker_role)
+
+      expect {
+        described_class.new(since: "2026-11-01T01:30:00-04:00", until_time: "2026-11-01T01:30:00-04:00").as_json
+      }.to raise_error(ArgumentError, "since must be before until")
+
+      expect {
+        described_class.new(since: "2026-11-01T01:30:00-05:00", until_time: "2026-11-01T01:45:00-04:00").as_json
+      }.to raise_error(ArgumentError, "since must be before until")
+    end
+
+    it "rejects malformed caller-provided endpoints instead of defaulting them" do
+      expect { described_class.new(since: "yesterday-ish") }
+        .to raise_error(ArgumentError, "since must be a valid timestamp")
+      expect { described_class.new(until_time: "not-a-time") }
+        .to raise_error(ArgumentError, "until must be a valid timestamp")
+    end
+
+    it "accepts narrow ranges across offsets and preserves maximum caps" do
+      payload = described_class.new(
+        hostname: "missing-worker",
+        since: "2026-03-08T01:59:59-05:00",
+        until_time: "2026-03-08T03:00:00-04:00",
+        sample_limit_per_host: 101,
+        minute_bucket_window_minutes: 1441
+      ).as_json
+
+      expect(payload.fetch(:hosts)).to eq([])
+      expect(payload.fetch(:range)).to eq(
+        since: "2026-03-08T01:59:59-05:00",
+        until: "2026-03-08T03:00:00-04:00"
+      )
+      expect(payload.dig(:minute_bucket, :window_minutes)).to eq(1440)
+    end
+  end
+
   it "groups restarted pod hostnames into one durable worker history row" do
     now = Time.zone.parse("2026-09-18 16:00:00 UTC")
     travel_to(now) do

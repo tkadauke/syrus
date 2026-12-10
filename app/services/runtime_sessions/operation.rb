@@ -327,6 +327,7 @@ module RuntimeSessions
           state: succeeded ? current.fetch("success_state", "running") : "failed",
           last_error: succeeded ? nil : (current["superseded_cleanup_error"] || current["error"])
         )
+        RuntimeControlLease.revoke_for_stop!(runtime_session: @session) if succeeded && current.fetch("success_state", "running") == "stopped"
         true
       end
     rescue ActiveRecord::RecordNotFound
@@ -415,6 +416,7 @@ module RuntimeSessions
         attributes[:state] = state if state
         attributes[:last_error] = error unless error == :unchanged
         @session.update!(attributes)
+        RuntimeControlLease.revoke_for_stop!(runtime_session: @session) if state == "stopped"
         true
       end
     end

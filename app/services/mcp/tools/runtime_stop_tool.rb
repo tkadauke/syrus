@@ -27,6 +27,11 @@ module Mcp::Tools
         session, error = resolve_runtime_session(owner, session_id)
         return error if error
 
+        if session.stopped?
+          RuntimeControlLease.revoke_for_stop!(runtime_session: session)
+          return Mcp::Tools.success(runtime_session_payload(session.reload).merge(control_lease: nil))
+        end
+
         lease = require_runtime_control(session, "lifecycle", owner)
         operation = RuntimeSessions::Operation.new(
           session: session, kind: :stop, lease: lease, supersede: true, success_state: "stopped", active_state: "stopping"

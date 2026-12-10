@@ -33,12 +33,58 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     body = payload(call)
 
     expect(body[:state]).to eq("stopped")
-    expect(body[:control_lease]).to include(id: lease.id, mode: "lifecycle", state: "released")
+    expect(body[:control_lease]).to include(id: lease.id, mode: "lifecycle", state: "cancelled")
     expect(session.reload.state).to eq("stopped")
   end
 
-  it "records the error and returns invalid when the provider raises" do
+  it "revokes all session leases before returning stopped status and leaves release as an empty no-op" do
+    input = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", owner_ref: "coding_mode_chat:#{chat_session.id}", mode: "input")
+    lifecycle = acquire_lifecycle
+
+    body = payload(call)
+    release = Mcp::Tools::RuntimeReleaseControlTool.call(session_id: session.id, server_context: { chat_session: chat_session })
+
+    expect(body).to include(state: "stopped", active_agent_input_lease: nil)
+    expect([ input.reload, lifecycle.reload ]).to all(have_attributes(state: "cancelled", released_at: be_present))
+    expect(payload(release)).to eq(released: [])
+  end
+
+  it "cleans up legacy active leases when stopping an already-stopped session" do
+    session.update!(state: "stopped")
+    stale = session.runtime_control_leases.create!(
+      owner: "agent", owner_ref: "coding_mode_chat:#{chat_session.id}", mode: "input", state: "active",
+      acquired_at: Time.current, expires_at: 1.minute.from_now
+    )
+
+    expect(payload(call(session_id: session.id))).to include(state: "stopped", active_agent_input_lease: nil, control_lease: nil)
+    expect(stale.reload).to have_attributes(state: "cancelled", cancel_reason: "runtime session stopped")
+  end
+
+  it "rejects lease acquisition after stop begins while allowing the successful stop to finish" do
     acquire_lifecycle
+    provider = instance_double(stub_runtime_provider_class)
+    started = Queue.new
+    finish = Queue.new
+    allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+    allow(provider).to receive(:stop_session) { started << true; finish.pop; true }
+
+    response = Queue.new
+    thread = Thread.new { response << call(session_id: session.id) }
+    started.pop
+
+    expect(session.reload.state).to eq("stopping")
+    expect {
+      RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "input")
+    }.to raise_error(RuntimeControlLease::Conflict, /is stopping/)
+
+    finish << true
+    expect(payload(response.pop)).to include(state: "stopped", active_agent_input_lease: nil)
+    thread.join
+  end
+
+  it "records the error and returns invalid when the provider raises" do
+    input = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "input")
+    lifecycle = acquire_lifecycle
     allow_any_instance_of(stub_runtime_provider_class).to receive(:stop_session).and_raise("cannot stop")
     session
 
@@ -47,6 +93,8 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     expect(response).to be_error
     expect(response.content.first[:text]).to include("cannot stop")
     expect(session.reload.last_error).to include("cannot stop")
+    expect(input.reload.state).to eq("active")
+    expect(lifecycle.reload.state).to eq("released")
   end
 
   it "rejects a missing lifecycle lease without stopping the provider" do
@@ -88,10 +136,17 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     expect(startup_result).to be_timed_out
     started.pop
 
+    input = RuntimeControlLease.acquire!(
+      runtime_session: session,
+      owner: "agent",
+      owner_ref: "coding_mode_chat:#{chat_session.id}",
+      mode: "input"
+    )
     acquire_lifecycle
     expect(provider).to receive(:stop_session).with(session.id).twice
     response = call(session_id: session.id)
     expect(payload(response)).to include(state: "stopping")
+    expect(input.reload.state).to eq("active")
     expect(session.reload.current_runtime_operation).to include(
       "kind" => "stop", "state" => "active", "outcome" => "awaiting_superseded_completion"
     )
@@ -106,6 +161,7 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     end
     expect(session).to have_attributes(state: "stopped")
     expect(session.current_runtime_operation).to include("kind" => "stop", "outcome" => "succeeded")
+    expect(input.reload).to have_attributes(state: "cancelled", cancel_reason: "runtime session stopped")
   end
 
   it "supersedes an in-flight build and cleans up a resource reported through a late failure" do

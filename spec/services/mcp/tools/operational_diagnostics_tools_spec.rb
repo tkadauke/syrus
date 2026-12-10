@@ -194,6 +194,19 @@ RSpec.describe Mcp::Tools::OperationalDiagnosticsTools do
     expect(WorkerTimeline::LiveWorkersQuery).not_to have_received(:call)
   end
 
+  it "applies the same strict ordering rule as worker health" do
+    allow(WorkerTimeline).to receive(:enabled?).and_return(true)
+    allow(WorkerTimeline::LiveWorkersQuery).to receive(:call)
+
+    response = described_class::ReadWorkerOccupancyTool.call(
+      server_context: { chat_session: admin_chat },
+      from: "2026-12-10T17:02:00Z", to: "2026-12-10T17:02:00Z"
+    )
+
+    expect(response.content.first.fetch(:text)).to include("from must be before to")
+    expect(WorkerTimeline::LiveWorkersQuery).not_to have_received(:call)
+  end
+
   it "passes repository and Job filters plus the caller's visibility scope to the macro query" do
     allow(WorkerTimeline).to receive(:enabled?).and_return(true)
     allow(Timeline::MacroQuery).to receive(:call).and_return(lanes: [], pending: [])

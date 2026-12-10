@@ -61,7 +61,19 @@ RSpec.describe VisualReviewRuntimeSession do
     expect(provider).to receive(:stop_session).with(session.id)
     lifecycle.stop!
     expect(session.reload.state).to eq("stopped")
-    expect(lease.reload.state).to eq("released")
+    expect(lease.reload).to have_attributes(state: "cancelled", cancel_reason: "runtime session stopped")
+  end
+
+  it "keeps control leases active when provider teardown fails" do
+    lifecycle = described_class.new(run: run, target: target)
+    session = lifecycle.start!
+    lease = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "input")
+    allow(provider).to receive(:stop_session).with(session.id).and_raise("terminal unavailable")
+
+    lifecycle.stop!
+
+    expect(session.reload).to have_attributes(state: "failed", last_error: include("terminal unavailable"))
+    expect(lease.reload.state).to eq("active")
   end
 
   it "marks the session failed when startup fails" do
