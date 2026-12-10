@@ -38,6 +38,15 @@ class ChatGoalWakeup
     )
   end
 
+  def self.publish_iteration!(goal:, user_message:, termination_category:, continue:, progress_signature:)
+    new(goal: goal).publish_iteration!(
+      user_message: user_message,
+      termination_category: termination_category,
+      continue: continue,
+      progress_signature: progress_signature
+    )
+  end
+
   def initialize(goal:)
     @goal = goal
     @chat_session = goal.chat_session
@@ -64,6 +73,39 @@ class ChatGoalWakeup
     return event unless created
 
     enqueue_continuation!(event)
+    event
+  end
+
+  def publish_iteration!(user_message:, termination_category:, continue:, progress_signature:)
+    dedupe_key = "goal:#{@goal.id}:turn:#{user_message.id}:finished"
+    payload = payload_for(
+      "goal_turn_finished",
+      "Goal turn finished",
+      continue ? "The active goal will continue." : "The goal turn stopped at a policy boundary.",
+      {
+        "decision" => continue ? "continue" : "stop",
+        "termination_category" => termination_category,
+        "progress_signature" => progress_signature,
+        "dedupe_key" => dedupe_key,
+        "consecutive_no_op_iterations" => @goal.consecutive_no_op_iterations.to_i,
+        "consecutive_blocked_events" => @goal.consecutive_blocked_events.to_i
+      }
+    )
+    event = ChatScopedEvent.record!(
+      chat_session: @chat_session,
+      source_kind: "goal_turn_finished",
+      payload: payload,
+      repository: @goal.repository,
+      dedupe_key: dedupe_key
+    )
+
+    Rails.logger.info(
+      "[ChatGoalLoop] goal_id=#{@goal.id} iteration=#{@goal.iteration_count} " \
+      "termination_category=#{termination_category} decision=#{continue ? 'continue' : 'stop'} " \
+      "dedupe_key=#{dedupe_key} no_op_count=#{@goal.consecutive_no_op_iterations.to_i} " \
+      "blocked_count=#{@goal.consecutive_blocked_events.to_i}"
+    )
+    enqueue_continuation!(event) if continue && event.previously_new_record?
     event
   end
 
@@ -137,6 +179,17 @@ class ChatGoalWakeup
   end
 
   def continuation_prompt(event)
+    if event.source_kind == "goal_turn_finished"
+      return <<~PROMPT.strip
+        Continue working toward the active goal after the previous productive turn ended normally.
+
+        Turn boundary:
+        #{JSON.pretty_generate(event.payload)}
+
+        Take the next useful step now. If the goal is complete, call mark_goal_completed. If progress is blocked and you cannot continue without operator input or an external change, call mark_goal_blocked with a concise reason. Otherwise keep making concrete progress under the goal policy.
+      PROMPT
+    end
+
     if event.source_kind == "goal_started"
       return <<~PROMPT.strip
         Begin work immediately under the newly active goal.
