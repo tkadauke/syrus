@@ -14,7 +14,11 @@ x-app: &app
   volumes:
     # Clone cache + the SQLite databases live here, persisted across restarts.
     - syrus-data:/home/rails/.syrus
-  environment:
+  # A service that sets its own `environment:` REPLACES this map -- a YAML
+  # merge key (`<<:`) is shallow, it never merges nested maps. So every
+  # service that adds variables must merge `*app-env` into its own map too.
+  # spec/config/compose_shared_env_spec.rb holds every Rails service to that.
+  environment: &app-env
     SEARCH_DATABASE_PATH: /home/rails/.syrus-search/search.sqlite3
     SYRUS_BACKUP_ROOT: /home/rails/.syrus-backups
     SYRUS_PLUGIN_PATH: /home/rails/.syrus-plugins
@@ -46,8 +50,7 @@ services:
       - ${SYRUS_BACKUP_HOST_PATH:-./local-backups}:/home/rails/.syrus-backups
     restart: "no"
     environment:
-      SEARCH_DATABASE_PATH: /home/rails/.syrus-search/search.sqlite3
-      SYRUS_PLUGIN_PATH: /home/rails/.syrus-plugins
+      <<: *app-env
 
   web:
     <<: *app
@@ -55,8 +58,8 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
+      <<: *app-env
       SYRUS_ROLE: web
-      SYRUS_PLUGIN_PATH: /home/rails/.syrus-plugins
     volumes:
       - syrus-data:/home/rails/.syrus
       - syrus-search:/home/rails/.syrus-search
@@ -84,9 +87,9 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
+      <<: *app-env
       SYRUS_ROLE: worker
       SYRUS_TERMINAL_HOST: worker
-      SYRUS_PLUGIN_PATH: /home/rails/.syrus-plugins
     volumes:
       - syrus-data:/home/rails/.syrus
       - syrus-search:/home/rails/.syrus-search
@@ -101,9 +104,9 @@ services:
       setup:
         condition: service_completed_successfully
     environment:
+      <<: *app-env
       SYRUS_ROLE: preview
       SYRUS_PREVIEW_INTERNAL_HOST: preview
-      SYRUS_PLUGIN_PATH: /home/rails/.syrus-plugins
     volumes:
       - syrus-data:/home/rails/.syrus
       - syrus-search:/home/rails/.syrus-search
