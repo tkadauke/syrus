@@ -23,4 +23,15 @@ RSpec.describe "loop MCP tools", :full_chat_access do
 
     expect(Mcp::Tools::StopLoopTool.call(loop_id: foreign_loop.id, server_context: context)).to be_error
   end
+
+  it "keeps an immediate prompt that begins with an interval-shaped token intact" do
+    result = Mcp::Tools::StartLoopTool.call(prompt: "5m review the report", server_context: context)
+    loop_id = JSON.parse(result.content.first.fetch(:text)).dig("loop", "id")
+
+    expect(chat.chat_loops.find(loop_id)).to have_attributes(
+      cadence: "immediate",
+      interval_seconds: nil,
+      prompt: "5m review the report"
+    )
+  end
 end

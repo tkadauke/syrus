@@ -28,6 +28,42 @@ RSpec.describe ChatTurnJob, :ci_only do
     expect(ChatWorkspace).not_to have_received(:ensure_root!)
   end
 
+  it "clears loop turn state and queues the next immediate iteration at the terminal boundary" do
+    loop_record = chat.chat_loops.create!(
+      user: user, prompt: "keep going", cadence: "immediate", status: "active",
+      expires_at: 1.day.from_now, iteration_count: 1, turn_in_flight: true
+    )
+    loop_message = chat.messages.create!(
+      role: "system",
+      content: { "text" => "Loop iteration 1 started.", "chat_loop_id" => loop_record.id }
+    )
+    chat.update!(turn_in_flight: true)
+    job = described_class.new
+    job.instance_variable_set(:@chat, chat)
+    job.instance_variable_set(:@user_message, loop_message)
+
+    job.send(:finalize_loop_turn!)
+
+    expect(loop_record.reload).to have_attributes(turn_in_flight: false, pending_iteration: true, iteration_count: 2)
+    expect(chat.chat_queued_messages.pending.count).to eq(1)
+  end
+
+  it "clears loop state without rescheduling when the chat was deleted" do
+    loop_record = chat.chat_loops.create!(
+      user: user, prompt: "keep going", cadence: "immediate", status: "active",
+      expires_at: 1.day.from_now, iteration_count: 1, turn_in_flight: true
+    )
+    loop_message = chat.messages.create!(role: "system", content: { "text" => "Loop", "chat_loop_id" => loop_record.id })
+    chat.update!(deleted_at: Time.current)
+    job = described_class.new
+    job.instance_variable_set(:@chat, chat)
+    job.instance_variable_set(:@user_message, loop_message)
+
+    job.send(:finalize_loop_turn!)
+
+    expect(loop_record.reload).to have_attributes(turn_in_flight: false, iteration_count: 1, pending_iteration: false)
+  end
+
   it "does not run an agent turn when deletion wins between loading and claiming the chat" do
     message = user_message
     relation = instance_double(ActiveRecord::Relation, find: chat)
