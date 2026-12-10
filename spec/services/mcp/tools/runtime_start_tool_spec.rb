@@ -279,9 +279,19 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       response = call(provider: "stub")
       session = RuntimeSession.last
 
-      expect(response).to be_error
+      expect(response).not_to be_error
+      expect(payload(response)).to include(
+        id: session.id,
+        state: "starting",
+        operation: include(kind: "startup", state: "active", outcome: "provider_still_running"),
+        next_action: {
+          tool: "runtime_status",
+          arguments: { session_id: session.id },
+          instruction: a_string_including("until its state becomes running or failed")
+        }
+      )
       expect(session.reload).to have_attributes(state: "starting")
-      expect(session.last_error).to include("timed out")
+      expect(session.last_error).to be_nil
       expect(session.current_runtime_operation).to include("state" => "active", "outcome" => "provider_still_running")
       expect(session.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("started"), a_string_including("timed out"))
 
@@ -293,6 +303,41 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       Timeout.timeout(2) { sleep 0.01 until session.reload.current_runtime_operation["outcome"] == "late_succeeded" }
       expect(session).to have_attributes(state: "running", last_error: nil)
       expect(session.metadata).to include("pid" => 456, "port" => 4001)
+    end
+  end
+
+  it "surfaces a provider failure that arrives after the caller timeout" do
+    stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
+    release = Queue.new
+
+    with_workspace do
+      allow_any_instance_of(stub_runtime_provider_class).to receive(:start_session) do
+        release.pop
+        raise RuntimeSessionProviders::ConfigurationError, "browser process exited during startup"
+      end
+
+      response = call(provider: "stub")
+      session = RuntimeSession.last
+
+      expect(response).not_to be_error
+      expect(payload(response)).to include(id: session.id, state: "starting")
+
+      release << true
+      Timeout.timeout(2) { sleep 0.01 until session.reload.current_runtime_operation["outcome"] == "late_failed" }
+
+      status = Mcp::Tools::RuntimeStatusTool.call(
+        session_id: session.id, server_context: { chat_session: chat_session }
+      )
+      expect(status).not_to be_error
+      expect(payload(status)).to include(
+        id: session.id,
+        state: "failed",
+        last_error: a_string_including("browser process exited during startup"),
+        operation: include(
+          state: "completed", outcome: "late_failed",
+          error: a_string_including("browser process exited during startup")
+        )
+      )
     end
   end
 
@@ -382,6 +427,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       expect(response).not_to be_error
       expect(body).to include(id: session.id, state: "starting")
       expect(body[:operation]).to include(id: "op-1", kind: "startup", state: "active")
+      expect(body[:next_action]).to include(tool: "runtime_status", arguments: { session_id: session.id })
       expect(RuntimeSession.count).to eq(1)
     end
   end

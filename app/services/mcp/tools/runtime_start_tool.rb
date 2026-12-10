@@ -18,6 +18,10 @@ module Mcp::Tools
       session requires an active agent-owned `lifecycle` control lease.
       In a one-off coworker Job, creation and reuse are isolated to that Job;
       the destination chat remains an observation link, not an ownership scope.
+      Provider startup may outlive this call's bounded wait. In that case the
+      tool returns the still-starting session and operation plus an explicit
+      runtime_status polling action; reuse that session instead of starting a
+      replacement.
     DESC
 
     input_schema(
@@ -92,8 +96,7 @@ module Mcp::Tools
         if active_operation?(current)
           state = runtime_session.reload.state
           if state == "starting"
-            payload = runtime_session_payload(runtime_session, reconcile_liveness: false)
-            return Mcp::Tools.success(payload.merge(control_lease: nil))
+            return Mcp::Tools.success(async_start_payload(runtime_session, control_lease: nil))
           end
 
           return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
@@ -148,7 +151,9 @@ module Mcp::Tools
           source.merge(provider_result.respond_to?(:to_h) ? provider_result.to_h : {})
         end
         return Mcp::Tools.invalid("failed to start runtime session: #{result.error.message}") if result.error && !result.timed_out?
-        return Mcp::Tools.invalid(result.error) if result.timed_out?
+        if result.timed_out?
+          return Mcp::Tools.success(async_start_payload(runtime_session.reload, control_lease: lease_payload(lease)))
+        end
 
         payload = RuntimeSessionPresenter.session_payload(runtime_session.reload, reconcile_liveness: false)
         Mcp::Tools.success(payload.merge(control_lease: lease_payload(lease)))
@@ -169,6 +174,17 @@ module Mcp::Tools
 
       def active_operation?(operation)
         operation&.fetch("state", nil) == "active"
+      end
+
+      def async_start_payload(runtime_session, control_lease:)
+        runtime_session_payload(runtime_session, reconcile_liveness: false).merge(
+          control_lease: control_lease,
+          next_action: {
+            tool: "runtime_status",
+            arguments: { session_id: runtime_session.id },
+            instruction: "Poll this Runtime Session until its state becomes running or failed; do not call runtime_start while the operation is active."
+          }
+        )
       end
 
       # Runtime operation locking starts after a RuntimeSession exists. Keep

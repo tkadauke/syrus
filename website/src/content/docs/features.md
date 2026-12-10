@@ -465,8 +465,12 @@ tear it down when done: `runtime_list_sessions`, `runtime_start`,
 `runtime_status`, `runtime_build_or_reload`, `runtime_launch`,
 `runtime_snapshot`, `runtime_inspect`, and `runtime_logs`.
 Runtime startup and build/reload calls record their provider operation before
-doing work. `runtime_status` reports whether that operation is active, timed
-out and retryable, failed, or completed (including a late completion), while
+doing work. If startup exceeds the caller's bounded wait, `runtime_start`
+returns the non-terminal starting session, its active operation and deadline,
+and an explicit `runtime_status` polling action instead of reporting a failed
+tool call. The same session remains usable when the provider finishes later.
+`runtime_status` reports whether that operation is active, timed out and
+retryable, failed, or completed (including a late completion), while
 `runtime_logs` includes its durable lifecycle and error entries alongside
 provider output. Initial session creation needs no lease. Build/reload requires
 an agent-owned `build` lease, while restarting, revalidating, or stopping an

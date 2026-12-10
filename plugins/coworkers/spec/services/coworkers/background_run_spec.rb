@@ -234,6 +234,86 @@ RSpec.describe "Coworker background runs" do
     FileUtils.rm_rf(workspace) if workspace
   end
 
+  it "continues a slow attached-product Runtime startup from the same background Job" do
+    enable_coding_mode!
+    register_stub_runtime_provider!
+    rule_for(Mcp::Tools::RuntimeStartTool, :allow)
+    rule_for(Mcp::Tools::RuntimeStatusTool, :allow)
+    rule_for(Mcp::Tools::RuntimeSnapshotTool, :allow)
+    stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
+    product_repository = Factories.repository(user: owner, owner: "acme", name: "slow-product")
+    side_chat = ChatSession.create!(user: owner, repository:, title: "Maya slow product QA")
+    side_chat.chat_attachments.create!(attachable: product_repository)
+    Coworkers::Chat.create!(coworker:, chat_session: side_chat, role: "side")
+    workflow = Coworkers::Workflow.instantiate(job:, artifacts: {
+      Coworkers::BackgroundRunDestination::ARTIFACT => side_chat.id
+    })
+    run = Run.create!(
+      job:, user: owner, step: workflow.steps.find_by!(kind: "coworker_run"),
+      trigger_kind: "coworker_run", agent_provider: "codex"
+    )
+    server_context = { run_id: run.id }
+    workspace = Pathname.new(Dir.mktmpdir("coworker-slow-product-runtime"))
+    FileUtils.mkdir_p(workspace.join(".git"))
+    allow(ChatWorkspace).to receive(:materialize_repository!).with(side_chat, product_repository).and_return(workspace)
+    allow(ChatWorkspace).to receive(:repo_path_for).with(side_chat, product_repository).and_return(workspace)
+    allow(ChatWorkspace).to receive(:runtime_workspace_path_for)
+      .with(side_chat, product_repository, ownership_scope: job).and_return(workspace)
+    allow(ChatWorkspace).to receive(:refresh_runtime_source!)
+      .with(side_chat, product_repository, ownership_scope: job).and_return(
+        workspace_path: workspace.to_s, source_revision: "slow-product-sha",
+        source_target_ref: "main", source_target_revision: "slow-product-sha"
+      )
+    release = Queue.new
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:start_session) do
+      release.pop
+      { workspace_ref: workspace.to_s, pid: 456, port: 4001 }
+    end
+
+    started = Mcp::Tools::RuntimeStartTool.call(
+      provider: "stub", repository_slug: product_repository.slug, server_context:
+    )
+    started_payload = JSON.parse(started.content.first.fetch(:text))
+
+    expect(started).not_to be_error
+    expect(started_payload).to include(
+      "state" => "starting",
+      "operation" => include("kind" => "startup", "state" => "active", "outcome" => "provider_still_running"),
+      "next_action" => include(
+        "tool" => "runtime_status",
+        "arguments" => { "session_id" => started_payload.fetch("id") }
+      )
+    )
+
+    retry_response = Mcp::Tools::RuntimeStartTool.call(
+      provider: "stub", repository_slug: product_repository.slug, server_context:
+    )
+    expect(retry_response).not_to be_error
+    expect(JSON.parse(retry_response.content.first.fetch(:text))).to include("id" => started_payload.fetch("id"))
+
+    release << true
+    session = RuntimeSession.find(started_payload.fetch("id"))
+    Timeout.timeout(2) { sleep 0.01 until session.reload.state == "running" }
+
+    status = Mcp::Tools::RuntimeStatusTool.call(session_id: session.id, server_context:)
+    snapshot = Mcp::Tools::RuntimeSnapshotTool.call(
+      session_id: session.id, options: { target: "acceptance" }, server_context:
+    )
+    expect(status).not_to be_error
+    expect(JSON.parse(status.content.first.fetch(:text))).to include(
+      "id" => session.id,
+      "state" => "running",
+      "operation" => include("state" => "completed", "outcome" => "late_succeeded")
+    )
+    expect(snapshot).not_to be_error
+    expect(JSON.parse(snapshot.content.first.fetch(:text))).to eq(
+      "snapshot" => true, "options" => { "target" => "acceptance" }
+    )
+    expect(session).to have_attributes(job:, workflow:, run:, chat_session: side_chat, repository: product_repository)
+  ensure
+    FileUtils.rm_rf(workspace) if workspace
+  end
+
   it "returns background workspace preparation failures with the origin chat context" do
     enable_coding_mode!
     register_stub_runtime_provider!
