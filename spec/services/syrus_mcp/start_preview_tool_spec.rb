@@ -57,7 +57,7 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
       )
       handle = instance_double(ProcessRunner::BackgroundHandle,
         pid: pid, spawned_process_id: process.id, spawned_process: process,
-        cancel!: nil, finalize: process_result(operator_killed: true))
+        alive?: true, cancel!: nil, finalize: process_result(operator_killed: true))
       allow(ProcessRunner::BackgroundHandle).to receive(:find).with(process.id).and_return(handle)
       instance_double(ProcessRunner, start: handle)
     end
