@@ -142,13 +142,16 @@ module TestInsights
 
     # Returns nil when no isolated repro record exists for this exact
     # (suite_name, name, sha) -- "cannot tell," not "reproduced." When
-    # multiple records exist (e.g. an agent re-ran the repro), the most
-    # recent one wins.
+    # multiple records exist (an agent re-ran the repro), any attempt that
+    # reproduced wins over later ones that did not: each attempt is run by
+    # Syrus at the graded SHA, so a reproduction is real, and letting a later
+    # pass override it would let retries launder the failure (NY60 A;
+    # formal/SyrusModel/IsolatedRepro.lean). Otherwise the most recent wins.
     def self.isolated_repro_evidence(repository:, suite_name:, name:, sha:)
       return nil if repository.nil? || suite_name.blank? || name.blank? || sha.blank?
 
       record = IsolatedReproAttempt.for_lookup(repository: repository, suite_name: suite_name, name: name, sha: sha)
-                                    .order(created_at: :desc, id: :desc)
+                                    .order(reproduced: :desc, created_at: :desc, id: :desc)
                                     .first
       return nil unless record
 

@@ -88,6 +88,26 @@ RSpec.describe TestInsights::TestEvidence do
 
       expect(evidence).to include(reproduced: true, command: "second attempt")
     end
+
+    # NY60 (A): a reproduction at the graded SHA outweighs any later attempt
+    # that passed, so retrying until one run passes cannot launder a failure
+    # Syrus saw reproduce. formal/SyrusModel/IsolatedRepro.lean.
+    it "answers with a reproducing attempt even when a later attempt did not reproduce" do
+      described_class.record_isolated_repro!(
+        repository: repo, grader_name: "rspec", suite_name: "spec/foo_spec.rb", name: "does the thing",
+        sha: sha, reproduced: true, command: "first attempt", output: "reproduced"
+      )
+      described_class.record_isolated_repro!(
+        repository: repo, grader_name: "rspec", suite_name: "spec/foo_spec.rb", name: "does the thing",
+        sha: sha, reproduced: false, command: "second attempt", output: "ok"
+      )
+
+      evidence = described_class.isolated_repro_evidence(
+        repository: repo, suite_name: "spec/foo_spec.rb", name: "does the thing", sha: sha
+      )
+
+      expect(evidence).to include(reproduced: true, command: "first attempt")
+    end
   end
 
   describe ".failed_test_cases" do

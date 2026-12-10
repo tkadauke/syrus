@@ -5,19 +5,19 @@ import SyrusModel.Oracle.Protocol
 # Isolated repro dismissal as an oracle model (formal/ORACLE.md)
 
 `IsolatedRepro` compares two rules for dismissing a required-grader failure
-from same-SHA isolated repro attempts of its one failing test. The code today
-is `dismissLatest`: the most recent attempt decides. Which rule is intended is
-still an open operator question (NY60), so this fixture pins today's rule and
-must be regenerated, with its spec, if the answer changes the rule.
+from same-SHA isolated repro attempts of its one failing test. The code is
+`dismissAny` (NY60 A): any attempt that reproduced keeps the failure; the
+earlier most-recent-wins rule, `dismissLatest`, is the counterexample.
 
 An input is one attempt sequence from `seqs 4`, oldest first, `true` for an
 attempt that reproduced the failure. The answer is whether the failure is
 dismissed.
 
 `fixture_answers_are_the_proofs` ties the answers to the model: every case
-answers `dismissLatest`, the cases include the laundering sequence of
-`latest_rule_launders`, and today's rule differs from `dismissAny` exactly on
-the sequences where an earlier attempt reproduced and the last one did not.
+answers `dismissAny`, the laundering sequence of `latest_rule_launders` is
+among the cases and is not dismissed, and the rule differs from the old
+`dismissLatest` exactly on the sequences where an earlier attempt reproduced
+and the last one did not.
 -/
 
 namespace SyrusModel
@@ -38,7 +38,7 @@ structure Output where
   dismissed : Bool
   deriving ToJson, FromJson, BEq
 
-def answer (i : Input) : Output := { dismissed := dismissLatest i.attempts }
+def answer (i : Input) : Output := { dismissed := dismissAny i.attempts }
 
 def cases : List Input := (seqs 4).map fun as => ⟨as⟩
 
@@ -46,7 +46,7 @@ def cases : List Input := (seqs 4).map fun as => ⟨as⟩
 def laundered (as : List Bool) : Bool := as.contains true && as.getLast? == some false
 
 theorem fixture_answers_are_the_proofs :
-    cases.any (fun c => c.attempts == [true, true, false] && (answer c).dismissed) = true ∧
+    cases.any (fun c => c.attempts == [true, true, false] && !(answer c).dismissed) = true ∧
     (seqs 4).all (fun as => (dismissLatest as != dismissAny as) == laundered as) = true := by
   constructor <;> native_decide
 
@@ -57,6 +57,8 @@ theorem fixture_answers_are_the_proofs :
 #guard (answer ⟨[false]⟩).dismissed == true
 -- A later reproduction un-dismisses an earlier clean attempt.
 #guard (answer ⟨[false, true]⟩).dismissed == false
+-- NY60 A: a later clean attempt does not dismiss an earlier reproduction.
+#guard (answer ⟨[true, false]⟩).dismissed == false
 
 def model : Model := Model.ofFn "isolated_repro" .fixture answer cases
 

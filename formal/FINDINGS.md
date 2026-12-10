@@ -5165,6 +5165,23 @@ in any `FROM` of a multi-stage Dockerfile, so a final stage built from another
 image passes `base_ancestry`; and NY46, images that predate verification
 default to `candidate` with no attestation and are never verified.
 
+## F249. Retrying an isolated repro until it passed dismissed a reproducing failure -- fixed (NY60 = A)
+
+Recorded in M126; the operator chose option A.
+
+**Change.** `TestInsights::TestEvidence.isolated_repro_evidence` answers with
+a reproducing same-SHA attempt whenever there is one, and with the most
+recent attempt otherwise, so `Adjudicators::IsolatedReproDismissal` never
+dismisses a failing test Syrus saw reproduce in isolation. Spec first:
+"answers with a reproducing attempt even when a later attempt did not
+reproduce".
+
+**Proof.** `formal/SyrusModel/IsolatedRepro.lean`: the decision is now
+`dismissAny` (`any_rule_never_dismisses_reproduced`,
+`any_rule_keeps_clean_dismissals`); `latest_rule_launders` is the old rule.
+The conformance fixture (`Oracle/BackfillQ.lean`) was regenerated for the new
+rule.
+
 ## F248. A visual-review Runtime start and a terminal capture overwrote a Job cleanup -- fixed
 
 Found in the tier 5 sweep (runtime_terminal), extending M125.

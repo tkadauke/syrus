@@ -3497,9 +3497,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "M126 (IsolatedRepro.lean)",
-      "notes": "IsolatedReproRecorder makes each attempt honest (Syrus-derived command, run by Syrus at the graded SHA), but the agent chooses how many attempts to make and the test_insights provider answers with the most recent. IsolatedRepro.latest_rule_launders: reproduce, reproduce, pass is dismissed. any_rule_never_dismisses_reproduced shows the stricter rule. Off by default per repository. NY60 asks which rule is intended."
+      "status": "done",
+      "done_by": "M126, F249 (IsolatedRepro.lean)",
+      "notes": "Per NY60 (A), F249: any same-SHA attempt that reproduced keeps the failure, so retries cannot launder it (IsolatedRepro.any_rule_never_dismisses_reproduced; latest_rule_launders is the old rule). Conformance fixture over every attempt sequence up to four."
     }
   ],
   "needs_you": [
@@ -4204,7 +4204,7 @@
         "C. Require a fixed number of non-reproducing attempts (for example three) and no reproducing one."
       ],
       "recommendation": "A. A reproduction at the graded SHA is the strongest evidence the failure is real; letting a later pass override it turns repeated attempts into a way to wave off an intermittent regression the change introduced, which is the 'agent declares flaky' outcome the recorder was built to prevent.",
-      "decision": ""
+      "decision": "A (2026-12-10, answered on the lean-plan site): any same-SHA attempt that reproduced blocks the dismissal (F249)."
     }
   ]
 }

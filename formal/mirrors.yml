@@ -1417,14 +1417,12 @@ models:
     mode: fixture
     oracle: isolated_repro
     spec: spec/formal/isolated_repro_conformance_spec.rb
-    domain: The fixture pins today's rule, dismissLatest (the most recent same-SHA
-      attempt decides), pending the open operator question NY60; if the answer changes
-      the rule, the model, this fixture and its spec must be regenerated together.
+    domain: The fixture pins the rule the operator chose in NY60 (A), dismissAny
+      (any same-SHA attempt that reproduced keeps the failure).
       The model is one failing test's attempt sequence of up to four attempts, all at
       the graded SHA. Attempts at another SHA are filtered out by the provider lookup
-      before the decision. More attempts only lengthen the sequence, and only the
-      last one is read. Several failing tests or grader Steps combine per test with
-      "every test's latest attempt did not reproduce", so each test is this model
+      before the decision. More attempts only lengthen the sequence. Several failing tests or grader Steps combine per test with
+      "no attempt of any test reproduced", so each test is this model
       once. The earlier guards (problem code, workflow, repository opt-in, landing
       workflow, recorded head SHA, a grader Run with failing tests the grader exit
       is explained by, no changed failing test file) all decline before the attempts
