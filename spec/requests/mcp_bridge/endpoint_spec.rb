@@ -78,6 +78,30 @@ RSpec.describe "MCP bridge endpoint", type: :request do
     expect(usage.tool_name).to eq("list_jobs")
   end
 
+  it "returns partial repo_info only for the repository attached to the bridge chat" do
+    repository = Factories.repository(user:, owner: "acme", name: "private-widgets", default_branch: "main")
+    rpc("tools/list")
+    chat = token.reload.chat_session
+    chat.chat_attachments.create!(attachable: repository)
+    allow(RepositoryInfo).to receive(:call).with(repository: repository, chat_session: chat).and_return(
+      RepositoryInfo::Result.new(
+        recent_commits: [],
+        branches: [],
+        remote_default_branch: nil,
+        canonical_slug: nil,
+        provenance: { repository: "attached_repository", default_branch: "attached_repository", recent_commits: "unavailable", branches: "unavailable" },
+        incomplete_fields: [ { field: "branches", code: "installation_missing", message: "Grant installation access and retry." } ]
+      )
+    )
+
+    result = call_tool("repo_info")
+    payload = JSON.parse(result.dig("result", "content", 0, "text"))
+
+    expect(result.dig("result", "isError")).not_to be(true)
+    expect(payload.dig("repository", "slug")).to eq("acme/private-widgets")
+    expect(payload.dig("repository", "incomplete_fields", 0, "code")).to eq("installation_missing")
+  end
+
   it "routes a gated tool through the operator's decision in the bridge chat" do
     target = ChatSession.create!(user:)
 
