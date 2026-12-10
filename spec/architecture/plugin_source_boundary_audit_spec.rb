@@ -58,6 +58,27 @@ RSpec.describe "Plugin source boundaries" do
     expect(audit.send(:frontend_dir_pattern_for, manifest)).to equal(audit.send(:frontend_dir_pattern_for, manifest))
   end
 
+  it "only runs syntax-specific matchers for lines that can match them" do
+    manifest = audit.bundled_manifests.find { |candidate| candidate.name == "coworkers" }
+
+    expect(audit).not_to receive(:gem_pattern_for)
+    expect(audit).not_to receive(:require_pattern_for)
+    expect(audit).not_to receive(:resolved_constant_pattern_for)
+
+    reason = audit.send(:reference_reason, "Coworkers::Coworker.call\n", "Coworkers::Coworker.call\n", manifest)
+
+    expect(reason).to eq("plugin-owned constant Coworkers::Coworker")
+  end
+
+  it "keeps syntax-specific matching for gem, require, and dynamically resolved constant references" do
+    manifest = audit.bundled_manifests.find { |candidate| candidate.name == "coworkers" }
+
+    expect(audit.send(:reference_reason, "gem \"#{manifest.gem_name}\"", "", manifest)).to eq("plugin gem name")
+    expect(audit.send(:reference_reason, 'require "coworkers"', "", manifest)).to eq("plugin library require")
+    resolved_reason = audit.send(:reference_reason, '"Coworkers::Coworker".constantize', "", manifest)
+    expect(resolved_reason).to eq("plugin constant resolved by name")
+  end
+
   # The two whole-tree scans below are the slowest examples in the suite --
   # 44.6s and 31.5s measured in production, 76s of a 40-minute suite from two
   # examples -- because each reads every tracked source file and matches every
