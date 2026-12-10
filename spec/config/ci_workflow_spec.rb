@@ -22,6 +22,17 @@ RSpec.describe "CI workflow" do
     )
   end
 
+  # bin/release-cli runs this suite before building the release tarballs. CI
+  # must run it on every push too, or a broken CLI test is first seen as a
+  # failed release weeks after the commit that broke it.
+  it "runs the same CLI Go suite the release runs" do
+    cli = workflow.dig("jobs", "cli")
+    expect(cli).to be_present
+    expect(cli["steps"]).to include(a_hash_including("uses" => a_string_starting_with("actions/setup-go@"), "with" => a_hash_including("go-version-file" => "cli/go.mod")))
+    expect(cli["steps"]).to include(a_hash_including("working-directory" => "cli", "run" => "go test ./..."))
+    expect(Rails.root.join("bin/release-cli").read).to include('(cd "$ROOT/cli" && go test ./...)')
+  end
+
   it "leaves enough time for the complete React coverage suite" do
     expect(workflow.dig("jobs", "react", "timeout-minutes")).to be >= 30
   end

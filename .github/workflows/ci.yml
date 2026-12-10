@@ -126,3 +126,21 @@ jobs:
 
       - name: Run React tests and typecheck
         run: bin/test-react --shard=${{ matrix.shard }}/3
+
+  cli:
+    # The same Go suite bin/release-cli runs before it builds the release
+    # tarballs. It used to run ONLY there, so a broken CLI test surfaced weeks
+    # later as a failed release instead of on the commit that broke it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+
+      - name: Run CLI tests
+        working-directory: cli
+        run: go test ./...
