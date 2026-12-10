@@ -1,5 +1,6 @@
 class ChatQueuedMessagePromoter
   BATCH_SOURCE = "queued_internal_notice_batch".freeze
+  MAX_STALE_LOOP_MESSAGES_PER_DELIVERY = 100
 
   def self.deliver_one_if_idle!(chat_session)
     new(chat_session).deliver_one_if_idle!
@@ -19,9 +20,8 @@ class ChatQueuedMessagePromoter
       return false if chat.turn_in_flight?
       return false if chat.agent_busy?
 
-      queued_messages = queued_messages_to_promote(chat)
-      return false if queued_messages.empty?
-      return false unless prepare_loop_iteration!(chat, queued_messages.first)
+      queued_messages = next_promotable_messages(chat)
+      return false unless queued_messages
 
       promoted_role = queued_messages.first.promoted_role
       mentions = promoted_role == "user" ? chat.resolve_mentions(queued_messages.first.text) : []
@@ -49,6 +49,23 @@ class ChatQueuedMessagePromoter
   end
 
   private
+
+  def next_promotable_messages(chat)
+    MAX_STALE_LOOP_MESSAGES_PER_DELIVERY.times do
+      queued_messages = queued_messages_to_promote(chat)
+      return if queued_messages.empty?
+
+      case prepare_loop_iteration!(chat, queued_messages.first)
+      when :ready
+        return queued_messages
+      when :halt
+        return
+      when :discarded
+        chat.queued_messages.reset
+      end
+    end
+    nil
+  end
 
   def link_ingress_receipt!(queued_message, message)
     return if queued_message.client_idempotency_key.blank?
@@ -78,23 +95,28 @@ class ChatQueuedMessagePromoter
   end
 
   def prepare_loop_iteration!(chat, queued_message)
-    return true unless queued_message.loop_iteration?
+    return :ready unless queued_message.loop_iteration?
 
     chat_loop = ChatLoop.lock.find_by(
       id: queued_message.content["chat_loop_id"],
       chat_session_id: queued_message.chat_session_id
     )
-    if chat_loop&.active? && (chat.deleted? || chat_loop.expired?)
-      chat_loop.complete!(reason: chat.deleted? ? "chat_unavailable" : "safety_limit_reached")
-      return false
+    if chat.deleted?
+      chat_loop.complete!(reason: "chat_unavailable") if chat_loop&.active?
+      queued_message.destroy! unless queued_message.destroyed?
+      return :halt
+    end
+    if chat_loop&.active? && chat_loop.expired?
+      chat_loop.complete!(reason: "safety_limit_reached")
+      return :discarded
     end
     unless chat_loop&.active? && chat_loop.pending_iteration?
       queued_message.destroy!
-      return false
+      return :discarded
     end
 
     chat_loop.update!(pending_iteration: false, turn_in_flight: true)
-    true
+    :ready
   end
 
   def promoted_content_for(queued_messages)
