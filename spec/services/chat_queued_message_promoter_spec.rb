@@ -50,7 +50,7 @@ RSpec.describe ChatQueuedMessagePromoter do
       expect(chat.chat_queued_messages.pending).to be_empty
     end
 
-    it "promotes loop iterations as agent-triggering system messages in group chats" do
+    it "promotes but does not trigger an unmentioned loop iteration in a group chat" do
       group_chat = ChatSession.create!(user: user, conversation_kind: "group", turn_in_flight: true)
       group_chat.chat_participants.create!(user: Factories.user, role: "member")
       loop_record = ChatLoopCommand.new(chat_session: group_chat, user: user).start(prompt: "check the group")
@@ -58,9 +58,29 @@ RSpec.describe ChatQueuedMessagePromoter do
 
       expect {
         expect(described_class.deliver_one_if_idle!(group_chat)).to be true
-      }.to have_enqueued_job(ChatTurnJob).with(group_chat.id, kind_of(Integer))
+      }.not_to have_enqueued_job(ChatTurnJob)
+
       expect(group_chat.messages.last).to have_attributes(role: "system")
       expect(group_chat.messages.last.content).to include("chat_loop_id" => loop_record.id)
+      expect(group_chat.messages.last.mentions).to be_empty
+      expect(group_chat.reload).not_to be_turn_in_flight
+      expect(loop_record.reload).to have_attributes(pending_iteration: false, turn_in_flight: false)
+    end
+
+    it "triggers a mentioned loop iteration in a group chat" do
+      group_chat = ChatSession.create!(user: user, conversation_kind: "group", turn_in_flight: true)
+      group_chat.chat_participants.create!(user: Factories.user, role: "member")
+      loop_record = ChatLoopCommand.new(chat_session: group_chat, user: user).start(prompt: "@syrus check the group")
+      group_chat.update!(turn_in_flight: false)
+
+      expect {
+        expect(described_class.deliver_one_if_idle!(group_chat)).to be true
+      }.to have_enqueued_job(ChatTurnJob).with(group_chat.id, kind_of(Integer))
+
+      expect(group_chat.messages.last).to have_attributes(role: "system")
+      expect(group_chat.messages.last.mentions).to contain_exactly(include("kind" => "syrus", "id" => "syrus"))
+      expect(group_chat.reload).to be_turn_in_flight
+      expect(loop_record.reload).to have_attributes(pending_iteration: false, turn_in_flight: true)
     end
 
     it "returns false and does nothing when stop has been requested" do

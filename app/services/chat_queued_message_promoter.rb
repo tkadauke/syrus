@@ -24,15 +24,16 @@ class ChatQueuedMessagePromoter
       return false unless queued_messages
 
       promoted_role = queued_messages.first.promoted_role
-      mentions = promoted_role == "user" ? chat.resolve_mentions(queued_messages.first.text) : []
+      mentions = mentions_for(chat, queued_messages.first, promoted_role)
       turn_triggered = turn_triggered?(chat, queued_messages.first, mentions)
+      mark_loop_turn_started!(queued_messages.first) if turn_triggered
       user_message = chat.messages.create!(
         role: promoted_role,
         content: promoted_content_for(queued_messages),
         mentions: mentions,
         sender_user_id: queued_messages.one? ? queued_messages.first.promoted_sender_user_id : nil,
         client_idempotency_key: queued_messages.one? ? queued_messages.first.client_idempotency_key : nil,
-        skip_turn_trigger: promoted_role == "user" && !turn_triggered
+        skip_turn_trigger: !turn_triggered
       )
       delivered_at = Time.current
       queued_messages.each { |queued_message| queued_message.update!(delivered_at: delivered_at) }
@@ -115,8 +116,25 @@ class ChatQueuedMessagePromoter
       return :discarded
     end
 
-    chat_loop.update!(pending_iteration: false, turn_in_flight: true)
+    chat_loop.update!(pending_iteration: false)
     :ready
+  end
+
+  def mark_loop_turn_started!(queued_message)
+    return unless queued_message.loop_iteration?
+
+    ChatLoop.lock.find_by!(
+      id: queued_message.content["chat_loop_id"],
+      chat_session_id: queued_message.chat_session_id,
+      status: "active"
+    ).update!(turn_in_flight: true)
+  end
+
+  def mentions_for(chat, queued_message, promoted_role)
+    return chat.resolve_mentions(queued_message.content["original_prompt"].to_s) if queued_message.loop_iteration?
+    return chat.resolve_mentions(queued_message.text) if promoted_role == "user"
+
+    []
   end
 
   def promoted_content_for(queued_messages)
@@ -159,6 +177,7 @@ class ChatQueuedMessagePromoter
   end
 
   def turn_triggered?(chat, queued_message, mentions)
+    return chat.should_trigger_agent?(mentions) if queued_message.loop_iteration?
     return true if queued_message.promoted_role == "system"
 
     chat.should_trigger_agent?(mentions)
