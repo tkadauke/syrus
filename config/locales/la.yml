@@ -1,4 +1,7 @@
 la:
+  chat_loops:
+    errors:
+      owner_mismatch: "sessionem colloquii possidere debet"
   mcp:
     runtime_operation:
       reconciliation_released_fence: "%{message}; pulsus durabilis exspiravit, itaque reconciliatio saepem solvit"

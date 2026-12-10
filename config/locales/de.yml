@@ -1,4 +1,7 @@
 de:
+  chat_loops:
+    errors:
+      owner_mismatch: "muss Eigentum der Chat-Sitzung sein"
   mcp:
     runtime_operation:
       reconciliation_released_fence: "%{message}; der dauerhafte Heartbeat ist abgelaufen, daher hat die Abstimmung die Sperre aufgehoben"

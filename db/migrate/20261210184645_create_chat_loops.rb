@@ -1,8 +1,6 @@
 class CreateChatLoops < ActiveRecord::Migration[8.1]
   def up
-    return if table_exists?(:chat_loops)
-
-    create_table :chat_loops do |t|
+    create_table :chat_loops, if_not_exists: true do |t|
       t.references :chat_session, null: false, foreign_key: false
       t.references :user, null: false, foreign_key: false
       t.text :prompt, null: false
@@ -24,8 +22,8 @@ class CreateChatLoops < ActiveRecord::Migration[8.1]
       t.timestamps
     end
 
-    add_index :chat_loops, %i[chat_session_id active_slot], unique: true
-    add_index :chat_loops, %i[status next_fire_at]
+    add_index :chat_loops, %i[chat_session_id active_slot], unique: true unless index_exists?(:chat_loops, %i[chat_session_id active_slot])
+    add_index :chat_loops, %i[status next_fire_at] unless index_exists?(:chat_loops, %i[status next_fire_at])
   end
 
   def down
