@@ -49,10 +49,16 @@ class RepositoryInfo
       identity
     end
   rescue Octokit::NotFound => original_error
-    identity = fetch_identity_by_id(client)
-    return identity if identity
+    begin
+      identity = fetch_identity_by_id(client)
+      return identity if identity
 
-    record_remote_error(original_error)
+      record_remote_error(original_error)
+    rescue Octokit::NotFound
+      record_remote_error(original_error)
+    rescue Octokit::Error => fallback_error
+      record_remote_error(fallback_error)
+    end
     nil
   rescue Octokit::Error => e
     record_remote_error(e)
@@ -68,8 +74,6 @@ class RepositoryInfo
     record_incomplete(:remote_repository, :repository_renamed_or_transferred,
                       "GitHub reports this attached repository as #{identity.fetch(:canonical_slug)}; update the repository attachment.")
     identity
-  rescue Octokit::Error
-    nil
   end
 
   def fetch_field(field)
@@ -112,7 +116,8 @@ class RepositoryInfo
   rescue Octokit::Conflict
     [ :empty_repository, "The attached GitHub repository has no commits yet." ]
   rescue Octokit::NotFound
-    [ not_found_code, not_found_message ]
+    code = not_found_code
+    [ code, not_found_message(code) ]
   rescue Octokit::ServerError
     [ :github_transient_failure, "GitHub is temporarily unavailable; retry this read-only request." ]
   rescue Octokit::Error
@@ -133,8 +138,8 @@ class RepositoryInfo
     :repository_missing
   end
 
-  def not_found_message
-    case not_found_code
+  def not_found_message(code)
+    case code
     when :installation_missing
       "The GitHub App installation does not include this attached repository; grant the installation access and retry."
     when :permission_denied
