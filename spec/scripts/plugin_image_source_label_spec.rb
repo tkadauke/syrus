@@ -13,6 +13,13 @@ RSpec.describe "plugin container images" do
   end
 
   dockerfiles.each do |path|
+    it "retries every download in #{Pathname(path).relative_path_from(Rails.root)}" do
+      File.read(path).scan(/^.*\bcurl -[A-Za-z]*f[A-Za-z]* .*$/).each do |line|
+        expect(line).to include("--retry 5 --retry-all-errors"), "download without retries: #{line.strip}"
+      end
+    end
+
+
     it "labels the final stage of #{Pathname(path).relative_path_from(Rails.root)} with the repository" do
       final_stage = File.read(path).split(/^FROM /).last
 
