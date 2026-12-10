@@ -51,6 +51,7 @@ class PreviewProcessLauncher
       return Result.new(pid: existing[:pid], port: existing[:port], url: "http://localhost:#{existing[:port]}", reused: true, project_id: @project_id) if existing
 
       raise LaunchError, "no preview command configured for #{@workspace_path} — add a preview: section to .syrus.yml" unless source
+      raise LaunchError, "preview port #{port} is already in use" unless port_available?(port)
 
       @preview_key = key
       prepare! unless prepared
@@ -71,7 +72,7 @@ class PreviewProcessLauncher
 
       begin
         health_check_url = "http://127.0.0.1:#{port}#{source.health_check_path.presence || '/'}"
-        await_health_check!(health_check_url)
+        await_health_check!(health_check_url, spawned_process_id: spawned_preview.spawned_process_id)
       rescue HealthCheckTimeout => e
         Mcp::Tools::AgentPreviewRegistry.kill(key)
         raise LaunchError, timeout_message(
@@ -173,14 +174,26 @@ class PreviewProcessLauncher
     Rails.logger.warn("[PreviewProcessLauncher] preview cleanup failed: #{CommandRedactor.redact(e.message)}")
   end
 
-  def await_health_check!(url)
+  def await_health_check!(url, spawned_process_id: nil)
     timeout_seconds = health_check_timeout_seconds
     deadline = Time.current + timeout_seconds
     loop do
       raise HealthCheckTimeout, timeout_seconds.to_s if Time.current > deadline
+      if spawned_process_id && !ProcessRunner::BackgroundHandle.find(spawned_process_id).alive?
+        raise LaunchError, "preview process exited before readiness"
+      end
       return if http_ok?(url)
       sleep HEALTH_CHECK_INTERVAL_SECONDS
     end
+  end
+
+  def port_available?(port)
+    server = TCPServer.new("0.0.0.0", Integer(port))
+    true
+  rescue Errno::EADDRINUSE, Errno::EACCES
+    false
+  ensure
+    server&.close
   end
 
   def health_check_timeout_seconds
