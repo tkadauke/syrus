@@ -392,11 +392,16 @@ module Admin
     def reference_reason(line, unquoted_line, manifest)
       return "plugin source path" if line.include?("plugins/#{manifest.dir_name}/")
       return "plugin frontend module key" if frontend_module_key_reference?(line, manifest)
-      return "plugin gem name" if gem_pattern_for(manifest)&.match?(line)
+      return "plugin gem name" if line.include?("gem") && gem_pattern_for(manifest)&.match?(line)
       # The plugin-deletion pilot: both of these fail the reduced boot
       # (LoadError, NameError), and neither shows up as a bare constant.
-      return "plugin library require" if require_pattern_for(manifest)&.match?(line)
-      return "plugin constant resolved by name" if resolved_constant_pattern_for(manifest)&.match?(line)
+      if line.include?("require") && require_pattern_for(manifest)&.match?(line)
+        return "plugin library require"
+      end
+      dynamic_resolution = line.include?("constantize") || line.include?("const_get")
+      if dynamic_resolution && resolved_constant_pattern_for(manifest)&.match?(line)
+        return "plugin constant resolved by name"
+      end
 
       return nil unless constant_pattern_for(manifest)&.match?(unquoted_line)
 
