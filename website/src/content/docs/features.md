@@ -464,6 +464,11 @@ reload it, snapshot or inspect what's running, page through its logs, and
 tear it down when done: `runtime_list_sessions`, `runtime_start`,
 `runtime_status`, `runtime_build_or_reload`, `runtime_launch`,
 `runtime_snapshot`, `runtime_inspect`, and `runtime_logs`.
+Browser sessions choose the first available port starting at 3001 unless the
+caller requests one explicitly. Concurrent repositories therefore receive
+separate listeners, while an occupied explicit port fails startup. Readiness
+also requires the launched child process to remain alive; once ready, Syrus
+opens the session's own app URL in its browser page.
 Runtime startup and build/reload calls record their provider operation before
 doing work. `runtime_status` reports whether that operation is active, timed
 out and retryable, failed, or completed (including a late completion), while

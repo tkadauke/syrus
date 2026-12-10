@@ -1,3 +1,6 @@
+require "set"
+require "socket"
+
 module Mcp::Tools
   # In-process registry for background preview processes spawned via
   # PreviewProcessLauncher, keyed by an arbitrary caller-supplied identifier
@@ -15,6 +18,7 @@ module Mcp::Tools
     @active_uses = Hash.new(0)
     @active_prefix_uses = Hash.new(0)
     @use_condition = ConditionVariable.new
+    @reserved_ports = Set.new
 
     class << self
       def register(key:, pid:, port:, spawned_process_id: nil, cleanup: nil)
@@ -32,6 +36,22 @@ module Mcp::Tools
       def synchronize_launch(key, &block)
         launch_mutex = MUTEX.synchronize { @launch_mutexes[key] }
         launch_mutex.synchronize(&block)
+      end
+
+      # Reserve a process-local preview port until the caller has spawned and
+      # registered its server. This prevents simultaneous Runtime Sessions
+      # from both observing the same default port as free before either child
+      # has had a chance to bind it.
+      def with_available_port(preferred)
+        port = MUTEX.synchronize do
+          candidate = Integer(preferred)
+          candidate += 1 while @reserved_ports.include?(candidate) || port_in_use?(candidate)
+          @reserved_ports << candidate
+          candidate
+        end
+        yield port
+      ensure
+        MUTEX.synchronize { @reserved_ports.delete(port) } if port
       end
 
       def kill(key)
@@ -86,10 +106,20 @@ module Mcp::Tools
           @launch_mutexes.clear
           @active_uses.clear
           @active_prefix_uses.clear
+          @reserved_ports.clear
         end
       end
 
       private
+
+      def port_in_use?(port)
+        server = TCPServer.new("0.0.0.0", port)
+        false
+      rescue Errno::EADDRINUSE, Errno::EACCES
+        true
+      ensure
+        server&.close
+      end
 
       def key_in_use?(key)
         @active_uses[key].positive? || @active_prefix_uses.any? do |prefix, count|

@@ -67,12 +67,13 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
 
     it "attributes the preview's processes to the runtime session's Run" do
       review_run = instance_double(Run)
-      review_session = instance_double(RuntimeSession, run: review_run)
+      review_session = instance_double(RuntimeSession, id: 123, run: review_run)
       launcher = instance_double(PreviewProcessLauncher)
       allow(PreviewProcessLauncher).to receive(:new).with("/workspace/chat-1", run: review_run).and_return(launcher)
       allow(launcher).to receive(:launch!).and_return(
         PreviewProcessLauncher::Result.new(pid: 424_246, port: 3001, url: "http://localhost:3001", reused: false)
       )
+      allow(provider).to receive(:launch).with(123, url: "http://localhost:3001").and_return(error: false)
       provider.start_session("/workspace/chat-1", { runtime_session: review_session })
 
       expect(PreviewProcessLauncher).to have_received(:new).with("/workspace/chat-1", run: review_run)
@@ -81,11 +82,40 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
     it "defaults to port 3001 when no port is configured" do
       launcher = instance_double(PreviewProcessLauncher)
       allow(PreviewProcessLauncher).to receive(:new).and_return(launcher)
+      allow(Mcp::Tools::AgentPreviewRegistry).to receive(:with_available_port).with(3001).and_yield(3001)
       expect(launcher).to receive(:launch!).with(key: "/workspace/chat-1", port: 3001).and_return(
         PreviewProcessLauncher::Result.new(pid: 424_243, port: 3001, url: "http://localhost:3001", reused: false)
       )
 
       provider.start_session("/workspace/chat-1", {})
+    end
+
+    it "allocates a distinct default port and opens the Runtime Session's app URL" do
+      launcher = instance_double(PreviewProcessLauncher)
+      allow(PreviewProcessLauncher).to receive(:new).with("/workspace/chat-1", run: nil).and_return(launcher)
+      allow(Mcp::Tools::AgentPreviewRegistry).to receive(:with_available_port).with(3001).and_yield(3002)
+      expect(launcher).to receive(:launch!).with(key: "/workspace/chat-1", port: 3002).and_return(
+        PreviewProcessLauncher::Result.new(pid: 424_248, port: 3002, url: "http://localhost:3002", reused: false)
+      )
+      expect(provider).to receive(:launch).with(runtime_session.id, url: "http://localhost:3002")
+        .and_return(error: false, content: [])
+
+      metadata = provider.start_session("/workspace/chat-1", runtime_session: runtime_session)
+
+      expect(metadata).to include(port: 3002, url: "http://localhost:3002")
+    end
+
+    it "cleans up the app process when the browser cannot open its URL" do
+      launcher = instance_double(PreviewProcessLauncher)
+      allow(PreviewProcessLauncher).to receive(:new).and_return(launcher)
+      allow(launcher).to receive(:launch!).and_return(
+        PreviewProcessLauncher::Result.new(pid: 424_249, port: 3002, url: "http://localhost:3002", reused: false)
+      )
+      allow(provider).to receive(:launch).and_return(error: true, content: [])
+      expect(Mcp::Tools::AgentPreviewRegistry).to receive(:kill).with("/workspace/chat-1")
+
+      expect { provider.start_session("/workspace/chat-1", port: 3002, runtime_session: runtime_session) }
+        .to raise_error(described_class::SessionNotFoundError, /failed to open/)
     end
   end
 
@@ -117,6 +147,7 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
       result = PreviewProcessLauncher::Result.new(pid: 424_245, port: 3001, url: "http://localhost:3001", reused: false)
       launcher = instance_double(PreviewProcessLauncher, launch!: result)
       allow(PreviewProcessLauncher).to receive(:new).and_return(launcher)
+      allow(provider).to receive(:launch).with(runtime_session.id, url: "http://localhost:3001").and_return(error: false)
 
       metadata = provider.build_or_reload(runtime_session.id, {})
 
