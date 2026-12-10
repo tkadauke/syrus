@@ -3,6 +3,8 @@ module Api
     module App
       module Admin
         class WorkerHealthController < BaseController
+          include WorkerHealthErrorRendering
+
           def show
             render json: ::Admin::WorkerHealthPayload.new(
               hostname: params[:hostname],

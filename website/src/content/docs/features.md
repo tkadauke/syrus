@@ -1833,12 +1833,16 @@ per-worker warnings, normalized worker capability advertisements, capability
 probe diagnostics, recent CPU/memory/disk/IO samples, and compact trend
 windows by hostname. It also exposes bounded one-minute history buckets for
 recent per-pod inspection, so operators and agents can inspect pod pressure
-without an external metrics system. Run and Job detail payloads also include
-compact worker-health correlations, and insight agents can compare retained
-host pressure across Runs when filing suggestions about repeated grader or
-step behavior. Grader and preflight grader Runs include command spans for
-common phases such as dependency checks, installs, database preparation, test
-suites, and frontend builds, so slow setup can be separated from slow tests.
+without an external metrics system. Custom Worker Health ranges require valid
+ISO 8601 endpoints with `since` strictly before `until`; equal, reversed, or
+malformed ranges are rejected rather than silently adjusted. A valid exact
+hostname filter may return an empty result. Run and Job detail payloads also
+include compact worker-health correlations, and insight agents can compare
+retained host pressure across Runs when filing suggestions about repeated
+grader or step behavior. Grader and preflight grader Runs include command
+spans for common phases such as dependency checks, installs, database
+preparation, test suites, and frontend builds, so slow setup can be separated
+from slow tests.
 External commands use one tracked process lifecycle whether Syrus captures a
 short command, streams a long-running command, connects a command pipeline,
 or manages a background service. Each child remains visible as a spawned
