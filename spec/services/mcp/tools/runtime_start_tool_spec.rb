@@ -158,6 +158,30 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
+  it "converges repeated slug and id starts on the same live repository session" do
+    product_repository = Factories.repository(user: user, owner: "acme", name: "product")
+    chat_session.chat_attachments.create!(attachable: product_repository)
+
+    Dir.mktmpdir do |runtime_workspace|
+      allow(ChatWorkspace).to receive(:runtime_workspace_for!)
+        .with(chat_session, product_repository).and_return(Pathname.new(runtime_workspace))
+      allow(ChatWorkspace).to receive(:runtime_workspace_path_for)
+        .with(chat_session, product_repository).and_return(Pathname.new(runtime_workspace))
+      stub_source_refresh(product_repository, runtime_workspace)
+      expect_any_instance_of(stub_runtime_provider_class).to receive(:start_session).once.and_call_original
+
+      first = payload(call(provider: "stub", repository_slug: product_repository.slug))
+      session = RuntimeSession.find(first[:id])
+      acquire_lifecycle(session)
+      second = payload(call(provider: "stub", repository_id: product_repository.id))
+
+      expect(second[:id]).to eq(first[:id])
+      expect(RuntimeSession.where(repository: product_repository, provider_key: "stub").count).to eq(1)
+      expect(session.reload).to have_attributes(workspace_ref: runtime_workspace, state: "running")
+      expect(second[:metadata]).to include(port: 4000)
+    end
+  end
+
   it "rejects an accessible repository that is not attached" do
     unattached_repository = Factories.repository(user: user, owner: "acme", name: "unattached")
 

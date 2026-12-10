@@ -117,6 +117,23 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
       expect { provider.start_session("/workspace/chat-1", port: 3002, runtime_session: runtime_session) }
         .to raise_error(described_class::SessionNotFoundError, /failed to open/)
     end
+
+    it "reopens the same app URL when a repeated start reuses the preview" do
+      launcher = instance_double(PreviewProcessLauncher)
+      result = PreviewProcessLauncher::Result.new(
+        pid: 424_250, port: 3002, url: "http://localhost:3002", reused: true
+      )
+      allow(PreviewProcessLauncher).to receive(:new).and_return(launcher)
+      expect(launcher).to receive(:launch!).twice.and_return(result)
+      expect(provider).to receive(:launch)
+        .with(runtime_session.id, url: "http://localhost:3002").twice
+        .and_return(error: false, content: [])
+
+      first = provider.start_session("/workspace/chat-1", port: 3002, runtime_session: runtime_session)
+      second = provider.start_session("/workspace/chat-1", port: 3002, runtime_session: runtime_session)
+
+      expect(second).to eq(first)
+    end
   end
 
   describe "#session_live?" do

@@ -74,10 +74,7 @@ class PreviewService
   end
 
   def self.port_in_use?(port)
-    TCPSocket.new("127.0.0.1", port).close
-    true
-  rescue Errno::ECONNREFUSED, Errno::ETIMEDOUT
-    false
+    !TcpPortAvailability.available?(port)
   end
 
   private

@@ -1,5 +1,4 @@
 require "set"
-require "socket"
 
 module Mcp::Tools
   # In-process registry for background preview processes spawned via
@@ -45,7 +44,7 @@ module Mcp::Tools
       def with_available_port(preferred)
         port = MUTEX.synchronize do
           candidate = Integer(preferred)
-          candidate += 1 while @reserved_ports.include?(candidate) || port_in_use?(candidate)
+          candidate += 1 while @reserved_ports.include?(candidate) || !TcpPortAvailability.available?(candidate)
           @reserved_ports << candidate
           candidate
         end
@@ -111,15 +110,6 @@ module Mcp::Tools
       end
 
       private
-
-      def port_in_use?(port)
-        server = TCPServer.new("0.0.0.0", port)
-        false
-      rescue Errno::EADDRINUSE, Errno::EACCES
-        true
-      ensure
-        server&.close
-      end
 
       def key_in_use?(key)
         @active_uses[key].positive? || @active_prefix_uses.any? do |prefix, count|
