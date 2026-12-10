@@ -55,4 +55,27 @@ RSpec.describe PreviewProcessLauncher do
   it "defaults LaunchError details to empty for launch failures that are not commands" do
     expect(described_class::LaunchError.new("no preview command configured").details).to eq({})
   end
+
+  it "rejects an occupied port before spawning a child that could be mistaken for the existing app" do
+    server = TCPServer.new("127.0.0.1", 0)
+    launcher = described_class.new("/tmp/workspace")
+    allow(launcher).to receive(:source).and_return(double)
+    expect(launcher).not_to receive(:spawn_app)
+
+    expect { launcher.launch!(key: "occupied", port: server.local_address.ip_port, prepared: true) }
+      .to raise_error(described_class::LaunchError, /already in use/)
+  ensure
+    server&.close
+  end
+
+  it "rejects readiness from another process when the launched child has exited" do
+    launcher = described_class.new("/tmp/workspace")
+    handle = instance_double(ProcessRunner::BackgroundHandle, alive?: false)
+    allow(ProcessRunner::BackgroundHandle).to receive(:find).with(42).and_return(handle)
+    allow(launcher).to receive(:health_check_timeout_seconds).and_return(60)
+    allow(launcher).to receive(:http_ok?).and_return(true)
+
+    expect { launcher.send(:await_health_check!, "http://127.0.0.1:3001/up", spawned_process_id: 42) }
+      .to raise_error(described_class::LaunchError, /exited before readiness/)
+  end
 end
