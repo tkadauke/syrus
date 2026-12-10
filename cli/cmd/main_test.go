@@ -14,6 +14,9 @@ import (
 // fake registry or fake server talked to that instance instead -- and passed
 // or failed depending on whose laptop ran them. Every test starts from an
 // empty home; a test that needs credentials writes its own.
+// testRealHome is the developer's home directory before TestMain replaced it.
+var testRealHome string
+
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "syrus-cli-test-home-")
 	if err != nil {
@@ -23,10 +26,9 @@ func TestMain(m *testing.M) {
 	// Docker reads its contexts and registry logins from the home directory
 	// too; keep the real ones so the Docker integration tests still reach the
 	// daemon the developer is using.
-	if os.Getenv("DOCKER_CONFIG") == "" {
-		if realHome, homeErr := os.UserHomeDir(); homeErr == nil {
-			os.Setenv("DOCKER_CONFIG", filepath.Join(realHome, ".docker"))
-		}
+	testRealHome, _ = os.UserHomeDir()
+	if os.Getenv("DOCKER_CONFIG") == "" && testRealHome != "" {
+		os.Setenv("DOCKER_CONFIG", filepath.Join(testRealHome, ".docker"))
 	}
 	os.Setenv("HOME", home)
 	os.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))

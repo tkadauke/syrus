@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -34,7 +35,7 @@ func TestPluginDevDockerIntegrationReloadsFixture(t *testing.T) {
 		t.Skipf("plugin development image %s is not present locally", image)
 	}
 
-	directory := t.TempDir()
+	directory := pluginDevMountableTempDir(t)
 	fixture := filepath.Join("..", "..", "spec", "fixtures", "relocatable_plugin")
 	if err := os.CopyFS(directory, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
@@ -76,4 +77,24 @@ func TestPluginDevDockerIntegrationReloadsFixture(t *testing.T) {
 	if before != after {
 		t.Fatalf("health changed after reload: before %q, after %q", before, after)
 	}
+}
+
+// pluginDevMountableTempDir returns an empty directory Docker can bind-mount.
+// Docker on a Mac runs in a VM that shares only the home directory by default
+// (Colima, Docker Desktop), so a t.TempDir() under /var/folders mounts empty.
+func pluginDevMountableTempDir(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS != "darwin" || testRealHome == "" {
+		return t.TempDir()
+	}
+	parent := filepath.Join(testRealHome, ".cache")
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	directory, err := os.MkdirTemp(parent, "syrus-plugin-dev-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(directory) })
+	return directory
 }
