@@ -220,11 +220,23 @@ class ChatTurnJob < ApplicationJob
     end
 
     finalize_plugin_workspace!
-    ChatGoalIterationAuditor.after_turn!(chat_session: @chat, user_message: @user_message)
+    ChatGoalIterationAuditor.after_turn!(
+      chat_session: @chat,
+      user_message: @user_message,
+      termination_category: goal_turn_termination_category
+    )
     finalize_plugin_turns!
     @chat.end_turn_for!(@user_message) if @user_message
     clear_stop_request_and_broadcast_controls!
     ChatQueuedMessagePromoter.deliver_one_if_idle!(@chat)
+  end
+
+  def goal_turn_termination_category
+    return "confirmation_required" if @chat.reload.waiting_for_permission?
+    return "stopped" if @cancelled || @chat.stop_requested_at?
+    return "completed" if @turn_completed_successfully == true
+
+    "provider_error"
   end
 
   def finalize_plugin_turns!
