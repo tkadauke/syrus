@@ -56,6 +56,19 @@ RSpec.describe PreviewProcessLauncher do
     expect(described_class::LaunchError.new("no preview command configured").details).to eq({})
   end
 
+  it "reuses a registered preview without preparing or spawning another process" do
+    Mcp::Tools::AgentPreviewRegistry.register(key: "existing", pid: 123, port: 3001)
+    launcher = described_class.new("/tmp/workspace")
+    expect(launcher).not_to receive(:prepare!)
+    expect(launcher).not_to receive(:spawn_app)
+
+    result = launcher.launch!(key: "existing", port: 3002)
+
+    expect(result.to_h).to include(pid: 123, port: 3001, url: "http://localhost:3001", reused: true)
+  ensure
+    Mcp::Tools::AgentPreviewRegistry.reset!
+  end
+
   it "rejects an occupied port before spawning a child that could be mistaken for the existing app" do
     server = TCPServer.new("127.0.0.1", 0)
     launcher = described_class.new("/tmp/workspace")
