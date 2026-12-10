@@ -35,6 +35,7 @@ class ChatQueuedMessagePromoter
       )
       delivered_at = Time.current
       queued_messages.each { |queued_message| queued_message.update!(delivered_at: delivered_at) }
+      mark_loop_turn_started!(queued_messages.first) if queued_messages.one?
       link_ingress_receipt!(queued_messages.first, user_message) if queued_messages.one?
       chat.update!(
         last_message_at: Time.current,
@@ -73,7 +74,14 @@ class ChatQueuedMessagePromoter
   end
 
   def batchable_system_notice?(queued_message)
-    queued_message.promoted_role == "system" && !queued_message.authorization_continuation?
+    queued_message.promoted_role == "system" && !queued_message.authorization_continuation? && !queued_message.loop_iteration?
+  end
+
+  def mark_loop_turn_started!(queued_message)
+    return unless queued_message.loop_iteration?
+
+    ChatLoop.where(id: queued_message.content["chat_loop_id"], chat_session_id: queued_message.chat_session_id, status: "active")
+      .update_all(pending_iteration: false, turn_in_flight: true, updated_at: Time.current)
   end
 
   def promoted_content_for(queued_messages)

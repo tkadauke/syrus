@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_075408) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_184645) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -644,6 +644,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_075408) do
     t.index ["chat_session_id"], name: "index_chat_ingress_receipts_on_chat_session_id"
     t.index ["sender_user_id", "idempotency_key"], name: "idx_chat_ingress_receipts_sender_key", unique: true
     t.index ["sender_user_id"], name: "index_chat_ingress_receipts_on_sender_user_id"
+  end
+
+  create_table "chat_loops", force: :cascade do |t|
+    t.integer "chat_session_id", null: false
+    t.integer "user_id", null: false
+    t.text "prompt", null: false
+    t.string "cadence", null: false
+    t.integer "interval_seconds"
+    t.string "status", null: false
+    t.string "active_slot"
+    t.datetime "next_fire_at"
+    t.datetime "expires_at", null: false
+    t.datetime "paused_at"
+    t.datetime "stopped_at"
+    t.datetime "completed_at"
+    t.datetime "last_fired_at"
+    t.boolean "pending_iteration", default: false, null: false
+    t.boolean "turn_in_flight", default: false, null: false
+    t.integer "iteration_count", default: 0, null: false
+    t.integer "max_iterations", default: 10000, null: false
+    t.string "terminal_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_session_id", "active_slot"], name: "index_chat_loops_on_chat_session_id_and_active_slot", unique: true
+    t.index ["chat_session_id"], name: "index_chat_loops_on_chat_session_id"
+    t.index ["status", "next_fire_at"], name: "index_chat_loops_on_status_and_next_fire_at"
+    t.index ["user_id"], name: "index_chat_loops_on_user_id"
   end
 
   create_table "chat_message_pins", force: :cascade do |t|

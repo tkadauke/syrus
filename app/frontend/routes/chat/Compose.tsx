@@ -1422,6 +1422,23 @@ export function Compose({
       return
     }
 
+    if (command.name === "/loop") {
+      const trimmed = argsText.trim()
+      const control = /^(pause|resume|stop)$/i.test(trimmed)
+      const start = /^(?:(?:\d+)[mhd]\s+)?\S[\s\S]*$/i.test(trimmed)
+      if (!control && !start) {
+        onNotice(t("loop_command_usage"))
+        return
+      }
+      const interval = trimmed.match(/^(\d+)([mhd])(?:\s|$)/i)
+      if (interval && Number(interval[1]) === 0) {
+        onNotice(t("loop_interval_minimum"))
+        return
+      }
+      sendComposerDraft(`/loop ${trimmed}`, `/loop ${trimmed}`)
+      return
+    }
+
     if (command.name === "/scratch") {
       if (argsText) {
         stash.mutate(argsText, { onSuccess: () => onNotice(t("stashed_to_scratchpad")) })
