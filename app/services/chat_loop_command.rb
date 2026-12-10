@@ -32,21 +32,15 @@ class ChatLoopCommand
     parsed = self.class.parse(text)
     return Result.new(handled: false, message: nil, chat_loop: nil) unless parsed
 
+    if parsed.fetch(:action) == "start"
+      loop_record = start(prompt: parsed.fetch(:prompt), interval_seconds: parsed[:interval_seconds])
+      return Result.new(handled: true, message: confirmation(loop_record), chat_loop: loop_record)
+    end
+
     loop_record = nil
     @chat_session.with_lock do
       current = @chat_session.active_loop
       case parsed.fetch(:action)
-      when "start"
-        prompt = parsed.fetch(:prompt)
-        raise ArgumentError, "Usage: /loop [interval] <prompt>" if prompt.blank?
-        interval = parsed[:interval_seconds]
-        raise ArgumentError, "Loop interval must be at least 1m." if interval && interval < ChatLoop::MIN_INTERVAL_SECONDS
-
-        current&.stop!(reason: "replaced")
-        loop_record = @chat_session.chat_loops.create!(
-          user: @user, prompt: prompt, cadence: interval ? "periodic" : "immediate",
-          interval_seconds: interval, status: "active", expires_at: ChatLoop::DEFAULT_LIFETIME.from_now
-        )
       when "pause"
         loop_record = require_loop!(current)
         loop_record.pause!
@@ -58,8 +52,25 @@ class ChatLoopCommand
         loop_record.stop!(reason: "operator_stopped")
       end
     end
-    ChatLoopScheduler.schedule!(loop_record) if parsed[:action] == "start"
     Result.new(handled: true, message: confirmation(loop_record), chat_loop: loop_record.reload)
+  end
+
+  def start(prompt:, interval_seconds: nil)
+    raise ArgumentError, "Usage: /loop [interval] <prompt>" if prompt.blank?
+    if interval_seconds && interval_seconds < ChatLoop::MIN_INTERVAL_SECONDS
+      raise ArgumentError, "Loop interval must be at least 1m."
+    end
+
+    loop_record = nil
+    @chat_session.with_lock do
+      @chat_session.active_loop&.stop!(reason: "replaced")
+      loop_record = @chat_session.chat_loops.create!(
+        user: @user, prompt: prompt, cadence: interval_seconds ? "periodic" : "immediate",
+        interval_seconds: interval_seconds, status: "active", expires_at: ChatLoop::DEFAULT_LIFETIME.from_now
+      )
+    end
+    ChatLoopScheduler.schedule!(loop_record)
+    loop_record.reload
   end
 
   private
