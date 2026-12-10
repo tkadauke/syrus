@@ -21,6 +21,7 @@ module Permissions
   module ConsequenceClassification
     CONTEXT = %w[
       ask_user_question suggest_next_step mark_goal_completed mark_goal_blocked
+      start_loop pause_loop resume_loop stop_loop
       rename_chat pin_chat unpin_chat set_bookmark update_pinned_context remove_pinned_context
     ].freeze
 
@@ -37,7 +38,7 @@ module Permissions
       resolve_delivery_policy list_ref_movement_actions read_ref_movement_status
       classify_pull_request read_provider_routing_rules explain_provider_routing search_syrus_docs
       list_repo_documents read_repo_document list_wakeups list_proposals list_pending_actions
-      list_permissions explain_permission list_artifacts read_pr list_open_prs list_open_issues
+      list_permissions explain_permission list_artifacts read_pr list_open_prs list_open_issues list_loops
       search_chats list_chats
       inspect_workflow_outcome_overrides
     ].freeze

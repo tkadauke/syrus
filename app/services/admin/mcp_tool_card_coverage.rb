@@ -18,6 +18,11 @@ module Admin
     TOOL_CARD_BOUND_FACTORY_PATTERN = /(?:const|let|var)\s+(\w+)\s*=\s*\w+\(["']([^"']+)["'](?:\s*,[^)]*)?\)[\s\S]*?export\s+default\s+\1\b/
     TOOL_CARD_SPREAD_FACTORY_PATTERN = /(?:const|let|var)\s+(\w+)(?:\s*:\s*[^=]+)?\s*=\s*\w+\(["']([^"']+)["'](?:\s*,[^)]*)?\)[\s\S]*?export\s+default\s*\{[\s\S]*?\.\.\.\1\b/
     EXPLICIT_CARD_STATUSES = {
+      "start_loop" => "generic",
+      "pause_loop" => "generic",
+      "resume_loop" => "generic",
+      "stop_loop" => "generic",
+      "list_loops" => "generic",
       "list_pending_actions" => "generic",
       "list_open_agent_questions" => "generic",
       "answer_agent_question" => "generic",

@@ -226,9 +226,21 @@ class ChatTurnJob < ApplicationJob
       termination_category: goal_turn_termination_category
     )
     finalize_plugin_turns!
+    finalize_loop_turn!
     @chat.end_turn_for!(@user_message) if @user_message
     clear_stop_request_and_broadcast_controls!
     ChatQueuedMessagePromoter.deliver_one_if_idle!(@chat)
+  end
+
+  def finalize_loop_turn!
+    loop_id = @user_message&.content&.[]( "chat_loop_id" )
+    return if loop_id.blank?
+
+    chat_loop = @chat.chat_loops.find_by(id: loop_id)
+    return unless chat_loop
+
+    chat_loop.update!(turn_in_flight: false)
+    ChatLoopScheduler.schedule!(chat_loop) if chat_loop.active? && chat_loop.immediate? && !@chat.reload.deleted?
   end
 
   def goal_turn_termination_category

@@ -142,6 +142,14 @@ describe("slashCommands", () => {
     expect(match ? slashCommandSignature(match.command) : "missing").toBe("[action/objective]")
   })
 
+  it("registers /loop as a first-class system command", () => {
+    const match = findSlashCommand("/loop 5m check CI")
+
+    expect(match?.command.kind).toBe("system")
+    expect(match?.command.args).toEqual([{ name: "interval/action/prompt", required: false }])
+    expect(match?.argsText).toBe("5m check CI")
+  })
+
   it("keeps agent-backed commands as skill commands", () => {
     for (const commandName of ["/propose", "/feedback"]) {
       expect(slashCommands.find((item) => item.name === commandName)?.kind).toBe("skill")

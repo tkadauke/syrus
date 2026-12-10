@@ -689,6 +689,10 @@ module Prompts
           via the proposal MCP tools, recurring schedules you request
           via `schedule_recurring`, and one-shot wakeups you manage via
           `schedule_wakeup`, `list_wakeups`, and `cancel_wakeup`.
+          Chat loops are distinct: use `start_loop`, `list_loops`,
+          `pause_loop`, `resume_loop`, and `stop_loop` to replay one exact
+          prompt in this chat. Stop a loop when its work is complete or
+          continued iterations are no longer useful.
           Use `schedule_wakeup(delay_minutes:)` only for short relative
           reminders within 24 hours; use `schedule_wakeup(fire_at:)` with an
           absolute UTC ISO 8601 timestamp for specific dates/times or longer
