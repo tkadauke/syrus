@@ -77,12 +77,31 @@ RSpec.describe "desktop test-build pipeline" do
     # the backend image already does under `packages: write` -- and is NOT a
     # publish job: it creates no release and moves no :latest (asserted above,
     # and --skip-latest is pinned in its own example). Anything beyond these
-    # three needs review against this example's premise.
-    expect(workflow["jobs"].keys).to contain_exactly("prepare", "plugin-images", "build")
+    # three needs review against this example's premise. `report` only files
+    # the nightly-failure issue; its narrower premise is pinned in its own
+    # example below.
+    expect(workflow["jobs"].keys).to contain_exactly("prepare", "plugin-images", "build", "report")
     # The build spine's jobs live in the shared module.
     expect(build_yaml["jobs"].keys).to contain_exactly(
       "build-backend", "merge-backend", "build-cli", "build-macos-worker", "build-mac"
     )
+  end
+
+  it "reports a red nightly in one tracking issue and closes it on the next green one" do
+    report = workflow.dig("jobs", "report")
+    script = report.fetch("steps").map { |step| step["run"].to_s }.join("\n")
+
+    # Only scheduled runs report, whatever the build jobs concluded.
+    expect(report["if"]).to eq("always() && github.event_name == 'schedule'")
+    expect(report["needs"]).to contain_exactly("prepare", "plugin-images", "build")
+    # The job may touch issues and nothing else -- no contents, no packages.
+    expect(report["permissions"]).to eq("issues" => "write")
+    # Never the `syrus` trigger label: Syrus must not take the alert as work.
+    expect(script).to include('label="nightly-build-failure"')
+    expect(script).not_to match(/--label "?syrus/)
+    # One open issue at most: comment when it exists, close it when green.
+    expect(script).to include("gh issue comment")
+    expect(script).to include("gh issue close")
   end
 
   it "keeps test builds off the release concurrency group and supersedes stale runs" do
@@ -269,13 +288,36 @@ RSpec.describe "desktop test-build pipeline" do
     # SYRUS_RELEASE_BUILD arms stage-cli's hard-fail and release DMG naming in
     # the desktop job, and Go is pinned so the hard-fail never fires.
     expect(build_text.scan('SYRUS_RELEASE_BUILD: "1"').size).to eq(1)
-    setup_go = build_text.scan(%r{uses: actions/setup-go@\S+\s+with:\s+go-version-file: cli/go\.mod})
-    expect(setup_go.length).to eq(2)
-    expect(build_text.scan("cache-dependency-path: cli/go.sum").size).to eq(2)
+    # Every job that compiles the CLI pins Go from cli/go.mod -- the CLI and
+    # desktop builds, and the backend build's plugin-dev acceptance test.
+    %w[build-cli build-mac build-backend].each do |job|
+      setup_go = build_yaml.dig("jobs", job, "steps").find { |step| step["uses"].to_s.start_with?("actions/setup-go@") }
+      expect(setup_go&.dig("with", "go-version-file")).to eq("cli/go.mod"), "#{job} does not pin Go"
+      expect(setup_go.dig("with", "cache-dependency-path")).to eq("cli/go.sum")
+    end
     expect(build_text).to include("grep -qF 'stage-cli: Go toolchain not found'")
     # Stage only — nothing ever publishes from a build.
     expect(build_text).to include("--publish never")
     expect(build_text).not_to include("--publish always")
+  end
+
+  # `syrus plugin dev` boots the backend image. Its Docker acceptance test
+  # must exercise the image this run built -- the published :latest predates
+  # the commit, so a CLI change that needs new backend behaviour could never
+  # pass a release until it had already shipped.
+  it "runs the CLI plugin dev acceptance test against the image it just built" do
+    steps = build_yaml.dig("jobs", "build-backend", "steps")
+    build_index = steps.index { |step| step["name"].to_s.start_with?("Build + integration-test") }
+    acceptance_index = steps.index { |step| step["name"].to_s.start_with?("CLI plugin dev integration test") }
+    acceptance = steps.fetch(acceptance_index)
+
+    expect(acceptance_index).to be > build_index
+    expect(acceptance.dig("env", "SYRUS_PLUGIN_DEV_INTEGRATION_IMAGE")).to eq("ghcr.io/tkadauke/syrus-backend:latest")
+    expect(acceptance["run"]).to include("go test -count=1 -run '^TestPluginDevDockerIntegration'")
+    expect(acceptance["if"]).to eq("inputs.image_set == 'release' && inputs.run_integration_tests")
+    # In CI the test never pulls a published image on its own.
+    test_source = Rails.root.join("cli/cmd/plugin_dev_docker_test.go").read
+    expect(test_source).not_to include("runtime.Pull(")
   end
 
   it "cross-compiles and stages the CLI tarballs like a real release" do

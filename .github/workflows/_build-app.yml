@@ -296,6 +296,28 @@ jobs:
           fi
           bin/publish-image "${args[@]}"
 
+      # The CLI's `syrus plugin dev` boots this very image, so its Docker
+      # acceptance test belongs here, against the build just tested above --
+      # not in build-cli, where it could only pull the last PUBLISHED image.
+      # That pinned every release to the previous one: a CLI change needing
+      # new backend behaviour could never pass until it had already shipped.
+      - uses: actions/setup-go@v7
+        if: inputs.image_set == 'release' && inputs.run_integration_tests
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+
+      - name: CLI plugin dev integration test (native ${{ matrix.arch }})
+        if: inputs.image_set == 'release' && inputs.run_integration_tests
+        env:
+          # bin/publish-image --no-push leaves the tested build at :latest
+          # locally; nothing is pulled.
+          SYRUS_PLUGIN_DEV_INTEGRATION_IMAGE: ghcr.io/tkadauke/syrus-backend:latest
+        run: |
+          set -euo pipefail
+          cd cli
+          go test -count=1 -run '^TestPluginDevDockerIntegration' -v ./cmd
+
       # push_image only: push THIS arch by digest (a tagless manifest). The
       # build is a cache hit from the step above, so this is the registry
       # upload, not a rebuild. No PAT needed — the built-in GITHUB_TOKEN can

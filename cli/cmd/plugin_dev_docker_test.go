@@ -10,8 +10,9 @@ import (
 	"time"
 )
 
-// This acceptance check uses the released host image in CI. Local runs avoid a
-// surprise multi-gigabyte pull, but use an already-present image when possible.
+// This acceptance check boots a real backend image. CI runs it in the backend
+// image build against the image that build just tested; local runs use an
+// already-present :latest and never pull multiple gigabytes by surprise.
 func TestPluginDevDockerIntegrationReloadsFixture(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Docker integration test")
@@ -19,18 +20,18 @@ func TestPluginDevDockerIntegrationReloadsFixture(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil || exec.Command("docker", "info").Run() != nil {
 		t.Skip("Docker is unavailable")
 	}
+	// CI names the image it just built; it never falls back to the published
+	// :latest, which predates whatever backend change this commit carries.
 	image := os.Getenv("SYRUS_PLUGIN_DEV_INTEGRATION_IMAGE")
 	if image == "" {
+		if os.Getenv("CI") != "" {
+			t.Skip("SYRUS_PLUGIN_DEV_INTEGRATION_IMAGE is unset; the backend image build runs this test against the image it built")
+		}
 		image = pluginBackendImage + ":latest"
 	}
 	runtime := dockerPluginDevRuntime{}
 	if exec.Command("docker", "image", "inspect", image).Run() != nil {
-		if os.Getenv("CI") == "" {
-			t.Skip("plugin development image is not present locally")
-		}
-		if err := runtime.Pull(context.Background(), image, io.Discard, io.Discard); err != nil {
-			t.Fatalf("pull integration image: %v", err)
-		}
+		t.Skipf("plugin development image %s is not present locally", image)
 	}
 
 	directory := t.TempDir()
