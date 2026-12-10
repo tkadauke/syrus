@@ -28,6 +28,9 @@
 #       enabled: "ON"
 
 en:
+  chat_loops:
+    errors:
+      owner_mismatch: "must own the chat session"
   mcp:
     runtime_operation:
       reconciliation_released_fence: "%{message}; its durable heartbeat expired, so reconciliation released the fence"

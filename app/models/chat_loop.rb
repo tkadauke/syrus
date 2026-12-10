@@ -74,7 +74,7 @@ class ChatLoop < ApplicationRecord
   end
 
   def owner_matches_chat
-    errors.add(:user, "must own the chat session") if chat_session && user_id != chat_session.user_id
+    errors.add(:user, I18n.t("chat_loops.errors.owner_mismatch")) if chat_session && user_id != chat_session.user_id
   end
 
   def cancel_pending_message!
