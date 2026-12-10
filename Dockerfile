@@ -60,7 +60,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get install --no-install-recommends -y \
       ca-certificates curl default-mysql-client ffmpeg git gnupg libjemalloc2 libvips pigz && \
     ln -s /usr/lib/$(uname -m)-linux-gnu/libjemalloc.so.2 /usr/local/lib/libjemalloc.so && \
-    curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource.key && \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource.key && \
     test "$(gpg --show-keys --with-colons /tmp/nodesource.key | awk -F: '$1 == "fpr" { print $10; exit }')" = "${NODESOURCE_GPG_FINGERPRINT}" && \
     gpg --dearmor -o /usr/share/keyrings/nodesource.gpg /tmp/nodesource.key && \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" > /etc/apt/sources.list.d/nodesource.list && \
@@ -74,7 +74,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       *) echo "unsupported architecture for Antigravity CLI: $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac && \
     antigravity_tarball="/tmp/antigravity-cli.tar.gz" && \
-    curl -fsSL -o "${antigravity_tarball}" \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "${antigravity_tarball}" \
       "https://storage.googleapis.com/antigravity-public/antigravity-cli/${ANTIGRAVITY_CLI_VERSION}-${ANTIGRAVITY_CLI_BUILD}/linux-${antigravity_dir}/cli_linux_${antigravity_arch}.tar.gz" && \
     echo "${antigravity_sha512}  ${antigravity_tarball}" | sha512sum -c - && \
     tar -xzf "${antigravity_tarball}" -C /tmp antigravity && \
@@ -86,7 +86,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       *) echo "unsupported architecture for Trivy: $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac && \
     trivy_tarball=/tmp/trivy.tar.gz && \
-    curl -fsSL -o "${trivy_tarball}" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-${trivy_arch}.tar.gz" && \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "${trivy_tarball}" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-${trivy_arch}.tar.gz" && \
     echo "${trivy_sha256}  ${trivy_tarball}" | sha256sum -c - && \
     tar -xzf "${trivy_tarball}" -C /usr/local/bin trivy && \
     rm -f "${trivy_tarball}" && \
@@ -327,7 +327,7 @@ RUN set -eu; \
       *) echo "unsupported architecture for mise: $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac; \
     mise_tarball=/tmp/mise.tar.gz; \
-    curl -fsSL "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-${mise_arch}.tar.gz" -o "$mise_tarball"; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-${mise_arch}.tar.gz" -o "$mise_tarball"; \
     echo "$mise_sha256  $mise_tarball" | sha256sum -c -; \
     tar -xzf "$mise_tarball" -C /tmp; \
     install -m 0755 "/tmp/mise/bin/mise" /usr/local/bin/mise; \
@@ -464,7 +464,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     mkdir -p /opt/syrus; \
     install_mull() { \
       . /etc/os-release; \
-      curl -fsSL https://dl.cloudsmith.io/public/mull-project/mull-stable/gpg.41DB35380DE6BD6F.key -o /tmp/mull.key || return 1; \
+      curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 https://dl.cloudsmith.io/public/mull-project/mull-stable/gpg.41DB35380DE6BD6F.key -o /tmp/mull.key || return 1; \
       test "$(gpg --show-keys --with-colons /tmp/mull.key | awk -F: '$1 == "fpr" { print $10; exit }')" = "${MULL_APT_GPG_FINGERPRINT}" || return 1; \
       gpg --dearmor -o /usr/share/keyrings/mull-project-mull-stable-archive-keyring.gpg /tmp/mull.key || return 1; \
       rm -f /tmp/mull.key; \
@@ -508,7 +508,7 @@ RUN set -eu; \
     esac; \
     sccache_dir="sccache-v${SCCACHE_VERSION}-${sccache_arch}"; \
     sccache_tarball="${sccache_dir}.tar.gz"; \
-    curl -fsSL -o "/tmp/${sccache_tarball}" \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "/tmp/${sccache_tarball}" \
       "https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${sccache_tarball}"; \
     echo "$sccache_sha256  /tmp/${sccache_tarball}" | sha256sum -c -; \
     tar -xzf "/tmp/${sccache_tarball}" -C /tmp; \
@@ -572,13 +572,13 @@ RUN set -eu; \
       *) echo "unsupported architecture for helm: $arch" >&2; exit 1 ;; \
     esac; \
     helm_tarball="helm-v${HELM_VERSION}-linux-${arch}.tar.gz"; \
-    curl -fsSL -o "/tmp/${helm_tarball}" "https://get.helm.sh/${helm_tarball}"; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "/tmp/${helm_tarball}" "https://get.helm.sh/${helm_tarball}"; \
     echo "$helm_sha256  /tmp/${helm_tarball}" | sha256sum -c -; \
     tar -xzf "/tmp/${helm_tarball}" -C /tmp "linux-${arch}/helm"; \
     install -m 0755 "/tmp/linux-${arch}/helm" /usr/local/bin/helm; \
     rm -rf "/tmp/${helm_tarball}" "/tmp/linux-${arch}"; \
     kubeconform_tarball="kubeconform-linux-${arch}.tar.gz"; \
-    curl -fsSL -o "/tmp/${kubeconform_tarball}" \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "/tmp/${kubeconform_tarball}" \
       "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/${kubeconform_tarball}"; \
     echo "$kubeconform_sha256  /tmp/${kubeconform_tarball}" | sha256sum -c -; \
     tar -xzf "/tmp/${kubeconform_tarball}" -C /usr/local/bin kubeconform; \
@@ -593,7 +593,7 @@ RUN set -eu; \
       persistentvolumeclaim-v1:6136871ac0337f11a48da5231a2807407c7386967e3432f344141b902f6a538c \
       service-v1:8bf019854daed511e7c174896a898173fa65d88ec5937c687a37303d4cc9351b; do \
       schema="${entry%%:*}"; \
-      curl -fsSL -o "${schema_dir}/${schema}.json" \
+      curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "${schema_dir}/${schema}.json" \
         "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/${KUBERNETES_SCHEMA_COMMIT}/${KUBERNETES_SCHEMA_VERSION}-standalone-strict/${schema}.json"; \
       echo "${entry#*:}  ${schema_dir}/${schema}.json" | sha256sum -c -; \
     done; \
@@ -645,10 +645,10 @@ RUN set -eu; \
       *) echo "unsupported architecture for Muse: $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac; \
     mkdir -p /opt/muse/bin; \
-    curl -fsSL "$MUSE_LAUNCHER_URL" -o /opt/muse/bin/muse; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "$MUSE_LAUNCHER_URL" -o /opt/muse/bin/muse; \
     echo "$MUSE_LAUNCHER_SHA256  /opt/muse/bin/muse" | sha256sum -c -; \
     muse_binary="/opt/muse/bin/muse-bin-${MUSE_VERSION}"; \
-    curl -fsSL "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-${muse_arch}-linux" -o "$muse_binary"; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-${muse_arch}-linux" -o "$muse_binary"; \
     echo "$muse_sha256  $muse_binary" | sha256sum -c -; \
     chmod 0755 /opt/muse/bin/muse "$muse_binary"; \
     printf '%s\n' "$MUSE_VERSION" > /opt/muse/bin/.muse-version; \

@@ -399,4 +399,16 @@ RSpec.describe "Dockerfile" do
     expect(entrypoint).to include("/opt/mise/installs/go/${SYRUS_MISE_GO_VERSION}")
     expect(entrypoint).to include("mise use --global \"go@${SYRUS_MISE_GO_VERSION}\"")
   end
+
+  # A build fetches a dozen artifacts over the network; one dropped
+  # connection used to fail a 20-minute release build on a single attempt.
+  it "retries every download" do
+    downloads = File.read(Rails.root.join("Dockerfile")).scan(/^.*\bcurl -[A-Za-z]*f[A-Za-z]* .*$/)
+      .reject { |line| line.start_with?("HEALTHCHECK") } # a probe must fail fast
+
+    expect(downloads).not_to be_empty
+    downloads.each do |line|
+      expect(line).to include("--retry 5 --retry-all-errors"), "download without retries: #{line.strip}"
+    end
+  end
 end
