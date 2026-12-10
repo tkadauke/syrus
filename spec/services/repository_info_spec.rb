@@ -45,6 +45,25 @@ RSpec.describe RepositoryInfo do
     expect(client).to have_received(:repository_commits).with("other/widgets", default_branch: "trunk")
   end
 
+  it "classifies the immutable-id lookup failure instead of the original slug 404" do
+    allow(client).to receive(:repository_info).with("acme/widgets").and_raise(Octokit::NotFound)
+
+    {
+      Octokit::TooManyRequests.new => "rate_limited",
+      Octokit::Forbidden.new => "permission_denied",
+      Octokit::Unauthorized.new => "permission_denied",
+      Octokit::InternalServerError.new => "github_transient_failure"
+    }.each do |fallback_error, expected_code|
+      allow(client).to receive(:repository_info).with(123).and_raise(fallback_error)
+
+      result = described_class.call(repository: repository, chat_session: chat_session, client: client)
+
+      remote_error = result.incomplete_fields.find { |entry| entry[:field] == "remote_repository" }
+      expect(remote_error).to include(code: expected_code)
+      expect(remote_error[:message]).not_to include("Octokit", "api.github.com")
+    end
+  end
+
   it "distinguishes a configured default-branch mismatch" do
     allow(client).to receive(:repository_info).with("acme/widgets").and_return(canonical_slug: "acme/widgets", default_branch: "main")
 
@@ -85,6 +104,22 @@ RSpec.describe RepositoryInfo do
     result = described_class.call(repository: repository, chat_session: chat_session, client: client)
     expect(result.incomplete_fields).to include(include(code: "repository_missing"))
     expect(result.provenance).to include(recent_commits: "unavailable", branches: "unavailable")
+  end
+
+  it "classifies empty-repository and generic GitHub failures" do
+    {
+      Octokit::Conflict.new => "empty_repository",
+      Octokit::Error.new => "github_failure"
+    }.each do |error, expected_code|
+      allow(client).to receive(:repository_info).with("acme/widgets").and_raise(error)
+      allow(client).to receive(:repository_commits).and_raise(error)
+      allow(client).to receive(:repository_branches).and_raise(error)
+
+      result = described_class.call(repository: repository, chat_session: chat_session, client: client)
+
+      expect(result.incomplete_fields.map { |entry| entry[:code] }).to include(expected_code)
+      expect(result.incomplete_fields.to_s).not_to include("Octokit", "api.github.com")
+    end
   end
 
   it "uses a local attached checkout for private remote data and recovers on a repeated call" do

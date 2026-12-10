@@ -454,20 +454,6 @@ class GithubClient
     raise
   end
 
-  def repo_info(repo_slug, default_branch:)
-    metadata = repository_info(repo_slug)
-
-    {
-      default_branch: metadata.fetch(:default_branch),
-      canonical_slug: metadata.fetch(:canonical_slug),
-      recent_commits: repository_commits(repo_slug, default_branch: default_branch),
-      branches: repository_branches(repo_slug)
-    }
-  rescue Octokit::TooManyRequests => e
-    Rails.logger.warn("[GithubClient] #{@user.email_address} rate-limited inspecting #{repo_slug}: #{e.message}")
-    raise
-  end
-
   def repository_info(repo_slug_or_id)
     repo = track_rate_limits { @client.repository(repo_slug_or_id) }
     {
