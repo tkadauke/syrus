@@ -51,7 +51,7 @@ class PreviewProcessLauncher
       return Result.new(pid: existing[:pid], port: existing[:port], url: "http://localhost:#{existing[:port]}", reused: true, project_id: @project_id) if existing
 
       raise LaunchError, "no preview command configured for #{@workspace_path} — add a preview: section to .syrus.yml" unless source
-      raise LaunchError, "preview port #{port} is already in use" unless port_available?(port)
+      raise LaunchError, "preview port #{port} is already in use" unless TcpPortAvailability.available?(port)
 
       @preview_key = key
       prepare! unless prepared
@@ -185,15 +185,6 @@ class PreviewProcessLauncher
       return if http_ok?(url)
       sleep HEALTH_CHECK_INTERVAL_SECONDS
     end
-  end
-
-  def port_available?(port)
-    server = TCPServer.new("0.0.0.0", Integer(port))
-    true
-  rescue Errno::EADDRINUSE, Errno::EACCES
-    false
-  ensure
-    server&.close
   end
 
   def health_check_timeout_seconds
