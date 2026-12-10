@@ -178,6 +178,39 @@ RSpec.describe ChatTurnJob, :ci_only do
     expect(Thread.current[:syrus_current_chat_session]).to be_nil
   end
 
+  it "continues a long active goal after a normal progress response without operator input" do
+    goal = chat.chat_goals.create!(prompt: "Complete the long QA review")
+    continuation = chat.messages.create!(
+      role: "system",
+      content: {
+        "text" => "Goal continuation started.",
+        "internal_prompt" => "Review the next QA area.",
+        "source" => "goal_continuation",
+        "goal_continuation" => true,
+        "chat_goal_id" => goal.id,
+        "iteration" => 1
+      }
+    )
+    ChatTurnJob.agent_runner = ->(**kwargs) {
+      kwargs.fetch(:log_sink).call("The first QA area is complete; continuing with the remaining areas.", kind: "assistant_text")
+      result_fixture(session_id: "qa-goal-session")
+    }
+
+    described_class.perform_now(chat.id, continuation.id)
+
+    expect(goal.reload).to be_active
+    expect(chat.scoped_events.where(source_kind: "goal_turn_finished").count).to eq(1)
+    next_turn = chat.messages.where(role: "system").order(:id).last
+    expect(next_turn.content).to include(
+      "source" => "goal_continuation",
+      "goal_continuation" => true,
+      "chat_goal_id" => goal.id,
+      "iteration" => 1
+    )
+    expect(next_turn.id).not_to eq(continuation.id)
+    expect(ChatTurnJob).to have_been_enqueued.with(chat.id, next_turn.id).once
+  end
+
   it "uses one agent for multiple spawned processes across separate turns in the same chat session" do
     stub_claude_process(session_ids: %w[chat-agent-turn-1 chat-agent-turn-2])
 
