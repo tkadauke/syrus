@@ -12,23 +12,24 @@ module Mcp::Tools
       def call(server_context:)
         chat_session = server_context.fetch(:chat_session)
         repository = chat_session.repository
-        client = GithubClient.for(repository: repository, user: chat_session.user)
-        info = client.repo_info(repository.slug, default_branch: repository.default_branch)
+        info = RepositoryInfo.call(repository: repository, chat_session: chat_session)
 
         Mcp::Tools.success(
           repository: {
             id: repository.id,
             slug: repository.slug,
             url: "https://github.com/#{repository.slug}",
-            default_branch: info.fetch(:default_branch),
+            default_branch: repository.default_branch,
+            remote_default_branch: info.remote_default_branch,
+            canonical_slug: info.canonical_slug,
             trigger_label: repository.trigger_label,
             agent_provider: ProviderRouting::Resolver.preview_provider(repository: repository),
-            recent_commits: info.fetch(:recent_commits),
-            branches: info.fetch(:branches)
+            recent_commits: info.recent_commits,
+            branches: info.branches,
+            provenance: info.provenance,
+            incomplete_fields: info.incomplete_fields
           }
         )
-      rescue ArgumentError, Octokit::Error => e
-        Mcp::Tools.invalid(e.message)
       end
     end
   end
