@@ -144,9 +144,14 @@ RSpec.describe Mcp::Sidecar do
         ask_user_question
         mark_goal_completed
         mark_goal_blocked
+        start_loop
+        pause_loop
+        resume_loop
+        stop_loop
+        list_loops
         hold_job
       ])
-      expect(tool_names.size).to eq(34)
+      expect(tool_names.size).to eq(39)
       expect(tool_names).not_to include("complete_implement_step")
     end
 

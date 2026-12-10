@@ -148,6 +148,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `list_epics` | chat | essential | read | no | - | - | - | - | essential |
 | `list_files` | chat | essential | read | no | `chat:local` | - | - | `local_mode` | essential |
 | `list_jobs` | chat | essential | read | no | - | - | - | - | essential |
+| `list_loops` | chat | essential | read | no | - | - | - | - | essential |
 | `list_open_agent_questions` | chat | essential | read | no | - | - | - | - | essential |
 | `list_pending_actions` | chat | essential | read | no | - | - | - | - | essential |
 | `list_proposals` | chat | essential | read | no | - | - | - | - | essential |
@@ -158,6 +159,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `open_in_coding_mode` | chat | essential | write | no | `chat:coding` | - | - | `coding_mode` | gated (operational) |
 | `open_in_local_mode` | chat | essential | write | no | `chat:local` | - | - | `local_mode` | gated (operational) |
 | `override_landing_blocker_once` | chat | essential | write | yes | - | - | - | - | gated (operational, destructive) |
+| `pause_loop` | chat | essential | write | no | - | - | - | - | essential |
 | `pin_chat` | chat | essential | write | no | - | - | - | - | essential |
 | `propose_epic` | chat | essential | write | no | - | - | - | - | essential |
 | `propose_epic_with_jobs` | chat | essential | write | no | - | - | - | - | essential |
@@ -184,6 +186,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `reset_job` | chat | essential | write | yes | - | - | - | - | gated (operational, destructive) |
 | `reset_workspace` | chat | essential | write | no | `chat:coding` | - | - | `coding_mode` | gated (destructive) |
 | `restack_epic` | chat | essential | write | yes | - | - | - | - | gated (operational, external_write) |
+| `resume_loop` | chat | essential | write | no | - | - | - | - | essential |
 | `retire_terminal_work_unit` | chat | essential | write | yes | - | - | - | - | deniable (material control) |
 | `retry_from_current_pr_branch` | chat | essential | write | yes | - | - | - | - | gated (operational) |
 | `retry_job` | chat | essential | write | no | - | - | - | - | gated (operational) |
@@ -205,6 +208,8 @@ surface (see [Permission authority](permission_authority.md)):
 | `search_jobs` | chat | essential | read | no | - | - | - | - | essential |
 | `set_bookmark` | chat | essential | write | no | - | - | - | - | essential |
 | `set_job_priority` | chat | essential | write | no | - | - | - | - | deniable (material control) |
+| `start_loop` | chat | essential | write | no | - | - | - | - | essential |
+| `stop_loop` | chat | essential | write | no | - | - | - | - | essential |
 | `submit_chat_feedback` | chat | essential | write | no | - | - | `syrus.jobs` | - | gated (operational) |
 | `submit_coding_changes` | chat | essential | write | no | `chat:coding` | - | - | `coding_mode` | gated (operational) |
 | `suggest_next_step` | chat | essential | write | no | - | - | - | - | essential |
@@ -328,6 +333,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `inspect_workflow_outcome_overrides` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.workflow_outcome_override_observation` | - | essential |
 | `list_epics` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.epic_reads` | - | essential |
 | `list_jobs` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.read_jobs` | - | essential |
+| `list_loops` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_reads` | - | essential |
 | `list_open_agent_questions` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.job_reads` | - | essential |
 | `list_pending_actions` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_reads` | - | essential |
 | `list_proposals` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_reads` | - | essential |
@@ -337,6 +343,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `mark_goal_blocked` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_goals` | - | essential |
 | `mark_goal_completed` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_goals` | - | essential |
 | `override_landing_blocker_once` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.landing_queue` | - | gated (operational, destructive) |
+| `pause_loop` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_loops` | - | essential |
 | `pin_chat` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chats` | - | essential |
 | `propose_epic` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.proposals` | - | essential |
 | `propose_epic_with_jobs` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.propose_job` | - | essential |
@@ -366,6 +373,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `rerun_ci_repair` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational) |
 | `reset_job` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | gated (operational, destructive) |
 | `restack_epic` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational, external_write) |
+| `resume_loop` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_loops` | - | essential |
 | `retire_terminal_work_unit` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | deniable (material control) |
 | `retry_from_current_pr_branch` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational) |
 | `retry_job` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | gated (operational) |
@@ -387,6 +395,8 @@ surface (see [Permission authority](permission_authority.md)):
 | `search_repository_code` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `code.read` | - | essential |
 | `set_bookmark` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_context` | - | essential |
 | `set_job_priority` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | deniable (material control) |
+| `start_loop` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_loops` | - | essential |
+| `stop_loop` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_loops` | - | essential |
 | `submit_chat_feedback` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | gated (operational) |
 | `suggest_next_step` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `chat.message_owner` | - | essential |
 | `unpin_chat` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chats` | - | essential |
