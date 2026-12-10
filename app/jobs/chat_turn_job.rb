@@ -233,7 +233,7 @@ class ChatTurnJob < ApplicationJob
   end
 
   def finalize_loop_turn!
-    loop_id = @user_message&.content&.[]( "chat_loop_id" )
+    loop_id = @user_message&.content&.[]("chat_loop_id")
     return if loop_id.blank?
 
     chat_loop = @chat.chat_loops.find_by(id: loop_id)
