@@ -26,6 +26,7 @@ RSpec.describe RuntimeSessions::JobCleanup do
 
   it "stops every session durably owned by the Job without touching chat or other-Job sessions" do
     first = runtime_for(job, run)
+    first_lease = RuntimeControlLease.acquire!(runtime_session: first, owner: "agent", mode: "input")
     retried = RuntimeSession.create!(
       repository:, chat_session: chat, job:, workflow: run.workflow, run:,
       workspace_ref: "/runtime/jobs/#{job.id}/retry", provider_key: "stub",
@@ -44,6 +45,7 @@ RSpec.describe RuntimeSessions::JobCleanup do
     expect(provider).not_to have_received(:stop_session).with(other.id)
     expect(provider).not_to have_received(:stop_session).with(interactive.id)
     expect([ first.reload.state, retried.reload.state ]).to eq(%w[stopped stopped])
+    expect(first_lease.reload).to have_attributes(state: "cancelled", cancel_reason: "runtime session stopped")
     expect([ other.reload.state, interactive.reload.state ]).to eq(%w[running running])
     expect(first.metadata.fetch("job_cleanup_attempts").last).to include(
       "job_id" => job.id, "workflow_id" => run.workflow.id, "run_id" => run.id,
@@ -53,11 +55,13 @@ RSpec.describe RuntimeSessions::JobCleanup do
 
   it "is idempotent and retains a durable retryable failure audit" do
     session = runtime_for(job, run)
+    lease = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "input")
     allow(provider).to receive(:stop_session).with(session.id).and_raise("provider unavailable")
 
     expect { described_class.new(job, trigger: "closed:failed").call }
       .to raise_error(described_class::Failed, /provider unavailable/)
     expect(session.reload).to have_attributes(state: "failed", last_error: /provider unavailable/)
+    expect(lease.reload.state).to eq("active")
     expect(session.metadata.fetch("job_cleanup_attempts").last).to include(
       "state" => "failed", "provider_resource_disposition" => "stop_failed"
     )
@@ -65,6 +69,7 @@ RSpec.describe RuntimeSessions::JobCleanup do
     allow(provider).to receive(:stop_session).with(session.id).and_return(true)
     expect { described_class.new(job, trigger: "closed:failed").call }.not_to raise_error
     expect(session.reload.state).to eq("stopped")
+    expect(lease.reload.state).to eq("cancelled")
 
     described_class.new(job, trigger: "closed:failed").call
     expect(provider).to have_received(:stop_session).with(session.id).twice

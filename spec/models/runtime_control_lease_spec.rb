@@ -84,6 +84,16 @@ RSpec.describe RuntimeControlLease, type: :model do
       }.not_to raise_error
     end
 
+    it "rejects control while the session is stopping or stopped" do
+      %w[stopping stopped].each do |state|
+        session = build_session(state: state)
+
+        expect {
+          described_class.acquire!(runtime_session: session, owner: "agent", mode: "input")
+        }.to raise_error(RuntimeControlLease::Conflict, /is #{state} and cannot grant control/)
+      end
+    end
+
     it "reaps a time-expired active holder before checking for a conflict, without waiting for a background sweep" do
       session = build_session
       stale = described_class.acquire!(runtime_session: session, owner: "agent", mode: "input")
@@ -125,6 +135,27 @@ RSpec.describe RuntimeControlLease, type: :model do
           described_class.acquire!(runtime_session: session, owner: "agent", mode: "input")
         }.to raise_error(RuntimeControlLease::Conflict)
       end
+    end
+  end
+
+  describe ".revoke_for_stop!" do
+    it "cancels every active mode for only the stopped session with coherent timestamps" do
+      session = build_session
+      other_session = build_session
+      input = described_class.acquire!(runtime_session: session, owner: "agent", mode: "input")
+      lifecycle = described_class.acquire!(runtime_session: session, owner: "user", mode: "lifecycle")
+      other = described_class.acquire!(runtime_session: other_session, owner: "agent", mode: "input")
+
+      freeze_time do
+        revoked = described_class.revoke_for_stop!(runtime_session: session)
+
+        expect(revoked).to contain_exactly(input, lifecycle)
+        expect([ input.reload, lifecycle.reload ]).to all(
+          have_attributes(state: "cancelled", cancel_reason: "runtime session stopped", released_at: Time.current)
+        )
+      end
+      expect(other.reload.state).to eq("active")
+      expect(described_class.revoke_for_stop!(runtime_session: session)).to eq([])
     end
   end
 
