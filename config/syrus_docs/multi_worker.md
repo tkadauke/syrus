@@ -38,6 +38,13 @@ capability snapshot that was true when the sample was recorded. `admin_version`
 is intentionally limited to the request handler and live instance version
 fields.
 
+Worker-health time ranges use ISO 8601 `since` and `until` endpoints. `since`
+must be strictly before `until`; equal, reversed, or malformed endpoints are
+rejected instead of being swapped, clamped, or treated as defaults. A valid
+range and exact hostname may return an empty host list when no worker matches.
+Recent samples remain capped at 100 per host, and the minute-bucket window is
+capped at 1,440 minutes.
+
 External worker pools can set `SYRUS_WORKER_POOL_NAME` to a stable
 operator-facing name such as `macos-xcode`. Syrus records that value in worker
 capability diagnostics on `InstanceVersion` and `WorkerHostHealthSample` rows;
