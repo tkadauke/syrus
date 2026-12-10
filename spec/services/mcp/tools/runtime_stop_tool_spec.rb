@@ -136,10 +136,17 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     expect(startup_result).to be_timed_out
     started.pop
 
+    input = RuntimeControlLease.acquire!(
+      runtime_session: session,
+      owner: "agent",
+      owner_ref: "coding_mode_chat:#{chat_session.id}",
+      mode: "input"
+    )
     acquire_lifecycle
     expect(provider).to receive(:stop_session).with(session.id).twice
     response = call(session_id: session.id)
     expect(payload(response)).to include(state: "stopping")
+    expect(input.reload.state).to eq("active")
     expect(session.reload.current_runtime_operation).to include(
       "kind" => "stop", "state" => "active", "outcome" => "awaiting_superseded_completion"
     )
@@ -154,6 +161,7 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
     end
     expect(session).to have_attributes(state: "stopped")
     expect(session.current_runtime_operation).to include("kind" => "stop", "outcome" => "succeeded")
+    expect(input.reload).to have_attributes(state: "cancelled", cancel_reason: "runtime session stopped")
   end
 
   it "supersedes an in-flight build and cleans up a resource reported through a late failure" do
