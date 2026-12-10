@@ -23,6 +23,11 @@ does this as a **draft** release flipped live at the very end, and rolls the
 draft + tag + `:latest` back on any failure (see [6.2](#62-publish-job-failures)).
 If any build fails, `publish` never runs — no release, no half-shipped state.
 
+**Before you release, check the nightly.** `test-build.yml` runs the same
+build spine every night. While it is red, an open issue labelled
+`nightly-build-failure` says so, and a release on that commit will fail the
+same way. Fix the nightly first ([6.5](#65-the-nightly-test-build-is-the-release-gate)).
+
 Two orientation facts before you grep:
 
 - The mac job's heavy step is **"Build, sign, and notarize"** — it runs
@@ -60,6 +65,9 @@ Grep the failed run's log for the string in column one.
 | `no staged artifacts to publish` | a build job produced no assets to upload | [6.2](#62-publish-job-failures) |
 | `imagetools create` failure moving `:latest` | GHCR packages-write permission / auth | [6.2](#62-publish-job-failures) |
 | `denied: permission_denied: write_package` (build-backend) | `syrus-backend` package not connected to the repo — connect it (no PAT) | [6.2](#62-publish-job-failures) |
+| `denied: permission_denied: read_package` / `write_package` (plugin-images) | a `syrus-plugin-*` package was first pushed by hand and is not linked to the repo | [6.5](#65-the-nightly-test-build-is-the-release-gate) |
+| `unbound variable` from `setup-1` (build-backend) | a Compose service's own `environment:` replaced the shared one | [6.5](#65-the-nightly-test-build-is-the-release-gate) |
+| `timed out waiting for the plugin development instance` (build-backend) | the dev container cannot boot that image; the error quotes its log | [6.5](#65-the-nightly-test-build-is-the-release-gate) |
 | `Cannot find latest-mac.yml` (client logs) | broken/partial update feed | [6.3](#63-update-feed-integrity) |
 
 Nothing matched? Decide which of the three buckets you're in via
@@ -460,6 +468,32 @@ old single-runner multi-arch fat build, but the reclaim step stays as headroom.)
     (slower, but green). Restore warm caching the same way you fix the image
     push: connect the `syrus-backend` package to the repo (see the
     `write_package` entry above). No separate token needed — same package.
+
+### 6.5 The nightly test build is the release gate
+
+Almost every red release has been a breakage that landed on `main` days or
+weeks earlier, sitting behind another one. The release found them one at a
+time, and each repair round cost another full run. The nightly
+`test-build.yml` runs the identical `_build-app.yml` spine, so a red nightly
+is a red release on that commit. A scheduled failure opens (or comments on)
+one `nightly-build-failure` issue, and the next green nightly closes it. The
+CLI's Go suite also runs in `ci.yml` on every push, not only in
+`bin/release-cli`.
+
+- **Compose `unbound variable` in the setup service.** A YAML merge key is
+  shallow, so a service that merges `*app` and sets its own `environment:`
+  drops the shared variables. Services merge `*app-env` into their own map;
+  `spec/config/compose_shared_env_spec.rb` enforces it.
+- **CLI plugin dev acceptance.** `TestPluginDevDockerIntegrationReloadsFixture`
+  runs in `build-backend` against the image that leg just built. It never runs
+  against the published `:latest`, which would hold every CLI change back
+  until the backend it needs had already shipped. In `build-cli` it skips.
+- **Plugin image `permission_denied`.** GHCR lets the workflow's
+  `GITHUB_TOKEN` push only to packages linked to this repository. Every
+  `plugins/*/container/Dockerfile` labels its final stage with
+  `org.opencontainers.image.source`, so a package created by any push is
+  linked. For an existing unlinked package, connect it in the package
+  settings and grant the repository write access.
 
 ## 7. Reproduce locally to bisect
 

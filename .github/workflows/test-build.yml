@@ -33,7 +33,8 @@
 #   spine still builds and the artifacts still install.
 # - There is no publish job at all: no draft release, no `:latest` move, no
 #   LLM notes, no website deploy — this file has only `prepare`,
-#   `plugin-images` and `build`. plugin-images pushes the plugin service images
+#   `plugin-images`, `build` and `report` (which only files a red scheduled
+#   run as an issue). plugin-images pushes the plugin service images
 #   under the same test tag the app's backend pin carries; without it the built
 #   app cannot install (see that job's comment).
 #
@@ -234,3 +235,44 @@ jobs:
       APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
       APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+
+  # A nightly that fails silently is no rehearsal at all: this one stayed red
+  # for weeks while two unrelated breakages piled up behind each other, and the
+  # release found them instead -- one repair round per breakage. So a scheduled
+  # failure keeps ONE tracking issue open (commenting on each further red
+  # night) and the next green nightly closes it. It carries its own label, never
+  # the `syrus` trigger label, so Syrus does not pick it up as work.
+  report:
+    needs: [prepare, plugin-images, build]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULTS: ${{ needs.prepare.result }} ${{ needs.plugin-images.result }} ${{ needs.build.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      SHA: ${{ github.sha }}
+    steps:
+      - name: Open, update or close the nightly-failure issue
+        run: |
+          set -euo pipefail
+          label="nightly-build-failure"
+          title="Nightly test build is failing"
+          existing="$(gh issue list --state open --label "$label" --json number --jq '.[0].number // empty')"
+          failed=false
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) failed=true ;; esac
+          done
+          if [ "$failed" = true ]; then
+            body="The scheduled test build failed on \`${SHA:0:10}\`: $RUN_URL"$'\n\n'"A release run on this commit would fail the same way. Fix it before releasing."
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body "$body"
+            else
+              gh label create "$label" --color B60205 --description "Opened and closed by the nightly test build" --force
+              gh issue create --title "$title" --label "$label" --body "$body"
+            fi
+          elif [ -n "$existing" ]; then
+            gh issue close "$existing" --comment "The scheduled test build passed on \`${SHA:0:10}\`: $RUN_URL"
+          fi
