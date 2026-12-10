@@ -17,6 +17,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 # it can open the Docker socket, which is root-owned on the host; the container
 # gets no capabilities beyond the default and holds nothing else.
 FROM gcr.io/distroless/static-debian12
+# Links the GHCR package to the repository, so the release workflow's
+# GITHUB_TOKEN may push it even when the package was first pushed by hand.
+LABEL org.opencontainers.image.source="https://github.com/tkadauke/syrus"
 COPY --from=build /runtime-manager /runtime-manager
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=3 CMD ["/runtime-manager", "healthcheck"]

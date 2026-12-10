@@ -35,6 +35,9 @@ RUN git clone --depth 1 --branch "${WHISPER_CPP_VERSION}" https://github.com/ggm
     ./models/download-ggml-model.sh base.en
 
 FROM docker.io/library/debian:bookworm-slim
+# Links the GHCR package to the repository, so the release workflow's
+# GITHUB_TOKEN may push it even when the package was first pushed by hand.
+LABEL org.opencontainers.image.source="https://github.com/tkadauke/syrus"
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \

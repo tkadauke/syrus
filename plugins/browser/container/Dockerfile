@@ -19,6 +19,9 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /browser-bridge .
 
 FROM docker.io/library/debian:bookworm-slim
+# Links the GHCR package to the repository, so the release workflow's
+# GITHUB_TOKEN may push it even when the package was first pushed by hand.
+LABEL org.opencontainers.image.source="https://github.com/tkadauke/syrus"
 
 ARG NODE_MAJOR=22
 ARG NODESOURCE_GPG_FINGERPRINT=6F71F525282841EEDAF851B42F59B5F99B1BE0B4

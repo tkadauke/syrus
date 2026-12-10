@@ -18,6 +18,9 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /tailscale-service .
 
 FROM docker.io/library/alpine:3.22
+# Links the GHCR package to the repository, so the release workflow's
+# GITHUB_TOKEN may push it even when the package was first pushed by hand.
+LABEL org.opencontainers.image.source="https://github.com/tkadauke/syrus"
 RUN apk add --no-cache tailscale ca-certificates \
  && mkdir -p /var/lib/tailscale /var/run/tailscale
 COPY --from=build /tailscale-service /usr/local/bin/tailscale-service

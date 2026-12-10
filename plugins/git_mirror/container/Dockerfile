@@ -14,6 +14,9 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /git-mirror .
 
 FROM docker.io/library/alpine:3.22
+# Links the GHCR package to the repository, so the release workflow's
+# GITHUB_TOKEN may push it even when the package was first pushed by hand.
+LABEL org.opencontainers.image.source="https://github.com/tkadauke/syrus"
 RUN apk add --no-cache git ca-certificates \
  && adduser -D -u 1000 mirror \
  && mkdir -p /data \
