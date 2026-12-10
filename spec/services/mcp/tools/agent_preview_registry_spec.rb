@@ -4,7 +4,7 @@ RSpec.describe Mcp::Tools::AgentPreviewRegistry do
   after { described_class.reset! }
 
   it "reserves distinct ports for concurrent default allocations" do
-    allow(described_class).to receive(:port_in_use?).and_return(false)
+    allow(TcpPortAvailability).to receive(:available?).and_return(true)
     first_allocated = Queue.new
     release_first = Queue.new
     ports = Queue.new
