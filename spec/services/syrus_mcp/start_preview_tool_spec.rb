@@ -36,6 +36,7 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
 
   before do
     Mcp::Tools::AgentPreviewRegistry.reset!
+    allow(TcpPortAvailability).to receive(:available?).and_return(true)
     allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: nil).and_return(double(resolve: preview_config))
     allow(PreviewProcessLauncher).to receive(:new).and_call_original
     allow(PreviewProcessLauncher).to receive(:new).with(workspace_path, project_id: nil, run: run).and_return(launcher)
