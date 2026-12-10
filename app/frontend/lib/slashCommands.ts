@@ -77,6 +77,7 @@ export const slashCommands = [
     description: "slash_commands.schedule"
   },
   { name: "/goal", kind: "system", args: [{ name: "action/objective", required: false }], description: "slash_commands.goal" },
+  { name: "/loop", kind: "system", args: [{ name: "interval/action/prompt", required: false }], description: "slash_commands.loop" },
   {
     name: "/jobs",
     kind: "system",

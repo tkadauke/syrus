@@ -78,6 +78,11 @@ class ChatSession < ApplicationRecord
   has_many :chat_shell_commands, dependent: :destroy
   has_many :runtime_sessions, dependent: :destroy
   has_many :wakeups, class_name: "ChatWakeup", dependent: :destroy
+  has_many :chat_loops, dependent: :destroy
+
+  def active_loop
+    chat_loops.where(status: %w[active paused]).order(id: :desc).first
+  end
   has_many :scheduled_messages, class_name: "ScheduledChatMessage", dependent: :destroy
   has_many :agent_questions, class_name: "ChatAgentQuestion", dependent: :destroy
   has_many :turn_auto_retry_attempts, class_name: "ChatTurnAutoRetryAttempt", dependent: :destroy

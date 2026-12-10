@@ -115,6 +115,25 @@ agents may call `mark_goal_completed(reason, details?)` or
 `mark_goal_blocked(reason, details?)` to terminate the loop. MCP does not
 expose pause/resume/stop controls to agents.
 
+## Loop slash commands
+
+`/loop <prompt>` starts an immediate loop: after each loop-triggered turn
+finishes, Syrus queues the original prompt for another turn. `/loop 5m
+<prompt>` uses a fixed interval; `h` and `d` units are also supported, and
+periodic intervals have a one-minute minimum. Re-running `/loop` replaces the
+current loop. `/loop pause`, `/loop resume`, and `/loop stop` preserve,
+restart, or terminate it.
+
+Loops are durable and expire after 30 days. A tick never interrupts an active
+turn, and missed ticks coalesce into one pending iteration. Each iteration
+contains the complete original prompt and loop provenance. Agents can inspect
+and control the current chat's loops with `list_loops`, `start_loop`,
+`pause_loop`, `resume_loop`, and `stop_loop`.
+
+Loops replay a prompt; `/goal` pursues a completion condition. Wakeups are
+one-shot chat reminders, while unattended repository schedules create
+recurring repository work rather than chat turns.
+
 ## Provenance on the Job/Run detail view
 
 Once a skill Job runs, the Run detail view shows which tier actually

@@ -65,6 +65,7 @@ module Permissions
       "list_repo_documents" => Operation.new(DOCUMENTS, "list_repository_documents"),
       "read_repo_document" => Operation.new(DOCUMENTS, "read_repository_document"),
       "list_wakeups" => Operation.new(CHATS, "list_wakeups"),
+      "list_loops" => Operation.new(CHATS, "list_loops"),
       "read_queue" => Operation.new(QUEUES, "read"),
       "search_syrus_docs" => Operation.new(DOCUMENTS, "search_syrus_docs"),
       "list_delivery_tracks" => Operation.new(JOBS, "list_delivery_tracks"),

@@ -390,6 +390,10 @@ module Api
             render json: chat_mutation_payload(chat_session, message: command_result.message, include: :active_goal)
             return
           end
+          if !message_has_attachments? && (command_result = ChatLoopCommand.new(chat_session: chat_session, user: Current.user).call(text)).handled
+            render json: chat_mutation_payload(chat_session, message: command_result.message)
+            return
+          end
           content = message_content(text)
           return if performed?
 

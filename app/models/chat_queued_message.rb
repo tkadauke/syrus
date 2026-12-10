@@ -30,7 +30,7 @@ class ChatQueuedMessage < ApplicationRecord
   end
 
   def promoted_role
-    return "system" if goal_continuation? || authorization_continuation?
+    return "system" if goal_continuation? || loop_iteration? || authorization_continuation?
 
     role = content.is_a?(Hash) ? content[INTERNAL_ROLE_KEY].to_s : ""
     PROMOTABLE_ROLES.include?(role) ? role : "user"
@@ -54,6 +54,10 @@ class ChatQueuedMessage < ApplicationRecord
 
   def authorization_continuation?
     content.is_a?(Hash) && content["authorization_continuation"] == true
+  end
+
+  def loop_iteration?
+    content.is_a?(Hash) && content["source"] == "chat_loop_iteration" && content["chat_loop_id"].present?
   end
 
   private
