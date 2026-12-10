@@ -287,6 +287,15 @@ message's `id`, `role`, `content`, and `created_at`; callers should treat
 `has_more` as a neutral "another page is available" signal because page
 direction is defined by the tool's ordering contract, not by the field name.
 
+`repo_info` always returns the authoritative metadata stored for the current
+attached repository. Remote default-branch metadata, recent commits, and
+branch heads are best-effort additions. The response includes per-field
+`provenance` and bounded `incomplete_fields` entries when GitHub access is
+missing, denied, rate-limited, unavailable, or points to a renamed repository.
+If the chat already has a local checkout, commit and branch data may fall back
+to that checkout and is labeled accordingly; provider request details and
+credentials are never returned.
+
 For `list_chats`, `list_repositories`, `read_chat_messages`, and
 `read_run_transcript`, one-based page numbers are capped at 10,000 before SQL
 offset calculation. A normal page beyond the result set still returns an empty
