@@ -432,6 +432,31 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
+  it "returns the polling action when a concurrent initial start wins operation serialization" do
+    with_workspace do
+      allow_any_instance_of(RuntimeSessions::Operation).to receive(:call) do
+        session = RuntimeSession.last
+        session.update!(metadata: {
+          "runtime_operation" => {
+            "id" => "winning-operation", "kind" => "startup", "state" => "active",
+            "deadline_at" => 1.minute.from_now.iso8601
+          }
+        })
+        raise RuntimeSessions::Operation::AlreadyActive
+      end
+
+      response = call(provider: "stub")
+      body = payload(response)
+
+      expect(response).not_to be_error
+      expect(body).to include(id: RuntimeSession.last.id, state: "starting")
+      expect(body[:operation]).to include(id: "winning-operation", kind: "startup", state: "active")
+      expect(body[:next_action]).to include(
+        tool: "runtime_status", arguments: { session_id: RuntimeSession.last.id }
+      )
+    end
+  end
+
   # Starting reused any session that was not stopped, a running one included,
   # and started its provider again.
   it "reuses a genuinely live running session without starting its provider again" do

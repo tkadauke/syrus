@@ -162,8 +162,7 @@ module Mcp::Tools
           return Mcp::Tools.invalid("runtime session startup/revalidation is already in progress; retry runtime_start")
         end
 
-        payload = runtime_session_payload(runtime_session.reload, reconcile_liveness: false)
-        Mcp::Tools.success(payload.merge(control_lease: lease_payload(lease)))
+        Mcp::Tools.success(async_start_payload(runtime_session.reload, control_lease: lease_payload(lease)))
       rescue ActiveRecord::RecordInvalid => e
         Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
       rescue RuntimeControlLease::ControlRequired => e
