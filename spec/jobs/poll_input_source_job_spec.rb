@@ -32,6 +32,31 @@ RSpec.describe PollInputSourceJob do
     described_class.perform_now(source.id, force: true)
   end
 
+  it "defers transient GitHub failures to the next scheduled poll" do
+    transient_errors = [
+      Octokit::ServerError.new,
+      Faraday::TimeoutError.new("timed out"),
+      Faraday::ConnectionFailed.new("connection failed")
+    ]
+    allow(InputSource).to receive(:find_by).with(id: source.id).and_return(source)
+    allow(Rails.logger).to receive(:warn)
+
+    transient_errors.each do |error|
+      allow(source).to receive(:poll!).and_raise(error)
+
+      expect { described_class.perform_now(source.id) }.not_to raise_error
+      expect(Rails.logger).to have_received(:warn).with(
+        include(
+          "[PollInputSourceJob] transient GitHub polling failure",
+          "source_id=#{source.id}",
+          "source_type=InputSources::Github",
+          "repository=#{repository.slug}",
+          error.class.name
+        )
+      )
+    end
+  end
+
   it "logs source context when polling hits a regexp timeout" do
     allow(source).to receive(:poll!).and_raise(Regexp::TimeoutError, "regexp timed out")
     allow(InputSource).to receive(:find_by).with(id: source.id).and_return(source)
