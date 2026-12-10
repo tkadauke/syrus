@@ -14,8 +14,10 @@ module Admin
 
     def initialize(hostname: nil, since: nil, until_time: nil, sample_limit_per_host: SAMPLE_LIMIT_PER_HOST, minute_bucket_window_minutes: DEFAULT_MINUTE_BUCKET_WINDOW / 1.minute, include_raw_metrics: true, include_history: true, include_current: true)
       @hostname = hostname.presence
-      @until_time = TimeParameter.parse(until_time) || Time.current
-      @since = TimeParameter.parse(since) || (@until_time - DEFAULT_WINDOW)
+      @until_time = parse_endpoint(until_time, :until) || Time.current
+      @since = parse_endpoint(since, :since) || (@until_time - DEFAULT_WINDOW)
+      raise ArgumentError, "since must be before until" unless @since < @until_time
+
       @sample_limit_per_host = sample_limit_per_host.to_i.clamp(0, 100)
       @minute_bucket_window = minute_bucket_window_minutes.to_i.minutes.clamp(0.seconds, MAX_MINUTE_BUCKET_WINDOW)
       @include_raw_metrics = include_raw_metrics != false
@@ -45,6 +47,13 @@ module Admin
     private
 
     attr_reader :hostname, :since, :until_time, :sample_limit_per_host, :minute_bucket_window
+
+    def parse_endpoint(value, name)
+      parsed = TimeParameter.parse(value)
+      raise ArgumentError, "#{name} must be a valid timestamp" if value.present? && parsed.nil?
+
+      parsed
+    end
 
     def current_workers
       @current_workers ||= InstanceVersion.fresh.where(role: "worker").then { |scope|

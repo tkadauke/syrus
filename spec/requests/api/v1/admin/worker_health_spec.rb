@@ -11,6 +11,20 @@ RSpec.describe "API: /api/v1/admin/worker_health", type: :request do
     expect(response).to have_http_status(:unauthorized)
   end
 
+  it "rejects invalid time ranges with a bounded error" do
+    expect(WorkerHostHealthSample).not_to receive(:worker_role)
+
+    get "/api/v1/admin/worker_health",
+        params: { since: "2026-12-10T17:03:00Z", until: "2026-12-10T17:02:00Z" },
+        headers: auth
+
+    expect(response).to have_http_status(:bad_request)
+    expect(parse_body.fetch("error")).to eq(
+      "code" => "worker_health_range_invalid",
+      "message" => "since must be before until"
+    )
+  end
+
   it "returns live worker status and compact historical windows" do
     InstanceVersion.create!(hostname: "worker-a", role: "worker", version: "abc123",
                             started_at: 5.minutes.ago, last_heartbeat_at: 10.seconds.ago)

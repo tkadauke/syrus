@@ -2,6 +2,10 @@ module Api
   module V1
     module Admin
       class WorkerHealthController < BaseController
+        rescue_from ArgumentError do |error|
+          render_error("worker_health_range_invalid", error.message, status: :bad_request)
+        end
+
         def show
           render json: ::Admin::WorkerHealthPayload.new(
             hostname: params[:hostname],

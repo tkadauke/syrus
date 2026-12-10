@@ -35,6 +35,8 @@ module Mcp::Tools
           ).as_json
         )
         Mcp::Tools.success(payload)
+      rescue ArgumentError => e
+        Mcp::Tools.invalid(e.message)
       end
     end
   end
