@@ -54,6 +54,10 @@ RSpec.describe "RuntimeJobCleanup model conformance", full_chat_access: :all do
 
   def pause_timeout = 10
 
+  def refused_by_precheck?(response)
+    response.error? && Array(response.content).any? { |part| part[:text].to_s.include?("already in progress") }
+  end
+
   around do |example|
     level = ActiveSupport::IsolatedExecutionState.isolation_level
     ActiveSupport::IsolatedExecutionState.isolation_level = :fiber
@@ -218,7 +222,10 @@ RSpec.describe "RuntimeJobCleanup model conformance", full_chat_access: :all do
       expect(@cleanup_at).to eq(:finished)
       expect(caller_thread.join(pause_timeout)).to be_truthy
 
-      startup = if @refused then "refused"
+      # Refused either at Operation#begin_operation! (AlreadyActive) or by the
+      # tool's own pre-check, which sees the cleanup's active operation
+      # before beginning one and answers "already in progress".
+      startup = if @refused || refused_by_precheck?(response) then "refused"
       elsif response.error? then "failed"
       else "finished"
       end

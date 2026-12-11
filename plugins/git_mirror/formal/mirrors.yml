@@ -31,4 +31,4 @@ models:
   - path: app/services/git_mirror/content_provider.rb
     owner: ContentProvider
     method: registered
-    sha: 580b681e84636c22
+    sha: de79aa3cd556af66

@@ -427,7 +427,7 @@ RSpec.describe MuseInvocation do
       result = invocation.send(:capture_transcript, workspace_path: "/tmp/wkt", session_id: unsafe, policy: :redacted_export,
         transcript_dir: Dir.mktmpdir, exec_jsonl: "{\"exec\":true}\n", log_sink: ->(*) {}, stop_requested: -> { false })
 
-      expect(result).to eq(jsonl: "{\"exec\":true}\n", path: nil)
+      expect(result).to eq(jsonl: "{\"exec\":true}\n", path: nil, export_failure: nil)
     end
   end
 

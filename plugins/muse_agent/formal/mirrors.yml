@@ -30,4 +30,4 @@ models:
   - path: app/services/muse_invocation.rb
     owner: MuseInvocation
     method: capture_transcript
-    sha: 4ae16b0cf1e6bb5b
+    sha: a089c6e95bb5fc7c
