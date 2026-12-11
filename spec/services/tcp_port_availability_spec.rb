@@ -12,4 +12,16 @@ RSpec.describe TcpPortAvailability do
   ensure
     server&.close unless server&.closed?
   end
+
+  it "treats a port bound only on IPv6 loopback as taken" do
+    server = begin
+      TCPServer.new("::1", 0)
+    rescue Errno::EADDRNOTAVAIL, Errno::EAFNOSUPPORT
+      skip "this host has no IPv6 loopback"
+    end
+
+    expect(described_class.available?(server.local_address.ip_port)).to be(false)
+  ensure
+    server&.close unless server&.closed?
+  end
 end
