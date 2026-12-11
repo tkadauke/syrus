@@ -124,6 +124,15 @@ Use `it_behaves_like "a valid ecosystem provider"` from `syrus/plugin/test_kit`,
 - Context: `Syrus::Plugin::Context::RepoContext`
 - Return shape: `Array<String or Hash>`
 
+### `stall_diagnostics`
+
+- Composition: `collect`
+- Absent result: `[]`
+- Provider decline: `nil`
+- Tier: `provisional`
+- Context: `Syrus::Plugin::Context::GraderContext`
+- Return shape: `Syrus::Plugin::Ecosystem::StallDiagnosticsPlan or NilClass`
+
 ### `target_graph`
 
 - Composition: `keyed`
@@ -151,6 +160,6 @@ provides ecosystem: "AcmeLang::Ecosystem", implements: %i[detect_prepare]
 
 `AcmeLang::Ecosystem.detect_prepare(context)` receives a `RepoContext` and returns `EcosystemPreparePlan` values. Declare stable capabilities in `implements:` and provisional capabilities in `provisional:`.
 
-`affected_tests` remains provisional because it has one in-tree implementation. `parse_ci_log`, `review_file_patterns`, and `target_graph` remain provisional because core calls them but no bundled plugin implements them yet; the contract kit supplies reference fakes until real implementations prove the contracts.
+`affected_tests` and `stall_diagnostics` remain provisional because each has one in-tree implementation. `parse_ci_log`, `review_file_patterns`, and `target_graph` remain provisional because core calls them but no bundled plugin implements them yet; the contract kit supplies reference fakes until real implementations prove the contracts.
 
 For keyed capabilities, the absent behavior applies when no provider matches the requested key and raises `Dispatch::MissingKey`; a matched provider's decline value is separate.

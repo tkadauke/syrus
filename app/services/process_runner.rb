@@ -657,6 +657,9 @@ class ProcessRunner
   # record over `max_output_line_bytes` raises unless the caller explicitly
   # supplies a fragment consumer or an oversized-record callback. The latter
   # discards through the next newline before normal delivery resumes.
+  # `stall_diagnostic` (a ProcessRunner::StallDiagnostic, local runs only):
+  # after its quiet period, write a process-tree snapshot and the stack dumps
+  # of cooperating processes into the output, before any silent timeout.
   def initialize(env:, command:, mounts:, network:, timeout:, stdin_data: nil,
                  unsetenv_others: true, pgroup: true,
                  resource_limits: nil,
@@ -668,6 +671,7 @@ class ProcessRunner
                  max_output_line_bytes: MAX_OUTPUT_LINE_BYTES,
                  kill_grace_seconds: TERM_GRACE_SECONDS,
                  silent_timeout: nil,
+                 stall_diagnostic: nil,
                  kind: nil,
                  run: nil,
                  workflow: nil,
@@ -683,6 +687,12 @@ class ProcessRunner
     @env = RuntimeImages::OciRegistry::WorkloadEnvironment.scrub(env, inherit: !unsetenv_others)
     @command = command
     @mounts = self.class.normalize_mounts(mounts)
+    @stall_diagnostic = stall_diagnostic
+    if @stall_diagnostic
+      @env = @env.merge(@stall_diagnostic.env)
+      @mounts = Mounts.new(workdir: @mounts.workdir, read_write: [ *@mounts.read_write, @stall_diagnostic.dir ],
+        read_only: @mounts.read_only, artifacts: @mounts.artifacts)
+    end
     @network_name = network.to_s
     @network = NetworkProfile.for(network)
     @chdir = @mounts.workdir
@@ -977,7 +987,9 @@ class ProcessRunner
 
         last_probe_value = activity_probe_value
         last_probe_activity_at = nil
+        silent_since = nil
         silent_check = ->(last_chunk_at) {
+          silent_since = last_chunk_at
           # If wait_thread is done, the process exited normally — let
           # the main loop break out cleanly.
           return false if wait_thread.respond_to?(:join) && wait_thread.join(0)
@@ -1028,6 +1040,8 @@ class ProcessRunner
 
         stream_output(output, wait_thread, silent_check) do
           heartbeat!
+          @stall_diagnostic&.poll(root_pid: wait_thread.pid, silent_since: silent_since,
+            emit: ->(text) { @on_output_chunk&.call(text) })
           if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= timeout_at
             timed_out = true
             terminate(wait_thread.pid)
@@ -1096,6 +1110,8 @@ class ProcessRunner
     rescue StandardError
       finalize_spawned_process!(outcome: "failed", exit_status: nil)
       raise
+    ensure
+      @stall_diagnostic&.cleanup
     end
 
     finalize_spawned_process!(outcome: outcome_for(result), exit_status: result.exit_status)

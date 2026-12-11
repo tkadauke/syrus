@@ -21,6 +21,7 @@ RSpec.describe Syrus::Plugin::Ecosystem, :reset_plugin_registry do
       affected_tests: [ :collect, [], :provisional, Syrus::Plugin::Context::WorkspaceContext ],
       parse_ci_log: [ :first_claim, nil, :provisional, Syrus::Plugin::Context::GraderContext ],
       review_file_patterns: [ :collect, [], :provisional, Syrus::Plugin::Context::RepoContext ],
+      stall_diagnostics: [ :collect, [], :provisional, Syrus::Plugin::Context::GraderContext ],
       target_graph: [ :keyed, :configuration_error, :provisional, Syrus::Plugin::Context::RepoContext ]
     )
     expect(definition.legacy_mappings).to be_empty
@@ -165,6 +166,13 @@ RSpec.describe Syrus::Plugin::Ecosystem, :reset_plugin_registry do
           contexts: { capability => contexts.fetch(capability) }, decline_contexts: { capability => declines.fetch(capability) })
       end.not_to raise_error
     end
+  end
+
+  it "normalizes a stall-diagnostics plan and refuses an empty one" do
+    plan = Syrus::Plugin::Ecosystem::StallDiagnosticsPlan.new(env_append: { RUBYOPT: "-rhook" }, label: "Ruby")
+    expect(plan.env_append).to eq("RUBYOPT" => "-rhook")
+    expect(plan.env_append).to be_frozen
+    expect { Syrus::Plugin::Ecosystem::StallDiagnosticsPlan.new(env_append: {}) }.to raise_error(ArgumentError)
   end
 
   it "rejects malformed CI-log and review-pattern results in the generated kit" do

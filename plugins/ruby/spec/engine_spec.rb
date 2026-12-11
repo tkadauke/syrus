@@ -24,7 +24,7 @@ RSpec.describe Ruby::Engine do
     it "registers its Ecosystem providers and none of the absorbed legacy points" do
       expect(registration.provides.keys).to contain_exactly("test_insights:parser")
       expect(registration.family_provides.map { |entry| [ entry.provider, entry.capabilities ] }).to contain_exactly(
-        [ "Ruby::Ecosystem", %i[detect_prepare grade_candidates grader_diagnostics review_criteria autofix dependency_audit focused_tests analyze_coverage affected_tests] ],
+        [ "Ruby::Ecosystem", %i[detect_prepare grade_candidates grader_diagnostics review_criteria autofix dependency_audit focused_tests analyze_coverage affected_tests stall_diagnostics] ],
         [ "Ruby::RspecEcosystem", %i[grader_types] ],
         [ "Ruby::MinitestEcosystem", %i[grader_types] ]
       )

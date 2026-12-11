@@ -196,6 +196,60 @@ RSpec.describe Steps::Grader, :ci_only do
     expect(captured[:silent_timeout]).to eq(10.minutes)
   end
 
+  # Half of a 150-minute budget let a hung rspec worker sit silent for 75
+  # minutes on shards that finish in ten. The cap keeps that to twenty, and
+  # the stall diagnostic describes the hang inside the silent window.
+  it "caps the silent timeout at twenty minutes and runs the stall diagnostic inside it" do
+    expect(handler.send(:silent_timeout_for, 150)).to eq(20.minutes)
+    expect(handler.send(:silent_timeout_for, 30)).to eq(15.minutes)
+    expect(handler.send(:silent_timeout_for, 1)).to eq(10.minutes)
+    expect(handler.send(:stall_diagnostic_after, 20.minutes)).to eq(10.minutes)
+    expect(handler.send(:stall_diagnostic_after, 10.minutes)).to eq(5.minutes)
+  end
+
+  it "gives the graded command a stall diagnostic and the environment ecosystems contribute to it" do
+    captured = nil
+    fake_result = ProcessRunner::Result.new(
+      exit_status: 0, timed_out: false, stopped: false,
+      silent_timed_out: false, operator_killed: false,
+      aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
+    )
+    plan = Syrus::Host::EcosystemStallDiagnosticsPlan.new(env_append: { "RUBYOPT" => "-r/hooks/dump.rb" }, label: "Ruby")
+    allow(Syrus::Plugin::Dispatch).to receive(:call).and_call_original
+    allow(Syrus::Plugin::Dispatch).to receive(:call).with(:ecosystem, :stall_diagnostics, anything).and_return([ plan, nil ])
+    allow(handler).to receive(:env).and_return({ "RUBYOPT" => "-W0", "PATH" => "/usr/bin" })
+    allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")) do |**kwargs|
+      captured = kwargs
+      instance_double(ProcessRunner, run: fake_result)
+    end
+
+    handler.call
+
+    expect(captured[:env]).to include("RUBYOPT" => "-W0 -r/hooks/dump.rb", "PATH" => "/usr/bin")
+    expect(captured[:stall_diagnostic]).to be_a(ProcessRunner::StallDiagnostic)
+    expect(captured[:stall_diagnostic].after).to eq(5.minutes.to_f)
+  end
+
+  it "runs the grader without ecosystem additions when collecting them fails" do
+    captured = nil
+    fake_result = ProcessRunner::Result.new(
+      exit_status: 0, timed_out: false, stopped: false,
+      silent_timed_out: false, operator_killed: false,
+      aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
+    )
+    allow(Syrus::Plugin::Dispatch).to receive(:call).and_call_original
+    allow(Syrus::Plugin::Dispatch).to receive(:call).with(:ecosystem, :stall_diagnostics, anything).and_raise(RuntimeError, "boom")
+    allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")) do |**kwargs|
+      captured = kwargs
+      instance_double(ProcessRunner, run: fake_result)
+    end
+
+    handler.call
+
+    expect(captured[:env]).not_to have_key("RUBYOPT")
+    expect(captured[:stall_diagnostic]).to be_a(ProcessRunner::StallDiagnostic)
+  end
+
   # A grader killed on time and a grader that failed its assertions are
   # different problems with different owners, and both used to raise
   # "failed (exit <code>)" -- a timeout's code being 124 or blank depending on

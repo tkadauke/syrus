@@ -11,6 +11,7 @@ require "ruby/review_criteria_provider"
 require "ruby/rspec_parser"
 require "ruby/affected_test_analyzer"
 require "ruby/focused_test_command"
+require "ruby/stall_diagnostics"
 require "ruby/ecosystem"
 
 module Ruby
@@ -25,7 +26,8 @@ module Ruby
     description "Ruby-generic intelligence: RSpec and Minitest grader detail, RuboCop grader detail, " \
       "RSpec output parsing, SimpleCov analysis, Gemfile prepare detection, " \
       "RuboCop autofix, bundler-audit dependency scanning, default N+1 review criterion, " \
-      "require_relative-graph affected-test analysis, RSpec and Minitest grade detection"
+      "require_relative-graph affected-test analysis, RSpec and Minitest grade detection, " \
+      "stack dumps from stalled Ruby graders"
     long_description "Ruby provides language-level support for Ruby repositories independent of Rails. It detects Gemfile-based projects, prepares Bundler dependencies, augments RSpec and RuboCop output, parses RSpec JSON/JUnit results, analyzes SimpleCov coverage, and supplies common Ruby autofix and dependency-audit commands.\n\nUse it for gems, scripts, services, Sinatra apps, Rails apps with Minitest, and any mixed repository with Ruby code. Rails-specific capabilities live in the Syrus Rails plugin so core Ruby support stays broadly applicable."
     homepage "https://github.com/tkadauke/syrus"
     icon_url "/plugin-icons/ruby.svg"
@@ -41,7 +43,7 @@ module Ruby
     provides "test_insights:parser" => "Ruby::RspecParser"
     provides ecosystem: "Ruby::Ecosystem",
       implements: %i[detect_prepare grade_candidates grader_diagnostics review_criteria autofix dependency_audit focused_tests analyze_coverage],
-      provisional: %i[affected_tests]
+      provisional: %i[affected_tests stall_diagnostics]
     provides ecosystem: "Ruby::RspecEcosystem", key: :rspec, implements: %i[grader_types]
     provides ecosystem: "Ruby::MinitestEcosystem", key: :minitest, implements: %i[grader_types]
   end

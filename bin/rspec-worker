@@ -2,6 +2,10 @@
 set -euo pipefail
 
 export RAILS_ENV="${RAILS_ENV:-test}"
+# Under a Syrus grader, fail an example that runs this long, with the line it
+# is stuck on, rather than letting it hang the whole shard. Inert elsewhere:
+# only the Ruby plugin's grader hook reads it.
+export SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS="${SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS:-600}"
 export RSPEC_JSON_DIR="${RSPEC_JSON_DIR:-.syrus/rspec-json}"
 # Per-worker JUnit XML. The typed RSpec grader command merges these into the
 # configured `junit_output:` path after parallel_rspec finishes.

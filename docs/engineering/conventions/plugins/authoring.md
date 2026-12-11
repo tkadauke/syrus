@@ -164,13 +164,14 @@ core exclusively through the family dispatcher.
 | `focused_tests` | first claim | Build focused, preparation, or isolated-test commands. | stable |
 | `analyze_coverage` | first claim | Parse a supported coverage artifact. | stable |
 | `affected_tests` | collect | Expand changed files with transitively affected tests. | provisional |
+| `stall_diagnostics` | collect | Contribute environment that makes a stalled grader's processes dump their own stacks. | provisional |
 | `parse_ci_log` | first claim | Parse provider-specific CI failure logs. | provisional |
 | `review_file_patterns` | collect | Classify ecosystem-specific generated or noisy files. | provisional |
 | `target_graph` | keyed | Import build-system projects, targets, and dependency edges. | provisional |
 
 Stable means at least two bundled plugins implement the capability and the
-generated contract kit covers it. `affected_tests` remains provisional because
-only Ruby implements it in-tree. `parse_ci_log`, `review_file_patterns`, and
+generated contract kit covers it. `affected_tests` and `stall_diagnostics`
+remain provisional because only Ruby implements them in-tree. `parse_ci_log`, `review_file_patterns`, and
 `target_graph` have live core callers but no bundled implementation yet; fake
 providers in the contract kit keep their contracts executable without freezing
 an unproven external API.

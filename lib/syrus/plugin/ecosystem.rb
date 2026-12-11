@@ -34,6 +34,25 @@ module Syrus
         end
       end
 
+      # How one language lets a stalled grader describe itself. Core gives
+      # every grader a diagnostics directory (SYRUS_STALL_DIAGNOSTICS_DIR) and
+      # appends `env_append` to the grader's environment, space-separated after
+      # any value already there (RUBYOPT, NODE_OPTIONS). The hook that env
+      # loads registers each cooperating process by writing `<pid>.ready`,
+      # holding the name of the signal it handles, into that directory. When
+      # the grader goes silent, core sends that signal to each registered
+      # descendant, and the hook writes `<pid>.dump` there; core copies the
+      # dumps into the grader log. A process that never registers is never
+      # signalled.
+      StallDiagnosticsPlan = Data.define(:env_append, :label) do
+        def initialize(env_append:, label: nil)
+          pairs = env_append.to_h.to_h { |key, value| [ key.to_s, value.to_s ] }
+          raise ArgumentError, "env_append must name at least one variable" if pairs.empty?
+
+          super(env_append: pairs.freeze, label:)
+        end
+      end
+
       # Shared grader-type defaults, so plugins need not reach into SyrusYml.
       module GraderDefaults
         module_function
@@ -83,6 +102,8 @@ module Syrus
         context: Context::WorkspaceContext, returns: Object
       capability :affected_tests, composition: :collect, absent: [], decline: nil, tier: :provisional,
         context: Context::WorkspaceContext, returns: [ Array, NilClass ]
+      capability :stall_diagnostics, composition: :collect, absent: [], decline: nil, tier: :provisional,
+        context: Context::GraderContext, returns: [ Ecosystem::StallDiagnosticsPlan, NilClass ]
       capability :parse_ci_log, composition: :first_claim, absent: nil, tier: :provisional,
         context: Context::GraderContext, returns: Ecosystem::CI_LOG_RESULT
       capability :review_file_patterns, composition: :collect, absent: [], tier: :provisional,

@@ -1613,6 +1613,18 @@ Supported members:
 - `span_labels`
 - `version_file`
 
+### `Syrus::Host::EcosystemStallDiagnosticsPlan`
+
+Since: `0.1.16`
+
+Carries one ecosystem's environment additions that let a stalled grader's processes dump their own state. Only the listed members are supported.
+
+Supported members:
+
+- `env_append`
+- `label`
+- `new`
+
 ### `Syrus::Host::Epic`
 
 Since: `0.1.16`

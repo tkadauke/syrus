@@ -129,6 +129,7 @@ module Steps
       grade_log.binmode
       begin
         runner_result = run_with_span_recording(
+          name: name,
           runner_command: runner_command,
           display_command: command,
           timeout_minutes: timeout_minutes,
@@ -565,10 +566,46 @@ module Steps
     # sat in *total* silence for 49.2 minutes before the wall-clock timeout
     # killed them at 60, and both then failed exit 124 on a suite where every
     # example had passed.
+    #
+    # It is also capped at twenty minutes. Half of a long budget let a hung
+    # test worker sit silent for 75 minutes on a sharded suite whose shards
+    # finish in ten, and every such hang cost a landing round about ninety
+    # minutes. Twenty minutes still clears every legitimate quiet phase, and
+    # the stall diagnostic has described the hang well before it fires.
     SILENT_TIMEOUT_FLOOR = 10.minutes
+    SILENT_TIMEOUT_CEILING = 20.minutes
+
+    # Long enough that a quiet but healthy phase rarely triggers it, and
+    # always well inside the silent timeout so the processes are still there
+    # to describe.
+    STALL_DIAGNOSTIC_AFTER = 10.minutes
 
     def silent_timeout_for(timeout_minutes)
-      [ timeout_minutes.minutes / 2, SILENT_TIMEOUT_FLOOR ].max
+      [ [ timeout_minutes.minutes / 2, SILENT_TIMEOUT_CEILING ].min, SILENT_TIMEOUT_FLOOR ].max
+    end
+
+    def stall_diagnostic_after(silent_timeout)
+      [ STALL_DIAGNOSTIC_AFTER, silent_timeout / 2 ].min
+    end
+
+    # Language plugins contribute the environment that makes their processes
+    # answer a stall diagnostic (see Ecosystem::StallDiagnosticsPlan).
+    def stall_diagnostic_plans(name:, command:)
+      context = Syrus::Plugin::Context::GraderContext.new(name:, command:, workspace_path: workspace.path)
+      Syrus::Plugin::Dispatch.call(:ecosystem, :stall_diagnostics, context).compact
+    rescue StandardError => e
+      log("[grader:#{name}] stall diagnostics unavailable: #{e.class}: #{e.message}")
+      []
+    end
+
+    # Appended rather than replaced: RUBYOPT and NODE_OPTIONS often already
+    # carry options the command depends on.
+    def env_with_stall_diagnostics(base_env, plans)
+      plans.each_with_object(base_env.dup) do |plan, merged|
+        plan.env_append.each do |key, value|
+          merged[key] = [ merged[key].presence, value ].compact.join(" ")
+        end
+      end
     end
 
     def prepare_dependency_status(result)
@@ -579,14 +616,16 @@ module Steps
       "exit #{result.exit_status || "unknown"}"
     end
 
-    def run_with_span_recording(runner_command:, display_command:, timeout_minutes:, span_recorder:, file:, sink:)
+    def run_with_span_recording(name:, runner_command:, display_command:, timeout_minutes:, span_recorder:, file:, sink:)
+      silent_timeout = silent_timeout_for(timeout_minutes)
       ProcessRunner.new(
-        env: env,
+        env: env_with_stall_diagnostics(env, stall_diagnostic_plans(name:, command: display_command)),
         command: [ "bash", "-c", runner_command ],
         mounts: ProcessRunner.mounts(workspace.path),
         network: "grader",
         timeout: timeout_minutes.minutes,
-        silent_timeout: silent_timeout_for(timeout_minutes),
+        silent_timeout: silent_timeout,
+        stall_diagnostic: ProcessRunner::StallDiagnostic.new(after: stall_diagnostic_after(silent_timeout)),
         kind: "grader",
         run: run,
         workflow: workflow,

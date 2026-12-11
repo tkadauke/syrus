@@ -17,6 +17,8 @@ module Ruby
         ) ]
       end
 
+      def stall_diagnostics(context) = StallDiagnostics.plan_for(context.workspace_path)
+
       def grade_candidates(context) = context.repo_path ? GradeDetector.grade_candidates(context.repo_path) : []
 
       def grader_diagnostics(context)

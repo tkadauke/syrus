@@ -389,6 +389,20 @@ Retuning a resource request never invalidates a passing grade. The request
 changes how fast a grader runs, not what it asserts, so it stays out of the
 grader fingerprint.
 
+## Silent and Stalled Graders
+
+A grader that prints nothing for half its `timeout_minutes` — capped at 20
+minutes, never under 10 — is stopped as a silent timeout. Before that, Syrus
+writes a stall report into the grader log: a snapshot of the grader's
+processes (state, CPU, what each is waiting on) and, from languages that
+support it, every thread's stack. Ruby graders get this automatically: the
+report names the RSpec example that is running and the line it is stuck on.
+
+To fail one hung RSpec example quickly instead, set
+`SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS` in the grader command's environment. An
+example that outlives it fails with its stuck line as the backtrace, and the
+rest of the suite carries on.
+
 ## Good Wrapper Scripts
 
 Good grader commands are deterministic, reasonably quiet, and produce

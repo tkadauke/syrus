@@ -30,7 +30,8 @@ RSpec.describe Ruby::Ecosystem do
         dependency_audit: workspace_context,
         focused_tests: grader_context,
         analyze_coverage: coverage_context,
-        affected_tests: workspace_context
+        affected_tests: workspace_context,
+        stall_diagnostics: grader_context
       }
     },
     decline_contexts: lambda {
@@ -43,7 +44,8 @@ RSpec.describe Ruby::Ecosystem do
         dependency_audit: Syrus::Plugin::Context::WorkspaceContext.new(workspace_path: nil, changed_files: [ "other.lock" ]),
         focused_tests: grader_context,
         analyze_coverage: empty_workspace_context,
-        affected_tests: empty_workspace_context
+        affected_tests: empty_workspace_context,
+        stall_diagnostics: Syrus::Plugin::Context::GraderContext.new(name: "other", command: "true", workspace_path: nil)
       }
     }
 

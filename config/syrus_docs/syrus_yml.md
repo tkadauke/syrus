@@ -523,7 +523,7 @@ most once per workflow workspace.
 | `description` | no | — | Human-readable label |
 | `required` | no | `true` | Non-required failures warn but don't block |
 | `technically_overridable` | no | `false` | Allows an authorized exact-evidence override of a reproducible test failure. Infrastructure failures remain non-overridable; the failed result and output remain recorded and never become reusable passing evidence. |
-| `timeout_minutes` | no | 15 | Clamped to 150 max |
+| `timeout_minutes` | no | 15 | Clamped to 150 max. A grader that prints nothing is also stopped early: after half its timeout, capped at 20 minutes and never under 10 (see "Silent and stalled graders" below) |
 | `<mode>_timeout_minutes` / `timeouts` | no | `timeout_minutes` | Plugin-defined graders can override generated `full`, `focused`, or `ci` grader timeouts |
 | `<mode>_display_name` / `display_names` | no | mode-aware default | Plugin-defined graders can override one generated mode's display name without changing `display_name`, which applies to every generated mode |
 | `tags` / `<mode>_include_tags` / `<mode>_exclude_tags` | no | plugin-defined | Plugin-defined test graders can add RSpec/Vitest tag filters per generated mode |
@@ -621,6 +621,29 @@ focused review run even when the changed files select them. Use it for a slow
 spec file that another review grader already runs with a budget sized for it:
 RSpec parallelism splits work by file, so a single file that takes longer than
 `focused_timeout_minutes` would time the focused grader out on every attempt.
+
+### Silent and stalled graders
+
+A grader that prints nothing for half its `timeout_minutes` — capped at 20
+minutes, never under 10 — is stopped and fails as a silent timeout. Halfway
+there (at most 10 minutes in), Syrus writes a stall report into the grader
+log first:
+
+- a snapshot of the grader's process tree: each process's state, CPU and
+  wakeup rate, what it is waiting on, and its open files, so a spinning test
+  process looks different from one blocked on a pipe or a child;
+- a stack dump from each process that supports one. Language plugins provide
+  this without changes to your repository; the Ruby plugin dumps every
+  thread's backtrace and the RSpec example that is running.
+
+Neither part counts as output, so the report never postpones the silent
+timeout. Graders run through a container execution backend get neither.
+
+RSpec suites can also fail a single hung example instead of waiting for the
+whole grader to go silent: set `SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS` in the
+grader command's environment (for example `SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS=600 bin/rspec`).
+An example that runs longer fails with `SyrusStallDump::ExampleTimeout`, and
+its backtrace is the line it was stuck on.
 A path ending in `/` excludes everything under it. The grader log names each
 excluded file, and the full RSpec graders still run them before landing. When
 every selected spec is excluded, the focused run behaves as if no spec covered
