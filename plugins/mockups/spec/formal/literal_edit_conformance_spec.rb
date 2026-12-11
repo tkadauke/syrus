@@ -44,13 +44,15 @@ RSpec.describe "LiteralEdit model conformance" do
   end
 
   def ruby_outcome(example)
-    write = call("write_preview_file", content: example.fetch("content"))
-    raise "write failed: #{write.content.first[:text]}" if write.error?
+    # File creation is setup for this edit conformance test. Writing it
+    # directly keeps all 12,560 edit cases on the real MCP tool entry point
+    # without also exercising the unrelated write tool 12,560 times.
+    scratch_file.binwrite(example.fetch("content"))
 
     response = call("edit_preview_file", old_string: example.fetch("old_string"), new_string: example.fetch("new_string"),
       replace_all: example.fetch("replace_all"))
     text = response.content.first[:text]
-    written = File.binread(workspace_root.join("previews", panel.id.to_s, "app.js")).force_encoding(Encoding::UTF_8)
+    written = scratch_file.binread.force_encoding(Encoding::UTF_8)
     if response.error?
       result = refusal(text)
       count = result == "ambiguous" ? text[/appears (\d+) times/, 1].to_i : 0
@@ -58,6 +60,10 @@ RSpec.describe "LiteralEdit model conformance" do
     else
       { "result" => "written", "written" => written, "count" => JSON.parse(text).fetch("replacements") }
     end
+  end
+
+  def scratch_file
+    workspace_root.join("previews", panel.id.to_s, "app.js").tap { |path| path.dirname.mkpath }
   end
 
   it "covers every file, old_string, new_string and mode in the model's domain" do
