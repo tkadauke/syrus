@@ -122,6 +122,28 @@ RSpec.describe OperationalLogging do
     expect(event.dig("context", "command")).to eq("bin/deploy --api-key=[REDACTED]")
   end
 
+  it "redacts context values whose keys match filtered Rails parameters" do
+    event = described_class.ingest(
+      level: "info",
+      source: "spec",
+      message: "worker credential audited",
+      context: {
+        worker_storage_key: "storage-secret",
+        api_key: "api-secret",
+        metadata: { refresh_token: "nested-secret" },
+        hostname: "worker-a"
+      }
+    )
+
+    expect(event["context"]).to eq(
+      "worker_storage_key" => "[REDACTED]",
+      "api_key" => "[REDACTED]",
+      "metadata" => '{refresh_token: "[REDACTED]"}',
+      "hostname" => "worker-a"
+    )
+    expect(event["context"].to_json).not_to include("storage-secret", "api-secret", "nested-secret")
+  end
+
   it "deduplicates identical durable operational events before indexing" do
     prepare_search_tables
     occurred_at = Time.zone.parse("2026-09-01T09:30:24.245458Z")
