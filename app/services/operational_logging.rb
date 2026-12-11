@@ -18,6 +18,10 @@ module OperationalLogging
     /((?:SYRUS_(?:CLI|MCP_PROXY)_INVOCATION_CONTEXT|invocation_context)["']?\s*[:=]\s*["']?)[^"',\s}]+/i,
     /((?:credential_)?lease_id["']?\s*[:=]\s*["']?)[^"',\s}]+/i
   ].freeze
+  CONTEXT_PARAMETER_FILTER = ActiveSupport::ParameterFilter.new(
+    Rails.application.config.filter_parameters,
+    mask: "[REDACTED]"
+  )
   PLUGIN_ROUTE_DISPATCHER_CONTROLLERS = [
     "Api::V1::App::PluginRoutesController",
     "Api::V1::Admin::PluginRoutesController"
@@ -300,11 +304,15 @@ module OperationalLogging
   end
 
   def normalized_context(context)
-    raw = context.to_h.to_h do |key, value|
+    filtered_context = CONTEXT_PARAMETER_FILTER.filter(context.to_h)
+    raw = filtered_context.to_h do |key, value|
       [ safe_string(key, 100), safe_string(redact(value), 1_000) ]
     end.compact_blank
 
-    JSON.parse(safe_string(raw.to_json, MAX_CONTEXT_BYTES))
+    # Keys and values have already been normalized and redacted. Running the
+    # serialized JSON through assignment redaction again can treat nested
+    # diagnostic text as an assignment and corrupt the JSON document.
+    JSON.parse(Mcp::Tools.utf8(raw.to_json).safe_byteslice(0, MAX_CONTEXT_BYTES))
   rescue JSON::ParserError
     {}
   end
