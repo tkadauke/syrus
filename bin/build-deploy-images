@@ -20,6 +20,10 @@
 Dir.chdir(File.expand_path("..", __dir__))
 
 require "json"
+# Read files and command output as UTF-8 even under a C/POSIX locale, which
+# makes Ruby default to US-ASCII and fail on the first non-ASCII byte. The
+# self-hosted image runner has no locale set.
+Encoding.default_external = Encoding::UTF_8
 require_relative "../lib/deploy/errors"
 require_relative "../lib/deploy/duration"
 require_relative "../lib/deploy/clock"

@@ -26,6 +26,40 @@ RSpec.describe Deploy::DockerfileStages do
 
   def stages(text) = described_class.new(text)
 
+  # The self-hosted image runner has no locale, so Ruby's default external
+  # encoding is US-ASCII there and the Dockerfile's em-dash comments broke
+  # every --from-github deploy build.
+  it "reads a Dockerfile as UTF-8 under a US-ASCII default encoding" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "Dockerfile")
+      File.write(path, "FROM debian AS base\n# a comment \u2014 not ASCII\nCOPY <<'EOF' /x\nalso \u2014 here\nEOF\nFROM base AS final\n")
+      previous = Encoding.default_external
+      begin
+        Encoding.default_external = Encoding::US_ASCII
+        expect(described_class.from_file(path).closure("final").map(&:name)).to eq(%w[base final])
+      ensure
+        Encoding.default_external = previous
+      end
+    end
+  end
+
+  it "reads the repository's own Dockerfile under a US-ASCII default encoding" do
+    previous = Encoding.default_external
+    begin
+      Encoding.default_external = Encoding::US_ASCII
+      expect { described_class.from_file(File.expand_path("../../Dockerfile", __dir__)).closure("worker-dev") }.not_to raise_error
+    ensure
+      Encoding.default_external = previous
+    end
+  end
+
+  it "makes the deploy entry points default to UTF-8 before loading anything" do
+    %w[bin/deploy bin/build-deploy-images].each do |script|
+      source = File.read(File.expand_path("../../#{script}", __dir__))
+      expect(source.index("Encoding.default_external = Encoding::UTF_8")).to be < source.index("require_relative \"../lib/deploy/")
+    end
+  end
+
   it "follows FROM and COPY --from to the stages a target is built from" do
     expect(stages(dockerfile).closure("tools").map(&:name)).to eq(%w[base runtime tools])
     expect(stages(dockerfile).closure("final").map(&:name)).to eq(%w[base build runtime tools final])

@@ -412,6 +412,9 @@ jobs:
         id: deploy-images
         if: inputs.image_set == 'deploy'
         env:
+          # The self-hosted runner sets no locale; without this Ruby reads
+          # every file as US-ASCII.
+          LANG: C.UTF-8
           ARCH: ${{ matrix.arch }}
           RELEASE_CACHE_PREFIX: ${{ inputs.cache_ref_prefix }}
           # A hosted runner's disk cannot hold the build cache and the pulled

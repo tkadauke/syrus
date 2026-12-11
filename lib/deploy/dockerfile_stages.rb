@@ -24,7 +24,9 @@ module Deploy
       parse(text)
     end
 
-    def self.from_file(path) = new(File.read(path))
+    # UTF-8 whatever the locale: the Dockerfile's comments are not ASCII, and a
+    # runner with no locale set reads files as US-ASCII and fails on them.
+    def self.from_file(path) = new(File.read(path, encoding: Encoding::UTF_8))
 
     def stage_names = @stages.map(&:name).compact
 
