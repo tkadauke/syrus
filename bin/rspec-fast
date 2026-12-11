@@ -112,7 +112,7 @@ fi
 status="$?"
 set -e
 
-ruby -rjson -rfileutils -e '
+ruby -EUTF-8 -rjson -rfileutils -e '
   json_dir, runtime_log = ARGV
   by_file = Hash.new(0.0)
   Dir[File.join(json_dir, "rspec-*.json")].each do |path|
@@ -133,7 +133,7 @@ ruby -rjson -rfileutils -e '
   )
 ' "$RSPEC_JSON_DIR" "$RSPEC_RUNTIME_LOG"
 
-ruby -rjson -e '
+ruby -EUTF-8 -rjson -e '
   files = Dir[File.join(ARGV.fetch(0), "rspec-*.json")]
   exit if files.empty?
 

@@ -153,6 +153,47 @@ RSpec.describe "bin/rspec-fast", :ci_only do
     end
   end
 
+  # With no locale set Ruby reads files as US-ASCII, and the summary step
+  # crashed on the first non-ASCII example description -- turning a green run
+  # into a non-zero exit with no summary.
+  it "summarizes worker JSON holding non-ASCII text when no locale is set" do
+    Dir.mktmpdir do |dir|
+      bin_dir = File.join(dir, "bin")
+      FileUtils.mkdir_p(bin_dir)
+      FileUtils.cp(script, File.join(bin_dir, "rspec-fast"))
+
+      write_stub(File.join(bin_dir, "rails"), "#!/usr/bin/env bash\nexit 0\n")
+      write_stub(File.join(bin_dir, "bundle"), <<~BASH)
+        #!/usr/bin/env bash
+        if [ "$2" = "parallel_rspec" ]; then
+          mkdir -p "$RSPEC_JSON_DIR"
+          cat > "$RSPEC_JSON_DIR/rspec-1.json" <<'JSON'
+        {
+          "summary": { "example_count": 1, "failure_count": 0, "pending_count": 0 },
+          "examples": [
+            { "status": "passed", "file_path": "./spec/services/caf\u00e9_spec.rb", "full_description": "serves caf\u00e9 \u2014 hot", "run_time": 0.01 }
+          ]
+        }
+        JSON
+          printf '%s' '{"summary":{},"examples":[{"full_description":"\u2014 literal: —"}]}' > "$RSPEC_JSON_DIR/rspec-2.json"
+        fi
+        exit 0
+      BASH
+
+      stdout, stderr, status = Open3.capture3(
+        { "PATH" => "#{bin_dir}:#{ENV.fetch("PATH")}", "HOME" => ENV.fetch("HOME") },
+        "bash",
+        File.join(bin_dir, "rspec-fast"),
+        "spec/services/cafe_spec.rb",
+        chdir: dir,
+        unsetenv_others: true
+      )
+
+      expect(status).to be_success, "stdout=#{stdout.inspect} stderr=#{stderr.inspect}"
+      expect(stdout).to include("1 examples, 0 failures")
+    end
+  end
+
   it "forces RUN_CI_ONLY_SPECS=false even when the ambient environment sets CI=true" do
     Dir.mktmpdir do |dir|
       bin_dir = File.join(dir, "bin")
