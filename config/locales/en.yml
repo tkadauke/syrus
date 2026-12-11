@@ -335,6 +335,8 @@ en:
       same_user_required: "must belong to the same user"
       same_repository_or_upstream_required: "must belong to the same repository or its upstream"
       different_owner_open_child: "already has an open child Job (%{job}) owned by a different user"
+      landing_unit_cycle: "would create a landing deadlock with %{epic}: an Epic lands as one unit, and its dependencies would then wait on each other"
+      landing_unit_cycle_unnamed: "would create a landing deadlock with its Epic: an Epic lands as one unit, and its dependencies would then wait on each other"
       blank_for_issueless_kind: "must be blank for %{kind} Jobs"
       requires_direct_or_cron: "requires kind=direct or kind=cron"
       invalid_branch_name: "is not a valid branch name"

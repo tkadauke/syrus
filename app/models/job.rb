@@ -1832,8 +1832,11 @@ class Job < ApplicationRecord
     return unless graph.cycle_through(node)
 
     target = epic_id.present? ? Epic.find_by(id: epic_id)&.slug : Epic.find_by(id: epic_id_in_database)&.slug
-    errors.add(:epic, "would create a landing deadlock with #{target || 'its Epic'}: an Epic lands as one unit, " \
-                      "and its dependencies would then wait on each other")
+    if target
+      errors.add(:epic, :landing_unit_cycle, epic: target)
+    else
+      errors.add(:epic, :landing_unit_cycle_unnamed)
+    end
   end
 
   def generate_slug

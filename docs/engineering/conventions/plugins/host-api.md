@@ -5529,10 +5529,11 @@ Supported members:
 
 Since: `0.1.16`
 
-Records a warning against a workflow.
+Records a warning against a workflow and reports whether a pending one holds automatic approval.
 
 Supported members:
 
+- `holds_automation?`
 - `record!`
 
 ### `Syrus::Host::WorkflowWorkspace`

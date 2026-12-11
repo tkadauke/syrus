@@ -650,7 +650,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::WorkflowRecord` (since 0.1.16) — Queries workflows by state and association, and reads the TriggerKind vocabulary; scheduling, transitions, and unlisted associations are not promised. Supported members: `TriggerKind`, `find_by`, `from`, `joins`, `none`, `resume_queue_name`, `terminal`, `where`.
 - `Syrus::Host::WorkflowSourceSnapshots` (since 0.1.16) — Main-branch health plugin access to a core workflow/landing internal; only the listed members are supported and everything else on it is internal. Only the listed members are supported. Supported members: `current_for`.
 - `Syrus::Host::WorkflowVisualEvidence` (since 0.1.16) — Draft visual evidence value plugins may type-check; shape is not promised. Supported members: `stable_id`.
-- `Syrus::Host::WorkflowWarnings` (since 0.1.16) — Records a warning against a workflow. Supported members: `record!`.
+- `Syrus::Host::WorkflowWarnings` (since 0.1.16) — Records a warning against a workflow and reports whether a pending one holds automatic approval. Supported members: `holds_automation?`, `record!`.
 - `Syrus::Host::WorkflowWorkspace` (since 0.1.16) — Resolves a workflow's checkout path and base ref; cloning, locking, and cleanup are not promised. Only the listed members are supported. Supported members: `REQUIRED_BRANCH_ARTIFACT`, `agent_home_for`, `base_ref`, `data_root`, `new`, `path_for`.
 - `Syrus::Host::Workflows` (since 0.1.16) — Queries workflows and names the queue a worker resumes them on; scheduling, transitions, and persistence are not promised. Supported members: `all`, `find`, `joins`, `resume_queue_name`, `where`.
 - `Syrus::Host::WorkspaceContext` (since 0.1.16) — Carries the workspace path and format hint passed to ecosystem capability providers. Only the listed members are supported. Supported members: `new`.
@@ -671,4 +671,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 154042 bytes (UTF-8, including this line).
+Size: 154122 bytes (UTF-8, including this line).

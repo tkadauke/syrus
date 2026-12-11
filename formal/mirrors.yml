@@ -215,7 +215,7 @@ models:
   - path: app/models/job.rb
     owner: Job
     method: epic_change_closes_no_landing_unit_cycle
-    sha: b5f84e18d716b5e6
+    sha: 8f1f6de644538b9f
   - path: app/models/job_dependency/landing_unit_graph.rb
     owner: LandingUnitGraph
     method: cycle_through

@@ -305,6 +305,8 @@ la:
       same_user_required: "ad eundem usorem pertinere debet"
       same_repository_or_upstream_required: "ad idem Repository vel eius upstream pertinere debet"
       different_owner_open_child: "iam Job filium apertum (%{job}) alterius domini habet"
+      landing_unit_cycle: "cum %{epic} impedimentum appulsus faceret: Epic ut una unitas appellit, et dependentiae eius tum invicem exspectarent"
+      landing_unit_cycle_unnamed: "cum Epic suo impedimentum appulsus faceret: Epic ut una unitas appellit, et dependentiae eius tum invicem exspectarent"
       blank_for_issueless_kind: "pro Jobs generis %{kind} vacuum esse debet"
       requires_direct_or_cron: "kind=direct vel kind=cron requirit"
       invalid_branch_name: "nomen rami validum non est"

@@ -305,6 +305,8 @@ de:
       same_user_required: "muss zum selben Benutzer gehören"
       same_repository_or_upstream_required: "muss zum selben Repository oder dessen Upstream gehören"
       different_owner_open_child: "hat bereits einen offenen untergeordneten Job (%{job}) mit einem anderen Besitzer"
+      landing_unit_cycle: "würde mit %{epic} eine Landeblockade erzeugen: Ein Epic landet als eine Einheit, und seine Abhängigkeiten würden dann aufeinander warten"
+      landing_unit_cycle_unnamed: "würde mit seinem Epic eine Landeblockade erzeugen: Ein Epic landet als eine Einheit, und seine Abhängigkeiten würden dann aufeinander warten"
       blank_for_issueless_kind: "muss für Jobs der Art %{kind} leer sein"
       requires_direct_or_cron: "erfordert kind=direct oder kind=cron"
       invalid_branch_name: "ist kein gültiger Branch-Name"
