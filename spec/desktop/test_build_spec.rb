@@ -316,7 +316,7 @@ RSpec.describe "desktop test-build pipeline" do
     expect(acceptance["run"]).to include("go test -count=1 -run '^TestPluginDevDockerIntegration'")
     expect(acceptance["if"]).to eq("inputs.image_set == 'release' && inputs.run_integration_tests")
     # In CI the test never pulls a published image on its own.
-    test_source = Rails.root.join("cli/cmd/plugin_dev_docker_test.go").read
+    test_source = File.read(File.join(repo_root, "cli/cmd/plugin_dev_docker_test.go"), encoding: "UTF-8")
     expect(test_source).not_to include("runtime.Pull(")
   end
 
