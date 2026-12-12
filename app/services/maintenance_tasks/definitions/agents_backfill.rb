@@ -17,6 +17,8 @@ module MaintenanceTasks
       step "design_docs", "Create Agent rows for Design Doc agent runs", "Every DesignDocs::DesignDocAgentRun should have one Agent row when Design Docs is installed."
       step "processes", "Attach spawned processes to Agents", "Historical spawned process rows are linked to the Agent for their Run or ChatSession."
 
+      def pending? = !succeeded_once? && super
+
       def estimate_total_units
         missing_run_agents_count +
           missing_chat_agents_count +

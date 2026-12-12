@@ -28,6 +28,8 @@ module MaintenanceTasks
 
       step "compact", "Compact fan-out steps", "Rewrites each oversized fan-out Step's details without the per-target fingerprints."
 
+      def pending? = !succeeded_once? && super
+
       def estimate_total_units
         candidates.count
       end
