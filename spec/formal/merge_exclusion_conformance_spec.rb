@@ -117,6 +117,21 @@ RSpec.describe "MergeExclusion model conformance" do
   end
 
   before do
+    # The 4,592 deterministic replays exercise merge-lock behavior, not plugin
+    # enablement changes. Repository validation and event routing otherwise
+    # rediscover the unchanged plugin manifests on every persisted transition.
+    repository_configuration_registrations = PluginRepositoryConfiguration.send(:registrations_by_key)
+    subscriber_lookup = Syrus::Events.method(:subscribers_for)
+    event_subscribers = Hash.new { |cache, name| cache[name] = subscriber_lookup.call(name) }
+    queue_lookup = Syrus::Events.method(:queue_for)
+    subscriber_queues = Hash.new { |cache, provider| cache[provider] = queue_lookup.call(provider) }
+    allow(PluginRepositoryConfiguration).to receive(:registrations_by_key)
+      .and_return(repository_configuration_registrations)
+    allow(Syrus::Events).to receive(:subscribers_for) do |name|
+      event_subscribers[name.to_s]
+    end
+    allow(Syrus::Events).to receive(:queue_for) { |provider| subscriber_queues[provider] }
+
     Steps::MergeLockControl.merge_lock_wait = 1.hour
     Steps::MergeLockControl.merge_lock_poll = 1
     allow(Feature).to receive(:emergency_land_enabled?).and_return(true)
