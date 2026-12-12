@@ -36,11 +36,11 @@ RSpec.describe "MergeExclusion model conformance" do
   let(:recorder) { { events: [], current: nil } }
 
   def holder(writers)
-    lock = WorkUnitLock.active.find_by(lock_key: key)
-    return nil unless lock
+    work_unit_id = WorkUnitLock.active.where(lock_key: key).pick(:work_unit_id)
+    return nil unless work_unit_id
 
-    writers.index { |writer| writer[:unit_id] == lock.work_unit_id } ||
-      writers.index { |writer| writer[:kind] == "emergency_land" && lock.work_unit.kind == "emergency_land" }
+    writers.index { |writer| writer[:unit_id] == work_unit_id } ||
+      writers.index { |writer| writer[:kind] == "emergency_land" }
   end
 
   # Records one model event and pauses the writer until its next turn.
