@@ -100,6 +100,15 @@ module MaintenanceTasks
           metadata: { "pending_reason" => pending_reason }
         }
       end
+
+      protected
+
+      # Some one-off repairs target data that current code can no longer
+      # produce. Those definitions can use this to avoid repeating an
+      # expensive historical-table scan after the repair has succeeded.
+      def succeeded_once?
+        MaintenanceTask.where(definition_key: key, recurrence: recurrence, state: "succeeded").exists?
+      end
     end
   end
 end
