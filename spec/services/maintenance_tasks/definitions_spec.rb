@@ -69,12 +69,34 @@ RSpec.describe "maintenance task definitions" do
       expect(grader.reload.details).to eq("target_fingerprints" => { "kept" => true })
       expect(definition.estimate_total_units).to eq(0)
     end
+
+    it "does not rescan historical step details after the one-off repair succeeded" do
+      MaintenanceTask.create!(maintenance_task_for(definition).attributes.merge(
+        "task_key" => "completed-grader-fanout-compaction",
+        "state" => "succeeded"
+      ))
+      allow(Step).to receive(:unscoped).and_call_original
+
+      expect(definition).not_to be_pending
+      expect(Step).not_to have_received(:unscoped)
+    end
   end
 
   describe MaintenanceTasks::Definitions::AgentsBackfill do
     let(:definition) { described_class.new }
     let(:user) { Factories.user }
     let(:repository) { Factories.repository(user: user) }
+
+    it "does not recount historical records after the one-off backfill succeeded" do
+      MaintenanceTask.create!(maintenance_task_for(definition).attributes.merge(
+        "task_key" => "completed-agents-backfill",
+        "state" => "succeeded"
+      ))
+      allow(Run).to receive(:left_outer_joins).and_call_original
+
+      expect(definition).not_to be_pending
+      expect(Run).not_to have_received(:left_outer_joins)
+    end
 
     it "bulk creates missing Agent rows for runs" do
       job = Factories.job_with_run(user: user, repository: repository)
