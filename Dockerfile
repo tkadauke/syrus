@@ -670,7 +670,7 @@ ENV PATH="/opt/muse/bin:${PATH}" \
 # needs (nss, libatk, libgtk, etc.); `@playwright/mcp` is Microsoft's own
 # MCP server, bundled as a stdio subprocess rather than hand-rolled —
 # SyrusBrowser::McpToolSet spawns it and re-exposes granular tools.
-ARG PLAYWRIGHT_VERSION=1.65.2
+ARG PLAYWRIGHT_VERSION=1.66.0
 ARG PLAYWRIGHT_MCP_VERSION=0.0.86
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 # Do not use BuildKit apt cache mounts here. Playwright's `install --with-deps`
