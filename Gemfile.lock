@@ -111,7 +111,7 @@ GEM
     bigdecimal (4.1.3)
     bindata (2.5.1)
     bindex (0.8.1)
-    bootsnap (1.26.2)
+    bootsnap (1.27.0)
       msgpack (~> 1.5)
     brakeman (8.1.1)
       racc
@@ -129,14 +129,14 @@ GEM
       regexp_parser (>= 1.5, < 3.0)
       xpath (~> 3.2)
     cbor (0.6.2.2)
-    commonmarker (3.0.0-aarch64-linux)
-    commonmarker (3.0.0-aarch64-linux-musl)
-    commonmarker (3.0.0-arm-linux-gnu)
-    commonmarker (3.0.0-arm-linux-musl)
-    commonmarker (3.0.0-arm64-darwin)
-    commonmarker (3.0.0-x86_64-darwin)
-    commonmarker (3.0.0-x86_64-linux)
-    commonmarker (3.0.0-x86_64-linux-musl)
+    commonmarker (3.0.1-aarch64-linux)
+    commonmarker (3.0.1-aarch64-linux-musl)
+    commonmarker (3.0.1-arm-linux-gnu)
+    commonmarker (3.0.1-arm-linux-musl)
+    commonmarker (3.0.1-arm64-darwin)
+    commonmarker (3.0.1-x86_64-darwin)
+    commonmarker (3.0.1-x86_64-linux)
+    commonmarker (3.0.1-x86_64-linux-musl)
     concurrent-ruby (1.3.8)
     connection_pool (3.0.2)
     cose (1.4.0)
@@ -147,7 +147,7 @@ GEM
       rexml
     crass (1.0.8)
     date (3.6.0)
-    debug (1.11.1)
+    debug (1.11.2)
       irb (~> 1.10)
       reline (>= 0.3.8)
     diff-lcs (1.6.2)
@@ -203,7 +203,7 @@ GEM
     http-cookie (1.1.6)
       domain_name (~> 0.5)
     http-form_data (2.3.0)
-    httpx (1.9.3)
+    httpx (1.9.4)
       http-2 (>= 1.3.1)
     i18n (1.15.2)
       concurrent-ruby (~> 1.0)
@@ -439,7 +439,7 @@ GEM
       http-cookie (>= 1.0.2, < 2.0)
       mime-types (>= 1.16, < 4.0)
       netrc (~> 0.8)
-    rexml (3.4.6)
+    rexml (3.4.7)
     rspec-core (3.13.7)
       rspec-support (~> 3.13.0)
     rspec-expectations (3.13.6)
@@ -498,7 +498,7 @@ GEM
       addressable (>= 2.3.5)
       faraday (>= 0.17.3, < 3)
     securerandom (0.4.1)
-    selenium-webdriver (4.54.0)
+    selenium-webdriver (4.55.0)
       base64 (~> 0.2)
       logger (~> 1.4)
       rubyzip (>= 1.2.2, < 4.0)
@@ -546,13 +546,13 @@ GEM
     tailwindcss-rails (4.7.0)
       railties (>= 7.0.0)
       tailwindcss-ruby (~> 4.0)
-    tailwindcss-ruby (4.3.4)
-    tailwindcss-ruby (4.3.4-aarch64-linux-gnu)
-    tailwindcss-ruby (4.3.4-aarch64-linux-musl)
-    tailwindcss-ruby (4.3.4-arm64-darwin)
-    tailwindcss-ruby (4.3.4-x86_64-darwin)
-    tailwindcss-ruby (4.3.4-x86_64-linux-gnu)
-    tailwindcss-ruby (4.3.4-x86_64-linux-musl)
+    tailwindcss-ruby (4.3.5)
+    tailwindcss-ruby (4.3.5-aarch64-linux-gnu)
+    tailwindcss-ruby (4.3.5-aarch64-linux-musl)
+    tailwindcss-ruby (4.3.5-arm64-darwin)
+    tailwindcss-ruby (4.3.5-x86_64-darwin)
+    tailwindcss-ruby (4.3.5-x86_64-linux-gnu)
+    tailwindcss-ruby (4.3.5-x86_64-linux-musl)
     thor (1.5.0)
     thruster (0.1.28)
     thruster (0.1.28-aarch64-linux)
@@ -707,27 +707,27 @@ CHECKSUMS
   bigdecimal (4.1.3) sha256=61ebe1e5e559bdc3cc6f2c0ee7f427321fc838f59611c294356eb04d6e21cf66
   bindata (2.5.1) sha256=53186a1ec2da943d4cb413583d680644eb810aacbf8902497aac8f191fad9e58
   bindex (0.8.1) sha256=7b1ecc9dc539ed8bccfc8cb4d2732046227b09d6f37582ff12e50a5047ceb17e
-  bootsnap (1.26.2) sha256=f0d749dcda6bf5e3d324bc7e126009b2127d2b83db74273d8ded3b4c8e322bb7
+  bootsnap (1.27.0) sha256=f36ce46cec20832af8b3896da403e26d5784dd744bc9491a94f9e32f3920405e
   brakeman (8.1.1) sha256=a038d25ef911be910171222d2355e11ff5b5048cc4e2f08e7a4c11eccd4f418a
   builder (3.3.0) sha256=497918d2f9dca528fdca4b88d84e4ef4387256d984b8154e9d5d3fe5a9c8835f
   bundler-audit (0.9.3) sha256=81c8766c71e47d0d28a0f98c7eed028539f21a6ea3cd8f685eb6f42333c9b4e9
   capybara (3.40.0) sha256=42dba720578ea1ca65fd7a41d163dd368502c191804558f6e0f71b391054aeef
   cbor (0.6.2.2) sha256=e8b09d8d8e983956b7aac991aa53a4d8ce721ce0cc3d8f5c8b2b2d8ffb5b98cd
-  commonmarker (3.0.0-aarch64-linux) sha256=689524689267e0ca80b37b5e29e1b5a13eac0ad0f0dfb90ccf135834837030c3
-  commonmarker (3.0.0-aarch64-linux-musl) sha256=07ac38483073d550a9cef8731de7d8a7052712e573a934ee3df8338071871ef8
-  commonmarker (3.0.0-arm-linux-gnu) sha256=6615f23dfd6cf4514f214b0970497c798aa50e6b0b68db972895e0f41f1ab0c0
-  commonmarker (3.0.0-arm-linux-musl) sha256=41830b4eda28fe3b3edf3f29ae0359fa81ee1f95cfc312df11b612421ad55f37
-  commonmarker (3.0.0-arm64-darwin) sha256=a0dc50cc0572bc9efc40ca37b162711b507b7166454ab7b01a9e1bf935dae15b
-  commonmarker (3.0.0-x86_64-darwin) sha256=c919fe63a7e66c1a672f7905916addcffe2648515c8ffe3ac072a8a68dcfb2e9
-  commonmarker (3.0.0-x86_64-linux) sha256=d28738e355c807a11d93f05498e82f4876bf009dd165cc08d84f708f4c6af0f0
-  commonmarker (3.0.0-x86_64-linux-musl) sha256=a95538ebc19c0055160bb6fc9ee89149dbd2d7ed17b9da7813735daad59efc15
+  commonmarker (3.0.1-aarch64-linux) sha256=7237753187043c1fef87052f91b4c8135e4f080620c7e6f4941074f250de6211
+  commonmarker (3.0.1-aarch64-linux-musl) sha256=335e8e4726f40fe216e2c448a55ff9642c86082d2f134ac1fce6fd6eee15bcef
+  commonmarker (3.0.1-arm-linux-gnu) sha256=fe5971fa95f733efbf19c440cc4c51aa1a8753575f223ffd54b191ca9cbd7e1b
+  commonmarker (3.0.1-arm-linux-musl) sha256=3f83bf93979a05867456ebe8f761bc3cf2beafb406b8a0958e5329d4e25cd1f2
+  commonmarker (3.0.1-arm64-darwin) sha256=a10959ae7430d07c3e3fd548397a0e32c6444bd5d2d972d6615a588059b26811
+  commonmarker (3.0.1-x86_64-darwin) sha256=83ccc2070e1f0eebda8c576472b0e1aa6f8f7c85189e671b16a17304de135f40
+  commonmarker (3.0.1-x86_64-linux) sha256=cc9a68c70085ae03ec9faab8225650f7488ce520d3d88c05589380902c047809
+  commonmarker (3.0.1-x86_64-linux-musl) sha256=f6c17576bcbefb93e3c8e0489c1f8d10b622051782fb5a7a3c12315defee6ade
   concurrent-ruby (1.3.8) sha256=b2f1be836e968ccc78ccfce277ea79c72a88633f22306782c16ff23fb415d1e1
   connection_pool (3.0.2) sha256=33fff5ba71a12d2aa26cb72b1db8bba2a1a01823559fb01d29eb74c286e62e0a
   cose (1.4.0) sha256=2c8d66c31ab5a2d194b04edb91b38b281ad6a2e501f7850b9e5aaecc2cb82f42
   crack (1.0.1) sha256=ff4a10390cd31d66440b7524eb1841874db86201d5b70032028553130b6d4c7e
   crass (1.0.8) sha256=7a0145c7a2c59f8e7923b3a69ce819c444823a00a5127d805298fea13be24efe
   date (3.6.0) sha256=18ac945c4e24ebd93534f8eab8c2fd8c5604b3e977105b3798d62a1e8d27b580
-  debug (1.11.1) sha256=2e0b0ac6119f2207a6f8ac7d4a73ca8eb4e440f64da0a3136c30343146e952b6
+  debug (1.11.2) sha256=8f124b8f1811a1f02b28087fea6febd663176311ff378e148fbdffbcf001b894
   diff-lcs (1.6.2) sha256=9ae0d2cba7d4df3075fe8cd8602a8604993efc0dfa934cff568969efb1909962
   docx (0.13.3) sha256=90ab21ff852b2e85ea59f96f7f2b67c57315d2bff8b3b7b5bb3bdff6cc47aabd
   domain_name (0.7.20261031) sha256=6091f1c2b4781302de49eefef9ebcfbd758b84279898ea8918d0a59fdc5c0cc9
@@ -761,7 +761,7 @@ CHECKSUMS
   http-accept (1.7.0) sha256=c626860682bfbb3b46462f8c39cd470fd7b0584f61b3cc9df5b2e9eb9972a126
   http-cookie (1.1.6) sha256=ba4b82be64de61dc281243dac70e3c382c45142f20268ed9276a3670c93feaa9
   http-form_data (2.3.0) sha256=cc4eeb1361d9876821e31d7b1cf0b68f1cf874b201d27903480479d86448a5f3
-  httpx (1.9.3) sha256=b07996b8612fe2b357e12ad6b9b327a340289bdc3ec972c8a5f19a662c8e64df
+  httpx (1.9.4) sha256=0a44eaaaddfae00dbf36c58d0b75d3f0d02148fbcc1d5868a080bd05eb132bad
   i18n (1.15.2) sha256=00f9eb62412fe593b2a65a97daa75300d37abb8f7202ec748e94b6d46a9dd1b5
   image_processing (2.3.1) sha256=e945d18561dfef020ab4e8c1b672bd682642581313605db91332b95f2c7d5f74
   io-console (0.9.5) sha256=83dd9bbf4c4680416629245b39cd4212eb5f4d9a4ea91804870c1f6b846414d5
@@ -852,7 +852,7 @@ CHECKSUMS
   regexp_parser (2.13.4) sha256=1d0547814f57e6f00946957bd0ca201bc42f42cfb08eee89df60998aedcd8a3b
   reline (0.7.0) sha256=5b012d8e55dbf9d450f12bde2cf7d15ff546ae80b3f8f3b30e570d431815583d
   rest-client (2.1.0) sha256=35a6400bdb14fae28596618e312776c158f7ebbb0ccad752ff4fa142bf2747e3
-  rexml (3.4.6) sha256=258473526af7df4e357fab235c778de0eec86c8914ca6e3ea494a72295c48a10
+  rexml (3.4.7) sha256=b54f660eccf6bde386725e01292b2e9552d522a14750021034656444b8f31618
   rspec-core (3.13.7) sha256=c64ff16d9788119805cbc6a3f4b6d87cc22417c2d25976a3330de136896b5469
   rspec-expectations (3.13.6) sha256=bf538ca6d367ff5b0d85a87fdb5c0c6038f2cd1308a0eeba07476caa02d22f35
   rspec-mocks (3.13.9) sha256=ea5c7ff3054a6098ca6039aacef80aec69d5a8a3ef80be8fc88337359b672a30
@@ -870,7 +870,7 @@ CHECKSUMS
   safety_net_attestation (0.5.0) sha256=c8cd01dd550dbe8553862918af6355a04672db11d218ec96104ce3955293f2aa
   sawyer (0.9.3) sha256=0d0f19298408047037638639fe62f4794483fb04320269169bd41af2bdcf5e41
   securerandom (0.4.1) sha256=cc5193d414a4341b6e225f0cb4446aceca8e50d5e1888743fac16987638ea0b1
-  selenium-webdriver (4.54.0) sha256=05d70985b35d340db8d9d976ef5ed6e4559f2fad849f44359cc83d9c46698f7d
+  selenium-webdriver (4.55.0) sha256=aa6eb3fc868e06fb34b0e754077090c80bef2e5e9c2f05e052b6dbbc42f47124
   simplecov (1.3.2) sha256=2a22ec1759f1b8db60881a2e038758956fc69ef93ed669be0bde0678de6d0e85
   simplecov-lcov (0.9.0) sha256=7a77a31e200a595ed4b0249493056efd0c920601f53d2ef135ca34ee796346cd
   simpleidn (0.3.0) sha256=12ca730bed2f3db04d11e9bfd1bca3e11fb37f55b21eb2e9793fb5814bf54d03
@@ -889,13 +889,13 @@ CHECKSUMS
   stackprof (0.2.28) sha256=4ec2ace02f386012b40ca20ef80c030ad711831f59511da12e83b34efb0f9a04
   swd (2.0.3) sha256=4cdbe2a4246c19f093fce22e967ec3ebdd4657d37673672e621bf0c7eb770655
   tailwindcss-rails (4.7.0) sha256=9b09bd677d7cd226fc8ff3f7d2d91c6dc6c3da75dd74dc4cab5f94711f69ba41
-  tailwindcss-ruby (4.3.4) sha256=9efb1c084c43cb53578b708f66c3f541616d49f094b1c4881691b4f332356b55
-  tailwindcss-ruby (4.3.4-aarch64-linux-gnu) sha256=09c647d5434b4be5c76ee607c1f52817f70f10c44bcfd9241ceeeaf783057d6b
-  tailwindcss-ruby (4.3.4-aarch64-linux-musl) sha256=4495aa1a28613661dbe3a23612e28a3f8cb6ef747c16139e12d7c19ac3f38b71
-  tailwindcss-ruby (4.3.4-arm64-darwin) sha256=8165d282ed3246b96cca271b097cd03412b2359c54169532e9697230c882ea96
-  tailwindcss-ruby (4.3.4-x86_64-darwin) sha256=1d0c718597ae57988ceda20e72abfe42e7bf948b44e1d5b6966f0af18810fe70
-  tailwindcss-ruby (4.3.4-x86_64-linux-gnu) sha256=d6654344039ef34114e100c7abbfbecf213956a18676801e3c92d3d98c00fc56
-  tailwindcss-ruby (4.3.4-x86_64-linux-musl) sha256=fca0843ab85b0c79f608a82210551b65940c991abc8d7a7f7b3276b42530e012
+  tailwindcss-ruby (4.3.5) sha256=e5f6fb317ea5db194671a56aee49ee13316b24a3f9da067ec4decaf9c40518cd
+  tailwindcss-ruby (4.3.5-aarch64-linux-gnu) sha256=aae5e9440d0502ece1ddef1624dfe279e9493acf1f3ce1cc7d87542df3c982e8
+  tailwindcss-ruby (4.3.5-aarch64-linux-musl) sha256=1d6956512d849e710ad94330fcba61078a8e85aab4e6504aa3e211b4d74da0ae
+  tailwindcss-ruby (4.3.5-arm64-darwin) sha256=de0e242baa47e42dd1dc364b94034cedfbbffa1a5832c6519f16ec5890f81e97
+  tailwindcss-ruby (4.3.5-x86_64-darwin) sha256=38e2cdf42b952410999ded1aabbb438b8b233397823392f399084f35200f62bb
+  tailwindcss-ruby (4.3.5-x86_64-linux-gnu) sha256=500cd9659df2b4bdeaee30db317c913295eab23ef0d2d85e80f963814a5b6f5a
+  tailwindcss-ruby (4.3.5-x86_64-linux-musl) sha256=6d74bafed0b716b3a18fe3b6c559040dee96c106f2900d5a30a7bd9d839bcfee
   thor (1.5.0) sha256=e3a9e55fe857e44859ce104a84675ab6e8cd59c650a49106a05f55f136425e73
   thruster (0.1.28) sha256=62672bb4588f49fa764f2e70db108a978818f8976f97ec3fd932d67c9e6b5e39
   thruster (0.1.28-aarch64-linux) sha256=74cfaab322198dd31c30265e82f092c13f651f24c257025f9d4d89b3f1c7c477
