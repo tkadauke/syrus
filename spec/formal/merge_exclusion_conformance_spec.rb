@@ -59,7 +59,7 @@ RSpec.describe "MergeExclusion model conformance" do
     step = workflow.steps.last
     step.update_columns(state: "running")
     run = Run.create!(job: job, step: step, trigger_kind: "auto_merge")
-    { kind: "lane", unit_id: unit.id, step_id: step.id, run_id: run.id }
+    { kind: "lane", unit_id: unit.id, run_id: run.id }
   end
 
   def publish!(index, kind)
@@ -73,7 +73,7 @@ RSpec.describe "MergeExclusion model conformance" do
     step = workflow.steps.find_by!(kind: step_kind)
     step.update_columns(state: "running")
     run = Run.create!(job: job, step: step, trigger_kind: workflow_kind)
-    { kind: kind, unit_id: workflow.work_unit.id, step_id: step.id, run_id: run.id }
+    { kind: kind, unit_id: workflow.work_unit.id, run_id: run.id }
   end
 
   def emergency!(index)
@@ -93,9 +93,8 @@ RSpec.describe "MergeExclusion model conformance" do
   def entry_point(writer)
     case writer[:kind]
     when "lane", "hotfix_sync_publish", "promotion_publish"
-      run = Run.find(writer[:run_id])
       handler = { "lane" => Steps::AutoMerge, "hotfix_sync_publish" => Steps::HotfixSyncPublish,
-                  "promotion_publish" => Steps::PromotionPublish }.fetch(writer[:kind]).new(run)
+                  "promotion_publish" => Steps::PromotionPublish }.fetch(writer[:kind]).new(writer[:run])
       allow(handler).to receive(:sleep) { Fiber.yield(:blocked) }
       if writer[:kind] == "lane"
         allow(handler).to receive_messages(waiting_for_parent_merge?: false, settle_transient_mergeability: nil)
@@ -109,9 +108,9 @@ RSpec.describe "MergeExclusion model conformance" do
         allow(handler).to receive_messages(workspace: workspace, streaming_git: git)
       end
       handler.call
-      Step.find(writer[:step_id]).update_columns(state: "succeeded")
+      writer[:run].step.update_columns(state: "succeeded")
     when "emergency_land"
-      EmergencyLand::Lander.land(job: Job.find(writer[:job_id]), user: user, client: client,
+      EmergencyLand::Lander.land(job: writer[:job], user: user, client: client,
         sleeper: ->(_) { Fiber.yield(:blocked) })
     end
   end
@@ -162,6 +161,18 @@ RSpec.describe "MergeExclusion model conformance" do
   end
 
   def replay(writers, schedule)
+    # Rollback restores the database after every schedule, but not attributes
+    # cached by Active Record objects. Load one fresh graph per schedule so
+    # isolation stays exact without repeating the same association queries for
+    # each of its three writers.
+    run_ids = writers.filter_map { |writer| writer[:run_id] }
+    runs = Run.includes(step: { workflow: [ { job: :repository }, :work_unit ] }).where(id: run_ids).index_by(&:id)
+    job_ids = writers.filter_map { |writer| writer[:job_id] }
+    jobs = Job.includes(:repository).where(id: job_ids).index_by(&:id)
+    writers = writers.map do |writer|
+      writer.merge(run: runs[writer[:run_id]], job: jobs[writer[:job_id]]).compact
+    end
+
     recorder[:events].clear
     fibers = writers.each_with_index.map do |writer, index|
       Fiber.new do

@@ -250,9 +250,9 @@ RSpec.describe "Dockerfile" do
     app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
     browser_container = Rails.root.join("plugins/browser/container/Dockerfile").read
 
-    expect(stage).to include("ARG PLAYWRIGHT_VERSION=1.65.2")
+    expect(stage).to include("ARG PLAYWRIGHT_VERSION=1.66.0")
     expect(stage).to include("ARG PLAYWRIGHT_MCP_VERSION=0.0.86")
-    expect(browser_container).to include("ARG PLAYWRIGHT_VERSION=1.65.2")
+    expect(browser_container).to include("ARG PLAYWRIGHT_VERSION=1.66.0")
     expect(browser_container).to include("ARG PLAYWRIGHT_MCP_VERSION=0.0.86")
     expect(stage).to include('ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright')
     expect(stage).to include('npm install -g "playwright@${PLAYWRIGHT_VERSION}" "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}"')

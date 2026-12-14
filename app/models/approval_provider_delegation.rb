@@ -35,17 +35,8 @@ class ApprovalProviderDelegation < ApplicationRecord
   private
 
   def canonicalize_json
-    self.resource_scope = canonical(resource_scope) if resource_scope.is_a?(Hash)
+    self.resource_scope = Permissions::CanonicalJson.value(resource_scope) if resource_scope.is_a?(Hash)
     self.excluded_effects = (Array(excluded_effects).map(&:to_s) + CORE_HUMAN_ONLY_EFFECTS).uniq.sort
-  end
-
-  def canonical(value)
-    case value
-    when Hash then value.to_h { |key, item| [ key.to_s, canonical(item) ] }.sort.to_h
-    when Array then value.map { |item| canonical(item) }
-    when Symbol then value.to_s
-    else value
-    end
   end
 
   def scope_covers?(ceiling, requested)

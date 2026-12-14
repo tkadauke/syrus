@@ -215,16 +215,7 @@ class AuthorizedInvocation < ApplicationRecord
   end
 
   def canonicalize_json
-    self.execution_authority = canonical(execution_authority) if execution_authority.is_a?(Hash)
-    self.audit_payload = canonical(audit_payload) if audit_payload.is_a?(Hash)
-  end
-
-  def canonical(value)
-    case value
-    when Hash then value.to_h { |key, item| [ key.to_s, canonical(item) ] }.sort.to_h
-    when Array then value.map { |item| canonical(item) }
-    when Symbol then value.to_s
-    else value
-    end
+    self.execution_authority = Permissions::CanonicalJson.value(execution_authority) if execution_authority.is_a?(Hash)
+    self.audit_payload = Permissions::CanonicalJson.value(audit_payload) if audit_payload.is_a?(Hash)
   end
 end

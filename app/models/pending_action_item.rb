@@ -82,19 +82,10 @@ class PendingActionItem < ApplicationRecord
   private
 
   def canonicalize_json
-    self.resource_scope = canonical(resource_scope) if resource_scope.is_a?(Hash)
-    self.normalized_arguments = canonical(normalized_arguments) if normalized_arguments.is_a?(Hash)
+    self.resource_scope = Permissions::CanonicalJson.value(resource_scope) if resource_scope.is_a?(Hash)
+    self.normalized_arguments = Permissions::CanonicalJson.value(normalized_arguments) if normalized_arguments.is_a?(Hash)
     self.effects = Array(effects).map(&:to_s).uniq.sort if effects.is_a?(Array)
     self.requested_durations = Array(requested_durations).map(&:to_s).uniq if requested_durations.is_a?(Array)
-  end
-
-  def canonical(value)
-    case value
-    when Hash then value.to_h { |key, item| [ key.to_s, canonical(item) ] }.sort.to_h
-    when Array then value.map { |item| canonical(item) }
-    when Symbol then value.to_s
-    else value
-    end
   end
 
   def validate_json_shapes

@@ -1,6 +1,6 @@
 # Syrus architecture
 
-_Last reviewed: 2026-12-06._
+_Last reviewed: 2026-12-13._
 
 This is the canonical system-wide overview and routing map. It explains how
 Syrus fits together; focused engineering documents own subsystem detail.
@@ -128,6 +128,12 @@ processes and workspace files live with their owning worker, so Rails routes
 access through it. External chat adapters link platform identities without
 changing the core ownership model.
 
+Persisted chat loops repeat one focused prompt immediately after a completed
+turn or on a fixed interval. Rails owns their lifecycle and scheduling state;
+iterations enter the normal queued-message and `ChatTurnJob` path only at an
+idle boundary, with at most one pending or in-flight iteration. Loop controls
+are permission-gated and safety limits terminate unattended execution.
+
 Provider-neutral `RuntimeSession`s connect chat and attached workflow Runs to
 interactive browser, terminal, and other plugin-owned runtimes. Short-lived
 control leases serialize input separately from build and lifecycle mutations;
@@ -154,6 +160,12 @@ data, tests, and operator docs remain in the plugin so it can be removed
 cleanly. Core-facing authorization, chat, identity, review, and UI contracts
 use generic provider interfaces; plugin-specific records and evidence remain
 opaque to core.
+
+Sign-in providers are plugin contributions behind a host-owned authentication
+boundary. A provider constructs protocol redirects and returns a verified
+identity; core retains routes, anti-forgery state, identity linking, users, and
+browser sessions. External identities may sign in only after they resolve to an
+existing user, so enabling a provider does not delegate account provisioning.
 
 Plugins consume core only through declared `Syrus::Host` APIs and stable
 host-owned DSL or interface aliases. Core constants are internal by default;
