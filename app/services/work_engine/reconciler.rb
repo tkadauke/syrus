@@ -3793,16 +3793,15 @@ module WorkEngine
           if (root_run_created_at_floor = oldest_root_run_created_at(root_ids)&.advance(hours: -1))
             scope = scope.where(created_at: root_run_created_at_floor..)
           end
-          scope.to_a
+          SolidQueueRunJobQuery.matching_any(scope: scope, run_ids: root_ids).to_a
         end
-        # Resolve each queue job's root Run and drop the irrelevant ones before
-        # fanning out. The parse below already discards everything outside
-        # root_ids; doing it after four `job_id IN (...)` queries just pays for
-        # rows nobody reads. The discarded share is not marginal: a failed
-        # SolidQueue job keeps finished_at NULL forever, so on production this
-        # query returned 1,775 rows — 1,751 of them permanently-failed RunJobs,
-        # the oldest a month old — to serve 24 that were actually live. One of
-        # the four fan-outs hits a 272MB failed-executions table.
+        # MySQL applies the root-Run filter above before materializing queue
+        # jobs. Resolve the ids again here for the SQLite fallback and as a
+        # defensive check before fanning out. The discarded share is not
+        # marginal: a failed SolidQueue job keeps finished_at NULL forever, so
+        # production has accumulated thousands of irrelevant unfinished rows.
+        # Passing those ids into the execution-table queries also makes one
+        # query scan a large failed-executions table for rows nobody reads.
         root_run_id_by_job_id = PerformanceLogging.phase("work_engine.reconciler.solid_queue_scope", count: jobs.size) do
           jobs.each_with_object({}) do |job, acc|
             root_run_id = run_id_from_solid_queue_arguments(job.arguments)

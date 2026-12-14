@@ -31,4 +31,33 @@ RSpec.describe SolidQueueRunJobQuery do
 
     expect(matches.map(&:id)).to contain_exactly(integer.id, global_id.id)
   end
+
+  it "matches any of several Run ids" do
+    integer = queue_job([ 12 ])
+    global_id = queue_job([ { "_aj_globalid" => "gid://syrus/Run/34" } ])
+    queue_job([ 56 ])
+    queue_job([ "prefix-34-suffix" ])
+
+    matches = described_class.matching_any(scope: SolidQueue::Job.all, run_ids: [ 12, 34 ])
+
+    expect(matches.map(&:id)).to contain_exactly(integer.id, global_id.id)
+  end
+
+  it "returns no matches when given no valid Run ids" do
+    queue_job([ 12 ])
+
+    matches = described_class.matching_any(scope: SolidQueue::Job.all, run_ids: [ nil, 0, "invalid" ])
+
+    expect(matches).to be_empty
+  end
+
+  it "pushes a multi-Run match into MySQL JSON predicates" do
+    connection = SolidQueue::Job.connection
+    allow(connection).to receive(:adapter_name).and_return("Mysql2")
+
+    sql = described_class.matching_any(scope: SolidQueue::Job.all, run_ids: [ 12, 34 ]).to_sql
+
+    expect(sql).to include("JSON_EXTRACT")
+    expect(sql).to include("gid://syrus/Run/12", "gid://syrus/Run/34")
+  end
 end
