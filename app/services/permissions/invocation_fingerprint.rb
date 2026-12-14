@@ -4,7 +4,7 @@ module Permissions
   class InvocationFingerprint
     def self.call(descriptor:, arguments:)
       normalized = descriptor.normalize_fingerprint(arguments).to_h
-      Digest::SHA256.hexdigest(JSON.generate(canonical(identity(descriptor, normalized))))
+      Digest::SHA256.hexdigest(JSON.generate(CanonicalJson.value(identity(descriptor, normalized))))
     end
 
     # A prefix-matchable projection of an argument is an input to *matching*,
@@ -20,15 +20,5 @@ module Permissions
       normalized.reject { |key, _value| prefix_fields.include?(key.to_s) }
     end
     private_class_method :identity
-
-    def self.canonical(value)
-      case value
-      when Hash then value.to_h { |key, item| [ key.to_s, canonical(item) ] }.sort.to_h
-      when Array then value.map { |item| canonical(item) }
-      when Symbol then value.to_s
-      else value
-      end
-    end
-    private_class_method :canonical
   end
 end

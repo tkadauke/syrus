@@ -82,18 +82,9 @@ class PermissionLease < ApplicationRecord
   end
 
   def canonicalize_json
-    self.resource_scope = canonical(resource_scope) if resource_scope.is_a?(Hash)
-    self.constraints = canonical(constraints) if constraints.is_a?(Hash)
+    self.resource_scope = Permissions::CanonicalJson.value(resource_scope) if resource_scope.is_a?(Hash)
+    self.constraints = Permissions::CanonicalJson.value(constraints) if constraints.is_a?(Hash)
     self.effects = Array(effects).map(&:to_s).uniq.sort if effects.is_a?(Array)
-  end
-
-  def canonical(value)
-    case value
-    when Hash then value.to_h { |key, item| [ key.to_s, canonical(item) ] }.sort.to_h
-    when Array then value.map { |item| canonical(item) }
-    when Symbol then value.to_s
-    else value
-    end
   end
 
   def validate_duration

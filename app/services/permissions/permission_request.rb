@@ -153,15 +153,7 @@ module Permissions
     def deduplication_key(descriptor, scope)
       material = [ subject.class.name, subject.id, context.role, context.repository&.id, descriptor.capability,
         descriptor.operation, scope, constraints.deep_stringify_keys.sort.to_h ]
-      "permission-request:#{Digest::SHA256.hexdigest(JSON.generate(canonical(material)))}"
-    end
-
-    def canonical(value)
-      case value
-      when Hash then value.to_h { |key, item| [ key.to_s, canonical(item) ] }.sort.to_h
-      when Array then value.map { |item| canonical(item) }
-      else value
-      end
+      "permission-request:#{Digest::SHA256.hexdigest(JSON.generate(CanonicalJson.value(material)))}"
     end
 
     def requests
