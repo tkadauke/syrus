@@ -74,11 +74,14 @@ RSpec.describe "macOS worker browser tools" do
     )
   end
 
-  it "pins the Playwright and @playwright/mcp versions the Linux image installs" do
+  it "keeps the Playwright and @playwright/mcp versions synchronized across worker runtimes" do
     dockerfile = File.read(File.join(root, "Dockerfile"))
+    browser_container = File.read(File.join(root, "plugins/browser/container/Dockerfile"))
 
     expect(playwright).to eq(dockerfile[/^ARG PLAYWRIGHT_VERSION=(.+)$/, 1])
     expect(playwright_mcp).to eq(dockerfile[/^ARG PLAYWRIGHT_MCP_VERSION=(.+)$/, 1])
+    expect(playwright).to eq(browser_container[/^ARG PLAYWRIGHT_VERSION=(.+)$/, 1])
+    expect(playwright_mcp).to eq(browser_container[/^ARG PLAYWRIGHT_MCP_VERSION=(.+)$/, 1])
   end
 
   it "installs playwright-mcp and the headless Chromium shell with the pinned Node into a versioned prefix, once" do
