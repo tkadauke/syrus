@@ -1,7 +1,6 @@
 class ProviderRoutingRule < ApplicationRecord
   SCOPE_TYPES = %w[ user repository job ].freeze
   DEFAULT_TASK_KEY = "default".freeze
-  TRIGGER_TYPES = %w[ default step chat_role legacy_task ].freeze
   ACTION_TYPES = %w[ route hold ].freeze
   ACTION_STRATEGIES = %w[ fallback_order weighted panel ].freeze
   CONDITION_KEYS = %w[ workflow_trigger_kind usage budget day_time repository job_metadata user ].freeze
@@ -125,34 +124,11 @@ class ProviderRoutingRule < ApplicationRecord
       return
     end
 
-    type = trigger["type"].to_s
-    errors.add(:trigger, :unknown_type, value: type.inspect) unless TRIGGER_TYPES.include?(type)
-
-    validate_step_trigger if type == "step"
-    validate_chat_role_trigger if type == "chat_role"
-    validate_legacy_task_trigger if type == "legacy_task"
-  end
-
-  def validate_step_trigger
-    kind = trigger["kind"].to_s
-    errors.add(:trigger, :step_kind_required) if kind.blank?
-    errors.add(:trigger, :step_kind_not_agentic) if kind.present? && !Step::Kind.agentic_values.include?(kind)
+    trigger_definition.validate(self)
   end
 
   def panel_capable_trigger?
-    trigger["type"] == "step" && Step::Kind.fetch(trigger["kind"]).panel_capable
-  rescue KeyError
-    false
-  end
-
-  def validate_chat_role_trigger
-    role = trigger["role"].to_s
-    errors.add(:trigger, :chat_role_required) if role.blank?
-    errors.add(:trigger, :chat_role_unknown) if role.present? && !AgentRole::CHAT_ROLES.include?(role)
-  end
-
-  def validate_legacy_task_trigger
-    errors.add(:trigger, :legacy_task_key_required) if trigger["task_key"].to_s.blank?
+    trigger_definition.panel_capable?
   end
 
   def conditions_are_valid
@@ -356,14 +332,11 @@ class ProviderRoutingRule < ApplicationRecord
   end
 
   def reviewer_target_trigger?
-    return false unless trigger["type"] == "step"
-
-    kind = Step::Kind.by_kind[trigger["kind"]]
-    kind.present? && (kind.panel_capable || kind.reviewer_target_required)
+    trigger_definition.reviewer_target?
   end
 
   def reviewer_target_required?
-    trigger["type"] == "step" && Step::Kind.by_kind[trigger["kind"]]&.reviewer_target_required == true
+    trigger_definition.reviewer_target_required?
   end
 
   # Enforced for any provider that exposes a model catalog. Providers that do
@@ -385,12 +358,11 @@ class ProviderRoutingRule < ApplicationRecord
   end
 
   def trigger_matches?(invocation)
-    type = trigger["type"].to_s
-    return invocation["type"] == "default" if type == "default"
-    return invocation["type"] == "step" && invocation["kind"] == trigger["kind"] if type == "step"
-    return invocation["type"] == "chat_role" && invocation["role"] == trigger["role"] if type == "chat_role"
+    trigger_definition.matches?(invocation)
+  end
 
-    invocation["task_key"] == trigger["task_key"] || invocation["kind"] == trigger["task_key"]
+  def trigger_definition
+    Trigger.for(trigger)
   end
 
   def workflow_trigger_condition_matches?(workflow_trigger_kind)
