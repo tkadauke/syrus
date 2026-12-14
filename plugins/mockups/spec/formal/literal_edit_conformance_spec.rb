@@ -25,6 +25,10 @@ RSpec.describe "LiteralEdit model conformance" do
   before do
     allow(ChatWorkspace).to receive(:path_for).and_call_original
     allow(ChatWorkspace).to receive(:path_for).with(chat_session).and_return(workspace_root)
+    # Panel ownership is covered by chat_tool_set_spec. This exhaustive edit
+    # oracle reuses one known-owned panel, so avoid repeating that database
+    # lookup for every one of its 12,560 literal-edit cases.
+    allow(Mockups::EditPreviewFileTool).to receive(:find_open_panel).with(chat_session, panel.id.to_s).and_return(panel)
   end
 
   after { FileUtils.rm_rf(workspace_root) }
