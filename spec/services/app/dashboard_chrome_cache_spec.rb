@@ -15,24 +15,26 @@ RSpec.describe App::DashboardChromeCache do
   end
 
   it "isolates count revisions by repository and subject while sharing visibility revisions with chrome" do
-    user = Factories.user
-    other_user = Factories.user
+    travel_to(Time.zone.at(1_800_000_000)) do
+      user = Factories.user
+      other_user = Factories.user
 
-    initial = described_class.count_revision_for(user: user, repository_ids: [ 11 ], subject: "job")
-    described_class.invalidate_counts!(11, subjects: %w[job workflow])
+      initial = described_class.count_revision_for(user: user, repository_ids: [ 11 ], subject: "job")
+      described_class.invalidate_counts!(11, subjects: %w[job workflow])
 
-    expect(described_class.count_revision_for(user: user, repository_ids: [ 11 ], subject: "job")).not_to eq(initial)
-    expect(described_class.count_revision_for(user: user, repository_ids: [ 11 ], subject: "workflow")).not_to eq(initial)
-    expect(described_class.count_revision_for(user: user, repository_ids: [ 12 ], subject: "job")).to eq(initial)
-    expect(described_class.count_revision_for(user: other_user, repository_ids: [ 11 ], subject: "job")[1]).to eq(
-      described_class.count_revision_for(user: user, repository_ids: [ 11 ], subject: "job")[1]
-    )
+      expect(described_class.count_revision_for(user: user, repository_ids: [ 11 ], subject: "job")).not_to eq(initial)
+      expect(described_class.count_revision_for(user: user, repository_ids: [ 11 ], subject: "workflow")).not_to eq(initial)
+      expect(described_class.count_revision_for(user: user, repository_ids: [ 12 ], subject: "job")).to eq(initial)
+      expect(described_class.count_revision_for(user: other_user, repository_ids: [ 11 ], subject: "job")[1]).to eq(
+        described_class.count_revision_for(user: user, repository_ids: [ 11 ], subject: "job")[1]
+      )
 
-    other_before = described_class.count_revision_for(user: other_user, repository_ids: [ 11 ], subject: "job")
-    described_class.invalidate_user!(user)
+      other_before = described_class.count_revision_for(user: other_user, repository_ids: [ 11 ], subject: "job")
+      described_class.invalidate_user!(user)
 
-    expect(described_class.count_revision_for(user: user, repository_ids: [ 11 ], subject: "job")).not_to eq(other_before)
-    expect(described_class.count_revision_for(user: other_user, repository_ids: [ 11 ], subject: "job")).to eq(other_before)
+      expect(described_class.count_revision_for(user: user, repository_ids: [ 11 ], subject: "job")).not_to eq(other_before)
+      expect(described_class.count_revision_for(user: other_user, repository_ids: [ 11 ], subject: "job")).to eq(other_before)
+    end
   end
 
   it "coalesces count-revision writes to one per key per bucket" do
