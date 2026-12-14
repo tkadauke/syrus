@@ -151,6 +151,29 @@ RSpec.describe ProviderRoutingRule do
     expect(unknown_chat_role.errors[:trigger]).to be_present
   end
 
+  it "dispatches trigger behavior through trigger policy objects" do
+    step_trigger = ProviderRoutingRule::Trigger.for("type" => "step", "kind" => "implement")
+    chat_trigger = ProviderRoutingRule::Trigger.for("type" => "chat_role", "role" => AgentRole::CHAT_PLANNER)
+    legacy_trigger = ProviderRoutingRule::Trigger.for("type" => "legacy_task", "task_key" => "rebase")
+
+    expect(step_trigger).to be_a(ProviderRoutingRule::Trigger::Step)
+    expect(step_trigger.matches?("type" => "step", "kind" => "implement")).to be(true)
+    expect(chat_trigger).to be_a(ProviderRoutingRule::Trigger::ChatRole)
+    expect(chat_trigger.matches?("type" => "chat_role", "role" => AgentRole::CHAT_PLANNER)).to be(true)
+    expect(legacy_trigger).to be_a(ProviderRoutingRule::Trigger::LegacyTask)
+    expect(legacy_trigger.matches?("kind" => "rebase")).to be(true)
+  end
+
+  it "uses a non-matching policy object for unknown trigger types" do
+    trigger = ProviderRoutingRule::Trigger.for("type" => "not-real")
+    record = rule(trigger: { type: "not-real" })
+
+    expect(trigger).to be_a(ProviderRoutingRule::Trigger::Unknown)
+    expect(trigger.matches?("type" => "not-real")).to be(false)
+    expect(record).not_to be_valid
+    expect(record.errors.where(:trigger, :unknown_type)).to be_present
+  end
+
   it "rejects malformed condition payloads" do
     record = rule(conditions: {
       "workflow_trigger_kind" => "not-real",
