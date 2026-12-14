@@ -72,6 +72,8 @@ RSpec.describe "engineering documentation hierarchy" do
     expect(overview).to include("Plugins consume core only through declared `Syrus::Host` APIs")
     expect(overview).to include("Coworker-authored execution environments form a separate runtime-image")
     expect(overview).to include("Short-lived\ncontrol leases serialize input separately from build and lifecycle mutations")
+    expect(overview).to include("Persisted chat loops repeat one focused prompt")
+    expect(overview).to include("Sign-in providers are plugin contributions behind a host-owned authentication")
     expect(overview).to include("plugin models, mirrors, fixtures, and coverage\nlive with their owning plugin")
     expect(overview).to include("a shared oracle\nprotocol supports committed finite or sampled fixtures")
     expect(overview).to include("native iOS app")
