@@ -201,7 +201,9 @@ module Permissions
         operation: descriptor.operation.sub(/@v\d+\z/, ""), operation_version: descriptor.operation[/@v(\d+)\z/, 1].to_i,
         resource_type: descriptor.resource_scope.type.to_s, resource_scope: scope,
         normalized_arguments: constraints.deep_stringify_keys,
-        invocation_fingerprint: Digest::SHA256.hexdigest(JSON.generate(canonical([ descriptor.operation, scope, constraints ]))),
+        invocation_fingerprint: Digest::SHA256.hexdigest(
+          JSON.generate(CanonicalJson.value([ descriptor.operation, scope, constraints ]))
+        ),
         effects: descriptor.effects, risk: descriptor.risk.to_s, purpose:, requested_durations: offered
       }
     end
