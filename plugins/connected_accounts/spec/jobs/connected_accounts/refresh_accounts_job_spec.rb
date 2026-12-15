@@ -30,6 +30,20 @@ RSpec.describe ConnectedAccounts::RefreshAccountsJob do
     expect(ConnectedAccounts::TokenMaintenance).not_to have_received(:call)
   end
 
+  it "does not start overlapping retry chains for recent transient failures" do
+    cooling_down = create_account("cooling-down@example.com")
+    due_again = create_account("due-again@example.com")
+    cooling_down.update!(last_error_at: 30.minutes.ago, last_error: "provider unavailable")
+    due_again.update!(last_error_at: 2.hours.ago, last_error: "provider unavailable")
+
+    queued_jobs = ActiveJob::Base.queue_adapter.enqueued_jobs
+    previously_enqueued = queued_jobs.length
+    described_class.perform_now
+    account_ids = queued_jobs.drop(previously_enqueued).map { |job| job.fetch(:args).first }
+
+    expect(account_ids).to contain_exactly(due_again.id)
+  end
+
   it "runs maintenance for one account and lets transient failures use the job retry policy" do
     account = create_account("retry@example.com")
     allow(ConnectedAccounts::TokenMaintenance).to receive(:call).with(account).and_raise(ConnectedAccounts::Provider::TransientError, "try later")
