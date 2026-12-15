@@ -36,7 +36,16 @@ RSpec.describe "MergeExclusion model conformance" do
   let(:recorder) { { events: [], current: nil } }
 
   def holder(writers)
-    work_unit_id = WorkUnitLock.active.where(lock_key: key).pick(:work_unit_id)
+    # This runs after every one of the 27,552 model turns. Read the same
+    # persisted lock state without constructing an Active Record relation and
+    # result object for every observation.
+    connection = WorkUnitLock.connection
+    work_unit_id = connection.select_value(<<~SQL.squish)
+      SELECT work_unit_id FROM work_unit_locks
+      WHERE released_at IS NULL AND lock_key = #{connection.quote(key)}
+      LIMIT 1
+    SQL
+    work_unit_id = work_unit_id.to_i if work_unit_id
     return nil unless work_unit_id
 
     writers.index { |writer| writer[:unit_id] == work_unit_id } ||
@@ -96,6 +105,9 @@ RSpec.describe "MergeExclusion model conformance" do
       handler = { "lane" => Steps::AutoMerge, "hotfix_sync_publish" => Steps::HotfixSyncPublish,
                   "promotion_publish" => Steps::PromotionPublish }.fetch(writer[:kind]).new(writer[:run])
       allow(handler).to receive(:sleep) { Fiber.yield(:blocked) }
+      # Waiting is an asserted model event; persisting the same informational
+      # Run log thousands of times is independent of merge-lock conformance.
+      allow(handler).to receive(:log)
       if writer[:kind] == "lane"
         allow(handler).to receive_messages(waiting_for_parent_merge?: false, settle_transient_mergeability: nil)
         # The lane's landing sequence: the base check, then the merge.
