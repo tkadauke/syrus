@@ -67,7 +67,12 @@ RSpec.describe "LiteralEdit model conformance" do
   end
 
   def scratch_file
-    workspace_root.join("previews", panel.id.to_s, "app.js").tap { |path| path.dirname.mkpath }
+    # All 12,560 cases intentionally reuse one file. Build its immutable path
+    # and directory once instead of repeating Pathname normalization and an
+    # existence check before both the write and read in every case.
+    @scratch_file ||= workspace_root.join("previews", panel.id.to_s, "app.js").tap do |path|
+      path.dirname.mkpath
+    end
   end
 
   it "covers every file, old_string, new_string and mode in the model's domain" do
