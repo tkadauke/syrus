@@ -1635,7 +1635,11 @@ module WorkEngine
         step = run.step
         step.start! && step.save! if step&.may_start?
         run.start! && run.save! if run.may_start?
-        record_simulated_runtime!(run.reload, outcome)
+        # The transition above has already run every callback and updated this
+        # instance. Reloading here adds a query for every simulated Run, which
+        # is particularly expensive in the deterministic fuzz pass where this
+        # path is exercised hundreds of times.
+        record_simulated_runtime!(run, outcome)
       end
 
       def succeed_run_and_step!(run)
