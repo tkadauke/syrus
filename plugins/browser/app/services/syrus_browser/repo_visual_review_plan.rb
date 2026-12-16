@@ -11,6 +11,8 @@
 require "tmpdir"
 
 class SyrusBrowser::RepoVisualReviewPlan
+  PROJECT_PLAN_CACHE_TTL = 1.day
+
   Result = Data.define(:enabled, :rounds, :source, :note) do
     def enabled?
       enabled
@@ -55,8 +57,28 @@ class SyrusBrowser::RepoVisualReviewPlan
     bare_clone_path = RepositoryBareClone.path_for(repository)
     return nil unless bare_clone_path.directory?
 
+    commit = default_branch_commit(repository:, bare_clone_path:)
+    attributes = Rails.cache.fetch(project_plan_cache_key(repository:, commit:), expires_in: PROJECT_PLAN_CACHE_TTL) do
+      plan = compile_project_plan(bare_clone_path:, commit:)
+      plan&.to_h
+    end
+    attributes && Result.new(**attributes.symbolize_keys)
+  rescue StandardError => e
+    Rails.logger.warn("[RepoVisualReviewPlan] project visual_review unavailable for #{job.try(:slug) || job.inspect}: #{e.class}: #{e.message}")
+    nil
+  end
+
+  def self.default_branch_commit(repository:, bare_clone_path:)
+    GitRunner.new.run(
+      "--git-dir", bare_clone_path.to_s,
+      "rev-parse", "refs/heads/#{repository.default_branch}^{commit}",
+      chdir: bare_clone_path.dirname.to_s
+    ).strip
+  end
+
+  def self.compile_project_plan(bare_clone_path:, commit:)
     Dir.mktmpdir("syrus-visual-review-plan") do |dir|
-      checkout_config_files(repository:, bare_clone_path:, destination: dir)
+      checkout_config_files(bare_clone_path:, commit:, destination: dir)
       graph = Syrus::Host::TargetGraphCompiler.compile(Pathname.new(dir))
       enabled_project_rounds = graph.projects.values
         .reject(&:root?)
@@ -66,19 +88,14 @@ class SyrusBrowser::RepoVisualReviewPlan
 
       Result.new(enabled: true, rounds: enabled_project_rounds.max, source: "project .syrus.yml", note: nil)
     end
-  rescue StandardError => e
-    Rails.logger.warn("[RepoVisualReviewPlan] project visual_review unavailable for #{job.try(:slug) || job.inspect}: #{e.class}: #{e.message}")
-    nil
   end
 
-  def self.checkout_config_files(repository:, bare_clone_path:, destination:)
+  def self.project_plan_cache_key(repository:, commit:)
+    "syrus:browser:repo_visual_review_plan:v1:#{repository.id}:#{commit}"
+  end
+
+  def self.checkout_config_files(bare_clone_path:, commit:, destination:)
     git = GitRunner.new
-    ref = "refs/heads/#{repository.default_branch}"
-    commit = git.run(
-      "--git-dir", bare_clone_path.to_s,
-      "rev-parse", "#{ref}^{commit}",
-      chdir: destination
-    ).strip
     paths = git.run(
       "--git-dir", bare_clone_path.to_s,
       "ls-tree", "-r", "-z", "--name-only", commit,

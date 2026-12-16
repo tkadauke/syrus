@@ -169,5 +169,39 @@ RSpec.describe SyrusBrowser::RepoVisualReviewPlan do
       expect(result.rounds).to eq(3)
       expect(result.source).to include(".syrus.yml", "project .syrus.yml")
     end
+
+    it "reuses the nested project plan until the default branch advances" do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      write_bare_clone(
+        files: {
+          ".syrus.yml" => "visual_review:\n  enabled: false\n",
+          "apps/web/.syrus.yml" => <<~YAML
+            project:
+              id: web
+            preview:
+              start: npm run dev
+            visual_review:
+              enabled: true
+              rounds: 2
+          YAML
+        }
+      )
+      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).with(job).and_return(
+        loaded(config: parse("visual_review:\n  enabled: false\n"), source: ".syrus.yml")
+      )
+      allow(Syrus::Host::TargetGraphCompiler).to receive(:compile).and_call_original
+
+      first = described_class.for_job(job)
+      second = described_class.for_job(job)
+
+      expect(first.rounds).to eq(2)
+      expect(second).to eq(first)
+      expect(Syrus::Host::TargetGraphCompiler).to have_received(:compile).once
+
+      remove_nested_config_from_bare_clone
+
+      expect(described_class.for_job(job)).not_to be_enabled
+      expect(Syrus::Host::TargetGraphCompiler).to have_received(:compile).twice
+    end
   end
 end
