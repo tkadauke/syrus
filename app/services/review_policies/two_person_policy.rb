@@ -4,6 +4,10 @@ module ReviewPolicies
       true
     end
 
+    def eligible_approver?(user)
+      user.present? && (user.id == effective_owner_id || user.id != @job.user_id)
+    end
+
     def satisfied?
       owner_approved? &&
         approval_from_non_owner?

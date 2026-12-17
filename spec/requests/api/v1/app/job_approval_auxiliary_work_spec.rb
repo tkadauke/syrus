@@ -26,4 +26,18 @@ RSpec.describe "Approving a job with a blocked auxiliary workflow", type: :reque
     expect(response).to have_http_status(:ok)
     expect(job.job_approvals.where(user: user)).to exist
   end
+
+  it "allows a read-tier final-say reviewer to approve without execution ownership" do
+    reviewer = Factories.user
+    RepositoryMembership.create!(repository: repo, user: reviewer, role: "read")
+    RepositoryFinalApprover.create!(repository: repo, user: reviewer)
+    repo.update!(review_policy: "final_say")
+    sign_in_as(reviewer)
+
+    post "/api/v1/app/jobs/#{job.id}/approve"
+
+    expect(response).to have_http_status(:ok)
+    expect(job.job_approvals.where(user: reviewer)).to exist
+    expect(JobPolicy.new(reviewer, job)).not_to be_manage_execution
+  end
 end

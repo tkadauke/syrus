@@ -81,6 +81,31 @@ RSpec.describe JobPolicy do
       expect(policy).not_to be_manage_execution
     end
 
+    it "allows a read-tier two-person reviewer to review without allowing a claim" do
+      job.repository.update!(review_policy: "two_person")
+
+      policy = described_class.new(member, job)
+
+      expect(policy).to be_review
+      expect(policy).not_to be_claim
+      expect(policy).not_to be_manage_execution
+    end
+
+    it "allows a read-tier final-say reviewer to review without allowing a claim" do
+      job.repository.update!(review_policy: "final_say")
+      RepositoryFinalApprover.create!(repository: job.repository, user: member)
+
+      policy = described_class.new(member, job)
+
+      expect(policy).to be_review
+      expect(policy).not_to be_claim
+      expect(policy).not_to be_manage_execution
+    end
+
+    it "does not treat an unrelated read-tier member as a reviewer" do
+      expect(described_class.new(member, job)).not_to be_review
+    end
+
     it "lets only the claimant release a claim without administration" do
       job.update!(claimed_by_user: writer, claimed_at: Time.current)
 

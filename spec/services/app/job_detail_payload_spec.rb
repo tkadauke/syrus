@@ -61,6 +61,24 @@ RSpec.describe App::JobDetailPayload do
     )
   end
 
+  it "offers review without claiming or execution management to a read-tier final-say approver" do
+    Factories.user(admin: true)
+    reviewer = Factories.user
+    RepositoryMembership.create!(repository: repo, user: reviewer, role: "read")
+    RepositoryFinalApprover.create!(repository: repo, user: reviewer)
+    repo.update!(review_policy: "final_say")
+    job = Factories.job_record(user: user, repository: repo, state: "implemented")
+
+    actions = described_class.actions_payload(job: job, user: reviewer).fetch(:actions)
+
+    expect(actions).to include(
+      can_manage_execution: false,
+      can_review: true,
+      can_claim: false,
+      can_approve: true
+    )
+  end
+
   it "updates execution capabilities when effective ownership changes" do
     Factories.user(admin: true)
     new_owner = Factories.user
