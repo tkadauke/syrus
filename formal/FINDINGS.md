@@ -5514,30 +5514,30 @@ the save read the board".
 **Proof.** `plugins/whiteboard/formal/WhiteboardModel/NoLostEdit.lean`:
 `no_silent_loss`, `version_counts_writes`.
 
-## F236. A Cognition memory write that failed could be reported as saved -- fixed
+## F236. A Cognitum memory write that failed could be reported as saved -- fixed
 
-Found for formal/PLUGINS.md tier 3 (`cognition_memory`).
+Found for formal/PLUGINS.md tier 3 (`cognitum_memory`).
 
-**Invariant.** `cognition_write_memory` tells the user a memory was saved
-only when Cognition says so (the plugin's own chat instructions: "Report
+**Invariant.** `cognitum_write_memory` tells the user a memory was saved
+only when Cognitum says so (the plugin's own chat instructions: "Report
 persistence only when the tool returns `saved`").
 
-**Counterexample.** `CognitionMemory::Client#normalize_remember` reads the
-outcome from the message when Cognition's answer has no structured status.
+**Counterexample.** `CognitumMemory::Client#normalize_remember` reads the
+outcome from the message when Cognitum's answer has no structured status.
 Any message containing "saved", "stored", "remembered" or "created" counted
 as a save unless it said literally "not saved"/"not stored", so "The memory
 could not be saved.", "Memory was never stored." and similar answers made
-the tool reply "Saved to Cognition." The specs sent four negated messages
+the tool reply "Saved to Cognitum." The specs sent four negated messages
 and all four came back `saved`. `RememberOutcome.before_negated_save`.
 
 **Fix.** A message with a negation ("not", "never", "no", "nothing",
 "unable", "cannot", "failed", "error", or an "n't" contraction) is never
-read as a save; it falls to `unknown`, which the tool reports as "Cognition
+read as a save; it falls to `unknown`, which the tool reports as "Cognitum
 did not verify that the memory was saved." Structured statuses and flags
 are unchanged. Specs first: "does not report a save for the negated message
 ...", plus "still reads an affirmative plain-text message as a save".
 
-**Proof.** `plugins/cognition_memory/formal/CognitionMemoryModel/RememberOutcome.lean`:
+**Proof.** `plugins/cognitum_memory/formal/CognitumMemoryModel/RememberOutcome.lean`:
 `saved_only_when_affirmed`, `reply_claims_save_only_when_saved`.
 
 ## F235. A long Discord reply starting with a newline was dropped -- fixed
@@ -12713,10 +12713,10 @@ Later commits, checked through main `cb5b006575` (two merge trains):
   So only normalized query families and counts are recorded there. No new
   invariant.
 
-- Main through `25f8915603`: confirmation-gated Cognition memory writes.
+- Main through `25f8915603`: confirmation-gated Cognitum memory writes.
   Invariant: no agent writes memory without a confirmation for that write.
   It holds:
-  - the `cognition.memory/write@v1` operation is requestable only by chat
+  - the `cognitum.memory/write@v1` operation is requestable only by chat
     roles, and defaults to `ask`;
   - its maximum autonomy is one invocation, so no durable "always allow"
     can be granted;
