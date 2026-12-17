@@ -25,6 +25,17 @@ RSpec.describe ReviewPolicies::FinalSayPolicy do
     end
   end
 
+  describe "#eligible_approver?" do
+    let(:repo) { repo_with_final_approvers(final_approver) }
+    let(:policy) { described_class.new(job_with_approvals(repo)) }
+
+    it "allows the owner and configured final approvers" do
+      expect(policy.eligible_approver?(owner)).to be(true)
+      expect(policy.eligible_approver?(final_approver)).to be(true)
+      expect(policy.eligible_approver?(random_user)).to be(false)
+    end
+  end
+
   context "when owner is a final approver (collapses to self)" do
     let(:repo) { repo_with_final_approvers(owner) }
 
