@@ -6,7 +6,8 @@ module FullChatAccessHelper
   ALL_SELECTORS = %w[interactive_chat coding_chat local_chat].freeze
 
   # Each selector writes a rule per descriptor, so grant only what a spec
-  # needs; coding and local chats opt in with `full_chat_access: :all`.
+  # needs. Pass a selector array when one non-default chat surface is enough;
+  # `:all` remains available for examples that cross surfaces.
   def grant_full_chat_access(account, selectors = DEFAULT_SELECTORS)
     management = Permissions::Management.new(account)
     selectors.each do |selector|
@@ -14,6 +15,14 @@ module FullChatAccessHelper
 
       plan = management.profile_plan(profile_key: "full_access@v1", subject_selector_type: selector)
       management.apply_profile!(plan:, actor: account)
+    end
+  end
+
+  def full_chat_access_selectors(metadata)
+    case metadata
+    when :all then ALL_SELECTORS
+    when Array then metadata.map(&:to_s)
+    else DEFAULT_SELECTORS
     end
   end
 end
@@ -35,7 +44,7 @@ RSpec.configure do |config|
   config.before(:each, :full_chat_access) do |example|
     # Specs that reserve the first-user admin slot must create it before the owner.
     _bootstrap_admin if respond_to?(:_bootstrap_admin)
-    selectors = example.metadata[:full_chat_access] == :all ? FullChatAccessHelper::ALL_SELECTORS : FullChatAccessHelper::DEFAULT_SELECTORS
+    selectors = full_chat_access_selectors(example.metadata[:full_chat_access])
     Thread.current[:full_chat_access_selectors] = selectors
     grant_full_chat_access(respond_to?(:user) ? user : chat_session.user, selectors)
   end
