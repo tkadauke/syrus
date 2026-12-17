@@ -17,6 +17,8 @@ Read the guide that matches the work in front of you:
   ownership invariants, migration safety, and backfills.
 - [Testing and workspace safety](testing.md) — test seams, diffs, and workspace
   isolation.
+- [Runtime lifecycle acceptance](runtime-acceptance.md) — the deterministic
+  Runtime provider fixture and the production slow-startup acceptance rerun.
 - [Frontend](frontend.md) — React routing, interaction patterns, and visual
   consistency.
 - [Handled frontend errors](handled_frontend_errors.md) — reporting taxonomy,
