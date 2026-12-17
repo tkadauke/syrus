@@ -36,8 +36,12 @@ module RuntimeSessions
       "syrus:runtime:#{Digest::SHA256.hexdigest(@runtime_session.id.to_s)[0, 32]}"
     end
 
+    # Keyed by database as well as session id: parallel test workers each run
+    # their own database, whose ids all start at 1, so one worker's session 1
+    # must not hold another's barrier.
     def with_local_lock
-      directory = Rails.root.join("tmp", "runtime_operation_locks")
+      database = ActiveRecord::Base.connection_db_config.database.to_s
+      directory = Rails.root.join("tmp", "runtime_operation_locks", Digest::SHA256.hexdigest(database)[0, 16])
       FileUtils.mkdir_p(directory)
       File.open(directory.join("#{@runtime_session.id}.lock"), File::RDWR | File::CREAT, 0o600) do |file|
         acquire_local_lock!(file)

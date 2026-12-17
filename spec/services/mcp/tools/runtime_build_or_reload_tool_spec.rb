@@ -196,7 +196,9 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
 
     response = nil
     caller = Thread.new { response = call(session_id: session.id) }
-    provider_started.pop
+    # Bounded: if the call fails before reaching the provider, fail here
+    # instead of waiting forever.
+    expect(provider_started.pop(timeout: 10)).to be(true), -> { "provider never started: #{caller.join(1) && response.inspect}" }
     aborter = Thread.new do
       RuntimeControlLease.abort_agent_control!(runtime_session: session, reason: "operator abort")
       events << :abort_returned

@@ -42,6 +42,36 @@ RSpec.describe RuntimeSessions::ControlBarrier do
       .to raise_error(described_class::Unavailable, /control barrier is busy/)
   end
 
+  # Parallel test workers each have their own SQLite database, with ids
+  # starting at 1. The lock file was keyed by session id alone, so a worker
+  # holding session 1's barrier made another worker's session 1 "busy".
+  it "keys the local barrier by database as well as session id" do
+    connection = instance_double(ActiveRecord::ConnectionAdapters::AbstractAdapter, adapter_name: "SQLite")
+    allow(ActiveRecord::Base).to receive(:connection).and_return(connection)
+    databases = %w[storage/test1.sqlite3 storage/test2.sqlite3]
+    configs = databases.map { |database| instance_double(ActiveRecord::DatabaseConfigurations::HashConfig, database:) }
+    allow(ActiveRecord::Base).to receive(:connection_db_config).and_return(configs.first)
+
+    inner = nil
+    described_class.call(runtime_session) do
+      allow(ActiveRecord::Base).to receive(:connection_db_config).and_return(configs.second)
+      inner = Thread.new { described_class.call(runtime_session) { :ran } }.value
+    end
+
+    expect(inner).to eq(:ran)
+  end
+
+  it "keeps the local barrier exclusive within one database" do
+    connection = instance_double(ActiveRecord::ConnectionAdapters::AbstractAdapter, adapter_name: "SQLite")
+    allow(ActiveRecord::Base).to receive(:connection).and_return(connection)
+
+    expect {
+      described_class.call(runtime_session) do
+        Thread.new { described_class.call(runtime_session) { raise "must not run" } }.value
+      end
+    }.to raise_error(described_class::Unavailable, /control barrier is busy/)
+  end
+
   it "releases the MySQL barrier when provider mutation raises" do
     connection = instance_double(ActiveRecord::ConnectionAdapters::AbstractAdapter, adapter_name: "Mysql2")
     allow(connection).to receive(:quote).and_return("'syrus:runtime:lock'")
