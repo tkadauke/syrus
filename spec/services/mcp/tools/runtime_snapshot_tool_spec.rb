@@ -36,4 +36,59 @@ RSpec.describe Mcp::Tools::RuntimeSnapshotTool, full_chat_access: :all do
     expect(response).to be_error
     expect(response.content.first[:text]).to include("call runtime_start first")
   end
+
+  describe "late provider results after a terminal lifecycle decision" do
+    it "does not call the provider for a failed session and reports the causal failure" do
+      session.update!(state: "failed", last_error: "provider startup exceeded its deadline")
+      expect_any_instance_of(stub_runtime_provider_class).not_to receive(:snapshot)
+
+      response = call(session_id: session.id)
+
+      expect(response).to be_error
+      text = response.content.first[:text]
+      expect(text).to include("failed", "provider startup exceeded its deadline")
+    end
+
+    it "quarantines a snapshot that succeeds after the session turned terminal" do
+      session
+      allow_any_instance_of(stub_runtime_provider_class).to receive(:snapshot) do
+        session.update!(state: "failed", last_error: "operation abandoned")
+        { dom: "<form>sign in</form>" }
+      end
+
+      response = call(session_id: session.id)
+
+      expect(response).to be_error
+      expect(response.content.first[:text]).not_to include("sign in")
+      expect(response.content.first[:text]).to include("operation abandoned")
+      expect(session.reload.state).to eq("failed")
+      expect(session.last_error).to eq("operation abandoned")
+      log = session.runtime_operation_logs.last
+      expect(log["message"]).to include("quarantined", "session_terminal")
+      expect(log.to_s).not_to include("sign in")
+    end
+
+    it "quarantines a result when the operation generation changed mid-call" do
+      session.update!(metadata: { "runtime_operation" => { "id" => "old", "state" => "active" } })
+      allow_any_instance_of(stub_runtime_provider_class).to receive(:snapshot) do
+        session.update!(metadata: { "runtime_operation" => { "id" => "new", "state" => "active" } })
+        { snapshot: "late" }
+      end
+
+      response = call(session_id: session.id)
+
+      expect(response).to be_error
+      expect(response.content.first[:text]).to include("operation_generation_changed")
+      expect(session.reload.state).to eq("running")
+    end
+
+    it "keeps returning the same authoritative state on repeated requests" do
+      session.update!(state: "stopped")
+      2.times do
+        response = call(session_id: session.id)
+        expect(response).to be_error
+        expect(response.content.first[:text]).to include("stopped")
+      end
+    end
+  end
 end
