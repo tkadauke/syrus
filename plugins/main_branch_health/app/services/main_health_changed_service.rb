@@ -239,12 +239,14 @@ class MainHealthChangedService
   def repair_landed!(job:)
     return unless @repository.main_branch_health_enabled?
 
-    sha = latest_default_branch_sha.presence || job.head_sha.presence || checked_sha
     # The landing validated the repair's merge result, and nothing after it.
     # When main has already moved past that commit, the live head is
     # ungraded: grade it instead of declaring it healthy and lifting the
     # pause on stale evidence (plugins/main_branch_health/formal/MainBranchHealthModel/RepairLift.lean).
+    # When the live head cannot be read, the landed commit is the one to
+    # declare, not the repair branch's head.
     landed_sha = job.landed_sha.presence
+    sha = latest_default_branch_sha.presence || landed_sha || job.head_sha.presence || checked_sha
     if landed_sha && latest_default_branch_sha.present? && latest_default_branch_sha != landed_sha
       Rails.logger.warn(
         "[MainHealthChangedService] #{@repository.slug} repair job #{job.slug} landed #{landed_sha.first(12)}, " \

@@ -2089,6 +2089,27 @@ RSpec.describe MainHealthChangedService, :ci_only do
       expect(MainBranchHealth::HealthCheck.where(repository: repository, sha: "later789", grader_health: "healthy")).not_to exist
     end
 
+    it "declares the landed commit, not the repair branch's head, when main's head cannot be read" do
+      settle_main_health!(repository, sha: "broken123", ci_health: "broken", grader_health: "broken")
+      repository.update!(landing_paused: true)
+      allow(github_client).to receive(:branch_head_sha).and_return(nil)
+      repair = repository.jobs.create!(
+        user: user, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
+        issue_title: "landed repair", issue_body: "fixing main", agent_provider: "claude", priority: "high"
+      )
+      workflow = Workflow.create!(job: repair, trigger_kind: "main_branch_repair", state: "succeeded", started_at: 10.minutes.ago)
+      implement = Step.create!(workflow: workflow, kind: "implement", position: 0, state: "succeeded")
+      implement.runs.create!(job: repair, trigger_kind: "main_branch_repair", agent_provider: "claude",
+        state: "succeeded", head_sha: "branch111")
+      repair.update_columns(state: "closed", closure_reason: "pr_merged", finished_at: Time.current, landed_sha: "fixed456")
+      expect(repair.reload.head_sha).to eq("branch111")
+
+      described_class.repair_landed!(repository, job: repair)
+
+      expect(repository.reload).to have_attributes(last_graded_sha: "fixed456", grader_health: "healthy")
+      expect(MainBranchHealth::HealthCheck.where(repository: repository, sha: "branch111")).not_to exist
+    end
+
     it "keeps repositories without CI configured as no-CI healthy" do
       settle_main_health!(repository, sha: "broken123", ci_health: "not_configured", grader_health: "broken")
       allow(github_client).to receive(:branch_head_sha).and_return("fixed456")
