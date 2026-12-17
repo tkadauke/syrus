@@ -34,18 +34,18 @@ module ContainerExecution
       def process_env = safe_env
       def forwarded_env = safe_env
 
-      def extra_run_args
-        [
-          "--dns", Configuration.chat_agent_dns,
-          "--label", "io.syrus.egress-profile=#{egress_policy.profile}",
-          "--read-only", "--user", Configuration.chat_agent_user,
-          "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-          "--security-opt", "seccomp=#{Configuration.seccomp_profile}",
-          "--pids-limit", Configuration.chat_agent_pids_limit.to_s,
-          "--memory", Configuration.chat_agent_memory,
-          "--cpus", Configuration.chat_agent_cpus,
-          *mount_profile.tmpfs_args
-        ]
+      def run_options
+        {
+          user: Configuration.chat_agent_user,
+          dns: [ Configuration.chat_agent_dns ],
+          labels: { "io.syrus.egress-profile" => egress_policy.profile },
+          read_only_root: true,
+          seccomp: Configuration.seccomp_profile,
+          pids_limit: Configuration.chat_agent_pids_limit,
+          memory: Configuration.chat_agent_memory,
+          cpus: Configuration.chat_agent_cpus,
+          tmpfs: mount_profile.tmpfs
+        }
       end
 
       def mount_path_for(mount)

@@ -100,9 +100,11 @@ RSpec.describe ContainerExecution::Backend do
     expect(captured[:network]).to eq("grader")
     expect(captured[:activity_probe]).to be(activity_probe)
     expect(captured[:command]).to eq([
-      fake_docker_path, "run", "--rm",
-      "--init", "--name", "syrus-exec-test", "--label", "io.syrus.execution=true",
+      fake_docker_path, "run", "--rm", "--init",
+      "--name", "syrus-exec-test", "--label", "io.syrus.execution=true",
       "--network", "none",
+      "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+      "--security-opt", "seccomp=builtin",
       "--memory", "268435456",
       "--cpu-quota", "50000",
       "--cpu-period", "100000",
@@ -112,7 +114,7 @@ RSpec.describe ContainerExecution::Backend do
       "--mount", "type=bind,src=#{File.join(@host_workspace, "artifacts")},dst=/artifacts",
       "--mount", "type=bind,src=#{@host_workspace}/mcp.sock,dst=/run/syrus/mcp.sock,readonly",
       "--env", "CI",
-      "--env", "SYRUS_PERSISTENT_MCP_SOCKET=/run/syrus/mcp.sock",
+      "--env", "SYRUS_PERSISTENT_MCP_SOCKET",
       "--workdir", "/workspace/app",
       "syrus-worker:test",
       "bash", "-c", "bin/rspec"
@@ -232,29 +234,28 @@ RSpec.describe ContainerExecution::Backend do
       command = captured.fetch(:command)
       mounts = command.each_index.filter_map { |index| command[index + 1] if command[index] == "--mount" }
 
-      expect(captured.fetch(:env)).to eq("HOME" => agent_home, "PROVIDER" => provider,
-        "HTTPS_PROXY" => "http://unsafe-host-proxy:8080", "https_proxy" => "http://unsafe-host-proxy:8080",
-        "no_proxy" => "169.254.169.254")
-      expect(captured.to_json).not_to include("broker-only-secret", "broker-lease-secret", "SERVICE_TOKEN", "SYRUS_CLI_INVOCATION_CONTEXT")
+      # The container's env travels in the client's environment; the policy's
+      # values replace the request's (proxy, HOME) and secrets never appear.
+      expect(captured.fetch(:env)).to include("PROVIDER" => provider, "HOME" => "/home/coworker",
+        "HTTPS_PROXY" => "http://egress-proxy:3128", "https_proxy" => "http://egress-proxy:3128",
+        "NO_PROXY" => "", "no_proxy" => "", "TMPDIR" => "/tmp", "SYRUS_WORKSPACE" => "/workspace",
+        "SYRUS_MCP_SOCKET" => "/run/syrus/mcp.sock", "SYRUS_PERSISTENT_MCP_SOCKET" => "/run/syrus/mcp.sock")
+      expect(captured.to_json).not_to include("broker-only-secret", "broker-lease-secret", "SERVICE_TOKEN",
+        "SYRUS_CLI_INVOCATION_CONTEXT", "unsafe-host-proxy", "169.254.169.254")
 
       expect(command).to include("--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-        "--security-opt", "seccomp=builtin", "--pids-limit", "256", "--memory", "4g", "--cpus", "2")
+        "--security-opt", "seccomp=builtin", "--pids-limit", "256", "--memory", (4 * 1024**3).to_s, "--cpus", "2")
       expect(command).to include("--network", "syrus-coworker-egress", "--dns", "192.0.2.53",
         "--label", "io.syrus.egress-profile=#{provider}")
-      expect(command).to include("--env", "HTTPS_PROXY=http://egress-proxy:3128",
-        "--env", "https_proxy=http://egress-proxy:3128", "--env", "NO_PROXY=", "--env", "no_proxy=")
-      expect(command).not_to include("HTTPS_PROXY", "HTTPS_PROXY=http://unsafe-host-proxy:8080",
-        "https_proxy", "https_proxy=http://unsafe-host-proxy:8080", "no_proxy", "no_proxy=169.254.169.254")
+      expect(command).to include("--env", "HTTPS_PROXY", "--env", "https_proxy", "--env", "NO_PROXY", "--env", "no_proxy")
       expect(command).to include("--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=256m")
       expect(mounts).to contain_exactly(
         "type=bind,src=#{@host_workspace},dst=/workspace",
         "type=bind,src=#{File.join(@host_workspace, "agent-home-#{provider}")},dst=/home/coworker",
         "type=bind,src=#{@host_workspace}/mcp.sock,dst=/run/syrus/mcp.sock,readonly"
       )
-      expect(command).to include("--workdir", "/workspace", "--env", "HOME=/home/coworker",
-        "--env", "TMPDIR=/tmp", "--env", "SYRUS_WORKSPACE=/workspace",
-        "--env", "SYRUS_MCP_SOCKET=/run/syrus/mcp.sock",
-        "--env", "SYRUS_PERSISTENT_MCP_SOCKET=/run/syrus/mcp.sock")
+      expect(command).to include("--workdir", "/workspace", "--env", "HOME", "--env", "TMPDIR",
+        "--env", "SYRUS_WORKSPACE", "--env", "SYRUS_MCP_SOCKET", "--env", "SYRUS_PERSISTENT_MCP_SOCKET")
       expect(mounts.join(" ")).not_to match(%r{/(?:workflows|agent_homes)/(?![^ ]*agent-home-#{provider})})
     end
   end
@@ -411,7 +412,7 @@ RSpec.describe ContainerExecution::Backend do
       mounts: ProcessRunner.agent_mounts(@container_workspace, agent_home), env: { "HOME" => agent_home }))
 
     expect(command).to include("--read-only", "--user", "1000:1000", "--cap-drop", "ALL",
-      "--security-opt", "no-new-privileges", "--pids-limit", "256", "--memory", "4g", "--cpus", "2",
+      "--security-opt", "no-new-privileges", "--pids-limit", "256", "--memory", (4 * 1024**3).to_s, "--cpus", "2",
       "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=256m")
     expect(command).not_to include("--privileged", "--device", "/var/run/docker.sock")
     expect(command).to include("--network", "syrus-coworker-egress", "--dns", "192.0.2.53")
@@ -554,11 +555,11 @@ class ContainerBackendContractAdapter
         client.gets == "#{payload}\n" && client.puts(Execution::BackendTestKit::PROBE_REPLY)
         client.close
       end
-      command, = capture(probe_request)
+      command, _result, env = capture(probe_request)
       socket_mount = values_after(command, "--mount").find { |value| value.include?("dst=/run/syrus/mcp.sock") }
       raise "MCP socket was not mounted read-only" unless socket_mount&.end_with?(",readonly")
-      raise "MCP endpoint was not advertised" unless values_after(command, "--env")
-        .include?("SYRUS_PERSISTENT_MCP_SOCKET=/run/syrus/mcp.sock")
+      raise "MCP endpoint was not advertised" unless values_after(command, "--env").include?("SYRUS_PERSISTENT_MCP_SOCKET") &&
+        env["SYRUS_PERSISTENT_MCP_SOCKET"] == "/run/syrus/mcp.sock"
 
       source = socket_mount.split(",").find { |field| field.start_with?("src=") }.delete_prefix("src=")
       client = UNIXSocket.new(source)
@@ -592,13 +593,15 @@ class ContainerBackendContractAdapter
 
   def capture(request)
     command = nil
+    env = nil
     runner = @example.instance_double(ProcessRunner, run: Execution::BackendTestKit.success_result)
     @example.allow(ProcessRunner).to @example.receive(:new) do |kwargs|
       command = kwargs.fetch(:command)
+      env = kwargs.fetch(:env)
       runner
     end
     result = ContainerExecution::Backend.new.run(request)
-    [ command, result ]
+    [ command, result, env ]
   end
 
   def probe_request(**overrides)

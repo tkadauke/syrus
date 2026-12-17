@@ -11,9 +11,12 @@ module ContainerExecution
         resolver&.call&.new
       end
 
-      def tmpfs_args
-        [ "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=#{Configuration.chat_agent_tmpfs_size}" ]
+      # target => Docker tmpfs options
+      def tmpfs
+        { "/tmp" => "rw,nosuid,nodev,noexec,size=#{Configuration.chat_agent_tmpfs_size}" }
       end
+
+      def tmpfs_args = tmpfs.flat_map { |target, options| [ "--tmpfs", "#{target}:#{options}" ] }
     end
   end
 end

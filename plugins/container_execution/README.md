@@ -9,7 +9,14 @@ mounts, `--network none`, and Docker resource-limit flags. If the plugin is
 absent, disabled, or unavailable for the worker's Docker/mount topology, core
 falls back to local execution automatically.
 
-Availability is deliberately conservative. The worker must have a
+The recommended launch path is the execution broker in `container/`: a small
+Go service that holds the Docker daemon so the worker never does, and starts
+only containers its policy allows. Workers reach it through
+`SYRUS_CONTAINER_EXECUTION_BROKER`; the Helm chart runs one per worker node
+and Docker Compose has an opt-in `exec-broker` service. See
+`docs/engineering/operations/container-execution.md`.
+
+Without a broker, availability is deliberately conservative. The worker must have a
 Docker-compatible CLI, a reachable Docker transport (`DOCKER_HOST` or
 `SYRUS_CONTAINER_EXECUTION_DOCKER_SOCKET`), and
 `SYRUS_CONTAINER_EXECUTION_HOST_PATHS` mappings for every bind source the

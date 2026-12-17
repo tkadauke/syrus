@@ -51,6 +51,26 @@ module ContainerExecution
     end
 
     def chat_agent_user = chat_agent_env("USER", "1000:1000")
+
+    # Graders run as the published worker UID/GID, so files they write in the
+    # workspace belong to the worker. The broker refuses root.
+    def grader_user = ENV.fetch("SYRUS_CONTAINER_EXECUTION_GRADER_USER", "1000:1000")
+
+    # The execution broker: "unix:/path/to/broker.sock" or "http://host:port".
+    # When set, commands run through it and the worker never touches Docker.
+    def broker_address = ENV["SYRUS_CONTAINER_EXECUTION_BROKER"].presence
+    # The token may be given directly or, better, as a mounted secret file,
+    # which also reaches processes started with a scrubbed environment.
+    def broker_token
+      ENV["SYRUS_CONTAINER_EXECUTION_BROKER_TOKEN"].presence || broker_token_file_contents
+    end
+
+    def broker_token_file = ENV["SYRUS_CONTAINER_EXECUTION_BROKER_TOKEN_FILE"].presence
+
+    def broker_token_file_contents
+      File.read(broker_token_file).strip.presence if broker_token_file && File.file?(broker_token_file)
+    end
+    def broker? = broker_address.present?
     def chat_agent_pids_limit = Integer(chat_agent_env("PIDS", "256"))
     def chat_agent_tmpfs_size = chat_agent_env("TMPFS", "256m")
     def chat_agent_mount_profile = chat_agent_env("MOUNT_PROFILE", Syrus::Host::Settings.coworker_environment_policy.dig("scratch", "profile"))

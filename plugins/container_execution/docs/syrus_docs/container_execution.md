@@ -36,10 +36,21 @@ The backend maps the execution request onto the container invocation:
 - grader commands also get every `SYRUS_CONTAINER_EXECUTION_READ_ONLY_PATHS`
   directory, read-only at the same path.
 
-Each container is named and runs under an init process. A command that exits
-on its own is removed by `--rm`. When a timeout, a stop, or an operator kill
-ends the Docker client instead, Syrus removes the container by name, so a
-killed command does not keep running unsupervised.
+Every container runs as a non-root user (graders as
+`SYRUS_CONTAINER_EXECUTION_GRADER_USER`, default `1000:1000`) with all Linux
+capabilities dropped, `no-new-privileges`, and an init process. When a command
+times out or is stopped, its container is removed, so a killed command does
+not keep running unsupervised.
+
+There are two ways to launch containers:
+
+- **Through the execution broker** (recommended). Set
+  `SYRUS_CONTAINER_EXECUTION_BROKER`, and the worker never touches Docker: a
+  broker beside it holds the daemon and starts only containers its policy
+  allows. Bind sources must lie under the broker's configured directories.
+  Pinned runtime images and built devcontainers are not available this way.
+- **With the Docker CLI**, when the worker itself may use a daemon. This needs
+  `SYRUS_CONTAINER_EXECUTION_HOST_PATHS` for every bind source.
 
 Chat agent containers receive exactly the turn checkout and that chat's
 provider-specific agent home as writable bind mounts, the authorized MCP socket
@@ -54,6 +65,15 @@ changes; the container and tmpfs are removed after every turn.
 
 Configuration:
 
+- `SYRUS_CONTAINER_EXECUTION_BROKER`: the execution broker's address,
+  `unix:/path/to/broker.sock` or `http://host:port`. When set, every command
+  runs through the broker.
+- `SYRUS_CONTAINER_EXECUTION_BROKER_TOKEN_FILE` or
+  `SYRUS_CONTAINER_EXECUTION_BROKER_TOKEN`: the broker's token. The file form
+  also reaches the chat-confinement capability probe, which runs with a
+  minimal environment.
+- `SYRUS_CONTAINER_EXECUTION_GRADER_USER`: numeric `uid:gid` graders run as,
+  default `1000:1000`. Root is refused.
 - `SYRUS_CONTAINER_EXECUTION_IMAGE`: container image used for grader commands.
 - `SYRUS_CONTAINER_EXECUTION_DEVCONTAINER`: opt in to repository seed images.
   When true, Syrus reads `.devcontainer/devcontainer.json` and then

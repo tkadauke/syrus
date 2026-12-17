@@ -55,9 +55,12 @@ module ContainerExecution
     def with_image(&block)
       return with_requested_runtime_image(&block) if requested_runtime_image
 
-      spec = devcontainer_spec
+      spec = devcontainer
       return yield Configuration.image unless spec
+      # The broker pulls into its own daemon; the worker has none to pull into.
+      return yield spec.image if spec.image && Configuration.broker?
       return yield pull(spec.image, spec) if spec.image
+      raise BuildError, "building a devcontainer is not supported through the execution broker" if Configuration.broker?
 
       unless @images.available?
         raise BuildError,
@@ -65,6 +68,24 @@ module ContainerExecution
       end
 
       with_published_image(spec, &block)
+    end
+
+    # The repository's devcontainer declaration, when one applies.
+    def devcontainer
+      return unless Configuration.devcontainer_enabled? && request.job&.repository
+
+      if request.workflow
+        artifact = request.workflow.artifact(WorkflowArtifactContributor::ARTIFACT_KEY)
+        return unless artifact.present?
+
+        return DevcontainerSpec::Result.new(
+          config: artifact.fetch("config"),
+          source: artifact.fetch("source"),
+          revision: artifact.fetch("revision")
+        )
+      end
+
+      DevcontainerSpec.for_job(request.job)
     end
 
     private
@@ -86,22 +107,6 @@ module ContainerExecution
         validate_runtime_abi: true) { |reference| yield reference }
     end
 
-    def devcontainer_spec
-      return unless Configuration.devcontainer_enabled? && request.job&.repository
-
-      if request.workflow
-        artifact = request.workflow.artifact(WorkflowArtifactContributor::ARTIFACT_KEY)
-        return unless artifact.present?
-
-        return DevcontainerSpec::Result.new(
-          config: artifact.fetch("config"),
-          source: artifact.fetch("source"),
-          revision: artifact.fetch("revision")
-        )
-      end
-
-      DevcontainerSpec.for_job(request.job)
-    end
 
     # Externally declared images keep the reference the repository wrote. The
     # immutable digest the engine holds for it is recorded on the Workflow so
