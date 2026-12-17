@@ -1252,7 +1252,10 @@ class Workflow < ApplicationRecord
   end
 
   def default_user_from_job
-    self.user ||= job&.owner_user || job&.user
+    # Share the Job's own user object when it is also the execution owner so
+    # in-memory updates to that record stay visible; only load owner_user when
+    # execution ownership has been taken over by a different user.
+    self.user ||= job && (job.owner_user_id.nil? || job.owner_user_id == job.user_id ? job.user : job.owner_user)
   end
 
   def default_provider_account
