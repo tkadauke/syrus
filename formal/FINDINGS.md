@@ -12834,7 +12834,33 @@ Later commits, checked through main `cb5b006575` (two merge trains):
 
   Rebased onto main `af8c44599a` (clean).
 
-Checked through main `af8c44599a`. Each loop iteration continues from there:
+- **`af8c44599a..e46a17b149`** (release-pipeline hardening, the full-suite
+  fixes after the rebase, dependency bumps, conformance spec speed-ups,
+  provider-routing trigger objects, permission serialization dedup, Solid
+  Queue run-job query). Every mirrored method still matches.
+  - **MergeExclusion conformance was weakened by a speed-up** -- fixed. The
+    rewritten `holder` attributed any held lock that matched no writer's
+    unit to the emergency writer, without the old check that the holding
+    unit's kind is `emergency_land`. A lock taken under a wrong or foreign
+    unit would have read as the emergency lander's instead of failing the
+    comparison. The single SQL read now joins `work_units.kind`, keeping the
+    speed-up (8 examples, 72 s).
+  - LiteralEdit conformance speed-up: replaces setup (the file write) and a
+    panel-ownership lookup outside the model; every edit still goes through
+    the real MCP tool. No weakening.
+  - Permission fingerprint: `canonical` was removed in one commit and
+    restored as `Permissions::CanonicalJson.value` in the next; both landed
+    in one merge-train bundle, so main never raised. The output is
+    byte-identical (`JSON.generate` already renders symbols as strings), so
+    existing fingerprints and deduplication keys still match.
+  - Solid Queue run-job query: the reconciler now filters queue jobs to its
+    root Runs in SQL; the parse after it is unchanged, so it sees the same
+    set. No engine invariant.
+  - `TcpPortAvailability` probes loopback too (macOS wildcard-bind quirk).
+  - Provider-routing triggers: behaviour-preserving refactor, covered by
+    model specs. Not modelled.
+
+Checked through main `e46a17b149`. Each loop iteration continues from there:
 new commits on `origin/main` that are not this branch's, their invariants,
 and a proof or a counterexample and fix for each.
 

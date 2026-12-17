@@ -39,17 +39,21 @@ RSpec.describe "MergeExclusion model conformance" do
     # This runs after every one of the 27,552 model turns. Read the same
     # persisted lock state without constructing an Active Record relation and
     # result object for every observation.
+    # The emergency writer's unit is created inside the lander, so it is
+    # matched by the holding unit's kind; a lock held by any other unknown
+    # unit must stay unattributed (nil) and fail the comparison.
     connection = WorkUnitLock.connection
-    work_unit_id = connection.select_value(<<~SQL.squish)
-      SELECT work_unit_id FROM work_unit_locks
-      WHERE released_at IS NULL AND lock_key = #{connection.quote(key)}
+    work_unit_id, work_unit_kind = connection.select_rows(<<~SQL.squish).first
+      SELECT work_unit_locks.work_unit_id, work_units.kind FROM work_unit_locks
+      INNER JOIN work_units ON work_units.id = work_unit_locks.work_unit_id
+      WHERE work_unit_locks.released_at IS NULL AND work_unit_locks.lock_key = #{connection.quote(key)}
       LIMIT 1
     SQL
-    work_unit_id = work_unit_id.to_i if work_unit_id
     return nil unless work_unit_id
 
+    work_unit_id = work_unit_id.to_i
     writers.index { |writer| writer[:unit_id] == work_unit_id } ||
-      writers.index { |writer| writer[:kind] == "emergency_land" }
+      (work_unit_kind == "emergency_land" ? writers.index { |writer| writer[:kind] == "emergency_land" } : nil)
   end
 
   # Records one model event and pauses the writer until its next turn.
