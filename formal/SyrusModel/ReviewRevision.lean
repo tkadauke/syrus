@@ -3,8 +3,17 @@
 
 Derived from recent main commits (the Review workspace plugin, "Harden Review
 workspace freshness"). The workspace sends `expected_revision: job.revision`
-with approve and feedback, and the app API rejects a mismatch
-(`Api::V1::App::BaseController#reject_stale_job_revision?`).
+with approve and feedback, and the app API rejects a mismatch. Feedback
+(`JobsController#chat_feedback`) goes through
+`Api::V1::App::BaseController#reject_stale_job_revision?` (`accepted`).
+Approve (`JobLifecycleController#approve`) passes `expected_revision` into
+`Jobs::ApprovalCommand.call`; `ApprovalCommand#persist` checks it under the Job
+row lock, after the idempotent-replay check: an approval already applied
+(recorded, Job approved/landing/closed) is `:already_applied` whatever the
+revision, otherwise a mismatch is `:stale` (409 `stale_job`), otherwise the
+approval lands on the current diff (`approvePersist`). A blank
+`expected_revision` (`none`) skips the check: it is opt-in; only the Review
+workspace sends it (the Job page, CLI and MCP paths do not).
 
 The revision is `Job#entity_revision` (`Revisionable`): incremented on every
 save of the Job row. Callback-skipping writes (`update_column(s)`) leave it
@@ -17,7 +26,18 @@ and may change the diff; a `columnWrite` changes neither (the audited
 assumption `columnWrite` never touches the diff is built into the type).
 Proved: if the revision the operator saw is still current when the decision
 arrives, the diff is exactly the one they reviewed
-(`same_revision_same_diff`). No bug found.
+(`same_revision_same_diff`, `accepted_acts_on_reviewed_diff`). A blank
+revision carries no such guarantee (`blank_counterexample`). An approve that
+lands acts on the reviewed diff, whatever was saved between the review and the
+row lock (`approve_acts_on_reviewed_diff`); a replay of an applied approval is
+a no-op (`approve_replay_noop`).
+
+History: the controller used to check the revision (and `applied?`) itself
+before `persist` took the lock, and `persist` did not recheck it
+(`approveAcceptedBefore`, `approveActs`). A save between the two
+(`approve_check_then_act_counterexample`), or an unapprove between a replay's
+`applied?` and the lock (`approve_replay_counterexample`), let the approval
+land on a diff the operator did not review.
 -/
 
 namespace SyrusModel
@@ -64,13 +84,106 @@ theorem same_revision_same_diff (j : JobState) (es : List Event)
       omega
     | columnWrite => exact ih j h
 
-/-- The guard: a decision carrying the reviewed revision is accepted only if
-    that revision is still current, and then it acts on the reviewed diff. -/
-def accepted (reviewed : JobState) (current : JobState) : Bool := current.revision == reviewed.revision
+/-- `reject_stale_job_revision?` (negated): a blank `expected_revision` is
+    accepted; otherwise the revision must still be current. -/
+def accepted (expected : Option Nat) (current : JobState) : Bool :=
+  match expected with
+  | none => true
+  | some r => current.revision == r
 
 theorem accepted_acts_on_reviewed_diff (j : JobState) (es : List Event)
-    (h : accepted j (run j es) = true) : (run j es).diff = j.diff :=
+    (h : accepted (some j.revision) (run j es) = true) : (run j es).diff = j.diff :=
   same_revision_same_diff j es (by simpa [accepted] using h)
+
+/-- A blank revision is accepted whatever happened since the review. -/
+theorem blank_counterexample :
+    let j : JobState := ⟨0, 0⟩
+    accepted none (run j [.save 1]) = true ∧ (run j [.save 1]).diff ≠ j.diff := by
+  decide
+
+/-- What `ApprovalCommand#persist` returns to the approve endpoint. -/
+inductive Outcome where
+  /-- `:already_applied`: an idempotent replay; nothing new is recorded. -/
+  | alreadyApplied
+  /-- `:stale`: the expected revision is not current under the lock (409). -/
+  | stale
+  /-- `:approved`: the approval lands on this diff. -/
+  | approved (diff : Nat)
+  deriving DecidableEq, Repr
+
+/-- `ApprovalCommand#persist` under the Job row lock, with `expected_revision`
+    passed in: `applied` is `applied_to_durable_job?` read under the lock,
+    `current` is the Job row as locked. -/
+def approvePersist (expected : Option Nat) (applied : Bool) (current : JobState) : Outcome :=
+  if applied then .alreadyApplied
+  else match expected with
+    | none => .approved current.diff
+    | some r => if current.revision = r then .approved current.diff else .stale
+
+/-- The controller's inline check before the fix; `applied` is
+    `Jobs::ApprovalCommand.applied?` read at check time, before the lock. -/
+def approveAcceptedBefore (expected : Option Nat) (current : JobState) (applied : Bool) : Bool :=
+  match expected with
+  | none => true
+  | some r => current.revision == r || applied
+
+/-- `ApprovalCommand#persist` under the row lock before the fix:
+    `:already_applied` (no new approval) when the approval is applied at that
+    moment, otherwise the approval lands on the diff current then, with no
+    revision recheck. -/
+def approveActs (applied : Bool) (current : JobState) : Option Nat :=
+  if applied then none else some current.diff
+
+/-- A replay of an applied approval is `:already_applied`, whatever the
+    revision, both now and before the fix. -/
+theorem approve_replay_noop (expected : Option Nat) (current : JobState) :
+    approvePersist expected true current = .alreadyApplied ∧ approveActs true current = none :=
+  ⟨rfl, rfl⟩
+
+/-- An approve carrying the revision the operator reviewed lands only on the
+    reviewed diff, whatever happened between the review and the row lock
+    (`es`): there is no window left between a check and the act. -/
+theorem approve_acts_on_reviewed_diff (j : JobState) (es : List Event)
+    (applied : Bool) (d : Nat)
+    (hact : approvePersist (some j.revision) applied (run j es) = .approved d) : d = j.diff := by
+  unfold approvePersist at hact
+  cases applied with
+  | true => simp at hact
+  | false =>
+    by_cases hr : (run j es).revision = j.revision
+    · simp [hr] at hact
+      rw [← hact, same_revision_same_diff j es hr]
+    · simp [hr] at hact
+
+/-- A save after the review makes the approve `:stale`, unless the approval is
+    already applied. -/
+theorem approve_stale_after_save (j : JobState) (es : List Event) (d : Nat) :
+    approvePersist (some j.revision) false (run j (.save d :: es)) = .stale := by
+  have := run_revision_ge (step j (.save d)) es
+  have hne : (run j (.save d :: es)).revision ≠ j.revision := by
+    simp only [run, List.foldl, step] at this ⊢; omega
+  simp [approvePersist, hne]
+
+/-- Record of the bug: a stale approve accepted as a replay (applied at check
+    time), then unapproved before the lock, landed on a changed diff. The fixed
+    `persist` answers `:stale` instead. -/
+theorem approve_replay_counterexample :
+    let j : JobState := ⟨0, 0⟩
+    let c := run j [.save 1]
+    (approveAcceptedBefore (some j.revision) c true = true ∧ approveActs false c = some 1 ∧
+      1 ≠ j.diff) ∧
+      approvePersist (some j.revision) false c = .stale := by
+  decide
+
+/-- Record of the bug: fresh at check time, then a save before the lock, and
+    the approval landed on a diff the operator never saw. The fixed `persist`
+    answers `:stale` instead. -/
+theorem approve_check_then_act_counterexample :
+    let j : JobState := ⟨0, 0⟩
+    (approveAcceptedBefore (some j.revision) j false = true ∧
+      approveActs false (run j [.save 1]) = some 1 ∧ 1 ≠ j.diff) ∧
+      approvePersist (some j.revision) false (run j [.save 1]) = .stale := by
+  decide
 
 end ReviewRevision
 end SyrusModel

@@ -915,6 +915,19 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     )
   end
 
+  it "refuses an approval for a revision the Job has moved past" do
+    job.update!(state: "implemented")
+    finish_work_units_for(job)
+    stale_revision = job.entity_revision
+    job.update!(branch_name: "moved-after-review")
+
+    post app_job_path(job, "approve"), params: { expected_revision: stale_revision }, as: :json
+
+    expect(response).to have_http_status(:conflict)
+    expect(parse_body.dig("error", "code")).to eq("stale_job")
+    expect(job.reload).to be_implemented
+  end
+
   it "accepts a stale retry when that user's approval already committed" do
     job.update!(state: "implemented")
     finish_work_units_for(job)

@@ -10,6 +10,7 @@ module Jobs
       def transitioned? = status == :approved
       def already_applied? = status == :already_applied
       def retryable? = status == :retryable
+      def stale? = status == :stale
     end
 
     RETRYABLE_DATABASE_ERRORS = [
@@ -18,8 +19,14 @@ module Jobs
       ActiveRecord::ConnectionNotEstablished
     ].freeze
 
-    def self.call(job:, user:, via: "operator", evidence: {}, perform_side_effects: true, require_auto_merge: false)
-      new(job:, user:, via:, evidence:, perform_side_effects:, require_auto_merge:).call
+    # expected_revision: the Job revision the approver reviewed. Checked under
+    # the row lock, after the idempotent-replay check, so a save between the
+    # caller reading the Job and the lock cannot put the approval on a diff
+    # nobody reviewed (formal/SyrusModel/ReviewRevision.lean,
+    # approve_check_then_act_counterexample). nil skips the check.
+    def self.call(job:, user:, via: "operator", evidence: {}, perform_side_effects: true, require_auto_merge: false,
+      expected_revision: nil)
+      new(job:, user:, via:, evidence:, perform_side_effects:, require_auto_merge:, expected_revision:).call
     end
 
     def self.applied?(job:, user:)
@@ -28,7 +35,8 @@ module Jobs
         durable.approval_recorded? && durable.state.in?(%w[approved landing closed])
     end
 
-    def initialize(job:, user:, via:, evidence:, perform_side_effects:, require_auto_merge:)
+    def initialize(job:, user:, via:, evidence:, perform_side_effects:, require_auto_merge:, expected_revision: nil)
+      @expected_revision = expected_revision
       @job = job
       @user = user
       @via = via
@@ -58,6 +66,10 @@ module Jobs
         @job.reload(lock: true)
         if applied_to_durable_job?
           status = :already_applied
+          next
+        end
+        if @expected_revision && @expected_revision != @job.entity_revision
+          status = :stale
           next
         end
 

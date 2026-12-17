@@ -85,6 +85,36 @@ RSpec.describe Jobs::ApprovalCommand do
     expect(LandingQueueProcessor).not_to have_received(:try_land!)
   end
 
+  # The reviewed revision is checked under the row lock, so a save between the
+  # caller reading the Job and the lock cannot put the approval on a diff
+  # nobody reviewed (formal/SyrusModel/ReviewRevision.lean).
+  describe "expected_revision" do
+    it "approves the revision the approver reviewed" do
+      result = described_class.call(job:, user:, expected_revision: job.reload.entity_revision)
+
+      expect(result.status).to eq(:approved)
+    end
+
+    it "refuses when the Job changed after the approver read it" do
+      reviewed = job.reload.entity_revision
+      Job.find(job.id).update!(branch_name: "changed-after-review")
+
+      result = described_class.call(job:, user:, expected_revision: reviewed)
+
+      expect(result).to be_stale
+      expect(job.reload).to be_implemented
+      expect(job.job_approvals).to be_empty
+      expect(LandingQueueProcessor).not_to have_received(:try_land!)
+    end
+
+    it "still reports a replay of an applied approval as already applied" do
+      reviewed = job.reload.entity_revision
+      described_class.call(job:, user:)
+
+      expect(described_class.call(job: job.reload, user:, expected_revision: reviewed).status).to eq(:already_applied)
+    end
+  end
+
   it "does not treat an approval withdrawn by competing feedback as committed" do
     described_class.call(job:, user:, perform_side_effects: false)
     job.reload.unapprove!

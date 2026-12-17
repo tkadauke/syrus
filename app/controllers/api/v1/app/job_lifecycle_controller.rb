@@ -336,12 +336,9 @@ module Api
         def approve
           job = find_mutable_job
           return unless authorize_job_mutation!(job)
-          if params[:expected_revision].present? && params[:expected_revision].to_i != job.reload.entity_revision &&
-              !Jobs::ApprovalCommand.applied?(job:, user: Current.user)
-            return render_error("stale_job", I18n.t("api.base.stale_job"), status: :conflict)
-          end
-
-          result = Jobs::ApprovalCommand.call(job:, user: Current.user, require_auto_merge: true)
+          expected_revision = params[:expected_revision].presence&.to_i
+          result = Jobs::ApprovalCommand.call(job:, user: Current.user, require_auto_merge: true, expected_revision:)
+          return render_error("stale_job", I18n.t("api.base.stale_job"), status: :conflict) if result.stale?
           if result.retryable?
             return render_error("approval_retryable", lifecycle_t("approval_retryable"), status: :service_unavailable)
           end
