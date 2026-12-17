@@ -39,9 +39,13 @@ module RuntimeSessions
     # Keyed by database as well as session id: parallel test workers each run
     # their own database, whose ids all start at 1, so one worker's session 1
     # must not hold another's barrier.
-    def with_local_lock
+    def lock_directory
       database = ActiveRecord::Base.connection_db_config.database.to_s
-      directory = Rails.root.join("tmp", "runtime_operation_locks", Digest::SHA256.hexdigest(database)[0, 16])
+      Rails.root.join("tmp", "runtime_operation_locks", Digest::SHA256.hexdigest(database)[0, 16])
+    end
+
+    def with_local_lock
+      directory = lock_directory
       FileUtils.mkdir_p(directory)
       File.open(directory.join("#{@runtime_session.id}.lock"), File::RDWR | File::CREAT, 0o600) do |file|
         acquire_local_lock!(file)
