@@ -344,22 +344,54 @@ module Syrus
       manifests(root).flat_map { |manifest| update_manifest!(root, manifest) }
     end
 
+    # Records each mirror's current hash. When every mirror already has a
+    # `sha:` line, only those lines are rewritten, in place, so the hand-written
+    # rest of the manifest (folded notes, comments) keeps its form; a manifest
+    # with nothing to record is not written at all. Only a mirror with no hash
+    # yet makes it dump the whole document.
     def update_manifest!(root, manifest)
       path = Pathname.new(root).join(manifest.path)
-      raw = path.read
+      raw = path.read(encoding: "UTF-8")
       data = YAML.safe_load(raw)
       changed = []
+      shas = []
+      missing = false
       data.fetch("models").each do |entry|
         entry.fetch("mirrors").each do |mirror|
           record = build_mirror(entry, mirror, manifest)
           sha = current_sha(root, record) || raise(ArgumentError, "#{record.label} not found")
+          missing ||= !mirror.key?("sha")
           changed << record unless sha == mirror["sha"]
           mirror["sha"] = sha
+          shas << sha
         end
       end
-      leading = raw.lines.take_while { |line| line.start_with?("#") }.join
-      path.write((leading.empty? ? header : leading) + data.to_yaml.delete_prefix("---\n"))
+      return changed if changed.empty? && !missing
+
+      in_place = !missing && rewrite_sha_lines(raw, shas)
+      if in_place
+        path.write(in_place)
+      else
+        leading = raw.lines.take_while { |line| line.start_with?("#") }.join
+        path.write((leading.empty? ? header : leading) + data.to_yaml.delete_prefix("---\n"))
+      end
       changed
+    end
+
+    SHA_LINE = /\A(\s+)sha: \S+\s*\z/
+
+    # The `sha:` lines in document order are the mirrors' hashes in order; nil
+    # when the counts disagree, so the caller falls back to a full dump.
+    def rewrite_sha_lines(raw, shas)
+      lines = raw.lines
+      indexes = lines.each_index.select { |index| lines[index].chomp.match?(SHA_LINE) }
+      return unless indexes.size == shas.size
+
+      indexes.zip(shas).each do |index, sha|
+        indent = lines[index][SHA_LINE, 1]
+        lines[index] = "#{indent}sha: #{sha}\n"
+      end
+      lines.join
     end
 
     def header

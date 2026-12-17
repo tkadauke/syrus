@@ -192,6 +192,43 @@ RSpec.describe "Lean model mirrors" do
       expect(described_class.current_sha(@dir, described_class.mirrors(@dir).first)).to eq(described_class.mirrors(@dir).first.sha)
     end
 
+    # The manifests carry hand-written folded notes; update! re-dumped the
+    # whole document, rewriting every manifest it touched.
+    it "rewrites only the sha lines on update and leaves an up-to-date manifest untouched" do
+      write_source(":fast")
+      write_manifest
+      described_class.update!(@dir)
+      sha = described_class.mirrors(@dir).first.sha
+      manifest = @dir.join("formal/mirrors.yml")
+      manifest.write(<<~YAML)
+        # A hand-written header.
+        models:
+        - model: Widget.lean
+          mirrors:
+          - path: app/widget.rb
+            owner: Widget
+            method: spin
+            sha: #{sha}
+          conformance:
+            mode: none
+            reason: >
+              A folded note
+              over two lines.
+      YAML
+      before = manifest.read
+      mtime = manifest.mtime
+
+      expect(described_class.update!(@dir)).to be_empty
+      expect(manifest.read).to eq(before)
+      expect(manifest.mtime).to eq(mtime)
+
+      write_source(":slow")
+      expect(described_class.update!(@dir).map(&:method)).to eq([ "spin" ])
+      new_sha = described_class.mirrors(@dir).first.sha
+      expect(new_sha).not_to eq(sha)
+      expect(manifest.read).to eq(before.sub("sha: #{sha}", "sha: #{new_sha}"))
+    end
+
     it "picks the method of the named class, not a same-named one elsewhere" do
       write_source(":fast")
       write_manifest
