@@ -132,6 +132,39 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     expect(WorkUnits::Launcher).not_to have_received(:start!)
   end
 
+  it "does not rebind a running zero-Run workflow" do
+    workflow = blocked_workflow
+    workflow.update!(state: "running")
+
+    result = described_class.claim!(job: job, user: claimant)
+
+    expect(result.execution_unchanged_reason).to eq("execution_already_started")
+    expect(job.reload).to have_attributes(
+      claimed_by_user: claimant,
+      owner_user: creator,
+      agent_provider: "claude"
+    )
+    expect(workflow.reload).to have_attributes(
+      user: creator,
+      agent_provider: "claude",
+      provider_account: creator_account
+    )
+    expect(WorkUnits::Launcher).not_to have_received(:start!)
+  end
+
+  it "locks the workflow before deciding whether execution has started" do
+    workflow = blocked_workflow
+    service = described_class.new(job: job, execution_user: claimant)
+    allow(service).to receive(:active_workflow).and_return(workflow)
+    runs = workflow.runs
+    allow(workflow).to receive(:runs).and_return(runs)
+
+    expect(workflow).to receive(:lock!).ordered.and_call_original
+    expect(runs).to receive(:exists?).at_least(:once).ordered.and_call_original
+
+    service.claim!
+  end
+
   it "re-evaluates admission after explicitly assigning a zero-Run workflow owner" do
     workflow = blocked_workflow
 
