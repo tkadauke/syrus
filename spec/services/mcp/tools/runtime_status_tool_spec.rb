@@ -85,7 +85,7 @@ RSpec.describe Mcp::Tools::RuntimeStatusTool do
     body = payload(call(session_id: session.id))
 
     expect(body).to include(state: "failed", last_error: a_string_including("exceeded its durable deadline"))
-    expect(body[:operation]).to include(state: "timed_out", outcome: "abandoned_after_restart")
+    expect(body[:operation]).to include(state: "timed_out", outcome: "provider_deadline_exceeded")
     expect(lease.reload.state).to eq("released")
     expect(session.reload.runtime_operation_logs.last.fetch("message")).to include("reconciliation released the fence")
   end
@@ -106,6 +106,28 @@ RSpec.describe Mcp::Tools::RuntimeStatusTool do
 
     expect(body).to include(state: "building", last_error: nil)
     expect(body[:operation]).to include(id: "live-on-another-worker", state: "active")
+    expect(session.reload.runtime_operation_logs).to be_empty
+  end
+
+  it "keeps a slow operation fenced after the caller wait even without a recent heartbeat" do
+    session = RuntimeSession.create!(
+      repository: repository, chat_session: chat_session, workspace_ref: "a",
+      provider_key: "browser", display_name: "Browser", state: "building",
+      metadata: {
+        "runtime_operation" => {
+          "id" => "slow-provider", "kind" => "build", "state" => "active",
+          "caller_timeout_at" => 1.minute.ago.iso8601,
+          "deadline_at" => 3.minutes.from_now.iso8601,
+          "heartbeat_at" => 1.minute.ago.iso8601,
+          "executor_id" => RuntimeSessions::Operation::EXECUTOR_ID
+        }
+      }
+    )
+
+    body = payload(call(session_id: session.id))
+
+    expect(body).to include(state: "building", last_error: nil)
+    expect(body[:operation]).to include(id: "slow-provider", state: "active")
     expect(session.reload.runtime_operation_logs).to be_empty
   end
 
