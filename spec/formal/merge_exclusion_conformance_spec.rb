@@ -178,9 +178,9 @@ RSpec.describe "MergeExclusion model conformance" do
     # isolation stays exact without repeating the same association queries for
     # each of its three writers.
     run_ids = writers.filter_map { |writer| writer[:run_id] }
-    runs = Run.includes(step: { workflow: [ { job: :repository }, :work_unit ] }).where(id: run_ids).index_by(&:id)
+    runs = Run.eager_load(step: { workflow: [ { job: :repository }, :work_unit ] }).where(id: run_ids).index_by(&:id)
     job_ids = writers.filter_map { |writer| writer[:job_id] }
-    jobs = Job.includes(:repository).where(id: job_ids).index_by(&:id)
+    jobs = Job.eager_load(:repository).where(id: job_ids).index_by(&:id)
     writers = writers.map do |writer|
       writer.merge(run: runs[writer[:run_id]], job: jobs[writer[:job_id]]).compact
     end
