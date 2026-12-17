@@ -5561,9 +5561,7 @@ describe("Job Detail keyboard shortcuts", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
 
-    expect(
-      await screen.findByText("Approval was blocked by temporary database contention. No landing work started; try approving again.")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Approval was blocked by temporary database contention. No landing work started; try approving again.")).toBeInTheDocument()
     expect(screen.queryByText("Job command failed.")).not.toBeInTheDocument()
   })
 
@@ -5809,10 +5807,13 @@ describe("Job Detail notification confirmations", () => {
   it("opens an eligible approval confirmation without mutating on arrival", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Job approved." }))
     const payload = jobPayload({ job: { ...baseJob(), state: "implemented", summary_state: "implemented" } })
-    renderJobDetail({ ...payload, actions: { ...payload.actions, can_approve: true } }, {
-      initialEntry: "/app-shell/jobs/1?notification_action=approve",
-      showLocation: true
-    })
+    renderJobDetail(
+      { ...payload, actions: { ...payload.actions, can_approve: true } },
+      {
+        initialEntry: "/app-shell/jobs/1?notification_action=approve",
+        showLocation: true
+      }
+    )
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument())
     expect(screen.getByText("Approve this Job?")).toBeInTheDocument()
@@ -5824,13 +5825,16 @@ describe("Job Detail notification confirmations", () => {
   it("opens the server-selected retry confirmation without mutating on arrival", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retry started." }))
     const payload = jobPayload()
-    renderJobDetail({
-      ...payload,
-      actions: {
-        ...payload.actions,
-        retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/api/v1/app/jobs/1/retry_implementation" }
-      }
-    }, { initialEntry: "/app-shell/jobs/1?notification_action=retry" })
+    renderJobDetail(
+      {
+        ...payload,
+        actions: {
+          ...payload.actions,
+          retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/api/v1/app/jobs/1/retry_implementation" }
+        }
+      },
+      { initialEntry: "/app-shell/jobs/1?notification_action=retry" }
+    )
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument())
     expect(screen.getByText("Retry this Job from its currently eligible recovery point?")).toBeInTheDocument()

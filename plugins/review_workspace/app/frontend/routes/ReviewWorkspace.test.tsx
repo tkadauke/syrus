@@ -38,8 +38,7 @@ const jobApi = vi.hoisted(() => ({
   ),
   postJobCommand: vi.fn(async () => ({})),
   submitJobFeedback: vi.fn(async () => undefined),
-  isApprovalRetryableError: (error: unknown) =>
-    typeof error === "object" && error !== null && "code" in error && error.code === "approval_retryable"
+  isApprovalRetryableError: (error: unknown) => typeof error === "object" && error !== null && "code" in error && error.code === "approval_retryable"
 }))
 
 vi.mock("@app/api/jobs", () => jobApi)
@@ -1014,18 +1013,14 @@ describe("ReviewWorkspaceRoute", () => {
       workspaceRequests += 1
       return new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
     })
-    jobApi.postJobCommand.mockRejectedValueOnce(
-      new ApiError("Request failed with 503", { status: 503, code: "approval_retryable" })
-    )
+    jobApi.postJobCommand.mockRejectedValueOnce(new ApiError("Request failed with 503", { status: 503, code: "approval_retryable" }))
     renderRoute("/review/JOB-42")
     await screen.findByTestId("mobile-review-summary")
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
     fireEvent.click(screen.getByRole("button", { name: "Approve for landing" }))
 
-    expect(
-      await screen.findByText("Approval was blocked by temporary database contention. No landing work started; try approving again.")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Approval was blocked by temporary database contention. No landing work started; try approving again.")).toBeInTheDocument()
     expect(workspaceRequests).toBe(1)
     expect(screen.getByTestId("mobile-review-summary")).toBeInTheDocument()
   })
