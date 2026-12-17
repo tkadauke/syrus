@@ -513,9 +513,30 @@ RSpec.describe Mcp::Tools::AuthorizationSupport do
     it "keeps a tool's existing pending-action confirmation as its only approval boundary" do
       actor_tool = Mcp::Tools::CancelJobTool
 
-      expect(Permissions::AuthorizationRequest).not_to receive(:new)
+      expect { expect(described_class.pending_actor_approval(actor_tool, { chat_session: }, { job_id: 7 })).to be_nil }
+        .not_to change(ChatPendingAction, :count)
+    end
 
-      expect(described_class.pending_actor_approval(actor_tool, { chat_session: }, { job_id: 7 })).to be_nil
+    # A deny rule on a pending-action tool used to be skipped with the
+    # redundant ask, so the card was still created and the user could confirm
+    # what their own rule forbids (formal/SyrusModel/AskNeverApproves.lean).
+    it "still refuses a pending-action tool that a deny rule covers" do
+      entry = McpToolRegistry.entries(surface: :chat).find { |candidate| candidate.tool_name == "override_job_planned_execution" }
+      descriptor = entry.descriptor
+      job = Factories.job_record(user:, repository:)
+      arguments = { job_id: job.id }
+      gate = -> { described_class.pending_actor_approval(entry.tool, { chat_session: }, arguments) }
+      expect(gate.call).to be_nil
+
+      PermissionRule.create!(
+        owner_user: user, created_by_user: user, updated_by_user: user, subject_selector_type: "interactive_chat",
+        subject_role_keys: [], capability: descriptor.capability, operation: descriptor.operation,
+        resource_type: descriptor.resource_scope.type.to_s, resource_scope: {}, constraints: {}, policy: "deny",
+        policy_layer: "instance", source: "operator", provenance: {}, delegable: true
+      )
+
+      expect { gate.call }.to raise_error(described_class::AuthorizationError, "permission policy denies this operation")
+      expect(ChatPendingAction.count).to eq(0)
     end
 
     it "fails a denied ordinary chat invocation closed with the policy explanation" do

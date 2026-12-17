@@ -23,10 +23,7 @@ module Permissions
     end
 
     def call
-      authorization = Management.new(context.user).authorize(
-        descriptor:, role: context.role, resource_scope: descriptor.resource_scope_for(arguments), arguments:,
-        context: evaluation_context
-      )
+      authorization = evaluate
       decision = authorization.decision
       raise Mcp::Tools::AuthorizationSupport::AuthorizationError, "permission policy denies this operation" if decision.deny?
       return Result.new(request: nil, decision:) unless request_on_ask
@@ -38,7 +35,17 @@ module Permissions
       Result.new(request: create_request(decision), decision:)
     end
 
+    # The policy decision alone: evaluates, never raises, creates nothing.
+    def decision = evaluate.decision
+
     private
+
+    def evaluate
+      Management.new(context.user).authorize(
+        descriptor:, role: context.role, resource_scope: descriptor.resource_scope_for(arguments), arguments:,
+        context: evaluation_context
+      )
+    end
 
     attr_reader :context, :descriptor, :arguments, :purpose, :action, :payload, :force_request, :request_on_ask
 

@@ -211,8 +211,17 @@ module Mcp::Tools
         # A tool whose result is itself a PendingAction already stops at the
         # established operator-confirmation boundary. Wrapping that tool call
         # in another authorization request hides its preflight and creates a
-        # redundant approval before the real action can even be reviewed.
-        return if pending_action_tool?(tool)
+        # redundant approval before the real action can even be reviewed. A
+        # rule's deny (the user's own, or a non-delegable ceiling) still
+        # refuses here instead of producing a card the user could confirm
+        # (formal/SyrusModel/AskNeverApproves.lean,
+        # chat_pending_action_ignores_deny). A deny with no deciding rule -- an
+        # unresolvable resource, a role default -- stays the tool's to explain.
+        if pending_action_tool?(tool)
+          decision = Permissions::AuthorizationRequest.new(context:, descriptor:, arguments:).decision
+          raise AuthorizationError, "permission policy denies this operation" if decision.deny? && decision.decisive_rule
+          return
+        end
         if claimed_actor_invocation_authorizes?(descriptor, context, server_context, arguments, tool)
           mark_actor_invocation_authorized!(server_context, descriptor, arguments, tool)
           return
