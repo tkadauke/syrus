@@ -46,7 +46,7 @@ module MobileDevices
     end
 
     def approve
-      return unless writable?
+      return unless policy.review?
       return unless job.implemented? && !job.approved? && !job.investigation?
       return unless job.can_add_job_approval?(user)
 
@@ -54,7 +54,7 @@ module MobileDevices
     end
 
     def retry_job
-      return unless writable?
+      return unless policy.manage_execution?
       retry_actions = App::JobRetryActions.for(job)
       return if retry_actions[:implementation].blank? && retry_actions[:failed_step].blank?
 
@@ -65,6 +65,6 @@ module MobileDevices
       { id: id, entity_id: job.id.to_s }
     end
 
-    def writable? = JobPolicy.new(user, job).write?
+    def policy = @policy ||= JobPolicy.new(user, job)
   end
 end

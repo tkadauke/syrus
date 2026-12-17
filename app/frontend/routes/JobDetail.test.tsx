@@ -190,6 +190,27 @@ describe("JobDetailView", () => {
     expect(container.querySelectorAll("section.bg-surface").length).toBeGreaterThanOrEqual(2)
   })
 
+  it("renders execution configuration as immutable values without hiding read-only details", () => {
+    renderJobDetail(
+      jobPayload({
+        actions: {
+          ...jobPayload().actions,
+          can_manage_execution: false,
+          can_review: true,
+          can_claim: true,
+          can_approve: true
+        },
+        job: { ...baseJob(), priority: "high", stack_base: "main" }
+      })
+    )
+
+    expect(screen.queryByRole("combobox", { name: "Priority" })).not.toBeInTheDocument()
+    expect(screen.getByText("high")).toBeInTheDocument()
+    expect(screen.getByText("main")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Routing for this job" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add dependency" })).not.toBeInTheDocument()
+  })
+
   it("shows authorization requests associated with the Job", () => {
     renderJobDetail(
       jobPayload({
@@ -6114,6 +6135,9 @@ function jobPayload(overrides: Partial<JobDetailPayload> = {}): JobDetailPayload
     feature_flags: { terminal: false },
     actions: {
       can_write: true,
+      can_manage_execution: true,
+      can_review: true,
+      can_administer: false,
       can_start: false,
       can_release_from_backlog: false,
       can_poll_feedback: false,

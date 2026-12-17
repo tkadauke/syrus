@@ -2,19 +2,36 @@
 # applies enabled per-origin restrictions through Job.visible_to. Global admins
 # bypass origin restrictions entirely.
 #
-# Mutation actions (approve, retry, cancel, submit chat feedback) require
-# #write?: the creator, a global admin, or a write-tier-or-higher
-# RepositoryMembership on the Job's repository.
+# Job access deliberately separates execution ownership from repository-level
+# collaboration. Repository writers may review or claim visible work, but only
+# the effective execution owner (or an admin) may mutate its execution.
 class JobPolicy < ApplicationPolicy
   def show?
     admin? || visible?
   end
 
   def write?
-    return true if admin?
-    return false unless visible?
+    manage_execution?
+  end
 
-    owner? || record.repository.member_at_least?(user, "write")
+  def manage_execution?
+    admin? || (visible? && record.effective_owner_id == user&.id)
+  end
+
+  def review?
+    admin? || (visible? && record.repository.member_at_least?(user, "write"))
+  end
+
+  def claim?
+    review?
+  end
+
+  def unclaim?
+    visible? && record.claimed_by_user_id == user&.id
+  end
+
+  def administer?
+    admin?
   end
 
   # Scope intentionally does NOT bypass for admins: `Current.user.jobs` never
@@ -27,10 +44,6 @@ class JobPolicy < ApplicationPolicy
   end
 
   private
-
-  def owner?
-    record.user_id == user&.id
-  end
 
   def visible?
     Job.visible_to(user).exists?(id: record.id)
