@@ -63,12 +63,14 @@ app:
 #   s3:        access_key_id, secret_access_key
 #   sccache:   access_key_id, secret_access_key
 #   gitMirror: token
+#   containerExecution: token
 secrets:
   rails: syrus-rails
   mysql: syrus-mysql-password
   s3: syrus-minio
   sccache: syrus-sccache
   gitMirror: syrus-git-mirror-token
+  containerExecution: syrus-exec-broker-token
 
 # -- [environment] Attachment storage (S3-compatible).
 s3:
@@ -252,6 +254,50 @@ gitMirror:
     httpGet: {path: /healthz, port: 8080}
     initialDelaySeconds: 5
     periodSeconds: 10
+
+# Container execution: one Docker daemon and one execution broker per worker
+# node, so graders run in their own containers without any worker holding the
+# daemon. Workers reach the broker through a socket on the node and also need
+# the Container Execution plugin enabled in Syrus.
+containerExecution:
+  # -- [environment]
+  enabled: false
+  # -- [environment] Broker image.
+  repository: ghcr.io/tkadauke/syrus-plugin-container-execution
+  # -- [environment] Broker image tag. Pin it: the daemon restarts with the
+  # broker's DaemonSet, so tracking image.tag would restart it -- and drop
+  # every running container and the image cache's warm state -- on every
+  # deploy. Empty falls back to image.tag.
+  tag: ""
+  # -- [environment] The Docker daemon image, pinned for the same reason.
+  dockerImage: docker:29.9.3-dind
+  # -- [environment] Node directory for the daemon's images and containers.
+  # Exactly one daemon per node uses it, which is why this is a DaemonSet that
+  # never surges.
+  dataHostPath: /var/lib/syrus-exec-docker
+  # -- [environment] Node directory holding the broker's socket; mounted into
+  # the worker pods on the same node.
+  socketHostPath: /run/syrus-exec
+  # -- [environment] The daemon's MTU, below the cluster network's.
+  mtu: 1400
+  # -- [environment] Images the broker may run, by prefix.
+  allowedImagePrefixes: ghcr.io/tkadauke/
+  # -- [environment] Named Docker networks runs may join besides `none`.
+  networks: ""
+  # -- [environment] A kubernetes.io/dockerconfigjson Secret the broker pulls
+  # with. Empty uses the first imagePullSecret.
+  registryAuthSecret: ""
+  # -- [environment] Directories outside the workspace graders may read,
+  # mounted read-only at the same path.
+  readOnlyPaths: /syrus-home/.local/share/mise
+  # -- [environment]
+  affinity: {}
+  # -- [environment]
+  nodeSelector: {}
+  # -- [environment]
+  dockerResources: {}
+  # -- [environment]
+  brokerResources: {}
 
 mysql:
   # -- [environment] Off when the environment provides its own MySQL; then

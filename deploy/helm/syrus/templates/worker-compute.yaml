@@ -56,6 +56,7 @@ spec:
         - name: SOLID_QUEUE_SHUTDOWN_TIMEOUT
           value: {{ $pool.shutdownTimeoutSeconds | quote }}
         {{- include "syrus.gitMirrorEnv" $ | nindent 8 }}
+        {{- include "syrus.containerExecutionEnv" $ | nindent 8 }}
         - name: RSPEC_PROCESSES
           value: {{ $pool.rspecProcesses | quote }}
         securityContext:
@@ -79,6 +80,8 @@ spec:
         volumeMounts:
         - mountPath: /syrus-home
           name: worker-data
+        {{- include "syrus.containerExecutionMounts" $ | nindent 8 }}
       volumes:
       {{- include "syrus.workerDataVolume" $ | nindent 6 }}
+      {{- include "syrus.containerExecutionVolumes" $ | nindent 6 }}
 {{- end }}

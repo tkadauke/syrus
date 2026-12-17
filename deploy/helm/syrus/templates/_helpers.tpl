@@ -161,3 +161,43 @@ initContainers:
     path: {{ .Values.workers.homeHostPath }}
     type: DirectoryOrCreate
 {{- end -}}
+
+{{/*
+Worker wiring for container execution: the broker's socket on the node, the
+token as a file (so processes started with a scrubbed environment can read
+it), and the image graders run in.
+*/}}
+{{- define "syrus.containerExecutionEnv" -}}
+{{- if .Values.containerExecution.enabled }}
+- name: SYRUS_CONTAINER_EXECUTION_BROKER
+  value: unix:/run/syrus-exec/broker.sock
+- name: SYRUS_CONTAINER_EXECUTION_BROKER_TOKEN_FILE
+  value: /run/syrus-exec-token/token
+- name: SYRUS_CONTAINER_EXECUTION_IMAGE
+  value: {{ printf "%s:%s" .Values.image.workerRepository (include "syrus.image" .) }}
+- name: SYRUS_CONTAINER_EXECUTION_READ_ONLY_PATHS
+  value: {{ .Values.containerExecution.readOnlyPaths | quote }}
+{{- end }}
+{{- end -}}
+
+{{- define "syrus.containerExecutionMounts" -}}
+{{- if .Values.containerExecution.enabled }}
+- mountPath: /run/syrus-exec
+  name: exec-broker-socket
+- mountPath: /run/syrus-exec-token
+  name: exec-broker-token
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{- define "syrus.containerExecutionVolumes" -}}
+{{- if .Values.containerExecution.enabled }}
+- name: exec-broker-socket
+  hostPath:
+    path: {{ .Values.containerExecution.socketHostPath }}
+    type: DirectoryOrCreate
+- name: exec-broker-token
+  secret:
+    secretName: {{ .Values.secrets.containerExecution }}
+{{- end }}
+{{- end -}}

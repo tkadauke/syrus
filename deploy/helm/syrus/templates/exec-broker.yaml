@@ -1,0 +1,132 @@
+{{- if .Values.containerExecution.enabled }}
+{{- $fullname := include "syrus.fullname" . -}}
+{{- $ce := .Values.containerExecution -}}
+{{- $registryAuth := $ce.registryAuthSecret | default (first (.Values.imagePullSecrets | default (list ""))) -}}
+# One Docker daemon and one execution broker per worker node. The daemon is
+# privileged and reachable only by the broker, through a socket the two share
+# inside this pod; workers on the node talk to the broker, never the daemon.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $fullname }}-exec-broker
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      name: {{ $fullname }}-exec-broker
+  # Never surge: two daemons must not share one data directory.
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        name: {{ $fullname }}-exec-broker
+    spec:
+      {{- with $ce.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ce.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "syrus.imagePullSecrets" . | nindent 6 }}
+      containers:
+      - name: dockerd
+        image: {{ $ce.dockerImage }}
+        command: [dockerd-entrypoint.sh]
+        args:
+        - dockerd
+        - --host=unix:///run/docker-exec/docker.sock
+        - --data-root=/var/lib/docker
+        - --mtu={{ $ce.mtu }}
+        env:
+        - name: TZ
+          value: {{ .Values.timezone | quote }}
+        - name: DOCKER_TLS_CERTDIR
+          value: ""
+        securityContext:
+          privileged: true
+        {{- with $ce.dockerResources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        volumeMounts:
+        - mountPath: /var/lib/docker
+          name: docker-data
+        - mountPath: /run/docker-exec
+          name: docker-socket
+        # The workers' home at the workers' path, so bind sources need no
+        # translation.
+        - mountPath: /syrus-home
+          name: worker-data
+      - name: broker
+        image: {{ $ce.repository }}:{{ $ce.tag | default (include "syrus.image" .) }}
+        env:
+        - name: TZ
+          value: {{ .Values.timezone | quote }}
+        {{- include "syrus.secretEnv" (dict "name" "BROKER_TOKEN" "secret" .Values.secrets.containerExecution "key" "token") | nindent 8 }}
+        - name: DOCKER_HOST
+          value: unix:///run/docker-exec/docker.sock
+        - name: BROKER_LISTEN
+          value: unix:/run/syrus-exec/broker.sock
+        - name: BROKER_ROOTS
+          value: /syrus-home
+        - name: BROKER_ALLOWED_IMAGE_PREFIXES
+          value: {{ $ce.allowedImagePrefixes | quote }}
+        - name: BROKER_NETWORKS
+          value: {{ $ce.networks | quote }}
+        {{- if $registryAuth }}
+        - name: BROKER_REGISTRY_AUTH
+          value: /run/registry/.dockerconfigjson
+        {{- end }}
+        readinessProbe:
+          exec:
+            command: [/exec-broker, healthcheck]
+          periodSeconds: 10
+        livenessProbe:
+          exec:
+            command: [/exec-broker, healthcheck]
+          initialDelaySeconds: 120
+          periodSeconds: 30
+        {{- with $ce.brokerResources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        volumeMounts:
+        - mountPath: /run/docker-exec
+          name: docker-socket
+        - mountPath: /run/syrus-exec
+          name: broker-socket
+        # Read-only: the broker only resolves symlinks under it.
+        - mountPath: /syrus-home
+          name: worker-data
+          readOnly: true
+        {{- if $registryAuth }}
+        - mountPath: /run/registry
+          name: registry-auth
+          readOnly: true
+        {{- end }}
+      volumes:
+      - name: docker-data
+        hostPath:
+          path: {{ $ce.dataHostPath }}
+          type: DirectoryOrCreate
+      - name: docker-socket
+        emptyDir: {}
+      - name: broker-socket
+        hostPath:
+          path: {{ $ce.socketHostPath }}
+          type: DirectoryOrCreate
+      {{- include "syrus.workerDataVolume" . | nindent 6 }}
+      {{- if $registryAuth }}
+      - name: registry-auth
+        secret:
+          secretName: {{ $registryAuth }}
+      {{- end }}
+{{- end }}

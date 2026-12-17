@@ -208,6 +208,42 @@ RSpec.describe Deploy::HelmChartEquivalence do
       expect(home.dig("spec", "template", "spec", "terminationGracePeriodSeconds")).to eq(120)
     end
 
+    it "runs one Docker daemon and broker per node and wires every worker to it when container execution is on" do
+      docs, err = render("containerExecution.enabled=true", "containerExecution.tag=broker1")
+      expect(docs).not_to be_nil, err
+      broker = docs.find { |d| d.dig("metadata", "name") == "syrus-exec-broker" }
+      pod = broker.dig("spec", "template", "spec")
+      dockerd, broker_container = pod["containers"]
+
+      expect(broker["kind"]).to eq("DaemonSet")
+      # Two daemons must never share the node's data directory.
+      expect(broker.dig("spec", "updateStrategy", "rollingUpdate")).to eq("maxSurge" => 0, "maxUnavailable" => 1)
+      expect(dockerd.dig("securityContext", "privileged")).to be(true)
+      expect(broker_container["image"]).to eq("ghcr.io/tkadauke/syrus-plugin-container-execution:broker1")
+      expect(broker_container["securityContext"]).to be_nil
+      expect(broker_container["env"].find { |e| e["name"] == "BROKER_ROOTS" }["value"]).to eq("/syrus-home")
+      # The daemon sees the workers' home at the workers' path.
+      expect(dockerd["volumeMounts"]).to include("mountPath" => "/syrus-home", "name" => "worker-data")
+
+      workers = docs.select { |d| d.dig("metadata", "name").to_s.start_with?("syrus-worker-") }
+      expect(workers.length).to eq(3)
+      workers.each do |worker|
+        container = worker.dig("spec", "template", "spec", "containers", 0)
+        env = container["env"].to_h { |e| [ e["name"], e["value"] ] }
+        expect(env).to include("SYRUS_CONTAINER_EXECUTION_BROKER" => "unix:/run/syrus-exec/broker.sock",
+          "SYRUS_CONTAINER_EXECUTION_BROKER_TOKEN_FILE" => "/run/syrus-exec-token/token")
+        expect(container["volumeMounts"].map { |m| m["mountPath"] }).to include("/run/syrus-exec", "/run/syrus-exec-token")
+        # No worker ever mounts the daemon itself.
+        expect(worker.to_yaml).not_to include("docker.sock", "privileged: true")
+      end
+    end
+
+    it "adds nothing for container execution by default" do
+      docs, = render
+
+      expect(docs.to_yaml).not_to include("exec-broker", "SYRUS_CONTAINER_EXECUTION")
+    end
+
     it "drops MySQL and points every Rails process at an external database when mysql is disabled" do
       docs, = render("mysql.enabled=false", "database.host=db.example.internal")
       web = docs.find { |d| d["kind"] == "Deployment" && d.dig("metadata", "name") == "syrus-web" }

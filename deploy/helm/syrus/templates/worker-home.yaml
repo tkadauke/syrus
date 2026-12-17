@@ -46,6 +46,7 @@ spec:
         - name: DB_POOL
           value: {{ $home.dbPool | quote }}
         {{- include "syrus.gitMirrorEnv" . | nindent 8 }}
+        {{- include "syrus.containerExecutionEnv" . | nindent 8 }}
         - name: RSPEC_PROCESSES
           value: {{ $home.rspecProcesses | quote }}
         - name: CHAT_CONCURRENCY
@@ -71,10 +72,12 @@ spec:
         volumeMounts:
         - mountPath: /syrus-home
           name: worker-data
+        {{- include "syrus.containerExecutionMounts" . | nindent 8 }}
         - mountPath: {{ .Values.search.mountPath }}
           name: syrus-search
       volumes:
       {{- include "syrus.workerDataVolume" . | nindent 6 }}
+      {{- include "syrus.containerExecutionVolumes" . | nindent 6 }}
       - name: syrus-search
         persistentVolumeClaim:
           claimName: {{ $fullname }}-search
