@@ -705,6 +705,7 @@ de:
       invariants:
         unknown_invariant: "Unbekannte Invariante: %{key}. Bekannte Invarianten: %{known}."
       plugin_disable:
+        jobs_of_kind_open: "Offene Jobs haben Job-Arten von %{plugin}. Schließe sie, bevor du das Plugin deaktivierst."
         workflow_steps_in_flight: "Ein noch nicht beendeter Workflow enthält Schritte von %{plugin}. Warte, bis er abgeschlossen ist, bevor du das Plugin deaktivierst."
     chat_shell_commands:
       unsupported_chat_mode: "Shell-Befehle sind nur in Chats im Coding Mode oder Local Mode verfügbar."

@@ -171,6 +171,7 @@ RSpec.describe Admin::PluginDisableGuard, :reset_plugin_registry do
     kinds = Class.new do
       include Syrus::Plugin::WorkflowKinds
 
+      def self.job_kinds = [ { kind: "guard_spec_sweep_job", infrastructure: true, issueless: true } ]
       def self.trigger_kinds = [ { kind: "guard_spec_sweep" } ]
       def self.step_kinds = [ { kind: "guard_spec_sweep_run" } ]
     end
@@ -203,6 +204,29 @@ RSpec.describe Admin::PluginDisableGuard, :reset_plugin_registry do
         .to include("noch nicht beendeter Workflow")
       expect(I18n.with_locale(:la) { described_class.blockers_for(manifest_for("sweeper")).sole.label })
         .to include("Workflow nondum finitus")
+    end
+
+    # A Workflow blocked on an agent question resumes to running when the
+    # question is answered, with no kind check (AgentQuestions::Resume).
+    it "blocks disabling while a workflow of its kinds is blocked" do
+      active_workflow(trigger_kind: "guard_spec_sweep", state: "blocked")
+
+      expect(described_class.blockers_for(manifest_for("sweeper"))).to include(have_attributes(kind: "active_workflows", count: 1))
+    end
+
+    # Without its kind an open Job is no longer an infrastructure Job, so
+    # finishing it would leave it awaiting review instead of closing it.
+    it "blocks disabling while a job of its job kinds is open" do
+      job = Factories.job_with_run(state: "running")
+      job.update_columns(kind: "guard_spec_sweep_job")
+
+      blocker = described_class.blockers_for(manifest_for("sweeper")).find { |entry| entry.kind == "open_jobs" }
+      expect(blocker).to have_attributes(count: 1)
+      expect(I18n.with_locale(:de) { described_class.blockers_for(manifest_for("sweeper")).find { |entry| entry.kind == "open_jobs" }.label })
+        .to include("Offene Jobs")
+
+      job.update_columns(state: "closed")
+      expect(described_class.blockers_for(manifest_for("sweeper")).map(&:kind)).not_to include("open_jobs")
     end
 
     it "does not block for finished work of its kinds or active work of other kinds" do

@@ -705,6 +705,7 @@ la:
       invariants:
         unknown_invariant: "Invarians ignota: %{key}. Invariantia nota: %{known}."
       plugin_disable:
+        jobs_of_kind_open: "Opera aperta generis operum %{plugin} sunt. Ea claude antequam plugin inhabiles."
         workflow_steps_in_flight: "Workflow nondum finitus gradus a %{plugin} possessos continet. Exspecta dum absolvatur antequam plugin inhabiles."
     chat_shell_commands:
       unsupported_chat_mode: "Praecepta shell solum in sessionibus chat Coding Mode vel Local Mode praesto sunt."

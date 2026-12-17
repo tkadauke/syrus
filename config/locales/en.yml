@@ -765,6 +765,7 @@ en:
       invariants:
         unknown_invariant: "Unknown invariant: %{key}. Known invariants: %{known}."
       plugin_disable:
+        jobs_of_kind_open: "Open jobs are of %{plugin}'s job kinds. Close them before disabling the plugin."
         workflow_steps_in_flight: "A non-terminal workflow contains steps owned by %{plugin}. Wait for it to finish before disabling the plugin."
     chat_shell_commands:
       unsupported_chat_mode: "Shell commands are only available in Coding Mode or Local Mode chat sessions."

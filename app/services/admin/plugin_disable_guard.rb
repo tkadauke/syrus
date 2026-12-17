@@ -121,23 +121,36 @@ module Admin
       end
     end
 
-    # Disabling a plugin removes its workflow and step kinds from the kind
-    # registries, and with them the handler and WorkDefinition that running
-    # work of those kinds needs to finish or even be cancelled. So active work
-    # of the plugin's own kinds keeps it on, like active workflows keep an agent
-    # provider on (formal/SyrusModel/PluginDisableRecovery.lean).
+    # Disabling a plugin removes its job, workflow and step kinds from the kind
+    # registries, and with them the handler and WorkDefinition that work of
+    # those kinds needs to finish or even be cancelled. So active work of the
+    # plugin's own kinds keeps it on, like active workflows keep an agent
+    # provider on (formal/SyrusModel/PluginDisableRecovery.lean). A blocked
+    # Workflow counts: answering the question it waits on resumes it to running
+    # with no kind check. An open Job of the plugin's kind counts too: once its
+    # kind is gone it is no longer an infrastructure Job, and finishing it
+    # would leave it awaiting review instead of closing it.
+    ACTIVE_WORKFLOW_STATES = %w[queued blocked running].freeze
+
     def workflow_kind_blockers
       kind_providers = providers(:workflow_kinds)
       return [] if kind_providers.empty?
 
+      job_kinds = contributed_kinds(kind_providers, :job_kinds)
       trigger_kinds = contributed_kinds(kind_providers, :trigger_kinds)
       step_kinds = contributed_kinds(kind_providers, :step_kinds)
+      active = Workflow.where(state: ACTIVE_WORKFLOW_STATES)
       [
-        trigger_kinds.any? ? blocker(:active_workflows, "Active workflows are of #{manifest.name}'s kinds", Workflow.where(state: %w[queued running], trigger_kind: trigger_kinds).count) : nil,
+        job_kinds.any? ? blocker(
+          :open_jobs,
+          I18n.t("api.admin.plugin_disable.jobs_of_kind_open", plugin: manifest.name),
+          Job.open_threads.where(kind: job_kinds).count
+        ) : nil,
+        trigger_kinds.any? ? blocker(:active_workflows, "Active workflows are of #{manifest.name}'s kinds", active.where(trigger_kind: trigger_kinds).count) : nil,
         step_kinds.any? ? blocker(
           :active_workflows,
           I18n.t("api.admin.plugin_disable.workflow_steps_in_flight", plugin: manifest.name),
-          Workflow.where(state: %w[queued running]).joins(:steps).where(steps: { kind: step_kinds }).distinct.count
+          active.joins(:steps).where(steps: { kind: step_kinds }).distinct.count
         ) : nil
       ].compact
     end
