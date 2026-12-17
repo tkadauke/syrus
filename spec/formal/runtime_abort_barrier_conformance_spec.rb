@@ -70,6 +70,11 @@ RSpec.describe "RuntimeAbortBarrier model conformance", type: :request do
     @go = Queue.new
     @release_go = Queue.new
 
+    # The SQLite file lock is keyed by session id under tmp/. Parallel rspec
+    # processes reuse the same ids, so give each example its own directory.
+    @lock_dir = lock_dir = Pathname.new(Dir.mktmpdir("runtime-locks"))
+    allow_any_instance_of(RuntimeSessions::ControlBarrier).to receive(:lock_directory).and_return(lock_dir)
+
     pause = method(:pause)
     allow_any_instance_of(RuntimeSessions::ControlBarrier).to receive(:acquire_local_lock!).and_wrap_original do |original, *args|
       pause.call(:ready) unless Thread.current == @spec_thread
@@ -100,7 +105,10 @@ RSpec.describe "RuntimeAbortBarrier model conformance", type: :request do
     end
   end
 
-  after { Syrus::PluginRegistry.reset! }
+  after do
+    Syrus::PluginRegistry.reset!
+    FileUtils.rm_rf(@lock_dir) if @lock_dir
+  end
 
   # The abort pauses its Fiber; the mutation's threads report where they are
   # and wait for the spec to let them go on.
