@@ -73,6 +73,23 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     )
   end
 
+  it "reactivates and transfers a blocked zero-Run workflow" do
+    workflow = blocked_workflow
+    workflow.update!(state: "blocked", finished_at: Time.current)
+
+    result = described_class.claim!(job: job, user: claimant)
+
+    expect(result).to be_execution_rebound
+    expect(workflow.reload).to have_attributes(
+      state: "queued",
+      finished_at: nil,
+      user: claimant,
+      agent_provider: "codex",
+      provider_account: claimant_codex_account
+    )
+    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+  end
+
   it "preserves an explicit provider while selecting the new owner's matching account" do
     claimant_claude_account = provider_account(claimant, "claude", "claimant-claude")
     job.update!(job_provider_setting: "claude")
@@ -102,7 +119,11 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     result = described_class.claim!(job: job, user: claimant)
 
     expect(result.execution_unchanged_reason).to eq("execution_already_started")
-    expect(job.reload.claimed_by_user).to eq(claimant)
+    expect(job.reload).to have_attributes(
+      claimed_by_user: claimant,
+      owner_user: creator,
+      agent_provider: "claude"
+    )
     expect(workflow.reload).to have_attributes(
       user: creator,
       agent_provider: "claude",

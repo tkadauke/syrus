@@ -46,9 +46,12 @@ class JobExecutionOwnership
       workflow = active_workflow if ownership_changed
       unchanged_reason = "execution_already_started" if workflow&.runs&.exists?
 
-      attributes = { owner_user: execution_user }
+      attributes = {}
       attributes.merge!(claimed_by_user: execution_user, claimed_at: Time.current) if claim
-      attributes[:agent_provider] = resolved_provider if job.job_provider_setting_default?
+      unless claim && unchanged_reason.present?
+        attributes[:owner_user] = execution_user
+        attributes[:agent_provider] = resolved_provider if job.job_provider_setting_default?
+      end
       job.update!(attributes)
 
       if workflow && unchanged_reason.nil?
@@ -67,7 +70,7 @@ class JobExecutionOwnership
   end
 
   def active_workflow
-    job.workflows.where(state: %w[queued running]).order(created_at: :desc, id: :desc).first
+    job.workflows.where(state: %w[queued running blocked]).order(created_at: :desc, id: :desc).first
   end
 
   def resolved_provider
@@ -83,6 +86,7 @@ class JobExecutionOwnership
     )
 
     workflow.work_unit&.work_intent&.update!(actor: execution_user)
+    workflow.resume_for_execution_takeover! if workflow.blocked?
     workflow.update!(
       user: execution_user,
       agent_provider: provider,
