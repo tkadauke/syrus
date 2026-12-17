@@ -61,7 +61,7 @@ RSpec.describe Ruby::StallDiagnostics do
     end
 
     it "stays inert without a diagnostics directory" do
-      output, status = Open3.capture2e({ "RUBYOPT" => "-r#{hook}" }, RbConfig.ruby, "-e",
+      output, status = Open3.capture2e({ "RUBYOPT" => "-r#{hook}", "SYRUS_STALL_DIAGNOSTICS_DIR" => nil }, RbConfig.ruby, "-e",
         'print Signal.trap("URG", "DEFAULT").inspect')
 
       expect(status).to be_success
@@ -75,7 +75,7 @@ RSpec.describe Ruby::StallDiagnostics do
         Process.kill("URG", Process.pid)
         sleep 0.2
       RUBY
-      output, status = Open3.capture2e({ "SYRUS_STALL_DIAGNOSTICS_DIR" => @dir }, RbConfig.ruby, "-e", script)
+      output, status = Open3.capture2e({ "SYRUS_STALL_DIAGNOSTICS_DIR" => @dir, "RUBYOPT" => nil }, RbConfig.ruby, "-e", script)
 
       expect(status).to be_success
       expect(output).to include("program's own handler")
