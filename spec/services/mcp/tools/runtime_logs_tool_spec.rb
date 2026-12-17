@@ -59,7 +59,7 @@ RSpec.describe Mcp::Tools::RuntimeLogsTool do
     session.update!(state: "starting", metadata: {
       "runtime_operation" => {
         "id" => "abandoned-op", "kind" => "startup", "state" => "active",
-        "deadline_at" => 1.minute.ago.iso8601
+        "deadline_at" => 3.minutes.ago.iso8601
       }
     })
 

@@ -13,6 +13,10 @@ module RuntimeSessions
     DEFAULT_PROVIDER_DEADLINE = 5.minutes
     HEARTBEAT_INTERVAL = 5.seconds
     HEARTBEAT_STALE_AFTER = 15.seconds
+    # After the durable deadline a stale-heartbeat operation is only abandoned
+    # on conclusive evidence (the provider resource is gone) until this grace
+    # elapses; then the expired deadline itself is the terminal evidence.
+    EXPIRY_GRACE = 2.minutes
     LOG_LIMIT = 100
 
     Result = Data.define(:status, :value, :error) do
@@ -28,24 +32,48 @@ module RuntimeSessions
       Array(session.metadata["runtime_operation_logs"])
     end
 
+    # Classifies an active operation. Exactly one of:
+    #   :live_owned     - heartbeat fresh; an owner is renewing the operation
+    #   :live_uncertain - heartbeat stale but the durable deadline has not
+    #                     elapsed (e.g. after a worker restart); never abandoned
+    #   :expired        - deadline elapsed and heartbeat stale
+    #   :inactive       - no active operation
+    def self.classify(operation)
+      return :inactive unless operation&.fetch("state", nil) == "active"
+      return :live_owned unless heartbeat_stale?(operation)
+      return :live_uncertain unless deadline_elapsed?(operation)
+
+      :expired
+    end
+
+    # Abandons an expired operation only on conclusive terminal evidence: the
+    # provider resource is gone, or the durable deadline plus grace elapsed
+    # with no live owner. A live or unreachable provider inside the grace
+    # keeps the operation and its fence. The transition re-checks under the
+    # session lock, so concurrent reconcilers produce a single winner and a
+    # heartbeat that arrived meanwhile wins over reconciliation.
     def self.reconcile_expired!(session)
       operation = current(session)
-      return operation unless reconcilable?(operation)
+      return operation unless classify(operation) == :expired
+
+      evidence = terminal_evidence(session, operation)
+      return operation unless evidence
 
       lease_id = nil
+      transitioned = false
 
       session.with_lock do
         session.reload(lock: true)
         operation = current(session)
-        next unless reconcilable?(operation)
+        next unless classify(operation) == :expired
 
         kind = operation.fetch("kind", "runtime")
-        outcome = "provider_deadline_exceeded"
-        message = "#{kind} provider operation exceeded its durable deadline"
+        gone = evidence == :provider_gone
+        message = "#{kind} provider operation #{gone ? 'lost its provider resource' : 'exceeded its durable deadline'}"
         operation = operation.merge(
           "state" => "timed_out",
           "completed_at" => Time.current.iso8601,
-          "outcome" => outcome,
+          "outcome" => gone ? "provider_gone" : "provider_deadline_exceeded",
           "error" => message
         )
         metadata = session.metadata.deep_dup
@@ -53,16 +81,37 @@ module RuntimeSessions
         logs << {
           "at" => Time.current.iso8601,
           "operation_id" => operation.fetch("id"),
-          "message" => I18n.t("mcp.runtime_operation.reconciliation_released_fence", message: message)
+          "message" => I18n.t(
+            gone ? "mcp.runtime_operation.reconciliation_provider_gone" : "mcp.runtime_operation.reconciliation_released_fence",
+            message: message
+          )
         }
         metadata["runtime_operation"] = operation
         metadata["runtime_operation_logs"] = logs
-        session.update!(metadata: metadata, state: "failed", last_error: message)
+        attributes = { metadata: metadata }
+        # An already-terminal session stays as it is; reconciliation never
+        # rewrites a stopped or failed session.
+        attributes.merge!(state: "failed", last_error: message) unless session.state.in?(%w[stopping stopped failed])
+        session.update!(attributes)
         lease_id = operation["lease_id"]
+        transitioned = true
       end
 
-      release_lease(session, lease_id)
-      operation
+      release_lease(session, lease_id) if transitioned
+      current(session.reload)
+    end
+
+    def self.terminal_evidence(session, operation)
+      return :provider_gone if RuntimeSessions::LivenessReconciler.probe(session) == :dead
+      return :deadline_expired if durable_expiry_grace_elapsed?(operation)
+
+      nil
+    end
+
+    def self.durable_expiry_grace_elapsed?(operation)
+      Time.iso8601(operation.fetch("deadline_at")) + EXPIRY_GRACE <= Time.current
+    rescue ArgumentError, KeyError
+      true
     end
 
     def self.deadline_elapsed?(operation)
@@ -79,12 +128,10 @@ module RuntimeSessions
       true
     end
 
+    # An operation holds the provider fence until reconciliation records
+    # terminal evidence; an expired but unproven one is still active.
     def self.provider_call_active?(operation)
-      operation&.fetch("state", nil) == "active" && !reconcilable?(operation)
-    end
-
-    def self.reconcilable?(operation)
-      operation&.fetch("state", nil) == "active" && deadline_elapsed?(operation) && heartbeat_stale?(operation)
+      operation&.fetch("state", nil) == "active"
     end
 
     def self.release_lease(session, lease_id)
@@ -93,7 +140,7 @@ module RuntimeSessions
       lease = session.runtime_control_leases.find_by(id: lease_id)
       lease&.release! if lease&.state == "active"
     end
-    private_class_method :deadline_elapsed?, :heartbeat_stale?, :reconcilable?, :release_lease
+    private_class_method :deadline_elapsed?, :heartbeat_stale?, :release_lease, :terminal_evidence, :durable_expiry_grace_elapsed?
 
     def initialize(session:, kind:, timeout: DEFAULT_TIMEOUT, lease: nil, active_state: nil, clear_error: false,
                    supersede: false, success_state: "running", provider_deadline: DEFAULT_PROVIDER_DEADLINE)
@@ -143,20 +190,26 @@ module RuntimeSessions
         heartbeat_thread.join
       end
 
-      if thread.join(@timeout)
-        status, value = queue.pop
-        return finish(operation, status, value, late: false, on_superseded: on_superseded)
+      begin
+        if thread.join(@timeout)
+          status, value = queue.pop
+          return finish(operation, status, value, late: false, on_superseded: on_superseded)
+        end
+        mark_timed_out!(operation)
+      rescue Exception # rubocop:disable Lint/RescueException
+        # Caller cancellation must not orphan a still-running provider call:
+        # a detached finisher records its result and releases the lease.
+        detach_late_finisher(thread, queue, operation, on_superseded) if thread.alive?
+        raise
       end
 
-      mark_timed_out!(operation)
-      background do
-        thread.join
-        status, value = queue.pop
-        ActiveRecord::Base.connection_pool.with_connection { finish(operation, status, value, late: true, on_superseded: on_superseded) }
-      end
+      detach_late_finisher(thread, queue, operation, on_superseded)
       Result.new(status: :timed_out, value: nil, error: timeout_message)
     ensure
-      release_lease!
+      # The lease is the provider operation's lifecycle fence. It is released
+      # only once the provider call is finished; while it is still running the
+      # detached finisher (or reconciliation) owns the release.
+      release_lease! unless thread&.alive?
     end
 
     # Records a provider resource that disappeared while its database record
@@ -231,6 +284,20 @@ module RuntimeSessions
       end
     end
 
+    def detach_late_finisher(thread, queue, operation, on_superseded)
+      Thread.new do
+        thread.join
+        status, value = queue.pop
+        ActiveRecord::Base.connection_pool.with_connection do
+          finish(operation, status, value, late: true, on_superseded: on_superseded)
+        rescue StandardError => error
+          Rails.logger.warn("[RuntimeSessions::Operation] late completion failed for #{operation['id']}: #{error.class}: #{error.message}")
+        ensure
+          release_lease!
+        end
+      end
+    end
+
     def mark_timed_out!(operation)
       operation = operation.merge(
         "caller_timed_out_at" => Time.current.iso8601,
@@ -253,6 +320,12 @@ module RuntimeSessions
       # value so a stale in-memory waiting list cannot restore that fence.
       operation = current_operation
 
+      # Monotonic: once reconciliation (or any other winner) moved this
+      # operation out of `active`, a late provider result is quarantined. It
+      # is logged and its resource cleaned up, but it can never turn the
+      # terminal session usable again.
+      return quarantine_late_result(operation, status, value, on_superseded) unless operation["state"] == "active"
+
       if operation["superseded_operation_ids"].present?
         return defer_superseding_completion(operation, status, value)
       end
@@ -272,6 +345,21 @@ module RuntimeSessions
       end
     rescue ActiveRecord::RecordNotFound
       Result.new(status: status, value: value, error: status == :failed ? value : nil)
+    end
+
+    def quarantine_late_result(operation, status, value, cleanup)
+      outcome = status == :succeeded ? "late success" : "late failure: #{value.class}: #{value.message}"
+      cleanup_message = ""
+      if cleanup && status == :succeeded
+        begin
+          cleanup.call(value)
+          cleanup_message = "; quarantined resource cleaned up"
+        rescue StandardError => error
+          cleanup_message = "; cleanup failed: #{error.class}: #{error.message}"
+        end
+      end
+      append_log(operation.fetch("id"), "#{@kind} provider operation completed after it was #{operation['state']} (#{outcome}); result quarantined#{cleanup_message}")
+      Result.new(status: status, value: nil, error: status == :failed ? value : nil)
     end
 
     def record_superseded_completion(operation, status, value, cleanup)
@@ -395,6 +483,7 @@ module RuntimeSessions
 
         metadata["runtime_operation"] = operation.merge("heartbeat_at" => Time.current.iso8601)
         @session.update!(metadata: metadata)
+        renew_lease
         true
       end
     rescue ActiveRecord::RecordNotFound
@@ -402,6 +491,17 @@ module RuntimeSessions
     rescue StandardError => error
       Rails.logger.warn("[RuntimeSessions::Operation] heartbeat update failed for #{operation_id}: #{error.class}: #{error.message}")
       true
+    end
+
+    # The lifecycle lease lives exactly as long as its owner keeps the
+    # operation alive; a slow startup must not outlive its own 30s lease.
+    def renew_lease
+      return unless @lease
+
+      @lease.reload
+      @lease.renew! if @lease.state == "active" && @lease.owner == "agent"
+    rescue RuntimeControlLease::NotRenewable, ActiveRecord::RecordNotFound
+      nil
     end
 
     def append_log(operation_id, message)
