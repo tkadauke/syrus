@@ -36,6 +36,7 @@
   "send_feedback": "Feedback senden",
   "defer": "Für diese Sitzung zurückstellen",
   "mutation_error": "Die Entscheidung konnte nicht angewendet werden. Aktualisiere die Belege und versuche es erneut.",
+  "approval_retryable": "Die Genehmigung wurde durch einen vorübergehenden Datenbankkonflikt blockiert. Es wurde kein Landing gestartet; versuche die Genehmigung erneut.",
   "shortcuts": "J / K wechseln · ← / → Belege · A freigeben · F Feedback · Esc beenden",
   "previous_job": "Vorheriger Job",
   "next_job": "Nächster Job",

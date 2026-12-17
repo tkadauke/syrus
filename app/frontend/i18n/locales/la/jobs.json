@@ -4,6 +4,7 @@
   "loading": "Opus oneratur...",
   "load_error": "Opus onerari non potuit.",
   "command_error": "Mandatum operis defecit.",
+  "approval_retryable": "Approbatio propter contentionem datorum temporariam impedita est. Nullus descensus inceptus est; approbationem iterum tenta.",
   "feedback_submitted": "Responsum missum est — novus cursus mox incipiet.",
   "view_in_chat": "Vide in colloquio",
   "chat": "Colloquium",

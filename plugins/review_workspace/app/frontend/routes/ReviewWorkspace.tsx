@@ -1,4 +1,4 @@
-import { fetchJobDetail, fetchJobTab, postJobCommand, submitJobFeedback, type JobDetailPayload } from "@app/api/jobs"
+import { fetchJobDetail, fetchJobTab, isApprovalRetryableError, postJobCommand, submitJobFeedback, type JobDetailPayload } from "@app/api/jobs"
 import { Button } from "@app/components/Button"
 import { CloseIcon } from "@app/components/CloseIcon"
 import { Notice } from "@app/components/ui"
@@ -918,7 +918,12 @@ function DecisionPanel({
     await onCompleted(jobId)
   }
   const canApprove = Boolean(detail?.actions.can_approve && detail.job.summary_state.toLowerCase() === "implemented" && detail.paths.app_approve_path)
-  const refreshEligibility = () => queryClient.invalidateQueries({ queryKey: ["review_workspace"] })
+  const refreshEligibility = (error: unknown) => {
+    // Contention leaves the decision eligible. Refetching here can replace the
+    // actionable response with a second, generic network failure.
+    if (isApprovalRetryableError(error)) return
+    return queryClient.invalidateQueries({ queryKey: ["review_workspace"] })
+  }
   const approve = useMutation({
     mutationFn: (request: { jobId: number; path: string; revision: number }) => postJobCommand(request.path, { expected_revision: request.revision }),
     onError: refreshEligibility,
@@ -1048,7 +1053,7 @@ function DecisionPanel({
       ) : null}
       {mutationError ? (
         <p className="mt-3 text-sm text-danger-text" role="alert">
-          {errorMessage(mutationError, t("mutation_error"))}
+          {isApprovalRetryableError(mutationError) ? t("approval_retryable") : errorMessage(mutationError, t("mutation_error"))}
         </p>
       ) : null}
       <section className="mt-4 hidden border-t border-border pt-4 lg:block" aria-label={t("findings")}>

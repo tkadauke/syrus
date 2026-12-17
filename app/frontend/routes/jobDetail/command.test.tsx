@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom"
 import { CommandButton, useJobCommand } from "./command"
 import { NeedsAttentionBanner } from "./components"
 import { jsonResponse } from "../../testSupport"
+import { ApiError } from "../../api/client"
 
 function Probe({ onNotice = () => {} }: { onNotice?: (message: string | null) => void }) {
   const command = useJobCommand(1, ["jobs", "1", "detail", ""] as const, undefined, onNotice)
@@ -131,6 +132,25 @@ describe("useJobCommand notices", () => {
     await act(async () => screen.getByRole("button", { name: "Confirm" }).click())
 
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith("Job command failed.", "error"))
+  })
+
+  it("presents approval contention as a specific retryable outcome", async () => {
+    const onNotice = vi.fn()
+    vi.spyOn(window, "fetch").mockRejectedValue(
+      new ApiError("Request failed with 503", { status: 503, code: "approval_retryable" })
+    )
+    renderProbe(onNotice)
+
+    act(() => screen.getByRole("button", { name: "retry" }).click())
+    await waitFor(() => screen.getByRole("button", { name: "Confirm" }))
+    await act(async () => screen.getByRole("button", { name: "Confirm" }).click())
+
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith(
+        "Approval was blocked by temporary database contention. No landing work started; try approving again.",
+        "error"
+      )
+    )
   })
 
   it("still surfaces successful command notices unchanged", async () => {
