@@ -36,8 +36,10 @@ module RuntimeSessions
       "syrus:runtime:#{Digest::SHA256.hexdigest(@runtime_session.id.to_s)[0, 32]}"
     end
 
+    def lock_directory = Rails.root.join("tmp", "runtime_operation_locks")
+
     def with_local_lock
-      directory = Rails.root.join("tmp", "runtime_operation_locks")
+      directory = lock_directory
       FileUtils.mkdir_p(directory)
       File.open(directory.join("#{@runtime_session.id}.lock"), File::RDWR | File::CREAT, 0o600) do |file|
         acquire_local_lock!(file)
