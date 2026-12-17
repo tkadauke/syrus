@@ -154,6 +154,34 @@ services:
     stop_grace_period: 60s
     restart: unless-stopped
 
+  # Container Execution's broker: runs graders (and, when configured, chat
+  # turns) in their own containers, so an agent's commands never share the
+  # worker's container. Opt-in -- start it with the `container-execution`
+  # profile and set the SYRUS_CONTAINER_EXECUTION_* variables in .env (see
+  # compose.env.example). Like plugin-runtime it holds the Docker socket so
+  # the worker never does, and it only starts containers its policy allows:
+  # allowed images, a non-root user, no added capabilities, and bind mounts
+  # from the roots below. It mounts those roots itself to learn where Docker
+  # keeps them and to check symlinks; it never writes to them.
+  exec-broker:
+    image: ${SYRUS_EXEC_BROKER_IMAGE:-ghcr.io/tkadauke/syrus-plugin-container-execution:latest}
+    profiles: ["container-execution"]
+    environment:
+      BROKER_TOKEN: ${SYRUS_CONTAINER_EXECUTION_BROKER_TOKEN:-}
+      BROKER_LISTEN: ":8080"
+      BROKER_ROOTS: /home/rails/.syrus,/opt/mise
+      BROKER_ALLOWED_IMAGE_PREFIXES: ${SYRUS_EXEC_BROKER_ALLOWED_IMAGE_PREFIXES:-ghcr.io/tkadauke/}
+      BROKER_NETWORKS: ${SYRUS_EXEC_BROKER_NETWORKS:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - syrus-data:/home/rails/.syrus:ro
+      - syrus-mise-cache:/opt/mise:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    restart: unless-stopped
+
 volumes:
   syrus-data:
   syrus-search:
