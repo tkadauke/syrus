@@ -36,6 +36,17 @@ RSpec.describe MobileDevices::NotificationActionContract do
     expect(action_ids).to eq(%w[open_job view_pr])
   end
 
+  it "offers review but not execution actions to an eligible repository writer" do
+    writer = Factories.user
+    RepositoryMembership.create!(repository: repository, user: writer, role: "write")
+    job = Factories.job_record(user: user, repository: repository, state: "implemented", pr_number: 12)
+
+    action_ids = described_class.new(notification_for(job), user: writer).as_json[:actions].pluck(:id)
+
+    expect(action_ids).to include("approve")
+    expect(action_ids).not_to include("retry")
+  end
+
   it "offers retry only while the web retry predicate is eligible" do
     job = Factories.job_with_run(
       user: user,

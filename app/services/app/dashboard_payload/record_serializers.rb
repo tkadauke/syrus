@@ -149,7 +149,8 @@ module App
       end
 
       def dashboard_job_bulk_actions(job)
-        writable = JobPolicy.new(user, job).write?
+        policy = JobPolicy.new(user, job)
+        writable = policy.manage_execution?
         active_runtime_work = dashboard_job_active_runtime_work?(job)
         latest_workflow = latest_workflow_for(job)
         open = job.open?
@@ -160,11 +161,11 @@ module App
           move_to_backlog: dashboard_job_can_move_to_backlog?(job),
           pause: writable && open && !job.manual_paused?,
           unpause: writable && open && job.manual_paused?,
-          claim: writable && (job.claimed_by_user_id.blank? || job.claimed_by_user_id == user.id),
-          release_claim: writable && job.claimed_by_user_id == user.id,
-          assign_owner: writable,
+          claim: policy.claim? && job.claimed_by_user_id.blank?,
+          release_claim: policy.unclaim? && job.claimed_by_user_id.present?,
+          assign_owner: policy.administer?,
           set_priority: writable,
-          approve: writable && job.auto_merge_enabled? && job.may_approve? && dashboard_job_can_approve?(job),
+          approve: policy.review? && job.auto_merge_enabled? && job.may_approve? && dashboard_job_can_approve?(job),
           accept_triage: writable && job.awaiting_triage_decision? && !job.triaging_reason_placement_confirmation?,
           close: writable && !job.closed?
         }

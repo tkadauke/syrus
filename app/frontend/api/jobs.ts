@@ -1115,6 +1115,9 @@ export type RunFailureClassification = {
 
 export type JobActions = {
   can_write: boolean
+  can_manage_execution: boolean
+  can_review: boolean
+  can_administer: boolean
   recovery_decision?: JobRecoveryDecision | null
   recovery_timeline?: JobRecoveryIntervention[]
   recovery_action?: JobRetryAction | null

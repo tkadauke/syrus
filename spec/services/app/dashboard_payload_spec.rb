@@ -2781,6 +2781,29 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(item.fetch(:bulk_actions)).to include(approve: false)
     end
 
+    it "does not offer owner-only bulk mutations to a repository writer" do
+      repo.update!(auto_merge_enabled: true)
+      writer = Factories.user
+      RepositoryMembership.create!(repository: repo, user: writer, role: "write")
+      job = Factories.job_record(user: user, repository: repo, state: "implemented", owner_user: user)
+
+      result = described_class.call(
+        user: writer,
+        params: ActionController::Parameters.new(subject: "job", section: "rows")
+      )
+      actions = result.fetch(:items).find { |row| row.fetch(:id) == job.id }.fetch(:bulk_actions)
+
+      expect(actions).to include(
+        approve: true,
+        retry: false,
+        pause: false,
+        unpause: false,
+        set_priority: false,
+        assign_owner: false,
+        claim: true
+      )
+    end
+
     it "uses the preloaded latest workflow for retry eligibility" do
       job = Factories.job_record(user: user, repository: repo, kind: "direct", state: "queued", issue_number: nil, owner_user: user)
       Workflow.create!(job: job, trigger_kind: "initial", state: "failed")

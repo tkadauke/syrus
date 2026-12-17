@@ -1516,6 +1516,19 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     expect(job.claimed_at).to be_nil
   end
 
+  it "lets a repository writer claim but rejects owner-only configuration before takeover" do
+    writer = Factories.user
+    RepositoryMembership.create!(repository: repo, user: writer, role: "write")
+    sign_in_as(writer)
+
+    patch "/api/v1/app/jobs/#{job.id}/priority", params: { priority: "high" }, as: :json
+    expect(response).to have_http_status(:forbidden)
+
+    post "/api/v1/app/jobs/#{job.id}/claim"
+    expect(response).to have_http_status(:ok)
+    expect(job.reload.claimed_by_user_id).to eq(writer.id)
+  end
+
   it "does not release another user's claim" do
     teammate = Factories.user(email_address: "teammate@example.com")
     job.update!(claimed_by_user: teammate, claimed_at: Time.current)
