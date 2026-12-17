@@ -414,8 +414,8 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `browser` | `SyrusBrowser::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `claude_agent` | `SyrusClaudeAgent::Toolkit` | - | `credential_probes`, `secret_extractors` | - |
 | `codex_agent` | `SyrusCodexAgent::Toolkit` | - | `credential_probes`, `secret_extractors` | - |
-| `cognitum_memory` | `CognitumMemory::Toolkit` | - | `chat_tools`, `permissions` | - |
 | `cognitive_review` | `CognitiveReview::Toolkit` | - | `workflow_tools`, `permissions` | - |
+| `cognitum_memory` | `CognitumMemory::Toolkit` | - | `chat_tools`, `permissions` | - |
 | `connected_accounts` | `ConnectedAccounts::Toolkit` | - | `permissions` | - |
 | `coworkers` | `Coworkers::Toolkit` | - | `workflow_tools`, `chat_tools` | `run_context` |
 | `credential_store` | `CredentialStore::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
