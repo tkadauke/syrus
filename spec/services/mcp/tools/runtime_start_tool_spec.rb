@@ -317,6 +317,8 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       expect(session.reload).to have_attributes(state: "starting")
       expect(session.last_error).to be_nil
       expect(session.current_runtime_operation).to include("state" => "active", "outcome" => "provider_still_running")
+      expect(Time.iso8601(session.current_runtime_operation.fetch("caller_timeout_at"))).to be <
+        Time.iso8601(session.current_runtime_operation.fetch("deadline_at"))
       expect(session.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("started"), a_string_including("timed out"))
 
       retry_response = call(provider: "stub")
@@ -361,6 +363,9 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
           state: "completed", outcome: "late_failed",
           error: a_string_including("browser process exited during startup")
         )
+      )
+      expect(session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(
+        a_string_including("late failed", "browser process exited during startup")
       )
     end
   end
@@ -720,6 +725,34 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       expect(session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("exceeded its durable deadline"))
       expect(session.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(a_string_including("cleaned up any resource"))
       expect(session.current_runtime_operation).to include("kind" => "startup", "outcome" => "succeeded")
+    end
+  end
+
+  it "reconciles a stale operation from a lost executor before its provider deadline" do
+    with_workspace do |workspace|
+      session = RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "starting",
+        metadata: {
+          "runtime_operation" => {
+            "id" => "lost-executor", "kind" => "startup", "state" => "active",
+            "deadline_at" => 4.minutes.from_now.iso8601,
+            "heartbeat_at" => 1.minute.ago.iso8601,
+            "executor_id" => "previous-process"
+          }
+        }
+      )
+      acquire_lifecycle(session)
+      provider = instance_double(stub_runtime_provider_class)
+      allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+      expect(provider).to receive(:stop_session).with(session.id).ordered
+      expect(provider).to receive(:start_session).ordered.and_return(pid: 123, port: 4000)
+
+      expect(payload(call(provider: "stub"))).to include(id: session.id, state: "running")
+      expect(RuntimeSession.count).to eq(1)
+      expect(session.reload.runtime_operation_logs.map { |entry| entry.fetch("message") }).to include(
+        a_string_including("lost its executor after a process restart")
+      )
     end
   end
 
