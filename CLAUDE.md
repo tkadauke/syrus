@@ -161,7 +161,10 @@ Read the reference file that matches the work in front of you:
 - [Architecture](docs/engineering/architecture/README.md) — domain model,
   workflow execution, repository content, chat, plugins, and frontend.
 - [Formal models](docs/engineering/architecture/formal-models.md) — the Lean
-  models in `formal/`; read before changing a method `formal/mirrors.yml` lists.
+  models in `formal/`; read before changing code a `mirrors.yml` lists. When
+  the mirror spec flags a model, update the model rather than only the hash
+  (`bin/formal-mirrors --update` runs its conformance spec first), and run
+  `bin/check-formal` after changing anything under `formal/`.
 - [Conventions](docs/engineering/conventions/README.md) — focused implementation,
   frontend, plugin, migration, deployment, and testing guides.
 - [Operations](docs/engineering/operations/README.md) — deployment, production

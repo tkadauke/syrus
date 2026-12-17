@@ -38,25 +38,50 @@ deleted, is [formal/PLUGINS.md](../../../formal/PLUGINS.md).
 
 | Check | Where | Fails when |
 |---|---|---|
-| The proofs build | `.github/workflows/formal-ci.yml` (`lake build`, no `sorry`) | a proof or counterexample no longer holds |
-| Drift detection | `spec/architecture/formal_mirrors_spec.rb`, `formal/mirrors.yml` | a Ruby method a model mirrors changed |
-| Conformance fixtures | `spec/formal/`, `formal/fixtures/`, formal CI | the Ruby and the model answer differently on the same input, or a committed fixture is stale |
-| Inventory completeness | `spec/architecture/formal_coverage_completeness_spec.rb` | the reconciler emits an issue kind the inventory lacks, or the inventory names one it no longer emits |
+| The proofs build | `bin/check-formal`, run by formal CI (`.github/workflows/formal-ci.yml`) and by the `formal` grader in `.syrus.yml` on any change under `formal/` or `plugins/*/formal/` | a proof or counterexample no longer holds, a proof uses `sorry` or `admit`, or a committed fixture is no longer what its model answers |
+| Drift detection | `spec/architecture/formal_mirrors_spec.rb`, `formal/mirrors.yml` and each plugin's `formal/mirrors.yml` | a method, constant, or Go/TypeScript function a model mirrors changed |
+| Inventory of models | `spec/architecture/formal_model_inventory_spec.rb` | a Lean file is in no `mirrors.yml` (as a model or as infrastructure), a model mirrors nothing, or more models are `pending` than before |
+| Conformance | `spec/formal/`, `formal/fixtures/`, `spec/services/work_engine/lean_oracle_conformance_spec.rb` | the Ruby and the model answer differently on the same input |
+| Inventory completeness | `spec/architecture/formal_coverage_completeness_spec.rb` | the reconciler emits an issue kind the coverage inventory lacks, or the inventory names one it no longer emits |
 | Row-lock order | `spec/support/lock_order.rb`, `lib/syrus/lock_order.rb` | a transaction takes row locks out of `Syrus::LockOrder::MODELS` |
-| Production alarms | `Formal::ProvedUnreachableAlarm`, `bin/rails formal:alarms` | an issue kind marked `"expected": "never"` in `coverage.json` occurred in production |
+| Production alarms | `Invariants::ProvedUnreachable` in the invariant monitor (every 15 minutes), `bin/rails formal:alarms` | an issue kind marked `"expected": "never"` in `coverage.json` occurred in production |
+
+A mirror names Ruby by file, innermost class or module (a `Name = Data.define
+do` block counts as `Name`), and method (`self.` for singleton methods) or
+`constant:`; Go and TypeScript code is named by file and `function:`. Mirror
+what the model's definitions read, not only the entry point: the helpers,
+predicates and lookup tables the decision depends on.
+
+Every model declares its conformance in its `conformance:` block: `fixture`,
+`sampled` or `simulator` when a spec compares it with the code, `none` with a
+reason when no such check can exist, and `pending` (with a note on what the
+check would compare) until one is built. The number of pending models may only
+go down.
 
 ## When a check fails
 
-- **A model may be stale** (drift detection): read the changed method beside
-  the model the failure names. If the behaviour the model describes changed,
-  update the model and its fixture, then run `bin/formal-mirrors --update`.
+- **A model may be stale** (drift detection): the failure names each model and
+  its conformance spec. Read the changed code beside the model. If the
+  behaviour the model describes changed, update the model (and its fixture),
+  then run `bin/formal-mirrors --update`: it runs those conformance specs and
+  records the new hashes only if they pass. A model without a conformance
+  check can only be reviewed by hand, and the command says so. When the
+  model changed, run `bin/check-formal` (it installs the Lean toolchain on
+  first use) so the proofs and fixtures are checked before CI.
 - **A conformance case disagrees:** either the model is out of date (fix the
-  model and regenerate its fixture) or the code changed a decision the model
-  relied on (fix the code, or decide the new behaviour is intended and update
-  the model). Two of the six fixtures found stale models when they were
-  written.
+  model and regenerate its fixture with `formal/regenerate-fixtures`) or the
+  code changed a decision the model relied on (fix the code, or decide the new
+  behaviour is intended and update the model).
+- **A Lean file is not in the inventory:** add it to its package's
+  `mirrors.yml` with what it mirrors and a conformance block, or under
+  `infrastructure:` with a note if it mirrors no code.
 - **An issue kind has no inventory entry:** add an item naming it, and ask
   whether the state can be made unreachable instead of repaired.
+- **A proved-unreachable state occurred:** the invariant monitor opens a
+  `proved_unreachable` episode. A proof's assumption is wrong or a model has
+  drifted somewhere the checks above cannot see; find which, and record it in
+  `formal/FINDINGS.md`.
 
-Models of Go or TypeScript code (the CLI's checkout hooks, the desktop's
-rollback image) are not covered by drift detection, which reads Ruby only.
+Shell scripts (the desktop uninstaller, parts of the channel isolation) and
+ActiveRecord macros (validations, AASM declarations, callbacks given as
+blocks) cannot be mirrored; their models say so in their notes.
