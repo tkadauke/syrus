@@ -284,7 +284,7 @@ module Api
           eligible_jobs = []
 
           jobs.each do |job|
-            unless JobPolicy.new(Current.user, job).write?
+            unless JobPolicy.new(Current.user, job).review?
               skipped_ids << job.id
               next
             end
@@ -354,7 +354,7 @@ module Api
           skipped_ids = []
           execution_unchanged_ids = []
           jobs.find_each do |job|
-            unless JobPolicy.new(Current.user, job).write? && (job.claimed_by_user_id.blank? || job.claimed_by_user_id == Current.user.id)
+            unless JobPolicy.new(Current.user, job).claim? && job.claimed_by_user_id.blank?
               skipped_ids << job.id
               next
             end
@@ -381,7 +381,7 @@ module Api
           released_ids = []
           skipped_ids = []
           jobs.find_each do |job|
-            unless JobPolicy.new(Current.user, job).write? && job.claimed_by_user_id == Current.user.id
+            unless JobPolicy.new(Current.user, job).unclaim? && job.claimed_by_user_id.present?
               skipped_ids << job.id
               next
             end
@@ -462,12 +462,12 @@ module Api
           skipped_ids = []
 
           jobs.find_each do |job|
-            unless JobPolicy.new(Current.user, job).write? && job.repository.member_at_least?(owner, "read")
+            unless JobPolicy.new(Current.user, job).administer? && job.repository.member_at_least?(owner, "read")
               skipped_ids << job.id
               next
             end
 
-            job.update!(owner_user: owner)
+            JobExecutionOwnership.assign_owner!(job: job, user: owner)
             assigned_ids << job.id
           end
 
@@ -594,7 +594,7 @@ module Api
         end
 
         def bulk_review_approval(jobs)
-          review_jobs = writable_jobs(jobs)
+          review_jobs = reviewable_jobs(jobs)
             .select(&:implemented?)
             .sort_by { |job| [ job.created_at || Time.zone.at(0), job.id ] }
             .reverse
@@ -614,7 +614,7 @@ module Api
           choices_param = params[:approval_choices]
           choices = choices_param.respond_to?(:to_unsafe_h) ? choices_param.to_unsafe_h : {}
           ids_to_approve = choices.select { |_id, choice| choice == "approve" }.keys
-          reviewed_jobs = writable_jobs(jobs).select { |job| ids_to_approve.include?(job.id.to_s) && job.implemented? }
+          reviewed_jobs = reviewable_jobs(jobs).select { |job| ids_to_approve.include?(job.id.to_s) && job.implemented? }
 
           if reviewed_jobs.empty?
             render_error("validation_failed", dashboard_t("none_reviewed_approved"), status: :unprocessable_content)
@@ -695,6 +695,10 @@ module Api
 
         def writable_jobs(jobs)
           jobs.select { |job| JobPolicy.new(Current.user, job).write? }
+        end
+
+        def reviewable_jobs(jobs)
+          jobs.select { |job| JobPolicy.new(Current.user, job).review? }
         end
 
         def bulk_start_epics(epics)

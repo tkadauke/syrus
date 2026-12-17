@@ -10,7 +10,7 @@ module Api
 
         def create
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
 
           version = selected_version(job)
           unless version
@@ -33,7 +33,7 @@ module Api
 
         def update
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
 
           comment = find_versioned_comment(job)
           if comment.update(comment_params.except(:diff_review_version_id))
@@ -45,7 +45,7 @@ module Api
 
         def destroy
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
 
           comment = find_versioned_comment(job)
           unless comment.state == "draft"
@@ -59,7 +59,7 @@ module Api
 
         def resolve
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
 
           comment = find_versioned_comment(job)
           comment.resolve!
@@ -68,7 +68,7 @@ module Api
 
         def reply
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
 
           parent = find_versioned_comment(job)
           reply = parent.build_reply(user: Current.user, body: params[:body])
@@ -81,7 +81,7 @@ module Api
 
         def submit
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
 
           result = DiffReviewCommentFeedbackSubmission.call(
             job: job,
