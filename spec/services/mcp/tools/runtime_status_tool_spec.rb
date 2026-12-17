@@ -109,7 +109,7 @@ RSpec.describe Mcp::Tools::RuntimeStatusTool do
     expect(session.reload.runtime_operation_logs).to be_empty
   end
 
-  it "keeps a slow operation fenced after the caller wait even without a recent heartbeat" do
+  it "keeps a slow operation fenced when a different executor observes its stale heartbeat" do
     session = RuntimeSession.create!(
       repository: repository, chat_session: chat_session, workspace_ref: "a",
       provider_key: "browser", display_name: "Browser", state: "building",
@@ -119,7 +119,7 @@ RSpec.describe Mcp::Tools::RuntimeStatusTool do
           "caller_timeout_at" => 1.minute.ago.iso8601,
           "deadline_at" => 3.minutes.from_now.iso8601,
           "heartbeat_at" => 1.minute.ago.iso8601,
-          "executor_id" => RuntimeSessions::Operation::EXECUTOR_ID
+          "executor_id" => "another-live-process"
         }
       }
     )
