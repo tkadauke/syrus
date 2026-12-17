@@ -4,9 +4,12 @@
 Finished WorkUnits are re-entrant by design: a same-attempt retry reuses the
 unit (decision D1). The paths back are not uniform. `WorkUnit#block!` and
 `#unblock!` set an active state (`blocked`, `queued`) on a unit of any state
-without touching its locks, and `AutoRetryBackoff` blocks a *failed* unit on
-purpose. So a finished unit whose locks `mark_terminal!` released can be active
-again without them.
+without touching its locks, so a finished unit whose locks `mark_terminal!`
+released can be active again without them. `AutoRetryBackoff#record!` blocks a
+*failed* unit on purpose, but it first takes the definition's lock keys
+(`ensure_locks!`) and does not block at all when another unit holds one; it
+skips that step when the unit already holds some active lock, which the
+one-bit `locked` here treats as holding all of them.
 
 That does not break lock safety, because the only writer of `state: "running"`
 on a WorkUnit is `WorkUnit#mark_running!`, and it runs `ensure_active_locks!`
@@ -36,8 +39,12 @@ structure Unit where
 inductive Op where
   /-- `mark_running!`; `free` = no other owner holds a key (else `LockConflict`). -/
   | markRunning (free : Bool)
-  /-- `block!`; `releasesLanding` = externally cleared or urgent pre-start. -/
+  /-- `block!`; `releasesLanding` = an externally cleared reason or any block before
+      the first Run (`prestart_landing_block?`, `PrestartSlot.lean`). -/
   | block (releasesLanding : Bool)
+  /-- `AutoRetryBackoff#record!` on a failed unit: `ensure_locks!` then `block!`;
+      `free` = no other unit holds one of its keys (else it returns without blocking). -/
+  | autoRetryBackoff (free : Bool)
   | unblock
   | markTerminal
   deriving DecidableEq, Repr
@@ -45,6 +52,7 @@ inductive Op where
 def step (u : Unit) : Op → Unit
   | .markRunning free => if free then { st := .running, locked := true } else u
   | .block rel => { st := .blocked, locked := if rel then false else u.locked }
+  | .autoRetryBackoff free => if free then { st := .blocked, locked := true } else u
   | .unblock => { u with st := .queued }
   | .markTerminal => { st := .terminal, locked := false }
 
@@ -58,6 +66,10 @@ theorem step_preserves (u : Unit) (o : Op) (h : RunningHoldsLocks u) :
     · exact h
     · intro _; rfl
   | block rel => intro hs; simp [step] at hs
+  | autoRetryBackoff free =>
+    cases free
+    · exact h
+    · intro hs; simp [step] at hs
   | unblock => intro hs; simp [step] at hs
   | markTerminal => intro hs; simp [step] at hs
 
@@ -67,12 +79,19 @@ theorem run_preserves (u : Unit) (ops : List Op) (h : RunningHoldsLocks u) :
   | nil => exact h
   | cons o os ih => exact ih (step u o) (step_preserves u o h)
 
-/-- Re-entry without locks is reachable: a finished unit blocked by
-    `AutoRetryBackoff` is active and holds nothing... -/
+/-- Re-entry without locks is reachable: a finished unit passed to a plain
+    `block!` (which takes no locks) is active and holds nothing... -/
 theorem lockless_reentry :
     step { st := .terminal, locked := false } (.block false) = { st := .blocked, locked := false } := rfl
 
-/-- ...but it cannot reach `running` without acquiring every key. -/
+/-- `AutoRetryBackoff#record!` re-enters a failed unit only with its locks, and
+    leaves it finished when another unit holds one. -/
+theorem backoff_reentry_locked :
+    step { st := .terminal, locked := false } (.autoRetryBackoff true) = { st := .blocked, locked := true } ∧
+    step { st := .terminal, locked := false } (.autoRetryBackoff false) = { st := .terminal, locked := false } :=
+  ⟨rfl, rfl⟩
+
+/-- ...but no re-entered unit can reach `running` without acquiring every key. -/
 theorem reentry_runs_only_locked (ops : List Op) :
     RunningHoldsLocks (ops.foldl step { st := .terminal, locked := false }) :=
   run_preserves _ ops (by intro h; cases h)

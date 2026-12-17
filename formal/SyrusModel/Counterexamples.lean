@@ -112,7 +112,8 @@ example : ((mixed.failFromFailed 1).satisfyFromSucceeded 0).intent 0 = .failed :
 
 `cancel_active_work_unit_without_workflow` cancels with reason
 `missing_workflow`, which is not superseding, so `TerminalUnitSync` leaves the
-intent `requested` ("so the Intent can be scheduled again"). The only
+intent `requested` ("so the Intent can be scheduled again") — unless the
+intent's Job is closed, when `cancelled_after_job_closed?` cancels it. The only
 classifiers that relaunch a requested intent run solely when the reconcile is
 scoped to that `work_intent_id`, so an unscoped reconcile sees nothing left to
 do. Relaunch then depends entirely on some other path (e.g. `JobWakeup` for a
@@ -127,6 +128,41 @@ def noWorkflow : World 1 1 1 :=
 example : noWorkflow.activeWithoutWorkflow 0 := by decide
 example : (noWorkflow.cancelWithoutWorkflow 0).globalQuiescent ∧
     (noWorkflow.cancelWithoutWorkflow 0).requestedWithoutActiveUnit 0 := by decide
+
+/-- The same world on a closed Job: the cancellation ends the intent. -/
+def noWorkflowClosed : World 1 1 1 := { noWorkflow with jobClosed := fun _ => true }
+example : (noWorkflowClosed.cancelWithoutWorkflow 0).intent 0 = .cancelled := by decide
+
+/-! ### 5. Orphaned children end with their parent, and so does their intent
+
+`mark_terminal!` and `preempt!` cancel a terminal unit's active children after
+they commit (`cancel_orphaned_children_after_commit`), with reason
+`terminal_parent_work_unit`, which is superseding: the child's intent is
+cancelled rather than left `requested`. A landing-validation prefetch of a
+parent that succeeded is kept. -/
+
+/-- Unit 0 (intent 0) is the parent; unit 1 (intent 1) is its running child. -/
+def family (prefetch : Bool) : World 2 2 1 :=
+  { intent := fun _ => .requested
+    unit := fun u => if u.val = 0 then mkUnit 0 .running
+      else { mkUnit (nK := 1) 1 .running (workflow := some 2) (parent := some 0) with
+             landingValidationChild := prefetch }
+    holder := fun _ => none
+    landing := fun _ => false }
+
+/-- The parent fails; the after-commit step cancels the child and its intent. -/
+def familyFailed : World 2 2 1 := ((family false).markTerminal 0 .failed).getD (family false)
+example : ((familyFailed.cancelOrphanedChild 0 1).unit 1).state = .cancelled ∧
+    (familyFailed.cancelOrphanedChild 0 1).intent 1 = .cancelled := by decide
+
+/-- If that step never runs, the reconciler's repair does the same. -/
+example : familyFailed.activeChildOfTerminal 1 ∧
+    (familyFailed.cancelChild 1).intent 1 = .cancelled := by decide
+
+/-- A prefetch of a parent that succeeded survives both. -/
+def familyLanded : World 2 2 1 := ((family true).markTerminal 0 .succeeded).getD (family true)
+example : ((familyLanded.cancelOrphanedChild 0 1).unit 1).state = .running ∧
+    ¬ familyLanded.activeChildOfTerminal 1 := by decide
 
 end Examples
 end SyrusModel

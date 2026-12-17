@@ -6765,6 +6765,113 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M129. The drift fixed -- eight bugs behind it
+
+Every model M128 listed now says what the code does again. Re-modelling each
+one against its code turned up eight real bugs, all **fixed** with a failing
+spec first; the rest of the drift was deliberate design, now modelled with
+the old guarantee kept or restated under explicit hypotheses and a
+counterexample where it no longer holds. 35 more mirrors watch the code the
+updated models describe.
+
+**Bugs, fixed**
+
+- **Disabling a plugin under live work** (PluginDisableRecovery.lean).
+  `PluginDisableGuard#workflow_kind_blockers` counted only queued or running
+  Workflows and never read the plugin's Job kinds. A Workflow parked on an
+  agent question let the plugin be disabled, and answering resumed it with
+  its step handler gone; an open Job of a plugin Job kind lost its kind
+  flags. The guard now also blocks on blocked Workflows and open Jobs of the
+  plugin's Job kinds. `active_kinds_installed` holds in every reachable
+  state, resumes included; `guardBefore` and its counterexamples record the
+  bug. Spec: `spec/services/admin/plugin_disable_guard_spec.rb`.
+- **Merge-train member closed although the rebase dropped it**
+  (RebasedMembers.lean). With indeterminate ancestry,
+  `MergeTrainLand#trust_recent_build_evidence?` trusted the build's
+  LandedCommit row without looking at the rebased integration that landed;
+  a replay that skipped the member's commit, landed by a worker without the
+  pre-rebase object, closed the member as merged. Build-time evidence is no
+  longer trusted once the train was rebased (`member_landed_sound_rebased`).
+  Spec: `spec/services/steps/merge_train_land_build_evidence_spec.rb`.
+- **A child Workflow outlived the Job's close** (JobClosure.lean).
+  `close_now!` cancelled only first-class work-unit kinds, so a queued visual
+  diff or a surviving validation prefetch kept working on a closed Job, left
+  to the reconciler's critical repair. It now cancels every active member
+  Workflow; `ClosedQuiet` holds for every operation. Spec:
+  `spec/services/job_closure_spec.rb`.
+- **Approval on a diff nobody reviewed** (ReviewRevision.lean). The approve
+  endpoint checked `expected_revision` before `ApprovalCommand#persist` took
+  the row lock and never again, so a save in that window, or an unapprove
+  after a passing replay check, put the approval on a different diff. The
+  revision is now checked under the lock, after the idempotent-replay check,
+  and a mismatch answers `stale_job`. Specs:
+  `spec/services/jobs/approval_command_spec.rb`, the approve request spec.
+- **Fork-review approval held back by feedback** (ApprovalPaths.lean). The
+  multi-person GitHub path still refused to approve while a feedback
+  Workflow ran, after the single-reviewer path had been made runtime
+  independent. Both paths now behave alike. Spec:
+  `spec/jobs/poll_pull_request_job_spec.rb`.
+- **A deny produced a confirmable card** (AskNeverApproves.lean). On an
+  operator chat, a pending-action tool skipped policy evaluation along with
+  the redundant ask, so a deny rule still produced a card the user could
+  confirm. The policy now runs (without creating a request) and a deny a
+  rule decided -- the user's own or a non-delegable ceiling -- refuses; a
+  deny with no deciding rule stays the tool's own refusal, with its own
+  message. Spec: `spec/services/syrus_chat_mcp/authorization_support_spec.rb`.
+- **A non-conforming plugin kept providing over a broken dependency**
+  (PluginClosure.lean). `propagate_unhealthy_dependencies` re-marked only
+  healthy plugins, while `registrations_healthy?` admits `:non_conforming`
+  ones, so such a plugin handed out providers on top of a dependency whose
+  providers were withheld. Propagation now degrades it too. Spec:
+  `spec/lib/syrus/plugin_health_spec.rb`.
+- **Main-repair lift declared the branch head** (RepairLift.lean). When the
+  live head could not be read, `repair_landed!` declared `job.head_sha`
+  healthy, which need not be the commit that landed. It now prefers the
+  landed SHA. Spec: the plugin's `main_health_changed_service_spec.rb`.
+
+**By design, now modelled**
+
+- RetryBudget.lean: separate in-place (3) and reconciler (20 worker_died, 8
+  outage, 3 otherwise) budgets, moot skips excluded from the reconciler's
+  count. `job_bound` holds only when `jobLimit <= stepLimit` with no moot
+  skips; the proved total is at most `jobLimit + stepLimit x #Steps`
+  non-moot attempts per (job, provider, classification).
+- RepairReuse.lean: a CI-mode grader with a focused counterpart carries its
+  pass forward and the focused grader re-checks the repair, unless a
+  suite-wide input changed; `always_rerun` is never carried.
+- ForcePushLease.lean: the integration push falls back to a plain,
+  non-force push when the branch is absent or `ls-remote` fails, which can
+  only create or fast-forward.
+- WorkUnits.lean (with Reconciler, Proofs, LockSafety, Counterexamples):
+  superseding reasons, intent cancellation after a Job's close, and the
+  after-commit orphaned-child cancellation with its landed-prefetch
+  exception; lock safety survives the new step.
+- UnitReentry.lean, PrestartSlot.lean: `AutoRetryBackoff#record!` takes its
+  locks before blocking; NY7's option A is the code.
+- Kernel (Basic, Reconcile, Dependencies, Json, Examples, Preservation,
+  Oracle): failed publication Steps are failed rather than cancelled,
+  blocked auxiliary Workflows retire their unit, `awaiting_answer` Steps and
+  Runs, and the closure classes of the reason registry (`pr_approved`
+  retired). The canonical export now sends `implemented_state_compatible`
+  and `publication`; the oracle is `kernel-0.3`.
+- UnknownKindHandback.lean (proved for every limit, stated at 20),
+  InvocationClaim.lean (`non_resumable`, claim-key statuses),
+  FollowUpFailure.lean, BaseSupersession.lean, JobAttempt.lean,
+  RunningHasWork.lean, LockAcquire.lean (excused returns), RuleAliases.lean
+  (the layered `PolicyEvaluator` precedence, proved for every rule list).
+
+**Open**
+
+- Kernel: a finished Workflow whose only leftovers are `awaiting_answer`
+  Steps or Runs is a fixed point of reconciliation
+  (`awaitingAnswerOnlyIsFixedPoint`): only the Workflow's own terminal
+  transition retires them, and the reconciler does not notice if it was
+  missed.
+- PluginClosure / EffectHealth: a non-conforming plugin's providers are
+  handed out while its `while_enabled` effects stay uninstalled and its
+  dependents are degraded -- the channels disagree, in the fail-closed
+  direction.
+
 ## M128. Every model mirrored -- and the drift that showed
 
 72 of the 117 core model files, and the six kernel files, had no
@@ -6774,7 +6881,7 @@ models of the CLI, the desktop app and the web frontend), or is declared
 infrastructure; `spec/architecture/formal_model_inventory_spec.rb` keeps it
 that way. Reading each model beside its code found these differences. None
 breaks a theorem about the code as it is used today unless marked, but each
-is a model that no longer says exactly what the code does. Fixing them is open.
+is a model that no longer says exactly what the code does. Fixed in M129.
 
 **A theorem no longer holds for the code**
 

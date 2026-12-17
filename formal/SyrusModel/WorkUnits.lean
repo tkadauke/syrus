@@ -3,7 +3,8 @@
 
 A deliberately small, executable model of the ownership layer in
 `app/models/work_unit.rb`, `app/models/work_intent.rb`,
-`app/models/work_unit_lock.rb` and `app/services/work_intents/terminal_unit_sync.rb`.
+`app/models/work_unit_lock.rb`, `app/services/work_intents/terminal_unit_sync.rb` and
+`app/services/work_units/orphaned_child_cancellation.rb`.
 
 Each operation mirrors one Ruby method *as written*, including the guards it
 does **not** have. Where a Ruby method relies on its callers to only invoke it
@@ -20,9 +21,21 @@ Modelling choices (each is a simplification worth knowing about):
   so lock mutual exclusion *per key* is true by construction. Released lock
   rows are history and are not represented.
 * `preemption_reason` is abstracted to whether it is in
-  `TerminalUnitSync::SUPERSEDING_CANCEL_REASONS`.
+  `TerminalUnitSync::SUPERSEDING_CANCEL_REASONS` (superseded work, an operator
+  cancel, `job_approved`, `JobClosure`'s cancel reason,
+  `terminal_parent_work_unit` and the retired agent-blocked reason).
+* Whether an intent is scoped to a closed Job is the static `jobClosed`; with it,
+  `TerminalUnitSync#call` cancels the intent of a cancelled unit whatever its
+  reason (`cancelled_after_job_closed?`). Closing a Job is not an operation here.
 * `block!` reasons are abstracted to whether they surrender landing locks
-  (`EXTERNALLY_CLEARED_BLOCKED_REASONS`, plus the urgent pre-start case).
+  (`EXTERNALLY_CLEARED_BLOCKED_REASONS`, or any block of a landing before its
+  first Run: `prestart_landing_block?`; see `PrestartSlot.lean`).
+* `cancel_orphaned_children_after_commit`, which `mark_terminal!` and `preempt!`
+  schedule after their transaction commits, is the separate operation
+  `cancelOrphanedChild`, one child per step: it runs in its own transaction,
+  may fail (the error is logged and swallowed) and is then left to the
+  reconciler's `cancelChild`. Its Workflow-cancel path is approximated by
+  `preempt!(terminal_parent_work_unit)`, as in the reconciler.
 * `nonblocking_main_branch_repair_repository_lock?` is not modelled.
 * Transactions are atomic: an operation that raises (`LockConflict`) returns
   `none` and the world is unchanged.
@@ -64,15 +77,15 @@ inductive Reason where
   | none
   /-- in `SUPERSEDING_CANCEL_REASONS` -/
   | superseding
-  /-- any other reason: `missing_workflow`, `terminal_parent_work_unit`,
-      `terminal_workflow_lock_cleanup`, ... -/
+  /-- any other reason: `missing_workflow`, `terminal_workflow_lock_cleanup`, ... -/
   | other
   deriving DecidableEq, Repr
 
 inductive BlockReason where
-  /-- An externally cleared reason (`WorkUnit::EXTERNALLY_CLEARED_BLOCKED_REASONS`, including
-      `provider_availability` since NY49) or any pre-start landing block:
-      `block!` surrenders the unit's `landing:*` locks. -/
+  /-- An externally cleared reason (`WorkUnit::EXTERNALLY_CLEARED_BLOCKED_REASONS`:
+      `agent_cannot_proceed`, `ci_repair_disabled`, `manual_pause`, `no_capable_worker`,
+      `provider_availability`) or any block of a landing before its first Run
+      (`prestart_landing_block?`): `block!` surrenders the unit's `landing:*` locks. -/
   | surrendersLanding
   | ordinary
   deriving DecidableEq, Repr
@@ -92,6 +105,9 @@ structure WUnit (nI nU nK : Nat) where
   needs : Fin nK → Bool
   /-- `definition.lock_conflicts_enforced?` -/
   enforced : Bool
+  /-- `definition.landing_validation_child?`: a landing-validation prefetch, which
+      outlives a parent that succeeded. -/
+  landingValidationChild : Bool := false
 
 structure World (nI nU nK : Nat) where
   intent : Fin nI → IntentState
@@ -100,6 +116,9 @@ structure World (nI nU nK : Nat) where
   holder : Fin nK → Option (Fin nU)
   /-- Key starts with `landing:`. Static. -/
   landing : Fin nK → Bool
+  /-- The intent is scoped to a Job that is closed (`intent.scope_type == "job"` and the
+      Job's state is `closed`). Static: no operation here closes a Job. -/
+  jobClosed : Fin nI → Bool := fun _ => false
 
 variable {nI nU nK : Nat}
 
@@ -178,15 +197,19 @@ def activeSibling (u : Fin nU) : Prop :=
 instance (u : Fin nU) : Decidable (w.activeSibling u) := by
   unfold activeSibling; infer_instance
 
+/-- `cancelled_by_superseding_work? || cancelled_after_job_closed?`, for a cancelled unit. -/
+def cancelEndsIntent (u : Fin nU) : Bool :=
+  (w.unit u).reason == .superseding || w.jobClosed (w.unit u).intent
+
 /-- `WorkIntents::TerminalUnitSync.call` -/
 def sync (u : Fin nU) : World nI nU nK :=
   if (w.unit u).state.terminal = true ∧ (w.intent (w.unit u).intent).isOpen = true ∧
       ¬ w.activeSibling u then
-    match (w.unit u).state, (w.unit u).reason with
-    | .succeeded, _ => w.setIntent (w.unit u).intent .satisfied
-    | .failed, _ => w.setIntent (w.unit u).intent .failed
-    | .cancelled, .superseding => w.setIntent (w.unit u).intent .cancelled
-    | _, _ => w
+    match (w.unit u).state with
+    | .succeeded => w.setIntent (w.unit u).intent .satisfied
+    | .failed => w.setIntent (w.unit u).intent .failed
+    | .cancelled => if w.cancelEndsIntent u then w.setIntent (w.unit u).intent .cancelled else w
+    | _ => w
   else w
 
 /-- `WorkUnit#mark_terminal!(s)`. Raises unless `s` is terminal, but does **not**
@@ -201,6 +224,21 @@ def preempt (u : Fin nU) (r : Reason) : World nI nU nK :=
   else if (w.unit u).state.active then
     ((w.setUnit u (fun x => { x with state := .cancelled, reason := r })).releaseAll u).sync u
   else w
+
+/-- `OrphanedChildCancellation.orphaned_children(p)` contains `c`: `c` is an active
+    child of the terminal `p`, and not the landing-validation prefetch of a `p` that
+    succeeded. -/
+def orphanedChild (p c : Fin nU) : Prop :=
+  (w.unit c).state.active = true ∧ (w.unit c).parent = some p ∧ (w.unit p).state.terminal = true ∧
+    ¬ ((w.unit p).state = .succeeded ∧ (w.unit c).landingValidationChild = true)
+
+instance (p c : Fin nU) : Decidable (w.orphanedChild p c) := by unfold orphanedChild; infer_instance
+
+/-- `cancel_orphaned_children_after_commit` for one child `c` of `p`
+    (`OrphanedChildCancellation.cancel_child!`), in its own transaction after `p`'s
+    terminal transition committed. The guard is re-read on the current world. -/
+def cancelOrphanedChild (p c : Fin nU) : World nI nU nK :=
+  if w.orphanedChild p c then w.preempt c .superseding else w
 
 end World
 

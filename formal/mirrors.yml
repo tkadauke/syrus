@@ -952,7 +952,7 @@ models:
   - path: app/services/landing_bundle_assembler/scopes/priority_tier.rb
     owner: PriorityTier
     method: candidates_with_satisfied_prerequisites
-    sha: '0123190337b50114'
+    sha: 0123190337b50114
 - model: AttemptSupersession.lean
   conformance:
     mode: fixture
@@ -1145,7 +1145,7 @@ models:
   - path: app/services/workflow_workspace_recovery.rb
     owner: WorkflowWorkspaceRecovery
     method: live_execution?
-    sha: '099f72eb1368db36'
+    sha: 099f72eb1368db36
 - model: GithubFileAnswer.lean
   conformance:
     mode: fixture
@@ -1538,11 +1538,15 @@ models:
   - path: app/services/jobs/approval_command.rb
     owner: ApprovalCommand
     method: persist
-    sha: 8876f86f0bb95cb8
+    sha: 05dd9b6ca47d6eaf
   - path: app/jobs/poll_pull_request_job.rb
     owner: PollPullRequestJob
     method: react_to_upstream_pr_reviews_multi
-    sha: 667eca26e66af6e8
+    sha: 2671f2ff083ae15a
+  - path: app/models/job.rb
+    owner: Job
+    method: strict_epic_dependencies_satisfied_for_approval?
+    sha: d25dadb22c6b43b8
   conformance:
     mode: pending
     note: A pure decision over (Job state, runtime/feedback/check activity) per approval
@@ -1585,7 +1589,7 @@ models:
   - path: app/services/mcp/tools/authorization_support.rb
     owner: AuthorizationSupport
     method: pending_actor_approval
-    sha: 5bb6c8be9a6916e6
+    sha: 916d63a6335c0961
   - path: app/services/mcp/tools/authorization_support.rb
     owner: AuthorizationSupport
     method: pending_coworker_approval
@@ -1601,7 +1605,7 @@ models:
   - path: app/services/permissions/authorization_request.rb
     owner: AuthorizationRequest
     method: call
-    sha: b110ec3a9c33b14e
+    sha: 2a40600975da399e
   - path: app/services/permissions/scheduled_authorization.rb
     owner: ScheduledAuthorization
     method: route
@@ -1883,6 +1887,14 @@ models:
     owner: Installer
     method: install?
     sha: d81a28e371c5ff21
+  - path: lib/syrus/plugin_health.rb
+    owner: PluginHealth
+    method: registrations_healthy?
+    sha: 481645d01411889b
+  - path: lib/syrus/plugin_registry.rb
+    owner: PluginRegistry
+    method: providers_for
+    sha: 53083dd97106c4db
   conformance:
     mode: pending
     note: A pure decision over (dependency graph, enabled set, broken set); a fixture
@@ -2068,6 +2080,10 @@ models:
     owner: CiFailureNotReproduced
     method: call
     sha: 41857d0643c54dba
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: newer_active_workflow?
+    sha: d47fb0e1ccdbdceb
   conformance:
     mode: pending
     note: A pure decision over (Job state, has PR, no changes, CI diversion, owns
@@ -2103,6 +2119,18 @@ models:
     owner: BranchDivergenceRecovery
     method: push_from_workspace!
     sha: 023e0611c7904b06
+  - path: app/services/steps/merge_train_step.rb
+    owner: MergeTrainStep
+    method: remote_integration_branch_sha
+    sha: 9f8b88dd1d5b04fd
+  - path: app/services/steps/merge_train_step.rb
+    owner: MergeTrainStep
+    method: protected_integration_head?
+    sha: 11f2c0cad343f2d5
+  - path: app/services/steps/force_push.rb
+    owner: ForcePush
+    method: current_remote_sha
+    sha: af627228fe6bb086
   conformance:
     mode: none
     reason: external_service
@@ -2244,7 +2272,7 @@ models:
   - path: app/services/job_closure.rb
     owner: JobClosure
     method: other_active_workflows
-    sha: 51bc10538e7a34c6
+    sha: 8e897153cfaee5e0
   - path: app/services/job_closure.rb
     owner: JobClosure
     method: active_landing_owner
@@ -2288,6 +2316,18 @@ models:
     owner: Run
     constant: ACTIVE_STATES
     sha: e1f8483c84e97d40
+  - path: app/models/step.rb
+    owner: Step
+    method: terminal?
+    sha: 66e8f8a819f1d021
+  - path: app/models/step.rb
+    owner: Step
+    constant: TERMINAL_STATES
+    sha: 50a54a4fcd6ca563
+  - path: app/models/run.rb
+    owner: Run
+    constant: TERMINAL_STATES
+    sha: 50a54a4fcd6ca563
   conformance:
     mode: pending
     note: The state vocabularies and the active/terminal/stepStale predicates are
@@ -2363,7 +2403,7 @@ models:
   - path: app/models/job_dependency/satisfaction_modes/deployment_stage.rb
     owner: DeploymentStage
     method: terminal_unsuccessful_for_execution?
-    sha: '078128efc6d327c1'
+    sha: 078128efc6d327c1
   - path: app/models/job_dependency/satisfaction_modes/closed.rb
     owner: Closed
     method: dependency_succeeded?
@@ -2420,6 +2460,30 @@ models:
     owner: TerminalWorkflowSync
     method: sync_work_unit_from_terminal_workflow
     sha: 6b2924751230ef31
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: cancel_active_descendants!
+    sha: c6285c303cc74e5c
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: cancel_stale_terminal_descendants!
+    sha: 0fdf5a23032cae72
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: preserve_publication_failure_during_terminal_cleanup?
+    sha: 8662c44da300c056
+  - path: app/models/run.rb
+    owner: Run
+    method: cancel_columns_if_active!
+    sha: 5ce1675589256bab
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: blocked_workflow_holds_its_job?
+    sha: 8c56149aef04253b
+  - path: app/services/work_engine/canonical_world.rb
+    owner: CanonicalWorld
+    method: export
+    sha: 195b04c45f4dc259
   conformance:
     mode: simulator
     oracle: kernel.reconcile
@@ -2607,6 +2671,18 @@ models:
     owner: Launcher
     method: create_lock!
     sha: 03d5a3ed11c15976
+  - path: app/services/work_units/launcher.rb
+    owner: Launcher
+    method: materialize_behind_active_lock?
+    sha: 095e7afa476541b3
+  - path: app/services/work_units/launcher.rb
+    owner: Launcher
+    method: enforce_lock_conflict?
+    sha: 63a76f86899ac0e0
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: same_runtime_lock_owner?
+    sha: f8157cd69f9e823f
   conformance:
     mode: none
     reason: concurrency
@@ -2761,7 +2837,7 @@ models:
   - path: lib/syrus/plugin_health.rb
     owner: PluginHealth
     method: propagate_unhealthy_dependencies
-    sha: f7a69d1f60021f5b
+    sha: 0bd7f28a12249fb1
   - path: lib/syrus/plugin_health.rb
     owner: PluginHealth
     method: status_for
@@ -2800,11 +2876,19 @@ models:
   - path: app/services/admin/plugin_disable_guard.rb
     owner: PluginDisableGuard
     method: workflow_kind_blockers
-    sha: afc6a5900ebbca9a
+    sha: ff6569bd4074ff3f
   - path: app/services/admin/plugin_disable_guard.rb
     owner: PluginDisableGuard
     method: contributed_kinds
     sha: cf6cc2c85c5c5217
+  - path: app/services/admin/plugin_disable_guard.rb
+    owner: PluginDisableGuard
+    constant: ACTIVE_WORKFLOW_STATES
+    sha: 79ba1ea15cb0d48c
+  - path: app/services/agent_questions/resume.rb
+    owner: Resume
+    method: transition!
+    sha: ea7a710fe222c5e9
   conformance:
     mode: pending
     note: A guarded transition system (disable/enable/create/finish); simulator scenarios
@@ -2906,6 +2990,10 @@ models:
     owner: MergeTrainLand
     method: self.rewritten_counterpart
     sha: 3afec1a1e0fdc2e2
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: trust_recent_build_evidence?
+    sha: ef66793af6d48251
   conformance:
     mode: pending
     note: MergeTrainLand.rewritten_counterpart is the pure decision, already separated
@@ -2978,6 +3066,10 @@ models:
     owner: CancelTerminalWorkUnitActiveChildren
     method: perform
     sha: 3a534ca143a0af11
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: validation_prefetch_of_landed_parent?
+    sha: 6b8ab56657d1237a
   conformance:
     mode: pending
     note: Classifiers are pure predicates over the ownership-layer world and repairs
@@ -3006,6 +3098,14 @@ models:
     owner: GraderFanout
     method: repair_changed_files
     sha: cacc41f46c10f8d2
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: focused_substitute_for
+    sha: 168a3f86096dc2e8
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: suite_wide_repair_input?
+    sha: 61e63f6d4b4b62df
   conformance:
     mode: pending
     note: keepAfter is a pure decision over (own scope, dependency scopes, repair
@@ -3043,6 +3143,10 @@ models:
     owner: AutoRetryAttempt
     method: self.retry_budget_limit_for
     sha: 637cdcc6631a7d5f
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: self.in_place_retry_classification?
+    sha: 9f5e710b0932753e
   conformance:
     mode: pending
     note: A pure count over a history of AutoRetryAttempts (step per attempt) for
@@ -3062,11 +3166,19 @@ models:
   - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
     owner: JobLifecycleController
     method: approve
-    sha: 0db84156d6e8c4c3
+    sha: 5638277c4d1168fc
   - path: app/models/concerns/revisionable.rb
     owner: Revisionable
     method: bump_entity_revision
     sha: 931b9621c9d1e1b7
+  - path: app/services/jobs/approval_command.rb
+    owner: ApprovalCommand
+    method: self.applied?
+    sha: fd85a427cf2c8a33
+  - path: app/services/jobs/approval_command.rb
+    owner: ApprovalCommand
+    method: persist
+    sha: 05dd9b6ca47d6eaf
   conformance:
     mode: none
     reason: counterexample_only
@@ -3345,6 +3457,14 @@ models:
     owner: AutoRetryBackoff
     method: clear!
     sha: 3bff2e506a0f7d79
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    method: record!
+    sha: 42cf3a95d74c4121
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    method: ensure_locks!
+    sha: 5cedf81ff3e3c9e4
   conformance:
     mode: pending
     note: A stateful protocol over a WorkUnit's state and held locks; simulator scenarios
@@ -3426,7 +3546,7 @@ models:
     sha: 13450e2a0a4d07c6
   - path: desktop/electron/installer/backendLifecycle.ts
     function: stopBackend
-    sha: '0339f2d3f2ab792f'
+    sha: 0339f2d3f2ab792f
   - path: desktop/electron/installer/backendLifecycle.ts
     function: startBackend
     sha: f4b8ab9ca38c5632
@@ -3513,6 +3633,26 @@ models:
     owner: WorkUnitLock
     method: release!
     sha: 480479778a46d494
+  - path: app/services/work_intents/terminal_unit_sync.rb
+    owner: TerminalUnitSync
+    method: cancelled_after_job_closed?
+    sha: 7eb6c53636f1e43a
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: cancel_orphaned_children_after_commit
+    sha: 08007103ef5388a0
+  - path: app/services/work_units/orphaned_child_cancellation.rb
+    owner: OrphanedChildCancellation
+    method: self.orphaned_children
+    sha: 2a428e0aaf87dbd8
+  - path: app/services/work_units/orphaned_child_cancellation.rb
+    owner: OrphanedChildCancellation
+    method: self.landed_parent_prefetch?
+    sha: af3b04b2921f56d8
+  - path: app/services/work_units/orphaned_child_cancellation.rb
+    owner: OrphanedChildCancellation
+    method: self.cancel_child!
+    sha: 61d0ca76290d45c1
   conformance:
     mode: pending
     note: A stateful protocol over intents, units and lock holders. Simulator scenarios

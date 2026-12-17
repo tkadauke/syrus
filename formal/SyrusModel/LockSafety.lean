@@ -218,18 +218,26 @@ inductive Step (w : World nI nU nK) : World nI nU nK → Prop
   | markRunning (u) {w'} : w.markRunning u = some w' → Step w w'
   | markTerminal (u s) {w'} : w.markTerminal u s = some w' → Step w w'
   | preempt (u r) : Step w (w.preempt u r)
+  /-- `cancel_orphaned_children_after_commit`, one child per step. -/
+  | cancelOrphanedChild (p c) : Step w (w.cancelOrphanedChild p c)
 
 theorem step_lock_safe {w' : World nI nU nK} (hu : w.UniqueRuntime) (h : w.HoldsOwnLocks)
     (hs : Step w w') : w'.UniqueRuntime ∧ w'.HoldsOwnLocks := by
-  have f : ∃ u, Frame w w' u := by
+  have f : w' = w ∨ ∃ u, Frame w w' u := by
     cases hs with
-    | block u r => exact ⟨u, block_frame u r⟩
-    | unblock u => exact ⟨u, unblock_frame u⟩
-    | markRunning u hr => exact ⟨u, markRunning_frame hu u hr⟩
-    | markTerminal u s hr => exact ⟨u, markTerminal_frame u s hr⟩
-    | preempt u r => exact ⟨u, preempt_frame u r⟩
-  obtain ⟨u, f⟩ := f
-  exact ⟨f.uniqueRuntime hu, f.holdsOwnLocks h⟩
+    | block u r => exact Or.inr ⟨u, block_frame u r⟩
+    | unblock u => exact Or.inr ⟨u, unblock_frame u⟩
+    | markRunning u hr => exact Or.inr ⟨u, markRunning_frame hu u hr⟩
+    | markTerminal u s hr => exact Or.inr ⟨u, markTerminal_frame u s hr⟩
+    | preempt u r => exact Or.inr ⟨u, preempt_frame u r⟩
+    | cancelOrphanedChild p c =>
+      unfold cancelOrphanedChild
+      split
+      · exact Or.inr ⟨c, preempt_frame c _⟩
+      · exact Or.inl rfl
+  rcases f with rfl | ⟨u, f⟩
+  · exact ⟨hu, h⟩
+  · exact ⟨f.uniqueRuntime hu, f.holdsOwnLocks h⟩
 
 /-- Reachable by any finite sequence of lifecycle steps. -/
 inductive Reach : World nI nU nK → World nI nU nK → Prop

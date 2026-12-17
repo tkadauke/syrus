@@ -7,10 +7,10 @@ Two automatic loops retry a failure without an operator:
    `RepairPlanner::Policies::Base#retry_budget_available?`, and
    `RepairExecutor::Policies::Base#schedule_auto_retry!` numbers the attempt by
    `AutoRetryAttempt.budget_scope_for(job, provider, classification, run).count + 1`
-   and refuses past `retry_budget_limit_for(classification)` (3, or 20 for
-   `worker_died`). An attempt is charged unless it is skipped with a reason in
-   `BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES`. The ladder modelled here is the one
-   of a single source Run: a skip saying that source Run's failure stopped
+   and refuses past `retry_budget_limit_for(classification)` (3; 20 for
+   `worker_died`, 8 for outage classifications). An attempt is charged unless
+   it is skipped with a reason in `BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES`. The
+   ladder modelled here is the one of a single source Run: a skip saying that source Run's failure stopped
    mattering (`SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES`: its Step recovered, or
    a later loop iteration superseded it) is charged to that Run's own ladder
    -- which is what bounds re-planning it -- and to no other Run's, so every

@@ -24,9 +24,19 @@ For every category of kind that lifts the Job, each terminal outcome, and the
 Coding Mode flag either way:
 
 - `lifted_job_settles`: after the Workflow ends, the Job is no longer
-  `running`, unless the end was a supersession, in which case newer work owns
-  the Job (`superseded_cancellation?`);
+  `running`, unless the end was a supersession (`superseded_cancellation?`)
+  or a newer active Workflow that decides the Job's state exists
+  (`newer_active_workflow?`, `JobAttempt.lean`); in both cases newer work owns
+  the Job;
 - the old hooks strand the Job (`before_strands`).
+
+Generic `fail!` and `cancel!` (and so `external_pr_ingest`'s cancellation,
+which goes through generic `cancel!`) return early when a newer active
+Workflow exists (`newer`): the Job stays `running`, but that newer Workflow
+is the work behind it (`newer_attempt_keeps_running`). The handoffs' hooks and
+`external_pr_ingest`'s `after_fail` do not consult it: `fail!` returns for
+lifecycle-owning kinds and `cancel!` returns for both handoffs before the
+check.
 
 Landing and infrastructure kinds never lift the Job, so they are outside this
 property. Their own Job states are covered by the landing handlers.
@@ -48,14 +58,16 @@ inductive Outcome where
   | cancelled (superseded : Bool)
 deriving DecidableEq, Repr
 
-/-- Job state after the Workflow ends: `true` = still running. -/
-def stillRunning (fixed : Bool) (codingModeOn : Bool) : Owner → Outcome → Bool
-  -- generic: fail! fails a running Job; cancel! fails it unless superseded
-  | .generic, .failed => false
-  | .generic, .cancelled sup => sup
+/-- Job state after the Workflow ends: `true` = still running. `newer`: a
+    newer active Workflow that decides the Job's state exists. -/
+def stillRunning (fixed : Bool) (codingModeOn : Bool) (newer : Bool) : Owner → Outcome → Bool
+  -- generic: fail! fails a running Job; cancel! fails it unless superseded;
+  -- both return early for a newer active Workflow
+  | .generic, .failed => newer
+  | .generic, .cancelled sup => sup || newer
   -- external_pr_ingest: after_fail settles (implemented or failed); generic cancel! applies
   | .externalPrIngest, .failed => false
-  | .externalPrIngest, .cancelled sup => sup
+  | .externalPrIngest, .cancelled sup => sup || newer
   -- coding handoff
   | .codingHandoff, .failed => !fixed && !codingModeOn
   | .codingHandoff, .cancelled sup => if fixed then sup else true
@@ -72,14 +84,26 @@ def superseded : Outcome → Bool
 
 def check : Bool :=
   owners.all fun o => outcomes.all fun out => [false, true].all fun flag =>
-    !stillRunning true flag o out || superseded out
+    [false, true].all fun newer =>
+      !stillRunning true flag newer o out || superseded out || newer
 
 theorem lifted_job_settles : check = true := by native_decide
 
+/-- Without a supersession or a newer attempt, every lifting kind settles. -/
+theorem lifted_job_settles_alone (flag : Bool) (o : Owner) (out : Outcome)
+    (hs : superseded out = false) : stillRunning true flag false o out = false := by
+  cases o <;> cases out <;> cases flag <;> simp_all [stillRunning, superseded] <;> split at hs <;> simp_all
+
+/-- The newer-attempt early return leaves the Job `running`; the newer
+    Workflow is the work behind it. -/
+theorem newer_attempt_keeps_running :
+    stillRunning true false true .generic .failed = true ∧
+      stillRunning true false true .generic (.cancelled false) = true := by decide
+
 theorem before_strands :
-    stillRunning false false .codingHandoff .failed &&
-    stillRunning false true .codingHandoff (.cancelled false) &&
-    stillRunning false true .localModeHandoff (.cancelled false) = true := by native_decide
+    stillRunning false false false .codingHandoff .failed &&
+    stillRunning false true false .codingHandoff (.cancelled false) &&
+    stillRunning false true false .localModeHandoff (.cancelled false) = true := by native_decide
 
 end RunningHasWork
 end SyrusModel

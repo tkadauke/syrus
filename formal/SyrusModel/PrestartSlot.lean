@@ -1,25 +1,40 @@
 /-!
-# Who may hold the landing slot before the first Run (NY7, undecided)
+# Who may hold the landing slot while blocked (NY7 and NY27, both Option A)
 
 The repository landing slot is the mutex every landing path checks.
-`WorkUnit#block!` surrenders it only for an allowlist of reasons
-(`EXTERNALLY_CLEARED_BLOCKED_REASONS`, and `urgent_job_active` before the first
-Run). Any other block keeps it. When the block can last indefinitely, every
-other approved Job in the repository starves for that long. A manual pause is
-one example: it lasts until an operator lifts it. The coverage history records
-three production starvations, each fixed by adding one more reason to the list.
+`WorkUnit#block!` surrenders it (`release_landing_locks!`) in two cases:
 
-The structural alternative: a landing blocked before its first Run never holds
-the slot, whatever the reason. Resume already re-acquires a surrendered slot
-before the unit becomes startable (`resume_for_workflow!`), so mutual exclusion
-is unaffected. The cost is queue position.
+* the reason is in `EXTERNALLY_CLEARED_BLOCKED_REASONS` — `agent_cannot_proceed`,
+  `ci_repair_disabled`, `manual_pause`, `no_capable_worker`,
+  `provider_availability` — whatever the phase;
+* the unit is a landing blocked before its first Run
+  (`prestart_landing_block?`, i.e. `Workflow#queued_landing_before_first_run?`),
+  whatever the reason (NY7, Option A).
+
+Any other block of a started landing keeps the slot; those reasons are
+rechecked by the scheduler and clear on their own. Resume re-acquires a
+surrendered slot before the unit becomes startable (`resume_for_workflow!`) or
+when it starts (`mark_running!`), so mutual exclusion is unaffected; the cost
+is queue position.
+
+Before NY7 the pre-start rule was an allowlist (the externally cleared reasons
+plus `urgent_job_active`), and an indefinite block outside it — a manual pause —
+starved every other landing in the repository. `today_starves_on_manual_pause`
+keeps that history; `code_never_starves_prestart` and `code_never_starves_started`
+are what the code now guarantees.
 -/
 
 namespace SyrusModel
 namespace PrestartSlot
 
 inductive Reason where
-  | externallyCleared | urgentActive | manualPause | admission | mainHealth
+  /-- `agent_cannot_proceed`, `ci_repair_disabled`, `no_capable_worker`, `provider_availability`. -/
+  | externallyCleared
+  | manualPause
+  /-- `urgent_job_active`: in the pre-NY7 pre-start allowlist, not externally cleared. -/
+  | urgentActive
+  | admission
+  | mainHealth
   deriving DecidableEq, Repr
 
 /-- Indefinite: clears only on an operator or external action. -/
@@ -27,27 +42,48 @@ def indefinite : Reason → Bool
   | .externallyCleared | .manualPause => true
   | _ => false
 
-/-- Today's allowlist. -/
-def surrendersToday : Reason → Bool
+/-- `EXTERNALLY_CLEARED_BLOCKED_REASONS.include?(reason)` -/
+def externallyCleared : Reason → Bool
+  | .externallyCleared | .manualPause => true
+  | _ => false
+
+/-- `block!`: does the block release the landing slot? `prestart` is
+    `prestart_landing_block?`. -/
+def blockReleases (prestart : Bool) (r : Reason) : Bool :=
+  externallyCleared r || prestart
+
+/-- Starvation: an indefinite block keeps the slot. -/
+def Starves (surrenders : Reason → Bool) : Prop := ∃ r, indefinite r = true ∧ surrenders r = false
+
+instance (s : Reason → Bool) : Decidable (Starves s) := by
+  unfold Starves
+  exact decidable_of_iff (∃ r ∈ [Reason.externallyCleared, .manualPause, .urgentActive, .admission, .mainHealth],
+      indefinite r = true ∧ s r = false)
+    ⟨fun ⟨r, _, h⟩ => ⟨r, h⟩, fun ⟨r, h⟩ => ⟨r, by cases r <;> simp, h⟩⟩
+
+/-! ## Before the first Run (NY7, Option A adopted) -/
+
+/-- The pre-NY7 pre-start allowlist. -/
+def surrendersAllowlist : Reason → Bool
   | .externallyCleared | .urgentActive => true
   | _ => false
 
 /-- Option A: every pre-start block surrenders. -/
 def surrendersA (_ : Reason) : Bool := true
 
-/-- Starvation: an indefinite pre-start block keeps the slot. -/
-def Starves (surrenders : Reason → Bool) : Prop := ∃ r, indefinite r = true ∧ surrenders r = false
-
-instance (s : Reason → Bool) : Decidable (Starves s) := by
-  unfold Starves
-  exact decidable_of_iff (∃ r ∈ [Reason.externallyCleared, .urgentActive, .manualPause, .admission, .mainHealth],
-      indefinite r = true ∧ s r = false)
-    ⟨fun ⟨r, _, h⟩ => ⟨r, h⟩, fun ⟨r, h⟩ => ⟨r, by cases r <;> simp, h⟩⟩
-
-theorem today_starves_on_manual_pause : Starves surrendersToday := ⟨.manualPause, rfl, rfl⟩
+/-- The pre-NY7 allowlist starves on a manual pause. (Named when that allowlist was
+    the code; the name is kept because specs and the coverage ledger cite it.) -/
+theorem today_starves_on_manual_pause : Starves surrendersAllowlist := ⟨.manualPause, rfl, rfl⟩
 
 theorem option_a_never_starves : ¬ Starves surrendersA := by
   rintro ⟨r, _, h⟩; simp [surrendersA] at h
+
+/-- The code before the first Run is Option A. -/
+theorem code_prestart_is_option_a : blockReleases true = surrendersA := by
+  funext r; simp [blockReleases, surrendersA]
+
+theorem code_never_starves_prestart : ¬ Starves (blockReleases true) := by
+  rw [code_prestart_is_option_a]; exact option_a_never_starves
 
 /-! ## After the first Run (NY27, decided A)
 
@@ -76,6 +112,19 @@ theorem started_before_starves_on_manual_pause : Starves surrendersStartedBefore
 
 theorem started_after_never_starves : ¬ Starves surrendersStartedAfter := by
   rintro ⟨r, hi, h⟩; cases r <;> simp_all [indefinite, surrendersStartedAfter]
+
+/-- The code after the first Run is NY27's allowlist. -/
+theorem code_started_is_after : blockReleases false = surrendersStartedAfter := by
+  funext r; cases r <;> rfl
+
+theorem code_never_starves_started : ¬ Starves (blockReleases false) := by
+  rw [code_started_is_after]; exact started_after_never_starves
+
+/-- Whatever the phase, no indefinite block keeps the slot. -/
+theorem code_never_starves (prestart : Bool) : ¬ Starves (blockReleases prestart) := by
+  cases prestart
+  · exact code_never_starves_started
+  · exact code_never_starves_prestart
 
 end PrestartSlot
 end SyrusModel

@@ -44,10 +44,12 @@ def failedUnfailed (u : Fin nU) : Prop := w.unitLeftIntentOpen u .failed
 def supersededUncancelled (u : Fin nU) : Prop :=
   w.unitLeftIntentOpen u .cancelled ∧ (w.unit u).reason = .superseding
 
-/-- `classify_active_child_work_units_with_terminal_parents` -/
+/-- `classify_active_child_work_units_with_terminal_parents`: an active child of a
+    terminal parent, except the landing-validation prefetch of a parent that
+    succeeded (`validation_prefetch_of_landed_parent?`) — the same set
+    `OrphanedChildCancellation.orphaned_children` returns. -/
 def activeChildOfTerminal (c : Fin nU) : Prop :=
-  (w.unit c).state.active = true ∧
-    ∃ p, (w.unit c).parent = some p ∧ (w.unit p).state.terminal = true
+  ∃ p, w.orphanedChild p c
 
 /-- `classify_requested_work_intents_without_active_units` (and the dispatcher
     variant). In Ruby both return `[]` unless the reconcile was scoped to a
@@ -100,10 +102,11 @@ def failFromFailed (u : Fin nU) : World nI nU nK :=
 def cancelFromSuperseded (u : Fin nU) : World nI nU nK :=
   if w.supersededUncancelled u then w.setIntent (w.unit u).intent .cancelled else w
 
-/-- `CancelTerminalWorkUnitActiveChildren`, per child. The Workflow-cancel path
-    is approximated by `preempt!(terminal_parent_work_unit)`. -/
+/-- `CancelTerminalWorkUnitActiveChildren`, per child, through
+    `OrphanedChildCancellation.cancel_child!`. The Workflow-cancel path is
+    approximated by `preempt!(terminal_parent_work_unit)`, a superseding reason. -/
 def cancelChild (c : Fin nU) : World nI nU nK :=
-  if w.activeChildOfTerminal c then w.preempt c .other else w
+  if w.activeChildOfTerminal c then w.preempt c .superseding else w
 
 end World
 end SyrusModel

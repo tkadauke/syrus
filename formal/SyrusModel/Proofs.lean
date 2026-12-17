@@ -43,6 +43,12 @@ variable {nI nU nK : Nat} {w : World nI nU nK}
 @[simp] theorem releaseAll_unit (u : Fin nU) : (w.releaseAll u).unit = w.unit := rfl
 @[simp] theorem releaseAll_intent (u : Fin nU) : (w.releaseAll u).intent = w.intent := rfl
 
+@[simp] theorem setUnit_jobClosed (u : Fin nU) (f) : (w.setUnit u f).jobClosed = w.jobClosed := rfl
+@[simp] theorem setState_jobClosed (u : Fin nU) (s) : (w.setState u s).jobClosed = w.jobClosed := rfl
+@[simp] theorem setIntent_jobClosed (i : Fin nI) (s) : (w.setIntent i s).jobClosed = w.jobClosed := rfl
+@[simp] theorem releaseWhere_jobClosed (u : Fin nU) (p) : (w.releaseWhere u p).jobClosed = w.jobClosed := rfl
+@[simp] theorem releaseAll_jobClosed (u : Fin nU) : (w.releaseAll u).jobClosed = w.jobClosed := rfl
+
 theorem releaseWhere_sub {u : Fin nU} {p} {k : Fin nK} {v : Fin nU}
     (h : (w.releaseWhere u p).holder k = some v) : w.holder k = some v := by
   simp only [releaseWhere_holder] at h
@@ -80,11 +86,11 @@ theorem isOpen_of_active_inv {u : Fin nU} (hinv : w.ActiveIntentOpen)
 
 theorem sync_unit (u : Fin nU) : (w.sync u).unit = w.unit := by
   unfold sync; split
-  · split <;> rfl
+  · split <;> (try split) <;> rfl
   · rfl
 theorem sync_holder (u : Fin nU) : (w.sync u).holder = w.holder := by
   unfold sync; split
-  · split <;> rfl
+  · split <;> (try split) <;> rfl
   · rfl
 
 /-- `sync` only changes the intent of `u`, and only when no unit of that intent is active. -/
@@ -94,7 +100,7 @@ theorem sync_intent (u : Fin nU) (i : Fin nI) :
   unfold sync
   split
   · rename_i h
-    split <;> first
+    split <;> (try split) <;> first
       | (left; rfl)
       | (simp only [setIntent_intent]; by_cases hi : i = (w.unit u).intent
          · exact Or.inr ⟨hi, h.1, h.2.2⟩
@@ -413,6 +419,103 @@ theorem cancelChild_inv (c : Fin nU) (h : w.Inv) : (w.cancelChild c).Inv := by
   unfold cancelChild; split
   · exact preempt_inv c _ h
   · exact h
+
+/-! ## Cancellations that end the intent -/
+
+/-- `TerminalUnitSync` with `cancelled_after_job_closed?`: the last unit of a
+    closed Job's intent ends cancelled, so does the intent, whatever the reason. -/
+theorem sync_cancels_after_job_closed (u : Fin nU)
+    (hs : (w.unit u).state = .cancelled) (hopen : (w.intent (w.unit u).intent).isOpen = true)
+    (hsib : ¬ w.activeSibling u) (hc : w.jobClosed (w.unit u).intent = true) :
+    (w.sync u).intent (w.unit u).intent = .cancelled := by
+  unfold sync
+  have ht : (w.unit u).state.terminal = true := by simp [hs, UnitState.terminal]
+  simp only [ht, hopen, hsib, not_false_eq_true, and_self, ite_true]
+  split
+  · rename_i h; rw [hs] at h; cases h
+  · rename_i h; rw [hs] at h; cases h
+  · simp [cancelEndsIntent, hc]
+  · rename_i h; exact absurd hs h
+
+/-- `preempt!` of an active unit with a reason that ends the intent (superseding,
+    which now includes `terminal_parent_work_unit`, or any reason on a closed Job's
+    intent) cancels the intent when no other unit of it is active. -/
+theorem preempt_closes_intent (u : Fin nU) (r : Reason)
+    (hact : (w.unit u).state.active = true) (hopen : (w.intent (w.unit u).intent).isOpen = true)
+    (hsib : ¬ w.activeSibling u) (hr : r = .superseding ∨ w.jobClosed (w.unit u).intent = true) :
+    (w.preempt u r).intent (w.unit u).intent = .cancelled := by
+  have hnc : (w.unit u).state ≠ .cancelled := by
+    intro he; simp [he, UnitState.active, UnitState.terminal] at hact
+  unfold preempt
+  simp only [hnc, hact, ite_false, ite_true]
+  let w1 := (w.setUnit u (fun x => { x with state := .cancelled, reason := r })).releaseAll u
+  have hu : w1.unit u = { w.unit u with state := .cancelled, reason := r } := by simp [w1]
+  have hsib1 : ¬ w1.activeSibling u := by
+    rintro ⟨v, hvu, hi, hv⟩
+    apply hsib
+    refine ⟨v, hvu, ?_, ?_⟩
+    · simpa [w1, hvu] using hi
+    · simpa [w1, hvu] using hv
+  have hc1 : w1.cancelEndsIntent u = true := by
+    rcases hr with rfl | hj
+    · simp [cancelEndsIntent, hu]
+    · simp [cancelEndsIntent, hu, w1, hj]
+  have key : (w1.sync u).intent (w1.unit u).intent = .cancelled := by
+    unfold sync
+    have ht : (w1.unit u).state.terminal = true := by simp [hu, UnitState.terminal]
+    have ho : (w1.intent (w1.unit u).intent).isOpen = true := by simpa [w1, hu] using hopen
+    simp only [ht, ho, hsib1, not_false_eq_true, and_self, ite_true]
+    split
+    · rename_i h; rw [hu] at h; cases h
+    · rename_i h; rw [hu] at h; cases h
+    · simp [hc1]
+    · rename_i h; exact absurd (by rw [hu]) h
+  simpa [w1, hu] using key
+
+/-! ## Orphaned-child cancellation after a terminal transition -/
+
+theorem cancelOrphanedChild_inv (p c : Fin nU) (h : w.Inv) : (w.cancelOrphanedChild p c).Inv := by
+  unfold cancelOrphanedChild; split
+  · exact preempt_inv c _ h
+  · exact h
+
+theorem cancelOrphanedChild_keeps_outcomes (p c : Fin nU) :
+    w.OutcomesKept (w.cancelOrphanedChild p c) := by
+  unfold cancelOrphanedChild; split
+  · exact preempt_keeps_outcomes c _
+  · intro _ _; rfl
+
+/-- After the step the child is no longer an orphan of `p`: it is cancelled. -/
+theorem cancelOrphanedChild_clears (p c : Fin nU) :
+    ¬ (w.cancelOrphanedChild p c).orphanedChild p c := by
+  unfold cancelOrphanedChild
+  split
+  · rename_i ho
+    rintro ⟨hact, _⟩
+    unfold preempt at hact
+    have hnc : (w.unit c).state ≠ .cancelled := by
+      intro he; have h1 := ho.1; simp [he, UnitState.active, UnitState.terminal] at h1
+    simp only [hnc, ho.1, ite_false, ite_true] at hact
+    rw [sync_unit] at hact
+    simp [UnitState.active, UnitState.terminal] at hact
+  · assumption
+
+/-- The orphaned child's intent ends with it (`terminal_parent_work_unit` is a
+    superseding reason) unless another unit of that intent is still active. -/
+theorem cancelOrphanedChild_closes_intent (p c : Fin nU) (ho : w.orphanedChild p c)
+    (hopen : (w.intent (w.unit c).intent).isOpen = true) (hsib : ¬ w.activeSibling c) :
+    (w.cancelOrphanedChild p c).intent (w.unit c).intent = .cancelled := by
+  unfold cancelOrphanedChild
+  simp only [ho, ite_true]
+  exact preempt_closes_intent c _ ho.1 hopen hsib (Or.inl rfl)
+
+/-- A landing-validation prefetch outlives a parent that succeeded. -/
+theorem cancelOrphanedChild_keeps_landed_prefetch (p c : Fin nU)
+    (hp : (w.unit p).state = .succeeded) (hv : (w.unit c).landingValidationChild = true) :
+    w.cancelOrphanedChild p c = w := by
+  unfold cancelOrphanedChild
+  have : ¬ w.orphanedChild p c := fun h => h.2.2.2 ⟨hp, hv⟩
+  simp [this]
 
 end World
 end SyrusModel

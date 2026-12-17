@@ -61,7 +61,7 @@ models:
   - path: app/services/main_health_changed_service.rb
     owner: MainHealthChangedService
     method: repair_landed!
-    sha: bc247a8713373710
+    sha: baaa7f6e8cfd4e7a
   conformance:
     mode: pending
     note: A pure decision over (landed SHA, live head, fallback SHA). A fixture could
