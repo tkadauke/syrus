@@ -92,7 +92,7 @@ module App
         preview_projects: preview_project_selection.to_a,
         preview_unavailable_reason: preview_project_selection.unavailable_reason,
         deploy: deploy_workflow_json,
-        ui_workflow_actions: ::App::UiSlotsPayload.panels_for(slot: "job.workflow.actions", context: { job: @job, user: Current.user })
+        ui_workflow_actions: workflow_action_panels
       )
     end
 
@@ -157,7 +157,7 @@ module App
         {
           workflows: PerformanceLogging.phase("job_workflows.workflows", job_id: @job.id, page: workflows_page) { workflows_json },
           workflows_pagination: workflows_pagination_json,
-          ui_workflow_actions: ::App::UiSlotsPayload.panels_for(slot: "job.workflow.actions", context: { job: @job, user: Current.user })
+          ui_workflow_actions: workflow_action_panels
         }
       end
     end
@@ -1278,19 +1278,25 @@ module App
 
     def actions_json
       core_inputs = action_eligibility_phase("core_inputs") do
-        writable = JobPolicy.new(@user, @job).write?
+        policy = JobPolicy.new(@user, @job)
         {
-          writable: writable,
+          can_manage_execution: policy.manage_execution?,
+          can_review: policy.review?,
+          can_claim: policy.claim? && @job.claimed_by_user_id.blank?,
+          can_unclaim: policy.unclaim? && @job.claimed_by_user_id.present?,
+          can_administer: policy.administer?,
           creator: @job.user_id == @user.id,
           mutable_runtime_job: @job.open? && !@job.backlog?
         }
       end
-      writable = core_inputs.fetch(:writable)
+      writable = core_inputs.fetch(:can_manage_execution)
+      can_review = core_inputs.fetch(:can_review)
+      can_administer = core_inputs.fetch(:can_administer)
       creator = core_inputs.fetch(:creator)
       mutable_runtime_job = core_inputs.fetch(:mutable_runtime_job)
 
       runtime_inputs = action_eligibility_phase("runtime_worker_availability") do
-        configured_agent_providers = @job.user.configured_agent_providers
+        configured_agent_providers = (@job.owner_user || @job.user).configured_agent_providers
         {
           active_runtime_work: job_has_active_runtime_work?,
           configured_agent_providers: configured_agent_providers,
@@ -1360,8 +1366,8 @@ module App
             !RebaseWorkflowSelector.active_merge_train_for_stack?(@job),
           can_check_mergeability: writable && mutable_runtime_job && has_tracked_pr,
           can_recheck_pr_checks: writable && mutable_runtime_job && has_tracked_pr && @job.pr_checks_state.in?(%w[failing pending]),
-          can_approve: writable && approvable_job && @job.can_add_job_approval?(@user),
-          can_unapprove: writable && @job.may_unapprove?,
+          can_approve: can_review && approvable_job && @job.can_add_job_approval?(@user),
+          can_unapprove: can_review && @job.may_unapprove?,
           can_close_investigation: writable && @job.investigation? && @job.implemented?,
           can_reopen: writable && @job.closed? && !@job.infrastructure?,
           can_unland: writable && Unlanding::Eligibility.enabled? && unland_json(@job)[:state] == "landed",
@@ -1407,18 +1413,21 @@ module App
         {
           can_submit_feedback: writable && @job.state.in?(%w[implemented failed no_change_needed]),
           can_mark_valid: writable && (@job.validity_duplicate? || @job.validity_already_implemented?),
-          can_claim: writable && @job.claimed_by_user_id != @user.id,
-          can_unclaim: writable && @job.claimed_by_user_id == @user.id,
-          can_override_dependencies: writable && @user.admin?,
-          can_view_timeline: @user.admin?,
-          can_view_resource_admission_diagnostics: @user.admin?,
+          can_claim: core_inputs.fetch(:can_claim),
+          can_unclaim: core_inputs.fetch(:can_unclaim),
+          can_override_dependencies: can_administer,
+          can_view_timeline: can_administer,
+          can_view_resource_admission_diagnostics: can_administer,
           can_manage_tags: writable,
           feedback_agent_options: alternate_agent_options
         }
       end
 
       {
-        can_write: writable
+        can_write: writable,
+        can_manage_execution: writable,
+        can_review: can_review,
+        can_administer: can_administer
       }.merge(
         retry_restart_actions,
         runtime_actions,
@@ -1427,6 +1436,20 @@ module App
         coding_local_actions,
         upstream_actions,
         misc_actions
+      )
+    end
+
+    def workflow_action_panels
+      policy = JobPolicy.new(@user, @job)
+      capabilities = {
+        can_manage_execution: policy.manage_execution?,
+        can_review: policy.review?,
+        can_claim: policy.claim?,
+        can_administer: policy.administer?
+      }
+      ::App::UiSlotsPayload.panels_for(
+        slot: "job.workflow.actions",
+        context: { job: @job, user: @user, capabilities: capabilities }
       )
     end
 

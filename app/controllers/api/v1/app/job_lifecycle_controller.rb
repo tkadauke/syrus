@@ -335,7 +335,7 @@ module Api
 
         def approve
           job = find_mutable_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
           if params[:expected_revision].present? && params[:expected_revision].to_i != job.reload.entity_revision &&
               !Jobs::ApprovalCommand.applied?(job:, user: Current.user)
             return render_error("stale_job", I18n.t("api.base.stale_job"), status: :conflict)
@@ -362,7 +362,7 @@ module Api
 
         def unapprove
           job = find_mutable_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
           unless job.may_unapprove?
             render_error("validation_failed", lifecycle_t("unapprove_unavailable"), status: :unprocessable_content)
             return
