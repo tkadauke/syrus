@@ -1387,7 +1387,7 @@ models:
   - path: app/services/mcp/tools/runtime_start_tool.rb
     owner: RuntimeStartTool
     method: call
-    sha: d45719383cb4e15c
+    sha: 4ce333a615fdb7c8
   - path: app/services/mcp/tools/runtime_start_tool.rb
     owner: RuntimeStartTool
     method: ensure_runtime_job_active!
@@ -1395,7 +1395,7 @@ models:
   - path: app/services/runtime_sessions/operation.rb
     owner: Operation
     method: finish
-    sha: 2b1efdaa088c6c48
+    sha: 0672af434b12d0af
   - path: app/models/job.rb
     owner: Job
     method: enqueue_runtime_session_cleanup
