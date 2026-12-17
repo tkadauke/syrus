@@ -14,7 +14,6 @@ module RuntimeSessions
     HEARTBEAT_INTERVAL = 5.seconds
     HEARTBEAT_STALE_AFTER = 15.seconds
     LOG_LIMIT = 100
-    EXECUTOR_ID = SecureRandom.uuid
 
     Result = Data.define(:status, :value, :error) do
       def succeeded? = status == :succeeded
@@ -41,13 +40,8 @@ module RuntimeSessions
         next unless reconcilable?(operation)
 
         kind = operation.fetch("kind", "runtime")
-        deadline_elapsed = deadline_elapsed?(operation)
-        outcome = deadline_elapsed ? "provider_deadline_exceeded" : "abandoned_after_restart"
-        message = if deadline_elapsed
-          "#{kind} provider operation exceeded its durable deadline"
-        else
-          "#{kind} provider operation lost its executor after a process restart"
-        end
+        outcome = "provider_deadline_exceeded"
+        message = "#{kind} provider operation exceeded its durable deadline"
         operation = operation.merge(
           "state" => "timed_out",
           "completed_at" => Time.current.iso8601,
@@ -90,13 +84,7 @@ module RuntimeSessions
     end
 
     def self.reconcilable?(operation)
-      operation&.fetch("state", nil) == "active" && heartbeat_stale?(operation) &&
-        (deadline_elapsed?(operation) || executor_lost?(operation))
-    end
-
-    def self.executor_lost?(operation)
-      executor_id = operation["executor_id"]
-      executor_id.present? && executor_id != EXECUTOR_ID
+      operation&.fetch("state", nil) == "active" && deadline_elapsed?(operation) && heartbeat_stale?(operation)
     end
 
     def self.release_lease(session, lease_id)
@@ -105,7 +93,7 @@ module RuntimeSessions
       lease = session.runtime_control_leases.find_by(id: lease_id)
       lease&.release! if lease&.state == "active"
     end
-    private_class_method :deadline_elapsed?, :heartbeat_stale?, :reconcilable?, :executor_lost?, :release_lease
+    private_class_method :deadline_elapsed?, :heartbeat_stale?, :reconcilable?, :release_lease
 
     def initialize(session:, kind:, timeout: DEFAULT_TIMEOUT, lease: nil, active_state: nil, clear_error: false,
                    supersede: false, success_state: "running", provider_deadline: DEFAULT_PROVIDER_DEADLINE)
@@ -192,7 +180,6 @@ module RuntimeSessions
         "caller_timeout_at" => (now + @timeout).iso8601,
         "deadline_at" => (now + @provider_deadline).iso8601,
         "heartbeat_at" => now.iso8601,
-        "executor_id" => EXECUTOR_ID,
         "success_state" => @success_state,
         "lease_id" => @lease&.id
       }.compact
