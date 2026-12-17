@@ -48,6 +48,12 @@ module Deploy
       flux.suspend!
       flux.pin_desired_images!(images.all_registries)
 
+      # Where the chart owns the workloads, hold its release the same way, so
+      # an upgrade cannot put the previous tag back while pods are replaced.
+      helm = HelmRelease.new(context)
+      helm.suspend!(ttl: flux.ttl)
+      helm.pin_image_tag!
+
       backup = MysqlBackup.new(context)
       backup.suspend!
 
@@ -63,6 +69,9 @@ module Deploy
       Verifications.new(context).verify_all!(targets)
 
       backup.resume!
+      helm.resume!
+      helm.verify_image_tag!
+      helm.accept_image_tag!
       flux.resume!
       flux.verify_desired_images!(images.all_registries)
       flux.accept_desired_images!

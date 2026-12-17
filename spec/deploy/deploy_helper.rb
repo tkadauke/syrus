@@ -77,7 +77,12 @@ module DeploySpec
     def describe(*_target) = "describe output"
     def events(**_options) = "events output"
 
+    # An applied ConfigMap reads back, as it would from a cluster. Other kinds
+    # do not: a Job's stubbed status must survive the apply that created it.
     def apply(manifest)
+      if manifest["kind"] == "ConfigMap"
+        @resources["configmap #{manifest.dig("metadata", "name")}"] = manifest
+      end
       record([ "apply", manifest.dig("kind"), manifest.dig("metadata", "name") ], manifest: manifest)
     end
 

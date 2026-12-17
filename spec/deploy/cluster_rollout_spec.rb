@@ -62,8 +62,8 @@ RSpec.describe Deploy::ClusterRollout do
     ].to_h { |target| [ "#{target} printenv GIT_SHA", { stdout: "abc1234" } ] }
   end
 
-  def roll!(after_migrations: nil)
-    fake = DeploySpec::FakeKubectl.new(namespace: "syrus-production", resources: resources,
+  def roll!(after_migrations: nil, extra: {})
+    fake = DeploySpec::FakeKubectl.new(namespace: "syrus-production", resources: resources.merge(extra),
       exec: exec_responses)
     @fake = fake
     context = DeploySpec.context(
@@ -151,6 +151,46 @@ RSpec.describe Deploy::ClusterRollout do
 
     template_patches = fake.actions.grep(/\Apatch (deployment|daemonset) syrus-worker/)
     expect(template_patches).to be_empty
+  end
+
+  describe "where the chart's HelmRelease owns the workloads" do
+    let(:helm) do
+      {
+        "helmrelease syrus" => { "spec" => { "suspend" => false } },
+        "configmap syrus-image-tag" => { "data" => { "values.yaml" => "image:\n  tag: old\n" } }
+      }
+    end
+
+    def actions(fake) = fake.writes.map { |write| "#{write[:namespace]} #{write[:action].join(" ")}" }
+
+    # An upgrade while pods are replaced -- a chart release landing on main
+    # mid-deploy -- would write the previous tag back into every workload.
+    it "holds the release from before the first pin until every workload has rolled" do
+      list = actions(roll!(extra: helm))
+      suspend = list.index("syrus-production patch helmrelease syrus")
+      tag = list.index("syrus-production apply ConfigMap syrus-image-tag")
+      resume = list.rindex("syrus-production patch helmrelease syrus")
+      pins = list.each_index.select { |i| list[i].include?("set_image") }
+
+      expect(suspend).to be < pins.min
+      expect(tag).to be < pins.min
+      expect(resume).to be > pins.max
+      expect(resume).to be < list.rindex { |a| a.start_with?("flux-system annotate kustomization") }
+    end
+
+    it "leaves the release naming the revision that rolled out" do
+      fake = roll!(extra: helm)
+
+      expect(YAML.safe_load(fake.get_json("configmap", "syrus-image-tag").dig("data", "values.yaml")))
+        .to eq("image" => { "tag" => "abc1234" })
+      expect(controls.pending).to be_empty
+    end
+
+    it "touches no HelmRelease where there is none" do
+      list = actions(roll!)
+
+      expect(list.grep(/helmrelease|syrus-image-tag/)).to be_empty
+    end
   end
 
   it "leaves no control outstanding after a clean rollout" do

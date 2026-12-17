@@ -155,9 +155,12 @@ spec:
     - kind: ConfigMap
       name: syrus-helm-values
       valuesKey: values.yaml
-  values:
-    image:
-      tag: "0000000000" # {"$imagepolicy": "syrus-production:syrus:tag"}
+    # image.tag only. bin/deploy writes this ConfigMap; the infrastructure
+    # repository never commits it. Do not set image.tag in spec.values,
+    # which would override it.
+    - kind: ConfigMap
+      name: syrus-image-tag
+      valuesKey: values.yaml
   install:
     disableWait: true
     remediation:
@@ -172,79 +175,36 @@ spec:
       retries: 0
 ```
 
-The values file goes next to the `HelmRelease` as
-`apps/production/syrus/helm-values.yaml`. A kustomize `configMapGenerator`
-publishes it:
-
-```yaml
-configMapGenerator:
-  - name: syrus-helm-values
-    files:
-      - values.yaml=helm-values.yaml
-generatorOptions:
-  disableNameSuffixHash: true
-```
+The values file lives beside the generated directory, as
+`apps/production/syrus-helm-values.yaml`, because the infrastructure
+repository's renderer deletes any file in `apps/production/syrus/` it did not
+write. The production config reads it and emits it as ConfigMap
+`syrus-helm-values` (key `values.yaml`).
 
 The same file is the `--values` input for `bin/helm-chart-check
 equivalence`.
 
 ### Bumping the image tag
 
-There are two ways, and both change only `spec.values.image.tag`:
+`bin/deploy` owns `image.tag`. Where the namespace has a `HelmRelease`
+(`HELM_RELEASE`, default `syrus`), each cluster rollout:
 
-1. **Continuous deploy commits the bump.** After the migration Job
-   succeeds, the deploy commits the new SHA to the `HelmRelease` in the
-   infrastructure repository and reconciles it, or patches the live
-   `HelmRelease` and then commits. This is `bin/deploy`'s existing "pin
-   Flux's desired image" step, aimed at the `HelmRelease` instead of the
-   `apps` Kustomization's `spec.images`.
-2. **Flux image automation writes the bump.** An `ImageRepository` watches
-   `ghcr.io/tkadauke/syrus`. An `ImagePolicy` selects the newest tag, and an
-   `ImageUpdateAutomation` rewrites the line that carries the
-   `$imagepolicy` marker:
+1. Suspends the `HelmRelease` alongside the `apps` Kustomization, with its
+   own watchdog Job that resumes it if the deploy dies.
+2. Writes the new SHA to ConfigMap `syrus-image-tag`
+   (`HELM_IMAGE_VALUES_CONFIGMAP`) and records the previous one.
+3. Migrates and pins the live workloads as before.
+4. Resumes the release and requests a reconcile. helm-controller upgrades to
+   the tag that is already running, so no pod changes.
 
-   ```yaml
-   apiVersion: image.toolkit.fluxcd.io/v1beta2
-   kind: ImageRepository
-   metadata: {name: syrus, namespace: syrus-production}
-   spec:
-     image: ghcr.io/tkadauke/syrus
-     interval: 5m
-     secretRef: {name: ghcr-credentials}
-   ---
-   apiVersion: image.toolkit.fluxcd.io/v1beta2
-   kind: ImagePolicy
-   metadata: {name: syrus, namespace: syrus-production}
-   spec:
-     imageRepositoryRef: {name: syrus}
-     # SHA tags carry no order; publish a sortable tag alongside
-     # (for example <unix-time>-<sha>) and select on it.
-     filterTags:
-       pattern: '^(?P<ts>[0-9]{10})-[0-9a-f]{10}$'
-       extract: '$ts'
-     policy:
-       numerical: {order: asc}
-   ---
-   apiVersion: image.toolkit.fluxcd.io/v1beta1
-   kind: ImageUpdateAutomation
-   metadata: {name: syrus, namespace: flux-system}
-   spec:
-     interval: 10m
-     sourceRef: {kind: GitRepository, name: flux-system}
-     git:
-       checkout: {ref: {branch: main}}
-       commit:
-         author: {name: fluxcdbot, email: fluxcdbot@users.noreply.github.com}
-       push: {branch: main}
-     update: {path: ./apps/production/syrus, strategy: Setters}
-   ```
+A failed deploy restores the previous tag before resuming. Suspension matters
+because helm-controller upgrades whenever the chart or values change: a chart
+release landing on main mid-deploy would otherwise write the old tag back
+into every workload while pods are being replaced.
 
-   Image automation has no migration step. A new pod's `db-prepare` init
-   container applies pending migrations at boot, and workers refuse to start
-   (`db:abort_if_pending_migrations`) until the schema catches up. That is
-   tolerable only because every release is two-version compatible. Long
-   migrations, the macOS worker activation and the post-rollout
-   verifications are all skipped. Prefer option 1 for production.
+Nothing about a deploy commits to the infrastructure repository. A namespace
+without a `HelmRelease` is left alone, so the same deploy serves clusters on
+either path.
 
 ## Equivalence check
 
@@ -256,7 +216,7 @@ bin/helm-chart-check equivalence --working-tree   # ... vs. its uncommitted YAML
 
 `equivalence` reads the infrastructure checkout from `SYRUS_INFRA_REPO` and
 the environment values from `SYRUS_HELM_VALUES` (default
-`<infra>/apps/production/syrus/helm-values.yaml`). It renders the chart and
+`<infra>/apps/production/syrus-helm-values.yaml`). It renders the chart and
 compares both sides as data: map key order is ignored, list order is not.
 Apart from the documented differences below, the output must be identical.
 Each difference is a named rule in `lib/deploy/helm_chart_equivalence.rb`,
@@ -307,7 +267,7 @@ that kind's schema (name and checksum) to the Dockerfile layer;
 
    Let Flux apply this commit. The Rails key move changes the pod templates,
    so it rolls every Rails pod once, like an ordinary deploy.
-2. **Render both and diff.** Add `apps/production/syrus/helm-values.yaml`.
+2. **Render both and diff.** Add `apps/production/syrus-helm-values.yaml`.
    Run `bin/helm-chart-check equivalence --working-tree --tag <live sha>` and
    expect identical output. `<live sha>` is the tag that is running now
    (`kubectl -n syrus-production get deploy syrus-web -o
@@ -325,12 +285,10 @@ that kind's schema (name and checksum) to the Dockerfile layer;
    - Each workload's `metadata.generation` is unchanged, so adoption rolled
      no pod.
    - `/up` answers, workers heartbeat, and the queues drain.
-5. **Point `bin/deploy` at the HelmRelease.** Suspend and resume it as well
-   as (or instead of) the `apps` Kustomization, and pin `image.tag` in its
-   values instead of `spec.images`. Until then a deploy still works:
-   `bin/deploy` sets images on the live workloads directly. But the next
-   HelmRelease upgrade reverts them to the committed `image.tag`, so commit
-   the new tag after every deploy.
+5. **Deploy as usual.** `bin/deploy` finds the `HelmRelease` and pins
+   `syrus-image-tag` (see [Bumping the image tag](#bumping-the-image-tag)).
+   Create that ConfigMap with the live SHA in step 3, before the
+   `HelmRelease` exists, or its first reconcile has no tag and fails.
 
 Remove the `prune: disabled` annotations and Helm metadata from the
 infrastructure repository's Python sources once its copies of the objects

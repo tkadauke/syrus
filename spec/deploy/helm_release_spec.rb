@@ -1,0 +1,90 @@
+# frozen_string_literal: true
+
+require_relative "deploy_helper"
+require "stringio"
+
+RSpec.describe Deploy::HelmRelease do
+  let(:out) { StringIO.new }
+  let(:reporter) { Deploy::Reporter.new(out: out, err: StringIO.new) }
+  let(:controls) { Deploy::ControlStack.new(reporter: reporter) }
+
+  def release(suspend: false) = { "spec" => { "suspend" => suspend } }
+  def tag_map(tag) = { "data" => { "values.yaml" => "image:\n  tag: #{tag}\n" } }
+
+  def build(resources)
+    fake = DeploySpec::FakeKubectl.new(namespace: "syrus-production", resources: resources)
+    context = DeploySpec.context(kubectl: fake, config: Deploy::Config.new(env: {}), reporter: reporter, controls: controls)
+    [ described_class.new(context), fake ]
+  end
+
+  it "does nothing on a cluster whose workloads are not Helm-managed" do
+    helm, fake = build({})
+
+    helm.suspend!(ttl: 600)
+    helm.pin_image_tag!
+    helm.resume!
+    helm.verify_image_tag!
+
+    expect(fake.writes).to be_empty
+    expect(out.string).to include("workloads are not Helm-managed")
+  end
+
+  it "suspends with a watchdog that resumes the release if the deploy dies" do
+    helm, fake = build({ "helmrelease syrus" => release })
+
+    helm.suspend!(ttl: 600)
+
+    expect(fake.actions).to include("patch helmrelease syrus")
+    rbac = fake.writes.first[:manifest]
+    expect(rbac.dig("items", 1, "rules", 0)).to include("resources" => [ "helmreleases" ], "verbs" => %w[get patch])
+    watchdog = fake.writes.last[:manifest]
+    expect(watchdog.dig("spec", "activeDeadlineSeconds")).to be > 600
+    expect(watchdog.dig("spec", "template", "spec", "containers", 0, "args", 0))
+      .to include("sleep 600", "patch helmrelease syrus", "suspend\":false")
+    expect(controls.pending).to include("helmrelease/syrus suspension")
+  end
+
+  # Resuming what an operator suspended would silently undo their decision.
+  it "leaves a release the operator suspended suspended" do
+    helm, fake = build({ "helmrelease syrus" => release(suspend: true) })
+
+    helm.suspend!(ttl: 600)
+    helm.resume!
+
+    expect(fake.writes).to be_empty
+  end
+
+  it "pins image.tag in the deploy-owned ConfigMap and resumes with a reconcile request" do
+    helm, fake = build({ "helmrelease syrus" => release, "configmap syrus-image-tag" => tag_map("old") })
+
+    helm.suspend!(ttl: 600)
+    helm.pin_image_tag!
+    helm.resume!
+    helm.verify_image_tag!
+    helm.accept_image_tag!
+
+    expect(helm.current_tag).to eq("abc1234")
+    expect(fake.actions.last).to start_with("annotate helmrelease syrus reconcile.fluxcd.io/requestedAt=")
+    expect(controls.pending).to be_empty
+  end
+
+  # A failed deploy must leave the release naming what is actually running, or
+  # the next upgrade rolls pods onto a revision that never finished deploying.
+  it "restores the previous tag when the deploy fails" do
+    helm, _fake = build({ "helmrelease syrus" => release, "configmap syrus-image-tag" => tag_map("old") })
+
+    helm.suspend!(ttl: 600)
+    helm.pin_image_tag!
+    controls.unwind
+
+    expect(helm.current_tag).to eq("old")
+  end
+
+  it "fails verification when the tag is not the revision deployed" do
+    helm, fake = build({ "helmrelease syrus" => release, "configmap syrus-image-tag" => tag_map("old") })
+    helm.present?
+    fake.stub("configmap syrus-image-tag", tag_map("other"))
+
+    expect { helm.verify_image_tag! }.to raise_error(Deploy::Failure, /image.tag is "other", expected abc1234/)
+  end
+end

@@ -195,6 +195,11 @@ module Deploy
     def flux_suspend_slack = duration("FLUX_SUSPEND_SLACK", "5m")
     def flux_watchdog_image = fetch("FLUX_WATCHDOG_IMAGE", "alpine/k8s:1.31.13")
     def flux_image_field_manager = fetch("FLUX_IMAGE_FIELD_MANAGER", "flux-client-side-apply")
+    # The Helm release that owns the workloads, when the chart deploys them.
+    def helm_release = fetch("HELM_RELEASE", "syrus")
+    # The ConfigMap the HelmRelease reads image.tag from. The deploy owns it;
+    # the infrastructure repository never commits it.
+    def helm_image_values_configmap = fetch("HELM_IMAGE_VALUES_CONFIGMAP", "syrus-image-tag")
 
     def flux_suspend_ttl_override
       value = env["FLUX_SUSPEND_TTL"]
