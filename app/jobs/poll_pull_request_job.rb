@@ -301,8 +301,9 @@ class PollPullRequestJob < ApplicationJob
     return unless newly_recorded || @job.reload.job_approvals.exists?
     return unless @job.approval_satisfied?
     return unless @job.may_approve?
-    return if @job.active_feedback_workflow?
 
+    # Approval is independent of runtime and feedback work, as on the
+    # single-reviewer path (formal/SyrusModel/ApprovalPaths.lean).
     @job.approve!(via: "github_review")
   end
 

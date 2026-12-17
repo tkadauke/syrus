@@ -2338,7 +2338,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
         expect(fork_job.reload.state).to eq("approved")
       end
 
-      it "does not approve the job when two_person policy is satisfied but a chat_feedback workflow is active" do
+      it "approves the job when two_person policy is satisfied while a chat_feedback workflow is active" do
         reviewer_user  # trigger creation
         fork_job.mark_implemented! if fork_job.may_mark_implemented?
         fork_job.update!(state: "implemented")
@@ -2369,7 +2369,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
 
         described_class.perform_now(fork_job.id)
 
-        expect(fork_job.reload.state).to eq("implemented")
+        expect(fork_job.reload.state).to eq("approved")
       end
 
       it "skips unrecognized GitHub reviewers (no matching Syrus user by github_handle)" do
