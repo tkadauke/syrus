@@ -243,7 +243,7 @@ class MainHealthChangedService
     # The landing validated the repair's merge result, and nothing after it.
     # When main has already moved past that commit, the live head is
     # ungraded: grade it instead of declaring it healthy and lifting the
-    # pause on stale evidence (formal/SyrusModel/RepairLift.lean).
+    # pause on stale evidence (plugins/main_branch_health/formal/MainBranchHealthModel/RepairLift.lean).
     landed_sha = job.landed_sha.presence
     if landed_sha && latest_default_branch_sha.present? && latest_default_branch_sha != landed_sha
       Rails.logger.warn(

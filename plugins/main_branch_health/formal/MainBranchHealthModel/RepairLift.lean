@@ -19,7 +19,7 @@ After the fix, a live head that differs from the landed commit is graded
 A repair with no recorded landed SHA keeps the old behaviour.
 -/
 
-namespace SyrusModel
+namespace MainBranchHealthModel
 namespace RepairLift
 
 inductive Action where
@@ -81,4 +81,4 @@ theorem after_declare_was_before (i : Input) (sha : Nat) (h : after i = .declare
   · simp_all
 
 end RepairLift
-end SyrusModel
+end MainBranchHealthModel

@@ -2068,7 +2068,7 @@ RSpec.describe MainHealthChangedService, :ci_only do
       expect(Notification.last).to have_attributes(user: user, kind: "main_recovered")
     end
 
-    # Regression (formal/SyrusModel/RepairLift.lean): the landed repair proves
+    # Regression (plugins/main_branch_health/formal/MainBranchHealthModel/RepairLift.lean): the landed repair proves
     # only its own merge result healthy. A commit that reached main after it
     # was declared healthy without being graded, and the strict pause lifted.
     it "does not declare a later, ungraded main head healthy or lift the pause" do
