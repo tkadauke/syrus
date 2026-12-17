@@ -32,6 +32,7 @@ import SyrusModel.AskNeverApproves
 import SyrusModel.LeaseScope
 import SyrusModel.ScopeMatching
 import SyrusModel.InvocationClaim
+import SyrusModel.InvocationBinding
 import SyrusModel.ApprovalDelegation
 import SyrusModel.PluginClosure
 import SyrusModel.PluginDisableRecovery

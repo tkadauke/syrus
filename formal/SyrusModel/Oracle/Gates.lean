@@ -2,6 +2,7 @@ import SyrusModel.ApprovalEffectBacking
 import SyrusModel.ClosedIntent
 import SyrusModel.WakeupChain
 import SyrusModel.SupersededCiRepair
+import SyrusModel.InvocationBinding
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -140,11 +141,40 @@ def supersededCiRepair : Model :=
       ({ moot := SupersededCiRepair.mootBlock i.kind i.superseded } : SupersededCiRepairOutput))
     (SupersededCiRepair.blocks.flatMap fun b => [true, false].map fun s => ⟨b, s⟩)
 
+/-! ## `invocation_binding`: `Permissions::LeaseAuthorizer` over an approve-once lease -/
+
+structure InvocationBindingInput where
+  /-- The lease was issued family-wide (no operation). -/
+  family_wide : Bool
+  /-- The call classifies to the lease's operation. -/
+  same_operation : Bool
+  /-- The call is to the tool the owner approved. -/
+  same_tool : Bool
+  /-- The call's `InvocationFingerprint` equals the lease's. -/
+  fingerprint_equal : Bool
+  /-- Every effect of the call is granted by the lease. -/
+  effects_granted : Bool
+  deriving ToJson, FromJson
+
+structure InvocationBindingOutput where
+  /-- The lease authorizes the call. -/
+  admitted : Bool
+  deriving ToJson, FromJson
+
+def invocationBinding : Model :=
+  Model.ofFn "invocation_binding" .fixture
+    (fun (i : InvocationBindingInput) =>
+      ({ admitted := InvocationBinding.admits
+          ⟨i.family_wide, i.same_operation, i.same_tool, i.fingerprint_equal, i.effects_granted⟩ }
+        : InvocationBindingOutput))
+    (InvocationBinding.calls.map fun c =>
+      ⟨c.familyWide, c.sameOperation, c.sameTool, c.fingerprintEqual, c.effectsGranted⟩)
+
 /-- The gate decision models, in fixture order. -/
-def gateModels : List Model := [approvalEffect, closedIntent, wakeupChain, supersededCiRepair]
+def gateModels : List Model := [approvalEffect, closedIntent, wakeupChain, supersededCiRepair, invocationBinding]
 
 #guard gateModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard gateModels.map (·.fixtureInputs.length) == [16, 16, 21, 12]
+#guard gateModels.map (·.fixtureInputs.length) == [16, 16, 21, 12, 32]
 -- A human turn starts a chain at depth 1; a wakeup at the limit is refused.
 #guard (wakeupChain.answer (toJson ({ limit := 2, source_depth := none, source_has_child := false } : WakeupChainInput))).toOption ==
   some (toJson ({ depth := some 1 } : WakeupChainOutput))

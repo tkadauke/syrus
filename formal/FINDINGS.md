@@ -6765,6 +6765,50 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M127. Approve-once binding -- one open question (NY61)
+
+DOC-44 asks that an approval authorizes the invocation the owner saw and
+nothing else. InvocationClaim.lean proves the replay path: the
+`AuthorizedInvocation` names its tool and the claim re-checks the
+fingerprint. Approving once also issues a one-use `PermissionLease`
+(duration `invocation`), which `LeaseAuthorizer` will spend on any call
+until the replay's revalidation does. That lease binds capability,
+operation, effects and `InvocationFingerprint`, and the fingerprint is a
+digest of the operation's normalized arguments only: it names neither the
+tool nor the operation.
+
+`formal/SyrusModel/InvocationBinding.lean` models it:
+
+- `approval_binds`: an operation-scoped approve-once lease admits only calls
+  with the approved call's effect, given two registry premises: every
+  argument that changes a tool's effect changes its fingerprint
+  (`Sensitive`), and within one operation equal fingerprints mean one tool
+  (`Separated`). `before_shared_operation_crosses` shows `Sensitive` alone
+  is not enough.
+- The lease decision (`admits`) is conformance-checked against the real
+  `LeaseAuthorizer` over all 32 cases (`invocation_binding` fixture);
+  `tool_irrelevant` records that the tool never changes the answer.
+- The premises are checked over every `McpToolRegistry` tool by
+  `spec/formal/invocation_binding_registry_spec.rb`. Every tool's
+  fingerprint changes when any declared argument changes, except
+  `request_workflow_outcome_override`'s `diagnosis`, `reason` and
+  `remediation_attempted`: audit text that only reaches the owner's own
+  confirmation card, which shows what was sent (by design).
+- **Counterexample (NY61):** the coworker surface's `list_chats` and
+  `read_chat_messages` share `chats.read_shared/access_scoped_chats@v1`,
+  both `confidential_read`, default ask. A lease approved for one admits the
+  other on equal normalized arguments
+  (`spec/services/permissions/invocation_binding_spec.rb`). It needs an
+  agent to ask for `list_chats` with an argument it does not declare (the
+  authorization gate runs before Ruby rejects unknown keywords, and MCP
+  schema validation allows extra properties), the owner to approve it once,
+  and the sibling call before the replay claims it. Latent: no production
+  occurrence known. The chat surface shares the operation too, but there
+  the two effects differ, so the effects check already separates them.
+- A family-wide approve-once lease binds only the capability and the
+  fingerprint (`family_wide_crosses_operations`). The operator chooses that
+  breadth explicitly; by design.
+
 ## M126. Tier 5 sweep, part 2: test_insights -- one open question (NY60)
 
 - **Ingestion is replace-by-(run, grader)** and the unique index
