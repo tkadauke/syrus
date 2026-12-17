@@ -30,6 +30,18 @@ module ContainerExecution
       ENV.fetch("SYRUS_CONTAINER_EXECUTION_DOCKER_SOCKET", "/var/run/docker.sock")
     end
 
+    # What the Docker client itself needs to reach the daemon. Requests carry
+    # a scrubbed environment, so without this a worker whose daemon is not at
+    # the default socket (a sidecar, say) launched every client blind.
+    DOCKER_CLIENT_ENV_KEYS = %w[DOCKER_HOST DOCKER_CONFIG DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH].freeze
+
+    def docker_client_env = ENV.to_h.slice(*DOCKER_CLIENT_ENV_KEYS)
+
+    def read_only_tool_paths
+      ENV.fetch("SYRUS_CONTAINER_EXECUTION_READ_ONLY_PATHS", "").split(",").map(&:strip).reject(&:empty?)
+        .map { |path| Pathname.new(path).expand_path.to_s }
+    end
+
     def docker_transport_available?
       ENV["DOCKER_HOST"].present? || File.socket?(docker_socket_path)
     end

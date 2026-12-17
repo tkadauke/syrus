@@ -17,6 +17,15 @@ module ContainerExecution
         all_mounts_host_visible?(request))
     end
 
+    CONTAINER_LABEL = "io.syrus.execution=true".freeze
+    REMOVE_TIMEOUT_SECONDS = 30
+
+    # `container_name` names each container so it can be removed when the
+    # Docker client is killed; see #run_in_image.
+    def initialize(container_name: -> { "syrus-exec-#{SecureRandom.hex(8)}" })
+      @container_name = container_name
+    end
+
     def run(request)
       validate_request!(request)
       policy = WorkloadPolicy::Base.resolve(request)
@@ -25,10 +34,42 @@ module ContainerExecution
 
     private
 
+    # The process ProcessRunner supervises is the Docker client, not the
+    # workload. A normal exit is fine -- `--rm` removes the container -- but a
+    # timeout, a stop or an operator kill ends with SIGKILL to the client,
+    # which leaves the container running with nothing watching it. Any run
+    # that did not end in an exit status therefore removes its container by
+    # name. `--init` makes the container's first process forward the client's
+    # TERM to the command, so the graceful part of a stop reaches it too.
     def run_in_image(request, policy, image)
+      name = @container_name.call
+      result = nil
+      begin
+        result = launch(request, policy, image, name)
+      ensure
+        remove_container(name) if result.nil? || result.exit_status.nil?
+      end
+      result
+    end
+
+    def remove_container(name)
       Syrus::Host::ProcessRunner.new(
-        env: policy.process_env,
-        command: docker_command(request, image),
+        env: Configuration.docker_client_env,
+        command: [ Configuration.docker_command_path, "rm", "--force", name ],
+        mounts: Syrus::Host::ProcessRunner.probe_mounts,
+        network: "grader",
+        timeout: REMOVE_TIMEOUT_SECONDS
+      ).capture
+    rescue StandardError => e
+      Rails.logger.warn("[ContainerExecution] could not remove container #{name}: #{e.class}: #{e.message}")
+    end
+
+    def launch(request, policy, image, name)
+      Syrus::Host::ProcessRunner.new(
+        # The Docker client needs the worker's transport settings; they are
+        # not forwarded into the container (see #env_args).
+        env: policy.process_env.merge(Configuration.docker_client_env),
+        command: docker_command(request, image, name),
         mounts: request.mounts,
         network: "grader",
         # The limits are translated into the container command below. Applying
@@ -67,12 +108,15 @@ module ContainerExecution
       digest.present? ? { "runtime_image_digest" => digest } : {}
     end
 
-    def docker_command(request, image)
+    def docker_command(request, image, name)
       policy = WorkloadPolicy::Base.resolve(request)
       [
         Configuration.docker_command_path,
         "run",
         "--rm",
+        "--init",
+        "--name", name,
+        "--label", CONTAINER_LABEL,
         "--network",
         policy.network,
         *policy.extra_run_args,
@@ -92,6 +136,9 @@ module ContainerExecution
       request.mounts.read_write.each { |mount| args.concat(bind_mount_args(mount, readonly: false, mount_path: policy.mount_path_for(mount))) }
       request.mounts.read_only.each { |mount| args.concat(bind_mount_args(mount, readonly: true, mount_path: policy.mount_path_for(mount))) }
       args.concat(bind_mount_args(request.mounts.artifacts, readonly: false)) if request.mounts.artifacts
+      tool_paths(policy).each do |path|
+        args.concat([ "--mount", "type=bind,src=#{Configuration.host_path_for(path)},dst=#{path},readonly" ])
+      end
       args.concat(mcp_socket_mount_args) if policy.mount_mcp_socket?
       args
     end
@@ -164,8 +211,17 @@ module ContainerExecution
     end
 
     def all_mounts_host_visible?(request)
+      policy = WorkloadPolicy::Base.resolve(request)
       request.mounts.declared_mounts.all? { |mount| Configuration.host_path_for(mount.host_path).present? } &&
-        (!WorkloadPolicy::Base.resolve(request).mount_mcp_socket? || mcp_socket_host_visible?)
+        tool_paths(policy).all? { |path| Configuration.host_path_for(path).present? } &&
+        (!policy.mount_mcp_socket? || mcp_socket_host_visible?)
+    end
+
+    # Toolchains the worker installs outside the workspace (mise's data
+    # directory, for one) that a command's environment still points at. Only
+    # policies that opt in receive them, always read-only, at the same path.
+    def tool_paths(policy)
+      policy.mount_tool_paths? ? Configuration.read_only_tool_paths : []
     end
 
     def mcp_socket_host_visible?

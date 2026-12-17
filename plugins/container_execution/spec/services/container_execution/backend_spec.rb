@@ -6,6 +6,8 @@ require "execution/backend_test_kit"
 RSpec.describe ContainerExecution::Backend do
   around do |example|
     @previous_env = ENV.to_h
+    # A developer's own Docker settings would otherwise reach the client env.
+    ContainerExecution::Configuration::DOCKER_CLIENT_ENV_KEYS.each { |key| ENV.delete(key) }
     Dir.mktmpdir("container-execution") do |dir|
       @workspace = dir
       @host_workspace = File.join(dir, "host")
@@ -64,7 +66,7 @@ RSpec.describe ContainerExecution::Backend do
 
   it "translates mounts, network policy, resource limits, env, workdir, and the MCP socket into docker run args" do
     configure_container_execution
-    backend = described_class.new
+    backend = described_class.new(container_name: -> { "syrus-exec-test" })
     runner = instance_double(ProcessRunner, run: success_result)
     nested = File.join(@container_workspace, "app")
     FileUtils.mkdir_p(nested)
@@ -99,6 +101,7 @@ RSpec.describe ContainerExecution::Backend do
     expect(captured[:activity_probe]).to be(activity_probe)
     expect(captured[:command]).to eq([
       fake_docker_path, "run", "--rm",
+      "--init", "--name", "syrus-exec-test", "--label", "io.syrus.execution=true",
       "--network", "none",
       "--memory", "268435456",
       "--cpu-quota", "50000",
@@ -114,6 +117,88 @@ RSpec.describe ContainerExecution::Backend do
       "syrus-worker:test",
       "bash", "-c", "bin/rspec"
     ])
+  end
+
+  it "removes the container by name when the Docker client is killed before it exits" do
+    configure_container_execution
+    killed = success_result.with(exit_status: nil, timed_out: true)
+    runs = []
+    allow(ProcessRunner).to receive(:new) do |kwargs|
+      runs << kwargs
+      kwargs[:command].include?("rm") ? instance_double(ProcessRunner, capture: nil) : instance_double(ProcessRunner, run: killed)
+    end
+
+    result = described_class.new(container_name: -> { "syrus-exec-killed" }).run(request)
+
+    expect(result).to be(killed)
+    expect(runs.last[:command]).to eq([ fake_docker_path, "rm", "--force", "syrus-exec-killed" ])
+  end
+
+  it "removes the container when launching raises" do
+    configure_container_execution
+    commands = []
+    allow(ProcessRunner).to receive(:new) do |kwargs|
+      commands << kwargs[:command]
+      if kwargs[:command].include?("rm")
+        instance_double(ProcessRunner, capture: nil)
+      else
+        runner = instance_double(ProcessRunner)
+        allow(runner).to receive(:run).and_raise(Interrupt)
+        runner
+      end
+    end
+
+    expect { described_class.new(container_name: -> { "syrus-exec-raised" }).run(request) }.to raise_error(Interrupt)
+    expect(commands.last).to eq([ fake_docker_path, "rm", "--force", "syrus-exec-raised" ])
+  end
+
+  it "leaves removal to --rm when the container exits on its own" do
+    configure_container_execution
+    commands = []
+    failed = success_result.with(exit_status: 1)
+    allow(ProcessRunner).to receive(:new) do |kwargs|
+      commands << kwargs[:command]
+      instance_double(ProcessRunner, run: failed)
+    end
+
+    described_class.new.run(request)
+
+    expect(commands.length).to eq(1)
+  end
+
+  it "gives the Docker client the worker's daemon address without forwarding it into the container" do
+    configure_container_execution
+    ENV["DOCKER_HOST"] = "tcp://127.0.0.1:2375"
+    captured = nil
+    allow(ProcessRunner).to receive(:new) { |kwargs| captured = kwargs; instance_double(ProcessRunner, run: success_result) }
+
+    described_class.new.run(request(env: { "CI" => "true" }))
+
+    expect(captured[:env]).to include("DOCKER_HOST" => "tcp://127.0.0.1:2375")
+    expect(captured[:command].join(" ")).not_to include("DOCKER_HOST")
+  end
+
+  it "mounts configured tool directories read-only at the same path for graders" do
+    configure_container_execution(host_paths: [
+      "#{@container_workspace}=#{@host_workspace}",
+      "/syrus-home/.local/share/mise=/var/lib/syrus-home/.local/share/mise"
+    ].join(","))
+    ENV["SYRUS_CONTAINER_EXECUTION_READ_ONLY_PATHS"] = "/syrus-home/.local/share/mise"
+    captured = nil
+    allow(ProcessRunner).to receive(:new) { |kwargs| captured = kwargs; instance_double(ProcessRunner, run: success_result) }
+
+    expect(described_class.available_for?(request)).to be(true)
+    described_class.new.run(request)
+
+    expect(captured[:command]).to include("--mount",
+      "type=bind,src=/var/lib/syrus-home/.local/share/mise,dst=/syrus-home/.local/share/mise,readonly")
+  end
+
+  it "declines graders when a configured tool directory has no host path" do
+    configure_container_execution
+    ENV["SYRUS_CONTAINER_EXECUTION_READ_ONLY_PATHS"] = "/opt/unmapped-tools"
+
+    expect(described_class.available_for?(request)).to be(false)
   end
 
   %w[codex claude muse agy].each do |provider|

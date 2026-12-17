@@ -32,7 +32,14 @@ The backend maps the execution request onto the container invocation:
 - the grader network profile becomes `--network none`;
 - memory, CPU, and IO resource limits become Docker cgroup flags;
 - `SYRUS_PERSISTENT_MCP_SOCKET`, when present, is mounted at
-  `/run/syrus/mcp.sock` and forwarded into the container.
+  `/run/syrus/mcp.sock` and forwarded into the container;
+- grader commands also get every `SYRUS_CONTAINER_EXECUTION_READ_ONLY_PATHS`
+  directory, read-only at the same path.
+
+Each container is named and runs under an init process. A command that exits
+on its own is removed by `--rm`. When a timeout, a stop, or an operator kill
+ends the Docker client instead, Syrus removes the container by name, so a
+killed command does not keep running unsupervised.
 
 Chat agent containers receive exactly the turn checkout and that chat's
 provider-specific agent home as writable bind mounts, the authorized MCP socket
@@ -65,6 +72,16 @@ Configuration:
   `docker`.
 - `SYRUS_CONTAINER_EXECUTION_DOCKER_SOCKET`: Docker socket path to check when
   `DOCKER_HOST` is not set, default `/var/run/docker.sock`.
+- `DOCKER_HOST` (and `DOCKER_CONFIG`, `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY`,
+  `DOCKER_CERT_PATH`): passed to the Docker client so it reaches a daemon that
+  is not on the default socket, such as a Docker sidecar beside the worker.
+  They are never forwarded into the container.
+- `SYRUS_CONTAINER_EXECUTION_READ_ONLY_PATHS`: comma-separated worker
+  directories that grader commands need outside their workspace, such as the
+  toolchain directory the worker installs language runtimes into. Each is
+  mounted read-only at the same path and must be covered by
+  `SYRUS_CONTAINER_EXECUTION_HOST_PATHS`; an unmapped one keeps graders on
+  local execution.
 - `SYRUS_CONTAINER_EXECUTION_HOST_PATHS`: comma-separated
   `worker_path=daemon_host_path` mappings. Every declared execution mount and
   MCP socket source must be covered. Use identity mappings only when the Docker

@@ -14,6 +14,7 @@ module ContainerExecution
       def network = "none"
       def extra_run_args = []
       def mount_mcp_socket? = false
+      def mount_tool_paths? = false
       def injected_env = {}
       def process_env = request.env
       def forwarded_env = request.env
