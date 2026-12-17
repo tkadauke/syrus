@@ -6,8 +6,10 @@ import { TeamWorkflow } from "@/components/team-workflow"
 import { Features } from "@/components/features"
 import { EntryPoints } from "@/components/entry-points"
 import { Demo } from "@/components/demo"
+import { FeaturedPlugins } from "@/components/featured-plugins"
 import { Footer } from "@/components/footer"
 import type { Locale } from "@/lib/locales"
+import { featuredPluginsFor } from "@/lib/featured-plugins"
 
 // Resolve product screenshots on the server so the hero renders the real image
 // (or the built-in mock) deterministically — no client hydration race. Drop
@@ -30,6 +32,7 @@ export function HomePage({ locale }: { locale: Locale }) {
       <main id="main">
         <Hero desktopSrc={desktopSrc} mobileSrc={mobileSrc} locale={locale} />
         <TeamWorkflow locale={locale} />
+        <FeaturedPlugins plugins={featuredPluginsFor(locale)} locale={locale} />
         <Features locale={locale} />
         <EntryPoints locale={locale} />
         <Demo locale={locale} />

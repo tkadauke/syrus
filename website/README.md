@@ -14,6 +14,14 @@ Bundled plugin pages render their canonical product documentation directly from
 name-matching file is the introduction and the page links to every additional
 document.
 
+Homepage plugin showcases are a static editorial layer. Edit the ordered
+`featuredPluginConfig` list in `lib/featured-plugins.ts`, then rebuild and
+redeploy the site. Entries use canonical catalog slugs; the build rejects
+unknown or duplicate slugs and reuses catalog names, icons, categories, and
+detail URLs. Keep English and German showcase copy together in that file. An
+empty list simply removes the section and does not change the searchable plugin
+directory.
+
 ## Develop
 
 ```bash
