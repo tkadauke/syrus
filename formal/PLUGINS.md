@@ -132,7 +132,7 @@ where the code makes them obvious.
 | 25 | `discord` | Chat delivery channel, as `telegram`. |
 | 26 | `mail` | Delivery channel. |
 | 27 | `agent_memory` | Memory writes. |
-| 28 | `cognition_memory` | Memory writes. |
+| 28 | `cognitum_memory` | Memory writes. |
 | 29 | `whiteboard` | Shared canvas in chat workspaces. |
 | 30 | `mockups` | Planning-mode scratch previews. |
 | 31 | `achievements` | Awards granted once. |
