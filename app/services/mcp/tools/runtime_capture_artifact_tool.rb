@@ -31,10 +31,11 @@ module Mcp::Tools
         session, error = resolve_runtime_session(owner, session_id)
         return error if error
 
-        with_provider_call(session) do |provider|
-          result = provider.snapshot(session.id, { artifact_type: artifact_type, checkpoint_label: checkpoint_label }.compact)
-          persist_workflow_capture(owner, result, artifact_type: artifact_type, checkpoint_label: checkpoint_label)
-          result
+        with_provider_call(
+          session, kind: "capture_artifact",
+          commit: ->(result) { persist_workflow_capture(owner, result, artifact_type: artifact_type, checkpoint_label: checkpoint_label) }
+        ) do |provider|
+          provider.snapshot(session.id, { artifact_type: artifact_type, checkpoint_label: checkpoint_label }.compact)
         end
       end
 
