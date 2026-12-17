@@ -2719,6 +2719,18 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     )
   end
 
+  it "reports chat availability from the owner's credentials for group participants without their own" do
+    participant = Factories.user(claude_oauth_token: nil)
+    chat = ChatSession.create!(user: user, repository: repository, chat_provider: "claude", conversation_kind: "group")
+    chat.chat_participants.create!(user: participant, role: "member")
+    sign_in_as(participant)
+
+    get "/api/v1/app/chats/#{chat.id}"
+
+    expect(response).to have_http_status(:ok)
+    expect(parse_body["chat_available"]).to eq(true)
+  end
+
   describe "POST /api/v1/app/chats/:id/retry_turn" do
     it "performs a scheduled retry immediately and returns the refreshed chat payload" do
       sign_in_as(user)
