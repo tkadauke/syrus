@@ -110,8 +110,14 @@ class JobClosure
   # TerminalWorkflowSync, which -- while the finishing Workflow is mid-
   # transition (unit already terminal, row not yet saved) -- would cancel that
   # same Workflow again and re-enter apply_pending!.
+  #
+  # Every kind, not only first-class ones: a child Workflow with the Job as a
+  # member (a visual diff queued at low priority, a validation prefetch) is no
+  # landing owner, and one with no Run yet is not reached by cancelling the
+  # Job's Runs, so it would outlive the close
+  # (formal/SyrusModel/JobClosure.lean, closeNow_child_counterexample).
   def other_active_workflows(except_workflow)
-    ids = WorkUnits::Ownership.active_workflow_ids([ job.id ], kinds: WorkDefinitions.first_class_work_unit_kinds).to_a
+    ids = WorkUnits::Ownership.active_workflow_ids([ job.id ]).to_a
     ids -= [ except_workflow.id ] if except_workflow
     Workflow.where(id: ids, state: %w[queued running]).order(:created_at, :id).to_a
   end

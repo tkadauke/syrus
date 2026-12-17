@@ -91,6 +91,25 @@ RSpec.describe JobClosure do
     end
   end
 
+  # A child Workflow (a queued visual diff, a validation prefetch) has the
+  # Job as a member but is not first-class: it is no landing owner, and it
+  # must not outlive the close either.
+  describe ".close_now! with a child Workflow on the Job" do
+    it "cancels it too" do
+      child = job.reload.workflows.order(:id).last
+      child.work_unit.update_columns(kind: "visual_diff")
+      # Queued at low priority with no Run yet, so cancelling the Job's Runs
+      # does not reach it.
+      Run.where(step_id: child.steps.select(:id)).delete_all
+      expect(WorkDefinitions.first_class_work_unit_kinds).not_to include("visual_diff")
+
+      expect(described_class.request!(job, "pr_merged")).to eq(:closed)
+
+      expect(child.reload).to be_cancelled
+      expect(job.reload).to be_closed
+    end
+  end
+
   describe ".request!" do
     it "defers to an active landing Workflow working on the Job and closes it when that finishes" do
       landing = job.reload.workflows.order(:id).last
