@@ -28,7 +28,11 @@ module MaintenanceTasks
 
       step "compact", "Compact fan-out steps", "Rewrites each oversized fan-out Step's details without the per-target fingerprints."
 
-      def pending? = !succeeded_once? && super
+      # Discovery only needs to know whether work exists. Counting every
+      # matching legacy JSON row made the frequent discovery sweep scan the
+      # full steps table even though the exact count is only needed when a
+      # task is created or presented to an operator.
+      def pending? = !succeeded_once? && candidates.exists?
 
       def estimate_total_units
         candidates.count
