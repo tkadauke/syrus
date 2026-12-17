@@ -77,7 +77,7 @@ class JobExecutionOwnership
   end
 
   def active_workflow
-    job.workflows.where(state: %w[queued running blocked]).order(created_at: :desc, id: :desc).first
+    job.workflows.where(state: %w[queued running blocked]).reorder(created_at: :desc, id: :desc).first
   end
 
   def resolved_provider
