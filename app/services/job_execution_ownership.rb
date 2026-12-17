@@ -44,7 +44,14 @@ class JobExecutionOwnership
       ownership_changed = job.owner_user_id.presence != execution_user.id &&
         (job.owner_user_id.present? || job.user_id != execution_user.id)
       workflow = active_workflow if ownership_changed
-      unchanged_reason = "execution_already_started" if workflow&.runs&.exists?
+      work_unit = workflow&.work_unit
+      work_intent = work_unit&.work_intent
+      if workflow
+        work_intent&.lock!
+        work_unit&.lock!
+        workflow.lock!
+        unchanged_reason = "execution_already_started" if workflow.running? || workflow.runs.exists?
+      end
 
       attributes = {}
       attributes.merge!(claimed_by_user: execution_user, claimed_at: Time.current) if claim
@@ -55,7 +62,7 @@ class JobExecutionOwnership
       job.update!(attributes)
 
       if workflow && unchanged_reason.nil?
-        rebind_workflow!(workflow)
+        rebind_workflow!(workflow, work_intent: work_intent)
         rebound = true
       end
     end
@@ -77,7 +84,7 @@ class JobExecutionOwnership
     Job::ProviderSetting::Default.new.resolve(job.tap { |record| record.owner_user = execution_user })
   end
 
-  def rebind_workflow!(workflow)
+  def rebind_workflow!(workflow, work_intent:)
     provider = job.workflow_agent_provider
     account = execution_user.default_provider_account(provider)
     artifacts = workflow.artifacts.to_h.merge(
@@ -85,7 +92,7 @@ class JobExecutionOwnership
       "execution_owner_rebound_at" => Time.current.iso8601
     )
 
-    workflow.work_unit&.work_intent&.update!(actor: execution_user)
+    work_intent&.update!(actor: execution_user)
     workflow.resume_for_execution_takeover! if workflow.blocked?
     workflow.update!(
       user: execution_user,
