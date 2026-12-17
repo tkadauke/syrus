@@ -95,6 +95,7 @@ Shape: `facet`. Required core: `key`, `display_name`.
 | `prompt_context` | `collect` | `[]` | `nil` | `stable` | `Syrus::Plugin::Context::JobContext` | `String or NilClass` |
 | `review_criteria` | `collect` | `[]` | `[]` | `stable` | `Syrus::Plugin::Context::RepoContext` | `Array` |
 | `review_file_patterns` | `collect` | `[]` | `[]` | `provisional` | `Syrus::Plugin::Context::RepoContext` | `Array<String or Hash>` |
+| `stall_diagnostics` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::GraderContext` | `Syrus::Plugin::Ecosystem::StallDiagnosticsPlan or NilClass` |
 | `target_graph` | `keyed` | `:configuration_error` | `nil` | `provisional` | `Syrus::Plugin::Context::RepoContext` | `Object` |
 
 For keyed capabilities, absent behavior applies when no provider matches the requested key and raises `Dispatch::MissingKey`; a matched provider's decline value is separate.
@@ -116,7 +117,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `python` | `Python::BlackEcosystem` | - | `autofix` | - |
 | `python` | `Python::Ecosystem` | - | `detect_prepare`, `grader_diagnostics`, `review_criteria`, `prompt_context`, `dependency_audit` | - |
 | `python` | `Python::RuffEcosystem` | - | `autofix` | - |
-| `ruby` | `Ruby::Ecosystem` | - | `detect_prepare`, `grade_candidates`, `grader_diagnostics`, `review_criteria`, `autofix`, `dependency_audit`, `focused_tests`, `analyze_coverage` | `affected_tests` |
+| `ruby` | `Ruby::Ecosystem` | - | `detect_prepare`, `grade_candidates`, `grader_diagnostics`, `review_criteria`, `autofix`, `dependency_audit`, `focused_tests`, `analyze_coverage` | `affected_tests`, `stall_diagnostics` |
 | `ruby` | `Ruby::MinitestEcosystem` | `minitest` | `grader_types` | - |
 | `ruby` | `Ruby::RspecEcosystem` | `rspec` | `grader_types` | - |
 | `syrus-rails` | `SyrusRails::Ecosystem` | - | `prompt_context` | - |
@@ -413,8 +414,8 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `browser` | `SyrusBrowser::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `claude_agent` | `SyrusClaudeAgent::Toolkit` | - | `credential_probes`, `secret_extractors` | - |
 | `codex_agent` | `SyrusCodexAgent::Toolkit` | - | `credential_probes`, `secret_extractors` | - |
-| `cognitum_memory` | `CognitumMemory::Toolkit` | - | `chat_tools`, `permissions` | - |
 | `cognitive_review` | `CognitiveReview::Toolkit` | - | `workflow_tools`, `permissions` | - |
+| `cognitum_memory` | `CognitumMemory::Toolkit` | - | `chat_tools`, `permissions` | - |
 | `connected_accounts` | `ConnectedAccounts::Toolkit` | - | `permissions` | - |
 | `coworkers` | `Coworkers::Toolkit` | - | `workflow_tools`, `chat_tools` | `run_context` |
 | `credential_store` | `CredentialStore::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
