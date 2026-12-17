@@ -13,12 +13,27 @@ The terminal-cleanup family of the reconciler, as pure functions:
 | `activeUnitBehindTerminalWorkflow` | the unit takes the Workflow's outcome | `WorkUnits::TerminalWorkflowSync` |
 | `lockOfInactiveUnit` | release the lock | `classify_terminal_work_units_with_active_locks` |
 
-A `blocked` Workflow is terminal, but its unit stays active (DOC-44): the
-unit-sync repair skips it.
+A `blocked` Workflow is terminal, but a unit whose Workflow holds its Job
+stays active (DOC-44): the unit-sync repair skips it. A `blocked` *auxiliary*
+Workflow (an `implemented_state_compatible?` trigger kind, such as a visual
+diff) does not hold its Job, so `TerminalWorkflowSync` retires its unit as
+failed and its locks go with it (`unitOutcome`).
 
 An active Run under a finished Workflow is cancelled; an active Run on a
 finished Step of a live Workflow is skipped (`skip_obsolete_run`). Phase 2
 differential testing found the second rule missing from the first kernel.
+
+On a failed Workflow the stale Steps are the running ones plus any active
+review-publication Step whose Run already failed; cleanup *fails* that
+publication Step (so a retry resumes from it) and cancels the others
+(`cancel_active_descendants!`, `preserve_publication_failure_during_terminal_cleanup?`).
+
+Steps and Runs `awaiting_answer` are neither active nor terminal. They never
+make cleanup fire, but when it fires for their Workflow (`wfCleanup`) it
+cancels them too (`stepRetired`, `runRetired`) -- except a Run awaiting an
+answer on a preserved publication Step, which the active-only compare-and-set
+leaves alone. A terminal Workflow whose only leftovers await an answer is
+therefore a fixed point of reconciliation (`Examples.awaitingAnswerOnlyIsFixedPoint`).
 
 Proved here:
 
@@ -27,26 +42,34 @@ Proved here:
   the same repair twice is a no-op after the first successful application",
   "repeated reconciliation reaches a fixed point");
 * `reconcile_workflows`, `reconcile_intents`: the repairs never touch Workflow
-  or intent state (their scope).
+  or intent state (their scope);
+* `wfCleanup_reconcile`: after reconciliation no Workflow has cleanup left to
+  fire, which is what makes the conditional `awaiting_answer` retirement
+  idempotent.
 -/
 
 namespace SyrusModel
 namespace Kernel
 
-/-- The unit outcome a finished Workflow implies; `none` for `blocked` (the
-    unit stays active and recoverable) and for non-terminal Workflows. -/
-def unitOutcome : WorkflowState → Option UnitState
+/-- The unit outcome a finished Workflow implies (`TerminalWorkflowSync`); `none`
+    for non-terminal Workflows and for a `blocked` Workflow that holds its Job
+    (its unit stays active and recoverable). A `blocked` auxiliary Workflow
+    (`implemented_state_compatible?` trigger kind) retires its unit as failed. -/
+def unitOutcome (x : Workflow) : Option UnitState :=
+  match x.state with
   | .succeeded => some .succeeded
   | .failed => some .failed
   | .cancelled => some .cancelled
+  | .blocked => if x.implementedStateCompatible then some .failed else none
   | _ => none
 
 namespace World
 
-/-- The Run's Step has finished (`Step#terminal?`: anything but queued or running). -/
+/-- The Run's Step has finished (`Step#terminal?`: not queued, running or
+    awaiting an answer). -/
 def runStepTerminal (w : World) (r : Run) : Bool :=
   match w.steps.find? (·.id == r.step) with
-  | some s => !s.state.active
+  | some s => s.state.terminal
   | none => false
 
 /-- Terminal cleanup touches the Run: it is active and its Workflow or its Step
@@ -58,17 +81,55 @@ def runStale (w : World) (r : Run) : Bool :=
 def runTarget (w : World) (r : Run) : RunState :=
   if w.runWorkflowTerminal r then .cancelled else .skipped
 
+/-- The Workflow a Run belongs to, through its Step. -/
+def runWorkflow? (w : World) (r : Run) : Option Id :=
+  (w.steps.find? (·.id == r.step)).map (·.workflow)
+
+/-- The terminal Workflow has descendants cleanup must retire
+    (`classify_terminal_workflows_with_active_descendants`: a stale Step or an
+    active Run), so `CancelTerminalWorkflowActiveDescendants` fires for it. -/
+def wfCleanup (w : World) (wf : Id) : Bool :=
+  w.steps.any (fun s => s.workflow == wf && w.stepStale s) ||
+  w.runs.any (fun r => r.state.active && w.runWorkflowTerminal r && w.runWorkflow? r == some wf)
+
+/-- Cleanup of a failed Workflow fails a stale publication Step instead of
+    cancelling it (`preserve_publication_failure_during_terminal_cleanup?`). -/
+def preservedPublication (w : World) (s : Step) : Bool :=
+  w.workflowState? s.workflow == some .failed && w.stepPublicationFailure s
+
+def stepTarget (w : World) (s : Step) : StepState :=
+  if w.preservedPublication s then .failed else .cancelled
+
+/-- When cleanup fires for a Workflow it also cancels its Steps parked on an
+    operator question (`cancel_active_descendants!` adds `awaiting_answer`
+    Steps to its scope), though it never fires for them alone. -/
+def stepRetired (w : World) (s : Step) : Bool :=
+  s.state == .awaitingAnswer && w.wfCleanup s.workflow
+
+/-- Likewise for Runs awaiting an answer, except on a preserved publication
+    Step: those Runs are cancelled by a compare-and-set that only matches
+    queued or running rows (`cancel_columns_if_active!`), so they stay. -/
+def runRetired (w : World) (r : Run) : Bool :=
+  r.state == .awaitingAnswer &&
+  match w.steps.find? (·.id == r.step) with
+  | some s => w.wfCleanup s.workflow && !w.preservedPublication s
+  | none => false
+
 def fixRun (w : World) (r : Run) : Run :=
-  if w.runStale r then { r with state := w.runTarget r } else r
+  if w.runStale r then { r with state := w.runTarget r }
+  else if w.runRetired r then { r with state := .cancelled }
+  else r
 
 def fixStep (w : World) (s : Step) : Step :=
-  if w.stepStale s then { s with state := .cancelled } else s
+  if w.stepStale s then { s with state := w.stepTarget s }
+  else if w.stepRetired s then { s with state := .cancelled }
+  else s
 
 /-- The state the unit sync gives a unit, if it changes it. -/
 def unitTarget (w : World) (u : Unit) : Option UnitState :=
   if u.state.active then
     match u.workflow with
-    | some wf => (w.workflowState? wf).bind unitOutcome
+    | some wf => (w.workflow? wf).bind unitOutcome
     | none => none
   else none
 
@@ -119,20 +180,62 @@ def diagnose (w : World) : List Issue :=
 theorem reconcile_workflowState? (w : World) (id : Id) :
     w.reconcile.workflowState? id = w.workflowState? id := rfl
 
+theorem reconcile_workflow? (w : World) (id : Id) :
+    w.reconcile.workflow? id = w.workflow? id := rfl
+
 theorem fixStep_id (w : World) (s : Step) : (w.fixStep s).id = s.id := by
-  unfold fixStep; split <;> rfl
+  unfold fixStep; split <;> (try split) <;> rfl
 
 theorem fixStep_workflow (w : World) (s : Step) : (w.fixStep s).workflow = s.workflow := by
-  unfold fixStep; split <;> rfl
+  unfold fixStep; split <;> (try split) <;> rfl
+
+theorem fixStep_publication (w : World) (s : Step) : (w.fixStep s).publication = s.publication := by
+  unfold fixStep; split <;> (try split) <;> rfl
 
 theorem fixRun_step (w : World) (r : Run) : (w.fixRun r).step = r.step := by
-  unfold fixRun; split <;> rfl
+  unfold fixRun; split <;> (try split) <;> rfl
 
 theorem fixUnit_id (w : World) (u : Unit) : (w.fixUnit u).id = u.id := by
   unfold fixUnit; split <;> rfl
 
 theorem fixUnit_workflow (w : World) (u : Unit) : (w.fixUnit u).workflow = u.workflow := by
   unfold fixUnit; split <;> rfl
+
+theorem runTarget_inactive (w : World) (r : Run) : (w.runTarget r).active = false := by
+  unfold runTarget; split <;> rfl
+
+theorem runTarget_ne_failed (w : World) (r : Run) : (w.runTarget r == .failed) = false := by
+  unfold runTarget; split <;> rfl
+
+/-- Cleanup neither creates nor removes failed Runs. -/
+theorem fixRun_failed (w : World) (r : Run) : ((w.fixRun r).state == .failed) = (r.state == .failed) := by
+  unfold fixRun
+  by_cases h1 : w.runStale r = true
+  · simp only [h1, ite_true]
+    have ha : r.state.active = true := by unfold runStale at h1; simp_all
+    rw [runTarget_ne_failed]
+    cases hs : r.state <;> simp_all [RunState.active]
+  · simp only [h1, ite_false, Bool.false_eq_true]
+    by_cases h2 : w.runRetired r = true
+    · simp only [h2, ite_true]
+      have : r.state = .awaitingAnswer := by unfold runRetired at h2; simp_all
+      rw [this]; rfl
+    · simp [h2]
+
+theorem stepHasFailedRun_reconcile (w : World) (s : Step) :
+    w.reconcile.stepHasFailedRun s = w.stepHasFailedRun s := by
+  show (w.runs.map w.fixRun).any _ = w.runs.any _
+  rw [List.any_map]
+  congr 1; funext r
+  simp only [Function.comp, fixRun_step, fixRun_failed]
+
+theorem stepStale_reconcile (w : World) (s : Step) : w.reconcile.stepStale s = w.stepStale s := by
+  simp only [stepStale, stepPublicationFailure, stepHasFailedRun_reconcile, reconcile_workflowState?]
+
+theorem preservedPublication_reconcile (w : World) (s : Step) :
+    w.reconcile.preservedPublication s = w.preservedPublication s := by
+  simp only [preservedPublication, stepPublicationFailure, stepHasFailedRun_reconcile,
+    reconcile_workflowState?]
 
 theorem stepWorkflowTerminal_reconcile (w : World) (s : Step) :
     w.reconcile.stepWorkflowTerminal s = w.stepWorkflowTerminal s := rfl
@@ -165,29 +268,173 @@ theorem runWorkflowTerminal_fixRun (w w' : World) (r : Run) :
 
 /-! ## Each fix is idempotent against the reconciled world -/
 
-theorem stepStale_reconcile (w : World) (s : Step) : w.reconcile.stepStale s = w.stepStale s := rfl
+/-- Only an active Step can be stale. -/
+theorem stepStale_inactive (w : World) (s : Step) (h : s.state.active = false) : w.stepStale s = false := by
+  unfold stepStale stepPublicationFailure
+  have hr : (s.state == .running) = false := by
+    cases hs : s.state <;> simp_all [StepState.active]
+  cases w.workflowState? s.workflow with
+  | none => rfl
+  | some st => cases st <;> simp [h, hr]
 
 theorem stepStale_fixStep_workflow (w w' : World) (s : Step) (st : StepState) :
     w'.stepStale { w.fixStep s with state := st } = w'.stepStale { s with state := st } := by
-  simp [stepStale, fixStep_workflow]
+  simp [stepStale, stepPublicationFailure, stepHasFailedRun, fixStep_workflow, fixStep_id,
+    fixStep_publication]
 
-theorem stepStale_cancelled (w : World) (s : Step) : w.stepStale { s with state := .cancelled } = false := by
-  unfold stepStale
-  cases w.workflowState? s.workflow with
+theorem stepStale_cancelled (w : World) (s : Step) : w.stepStale { s with state := .cancelled } = false :=
+  stepStale_inactive w _ rfl
+
+theorem stepTarget_inactive (w : World) (s : Step) : (w.stepTarget s).active = false := by
+  unfold stepTarget; split <;> rfl
+
+theorem fixStep_pos (w : World) {s : Step} (h : w.stepStale s = true) :
+    w.fixStep s = { s with state := w.stepTarget s } := by simp [fixStep, h]
+
+theorem fixStep_neg (w : World) {s : Step} (h : ¬ w.stepStale s = true) (h' : ¬ w.stepRetired s = true) :
+    w.fixStep s = s := by simp [fixStep, h, h']
+
+theorem fixRun_pos (w : World) {r : Run} (h : w.runStale r = true) :
+    w.fixRun r = { r with state := w.runTarget r } := by simp [fixRun, h]
+
+theorem fixRun_neg (w : World) {r : Run} (h : ¬ w.runStale r = true) (h' : ¬ w.runRetired r = true) :
+    w.fixRun r = r := by simp [fixRun, h, h']
+
+theorem stepStale_terminal (w : World) (s : Step) (h : w.stepStale s = true) : w.stepWorkflowTerminal s = true := by
+  unfold stepStale at h
+  unfold stepWorkflowTerminal
+  cases hw : w.workflowState? s.workflow with
+  | none => simp [hw] at h
+  | some st => cases st <;> simp_all [WorkflowState.terminal]
+
+/-- Cleanup only fires for a finished Workflow. -/
+theorem wfCleanup_terminal (w : World) (wf : Id) (h : w.wfCleanup wf = true) :
+    (match w.workflowState? wf with | some st => st.terminal | none => false) = true := by
+  unfold wfCleanup at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · obtain ⟨s, _, hs⟩ := List.any_eq_true.mp h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hs
+    have := stepStale_terminal w s hs.2
+    unfold stepWorkflowTerminal at this
+    rw [← hs.1]; exact this
+  · obtain ⟨r, _, hr⟩ := List.any_eq_true.mp h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hr
+    obtain ⟨⟨_, ht⟩, hwf⟩ := hr
+    unfold runWorkflowTerminal at ht
+    unfold runWorkflow? at hwf
+    cases hf : w.steps.find? (·.id == r.step) with
+    | none => simp [hf] at ht
+    | some s =>
+      simp only [hf, Option.map_some, Option.some.injEq] at ht hwf
+      unfold stepWorkflowTerminal at ht
+      rw [← hwf]; exact ht
+
+theorem stepRetired_terminal (w : World) (s : Step) (h : w.stepRetired s = true) :
+    w.stepWorkflowTerminal s = true := by
+  unfold stepRetired at h
+  simp only [Bool.and_eq_true] at h
+  exact wfCleanup_terminal w s.workflow h.2
+
+theorem runRetired_terminal (w : World) (r : Run) (h : w.runRetired r = true) :
+    w.runWorkflowTerminal r = true := by
+  unfold runRetired at h
+  unfold runWorkflowTerminal
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨_, h⟩ := h
+  cases hf : w.steps.find? (·.id == r.step) with
+  | none => simp [hf] at h
+  | some s =>
+    simp only [hf, Bool.and_eq_true] at h
+    exact wfCleanup_terminal w s.workflow h.1
+
+/-- While the Run's Workflow is live, cleanup leaves its Step alone, so whether
+    the Step has finished is the same before and after. -/
+theorem runStepTerminal_reconcile_of_live (w : World) {r : Run} (h : w.runWorkflowTerminal r = false) :
+    w.reconcile.runStepTerminal r = w.runStepTerminal r := by
+  unfold runStepTerminal
+  show (match (w.steps.map w.fixStep).find? (·.id == r.step) with
+    | some s => s.state.terminal | none => false) = _
+  rw [find?_fixStep]
+  unfold runWorkflowTerminal at h
+  cases hf : w.steps.find? (·.id == r.step) with
   | none => rfl
-  | some st => cases st <;> rfl
+  | some s =>
+    simp only [hf] at h
+    have hs : ¬ w.stepStale s = true := fun hc => by
+      rw [stepStale_terminal w s hc] at h; exact Bool.noConfusion h
+    have hs' : ¬ w.stepRetired s = true := fun hc => by
+      rw [stepRetired_terminal w s hc] at h; exact Bool.noConfusion h
+    simp only [Option.map_some]
+    rw [fixStep_neg w hs hs']
+
+theorem runStale_reconcile_neg (w : World) {r : Run} (h : ¬ w.runStale r = true) :
+    w.reconcile.runStale r = false := by
+  unfold runStale at h ⊢
+  cases ha : r.state.active with
+  | false => rfl
+  | true =>
+    rw [ha] at h
+    have hw : w.runWorkflowTerminal r = false := by
+      cases hw : w.runWorkflowTerminal r <;> simp_all
+    have hs : w.runStepTerminal r = false := by
+      cases hs : w.runStepTerminal r <;> simp_all
+    rw [runWorkflowTerminal_reconcile, hw, runStepTerminal_reconcile_of_live w hw, hs]; rfl
+
+theorem runStale_target (w w' : World) (r : Run) : w'.runStale { r with state := w.runTarget r } = false := by
+  simp [runStale, runTarget_inactive]
+
+theorem fixRun_clean (w : World) (r : Run) : ¬ w.reconcile.runStale (w.fixRun r) = true := by
+  by_cases h : w.runStale r = true
+  · rw [fixRun_pos w h, runStale_target]; simp
+  · by_cases h' : w.runRetired r = true
+    · have he : w.fixRun r = { r with state := .cancelled } := by simp [fixRun, h, h']
+      rw [he]; simp [runStale, RunState.active]
+    · rw [fixRun_neg w h h', runStale_reconcile_neg w h]; simp
+
+theorem fixStep_clean (w : World) (s : Step) : ¬ w.reconcile.stepStale (w.fixStep s) = true := by
+  rw [stepStale_reconcile]
+  by_cases h : w.stepStale s = true
+  · rw [fixStep_pos w h, stepStale_inactive w _ (stepTarget_inactive w s)]; simp
+  · by_cases h' : w.stepRetired s = true
+    · simp only [fixStep, h, h', ite_true, ite_false, Bool.false_eq_true]
+      rw [stepStale_cancelled]; simp
+    · rw [fixStep_neg w h h']; exact h
+
+/-- After reconciliation no Workflow has cleanup left to fire. -/
+theorem wfCleanup_reconcile (w : World) (wf : Id) : w.reconcile.wfCleanup wf = false := by
+  unfold wfCleanup
+  have hs : (w.steps.map w.fixStep).any (fun s => s.workflow == wf && w.reconcile.stepStale s) = false := by
+    rw [List.any_eq_false]
+    intro s hs
+    obtain ⟨s0, _, rfl⟩ := List.mem_map.mp hs
+    have := fixStep_clean w s0
+    simp_all
+  have hr : (w.runs.map w.fixRun).any (fun r => r.state.active && w.reconcile.runWorkflowTerminal r &&
+      w.reconcile.runWorkflow? r == some wf) = false := by
+    rw [List.any_eq_false]
+    intro r hr
+    obtain ⟨r0, _, rfl⟩ := List.mem_map.mp hr
+    have := fixRun_clean w r0
+    unfold runStale at this
+    simp only [Bool.and_eq_true, Bool.or_eq_true, not_and, not_or] at this ⊢
+    intro ⟨ha, ht⟩ _
+    exact (this ha).1 ht
+  show ((w.steps.map w.fixStep).any _ || (w.runs.map w.fixRun).any _) = false
+  rw [hs, hr]; rfl
 
 theorem fixStep_idem (w : World) (s : Step) : w.reconcile.fixStep (w.fixStep s) = w.fixStep s := by
-  unfold fixStep
-  by_cases h : w.stepStale s = true
-  · simp only [h, if_true]
-    rw [stepStale_reconcile, stepStale_cancelled]; simp
-  · simp only [h, if_false, Bool.false_eq_true]
-    rw [stepStale_reconcile]; simp [h]
+  apply fixStep_neg _ (fixStep_clean w s)
+  simp [stepRetired, wfCleanup_reconcile]
 
-theorem unitOutcome_inactive {st : WorkflowState} {u : UnitState} (h : unitOutcome st = some u) :
+theorem fixRun_idem (w : World) (r : Run) : w.reconcile.fixRun (w.fixRun r) = w.fixRun r := by
+  apply fixRun_neg _ (fixRun_clean w r)
+  unfold runRetired
+  cases w.reconcile.steps.find? (·.id == (w.fixRun r).step) <;> simp [wfCleanup_reconcile]
+
+theorem unitOutcome_inactive {x : Workflow} {u : UnitState} (h : unitOutcome x = some u) :
     u.active = false := by
-  cases st <;> simp [unitOutcome] at h <;> subst h <;> rfl
+  unfold unitOutcome at h
+  cases hs : x.state <;> simp only [hs] at h <;> (try split at h) <;> simp at h <;> subst h <;> rfl
 
 theorem unitTarget_fixUnit (w : World) (u : Unit) : w.reconcile.unitTarget (w.fixUnit u) = none := by
   unfold fixUnit
@@ -196,15 +443,15 @@ theorem unitTarget_fixUnit (w : World) (u : Unit) : w.reconcile.unitTarget (w.fi
     simp only
     unfold unitTarget at ht ⊢
     by_cases ha : u.state.active = true
-    · simp only [ha, if_true] at ht ⊢
-      rw [show w.reconcile.workflowState? = w.workflowState? from rfl]
+    · simp only [ha, ite_true] at ht ⊢
+      rw [show w.reconcile.workflow? = w.workflow? from rfl]
       exact ht
     · simp [ha]
   | some st =>
     simp only
     unfold unitTarget at ht ⊢
     by_cases ha : u.state.active = true
-    · simp only [ha, if_true] at ht
+    · simp only [ha, ite_true] at ht
       have hin : st.active = false := by
         cases hwf : u.workflow with
         | none => simp [hwf] at ht
@@ -236,76 +483,6 @@ theorem lockKeep_reconcile (w : World) (l : Lock) : w.reconcile.lockKeep l = w.l
   cases w.units.find? (·.id == l.unit) with
   | none => rfl
   | some u => simp only [Option.map_some]; rw [fixUnit_idem]
-
-theorem fixRun_pos (w : World) {r : Run} (h : w.runStale r = true) :
-    w.fixRun r = { r with state := w.runTarget r } := by simp [fixRun, h]
-
-theorem fixRun_neg (w : World) {r : Run} (h : ¬ w.runStale r = true) :
-    w.fixRun r = r := by simp [fixRun, h]
-
-theorem fixStep_pos (w : World) {s : Step} (h : w.stepStale s = true) :
-    w.fixStep s = { s with state := .cancelled } := by simp [fixStep, h]
-
-theorem fixStep_neg (w : World) {s : Step} (h : ¬ w.stepStale s = true) :
-    w.fixStep s = s := by simp [fixStep, h]
-
-theorem stepStale_terminal (w : World) (s : Step) (h : w.stepStale s = true) : w.stepWorkflowTerminal s = true := by
-  unfold stepStale at h
-  unfold stepWorkflowTerminal
-  cases hw : w.workflowState? s.workflow with
-  | none => simp [hw] at h
-  | some st => cases st <;> simp_all [WorkflowState.terminal]
-
-theorem runTarget_inactive (w : World) (r : Run) : (w.runTarget r).active = false := by
-  unfold runTarget; split <;> rfl
-
-/-- While the Run's Workflow is live, cleanup leaves its Step alone, so whether
-    the Step has finished is the same before and after. -/
-theorem runStepTerminal_reconcile_of_live (w : World) {r : Run} (h : w.runWorkflowTerminal r = false) :
-    w.reconcile.runStepTerminal r = w.runStepTerminal r := by
-  unfold runStepTerminal
-  show (match (w.steps.map w.fixStep).find? (·.id == r.step) with
-    | some s => !s.state.active | none => false) = _
-  rw [find?_fixStep]
-  unfold runWorkflowTerminal at h
-  cases hf : w.steps.find? (·.id == r.step) with
-  | none => rfl
-  | some s =>
-    simp only [hf] at h
-    have hs : ¬ w.stepStale s = true := fun hc => by
-      rw [stepStale_terminal w s hc] at h; exact Bool.noConfusion h
-    simp only [Option.map_some]
-    rw [fixStep_neg w hs]
-
-theorem runStale_reconcile_neg (w : World) {r : Run} (h : ¬ w.runStale r = true) :
-    w.reconcile.runStale r = false := by
-  unfold runStale at h ⊢
-  cases ha : r.state.active with
-  | false => rfl
-  | true =>
-    rw [ha] at h
-    have hw : w.runWorkflowTerminal r = false := by
-      cases hw : w.runWorkflowTerminal r <;> simp_all
-    have hs : w.runStepTerminal r = false := by
-      cases hs : w.runStepTerminal r <;> simp_all
-    rw [runWorkflowTerminal_reconcile, hw, runStepTerminal_reconcile_of_live w hw, hs]; rfl
-
-theorem runStale_target (w w' : World) (r : Run) : w'.runStale { r with state := w.runTarget r } = false := by
-  simp [runStale, runTarget_inactive]
-
-theorem fixRun_clean (w : World) (r : Run) : ¬ w.reconcile.runStale (w.fixRun r) = true := by
-  by_cases h : w.runStale r = true
-  · rw [fixRun_pos w h, runStale_target]; simp
-  · rw [fixRun_neg w h, runStale_reconcile_neg w h]; simp
-
-theorem fixRun_idem (w : World) (r : Run) : w.reconcile.fixRun (w.fixRun r) = w.fixRun r :=
-  fixRun_neg w.reconcile (fixRun_clean w r)
-
-theorem fixStep_clean (w : World) (s : Step) : ¬ w.reconcile.stepStale (w.fixStep s) = true := by
-  rw [stepStale_reconcile]
-  by_cases h : w.stepStale s = true
-  · rw [fixStep_pos w h, stepStale_cancelled]; simp
-  · rw [fixStep_neg w h]; exact h
 
 /-! ## The theorems -/
 

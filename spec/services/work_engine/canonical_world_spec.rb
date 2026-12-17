@@ -28,7 +28,7 @@ RSpec.describe WorkEngine::CanonicalWorld do
     world = described_class.export(jobs: [ job ])
 
     expect(world.keys).to contain_exactly("intents", "units", "workflows", "steps", "runs", "locks")
-    expect(world.fetch("workflows")).to eq([ { "id" => workflow.id, "state" => "queued" } ])
+    expect(world.fetch("workflows")).to eq([ { "id" => workflow.id, "state" => "queued", "implemented_state_compatible" => false } ])
     expect(world.fetch("units")).to eq([
       { "id" => workflow.work_unit.id, "intent" => workflow.work_unit.work_intent_id, "workflow" => workflow.id, "state" => "queued" }
     ])
@@ -49,12 +49,30 @@ RSpec.describe WorkEngine::CanonicalWorld do
 
     world = described_class.export(jobs: [ job ])
 
-    expect(world.fetch("workflows")).to eq([ { "id" => workflow.id, "state" => "failed" } ])
-    expect(world.fetch("steps")).to eq([ { "id" => step.id, "workflow" => workflow.id, "state" => "running" } ])
+    expect(world.fetch("workflows")).to eq([ { "id" => workflow.id, "state" => "failed", "implemented_state_compatible" => false } ])
+    expect(world.fetch("steps")).to eq([ { "id" => step.id, "workflow" => workflow.id, "state" => "running", "publication" => false } ])
     expect(world.fetch("runs")).to eq([ { "id" => run.id, "step" => step.id, "state" => "running" } ])
     expect(world.fetch("units").sole).to include("state" => "running", "workflow" => workflow.id)
     expect(world.fetch("locks")).not_to be_empty
     expect(valid_like_the_kernel?(world)).to be true
+  end
+
+  # The kernel fails, rather than cancels, a failed Workflow's publication
+  # Step, and retires a blocked auxiliary Workflow's unit; it can only do so
+  # when the export says which Steps and Workflows those are.
+  it "marks auxiliary Workflows and review-publication Steps" do
+    job = Factories.job_record(state: "implemented")
+    aux_kind = Workflow::TriggerKind.values.detect { |kind| Workflow::TriggerKind.implemented_state_compatible?(kind) }
+    workflow = Workflow.create!(job:, trigger_kind: aux_kind, state: "blocked")
+    publication_kind = WorkDefinitions.for_existing("initial").review_publication_step_kinds.first
+    review = Workflow.create!(job:, trigger_kind: "initial", state: "failed")
+    Step.create!(workflow: review, kind: publication_kind, position: 0)
+    Step.create!(workflow: review, kind: "prepare", position: 1)
+
+    world = described_class.export(jobs: [ job ])
+
+    expect(world.fetch("workflows").detect { |row| row["id"] == workflow.id }).to include("implemented_state_compatible" => true)
+    expect(world.fetch("steps").map { |row| row["publication"] }).to eq([ true, false ])
   end
 
   it "includes the Workflow of a unit found only through its members" do

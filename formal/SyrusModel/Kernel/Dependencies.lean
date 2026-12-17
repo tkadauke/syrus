@@ -11,10 +11,26 @@ one of three positions for its dependent:
   it never will be satisfied, and the dependent's start fails closed;
 * otherwise **waiting**.
 
-Closure reasons are abstracted into the classes the modes distinguish:
-`landed` (pr_merged, external_pr_merged, promotion_landed, hotfix_sync_landed,
-emergency_landed), `approvedClose` (pr_approved), `noChanges`,
-`investigationReported`, and `other` (any unsuccessful reason).
+Closure reasons are abstracted into the classes the modes distinguish, after
+`Job::ClosureReason.normalize` (`LEGACY_ALIASES`) and over
+`ClosureReason::BUILT_IN_ENTRIES`:
+
+* `landed`: `pr_merged` (and the legacy `promotion_landed`, which normalizes
+  to it), `external_pr_merged`, `hotfix_sync_landed`, `emergency_landed` --
+  successful, and in `Landed::LANDED_CLOSURE_REASONS`;
+* `notNeeded`: `not_needed` (and the legacy `no_changes`) -- successful, and
+  the one reason a `landed` dependency accepts without a landed SHA;
+* `delivered`: every other successful reason (`investigation_reported`,
+  `already_implemented`, `implemented_elsewhere`, and any successful reason a
+  plugin registers) -- successful, but not a landing;
+* `other`: any unsuccessful reason, including a legacy `pr_approved` that the
+  closure-reason backfill has not yet rewritten (it is no longer a registered
+  reason, so it is not in `SUCCESSFUL_CLOSURE_REASONS`).
+
+An earlier version of this model had an `approvedClose` class for
+`pr_approved` as a successful closure; the closure-reason registry retired
+that reason (the backfill maps it to `pr_merged` or `pr_closed` by the PR's
+real outcome), so the class is gone.
 
 **Invariants.**
 * `never_both`: no dependency is both satisfied and terminally unsuccessful.
@@ -26,7 +42,7 @@ emergency_landed), `approvedClose` (pr_approved), `noChanges`,
 refused whenever the upstream approval was withdrawn, unless the mode was
 `closed`, even after the dependency had succeeded. Only approving clears
 `approval_withdrawn_at`. A withdrawn Job whose PR was then merged on GitHub,
-emergency-landed or closed with no changes is succeeded and still withdrawn.
+emergency-landed or closed as not needed is succeeded and still withdrawn.
 Its dependents were neither satisfied nor terminally failed, so they waited
 forever (`closed_undecided_before`).
 -/
@@ -36,10 +52,10 @@ namespace Kernel
 namespace Deps
 
 inductive Closure where
-  | landed | approvedClose | noChanges | investigationReported | other
+  | landed | notNeeded | delivered | other
   deriving DecidableEq, Repr
 
-/-- `Job::SUCCESSFUL_CLOSURE_REASONS` -/
+/-- `Job::SUCCESSFUL_CLOSURE_REASONS` (`ClosureReason.successful_values`). -/
 def Closure.successful : Closure → Bool
   | .other => false
   | _ => true
@@ -79,7 +95,7 @@ def sameEpicApproved (j : JobView) : Bool :=
 def succeeded : Mode → JobView → Bool
   | .success, j => j.succeeded || sameEpicApproved j
   | .landed, j => match j.closed with
-    | some .noChanges => true
+    | some .notNeeded => true
     | some .landed => j.landedSha
     | _ => false
   | .closed, j => j.isClosed
@@ -118,7 +134,7 @@ def terminal : Mode → JobView → Bool
 def bools : List Bool := [false, true]
 
 def allJobs : List JobView :=
-  [none, some Closure.landed, some .approvedClose, some .noChanges, some .investigationReported, some .other].flatMap fun closed =>
+  [none, some Closure.landed, some .notNeeded, some .delivered, some .other].flatMap fun closed =>
   [Open.implemented, .approved, .landing, .elsewhere].flatMap fun openState =>
   bools.flatMap fun prReady => bools.flatMap fun landedSha => bools.flatMap fun approvalWithdrawn =>
   bools.flatMap fun sameEpic => bools.map fun stageReached =>

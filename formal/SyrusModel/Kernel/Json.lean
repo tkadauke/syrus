@@ -5,9 +5,12 @@ import SyrusModel.Kernel.Reconcile
 # DOC-44 Phase 1 kernel: canonical JSON and an executable validity check
 
 The oracle's input and output schema. States serialize as their constructor
-names (`"running"`), records as objects with the kernel field names, and an
-`Issue` as `{"kind": {...}}`. Optional fields default as in the kernel, so a
-fixture lists only what it needs.
+names (`"running"`), except the Step/Run state `awaitingAnswer`, which is
+written as the Ruby state `"awaiting_answer"` (`"awaitingAnswer"` is accepted
+too). Records are objects with the kernel field names, and an `Issue` is
+`{"kind": {...}}`. Optional fields default as in the kernel, so a fixture lists
+only what it needs: a world's lists default to empty, a Workflow's
+`"implemented_state_compatible"` and a Step's `"publication"` to `false`.
 
 `validB` is the executable counterpart of `Valid`; `validB_sound` proves it
 never claims a world is valid when it is not, so the oracle's verdict is
@@ -22,13 +25,65 @@ open Lean
 deriving instance ToJson, FromJson for IntentState
 deriving instance ToJson, FromJson for UnitState
 deriving instance ToJson, FromJson for WorkflowState
-deriving instance ToJson, FromJson for StepState
-deriving instance ToJson, FromJson for RunState
+def StepState.name : StepState → String
+  | .queued => "queued" | .running => "running" | .awaitingAnswer => "awaiting_answer"
+  | .succeeded => "succeeded" | .failed => "failed" | .cancelled => "cancelled"
+  | .skipped => "skipped" | .blocked => "blocked"
+
+def StepState.all : List StepState :=
+  [.queued, .running, .awaitingAnswer, .succeeded, .failed, .cancelled, .skipped, .blocked]
+
+instance : ToJson StepState := ⟨fun s => Json.str s.name⟩
+instance : FromJson StepState where
+  fromJson? j := do
+    let n ← j.getStr?
+    let n := if n == "awaitingAnswer" then "awaiting_answer" else n
+    match StepState.all.find? (·.name == n) with
+    | some s => pure s
+    | none => throw s!"unknown step state {n}"
+
+def RunState.name : RunState → String
+  | .queued => "queued" | .running => "running" | .awaitingAnswer => "awaiting_answer"
+  | .succeeded => "succeeded" | .failed => "failed" | .cancelled => "cancelled"
+  | .skipped => "skipped" | .blocked => "blocked"
+
+def RunState.all : List RunState :=
+  [.queued, .running, .awaitingAnswer, .succeeded, .failed, .cancelled, .skipped, .blocked]
+
+instance : ToJson RunState := ⟨fun s => Json.str s.name⟩
+instance : FromJson RunState where
+  fromJson? j := do
+    let n ← j.getStr?
+    let n := if n == "awaitingAnswer" then "awaiting_answer" else n
+    match RunState.all.find? (·.name == n) with
+    | some s => pure s
+    | none => throw s!"unknown run state {n}"
+
+/-- An optional boolean field, `false` when absent. -/
+def optBool (j : Json) (name : String) : Except String Bool :=
+  match j.getObjVal? name with
+  | .ok v => fromJson? v
+  | .error _ => pure false
+
 deriving instance ToJson, FromJson for Intent
 deriving instance ToJson, FromJson for Unit
-deriving instance ToJson, FromJson for Workflow
-deriving instance ToJson, FromJson for Step
 deriving instance ToJson, FromJson for Run
+
+instance : ToJson Workflow where
+  toJson x := Json.mkObj [("id", toJson x.id), ("state", toJson x.state),
+    ("implemented_state_compatible", toJson x.implementedStateCompatible)]
+instance : FromJson Workflow where
+  fromJson? j := do
+    return { id := ← j.getObjValAs? Id "id", state := ← j.getObjValAs? WorkflowState "state",
+             implementedStateCompatible := ← optBool j "implemented_state_compatible" }
+
+instance : ToJson Step where
+  toJson x := Json.mkObj [("id", toJson x.id), ("workflow", toJson x.workflow),
+    ("state", toJson x.state), ("publication", toJson x.publication)]
+instance : FromJson Step where
+  fromJson? j := do
+    return { id := ← j.getObjValAs? Id "id", workflow := ← j.getObjValAs? Id "workflow",
+             state := ← j.getObjValAs? StepState "state", publication := ← optBool j "publication" }
 deriving instance ToJson, FromJson for Lock
 deriving instance ToJson for World.Issue
 

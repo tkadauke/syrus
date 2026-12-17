@@ -203,7 +203,7 @@ examples in that spec:
   `reconcile_valid` still hold, and the scoping theorem now reads "a Run is
   changed only if its Workflow or Step has finished, and only to an inactive
   state". Fixture: `active_run_on_finished_step.json`,
-  `Examples.activeRunOnFinishedStep`. The oracle reports `kernel-0.2`.
+  `Examples.activeRunOnFinishedStep`. The oracle reports `kernel-0.3`.
 - **Ordering exception.** The kernel gives a unit its Workflow's outcome in the
   same pass that cleans up the Workflow's Runs; Ruby waits for the Runs to go
   (`next if workflow.runs.active.exists?`) and reports the outcome on the next

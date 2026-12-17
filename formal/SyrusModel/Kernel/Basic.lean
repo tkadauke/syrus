@@ -18,6 +18,23 @@ States mirror the AASM machines (`app/models/{work_intent,work_unit,workflow,
 step,run}.rb`). The semantic distinction DOC-44 requires is kept explicit: a
 `blocked` Workflow is terminal for the Workflow machine, while a `blocked`
 WorkUnit is active and recoverable.
+
+Steps and Runs also have `awaiting_answer` (parked on an operator question):
+it is in neither `Step::ACTIVE_STATES`/`Run::ACTIVE_STATES` nor their
+`TERMINAL_STATES`, so it is neither active nor terminal here either.
+
+Two record attributes beyond ids and states matter to terminal cleanup:
+
+* `Workflow.implementedStateCompatible`:
+  `Workflow::TriggerKind.implemented_state_compatible?(trigger_kind)` -- an
+  auxiliary Workflow (e.g. a visual diff) that does not hold its Job; when it
+  ends `blocked` its unit is retired as failed (`TerminalWorkflowSync`);
+* `Step.publication`: the Step's kind is one of its Workflow's
+  `work_definition.review_publication_step_kinds`; on a failed Workflow such a
+  Step that is still active but already has a failed Run is stale, and cleanup
+  fails it rather than cancelling it, so a retry resumes from it.
+
+Both default to `false`, which is the behaviour of the earlier kernel.
 -/
 
 namespace SyrusModel
@@ -38,11 +55,11 @@ inductive WorkflowState where
   deriving DecidableEq, Repr, Inhabited
 
 inductive StepState where
-  | queued | running | succeeded | failed | cancelled | skipped | blocked
+  | queued | running | awaitingAnswer | succeeded | failed | cancelled | skipped | blocked
   deriving DecidableEq, Repr, Inhabited
 
 inductive RunState where
-  | queued | running | succeeded | failed | cancelled | skipped | blocked
+  | queued | running | awaitingAnswer | succeeded | failed | cancelled | skipped | blocked
   deriving DecidableEq, Repr, Inhabited
 
 def UnitState.active : UnitState → Bool
@@ -54,10 +71,17 @@ def WorkflowState.terminal : WorkflowState → Bool
   | .queued | .running => false
   | _ => true
 
+/-- `Step::ACTIVE_STATES` (not `awaiting_answer`). -/
 def StepState.active : StepState → Bool
   | .queued | .running => true
   | _ => false
 
+/-- `Step#terminal?` (`Step::TERMINAL_STATES`): neither active nor `awaiting_answer`. -/
+def StepState.terminal : StepState → Bool
+  | .queued | .running | .awaitingAnswer => false
+  | _ => true
+
+/-- `Run::ACTIVE_STATES` (not `awaiting_answer`). -/
 def RunState.active : RunState → Bool
   | .queued | .running => true
   | _ => false
@@ -77,12 +101,16 @@ structure Unit where
 structure Workflow where
   id : Id
   state : WorkflowState
+  /-- `Workflow::TriggerKind.implemented_state_compatible?(trigger_kind)`. -/
+  implementedStateCompatible : Bool := false
   deriving DecidableEq, Repr
 
 structure Step where
   id : Id
   workflow : Id
   state : StepState
+  /-- The Step's kind is a review-publication kind of its Workflow. -/
+  publication : Bool := false
   deriving DecidableEq, Repr
 
 structure Run where
@@ -111,6 +139,9 @@ namespace World
 def workflowState? (w : World) (id : Id) : Option WorkflowState :=
   (w.workflows.find? (·.id == id)).map (·.state)
 
+def workflow? (w : World) (id : Id) : Option Workflow :=
+  w.workflows.find? (·.id == id)
+
 def unitState? (w : World) (id : Id) : Option UnitState :=
   (w.units.find? (·.id == id)).map (·.state)
 
@@ -120,14 +151,23 @@ def stepWorkflowTerminal (w : World) (s : Step) : Bool :=
   | some st => st.terminal
   | none => false
 
-/-- A Step terminal cleanup must cancel. A *failed* Workflow keeps its queued
-    tail on purpose -- retrying from the failed Step continues through it
-    (`Workflow#stale_terminal_steps`, decision NY4) -- so only its running
-    Steps are stale; any other finished Workflow leaves no Step active.
+/-- Some Run of the Step has failed (`Run.where(state: "failed").select(:step_id)`). -/
+def stepHasFailedRun (w : World) (s : Step) : Bool :=
+  w.runs.any (fun r => r.step == s.id && r.state == .failed)
+
+/-- An active review-publication Step whose Run already failed. -/
+def stepPublicationFailure (w : World) (s : Step) : Bool :=
+  s.publication && s.state.active && w.stepHasFailedRun s
+
+/-- A Step terminal cleanup must retire (`Workflow#stale_terminal_steps`). A
+    *failed* Workflow keeps its queued tail on purpose -- retrying from the
+    failed Step continues through it (decision NY4) -- so only its running
+    Steps are stale, plus an active publication Step whose Run already failed;
+    any other finished Workflow leaves no Step active.
     Found by Phase 2 conformance: the first kernel cancelled the tail. -/
 def stepStale (w : World) (s : Step) : Bool :=
   match w.workflowState? s.workflow with
-  | some .failed => s.state == .running
+  | some .failed => s.state == .running || w.stepPublicationFailure s
   | some st => st.terminal && s.state.active
   | none => false
 

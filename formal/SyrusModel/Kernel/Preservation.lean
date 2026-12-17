@@ -7,8 +7,10 @@ import SyrusModel.Kernel.Reconcile
   "Reconciliation preserves valid worlds").
 * Scoping (DOC-44, "A scoped repair cannot mutate unrelated Jobs, WorkUnits,
   or locks"): a Run is changed only if its Workflow or Step has finished, a
-  Step only if its Workflow has finished, a
-  unit only if its own Workflow has a terminal outcome, and a lock is dropped
+  Step only if its Workflow has finished (this includes the Steps and Runs
+  awaiting an answer that cleanup retires), a unit only if its own Workflow
+  has a terminal outcome (`unitOutcome`, which for a `blocked` Workflow depends
+  on whether its trigger kind holds the Job), and a lock is dropped
   only if its holder is not active after the unit sync. Everything else is
   left exactly as it was.
 -/
@@ -18,7 +20,7 @@ namespace Kernel
 namespace World
 
 theorem fixRun_id (w : World) (r : Run) : (w.fixRun r).id = r.id := by
-  unfold fixRun; split <;> rfl
+  unfold fixRun; split <;> (try split) <;> rfl
 
 theorem fixUnit_intent (w : World) (u : Unit) : (w.fixUnit u).intent = u.intent := by
   unfold fixUnit; split <;> rfl
@@ -80,20 +82,25 @@ theorem fixRun_changed_only_under_terminal (w : World) (r : Run) (h : w.fixRun r
   · refine ⟨?_, ?_⟩
     · unfold runStale at hc; simp_all
     · rw [fixRun_pos w hc]; exact runTarget_inactive w r
-  · exact absurd (fixRun_neg w hc) h
+  · by_cases hr : w.runRetired r = true
+    · refine ⟨Or.inl (runRetired_terminal w r hr), ?_⟩
+      simp [fixRun, hc, hr, RunState.active]
+    · exact absurd (fixRun_neg w hc hr) h
 
 /-- A Step is changed only if its Workflow has finished. -/
 theorem fixStep_changed_only_under_terminal (w : World) (s : Step) (h : w.fixStep s ≠ s) :
     w.stepWorkflowTerminal s = true := by
   by_cases hc : w.stepStale s = true
   · exact stepStale_terminal w s hc
-  · exact absurd (fixStep_neg w hc) h
+  · by_cases hr : w.stepRetired s = true
+    · exact stepRetired_terminal w s hr
+    · exact absurd (fixStep_neg w hc hr) h
 
 /-- A unit is changed only to the outcome of its own Workflow, and only while
     it is active. -/
 theorem fixUnit_changed_only_from_own_workflow (w : World) (u : Unit) (h : w.fixUnit u ≠ u) :
-    u.state.active = true ∧ ∃ wf st o, u.workflow = some wf ∧ w.workflowState? wf = some st ∧
-      unitOutcome st = some o ∧ w.fixUnit u = { u with state := o } := by
+    u.state.active = true ∧ ∃ wf x o, u.workflow = some wf ∧ w.workflow? wf = some x ∧
+      unitOutcome x = some o ∧ w.fixUnit u = { u with state := o } := by
   unfold fixUnit at h ⊢
   cases ht : w.unitTarget u with
   | none => simp [ht] at h
@@ -101,7 +108,7 @@ theorem fixUnit_changed_only_from_own_workflow (w : World) (u : Unit) (h : w.fix
     simp only [ht] at h ⊢
     unfold unitTarget at ht
     by_cases ha : u.state.active = true
-    · simp only [ha, if_true] at ht
+    · simp only [ha, ite_true] at ht
       cases hwf : u.workflow with
       | none => simp [hwf] at ht
       | some wf =>

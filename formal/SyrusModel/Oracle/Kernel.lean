@@ -25,7 +25,7 @@ namespace Oracle
 open Lean Kernel
 
 def kernelSchemaVersion : Nat := 1
-def kernelModelVersion : String := "kernel-0.2"
+def kernelModelVersion : String := "kernel-0.3"
 
 def kernelReport (w : World) : Json :=
   let next := w.reconcile
