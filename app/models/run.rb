@@ -437,7 +437,7 @@ class Run < ApplicationRecord
   private
 
   def default_user_from_job
-    self.user ||= job&.user
+    self.user ||= job&.owner_user || job&.user
   end
 
   def default_provider_account
@@ -455,7 +455,10 @@ class Run < ApplicationRecord
   end
 
   def user_matches_execution_graph
-    errors.add(:user, "must match the Job owner") if user_id.present? && job.present? && user_id != job.user_id
+    if user_id.present? && job.present?
+      allowed_user_ids = [ job.user_id, job.owner_user_id ].compact
+      errors.add(:user, "must match the Job owner") unless user_id.in?(allowed_user_ids)
+    end
 
     return if step.blank?
 

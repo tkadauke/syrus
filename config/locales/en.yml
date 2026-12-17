@@ -1249,10 +1249,12 @@ en:
     job_claims:
       already_claimed: "Job is already claimed by another user."
       claimed: "Job claimed."
+      claimed_execution_unchanged: "Job claimed. Execution ownership and credentials were not changed because work has already started."
       release_forbidden: "Only the current claimant can release this claim."
       released: "Job released."
       owner_requires_repository_access: "Owner must have repository access."
       owner_assigned: "Job owner assigned."
+      owner_assigned_execution_unchanged: "Job owner assigned. Execution ownership and credentials were not changed because work has already started."
       choose_owner: "Choose an owner."
       owner_not_found: "Owner user not found."
   plugin_repository_configuration:

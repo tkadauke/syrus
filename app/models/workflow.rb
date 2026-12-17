@@ -1247,7 +1247,7 @@ class Workflow < ApplicationRecord
   end
 
   def default_user_from_job
-    self.user ||= job&.user
+    self.user ||= job&.owner_user || job&.user
   end
 
   def default_provider_account
@@ -1265,7 +1265,8 @@ class Workflow < ApplicationRecord
   def user_matches_job
     return if user_id.blank? || job.blank?
 
-    errors.add(:user, "must match the Job owner") if user_id != job.user_id
+    allowed_user_ids = [ job.user_id, job.owner_user_id ].compact
+    errors.add(:user, "must match the Job owner") unless user_id.in?(allowed_user_ids)
   end
 
   def job_for_progress_broadcast
