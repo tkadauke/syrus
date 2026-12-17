@@ -5544,6 +5544,29 @@ describe("Job Detail keyboard shortcuts", () => {
     })
   })
 
+  it("shows only the actionable recovery message when approval encounters contention", async () => {
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse(
+        {
+          error: {
+            code: "approval_retryable",
+            message: "Approval could not acquire its database lock. Please retry the approval."
+          }
+        },
+        503
+      )
+    )
+    const payload = jobPayload({ job: { ...baseJob(), state: "implemented", summary_state: "implemented" } })
+    renderJobDetail({ ...payload, actions: { ...payload.actions, can_approve: true } })
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+
+    expect(
+      await screen.findByText("Approval was blocked by temporary database contention. No landing work started; try approving again.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Job command failed.")).not.toBeInTheDocument()
+  })
+
   it("routes the approve shortcut through the same preview-stop prompt the button's click path uses", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Job approved." }))
     const payload = jobPayload({ job: { ...baseJob(), state: "implemented", summary_state: "implemented" } })
