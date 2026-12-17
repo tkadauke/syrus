@@ -190,6 +190,27 @@ describe("JobDetailView", () => {
     expect(container.querySelectorAll("section.bg-surface").length).toBeGreaterThanOrEqual(2)
   })
 
+  it("renders execution configuration as immutable values without hiding read-only details", () => {
+    renderJobDetail(
+      jobPayload({
+        actions: {
+          ...jobPayload().actions,
+          can_manage_execution: false,
+          can_review: true,
+          can_claim: true,
+          can_approve: true
+        },
+        job: { ...baseJob(), priority: "high", stack_base: "main" }
+      })
+    )
+
+    expect(screen.queryByRole("combobox", { name: "Priority" })).not.toBeInTheDocument()
+    expect(screen.getByText("high")).toBeInTheDocument()
+    expect(screen.getByText("main")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Routing for this job" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add dependency" })).not.toBeInTheDocument()
+  })
+
   it("shows authorization requests associated with the Job", () => {
     renderJobDetail(
       jobPayload({
@@ -5786,10 +5807,13 @@ describe("Job Detail notification confirmations", () => {
   it("opens an eligible approval confirmation without mutating on arrival", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Job approved." }))
     const payload = jobPayload({ job: { ...baseJob(), state: "implemented", summary_state: "implemented" } })
-    renderJobDetail({ ...payload, actions: { ...payload.actions, can_approve: true } }, {
-      initialEntry: "/app-shell/jobs/1?notification_action=approve",
-      showLocation: true
-    })
+    renderJobDetail(
+      { ...payload, actions: { ...payload.actions, can_approve: true } },
+      {
+        initialEntry: "/app-shell/jobs/1?notification_action=approve",
+        showLocation: true
+      }
+    )
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument())
     expect(screen.getByText("Approve this Job?")).toBeInTheDocument()
@@ -5801,13 +5825,16 @@ describe("Job Detail notification confirmations", () => {
   it("opens the server-selected retry confirmation without mutating on arrival", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retry started." }))
     const payload = jobPayload()
-    renderJobDetail({
-      ...payload,
-      actions: {
-        ...payload.actions,
-        retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/api/v1/app/jobs/1/retry_implementation" }
-      }
-    }, { initialEntry: "/app-shell/jobs/1?notification_action=retry" })
+    renderJobDetail(
+      {
+        ...payload,
+        actions: {
+          ...payload.actions,
+          retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/api/v1/app/jobs/1/retry_implementation" }
+        }
+      },
+      { initialEntry: "/app-shell/jobs/1?notification_action=retry" }
+    )
 
     await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument())
     expect(screen.getByText("Retry this Job from its currently eligible recovery point?")).toBeInTheDocument()
@@ -6087,6 +6114,9 @@ function jobPayload(overrides: Partial<JobDetailPayload> = {}): JobDetailPayload
     feature_flags: { terminal: false },
     actions: {
       can_write: true,
+      can_manage_execution: true,
+      can_review: true,
+      can_administer: false,
       can_start: false,
       can_release_from_backlog: false,
       can_poll_feedback: false,
