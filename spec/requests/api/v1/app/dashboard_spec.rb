@@ -2458,6 +2458,23 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(parse_body["batch_id"]).to be_present
     end
 
+    it "bulk approves for a read-tier two-person reviewer without execution ownership" do
+      reviewer = Factories.user
+      RepositoryMembership.create!(repository: repo, user: reviewer, role: "read")
+      repo.update!(auto_merge_enabled: true, review_policy: "two_person")
+      reviewed_job = Factories.job_record(repository: repo, issue_number: 15, state: "implemented")
+      sign_in_as(reviewer)
+
+      post "/api/v1/app/dashboard/jobs/bulk",
+           params: { job_ids: [ reviewed_job.id ], bulk_action: "approve" },
+           as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(reviewed_job.reload).to be_approved
+      expect(parse_body["affected_job_ids"]).to eq([ reviewed_job.id ])
+      expect(JobPolicy.new(reviewer, reviewed_job)).not_to be_manage_execution
+    end
+
     it "accepts selected jobs awaiting triage decisions" do
       accepted = Factories.job_record(repository: repo, issue_number: 12)
       proposed = Factories.job_record(repository: repo, issue_number: nil, kind: "direct", issue_title: "Proposed from investigation")

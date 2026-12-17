@@ -16,6 +16,18 @@ RSpec.describe ReviewPolicies::TwoPersonPolicy do
     it { is_expected.to be_multi_person }
   end
 
+  describe "#eligible_approver?" do
+    it "allows the owner and a non-creator reviewer" do
+      creator = Factories.user
+      job = Factories.job_record(user: creator, owner_user: owner, repository: repo, state: "implemented")
+      policy = described_class.new(job)
+
+      expect(policy.eligible_approver?(owner)).to be(true)
+      expect(policy.eligible_approver?(other)).to be(true)
+      expect(policy.eligible_approver?(creator)).to be(false)
+    end
+  end
+
   context "with no approvals" do
     subject { described_class.new(job_with_approvals) }
     it { is_expected.not_to be_satisfied }
