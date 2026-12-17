@@ -4,6 +4,7 @@
   "loading": "Job wird geladen...",
   "load_error": "Job konnte nicht geladen werden.",
   "command_error": "Jobbefehl fehlgeschlagen.",
+  "approval_retryable": "Die Genehmigung wurde durch einen vorübergehenden Datenbankkonflikt blockiert. Es wurde kein Landing gestartet; versuche die Genehmigung erneut.",
   "feedback_submitted": "Feedback gesendet — ein neuer Workflow startet in Kürze.",
   "view_in_chat": "Im Chat anzeigen",
   "chat": "Chat",

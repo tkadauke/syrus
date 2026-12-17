@@ -36,6 +36,7 @@
   "send_feedback": "Responsum mittere",
   "defer": "In hac sessione differre",
   "mutation_error": "Iudicium adhiberi non potuit. Argumenta renova et iterum tenta.",
+  "approval_retryable": "Approbatio propter contentionem datorum temporariam impedita est. Nullus descensus inceptus est; approbationem iterum tenta.",
   "shortcuts": "J / K movere · ← / → argumenta · A approbare · F responsum · Esc exire",
   "previous_job": "Job prior",
   "next_job": "Job proximus",
