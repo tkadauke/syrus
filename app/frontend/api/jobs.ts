@@ -1,4 +1,4 @@
-import { deleteJson, getJson, getJsonWithEtag, patchJson, postForm, postJson } from "./client"
+import { ApiError, deleteJson, getJson, getJsonWithEtag, patchJson, postForm, postJson } from "./client"
 import type { BlockedReason } from "../lib/translateBlockedReason"
 import type { MergeTrainStatus } from "./epics"
 import type { PermissionRequest } from "./permissionRequests"
@@ -15,6 +15,10 @@ import type { TypedArtifact } from "./artifacts"
 import type { GoalProvenance } from "./chats"
 import type { Proposer } from "./proposers"
 import { checkApiVersion } from "./version"
+
+export function isApprovalRetryableError(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.code === "approval_retryable"
+}
 
 export type JobRepository = {
   id: number

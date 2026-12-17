@@ -1,7 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { deleteJobCommand, patchJobCommand, postJobCommand, type JobCommandPayload, type JobDetailPayload } from "../../api/jobs"
+import {
+  deleteJobCommand,
+  isApprovalRetryableError,
+  patchJobCommand,
+  postJobCommand,
+  type JobCommandPayload,
+  type JobDetailPayload
+} from "../../api/jobs"
 import { buttonClass, type ButtonTone } from "../../lib/buttonClasses"
 import { scheduleJobDetailInvalidation } from "../../lib/appEvents"
 import { useConfirm } from "../../hooks/useConfirm"
@@ -71,7 +78,7 @@ export function useJobCommand(
       invalidateJobSurfaces(queryClient, jobId)
     },
     onError: (error) => {
-      onNotice(errorMessage(error, t("command_error")), "error")
+      onNotice(isApprovalRetryableError(error) ? t("approval_retryable") : errorMessage(error, t("command_error")), "error")
     }
   })
 
