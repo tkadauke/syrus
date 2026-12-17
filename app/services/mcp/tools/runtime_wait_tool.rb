@@ -37,7 +37,7 @@ module Mcp::Tools
           quiet_ms: quiet_ms,
           timeout_ms: timeout_ms
         }.compact
-        with_provider_call(session) { |provider| provider.inspect(session.id, options) }
+        with_provider_call(session, kind: "inspect") { |provider| provider.inspect(session.id, options) }
       end
     end
   end
