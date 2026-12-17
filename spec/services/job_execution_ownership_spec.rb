@@ -1,0 +1,140 @@
+require "rails_helper"
+
+RSpec.describe JobExecutionOwnership, :ci_only do
+  let(:creator) { Factories.user(agent_provider: "claude") }
+  let(:claimant) { Factories.user(agent_provider: "codex") }
+  let(:repository) { Factories.repository(user: creator) }
+  let(:job) do
+    Factories.job_record(
+      user: creator,
+      owner_user: creator,
+      repository: repository,
+      agent_provider: "claude",
+      job_provider_setting: "default"
+    )
+  end
+  let!(:creator_account) { provider_account(creator, "claude", "creator-claude") }
+  let!(:claimant_codex_account) { provider_account(claimant, "codex", "claimant-codex") }
+
+  def provider_account(user, provider, label)
+    ProviderAccount.create!(
+      user: user,
+      provider_key: provider,
+      authentication_kind: "api_key",
+      credential_payload: provider == "claude" ? { "claude_oauth_token" => "token" } : { "codex_api_key" => "sk-test", "codex_auth_mode" => "api_key" },
+      label: label,
+      position: 0,
+      enabled: true
+    )
+  end
+
+  def blocked_workflow
+    WorkUnits::Launcher.instantiate(kind: "initial", job: job).tap do |workflow|
+      workflow.update!(agent_provider: "claude", provider_account: creator_account)
+      workflow.work_unit.block!(reason: WorkUnits::Gates::ProviderAvailability::REASON)
+    end
+  end
+
+  before do
+    RepositoryMembership.create!(repository: repository, user: claimant, role: "read")
+    allow(WorkUnits::Launcher).to receive(:start!)
+    allow(AppEvents).to receive(:broadcast)
+  end
+
+  it "attributes newly instantiated work to the effective owner" do
+    job.update!(owner_user: claimant, agent_provider: "codex")
+
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
+
+    expect(workflow.user).to eq(claimant)
+    expect(workflow.work_unit.work_intent.actor).to eq(claimant)
+  end
+
+  it "transfers a provider-blocked zero-Run workflow to the claimant and wakes admission" do
+    workflow = blocked_workflow
+
+    result = described_class.claim!(job: job, user: claimant)
+
+    expect(result).to be_execution_rebound
+    expect(job.reload).to have_attributes(owner_user: claimant, claimed_by_user: claimant, agent_provider: "codex")
+    expect(workflow.reload).to have_attributes(
+      user: claimant,
+      agent_provider: "codex",
+      provider_account: claimant_codex_account
+    )
+    expect(workflow.work_unit.work_intent.reload.actor).to eq(claimant)
+    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+    expect(AppEvents).to have_received(:broadcast).with(
+      user: claimant,
+      type: "updated",
+      resource: "workflow",
+      id: workflow.id,
+      changed: [ "execution_owner", "provider_admission" ]
+    )
+  end
+
+  it "preserves an explicit provider while selecting the new owner's matching account" do
+    claimant_claude_account = provider_account(claimant, "claude", "claimant-claude")
+    job.update!(job_provider_setting: "claude")
+    workflow = blocked_workflow
+
+    described_class.claim!(job: job, user: claimant)
+
+    expect(workflow.reload).to have_attributes(
+      user: claimant,
+      agent_provider: "claude",
+      provider_account: claimant_claude_account
+    )
+  end
+
+  it "keeps started workflow execution identity pinned while recording the social claim" do
+    workflow = blocked_workflow
+    step = workflow.steps.first
+    Run.create!(
+      job: job,
+      step: step,
+      user: creator,
+      trigger_kind: workflow.trigger_kind,
+      agent_provider: "claude",
+      provider_account: creator_account
+    )
+
+    result = described_class.claim!(job: job, user: claimant)
+
+    expect(result.execution_unchanged_reason).to eq("execution_already_started")
+    expect(job.reload.claimed_by_user).to eq(claimant)
+    expect(workflow.reload).to have_attributes(
+      user: creator,
+      agent_provider: "claude",
+      provider_account: creator_account
+    )
+    expect(WorkUnits::Launcher).not_to have_received(:start!)
+  end
+
+  it "re-evaluates admission after explicitly assigning a zero-Run workflow owner" do
+    workflow = blocked_workflow
+
+    result = described_class.assign_owner!(job: job, user: claimant)
+
+    expect(result).to be_execution_rebound
+    expect(job.reload.owner_user).to eq(claimant)
+    expect(job.claimed_by_user).to be_nil
+    expect(workflow.reload.user).to eq(claimant)
+    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+  end
+
+  it "releases a claim without reverting execution ownership or provider admission" do
+    workflow = blocked_workflow
+    described_class.claim!(job: job, user: claimant)
+
+    described_class.release_claim!(job: job)
+
+    expect(job.reload).to have_attributes(owner_user: claimant, claimed_by_user: nil)
+    expect(workflow.reload).to have_attributes(
+      user: claimant,
+      agent_provider: "codex",
+      provider_account: claimant_codex_account
+    )
+    expect(WorkUnits::Launcher).to have_received(:start!).once
+  end
+end

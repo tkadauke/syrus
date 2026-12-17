@@ -128,6 +128,13 @@ RSpec.describe Workflow, :ci_only do
       expect(workflow.errors[:user]).to include("must match the Job owner")
     end
 
+    it "allows the effective owner to own a workflow execution" do
+      owner = Factories.user
+      job.update!(owner_user: owner)
+
+      expect(build_wf(user: owner)).to be_valid
+    end
+
     it "defaults priority to medium" do
       workflow = described_class.create!(job: job, trigger_kind: "initial")
 

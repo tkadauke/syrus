@@ -1189,10 +1189,12 @@ la:
     job_claims:
       already_claimed: "Job iam ab alio usore vindicatum est."
       claimed: "Job vindicatum est."
+      claimed_execution_unchanged: "Job vindicatum est. Possessio exsecutionis et credentialia non mutata sunt, quia opus iam coepit."
       release_forbidden: "Solus vindicator praesens hanc vindicationem remittere potest."
       released: "Job remissum est."
       owner_requires_repository_access: "Possessor accessum ad Repository habere debet."
       owner_assigned: "Possessor Job attributus est."
+      owner_assigned_execution_unchanged: "Possessor Job attributus est. Possessio exsecutionis et credentialia non mutata sunt, quia opus iam coepit."
       choose_owner: "Elige possessorem."
       owner_not_found: "Usor possessor non inventus est."
   plugin_repository_configuration:
