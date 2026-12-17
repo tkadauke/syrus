@@ -17,6 +17,10 @@ module ReviewPolicies
       false
     end
 
+    def eligible_approver?(user)
+      user&.id == effective_owner_id
+    end
+
     private
 
     def effective_owner_id

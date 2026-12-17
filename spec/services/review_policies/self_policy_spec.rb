@@ -18,6 +18,15 @@ RSpec.describe ReviewPolicies::SelfPolicy do
     it { is_expected.not_to be_multi_person }
   end
 
+  describe "#eligible_approver?" do
+    let(:approvers) { [] }
+
+    it "allows only the effective owner" do
+      expect(policy.eligible_approver?(owner)).to be(true)
+      expect(policy.eligible_approver?(other)).to be(false)
+    end
+  end
+
   context "with no approvals" do
     let(:approvers) { [] }
     it { is_expected.not_to be_satisfied }
