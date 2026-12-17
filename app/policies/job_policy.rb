@@ -3,8 +3,9 @@
 # bypass origin restrictions entirely.
 #
 # Job access deliberately separates execution ownership from repository-level
-# collaboration. Repository writers may review or claim visible work, but only
-# the effective execution owner (or an admin) may mutate its execution.
+# collaboration. Repository writers may collaborate on reviews and claim
+# visible work; review-policy approvers may review without write-tier access.
+# Only the effective execution owner (or an admin) may mutate execution.
 class JobPolicy < ApplicationPolicy
   def show?
     admin? || visible?
@@ -19,11 +20,11 @@ class JobPolicy < ApplicationPolicy
   end
 
   def review?
-    admin? || (visible? && record.repository.member_at_least?(user, "write"))
+    admin? || (visible? && (repository_writer? || review_policy.eligible_approver?(user)))
   end
 
   def claim?
-    review?
+    admin? || (visible? && repository_writer?)
   end
 
   def unclaim?
@@ -47,5 +48,13 @@ class JobPolicy < ApplicationPolicy
 
   def visible?
     Job.visible_to(user).exists?(id: record.id)
+  end
+
+  def repository_writer?
+    record.repository.member_at_least?(user, "write")
+  end
+
+  def review_policy
+    ReviewPolicies.for(record.repository.review_policy).new(record)
   end
 end
