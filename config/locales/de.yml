@@ -1189,10 +1189,12 @@ de:
     job_claims:
       already_claimed: "Der Job wurde bereits von einem anderen Benutzer übernommen."
       claimed: "Job übernommen."
+      claimed_execution_unchanged: "Job übernommen. Ausführungsbesitz und Zugangsdaten wurden nicht geändert, da die Arbeit bereits begonnen hat."
       release_forbidden: "Nur der aktuelle Übernehmer kann diese Übernahme freigeben."
       released: "Job freigegeben."
       owner_requires_repository_access: "Der Besitzer muss Zugriff auf das Repository haben."
       owner_assigned: "Job-Besitzer zugewiesen."
+      owner_assigned_execution_unchanged: "Job-Besitzer zugewiesen. Ausführungsbesitz und Zugangsdaten wurden nicht geändert, da die Arbeit bereits begonnen hat."
       choose_owner: "Wähle einen Besitzer."
       owner_not_found: "Besitzer nicht gefunden."
   plugin_repository_configuration:

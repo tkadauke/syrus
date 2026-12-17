@@ -1496,6 +1496,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   end
 
   it "claims and releases a job for the current user" do
+    expect(JobExecutionOwnership).to receive(:claim!).with(job: job, user: user).and_call_original
     post "/api/v1/app/jobs/#{job.id}/claim"
 
     expect(response).to have_http_status(:ok)
@@ -1530,10 +1531,15 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     teammate = Factories.user(email_address: "teammate@example.com")
     RepositoryMembership.create!(repository: repo, user: teammate, role: "read")
 
+    expect(JobExecutionOwnership).to receive(:assign_owner!).with(job: job, user: teammate).and_call_original
     patch "/api/v1/app/jobs/#{job.id}/owner", params: { owner_user_id: teammate.id }, as: :json
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Job owner assigned.")
+    expect(parse_body).to include("message" => "Job owner assigned. Execution ownership and credentials were not changed because work has already started.")
+    expect(parse_body.dig("job", "execution_takeover")).to include(
+      "rebound" => false,
+      "unchanged_reason" => "execution_already_started"
+    )
     expect(parse_body.dig("job", "owner_user_id")).to eq(teammate.id)
     expect(parse_body.dig("job", "owner_user")).to include("id" => teammate.id, "email_address" => "teammate@example.com")
     expect(parse_body.dig("job", "claimed_by_user")).to be_nil

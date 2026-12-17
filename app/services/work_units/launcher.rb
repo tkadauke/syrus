@@ -313,7 +313,7 @@ module WorkUnits
         scope_type: scope_type,
         scope_id: scope_id,
         priority: job.priority,
-        actor: job.user,
+        actor: job.owner_user || job.user,
         source_type: source_type,
         source_id: source_id,
         payload_artifacts: payload_artifacts
