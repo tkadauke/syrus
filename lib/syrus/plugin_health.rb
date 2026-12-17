@@ -103,13 +103,15 @@ module Syrus
     # dependency closure is healthy, not just enabled. An enabled plugin whose
     # hard dependency is enabled but itself unhealthy (degraded, failed,
     # incompatible, ...) is degraded too, and so on up the chain. Only ever
-    # turns healthy into degraded, so it reaches a fixed point; cycle members
-    # are already unhealthy (formal/SyrusModel/PluginClosure.lean).
+    # turns healthy (or non-conforming, whose registrations are still handed
+    # out) into degraded, so it reaches a fixed point; cycle members are
+    # already unhealthy (formal/SyrusModel/PluginClosure.lean,
+    # nonconforming_over_broken).
     def propagate_unhealthy_dependencies(statuses)
       loop do
         changed = false
         statuses.each do |name, status|
-          next unless status.healthy? && @enabled_names.include?(name)
+          next unless (status.healthy? || status.state == :non_conforming) && @enabled_names.include?(name)
 
           broken = Array(@by_name[name].depends_on).filter_map do |dependency|
             dependency_status = statuses[dependency]

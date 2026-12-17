@@ -86,6 +86,35 @@ RSpec.describe Syrus::PluginHealth do
     expect(subject.healthy?("a")).to be(false)
   end
 
+  # Regression (formal/SyrusModel/PluginClosure.lean, nonconforming_over_broken):
+  # a non-conforming plugin keeps handing out its registrations, but
+  # propagation only re-marked healthy plugins, so one sitting on a broken
+  # hard dependency kept providing while the dependency's providers were
+  # withheld.
+  it "degrades a non-conforming plugin whose enabled hard dependency is unhealthy" do
+    finding = described_class::Finding.conformance(
+      plugin: "a", family: :ecosystem, provider: "A::Ecosystem", code: :missing_capability, message: "missing detect"
+    )
+    conformance = Struct.new(:findings).new([ finding ])
+    manifests = [ manifest("b", depends_on: [ "missing" ]), manifest("a", depends_on: [ "b" ]) ]
+    subject = described_class.new(manifests, enabled_names: %w[a b], conformance:)
+
+    expect(subject.status("a").state).to eq(:degraded)
+    expect(subject.status("a").reasons).to include("missing detect", "requires b, which is degraded")
+    expect(subject.registrations_healthy?("a")).to be(false)
+  end
+
+  it "leaves a non-conforming plugin's registrations alone over healthy dependencies" do
+    finding = described_class::Finding.conformance(
+      plugin: "a", family: :ecosystem, provider: "A::Ecosystem", code: :missing_capability, message: "missing detect"
+    )
+    conformance = Struct.new(:findings).new([ finding ])
+    subject = described_class.new([ manifest("b"), manifest("a", depends_on: [ "b" ]) ], enabled_names: %w[a b], conformance:)
+
+    expect(subject.status("a").state).to eq(:non_conforming)
+    expect(subject.registrations_healthy?("a")).to be(true)
+  end
+
   it "degrades every plugin above an unhealthy one along a dependency chain" do
     manifests = [ manifest("d", depends_on: [ "missing" ]), manifest("c", depends_on: [ "d" ]),
                   manifest("b", depends_on: [ "c" ]), manifest("a", depends_on: [ "b" ]) ]
