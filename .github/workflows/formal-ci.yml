@@ -43,8 +43,11 @@ jobs:
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
+      # Every build log is kept for the unfinished-proof check below.
       - name: Check every proof
-        run: lake build
+        run: |
+          set -o pipefail
+          lake build 2>&1 | tee "$RUNNER_TEMP/lake-core.log"
 
       - name: Check every plugin's proofs
         # Each plugin keeps its models in its own Lake package, found by
@@ -55,15 +58,17 @@ jobs:
             [ -e "$lakefile" ] || continue
             package=$(dirname "$lakefile")
             echo "::group::$package"
-            (cd "$package" && lake build)
+            (cd "$package" && set -o pipefail && lake build 2>&1 | tee "$RUNNER_TEMP/lake-$(basename "$(dirname "$package")").log")
             echo "::endgroup::"
           done
 
+      # Lean reports every `sorry` and `admit` as "declaration uses `sorry`".
+      # Asking Lean, rather than grepping the sources, is not fooled by the
+      # words in a comment or a docstring.
       - name: No unfinished proofs
-        # A `sorry` compiles with a warning; the gate must not pass on one.
         run: |
-          if grep -rnw --include='*.lean' --exclude-dir=.lake -e 'sorry' -e 'admit' SyrusModel SyrusModel.lean ../plugins/*/formal; then
-            echo "Unfinished proof found" >&2
+          if grep -hE "declaration uses ['\`]sorry['\`]" "$RUNNER_TEMP"/lake-*.log; then
+            echo "::error::Unfinished proof found" >&2
             exit 1
           fi
 
