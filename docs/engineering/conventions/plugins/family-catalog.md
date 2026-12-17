@@ -206,7 +206,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
 |---|---|---|---|---|
 | `agent_memory` | `AgentMemory::Store` | `agent_memory` | - | `prompt_context`, `chat_context_lines`, `chat_instructions`, `selected_review_memories`, `backup_export`, `backup_import`, `selective_deletion`, `user_purge` |
-| `cognition_memory` | `CognitionMemory::Store` | `cognition` | - | `prompt_context`, `chat_context_lines`, `chat_instructions` |
+| `cognitum_memory` | `CognitumMemory::Store` | `cognitum` | - | `prompt_context`, `chat_context_lines`, `chat_instructions` |
 
 ## `personal_calendar`
 
@@ -413,7 +413,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `browser` | `SyrusBrowser::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `claude_agent` | `SyrusClaudeAgent::Toolkit` | - | `credential_probes`, `secret_extractors` | - |
 | `codex_agent` | `SyrusCodexAgent::Toolkit` | - | `credential_probes`, `secret_extractors` | - |
-| `cognition_memory` | `CognitionMemory::Toolkit` | - | `chat_tools`, `permissions` | - |
+| `cognitum_memory` | `CognitumMemory::Toolkit` | - | `chat_tools`, `permissions` | - |
 | `cognitive_review` | `CognitiveReview::Toolkit` | - | `workflow_tools`, `permissions` | - |
 | `connected_accounts` | `ConnectedAccounts::Toolkit` | - | `permissions` | - |
 | `coworkers` | `Coworkers::Toolkit` | - | `workflow_tools`, `chat_tools` | `run_context` |

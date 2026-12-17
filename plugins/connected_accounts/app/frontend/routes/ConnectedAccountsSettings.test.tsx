@@ -95,7 +95,7 @@ describe("ConnectedAccountsSettings", () => {
           selected_memory_store: "agent_memory",
           memory_stores: [
             { key: "agent_memory", display_name: "Agent Memory", capabilities: ["prompt_context", "selective_deletion"] },
-            { key: "cognition", display_name: "Cognition", capabilities: ["prompt_context", "chat_context_lines", "chat_instructions"] }
+            { key: "cognitum", display_name: "Cognitum", capabilities: ["prompt_context", "chat_context_lines", "chat_instructions"] }
           ]
         })
       )
@@ -104,14 +104,14 @@ describe("ConnectedAccountsSettings", () => {
 
     renderPage()
 
-    expect(await screen.findByText("Cognition")).toBeInTheDocument()
+    expect(await screen.findByText("Cognitum")).toBeInTheDocument()
     expect(screen.getAllByText("memory.supported")).toHaveLength(2)
     expect(screen.getAllByText("memory.unsupported")).toHaveLength(2)
-    fireEvent.click(screen.getByRole("radio", { name: "Cognition" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Cognitum" }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/app/connected_accounts/memory_store")
-    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ memory_store: { provider: "cognition" } })
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ memory_store: { provider: "cognitum" } })
   })
 
   it("submits personal tokens without rendering their values", async () => {
