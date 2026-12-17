@@ -136,9 +136,7 @@ describe("useJobCommand notices", () => {
 
   it("presents approval contention as a specific retryable outcome", async () => {
     const onNotice = vi.fn()
-    vi.spyOn(window, "fetch").mockRejectedValue(
-      new ApiError("Request failed with 503", { status: 503, code: "approval_retryable" })
-    )
+    vi.spyOn(window, "fetch").mockRejectedValue(new ApiError("Request failed with 503", { status: 503, code: "approval_retryable" }))
     renderProbe(onNotice)
 
     act(() => screen.getByRole("button", { name: "retry" }).click())
@@ -146,10 +144,7 @@ describe("useJobCommand notices", () => {
     await act(async () => screen.getByRole("button", { name: "Confirm" }).click())
 
     await waitFor(() =>
-      expect(onNotice).toHaveBeenCalledWith(
-        "Approval was blocked by temporary database contention. No landing work started; try approving again.",
-        "error"
-      )
+      expect(onNotice).toHaveBeenCalledWith("Approval was blocked by temporary database contention. No landing work started; try approving again.", "error")
     )
   })
 
