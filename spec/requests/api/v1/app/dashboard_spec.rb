@@ -2588,6 +2588,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       first = Factories.job_record(repository: repo, issue_number: 1)
       second = Factories.job_record(repository: repo, issue_number: 2)
       allow(AppEvents).to receive(:broadcast)
+      expect(JobExecutionOwnership).to receive(:claim!).twice.and_call_original
 
       post "/api/v1/app/dashboard/jobs/bulk",
            params: { job_ids: [ first.id, second.id ], bulk_action: "claim" },

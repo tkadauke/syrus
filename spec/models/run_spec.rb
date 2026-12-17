@@ -245,6 +245,14 @@ RSpec.describe Run, :ci_only do
       expect(run.errors[:user]).to include("must match the Job owner")
     end
 
+    it "allows the effective owner to own a run execution" do
+      owner = Factories.user
+      job.update!(owner_user: owner)
+      run = Run.new(job: job, trigger_kind: "pr_comment", user: owner)
+
+      expect(run).to be_valid
+    end
+
     it "rejects a step from another user's workflow" do
       other_job = Factories.job
       other_workflow = Workflow.create!(job: other_job, trigger_kind: "initial")

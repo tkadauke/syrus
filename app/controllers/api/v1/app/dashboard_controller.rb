@@ -352,14 +352,16 @@ module Api
         def bulk_claim_jobs(jobs)
           claimed_ids = []
           skipped_ids = []
+          execution_unchanged_ids = []
           jobs.find_each do |job|
             unless JobPolicy.new(Current.user, job).write? && (job.claimed_by_user_id.blank? || job.claimed_by_user_id == Current.user.id)
               skipped_ids << job.id
               next
             end
 
-            job.update!(claimed_by_user: Current.user, claimed_at: Time.current)
+            result = JobExecutionOwnership.claim!(job: job, user: Current.user)
             claimed_ids << job.id
+            execution_unchanged_ids << job.id if result.execution_unchanged?
           end
 
           if claimed_ids.empty?
@@ -369,7 +371,8 @@ module Api
               bulk_partial_message(dashboard_t("jobs_claimed", count: claimed_ids.size), skipped_ids),
               affected_job_ids: claimed_ids,
               skipped_job_ids: skipped_ids,
-              action: "claim"
+              action: "claim",
+              extra: { execution_unchanged_job_ids: execution_unchanged_ids }
             )
           end
         end
@@ -383,7 +386,7 @@ module Api
               next
             end
 
-            job.update!(claimed_by_user: nil, claimed_at: nil)
+            JobExecutionOwnership.release_claim!(job: job)
             released_ids << job.id
           end
 

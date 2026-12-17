@@ -10,8 +10,8 @@ module Api
             return
           end
 
-          job.update!(claimed_by_user: Current.user, claimed_at: Time.current)
-          render_claim(job.reload, message: claims_t("claimed"))
+          result = JobExecutionOwnership.claim!(job: job, user: Current.user)
+          render_claim(result.job, message: claim_message(result), ownership_result: result)
         end
 
         def destroy
@@ -22,8 +22,8 @@ module Api
             return
           end
 
-          job.update!(claimed_by_user: nil, claimed_at: nil)
-          render_claim(job.reload, message: claims_t("released"))
+          result = JobExecutionOwnership.release_claim!(job: job)
+          render_claim(result.job.reload, message: claims_t("released"), ownership_result: result)
         end
 
         def update_owner
@@ -38,8 +38,8 @@ module Api
             return
           end
 
-          job.update!(owner_user: owner)
-          render_claim(job.reload, message: claims_t("owner_assigned"))
+          result = JobExecutionOwnership.assign_owner!(job: job, user: owner)
+          render_claim(result.job, message: owner_message(result), ownership_result: result)
         end
 
         private
@@ -60,7 +60,7 @@ module Api
           end
         end
 
-        def render_claim(job, message:)
+        def render_claim(job, message:, ownership_result: nil)
           AppEvents.broadcast(
             user: Current.user,
             type: "updated",
@@ -77,9 +77,32 @@ module Api
               owner_user: owner_user_json(job.owner_user),
               claimed_at: job.claimed_at&.iso8601,
               claimed_by_user: owner_json(job.claimed_by_user),
-              claimed_by_current_user: job.claimed_by_user_id == Current.user.id
+              claimed_by_current_user: job.claimed_by_user_id == Current.user.id,
+              execution_takeover: execution_takeover_json(ownership_result)
             }
           }
+        end
+
+        def claim_message(result)
+          return claims_t("claimed_execution_unchanged") if result.execution_unchanged?
+
+          claims_t("claimed")
+        end
+
+        def owner_message(result)
+          return claims_t("owner_assigned_execution_unchanged") if result.execution_unchanged?
+
+          claims_t("owner_assigned")
+        end
+
+        def execution_takeover_json(result)
+          return unless result
+
+          {
+            rebound: result.execution_rebound?,
+            unchanged_reason: result.execution_unchanged_reason,
+            workflow_id: result.workflow&.id
+          }.compact
         end
 
         def claims_t(key)

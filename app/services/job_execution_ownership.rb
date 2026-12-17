@@ -1,0 +1,105 @@
+class JobExecutionOwnership
+  Result = Data.define(:job, :workflow, :execution_rebound, :execution_unchanged_reason) do
+    def execution_rebound? = execution_rebound
+    def execution_unchanged? = execution_unchanged_reason.present?
+  end
+
+  def self.claim!(job:, user:)
+    new(job: job, execution_user: user).claim!
+  end
+
+  def self.assign_owner!(job:, user:)
+    new(job: job, execution_user: user).assign_owner!
+  end
+
+  def self.release_claim!(job:)
+    job.update!(claimed_by_user: nil, claimed_at: nil)
+    Result.new(job: job, workflow: nil, execution_rebound: false, execution_unchanged_reason: nil)
+  end
+
+  def initialize(job:, execution_user:)
+    @job = job
+    @execution_user = execution_user
+  end
+
+  def claim!
+    change_ownership!(claim: true)
+  end
+
+  def assign_owner!
+    change_ownership!(claim: false)
+  end
+
+  private
+
+  attr_reader :job, :execution_user
+
+  def change_ownership!(claim:)
+    workflow = nil
+    rebound = false
+    unchanged_reason = nil
+
+    Job.transaction do
+      job.lock!
+      ownership_changed = job.owner_user_id.presence != execution_user.id &&
+        (job.owner_user_id.present? || job.user_id != execution_user.id)
+      workflow = active_workflow if ownership_changed
+      unchanged_reason = "execution_already_started" if workflow&.runs&.exists?
+
+      attributes = { owner_user: execution_user }
+      attributes.merge!(claimed_by_user: execution_user, claimed_at: Time.current) if claim
+      attributes[:agent_provider] = resolved_provider if job.job_provider_setting_default?
+      job.update!(attributes)
+
+      if workflow && unchanged_reason.nil?
+        rebind_workflow!(workflow)
+        rebound = true
+      end
+    end
+
+    wake_and_broadcast!(workflow) if rebound
+    Result.new(
+      job: job.reload,
+      workflow: workflow&.reload,
+      execution_rebound: rebound,
+      execution_unchanged_reason: unchanged_reason
+    )
+  end
+
+  def active_workflow
+    job.workflows.where(state: %w[queued running]).order(created_at: :desc, id: :desc).first
+  end
+
+  def resolved_provider
+    Job::ProviderSetting::Default.new.resolve(job.tap { |record| record.owner_user = execution_user })
+  end
+
+  def rebind_workflow!(workflow)
+    provider = job.workflow_agent_provider
+    account = execution_user.default_provider_account(provider)
+    artifacts = workflow.artifacts.to_h.merge(
+      "agent_provider_selection" => job.job_provider_setting_default? ? "default" : "explicit",
+      "execution_owner_rebound_at" => Time.current.iso8601
+    )
+
+    workflow.work_unit&.work_intent&.update!(actor: execution_user)
+    workflow.update!(
+      user: execution_user,
+      agent_provider: provider,
+      provider_account: account,
+      artifacts: artifacts
+    )
+    StepDispatcher.refresh_default_workflow_agent_provider!(workflow)
+  end
+
+  def wake_and_broadcast!(workflow)
+    WorkUnits::Launcher.start!(workflow)
+    AppEvents.broadcast(
+      user: execution_user,
+      type: "updated",
+      resource: "workflow",
+      id: workflow.id,
+      changed: [ "execution_owner", "provider_admission" ]
+    )
+  end
+end
