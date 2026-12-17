@@ -40,6 +40,7 @@ import {
   fetchPendingFeedback,
   fetchJobProviderRouting,
   ignorePendingFeedback,
+  isApprovalRetryableError,
   openJobInCodingMode,
   replacePendingFeedback,
   retryPendingFeedback,
@@ -638,7 +639,9 @@ export function JobDetailView({
         paths={payload.paths}
         onNotice={(message) => setNotice(message ? { message, tone: "notice" } : null)}
       />
-      {command.isError ? <PanelMessage tone="error">{errorMessage(command.error, t("command_error"))}</PanelMessage> : null}
+      {command.isError && !isApprovalRetryableError(command.error) ? (
+        <PanelMessage tone="error">{errorMessage(command.error, t("command_error"))}</PanelMessage>
+      ) : null}
       {command.dialog}
       {unlandDialog}
       {unland.isError ? <PanelMessage tone="error">{errorMessage(unland.error, t("unland_error"))}</PanelMessage> : null}
