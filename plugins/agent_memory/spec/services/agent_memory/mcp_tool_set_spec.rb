@@ -50,7 +50,7 @@ RSpec.describe AgentMemory::McpToolSet do
   end
 
   it "withholds the tool set when the user selected another memory provider" do
-    job.user.update!(memory_store_provider: "cognition")
+    job.user.update!(memory_store_provider: "cognitum")
 
     expect(described_class.available_for_context?(context_for(AgentRole::WORKFLOW_IMPLEMENT))).to be(false)
   end
