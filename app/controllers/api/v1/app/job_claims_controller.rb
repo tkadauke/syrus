@@ -4,7 +4,7 @@ module Api
       class JobClaimsController < BaseController
         def create
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_claim!(job)
           if job.claimed_by_user_id.present? && job.claimed_by_user_id != Current.user.id
             render_error("validation_failed", claims_t("already_claimed"), status: :unprocessable_content)
             return
@@ -16,7 +16,7 @@ module Api
 
         def destroy
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_unclaim!(job)
           unless job.claimed_by_user_id == Current.user.id
             render_error("forbidden", claims_t("release_forbidden"), status: :forbidden)
             return
@@ -28,7 +28,7 @@ module Api
 
         def update_owner
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_administer!(job)
 
           owner = find_owner_user
           return unless owner
@@ -43,6 +43,27 @@ module Api
         end
 
         private
+
+        def authorize_claim!(job)
+          return true if JobPolicy.new(Current.user, job).claim?
+
+          render_error("forbidden", claims_t("release_forbidden"), status: :forbidden)
+          false
+        end
+
+        def authorize_unclaim!(job)
+          return true if JobPolicy.new(Current.user, job).unclaim?
+
+          render_error("forbidden", claims_t("release_forbidden"), status: :forbidden)
+          false
+        end
+
+        def authorize_administer!(job)
+          return true if JobPolicy.new(Current.user, job).administer?
+
+          render_error("forbidden", I18n.t("api.base.admin_forbidden"), status: :forbidden)
+          false
+        end
 
         def find_job
           find_job_by_ref(policy_scope(Job).includes(:repository, :owner_user, :claimed_by_user), params[:job_id])
