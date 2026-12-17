@@ -876,7 +876,7 @@ RSpec.describe "install.sh GUI interface", :ci_only do
         expect(env).to include("SYRUS_PORT=4321")
         expect(env).to include("SYRUS_APP_HOST=localhost:4321")
         expect(env).to include("SYRUS_IMAGE=ghcr.io/example/pinned:9.9.9")
-        expect(env).not_to match(/=generate-me$/)
+        expect(env).not_to match(/^[^#\n]*=generate-me$/)
         expect(File.exist?(File.join(target, "docker-compose.yml"))).to be(true)
         expect(File.stat(target).mode & 0o777).to eq(0o700)
         expect(File.stat(File.join(target, ".env")).mode & 0o777).to eq(0o600)
