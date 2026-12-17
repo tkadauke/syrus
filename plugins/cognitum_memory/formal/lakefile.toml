@@ -1,0 +1,17 @@
+# The cognitum_memory plugin's Lean models (formal/PLUGINS.md). Requires the
+# core models by path and is never named by core, so deleting the plugin
+# removes its models with it.
+name = "cognitum_memory_model"
+version = "0.1.0"
+defaultTargets = ["CognitumMemoryModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "CognitumMemoryModel"
+
+[[lean_exe]]
+name = "cognitum_memory_oracle"
+root = "CognitumMemoryModel.Oracle"

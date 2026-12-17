@@ -1,0 +1,10 @@
+project:
+  id: cognitum_memory
+  label: "Cognitum memory plugin"
+  kind: plugin
+
+grade:
+  - type: rspec
+    deps:
+      - "//:plugin-api"
+  - type: vitest
