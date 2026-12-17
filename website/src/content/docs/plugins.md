@@ -380,6 +380,13 @@ fingerprint, and run by immutable digest rather than a worker-local tag.
 configuration continues to run on top of that image. Repositories without a
 devcontainer and local execution keep their existing behavior.
 
+Container Execution can run commands through an execution broker instead of
+giving workers a Docker daemon. The broker only starts containers its policy
+allows: allowed images, a non-root user, no added capabilities, and bind
+mounts from its configured directories. When a command times out or is
+stopped, the broker removes its container. The Helm chart runs one broker per
+worker node, and Docker Compose has an opt-in `exec-broker` service.
+
 ## Bundled Plugin Directory
 
 The public plugin directory at [/plugins](/plugins) is generated from the

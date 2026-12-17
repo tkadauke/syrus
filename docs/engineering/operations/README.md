@@ -13,6 +13,8 @@ recovering Syrus itself. Operator feature instructions remain in
   equivalence check against the rendered manifests, Flux cutover, and rollback.
 - [Data retention](data-retention.md) — retention registry, sweeping,
   archiving, pruning, size estimation, and extension points.
+- [Container execution](container-execution.md) — the execution broker that
+  runs graders in containers, on Kubernetes and Docker Compose.
 - [Per-spawn resource limits](resource-limits.md) — operational rollout note
 - [Runtime image registry](runtime-image-registry.md) — OCI provider configuration, credential roles, diagnostics
   for execution confinement.
