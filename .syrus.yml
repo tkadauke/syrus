@@ -478,6 +478,26 @@ grade:
       - "lib/deploy/helm_chart_equivalence.rb"
     timeout_minutes: 2
 
+  - name: formal
+    description: |
+      Checks the Lean models of the workflow engine (formal/, and each
+      plugins/<name>/formal/ package): every proof builds, none is left
+      unfinished with sorry or admit, and every committed conformance fixture
+      is what its model answers, so the Ruby conformance specs compare
+      against the models as they are. Installs the pinned Lean toolchain into
+      the worker home on first use. The same script runs in formal CI. When
+      the mirror check (spec/architecture/formal_mirrors_spec.rb) flags a
+      model, update the model and run bin/check-formal before landing.
+    run: bin/check-formal
+    phases: [review, landing, ci]
+    # The Lean build reads no Ruby, so only model, fixture and script changes
+    # can change its result. Ruby drift is the mirror spec's job.
+    when_files_changed:
+      - "formal/**"
+      - "plugins/*/formal/**"
+      - "bin/check-formal"
+    timeout_minutes: 25
+
   - name: plugin-model-namespaces
     description: |
       Ensures plugin-owned Active Record models are namespaced and use

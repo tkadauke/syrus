@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Checks the Lean models in formal/ and every plugins/<name>/formal/ package
+# (formal/INTEGRATION.md): every proof builds, no proof is unfinished, and the
+# committed conformance fixtures are what the models answer. Formal CI and the
+# `formal` grader in .syrus.yml both run this, so the two cannot drift apart.
+#
+# Installs the toolchain pinned in formal/lean-toolchain on first use, through
+# elan into $HOME/.elan. On a Syrus worker $HOME is the persistent worker home,
+# so only the first run on a worker pays for the download.
+#
+#   bin/check-formal               build, sorry check, fixture check
+#   bin/check-formal --no-fixtures build and sorry check only
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+
+fixtures=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-fixtures) fixtures=0 ;;
+    *) echo "unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
+
+export PATH="$HOME/.elan/bin:$PATH"
+if ! command -v lake >/dev/null 2>&1; then
+  echo "Installing elan (the Lean toolchain manager) into $HOME/.elan"
+  curl -sSfL --retry 5 --retry-all-errors --retry-delay 3 \
+    https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --no-modify-path --default-toolchain none
+fi
+
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+
+build() {
+  local package=$1 name=$2
+  echo "== lake build $package"
+  (cd "$package" && lake build 2>&1) | tee "$logs/$name.log"
+  return "${PIPESTATUS[0]}"
+}
+
+build formal core
+for lakefile in plugins/*/formal/lakefile.toml; do
+  [ -e "$lakefile" ] || continue
+  package=$(dirname "$lakefile")
+  build "$package" "$(basename "$(dirname "$package")")"
+done
+
+# Lean reports every `sorry` and `admit` as "declaration uses `sorry`" (older
+# releases quote it with single quotes). Asking Lean rather than grepping the
+# sources is not fooled by those words in a comment or docstring.
+if grep -hE "declaration uses ['\`]sorry['\`]" "$logs"/*.log; then
+  echo "Unfinished proof found" >&2
+  exit 1
+fi
+
+if [ "$fixtures" = 1 ]; then
+  echo "== regenerating conformance fixtures"
+  formal/regenerate-fixtures >/dev/null
+  changes=$(git -C "$root" status --porcelain -- formal/fixtures ':(glob)plugins/*/formal/fixtures/**')
+  if [ -n "$changes" ]; then
+    echo "$changes"
+    git -C "$root" diff -- formal/fixtures ':(glob)plugins/*/formal/fixtures/**' | head -200
+    echo "Conformance fixtures are stale: run formal/regenerate-fixtures and commit the result." >&2
+    exit 1
+  fi
+fi
+
+echo "Every proof builds, none is unfinished, and every fixture is current."
