@@ -77,7 +77,7 @@ RSpec.describe Mcp::Tools::RuntimeStatusTool do
     session = RuntimeSession.create!(
       repository: repository, chat_session: chat_session, workspace_ref: "a",
       provider_key: "stub", display_name: "Browser", state: "building",
-      metadata: { "runtime_operation" => { "id" => "abandoned-op", "kind" => "build", "state" => "active", "deadline_at" => 1.minute.ago.iso8601 } }
+      metadata: { "runtime_operation" => { "id" => "abandoned-op", "kind" => "build", "state" => "active", "deadline_at" => 3.minutes.ago.iso8601 } }
     )
     lease = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "build", reason: "reload")
     session.update!(metadata: session.metadata.deep_merge("runtime_operation" => { "lease_id" => lease.id }))
@@ -88,6 +88,20 @@ RSpec.describe Mcp::Tools::RuntimeStatusTool do
     expect(body[:operation]).to include(state: "timed_out", outcome: "provider_deadline_exceeded")
     expect(lease.reload.state).to eq("released")
     expect(session.reload.runtime_operation_logs.last.fetch("message")).to include("reconciliation released the fence")
+  end
+
+  it "keeps a just-expired operation fenced while the provider probe is inconclusive" do
+    session = RuntimeSession.create!(
+      repository: repository, chat_session: chat_session, workspace_ref: "a",
+      provider_key: "stub", display_name: "Browser", state: "building",
+      metadata: { "runtime_operation" => { "id" => "just-expired", "kind" => "build", "state" => "active", "deadline_at" => 1.second.ago.iso8601 } }
+    )
+    allow(RuntimeSessions::LivenessReconciler).to receive(:probe).and_return(:inconclusive)
+
+    body = payload(call(session_id: session.id))
+
+    expect(body).to include(state: "building")
+    expect(body[:operation]).to include(state: "active")
   end
 
   it "keeps an expired operation fenced while another worker refreshes its durable heartbeat" do

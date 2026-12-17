@@ -62,6 +62,29 @@ module RuntimeSessions
         Result.new(status: :inconclusive, error: error)
       end
 
+      # Probes the provider resource without persisting anything. Returns
+      # :live, :dead (conclusive negative), or :inconclusive (transport
+      # failure, decline, or misconfiguration), so callers that own their own
+      # transition (operation reconciliation) can act only on conclusive
+      # evidence.
+      def probe(session)
+        provider_class = RuntimeSessionProviders.for(session.provider_key)
+        PROBE_ATTEMPTS.times do
+          invocation = Syrus::PluginInvocation.call(
+            extension_point: :runtime_session_provider,
+            provider: provider_class,
+            operation: :session_live?,
+            timeout: PROBE_TIMEOUT,
+            on_decline: false
+          ) { provider_class.new.session_live?(session.id) }
+          return :live if invocation == true
+          return :dead if invocation == false
+        end
+        :inconclusive
+      rescue StandardError
+        :inconclusive
+      end
+
       def reconcile_all!(sessions)
         candidates = sessions.select { |session| LIVE_STATES.include?(session.state) }
         candidates.each_slice(MAX_CONCURRENCY) do |slice|
