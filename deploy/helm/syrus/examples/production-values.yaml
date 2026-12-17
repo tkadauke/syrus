@@ -111,6 +111,7 @@ mysql:
   enabled: true
   innodbBufferPoolSize: "12884901888"
   innodbRedoLogCapacity: "1073741824"
+  maxConnections: 600
   resources:
     requests: {cpu: "2", memory: 18Gi}
     limits: {memory: 22Gi}

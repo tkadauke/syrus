@@ -43,6 +43,7 @@ spec:
         - --sync-binlog=0
         - --innodb-redo-log-capacity={{ $m.innodbRedoLogCapacity }}
         - --innodb-buffer-pool-size={{ $m.innodbBufferPoolSize }}
+        - --max-connections={{ $m.maxConnections }}
         - --slow-query-log=ON
         - --long-query-time=1
         - --log-output=TABLE

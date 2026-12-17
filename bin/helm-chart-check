@@ -18,7 +18,7 @@
 #
 #     --infra   defaults to $SYRUS_INFRA_REPO, else ~/code/greenacres
 #     --values  the environment values file; defaults to $SYRUS_HELM_VALUES,
-#               else <infra>/apps/production/syrus/helm-values.yaml
+#               else <infra>/apps/production/syrus-helm-values.yaml
 #     --revision defaults to HEAD; --working-tree reads uncommitted files
 
 require "optparse"

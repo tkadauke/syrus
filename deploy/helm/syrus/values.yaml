@@ -181,8 +181,11 @@ workers:
     # -- [chart] Recreate: two home workers must never overlap.
     strategy:
       type: Recreate
-    # -- [chart]
-    terminationGracePeriodSeconds: 600
+    # -- [chart] Recreate means nothing polls, chats or serves the control
+    # plane until this pod has exited. SolidQueue abandons in-flight jobs after
+    # its 5s default shutdown timeout, so a longer grace only stretches the gap
+    # when a shutdown hangs.
+    terminationGracePeriodSeconds: 120
     # -- [chart]
     lifecycle: {}
     # -- [chart]
@@ -311,6 +314,9 @@ mysql:
   innodbBufferPoolSize: "134217728"
   # -- [environment]
   innodbRedoLogCapacity: "104857600"
+  # -- [environment] Compute workers surge during a rollout, so each deploy
+  # briefly doubles their connection pools; size for that peak.
+  maxConnections: 600
   # -- [environment]
   resources: {}
   # -- [environment]

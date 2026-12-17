@@ -35,12 +35,19 @@ module Deploy
 
     HELM_LABELS = %w[app.kubernetes.io/name app.kubernetes.io/instance app.kubernetes.io/managed-by helm.sh/chart].freeze
 
+    # What the cutover adds to the reference so Helm may adopt each object and
+    # Flux leaves it in place when the Kustomization stops listing it.
+    ADOPTION_ANNOTATIONS = %w[
+      meta.helm.sh/release-name meta.helm.sh/release-namespace kustomize.toolkit.fluxcd.io/prune
+    ].freeze
+
     DIFFERENCES = {
       out_of_chart: "Namespace, Secrets and the mysqldump backup CronJob stay in the infrastructure repo",
       flux_image_tag: "the reference's images are untagged and Flux's Kustomization spec.images sets the tag; the chart sets it from image.tag",
       rails_secrets: "RAILS_MASTER_KEY and SECRET_KEY_BASE are inline literals in the reference; the chart reads them from the rails Secret",
       helm_labels: "every top-level object carries the standard Helm labels (and app: syrus where the reference had none)",
-      keep_pvcs: "chart-created PVCs carry helm.sh/resource-policy: keep"
+      keep_pvcs: "chart-created PVCs carry helm.sh/resource-policy: keep",
+      adoption_metadata: "during the cutover the reference carries Helm's adoption label and annotations and Flux's prune: disabled"
     }.freeze
 
     Document = Struct.new(:kind, :name, :body) do
@@ -102,7 +109,7 @@ module Deploy
     # public repository must not. It is layered over the example values, so
     # it may also carry only those private identifiers.
     def self.environment_values(infra = infra_root)
-      ENV.fetch("SYRUS_HELM_VALUES", File.join(infra, KUSTOMIZATION_DIR, "helm-values.yaml"))
+      ENV.fetch("SYRUS_HELM_VALUES", File.join(infra, "#{KUSTOMIZATION_DIR}-helm-values.yaml"))
     end
 
     # +reference+ is a list of YAML strings (the reference kustomization's
@@ -176,6 +183,7 @@ module Deploy
       return nil if out_of_chart?(doc)
 
       body = deep_copy(doc.body)
+      strip_adoption_metadata(body.fetch("metadata"))
       each_container(body) do |container|
         container["image"] = pin_tag(container["image"]) if container["image"]
         container["env"]&.map! { |var| rails_secret_ref(var) }
@@ -195,6 +203,13 @@ module Deploy
         metadata.delete("annotations") if metadata["annotations"].empty?
       end
       Document.new(doc.kind, doc.name, body)
+    end
+
+    def strip_adoption_metadata(metadata)
+      metadata["labels"]&.delete("app.kubernetes.io/managed-by")
+      metadata.delete("labels") if metadata["labels"]&.empty?
+      ADOPTION_ANNOTATIONS.each { |annotation| metadata["annotations"]&.delete(annotation) }
+      metadata.delete("annotations") if metadata["annotations"]&.empty?
     end
 
     def out_of_chart?(doc)

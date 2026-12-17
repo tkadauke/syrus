@@ -55,6 +55,22 @@ RSpec.describe Deploy::HelmChartEquivalence do
       expect(result).to be_identical
     end
 
+    it "ignores the adoption metadata the cutover adds to the reference, and nothing else" do
+      adopted = deployment("syrus-web", labels: { "app" => "syrus", "app.kubernetes.io/managed-by" => "Helm" })
+      adopted["metadata"]["annotations"] = {
+        "meta.helm.sh/release-name" => "syrus", "meta.helm.sh/release-namespace" => "syrus-production",
+        "kustomize.toolkit.fluxcd.io/prune" => "disabled", "team" => "core"
+      }
+      rendered = deployment("syrus-web", labels: { "app" => "syrus", "app.kubernetes.io/managed-by" => "Helm" },
+        image: "ghcr.io/tkadauke/syrus:abc1234567")
+
+      result = compare(yaml(adopted), yaml(rendered))
+
+      expect(result.report).to include("metadata.annotations")
+      rendered["metadata"]["annotations"] = { "team" => "core" }
+      expect(compare(yaml(adopted), yaml(rendered))).to be_identical
+    end
+
     it "leaves images outside Syrus's repositories exactly as the reference pins them" do
       result = compare(yaml(deployment("syrus-mysql", image: "mysql:8.0.45")), yaml(deployment("syrus-mysql", image: "mysql:8.0.46")))
 
@@ -193,7 +209,7 @@ RSpec.describe Deploy::HelmChartEquivalence do
             "updateStrategy" => { "rollingUpdate" => { "maxSurge" => 1 } },
             "lifecycle" => { "preStop" => { "exec" => { "command" => %w[sleep 5] } } }
           },
-          "home" => { "terminationGracePeriodSeconds" => 120 }
+          "home" => { "terminationGracePeriodSeconds" => 90 }
         }
       }
       docs = Dir.mktmpdir do |dir|
@@ -205,7 +221,7 @@ RSpec.describe Deploy::HelmChartEquivalence do
 
       expect(compute.dig("spec", "updateStrategy")).to eq("type" => "RollingUpdate", "rollingUpdate" => { "maxSurge" => 1, "maxUnavailable" => 0 })
       expect(compute.dig("spec", "template", "spec", "containers", 0, "lifecycle")).to eq("preStop" => { "exec" => { "command" => %w[sleep 5] } })
-      expect(home.dig("spec", "template", "spec", "terminationGracePeriodSeconds")).to eq(120)
+      expect(home.dig("spec", "template", "spec", "terminationGracePeriodSeconds")).to eq(90)
     end
 
     it "runs one Docker daemon and broker per node and wires every worker to it when container execution is on" do

@@ -34,6 +34,14 @@ GRANT ALL ON \`syrus\_production%\`.* TO 'syrus'@'%';
 -- Requires --log-output=TABLE / --slow-query-log=ON on mysqld (set in
 -- apps/production/syrus.multiconf.py). Grant is idempotent.
 GRANT SELECT ON mysql.slow_log TO 'syrus'@'%';
+-- Read-only diagnostics for lock waits, DDL progress and the processlist
+-- across connections (debugging contention and long migrations). PROCESS
+-- only reveals what other sessions are running; SELECT on performance_schema
+-- and sys reads instrumentation without changing it (sys views run as their
+-- definer, so no EXECUTE is needed). Grants are idempotent.
+GRANT PROCESS ON *.* TO 'syrus'@'%';
+GRANT SELECT ON performance_schema.* TO 'syrus'@'%';
+GRANT SELECT ON sys.* TO 'syrus'@'%';
 FLUSH PRIVILEGES;
 SQL
 
