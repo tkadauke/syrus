@@ -133,7 +133,8 @@ const config: ViteUserConfigFnPromise = async ({ mode }: ConfigEnv) => {
         "eslint-rules/**/*.test.js",
         // Other website tests use Node's built-in runner via test:locales;
         // Vitest cannot bundle their node:test imports into jsdom.
-        "website/lib/plugins.test.ts"
+        "website/lib/plugins.test.ts",
+        "website/lib/featured-plugins.test.tsx"
       ],
       // Desktop component tests would otherwise resolve react from
       // desktop/node_modules while @testing-library/react uses the root copy —
