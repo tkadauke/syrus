@@ -49,7 +49,7 @@ RSpec.describe AgentMemory::ChatToolSet do
   end
 
   it "withholds Agent Memory tools when the chat owner selected another provider" do
-    user.update!(memory_store_provider: "cognition")
+    user.update!(memory_store_provider: "cognitum")
 
     expect(described_class.available_for?(chat_session, tier: :essential)).to be(false)
     expect(described_class.available_for?(chat_session, tier: :deferred)).to be(false)

@@ -38,19 +38,19 @@ RSpec.describe "Connected account settings", type: :request do
   it "selects an available memory provider for only the signed-in user" do
     allow(Syrus::Host::Memory).to receive(:providers).and_return([
       { key: "agent_memory", display_name: "Agent Memory", capabilities: %w[prompt_context] },
-      { key: "cognition", display_name: "Cognition", capabilities: %w[prompt_context chat_context_lines] }
+      { key: "cognitum", display_name: "Cognitum", capabilities: %w[prompt_context chat_context_lines] }
     ])
 
-    patch "/api/v1/app/connected_accounts/memory_store", params: { memory_store: { provider: "cognition" } }, as: :json
+    patch "/api/v1/app/connected_accounts/memory_store", params: { memory_store: { provider: "cognitum" } }, as: :json
 
     expect(response).to have_http_status(:ok)
-    expect(user.reload.memory_store_provider).to eq("cognition")
+    expect(user.reload.memory_store_provider).to eq("cognitum")
   end
 
   it "rejects an unavailable memory provider" do
     allow(Syrus::Host::Memory).to receive(:providers).and_return([])
 
-    patch "/api/v1/app/connected_accounts/memory_store", params: { memory_store: { provider: "cognition" } }, as: :json
+    patch "/api/v1/app/connected_accounts/memory_store", params: { memory_store: { provider: "cognitum" } }, as: :json
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(user.reload.memory_store_provider).to be_nil
