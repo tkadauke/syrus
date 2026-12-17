@@ -17,17 +17,20 @@ RSpec.describe "Lean model mirrors" do
   end
 
   it "matches every mirrored method's source" do
-    stale = mirrors.filter_map do |mirror|
-      current = Syrus::FormalMirrors.current_sha(root, mirror)
-      next if current && current == mirror.sha
-
-      "#{mirror.model} may be stale: #{mirror.label} #{current ? 'changed' : 'was not found'}"
+    stale_mirrors = Syrus::FormalMirrors.stale(root)
+    stale = stale_mirrors.map do |mirror|
+      "#{mirror.model} may be stale: #{mirror.label} #{Syrus::FormalMirrors.current_sha(root, mirror) ? 'changed' : 'was not found'}"
+    end
+    checks = Syrus::FormalMirrors.conformance_checks(root, stale_mirrors).map do |model, spec|
+      spec ? "#{model}: run #{spec}" : "#{model}: no conformance check, review it by hand"
     end
 
     expect(stale).to be_empty, <<~MESSAGE
       #{stale.join("\n")}
-      Review each model against the changed method, update it if the behaviour it describes changed,
-      then run bin/formal-mirrors --update.
+      #{checks.join("\n")}
+      Review each model against the changed code and update it if the behaviour it describes changed.
+      Then run bin/formal-mirrors --update: it runs those conformance specs and records the new hashes
+      only if they pass. If formal/ changes too, run bin/check-formal.
     MESSAGE
   end
 
@@ -55,10 +58,125 @@ RSpec.describe "Lean model mirrors" do
       RUBY
     end
 
-    def write_manifest(sha: nil, method: "spin", owner: "Widget")
+    def write_manifest(sha: nil, method: "spin", owner: "Widget", constant: nil)
+      method = nil if constant
       @dir.join("formal/mirrors.yml").write({ "models" => [ { "model" => "Widget.lean", "mirrors" => [
-        { "path" => "app/widget.rb", "owner" => owner, "method" => method, "sha" => sha }.compact
+        { "path" => "app/widget.rb", "owner" => owner, "method" => method, "constant" => constant, "sha" => sha }.compact
       ] } ] }.to_yaml)
+    end
+
+    # A model that reads a lookup table mirrors the constant itself.
+    it "hashes a mirrored constant and notices when its value changes" do
+      @dir.join("app/widget.rb").write("module Outer\n  class Widget\n    SPEEDS = %i[fast].freeze\n  end\nend\n")
+      write_manifest(constant: "SPEEDS")
+      described_class.update!(@dir)
+      mirror = described_class.mirrors(@dir).first
+      expect(mirror.label).to eq("Widget::SPEEDS (app/widget.rb)")
+      expect(described_class.current_sha(@dir, mirror)).to eq(mirror.sha)
+
+      @dir.join("app/widget.rb").write("module Outer\n  class Widget\n    SPEEDS = %i[fast slow].freeze\n  end\nend\n")
+      expect(described_class.current_sha(@dir, mirror)).not_to eq(mirror.sha)
+    end
+
+    it "attributes a method inside `Name = Data.define do` to Name, not the module around it" do
+      @dir.join("app/widget.rb").write(<<~RUBY)
+        module Health
+          Status = Data.define(:state) do
+            def healthy? = state == :ok
+          end
+
+          def healthy?(name) = name == :all_good
+        end
+      RUBY
+      write_manifest(owner: "Health", method: "healthy?")
+      outer = described_class.method_source(@dir.join("app/widget.rb"), "Health", "healthy?")
+      inner = described_class.method_source(@dir.join("app/widget.rb"), "Status", "healthy?")
+
+      expect(outer).to include("def healthy?(name)")
+      expect(inner).to include("state == :ok")
+    end
+
+    # Models of the Go CLI and the TypeScript desktop and web code mirror a
+    # function by name.
+    it "hashes a Go or TypeScript function from its declaration to its closing brace" do
+      @dir.join("app/policy.ts").write(<<~TS)
+        export function decideWindowOpen(url: string): Decision {
+          if (url.startsWith("https://")) { return { action: "allow" } }
+          return { action: "deny" }
+        }
+        export const other = () => { return 1 }
+      TS
+      @dir.join("app/checkout.go").write(<<~GO)
+        package cmd
+
+        func (c *Checkout) hooksAllowed(kind string) bool {
+        	if kind == "trusted" { return true }
+        	return false
+        }
+      GO
+      @dir.join("formal/mirrors.yml").write({ "models" => [ { "model" => "Widget.lean", "mirrors" => [
+        { "path" => "app/policy.ts", "function" => "decideWindowOpen" },
+        { "path" => "app/checkout.go", "function" => "hooksAllowed" }
+      ] } ] }.to_yaml)
+      ts, go = described_class.mirrors(@dir)
+
+      expect(ts.label).to eq("decideWindowOpen() (app/policy.ts)")
+      expect(described_class.function_source(@dir.join("app/policy.ts"), "decideWindowOpen")).to end_with("return { action: \"deny\" }\n}")
+      expect(described_class.function_source(@dir.join("app/checkout.go"), "hooksAllowed")).to end_with("return false\n}")
+      before = described_class.current_sha(@dir, go)
+      @dir.join("app/checkout.go").write(@dir.join("app/checkout.go").read.sub("return false", "return true"))
+      expect(described_class.current_sha(@dir, go)).not_to eq(before)
+      expect(described_class.current_sha(@dir, ts)).to be_present
+    end
+
+    describe "spans of Go and TypeScript functions" do
+      def span(source, name)
+        @dir.join("app/code.ts").write(source)
+        described_class.function_source(@dir.join("app/code.ts"), name)
+      end
+
+      it "skips a destructured parameter list to reach the body" do
+        source = "export function createWindow({ url, guard = {} }: Options) {\n  return guard\n}\nfunction next() {}\n"
+        expect(span(source, "createWindow")).to end_with("return guard\n}")
+      end
+
+      it "ends a brace-less const at its semicolon or its last indented line" do
+        source = "export const GRACE_MS = 1500;\nexport const pick = (a: number) =>\n  a + 1\nexport function after() {}\n"
+        expect(span(source, "GRACE_MS")).to eq("export const GRACE_MS = 1500;")
+        expect(span(source, "pick")).to eq("export const pick = (a: number) =>\n  a + 1")
+      end
+
+      it "finds a method of a TypeScript class as Class.method" do
+        source = "export class CableClient {\n  private deliver(event: Event): void {\n    this.send(event)\n  }\n}\n"
+        expect(span(source, "CableClient.deliver")).to eq("  private deliver(event: Event): void {\n    this.send(event)\n  }")
+      end
+
+      it "reads sources as UTF-8 whatever the locale" do
+        source = "export function greet() {\n  return \"Grüße\"\n}\n"
+        expect(span(source, "greet")).to include("Grüße")
+      end
+
+      it "finds a Go var" do
+        @dir.join("app/code.go").write("var allowedKinds = map[string]bool{\n\t\"issue\": true,\n}\n\nfunc other() {}\n")
+        expect(described_class.function_source(@dir.join("app/code.go"), "allowedKinds")).to end_with("\"issue\": true,\n}")
+      end
+    end
+
+    it "refuses a function: mirror of a Ruby file" do
+      @dir.join("formal/mirrors.yml").write({ "models" => [ { "model" => "Widget.lean", "mirrors" => [
+        { "path" => "app/widget.rb", "function" => "spin" }
+      ] } ] }.to_yaml)
+
+      expect { described_class.mirrors(@dir) }.to raise_error(ArgumentError, /for Go and TypeScript/)
+    end
+
+    it "refuses a mirror that names both a method and a constant" do
+      write_source(":fast")
+      @dir.join("formal/mirrors.yml").write({ "models" => [ { "model" => "Widget.lean", "mirrors" => [
+        { "path" => "app/widget.rb", "owner" => "Widget", "method" => "spin", "constant" => "SPEEDS" }
+      ] } ] }.to_yaml)
+
+      expect { described_class.mirrors(@dir) }.to raise_error(ArgumentError, /exactly one of method:, constant: and function:/)
     end
 
     it "detects a change to the mirrored method and records the new hash on update" do
@@ -140,6 +258,24 @@ RSpec.describe "Lean model mirrors" do
 
       expect(described_class.mirrors(@dir).map(&:owner)).to eq([ "Widget" ])
       expect(described_class.update!(@dir)).to be_empty
+    end
+
+    it "names the conformance spec that checks each stale model, or none for a model without one" do
+      write_source(":fast")
+      @dir.join("formal/mirrors.yml").write({ "models" => [
+        { "model" => "Widget.lean", "mirrors" => [ { "path" => "app/widget.rb", "owner" => "Widget", "method" => "spin" } ],
+          "conformance" => { "mode" => "fixture", "oracle" => "widget", "spec" => "spec/formal/widget_spec.rb" } },
+        { "model" => "Maker.lean", "mirrors" => [ { "path" => "app/widget.rb", "owner" => "Widget", "method" => "self.make" } ] }
+      ] }.to_yaml)
+
+      stale = described_class.stale(@dir)
+
+      expect(stale.map(&:model)).to contain_exactly("Widget.lean", "Maker.lean")
+      expect(described_class.conformance_checks(@dir, stale)).to eq(
+        "formal/SyrusModel/Widget.lean" => "spec/formal/widget_spec.rb", "formal/SyrusModel/Maker.lean" => nil
+      )
+      described_class.update!(@dir)
+      expect(described_class.stale(@dir)).to be_empty
     end
 
     it "reports a mirrored method that no longer exists" do

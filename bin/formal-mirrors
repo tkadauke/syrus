@@ -4,32 +4,51 @@
 # (Syrus::FormalMirrors).
 #
 #   bin/formal-mirrors            list mirrors whose source changed (exit 1 if any)
-#   bin/formal-mirrors --update   record the current hashes, after reviewing the models
+#   bin/formal-mirrors --update   run each changed model's conformance spec, then,
+#                                 if they pass, record the current hashes
+#   bin/formal-mirrors --update --skip-conformance
+#                                 record the hashes without running the specs
+#                                 (only for a change you know to be behaviour-free)
 require_relative "../lib/syrus/formal_mirrors"
 
 root = File.expand_path("..", __dir__)
-
-if ARGV.include?("--update")
-  changed = Syrus::FormalMirrors.update!(root)
-  if changed.empty?
-    puts "Every mirrors.yml is current."
-  else
-    changed.each { |mirror| puts "updated #{mirror.model}: #{mirror.label}" }
-  end
-  exit 0
-end
-
-stale = Syrus::FormalMirrors.mirrors(root).reject do |mirror|
-  mirror.sha && Syrus::FormalMirrors.current_sha(root, mirror) == mirror.sha
-end
-if stale.empty?
-  puts "Every mirrored method matches its mirrors.yml."
-  exit 0
-end
+stale = Syrus::FormalMirrors.stale(root)
 
 stale.each do |mirror|
   status = Syrus::FormalMirrors.current_sha(root, mirror) ? "changed" : "not found"
   puts "#{mirror.model} may be stale: #{mirror.label} #{status}"
 end
-puts "Review those models, then run bin/formal-mirrors --update."
-exit 1
+checks = Syrus::FormalMirrors.conformance_checks(root, stale)
+
+unless ARGV.include?("--update")
+  if stale.empty?
+    puts "Every mirrored method matches its mirrors.yml."
+    exit 0
+  end
+  checks.each do |model, spec|
+    puts spec ? "  #{model}: conformance spec #{spec}" : "  #{model}: no conformance check, review it by hand"
+  end
+  puts "Review those models, then run bin/formal-mirrors --update (which runs their conformance specs first)."
+  exit 1
+end
+
+# A changed hash is only recorded once the models it belongs to still agree
+# with the code: the hash detects change, the conformance spec checks truth.
+specs = checks.values.compact.uniq
+unless specs.empty? || ARGV.include?("--skip-conformance")
+  puts "Running the conformance specs of the changed models: #{specs.join(' ')}"
+  unless system(File.join(root, "bin/rspec"), *specs, chdir: root)
+    warn "A conformance spec failed: the model no longer describes the code. Fix the model or the code; no hash was recorded."
+    exit 1
+  end
+end
+checks.select { |_, spec| spec.nil? }.each_key do |model|
+  puts "#{model} has no conformance check: make sure you reviewed it by hand."
+end
+
+changed = Syrus::FormalMirrors.update!(root)
+if changed.empty?
+  puts "Every mirrors.yml is current."
+else
+  changed.each { |mirror| puts "updated #{mirror.model}: #{mirror.label}" }
+end

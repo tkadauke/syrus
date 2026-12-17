@@ -18,7 +18,16 @@ module Syrus
   # A method is named by its file, the innermost class or module that defines
   # it, and its name: "Steps::PrOpen#ensure_stack_base_fresh!" is written as
   # owner "PrOpen", method "ensure_stack_base_fresh!". Singleton methods
-  # (`def self.x`) are written with a leading "self.".
+  # (`def self.x`) are written with a leading "self.". A model that reads a
+  # constant (a lookup table, a list of kinds) mirrors it with `constant:` in
+  # place of `method:`: "Step::Kind::REMEDIATIONS" is owner "Kind", constant
+  # "REMEDIATIONS". A class built by `Name = Data.define do ... end` (or
+  # Struct.new, Class.new) is owner "Name".
+  #
+  # Some models describe code outside Ruby: the Go CLI or the TypeScript of the
+  # desktop app and the web frontend. Those mirror a top-level function with
+  # `function:` (no owner), see function_source; a TypeScript class method is
+  # `function: Class.method`.
   module FormalMirrors
     MANIFEST = "formal/mirrors.yml".freeze
     # A plugin's models leave with the plugin (formal/PLUGINS.md), so each
@@ -54,10 +63,20 @@ module Syrus
       def fixture_path = conformance.oracle && "#{manifest.fixtures_dir}/#{conformance.oracle}.json"
     end
 
-    Mirror = Data.define(:model, :path, :owner, :method, :sha, :base, :models_dir) do
+    Mirror = Data.define(:model, :path, :owner, :method, :constant, :function, :sha, :base, :models_dir) do
+      def initialize(model:, path:, sha:, base:, models_dir:, owner: nil, method: nil, constant: nil, function: nil)
+        super
+      end
+
       def source_path = base.empty? ? path : "#{base}/#{path}"
       def model_path = "#{models_dir}/#{model}"
-      def label = "#{owner}#{method.start_with?('self.') ? '.' : '#'}#{method.delete_prefix('self.')} (#{source_path})"
+
+      def label
+        return "#{function}() (#{source_path})" if function
+
+        name = constant ? "::#{constant}" : "#{method.start_with?('self.') ? '.' : '#'}#{method.delete_prefix('self.')}"
+        "#{owner}#{name} (#{source_path})"
+      end
     end
 
     module_function
@@ -103,6 +122,30 @@ module Syrus
       end
     end
 
+    # Oracle plumbing every package has by convention (formal/ORACLE.md): the
+    # oracle executable and its conformance table, which serve models but
+    # mirror no code themselves.
+    ORACLE_FILES = %w[Oracle.lean Conformance.lean].freeze
+
+    # Every Lean file of a package that is expected to be a model: all of them
+    # except the oracle plumbing, anything under an Oracle/ directory, the
+    # build output, and a plugin package's root file, which only imports its
+    # models. Relative to the package's models_dir, as model names are.
+    def model_files(root, manifest)
+      dir = Pathname.new(root).join(manifest.models_dir)
+      Dir.glob("**/*.lean", base: dir).reject do |file|
+        parts = file.split("/")
+        parts.include?(".lake") || parts[0...-1].include?("Oracle") || ORACLE_FILES.include?(parts.last) ||
+          (!manifest.base.empty? && parts.size == 1)
+      end.sort
+    end
+
+    # Lean files a manifest declares mirror no code (proof libraries, example
+    # worlds, shared definitions), each with a note saying what it is.
+    def infrastructure(root, manifest)
+      Array(YAML.safe_load_file(Pathname.new(root).join(manifest.path))["infrastructure"])
+    end
+
     def build_conformance(raw)
       return Conformance.pending if raw.nil?
 
@@ -111,13 +154,27 @@ module Syrus
     end
 
     def build_mirror(entry, mirror, manifest)
-      Mirror.new(model: entry.fetch("model"), path: mirror.fetch("path"), owner: mirror.fetch("owner"),
-        method: mirror.fetch("method"), sha: mirror["sha"], base: manifest.base, models_dir: manifest.models_dir)
+      named = mirror.slice("method", "constant", "function").compact
+      raise ArgumentError, "#{manifest.path}: a #{entry.fetch('model')} mirror names exactly one of method:, constant: and function:" unless named.size == 1
+      if named.key?("function")
+        raise ArgumentError, "#{manifest.path}: function: mirrors are for Go and TypeScript, not #{mirror.fetch('path')}" if mirror.fetch("path").end_with?(".rb")
+      else
+        mirror.fetch("owner")
+      end
+
+      Mirror.new(model: entry.fetch("model"), path: mirror.fetch("path"), owner: mirror["owner"],
+        method: named["method"], constant: named["constant"], function: named["function"], sha: mirror["sha"],
+        base: manifest.base, models_dir: manifest.models_dir)
     end
 
-    # The hash of the method's source, or nil when the method is not found.
+    # The hash of the method's (or constant's) source, or nil when it is not found.
     def current_sha(root, mirror)
-      source = method_source(Pathname.new(root).join(mirror.source_path), mirror.owner, mirror.method)
+      file = Pathname.new(root).join(mirror.source_path)
+      source =
+        if mirror.function then function_source(file, mirror.function)
+        elsif mirror.constant then constant_source(file, mirror.owner, mirror.constant)
+        else method_source(file, mirror.owner, mirror.method)
+        end
       source && Digest::SHA256.hexdigest(source)[0, 16]
     end
 
@@ -126,8 +183,112 @@ module Syrus
 
       singleton = method.start_with?("self.")
       name = method.delete_prefix("self.").to_sym
-      found = find_def(Prism.parse(file.read).value, owner, name, singleton, nil)
+      found = find_def(Prism.parse(file.read(encoding: "UTF-8")).value, owner, name, singleton, nil)
       found&.slice
+    end
+
+    # A Go or TypeScript function, from its declaration to the end of its
+    # body: `func name(` and `func (r T) name(` in Go; `function name(`,
+    # `const name =` and `let name =` in TypeScript (and Go's `var name =`);
+    # and `Class.method` for a method of a TypeScript class. Parameter lists
+    # are skipped before looking for the body, so a destructured parameter is
+    # not taken for it, and a `const` without a braced body ends at its `;` or
+    # at the next line that is not indented past the declaration. Braces in
+    # strings are counted too, which can only lengthen the hashed span.
+    def function_source(file, name)
+      return nil unless file.file?
+
+      text = file.read(encoding: "UTF-8")
+      klass, member = name.include?(".") ? name.split(".", 2) : [ nil, name ]
+      quoted = Regexp.escape(member)
+      if klass
+        class_start = text =~ /^[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:abstract[ \t]+)?class[ \t]+#{Regexp.escape(klass)}\b/ or return nil
+        modifiers = "(?:(?:public|private|protected|static|async|readonly|override|get|set)[ \\t]+)*"
+        start = text.index(/^[ \t]*#{modifiers}#{quoted}[ \t]*[(<]/, class_start) or return nil
+        return braced_span(text, start)
+      end
+
+      if (start = text =~ /^[ \t]*func[ \t]+(?:\([^)]*\)[ \t]*)?#{quoted}[ \t]*[(\[]/ ||
+                  text =~ /^[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?function\*?[ \t]+#{quoted}\b/)
+        return braced_span(text, start)
+      end
+
+      start = text =~ /^[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+#{quoted}\b/ or return nil
+      expression_span(text, start)
+    end
+
+    OPENERS = { "(" => ")", "[" => "]", "{" => "}" }.freeze
+
+    # From a declaration through its parameter list(s) to the brace that closes
+    # its body.
+    def braced_span(text, start)
+      position = start
+      position += 1 while position < text.length && !"({".include?(text[position])
+      # Skip every balanced parameter or result list before the body.
+      while text[position] == "("
+        position = matching_close(text, position) or return nil
+        position += 1
+        position += 1 while position < text.length && !"({".include?(text[position])
+      end
+      return nil unless text[position] == "{"
+
+      close = matching_close(text, position) or return nil
+      text[start..close]
+    end
+
+    # A `const`/`let`/`var` declaration: to the first `;` outside brackets, or
+    # to the end of the last line indented past the declaration.
+    def expression_span(text, start)
+      indent = text[start..][/\A[ \t]*/].length
+      depth = 0
+      position = start
+      while position < text.length
+        char = text[position]
+        depth += 1 if OPENERS.key?(char)
+        depth -= 1 if OPENERS.value?(char)
+        return text[start..position] if depth <= 0 && char == ";"
+        if depth <= 0 && char == "\n"
+          following = text[(position + 1)..].to_s.lines.first.to_s
+          stripped = following.lstrip
+          continues = following.length - following.lstrip.length > indent || stripped.start_with?(".", "?", ":", "+", "-", "|", "&")
+          return text[start...position] unless continues && !stripped.empty?
+        end
+        position += 1
+      end
+      text[start..]
+    end
+
+    def matching_close(text, open)
+      closer = OPENERS.fetch(text[open])
+      depth = 0
+      (open...text.length).each do |position|
+        depth += 1 if text[position] == text[open]
+        depth -= 1 if text[position] == closer
+        return position if depth.zero?
+      end
+      nil
+    end
+
+    # The whole assignment `NAME = ...` directly inside the named class or module.
+    def constant_source(file, owner, constant)
+      return nil unless file.file?
+
+      find_constant(Prism.parse(file.read(encoding: "UTF-8")).value, owner, constant.to_sym, nil)&.slice
+    end
+
+    def find_constant(node, owner, name, enclosing)
+      return nil unless node.is_a?(Prism::Node)
+      return node if node.is_a?(Prism::ConstantWriteNode) && node.name == name && enclosing == owner
+
+      return nil if node.is_a?(Prism::DefNode)
+
+      enclosing = enclosing_name(node, enclosing)
+
+      node.compact_child_nodes.each do |child|
+        found = find_constant(child, owner, name, enclosing)
+        return found if found
+      end
+      nil
     end
 
     def find_def(node, owner, name, singleton, enclosing)
@@ -137,7 +298,7 @@ module Syrus
         return node
       end
 
-      enclosing = constant_name(node.constant_path) if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+      enclosing = enclosing_name(node, enclosing)
       node.compact_child_nodes.each do |child|
         found = find_def(child, owner, name, singleton, enclosing)
         return found if found
@@ -145,8 +306,37 @@ module Syrus
       nil
     end
 
+    BLOCK_CLASS_BUILDERS = %i[define new].freeze
+
+    # The class or module a node opens for the code inside it: `class`,
+    # `module`, and `Name = Data.define do ... end` style class builders.
+    def enclosing_name(node, enclosing)
+      return constant_name(node.constant_path) if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+
+      if node.is_a?(Prism::ConstantWriteNode) && node.value.is_a?(Prism::CallNode) &&
+          BLOCK_CLASS_BUILDERS.include?(node.value.name) && node.value.block.is_a?(Prism::BlockNode)
+        return node.name.to_s
+      end
+
+      enclosing
+    end
+
     # The last segment of `Foo::Bar` or `Bar`.
     def constant_name(path) = path.slice.split("::").last
+
+    # The mirrors whose recorded hash no longer matches their source.
+    def stale(root)
+      mirrors(root).reject { |mirror| mirror.sha && current_sha(root, mirror) == mirror.sha }
+    end
+
+    # How to check each stale model before recording new hashes: the
+    # conformance spec that compares it with the Ruby, or nil for a model
+    # without one (pending or none), which can only be reviewed by hand.
+    # Keyed by the model's path.
+    def conformance_checks(root, stale_mirrors)
+      paths = stale_mirrors.map(&:model_path).uniq
+      models(root).select { |entry| paths.include?(entry.model_path) }.to_h { |entry| [ entry.model_path, entry.spec_path ] }
+    end
 
     # Rewrites every manifest with current hashes, keeping each file's own
     # leading comment. Returns the mirrors whose hash changed.
