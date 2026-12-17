@@ -19,12 +19,16 @@ module Formal
       def quiet? = sightings.empty?
     end
 
-    def self.call(since: 24.hours.ago, coverage_path: COVERAGE_PATH)
-      new(since:, coverage_path:).call
+    # `upto:` and `scope:` let the invariant monitor (Invariants::ProvedUnreachable)
+    # evaluate at a given `now` over a slice of Jobs.
+    def self.call(since: 24.hours.ago, upto: nil, scope: nil, coverage_path: COVERAGE_PATH)
+      new(since:, upto:, scope:, coverage_path:).call
     end
 
-    def initialize(since:, coverage_path:)
+    def initialize(since:, coverage_path:, upto: nil, scope: nil)
       @since = since
+      @upto = upto
+      @scope = scope
       @coverage_path = Pathname.new(coverage_path)
     end
 
@@ -33,6 +37,8 @@ module Formal
         Array(item["issue_kinds"]).each { |kind| map[kind] ||= item.fetch("id") }
       end
       events = WorkEngineReconcilerActivityEvent.where(issue_kind: item_by_kind.keys).where("occurred_at >= ?", @since)
+      events = events.where("occurred_at <= ?", @upto) if @upto
+      events = @scope.restrict(events, :job_id) if @scope
       sightings = events.group(:issue_kind).pluck(:issue_kind, Arel.sql("COUNT(*)"), Arel.sql("MAX(occurred_at)")).map do |kind, count, last_seen|
         Sighting.new(item_id: item_by_kind.fetch(kind), issue_kind: kind, count: count.to_i,
           last_seen_at: last_seen.is_a?(String) ? Time.zone.parse(last_seen) : last_seen,

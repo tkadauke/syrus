@@ -35,7 +35,8 @@ module Invariants
       Invariants::AbandonedBlockers,
       Invariants::ZombieWorkflows,
       Invariants::WaitCycles,
-      Invariants::PausedRebaseHolds
+      Invariants::PausedRebaseHolds,
+      Invariants::ProvedUnreachable
     ].freeze
   end
 

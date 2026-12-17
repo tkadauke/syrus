@@ -249,6 +249,9 @@ en:
       zombie_workflows:
         title: "Workflow and Job state describe real work"
         violation: "%{subject} is %{state}, but nothing has advanced it for %{hours}h (%{condition})."
+      proved_unreachable:
+        title: "States the formal models prove unreachable do not occur"
+        violation: "The reconciler saw %{issue_kind} %{count} times in %{hours}h, a state %{item} proves unreachable: a proof assumption is wrong or the model has drifted from the code."
       abandoned_blockers:
         title: "Dependencies that can no longer succeed do not silently block work"
         violation: "%{blocker} finished without succeeding %{hours}h ago and still blocks %{count} Job(s): %{blocked}."
