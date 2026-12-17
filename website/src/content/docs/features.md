@@ -475,8 +475,9 @@ returns the non-terminal starting session, its active operation and deadline,
 and an explicit `runtime_status` polling action instead of reporting a failed
 tool call. The 45-second caller wait is separate from the provider's
 five-minute durable deadline. Reconciliation keeps the operation fenced until
-that deadline elapses or durable executor identity shows that the process was
-lost. The same session remains usable when the provider finishes later.
+that deadline elapses and its heartbeat is stale; a request handled by another
+web process is not treated as evidence that the provider process was lost. The
+same session remains usable when the provider finishes later.
 `runtime_status` reports whether that operation is active, timed out and
 retryable, failed, or completed (including a late completion), while
 `runtime_logs` includes its durable lifecycle and error entries alongside
