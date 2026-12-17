@@ -4,6 +4,10 @@ module ReviewPolicies
       true
     end
 
+    def eligible_approver?(user)
+      user.present? && (user.id == effective_owner_id || final_approver_ids.include?(user.id))
+    end
+
     def satisfied?
       if owner_is_final_approver?
         owner_approved?
