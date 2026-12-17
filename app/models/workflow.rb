@@ -157,6 +157,11 @@ class Workflow < ApplicationRecord
         after: -> { Workflows::LifecyclePropagation.started!(self) }
     end
 
+    event :resume_for_execution_takeover do
+      before { self.finished_at = nil }
+      transitions from: :blocked, to: :queued
+    end
+
     event :reopen do
       transitions from: :failed, to: :running, guard: :latest_for_job?,
         after: -> { Workflows::LifecyclePropagation.reopened!(self) }
