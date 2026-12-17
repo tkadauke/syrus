@@ -19,3 +19,5 @@ use ./plugins/browser/container
 use ./plugins/tailscale/container
 
 use ./plugins/whisper_stt/container
+
+use ./plugins/container_execution/container
