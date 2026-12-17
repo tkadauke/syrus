@@ -161,6 +161,18 @@ models:
     owner: InvocationFingerprint
     method: self.call
     sha: e74c33c8b436afec
+  - path: app/services/permissions/invocation_fingerprint.rb
+    owner: InvocationFingerprint
+    method: self.identity
+    sha: c2d5516ab6415623
+  - path: app/services/permissions/canonical_json.rb
+    owner: CanonicalJson
+    method: value
+    sha: c9ef9d87f385ae2a
+  - path: app/services/permissions/capability_descriptor.rb
+    owner: CapabilityDescriptor
+    method: normalize_fingerprint
+    sha: 35bf4cab8f20e9f8
   - path: app/services/permissions/lease_authorizer.rb
     owner: LeaseAuthorizer
     method: decision_and_lease
@@ -1469,3 +1481,2078 @@ models:
     owner: IsolatedReproDismissal
     method: self.adjudicate
     sha: 930ed0c88f360cf6
+- model: ApprovalDelegation.lean
+  mirrors:
+  - path: app/services/permissions/approval_provider_authorizer.rb
+    owner: ApprovalProviderAuthorizer
+    method: call
+    sha: 543bde135e5c7884
+  - path: app/services/permissions/approval_provider_authorizer.rb
+    owner: ApprovalProviderAuthorizer
+    method: human_only?
+    sha: 9f2696781d10731e
+  - path: app/services/permissions/approval_provider_authorizer.rb
+    owner: ApprovalProviderAuthorizer
+    method: ceiling_blocks?
+    sha: 829b9cdfafd18bdf
+  - path: app/services/permissions/approval_provider_authorizer.rb
+    owner: ApprovalProviderAuthorizer
+    method: policy_ceiling_blocks?
+    sha: 4163f79d060c3f99
+  - path: app/services/permissions/approval_provider_authorizer.rb
+    owner: ApprovalProviderAuthorizer
+    constant: MINIMUM_ALLOW_CONFIDENCE
+    sha: d8f42efea56edab1
+  - path: app/models/approval_provider_delegation.rb
+    owner: ApprovalProviderDelegation
+    method: covers?
+    sha: 9b5c463880084974
+  - path: app/models/approval_provider_delegation.rb
+    owner: ApprovalProviderDelegation
+    method: scope_covers?
+    sha: cc843433857df857
+  - path: app/models/approval_provider_delegation.rb
+    owner: ApprovalProviderDelegation
+    method: canonicalize_json
+    sha: 28fac95bcb731045
+  - path: app/services/permissions/approval_provider_lifecycle.rb
+    owner: ApprovalProviderLifecycle
+    method: approve!
+    sha: 253d24a939159b5b
+  conformance:
+    mode: pending
+    note: A pure decision over (request capability/scope/effects, delegation, ceiling
+      result, provider confidence); a fixture of small requests and delegations run
+      through ApprovalProviderAuthorizer with a stub provider would compare allowed?/authority_duration
+      with approve.
+- model: ApprovalPaths.lean
+  mirrors:
+  - path: app/models/job.rb
+    owner: Job
+    method: approve!
+    sha: 4c863c77e6f35433
+  - path: app/models/job.rb
+    owner: Job
+    method: record_github_review_approval!
+    sha: a6c9a27187b75842
+  - path: app/services/jobs/approval_command.rb
+    owner: ApprovalCommand
+    method: persist
+    sha: 8876f86f0bb95cb8
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: react_to_upstream_pr_reviews_multi
+    sha: 667eca26e66af6e8
+  conformance:
+    mode: pending
+    note: A pure decision over (Job state, runtime/feedback/check activity) per approval
+      entry point; a fixture driving each entry point over every lifecycle state with
+      and without active runtime work would compare the resulting state with `approve`.
+- model: Artifacts.lean
+  mirrors:
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: persist_assigned_external_artifacts
+    sha: 0162315a10713976
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: staged_artifact_changes
+    sha: 015e1b87e3abe751
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: set_artifact!
+    sha: 95f3fc4b5c0c0020
+  - path: app/services/work_units/workflow_cancellation.rb
+    owner: WorkflowCancellation
+    method: cancel!
+    sha: cef49940996abf3e
+  conformance:
+    mode: pending
+    note: saveDelta is a pure function of (loaded, staged, db) maps; a fixture could
+      stage a bag on a Workflow, write other keys concurrently through set_artifact!,
+      save, and compare the stored map with saveDelta. Deletions (nil values) are
+      not modelled and would be outside the fixture's domain.
+- model: AskNeverApproves.lean
+  mirrors:
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: authorization_gate
+    sha: ce071b3b74ef4415
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: pending_scheduled_authorization
+    sha: 92490ad8ca07ff32
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: pending_actor_approval
+    sha: 5bb6c8be9a6916e6
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: pending_coworker_approval
+    sha: 924664c5cb8b27c0
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: approval_effect_backed?
+    sha: 710f6633f4e10944
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: pending_action_tool?
+    sha: 6213de7999624814
+  - path: app/services/permissions/authorization_request.rb
+    owner: AuthorizationRequest
+    method: call
+    sha: b110ec3a9c33b14e
+  - path: app/services/permissions/scheduled_authorization.rb
+    owner: ScheduledAuthorization
+    method: route
+    sha: aa742bc9444aaf20
+  - path: app/services/permissions/policy_evaluator.rb
+    owner: PolicyEvaluator
+    method: call
+    sha: 8168f42afb5de711
+  conformance:
+    mode: pending
+    note: A pure decision over (path, policy) -> does the tool body run; a fixture
+      driving authorization_gate with a stubbed evaluator decision on each of the
+      scheduled, operator/coworker chat and confirmation-tool paths would compare
+      it with runs.
+- model: AtomicSuccess.lean
+  mirrors:
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: record_successful_step!
+    sha: 8ea4671bafef906d
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: commit_run_and_step_success!
+    sha: 86daca8325b530af
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The model is about which committed states another connection or a commit
+      callback can observe between commits; that is a property of transaction boundaries
+      under concurrent readers, not a decision a fixture or simulator replay can compare.
+- model: BaseSupersession.lean
+  mirrors:
+  - path: app/services/work_units/gates/ci_repair_safety.rb
+    owner: CiRepairSafety
+    method: base_health_moved_past?
+    sha: e0c7bca256c33a12
+  - path: app/services/work_units/gates/ci_repair_safety.rb
+    owner: CiRepairSafety
+    method: base_superseded_for?
+    sha: 26015ced2cf0cc07
+  conformance:
+    mode: pending
+    note: A decision over a set of BaseBranchHealth rows (sha, source, checked_at
+      vs since) and the tracked head; a fixture that seeds small observation sets
+      and compares base_health_moved_past? with `after` would cover it.
+- model: BlockedFeedback.lean
+  mirrors:
+  - path: app/services/blocked_implementation_feedback.rb
+    owner: BlockedImplementationFeedback
+    method: retry!
+    sha: c4e35f8a1a7e65b8
+  - path: app/services/blocked_implementation_feedback.rb
+    owner: BlockedImplementationFeedback
+    method: on_implemented_branch?
+    sha: 96ea818cff6d1fe9
+  - path: app/services/blocked_implementation_feedback.rb
+    owner: BlockedImplementationFeedback
+    method: blocked_workflow
+    sha: 244394bd711014a1
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    method: builds_from_base?
+    sha: 748c4466c5919098
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    method: feedback_kind_for
+    sha: fa6a35a08953f874
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    constant: BUILT_IN_ENTRIES
+    sha: c52255b7dc5b5001
+  conformance:
+    mode: pending
+    note: A pure decision over (trigger kind, branch present); a fixture over every
+      registered trigger kind that reaches blocked_workflow, with and without a branch,
+      would compare on_implemented_branch? with `after`.
+- model: CableDelivery.lean
+  mirrors:
+  - path: desktop/electron/appUserCable.ts
+    function: CHANNEL_IDENTIFIER
+    sha: d5d5c153cc56b452
+  - path: desktop/electron/appUserCable.ts
+    function: AppUserCableClient.connect
+    sha: 9f0f04bd573424d7
+  - path: desktop/electron/appUserCable.ts
+    function: AppUserCableClient.start
+    sha: 764d750a1b314dbe
+  - path: desktop/electron/appUserCable.ts
+    function: AppUserCableClient.stop
+    sha: 737109ed7aa17509
+  conformance:
+    mode: pending
+    note: The per-socket subscribed flag and the frame filter live in AppUserCableClient.connect's
+      onmessage handler; start/stop bump the generation that drops stale sockets.
+      A desktop test replaying frame sequences through AppUserCableClient would compare
+      delivered frames with deliverAfter.
+- model: ChannelIsolation.lean
+  mirrors:
+  - path: desktop/electron/channel.ts
+    function: stackIdentity
+    sha: ffbc8b249eea11ae
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: wipeBackendStack
+    sha: 1e424672104d195c
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: wipeStack
+    sha: d3ce3ef84eeead17
+  - path: desktop/electron/channel.ts
+    function: tagChannel
+    sha: 192e9ab2e7a6b3ed
+  - path: desktop/electron/installer/imageCleanup.ts
+    function: supersededSyrusImages
+    sha: 7c1ce84938c41ea4
+  conformance:
+    mode: pending
+    note: A check would compare resources/targets with stackIdentity's output and
+      uninstall.sh's derived targets for both channels. uninstall.sh's channel table
+      is shell and cannot be mirrored.
+- model: ChatDelivery.lean
+  mirrors:
+  - path: app/services/app_events.rb
+    owner: AppEvents
+    method: self.broadcast_chat_resource
+    sha: ed6070288ea9e574
+  - path: app/channels/chat_channel.rb
+    owner: ChatChannel
+    method: subscribed
+    sha: 5c65a8d0f5c8f29a
+  - path: app/channels/chat_channel.rb
+    owner: ChatChannel
+    method: self.stream_name
+    sha: 2be76ced3dc9eb15
+  - path: app/models/user.rb
+    owner: User
+    method: accessible_chat_sessions
+    sha: 821f797d0559e33f
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: add_owner_participant
+    sha: 63c61d073cb714d7
+  conformance:
+    mode: pending
+    note: A pure decision per user over (participant, share target, subscribed). A
+      fixture could compare, for each small world of users, the set ChatChannel#subscribed
+      accepts and broadcast_chat_resource streams to against recipient/authorized.
+- model: CheckoutHooks.lean
+  mirrors:
+  - path: cli/cmd/checkout.go
+    function: postCheckoutHooksAllowedKinds
+    sha: 0a1c88032cc25e2d
+  - path: cli/cmd/checkout.go
+    function: postCheckoutHooksAllowed
+    sha: 80c491d7ac27c534
+  - path: cli/cmd/checkout.go
+    function: postCheckoutHooksAllowedForEpic
+    sha: e9bf9821449f8347
+  - path: cli/cmd/checkout.go
+    function: runPostCheckoutHooks
+    sha: 3b31bad4091e1e59
+  - path: cli/cmd/checkout.go
+    function: postCheckoutTrustedCommands
+    sha: e7d3410de92e210c
+  - path: cli/cmd/checkout.go
+    function: postCheckoutConfirmUntrusted
+    sha: c8c3a343eb780c01
+  conformance:
+    mode: pending
+    note: runsAfter is a pure decision over (job kind, command on base branch, consent);
+      a Go test fixture over those combinations would compare postCheckoutHooksAllowed
+      plus runPostCheckoutHooks' trusted/confirm gate with runsAfter.
+- model: CheckpointLineage.lean
+  mirrors:
+  - path: app/services/run_checkpoint_resume.rb
+    owner: RunCheckpointResume
+    method: source_workflow
+    sha: 39595d5513360c6e
+  - path: app/services/run_checkpoint_resume.rb
+    owner: RunCheckpointResume
+    method: safe_failed_step?
+    sha: 9c432094e30e85f0
+  - path: app/services/run_checkpoint_resume.rb
+    owner: RunCheckpointResume
+    method: checkpoint_before
+    sha: 6e1b0e8f2c121d00
+  conformance:
+    mode: pending
+    note: A pure choice over a Job's ordered attempts (failed, resumable); a fixture
+      of short attempt lists seeded as Workflows with or without a published checkpoint
+      would compare source_workflow with `after`.
+- model: CliCollisions.lean
+  mirrors:
+  - path: app/services/plugin_cli_commands.rb
+    owner: PluginCliCommands
+    method: self.catalog
+    sha: 01d9de23669fb18e
+  - path: lib/syrus/plugin/cli_command.rb
+    owner: CliCommand
+    method: self.collisions
+    sha: f847bd0e23e7fbb1
+  - path: cli/cmd/plugin_commands.go
+    function: registerPluginCommands
+    sha: 3dc521720fbf6976
+  - path: cli/cmd/plugin_commands.go
+    function: commandAtPath
+    sha: a9a6e40cb7617922
+  conformance:
+    mode: pending
+    note: "`offered` is a pure function of the command list; a fixture over the model's
+      two-plugin, two-word command sets would compare CliCommand.collisions/PluginCliCommands.catalog
+      with `offered`. The mounting half (`mount`) is the Go CLI's registerPluginCommands/commandAtPath,
+      now mirrored and pinned by Go tests."
+- model: DispatchOrder.lean
+  mirrors:
+  - path: app/services/persistent_mcp_daemon/chat_tool_dispatch.rb
+    owner: ChatToolDispatch
+    method: wrap
+    sha: 433ae0d13fe04020
+  - path: app/services/persistent_mcp_daemon/chat_tool_dispatch.rb
+    owner: Dispatch
+    method: call
+    sha: 8d24799f7d56a59f
+  - path: app/services/persistent_mcp_daemon/workflow_tool_dispatch.rb
+    owner: WorkflowToolDispatch
+    method: wrap
+    sha: 433ae0d13fe04020
+  - path: app/services/persistent_mcp_daemon/workflow_tool_dispatch.rb
+    owner: Dispatch
+    method: call
+    sha: 85318b5f17b609c8
+  - path: app/services/mcp/sidecar.rb
+    owner: Sidecar
+    method: self.authorize_tool
+    sha: ed68d1a761b8daa4
+  - path: app/services/mcp_tool_registry.rb
+    owner: McpToolRegistry
+    method: entry
+    sha: ce3a01a307a4deb3
+  conformance:
+    mode: pending
+    note: A pure function of (route, wrap order); a fixture calling a tool wrapped
+      by both dispatchers in each order with a chat-route and a workflow-route daemon
+      context would compare served/refused, and that every registry entry carries
+      the authorization layer.
+- model: EdgeReadiness.lean
+  mirrors:
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.deferred_phase_handoff_ready?
+    sha: 378e343cd7054e50
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.handed_off_predecessor?
+    sha: ca77b8668f3c0440
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.completed_predecessor?
+    sha: 960f1560e0e06f0b
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.superseded_review_cancellation?
+    sha: 1106f79705c62a5b
+  - path: app/models/step.rb
+    owner: Step
+    method: dependencies_settled?
+    sha: 47d2f6dbb74fc868
+  conformance:
+    mode: pending
+    note: Two pure predicates over a queued Step's dependency and predecessor states,
+      the superseded-review flag and the collector kind. A fixture over small dependency
+      lists could compare handoffReady and settled against deferred_phase_handoff_ready?
+      and dependencies_settled? (without settled_step).
+- model: EffectHealth.lean
+  mirrors:
+  - path: lib/syrus/installer.rb
+    owner: Installer
+    method: enabled_plugin_names
+    sha: abfef5a59ffd9637
+  - path: lib/syrus/installer.rb
+    owner: Installer
+    method: install?
+    sha: d81a28e371c5ff21
+  conformance:
+    mode: pending
+    note: A pure decision over (dependency graph, enabled set, broken set); a fixture
+      over small plugin graphs comparing Installer.enabled_plugin_names with the plugins
+      PluginRegistry.providers_for hands out would cover effectAfter and providerCallable.
+- model: EntityMerge.lean
+  mirrors:
+  - path: app/frontend/lib/entityStore.ts
+    function: upsertEntity
+    sha: 2794b18f2371fdca
+  - path: app/frontend/lib/entityStore.ts
+    function: mergeFields
+    sha: fff05df0af353a3b
+  - path: app/frontend/lib/entityStore.ts
+    function: freshestRevision
+    sha: d758d5f761c7c4f4
+  - path: app/frontend/lib/entityStore.ts
+    function: compareRevision
+    sha: 7ba90529766dc76f
+  conformance:
+    mode: pending
+    note: A vitest fixture replaying the model's write permutations (revisions 0-2,
+      subsets of two fields) through upsertEntity would compare the stored revision
+      and fields with upsert.
+- model: EpicAtomicLanding.lean
+  mirrors:
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: try_land!
+    sha: 5ddbe82a2ce2a41e
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: call
+    sha: aef307762d36e613
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: merge_train_unit?
+    sha: 10399656aacf1f94
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: merge_train_for_epic_child?
+    sha: 95461b46800e2346
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: bundle_eligible_epicless_job?
+    sha: b65345af7506a5c8
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: landing_unit_key
+    sha: e84985d2ec3a1228
+  conformance:
+    mode: pending
+    note: The routing is a pure decision over (epic, bundle eligibility, blockage);
+      simulator scenarios with approved Epic children, blocked and overridden, would
+      record which dispatch each door took and compare with tryLand/callUnit.
+- model: EpicWide.lean
+  mirrors:
+  - path: app/services/epic_workflow_lock.rb
+    owner: EpicWorkflowLock
+    method: blocking_workflow
+    sha: bf41a5cf235f5fdd
+  - path: app/services/epic_workflow_lock.rb
+    owner: EpicWorkflowLock
+    method: active_epic_wide_workflows
+    sha: 4c50be6dee559b66
+  - path: app/services/epic_workflow_lock.rb
+    owner: EpicWorkflowLock
+    method: running_member_workflow
+    sha: 8daaf9155da6300c
+  - path: app/services/epic_workflow_lock.rb
+    owner: ConflictDetector
+    method: conflicts_for_epic
+    sha: e5bb5bb11bdc5c9c
+  - path: app/services/epic_workflow_lock.rb
+    owner: ConflictDetector
+    method: conflicts_with_keeper?
+    sha: e81fe099c3231b99
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_epic_workflow_conflicts
+    sha: 8015337408ae844f
+  conformance:
+    mode: pending
+    note: The start rules (startMemberOk, startEWOk) and reconAfter are decisions
+      over an Epic's counts of queued/running member and Epic-wide Workflows; simulator
+      scenarios that enqueue, start and finish members and Epic-wide Workflows in
+      one Epic could compare StepDispatcher's start blocks and ConflictDetector's
+      conflicts with qstep and reconAfter at each point.
+- model: EventSequence.lean
+  mirrors:
+  - path: app/services/app_events.rb
+    owner: AppEvents
+    method: self.deliver_broadcast
+    sha: d39e375b0f29b3c2
+  - path: app/services/app_events.rb
+    owner: AppEvents
+    method: self.sequence_or_nil
+    sha: 241bc7ed4b6444fc
+  - path: app/services/app_events.rb
+    owner: AppEvents
+    method: self.next_sequence
+    sha: 7028a8c8d17fad49
+  - path: app/frontend/lib/appEvents.ts
+    function: trackAppEventSequence
+    sha: d5e3f8319e1f0518
+  conformance:
+    mode: pending
+    note: The model's decision is the TypeScript client (trackAppEventSequence in
+      app/frontend/lib/appEvents.ts); the Ruby mirrors only stamp the per-user sequence
+      the model assumes distinct. A check would replay delivery orders with duplicates
+      through the frontend tracker and compare the applied list with receive.
+- model: ExecutionFence.lean
+  mirrors:
+  - path: app/services/steps/base.rb
+    owner: Base
+    method: ensure_run_still_active!
+    sha: 78f27373e40ae88e
+  - path: app/services/steps/base.rb
+    owner: Base
+    method: ensure_still_owned!
+    sha: b173487111ba25dd
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: acquire_run_execution!
+    sha: c8567d9559774721
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: claim_queued_run!
+    sha: 59524255dc43dc89
+  conformance:
+    mode: pending
+    note: The checkpoint is a pure decision over (row state, row attempt, claimed
+      attempt); a fixture could compare passesAfter with whether ensure_still_owned!
+      raises. The claim side (attempt + 1 per claim, requeue keeps it) needs simulator
+      scenarios of claim, requeue and reclaim.
+- model: ExistingKindDefinition.lean
+  mirrors:
+  - path: app/services/work_definitions.rb
+    owner: WorkDefinitions
+    method: for
+    sha: 9f73e637d5f1c6f7
+  - path: app/services/work_definitions.rb
+    owner: WorkDefinitions
+    method: for_existing
+    sha: af7e8f57e2e5a53a
+  - path: app/services/work_definitions.rb
+    owner: WorkDefinitions
+    method: installed_definition_for
+    sha: a2472d0e149b3ecb
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: work_definition
+    sha: eb5c912d57c75e99
+  conformance:
+    mode: pending
+    note: A pure lookup over kind ownership (built-in, installed plugin healthy or
+      not, not installed); a fixture over those four owners comparing WorkDefinitions.for
+      (raises or returns) and for_existing (own or Unavailable) would cover forLaunch
+      and forExisting.
+- model: FollowUpFailure.lean
+  mirrors:
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: fail!
+    sha: d94031b51415ef1c
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: job_has_pull_request?
+    sha: 5619fe0cb91d9e9d
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: no_changes_produced_failure?
+    sha: cbfae596c0e2c2c4
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: never_started_while_job_queued?
+    sha: 93e9d3a14f9bae4d
+  - path: app/services/workflows/ci_failure_not_reproduced.rb
+    owner: CiFailureNotReproduced
+    method: self.applies?
+    sha: 0454c9333e40d400
+  - path: app/services/workflows/ci_failure_not_reproduced.rb
+    owner: CiFailureNotReproduced
+    method: call
+    sha: 41857d0643c54dba
+  conformance:
+    mode: pending
+    note: A pure decision over (Job state, has PR, no changes, CI diversion, owns
+      lifecycle); a fixture over the model's full input table, each seeded as a Job
+      plus failed Workflow, would compare the Job state after fail! with `fail true`.
+- model: ForcePushLease.lean
+  mirrors:
+  - path: app/services/steps/force_push.rb
+    owner: ForcePush
+    method: publication_lease
+    sha: 638265a8d4bbabf7
+  - path: app/services/steps/stack_force_push.rb
+    owner: StackForcePush
+    method: force_with_lease_arg
+    sha: db902e403c934705
+  - path: app/services/auto_rebase.rb
+    owner: AutoRebase
+    method: force_with_lease_arg
+    sha: 63027f72e67d7ab8
+  - path: app/services/steps/merge_train_step.rb
+    owner: MergeTrainStep
+    method: integration_push_lease_args
+    sha: da6365feaa9a66e3
+  - path: app/services/steps/pr_open.rb
+    owner: PrOpen
+    method: publication_push_args
+    sha: 441b6957a6e16aac
+  - path: app/services/steps/external_pr_merge.rb
+    owner: ExternalPrMerge
+    method: push_force_with_lease!
+    sha: eb61b08701c36887
+  - path: app/services/branch_divergence_recovery.rb
+    owner: BranchDivergenceRecovery
+    method: push_from_workspace!
+    sha: 023e0611c7904b06
+  conformance:
+    mode: none
+    reason: external_service
+    note: The decision modelled (`accepts`) is git's own force-with-lease check, already
+      pinned against real git by spec/lib/git_force_with_lease_semantics_spec.rb;
+      the Ruby only builds lease arguments, so there is no Ruby decision for an oracle
+      to compare.
+- model: GapRecovery.lean
+  mirrors:
+  - path: app/frontend/lib/appEvents.ts
+    function: trackAppEventSequence
+    sha: d5e3f8319e1f0518
+  - path: app/frontend/lib/appEvents.ts
+    function: scheduleGapCheck
+    sha: 4b7790c9f7c5f958
+  - path: app/frontend/lib/appEvents.ts
+    function: recoverAppEventContinuity
+    sha: 5cd314005274f399
+  - path: app/frontend/lib/appEvents.ts
+    function: APP_EVENT_GAP_GRACE_MS
+    sha: 99262f538ddf88a1
+  - path: app/frontend/lib/appEvents.ts
+    function: APP_EVENT_SEQUENCE_WINDOW
+    sha: 7d75c06282e72b9a
+  conformance:
+    mode: pending
+    note: A frontend test driving applyAppEvent with arrival plans under fake timers
+      would compare whether a continuity sweep ran with sweeps.
+- model: InlineHandoff.lean
+  mirrors:
+  - path: app/models/run.rb
+    owner: Run
+    method: enqueue_run_job
+    sha: 6a878e7524baf6f4
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: perform
+    sha: e1d4fa89db3f0821
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: release_inline_held_runs!
+    sha: d9915aa13ccc0675
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: next_inline_run
+    sha: 3df1055886cd2878
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: continue_inline_after_controlled_failure
+    sha: 0f5b0537b84ae1a2
+  conformance:
+    mode: pending
+    note: A stateful step boundary (held Runs, picked successor, shutdown flag); simulator
+      scenarios that end a step with several held Runs, with and without a draining
+      worker, would compare the re-enqueued set and the driven Run with enqueuedAfter
+      and driven.
+- model: InstallCancel.lean
+  mirrors:
+  - path: desktop/electron/installer/installerDriver.ts
+    function: OnboardingDriver.startInstall
+    sha: cf8a377b8778833d
+  - path: desktop/electron/installer/installerDriver.ts
+    function: OnboardingDriver.performStartInstall
+    sha: ff1525c19def5487
+  - path: desktop/electron/installer/installerDriver.ts
+    function: OnboardingDriver.cancelInstall
+    sha: 6fd8137568128aee
+  - path: desktop/electron/installer/installerDriver.ts
+    function: OnboardingDriver.handleExit
+    sha: aa8dcbd6fffa6693
+  conformance:
+    mode: pending
+    note: 'A stateful protocol: a desktop test (like desktop/src/installerDriverCancel.test.ts,
+      which drives the real driver with a fake spawn) that cancels at each await point
+      of performStartInstall would compare spawned/lock-held/final-step with the model''s
+      cancel outcomes. It needs scenario replay, not a pure fixture.'
+- model: InvocationClaim.lean
+  mirrors:
+  - path: app/models/authorized_invocation.rb
+    owner: AuthorizedInvocation
+    method: claim!
+    sha: ef35842c4549738b
+  - path: app/models/authorized_invocation.rb
+    owner: AuthorizedInvocation
+    method: claim_under_lock!
+    sha: 2cd9ef4f4eebf537
+  - path: app/models/authorized_invocation.rb
+    owner: AuthorizedInvocation
+    method: fingerprint_matches?
+    sha: e805e170a7f6d94a
+  - path: app/services/pending_actions/authorized_tool_call.rb
+    owner: AuthorizedToolCall
+    method: origin_resumable?
+    sha: 5e37e19da8fa000d
+  - path: app/services/pending_actions/authorized_tool_call.rb
+    owner: AuthorizedToolCall
+    method: revalidate_authority
+    sha: 89bc13f72ebfc2a5
+  conformance:
+    mode: pending
+    note: claim is a pure transition over (state, fingerprint match, origin resumable,
+      authority holds); a fixture driving claim_under_lock! from each state with stubbed
+      callbacks would compare the resulting state and success flag. The Ruby writes
+      non_resumable (not invalidated) when the origin is no longer resumable, so the
+      fixture must map both to the model's invalidated.
+- model: JobAttempt.lean
+  mirrors:
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: fail!
+    sha: d94031b51415ef1c
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: cancel!
+    sha: c26d10c1a34a4be6
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: newer_active_workflow?
+    sha: d47fb0e1ccdbdceb
+  conformance:
+    mode: pending
+    note: Stateful over several Workflows with active WorkUnits on one Job; simulator
+      scenarios that finish an older Workflow (failed or cancelled) while newer ones
+      are or are not active would compare the Job state with `finish after`.
+- model: JobClosure.lean
+  mirrors:
+  - path: app/services/job_closure.rb
+    owner: JobClosure
+    method: request!
+    sha: 4a3581b885c9e738
+  - path: app/services/job_closure.rb
+    owner: JobClosure
+    method: close_now!
+    sha: fe1155811e2df8af
+  - path: app/services/job_closure.rb
+    owner: JobClosure
+    method: self.apply_pending!
+    sha: 8a2cb10cfae4c263
+  - path: app/services/job_closure.rb
+    owner: JobClosure
+    method: other_active_workflows
+    sha: 51bc10538e7a34c6
+  - path: app/services/job_closure.rb
+    owner: JobClosure
+    method: active_landing_owner
+    sha: a360795701e9280f
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: request_job_closure!
+    sha: cdb72dbd1bcd9d90
+  conformance:
+    mode: pending
+    note: A stateful protocol; simulator scenarios that close Jobs externally (with
+      and without an active landing owner) and finish Workflows holding pending closures
+      would check ClosedQuiet over the exported world after each step.
+- model: Kernel/Basic.lean
+  mirrors:
+  - path: app/models/work_intent.rb
+    owner: WorkIntent
+    constant: STATES
+    sha: e82028c92cb9512e
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    constant: STATES
+    sha: 36fcee28b00d141a
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: active?
+    sha: eb2574eb77a8d47b
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: terminal?
+    sha: 8089ffa93d1c7708
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: stale_terminal_steps
+    sha: da672ff4d265b319
+  - path: app/models/step.rb
+    owner: Step
+    constant: ACTIVE_STATES
+    sha: e1f8483c84e97d40
+  - path: app/models/run.rb
+    owner: Run
+    constant: ACTIVE_STATES
+    sha: e1f8483c84e97d40
+  conformance:
+    mode: pending
+    note: The state vocabularies and the active/terminal/stepStale predicates are
+      pure over a state (and a Step's Workflow state); a fixture over every state
+      pair could compare them with the Ruby predicates. The World itself is exercised
+      through the kernel.reconcile simulator oracle, not by a check of its own.
+- model: Kernel/Dependencies.lean
+  mirrors:
+  - path: app/models/concerns/job_dependencies.rb
+    owner: JobDependencies
+    method: dependency_succeeded?
+    sha: f43bc1d9b6ef5f42
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: dependency_succeeded?
+    sha: 95dd421b59fd3e4b
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: execution_dependency_satisfied?
+    sha: 4a270ec7d9ad2f74
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: dependency_terminal_unsuccessful_for_execution?
+    sha: 8b5834d05b2ac251
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: dependency_approval_withdrawn_for_execution?
+    sha: 3dcd458a089212e4
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: same_epic_dependency_approved?
+    sha: fc2fc46f3a228063
+  - path: app/models/job_dependency/satisfaction_modes/base.rb
+    owner: Base
+    method: execution_dependency_satisfied?
+    sha: 2932fb0df89d623f
+  - path: app/models/job_dependency/satisfaction_modes/base.rb
+    owner: Base
+    method: terminal_unsuccessful_for_execution?
+    sha: bc7973991e36960e
+  - path: app/models/job_dependency/satisfaction_modes/success.rb
+    owner: Success
+    method: dependency_succeeded?
+    sha: 6aa36c78d14ec461
+  - path: app/models/job_dependency/satisfaction_modes/success.rb
+    owner: Success
+    method: execution_dependency_satisfied?
+    sha: a6435cfd9f87315c
+  - path: app/models/job_dependency/satisfaction_modes/success.rb
+    owner: Success
+    method: resolved_dependency_succeeded?
+    sha: 6813cd55752118d3
+  - path: app/models/job_dependency/satisfaction_modes/success.rb
+    owner: Success
+    method: dependency_ready_for_execution?
+    sha: 9697ea4d3750598f
+  - path: app/models/job_dependency/satisfaction_modes/landed.rb
+    owner: Landed
+    constant: LANDED_CLOSURE_REASONS
+    sha: d88295a2c1206d3a
+  - path: app/models/job_dependency/satisfaction_modes/landed.rb
+    owner: Landed
+    method: dependency_succeeded?
+    sha: 64af8c5bb32cce0e
+  - path: app/models/job_dependency/satisfaction_modes/landed.rb
+    owner: Landed
+    method: terminal_unsuccessful_for_execution?
+    sha: 7ab03a315fe69efa
+  - path: app/models/job_dependency/satisfaction_modes/deployment_stage.rb
+    owner: DeploymentStage
+    method: dependency_succeeded?
+    sha: 9693ed8c9803134d
+  - path: app/models/job_dependency/satisfaction_modes/deployment_stage.rb
+    owner: DeploymentStage
+    method: terminal_unsuccessful_for_execution?
+    sha: '078128efc6d327c1'
+  - path: app/models/job_dependency/satisfaction_modes/closed.rb
+    owner: Closed
+    method: dependency_succeeded?
+    sha: bda19c25d0a9a970
+  - path: app/models/job/closure_reason.rb
+    owner: ClosureReason
+    constant: BUILT_IN_ENTRIES
+    sha: 9658c33115dfc087
+  - path: app/models/job/closure_reason.rb
+    owner: ClosureReason
+    constant: LEGACY_ALIASES
+    sha: 25243abb46533077
+  conformance:
+    mode: pending
+    note: A pure decision over (mode, upstream Job view); a fixture building upstream
+      Jobs over the closure classes, open states and flags would compare execution_dependency_satisfied?
+      and dependency_terminal_unsuccessful_for_execution? with satisfiedAfter and
+      terminal.
+- model: Kernel/Reconcile.lean
+  mirrors:
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_terminal_workflows_with_active_descendants
+    sha: 2485eeced33ba663
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_active_runs_on_terminal_steps
+    sha: bb6b4fb41c3419bf
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_active_work_units_with_terminal_workflow_locks
+    sha: ccd45c3d28a415b4
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_terminal_work_units_with_active_locks
+    sha: c9ad05b6555b2ce6
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelTerminalWorkflowActiveDescendants
+    method: perform
+    sha: 6db959c0eeea57d4
+  - path: app/services/work_engine/repair_executor.rb
+    owner: SkipObsoleteRun
+    method: perform
+    sha: 6d0e91a3fc1a5cfc
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ReleaseTerminalWorkUnitLocks
+    method: perform
+    sha: 5fb08cb29e766add
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: stale_terminal_steps
+    sha: da672ff4d265b319
+  - path: app/services/work_units/terminal_workflow_sync.rb
+    owner: TerminalWorkflowSync
+    method: sync_work_unit_from_terminal_workflow
+    sha: 6b2924751230ef31
+  conformance:
+    mode: simulator
+    oracle: kernel.reconcile
+    spec: spec/services/work_engine/lean_oracle_conformance_spec.rb
+    domain: Every WorkEngine simulation scenario, at its start and after every tick,
+      is exported in the kernel's canonical schema (WorkEngine::CanonicalWorld) and
+      diagnosed by both WorkEngine::Reconciler and the kernel.reconcile oracle; both
+      diagnoses are projected onto the targets the kernel models (spec/support/lean_oracle.rb)
+      and must agree. Issue kinds the kernel does not model are projected away, and
+      worlds the scenarios never reach (for example a failed Workflow's still-active
+      publication Step) are not compared.
+
+- model: LandingBase.lean
+  mirrors:
+  - path: app/services/steps/auto_merge_control.rb
+    owner: AutoMergeControl
+    method: defer_if_base_moved_since_validation!
+    sha: 0f37e9b31ed1c94e
+  - path: app/services/steps/auto_merge_control.rb
+    owner: AutoMergeControl
+    method: defer_unverified_base!
+    sha: 45c93444c0e5e5c6
+  conformance:
+    mode: pending
+    note: afterNY10 is a pure decision over (validated base, observed base read);
+      a fixture with a stubbed branch_head_sha (SHA equal, SHA different, blank, raising)
+      and a present or missing mergeability_base_sha would cover it, mapping "returns
+      false" to merge and any deferral or rebase to defer.
+- model: LandingOverride.lean
+  mirrors:
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: landing_blocker_override_matches?
+    sha: ee9aa9d23032c10d
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: override_or_block
+    sha: 5578235c84689427
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: consume_landing_blocker_override
+    sha: 1d1915f455d78889
+  - path: app/services/landing_blocker_override.rb
+    owner: LandingBlockerOverride
+    constant: NON_OVERRIDABLE_KEYS
+    sha: 7205fbc2a7339489
+  - path: app/services/landing_blocker_override.rb
+    owner: LandingBlockerOverride
+    method: self.overridable?
+    sha: a3d7ecd659a331e7
+  - path: app/services/landing_blocker_override.rb
+    owner: LandingBlockerOverride
+    method: self.params_for
+    sha: 9dc65f103489e852
+  - path: app/services/landing_blocker_override.rb
+    owner: LandingBlockerOverride
+    method: self.normalize_params
+    sha: 9b7451564f7e0200
+  - path: app/services/pending_actions/override_landing_blocker_once.rb
+    owner: OverrideLandingBlockerOnce
+    method: perform
+    sha: 073b7c4fd32d4f78
+  - path: app/controllers/api/v1/app/jobs_controller.rb
+    owner: JobsController
+    method: override_landing_blocker
+    sha: 3c2d55df25e84752
+  conformance:
+    mode: pending
+    note: A pure match over (stored override, current blocker); a fixture of granted
+      overrides against blockers with equal and different keys and params, used and
+      unused, would compare landing_blocker_override_matches? with matchesAfter.
+- model: LandingSlot.lean
+  mirrors:
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.capability_worker_deferred?
+    sha: f1655d2038aa2ee7
+  - path: app/services/landing_capability_hold.rb
+    owner: LandingCapabilityHold
+    method: self.active_for
+    sha: 6d267da1734e78c6
+  - path: app/services/landing_capability_hold.rb
+    owner: Hold
+    method: released?
+    sha: 907f7d8d6686c8ce
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: blockage_for
+    sha: 76bb392972dd18dc
+  - path: app/services/merge_train_dispatcher.rb
+    owner: MergeTrainDispatcher
+    method: blocker_reason
+    sha: fde3fd3946426b5c
+  conformance:
+    mode: pending
+    note: A stateful protocol over landings and the repository slot (launch, cannot-place,
+      finish). A check needs simulator scenarios that drive a landing to no_capable_worker
+      and compare slot holding and re-launch refusal with SlotExact and held_not_relaunched.
+- model: LeaseScope.lean
+  mirrors:
+  - path: app/models/permission_lease.rb
+    owner: PermissionLease
+    method: available?
+    sha: 48d4a570cbe656e2
+  - path: app/models/permission_lease.rb
+    owner: PermissionLease
+    method: consume!
+    sha: 90612a7b158c7c11
+  - path: app/models/permission_lease.rb
+    owner: PermissionLease
+    method: uses_remaining?
+    sha: 0b679c9befe0d351
+  - path: app/models/permission_lease/duration.rb
+    owner: Invocation
+    method: available?
+    sha: 8cee00f78d060ca3
+  - path: app/models/permission_lease/duration.rb
+    owner: ChatSessionScope
+    method: available?
+    sha: 1011fb120747efe5
+  - path: app/models/permission_lease/duration.rb
+    owner: JobScope
+    method: available?
+    sha: a5271858aaa0b998
+  conformance:
+    mode: pending
+    note: available is a pure predicate over (revoked, expiry, uses, effects, duration
+      instance, call); a fixture over small leases and calls comparing PermissionLease#available?
+      (constraints left empty, as the model omits them) and consume! would cover it.
+- model: LegalJobWorkflowPairs.lean
+  mirrors:
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: self.lifts_job_on_start?
+    sha: f3b7632b77dffda0
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: start!
+    sha: 8d7a61d8ecd38bc0
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    method: implemented_state_compatible?
+    sha: 4de268734178cb3c
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    constant: IMPLEMENTED_STATE_COMPATIBLE_VALUES
+    sha: 2b2751e9fb3980d6
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_job_workflow_drift
+    sha: 29edceff4b5d7d35
+  conformance:
+    mode: pending
+    note: Two pure decisions over (Job state, Workflow kind category); a fixture that
+      starts one Workflow of each category from each launch state and runs classify_job_workflow_drift
+      would compare with afterStart and reportsDrift true.
+- model: LifecycleOrder.lean
+  mirrors:
+  - path: app/jobs/plugin_lifecycle_job.rb
+    owner: PluginLifecycleJob
+    method: perform
+    sha: 5c82e144b77d5041
+  - path: app/jobs/plugin_lifecycle_job.rb
+    owner: PluginLifecycleJob
+    method: stale?
+    sha: 3e7701f06454e0b3
+  - path: app/jobs/plugin_tick_job.rb
+    owner: PluginTickJob
+    method: perform
+    sha: 8910ea242502ece3
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The property quantifies over every order in which the queue runs lifecycle
+      jobs against later toggles; the Ruby side is the guard alone, and the reorderings
+      are queue scheduling that no fixture or simulator scenario can enumerate. stale?
+      itself is pinned by specs.
+- model: LockAcquire.lean
+  mirrors:
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: ensure_active_locks!
+    sha: 2bf8169f56675ad7
+  - path: app/services/work_units/launcher.rb
+    owner: Launcher
+    method: create_lock!
+    sha: 03d5a3ed11c15976
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The modelled case is a release landing between a failed insert and the owner
+      lookup, an interleaving of two database sessions; it can only be staged by stubbing
+      the lookup, which is a unit spec rather than a conformance check against the
+      model.
+- model: LockSafety.lean
+  mirrors:
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_running!
+    sha: 657f7de5731ac472
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: ensure_active_locks!
+    sha: 2bf8169f56675ad7
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: same_runtime_lock_owner?
+    sha: f8157cd69f9e823f
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: block!
+    sha: 12f10761baa431a5
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: unblock!
+    sha: 6087bc3806922e02
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_terminal!
+    sha: 7fb5acbfcc215144
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: preempt!
+    sha: 99cfcba1e6073a94
+  conformance:
+    mode: pending
+    note: A stateful invariant over WorkUnit lifecycle steps; simulator scenarios
+      that check after every mark_running!/block!/unblock!/mark_terminal!/preempt!
+      that each running, lock-enforcing unit is the active holder of every key it
+      needs would compare with HoldsOwnLocks.
+- model: LockedCleanup.lean
+  mirrors:
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelTerminalWorkflowActiveDescendants
+    method: perform
+    sha: 6db959c0eeea57d4
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: call
+    sha: 32f1024e43719d01
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: reopen_workflow_for_retry!
+    sha: 50e40e69cbecf229
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The property is about interleaving the cleanup's check and cancel with a
+      concurrent retry reopen under the Job lock; a sequential conformance run cannot
+      exercise the interleaving. repair_executor_spec.rb simulates the reopen as a
+      regression.
+- model: MemberLandingCleanup.lean
+  mirrors:
+  - path: app/services/merge_train_member_landed_cleanup.rb
+    owner: MergeTrainMemberLandedCleanup
+    method: call
+    sha: 9b8930bd0d08ed7c
+  - path: app/services/merge_train_member_landed_cleanup.rb
+    owner: MergeTrainMemberLandedCleanup
+    method: reconcile_pull_request
+    sha: 0caca8663e05afd9
+  - path: app/services/merge_train_member_landed_cleanup.rb
+    owner: MergeTrainMemberLandedCleanup
+    method: clean_up_branch
+    sha: 259089b799cee954
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: reconcile_members!
+    sha: 526cb4e37e50cc6e
+  - path: app/services/merge_train_failure_handler.rb
+    owner: MergeTrainFailureHandler
+    method: complete_landing!
+    sha: 556b94d5cb21f2f9
+  - path: app/services/merge_train_failure_handler.rb
+    owner: MergeTrainFailureHandler
+    method: clean_up_landed_member!
+    sha: 46daf3d3dc170778
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RepairMergeTrainMemberReconciliation
+    method: clean_up_landed_member!
+    sha: 03edc354c702157a
+  conformance:
+    mode: none
+    reason: external_service
+    note: The model's actions are GitHub calls (comment and close the PR, retarget
+      stacked child PRs, delete the branch); what a path does is observable only as
+      calls against GitHub, so there is no pure decision to compare beyond the recorded
+      call set.
+- model: MergeFence.lean
+  mirrors:
+  - path: app/services/steps/base.rb
+    owner: Base
+    method: ensure_run_still_active!
+    sha: 78f27373e40ae88e
+  - path: app/services/steps/auto_merge.rb
+    owner: AutoMerge
+    method: merge_pull_request
+    sha: 671fa98fb125f18a
+  - path: app/services/steps/external_pr_merge.rb
+    owner: ExternalPrMerge
+    method: merge_pull_request
+    sha: ae0e78c93ea45ded
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: merge_integration_pr
+    sha: 9160f08b8f4aabb2
+  conformance:
+    mode: pending
+    note: An interleaving of the landing step's actions with an external cancel; simulator
+      scenarios that cancel the Run at each phase boundary (with GitHub stubbed) would
+      check no merge request is made after the cancel, except in the final re-check-to-request
+      gap.
+- model: PinnedDeferralBudget.lean
+  mirrors:
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: record_host_admission_deferral!
+    sha: aaf4cd0707c0b07f
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: pinned_host_admission_budget_exhausted?
+    sha: 76c322f1219ec529
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    constant: PINNED_HOST_ADMISSION_DEFERRAL_BUDGET
+    sha: 0caf908bd9759882
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: host_admission_deferral_budget_exhausted?
+    sha: f5677754c92476b7
+  conformance:
+    mode: pending
+    note: A fold over a sequence of deferring Run ids; a fixture replaying the model's
+      sibling sequences through record_host_admission_deferral!/pinned_host_admission_budget_exhausted?
+      (budget scaled from Ruby's 40 to the model's 4) would compare the drop point
+      with runAfter.
+- model: PluginClosure.lean
+  mirrors:
+  - path: lib/syrus/plugin_health.rb
+    owner: PluginHealth
+    method: propagate_unhealthy_dependencies
+    sha: f7a69d1f60021f5b
+  - path: lib/syrus/plugin_health.rb
+    owner: PluginHealth
+    method: status_for
+    sha: 545142ce50207417
+  - path: lib/syrus/plugin_health.rb
+    owner: PluginHealth
+    method: healthy?
+    sha: c6413df6ab8c32df
+  - path: lib/syrus/plugin_health.rb
+    owner: Status
+    method: healthy?
+    sha: a273d052d2e7865f
+  - path: lib/syrus/plugin_health.rb
+    owner: PluginHealth
+    method: registrations_healthy?
+    sha: 481645d01411889b
+  - path: lib/syrus/plugin_registry.rb
+    owner: PluginRegistry
+    method: providers_for
+    sha: 53083dd97106c4db
+  conformance:
+    mode: pending
+    note: propagate is a pure function of (dependency graph, locally sound set); a
+      fixture over small acyclic graphs of enabled manifests with chosen broken plugins
+      could compare PluginHealth#statuses' healthiness with closureSound.
+- model: PluginDisableRecovery.lean
+  mirrors:
+  - path: app/services/admin/plugin_disable_guard.rb
+    owner: PluginDisableGuard
+    method: self.ensure_disableable!
+    sha: d151f3e8e4b97612
+  - path: app/services/admin/plugin_disable_guard.rb
+    owner: PluginDisableGuard
+    method: blockers
+    sha: 2daff0a0b607b80b
+  - path: app/services/admin/plugin_disable_guard.rb
+    owner: PluginDisableGuard
+    method: workflow_kind_blockers
+    sha: afc6a5900ebbca9a
+  - path: app/services/admin/plugin_disable_guard.rb
+    owner: PluginDisableGuard
+    method: contributed_kinds
+    sha: cf6cc2c85c5c5217
+  conformance:
+    mode: pending
+    note: A guarded transition system (disable/enable/create/finish); simulator scenarios
+      disabling a kind-contributing plugin with active work of its kinds would compare
+      refusals and the active-kinds-installed invariant. The kind inclusion validations
+      (Job, Workflow, Step, Run `validates ... if new_record? || will_save_change_to_*`)
+      are class-body macros the manifest cannot hash.
+- model: PrestartSlot.lean
+  mirrors:
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: block!
+    sha: 12f10761baa431a5
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    constant: EXTERNALLY_CLEARED_BLOCKED_REASONS
+    sha: ef8649c473f6cf09
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: prestart_landing_block?
+    sha: 394de07874ee1483
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: release_landing_locks!
+    sha: dbfc31fc25f42156
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: queued_landing_before_first_run?
+    sha: 10a2457ad6352f3d
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: resume_for_workflow!
+    sha: 5289051bf98ba359
+  conformance:
+    mode: pending
+    note: A pure decision per block reason and before/after-first-Run phase (does
+      block! release the landing slot?). A fixture over every BLOCKED_REASONS value
+      in both phases could compare the surrender functions with whether landing locks
+      remain after block!.
+- model: PrivilegedWindows.lean
+  mirrors:
+  - path: desktop/electron/windows/windowOpenPolicy.ts
+    function: decideWindowOpen
+    sha: adb48c3232631088
+  - path: desktop/electron/windows/privilegedWindowGuard.ts
+    function: lockPrivilegedWindow
+    sha: e565d379576c5469
+  - path: desktop/electron/windows/webAppWindow.ts
+    function: createWebAppWindow
+    sha: 2ebc21799552ad30
+  conformance:
+    mode: pending
+    note: A desktop test would compare decideWindowOpen over the origin classes, and
+      lockPrivilegedWindow's handlers over content-started navigations, with navigate.
+      createWebAppWindow is mirrored for the web-app window's will-navigate/will-redirect/window-open
+      wiring.
+- model: QueueOrder.lean
+  mirrors:
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: try_land!
+    sha: 5ddbe82a2ce2a41e
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: call
+    sha: aef307762d36e613
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: earlier_eligible_unit_for?
+    sha: b099690407cffe71
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: entries
+    sha: de59f64cca736b0f
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: ordered_queue
+    sha: c9c24841ff30b7de
+  - path: app/services/landing_queue_processor.rb
+    owner: Entry
+    method: eligible?
+    sha: 44b11098ec47a001
+  conformance:
+    mode: pending
+    note: Simulator scenarios with several approved units in one landing slot, some
+      blocked, would record which unit each door lands and compare with firstEligible
+      / tryLandAfter over the queue's eligibility vector.
+- model: RebasedMembers.lean
+  mirrors:
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: member_landed?
+    sha: 000f2bbfe666a040
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: rebased_into_integration?
+    sha: 8f00624c3e7d8e6d
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: self.rewritten_counterpart
+    sha: 3afec1a1e0fdc2e2
+  conformance:
+    mode: pending
+    note: MergeTrainLand.rewritten_counterpart is the pure decision, already separated
+      from git reads; a fixture over (recorded commit, candidate commits with patch
+      ids) could compare it with landedAfter. The identity fallback is outside the
+      model.
+- model: Reconciler.lean
+  mirrors:
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_terminal_work_units_with_active_locks
+    sha: c9ad05b6555b2ce6
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_active_work_units_without_workflows
+    sha: b67304df82838f3b
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_waiting_work_intents_with_active_units
+    sha: 98abf98a288d62d8
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_succeeded_work_units_with_unsatisfied_intents
+    sha: 3b792c3badfdbb68
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_failed_work_units_with_unfailed_intents
+    sha: a5fb4a1af675c997
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_superseded_work_units_with_uncancelled_intents
+    sha: d779c994a7095e04
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_active_child_work_units_with_terminal_parents
+    sha: 60a1aa9cca8b9715
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_requested_work_intents_without_active_units
+    sha: 3bacfc9d925d00fb
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_dispatcher_owned_work_intents_without_active_units
+    sha: 54a28644f7630517
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ReleaseTerminalWorkUnitLocks
+    method: perform
+    sha: 5fb08cb29e766add
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelActiveWorkUnitWithoutWorkflow
+    method: perform
+    sha: 672397450a1d81ac
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ClearWaitingWorkIntentActiveUnit
+    method: perform
+    sha: 1ea71399e9e0713a
+  - path: app/services/work_engine/repair_executor.rb
+    owner: SatisfyWorkIntentFromSucceededWorkUnit
+    method: perform
+    sha: 2bd0daf39a405b9f
+  - path: app/services/work_engine/repair_executor.rb
+    owner: FailWorkIntentFromFailedWorkUnit
+    method: perform
+    sha: afe44d0cd47f45e6
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelWorkIntentFromSupersededWorkUnit
+    method: perform
+    sha: 3a144f4ec7e4346a
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelTerminalWorkUnitActiveChildren
+    method: perform
+    sha: 3a534ca143a0af11
+  conformance:
+    mode: pending
+    note: Classifiers are pure predicates over the ownership-layer world and repairs
+      are guarded updates; simulator scenarios exporting each classifier's hits and
+      each repair's before/after world would compare with the Lean predicates and
+      repair functions.
+- model: RepairReuse.lean
+  mirrors:
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: partition_evidence_driven_repair_graders
+    sha: 3da78c266e21a7e1
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: repair_affects_target?
+    sha: d3f98d578eefa616
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: reusable_repair_fingerprints?
+    sha: 1adb8aed48f61d0d
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: scoped_closure?
+    sha: 4a397e5151c87b4c
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: repair_changed_files
+    sha: cacc41f46c10f8d2
+  conformance:
+    mode: pending
+    note: keepAfter is a pure decision over (own scope, dependency scopes, repair
+      diff files, later-step files); a fixture over small target graphs with fingerprints
+      derived from the changed files would compare whether partition_evidence_driven_repair_graders
+      carries the prior pass forward. The focused-substitute path for CI graders is
+      outside the model and must be excluded.
+- model: RetryBudget.lean
+  mirrors:
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: schedule_auto_retry!
+    sha: c620daaf1fef9931
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: retry_budget_limit
+    sha: ef6839fa97768b59
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: scheduled_in_place_step_retry?
+    sha: 237d3e65cb6adef9
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: prior_in_place_step_attempts
+    sha: 34a4207ec3b345ee
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: prior_in_place_step_failures
+    sha: c7a75674c7d7db39
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: in_place_step_retry_limit
+    sha: 7733091d45c3ab2e
+  - path: app/models/auto_retry_attempt.rb
+    owner: AutoRetryAttempt
+    method: self.retry_budget_limit_for
+    sha: 637cdcc6631a7d5f
+  conformance:
+    mode: pending
+    note: A pure count over a history of AutoRetryAttempts (step per attempt) for
+      one (job, provider, classification); a fixture seeding small histories would
+      compare each path's attempt number and refusal with jobNumber/stepNumber under
+      each path's real limit.
+- model: ReviewRevision.lean
+  mirrors:
+  - path: app/controllers/api/v1/app/base_controller.rb
+    owner: BaseController
+    method: reject_stale_job_revision?
+    sha: c65de42fa9b4b565
+  - path: app/controllers/api/v1/app/jobs_controller.rb
+    owner: JobsController
+    method: chat_feedback
+    sha: 758e6d9c275ca1e8
+  - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
+    owner: JobLifecycleController
+    method: approve
+    sha: 0db84156d6e8c4c3
+  - path: app/models/concerns/revisionable.rb
+    owner: Revisionable
+    method: bump_entity_revision
+    sha: 931b9621c9d1e1b7
+  conformance:
+    mode: none
+    reason: counterexample_only
+    note: The theorem rests on an audited assumption (callback-skipping writes never
+      touch the reviewable diff) that is a code-review fact, not a decision; the only
+      executable part, revision equality, is trivial and pinned by request specs,
+      so there is nothing for an oracle to differ on.
+- model: RollbackImage.lean
+  mirrors:
+  - path: desktop/electron/installer/imageRetention.ts
+    function: retentionAfterUpdate
+    sha: 56624c932b86a0dd
+  - path: desktop/electron/installer/imageRetention.ts
+    function: activeRetention
+    sha: 27f5c32618b55d2c
+  - path: desktop/electron/installer/imageRetention.ts
+    function: IMAGE_RETENTION_DAYS
+    sha: db4bab96361a2550
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: retireExpiredRetainedImage
+    sha: 84fc0324f569709a
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: updateBackend
+    sha: 73e82ecd6139a6db
+  - path: desktop/electron/installer/imageCleanup.ts
+    function: supersededSyrusImages
+    sha: 7c1ce84938c41ea4
+  conformance:
+    mode: pending
+    note: A desktop test folding update/launch sequences through retentionAfterUpdate
+      and activeRetention would compare the kept image with run.
+- model: RuleAliases.lean
+  mirrors:
+  - path: app/services/permissions/policy_rule.rb
+    owner: PolicyRule
+    method: match_status
+    sha: 1afad3d2dbd26d51
+  - path: app/services/permissions/policy_rule.rb
+    owner: PolicyRule
+    method: names?
+    sha: 76808848012f349d
+  - path: app/services/permissions/capability_descriptor.rb
+    owner: CapabilityDescriptor
+    method: names_capability?
+    sha: 90747ebeac282053
+  - path: app/services/permissions/capability_descriptor.rb
+    owner: CapabilityDescriptor
+    method: names_operation?
+    sha: 3b9ae9d13175563f
+  - path: app/services/permissions/capability_upgrade_validator.rb
+    owner: CapabilityUpgradeValidator
+    method: retired_identifier_findings
+    sha: f17ce0f8d1a28c53
+  - path: app/services/permissions/policy_evaluator.rb
+    owner: PolicyEvaluator
+    method: call
+    sha: 8168f42afb5de711
+  - path: app/services/permissions/policy_evaluator.rb
+    owner: PolicyEvaluator
+    method: select_rule
+    sha: 2dcdcd699f471674
+  conformance:
+    mode: pending
+    note: A pure decision over (descriptor with aliases, stored rules, role default);
+      a fixture evaluating small rule lists against a renamed descriptor and its predecessor
+      would compare PolicyEvaluator decisions with decide' under matchesAfter.
+- model: RunningHasWork.lean
+  mirrors:
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: self.lifts_job_on_start?
+    sha: f3b7632b77dffda0
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: fail!
+    sha: d94031b51415ef1c
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: cancel!
+    sha: c26d10c1a34a4be6
+  - path: app/services/workflows/coding_handoff.rb
+    owner: CodingHandoff
+    method: self.after_fail
+    sha: 7e430407c3ebf901
+  - path: app/services/workflows/coding_handoff.rb
+    owner: CodingHandoff
+    method: self.after_cancel
+    sha: 075a2ef6e5bc9d1c
+  - path: app/services/workflows/local_mode_handoff.rb
+    owner: LocalModeHandoff
+    method: self.after_fail
+    sha: 973826f9c9062155
+  - path: app/services/workflows/local_mode_handoff.rb
+    owner: LocalModeHandoff
+    method: self.after_cancel
+    sha: 16c7bb7f318abd95
+  - path: app/services/workflows/external_pr_ingest.rb
+    owner: ExternalPrIngest
+    method: self.after_fail
+    sha: 31fa383d2b56c188
+  - path: app/services/workflows/handoff_cancellation.rb
+    owner: HandoffCancellation
+    method: settle_job!
+    sha: b331c48a50799c28
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: superseded_cancellation?
+    sha: fa93730cfff99331
+  conformance:
+    mode: pending
+    note: A decision over (owning kind, terminal outcome, superseded, Coding Mode
+      flag) to the Job's state after the Workflow ends. Simulator scenarios that start
+      a Workflow of each lifting kind on a running Job, fail or cancel it, and compare
+      stillRunning with job.running? would cover it.
+- model: ScopeMatching.lean
+  mirrors:
+  - path: app/services/permissions/policy_rule.rb
+    owner: PolicyRule
+    method: match_status
+    sha: 1afad3d2dbd26d51
+  - path: app/services/permissions/policy_rule.rb
+    owner: PolicyRule
+    method: constraint_satisfied?
+    sha: 3768ff3e072d548f
+  - path: app/services/permissions/policy_rule.rb
+    owner: PolicyRule
+    method: token_prefix?
+    sha: bd431f4c58e1e31a
+  - path: app/services/permissions/resource_scope_schema.rb
+    owner: ResourceScopeSchema
+    method: compare
+    sha: 305f51787e8981f0
+  conformance:
+    mode: pending
+    note: Pure predicates; a fixture over token lists for token_prefix? and over small
+      set-valued scopes (with a set-inclusion compare callback) for match_status's
+      scope part would compare tokenPrefix and scopeMatches.
+- model: ScopedDelivery.lean
+  mirrors:
+  - path: app/channels/job_channel.rb
+    owner: JobChannel
+    method: subscribed
+    sha: bcd78a3d2dd6d2e3
+  - path: app/channels/job_channel.rb
+    owner: JobChannel
+    method: deliver
+    sha: dad1636118e4497e
+  - path: app/channels/job_channel.rb
+    owner: JobChannel
+    method: still_visible?
+    sha: b12804462c12edf9
+  - path: app/channels/job_channel.rb
+    owner: JobChannel
+    constant: VISIBILITY_RECHECK_INTERVAL
+    sha: e3e23d30ab93d6c3
+  conformance:
+    mode: pending
+    note: Stateful over a tick timeline; a channel spec with time travel that broadcasts
+      at the model's message ticks and revokes access at revokedAt would compare the
+      transmitted ticks with `run`.
+- model: StepRuns.lean
+  mirrors:
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.create_run_and_enqueue
+    sha: 454213620bbe61cb
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: call_with_locked_job
+    sha: ac5c402e3370411a
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: create_run_for!
+    sha: 5d7d14435e2d0103
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: reopen_step!
+    sha: c76bef8a33b87fb0
+  conformance:
+    mode: pending
+    note: A stateful protocol over dispatch/retry/finish/fail-step; simulator scenarios
+      interleaving those operations on one Step would check that the exported world
+      never holds two active Runs for a Step.
+- model: SupersededWork.lean
+  mirrors:
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_superseded_active_runtime_work
+    sha: 34c9346f415bd2c9
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: waiting_behind_job_lock?
+    sha: fbc06410ab584916
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: patient_rebase_waiting_for_active_workflow?
+    sha: 1a6907fc6c50b5d0
+  conformance:
+    mode: pending
+    note: A pure decision over one Job's ordered active Workflows (running, waiting);
+      simulator scenarios with a running Workflow plus queued ChatFeedback/Rebase/StackRebase
+      Workflows could compare the flagged Workflows with after.
+- model: TestDbNamespaces.lean
+  mirrors:
+  - path: app/services/preflight_grader_policy.rb
+    owner: PreflightGraderPolicy
+    constant: NAMESPACE_PREFIX
+    sha: 8f4db13e5e5a6464
+  - path: app/services/preflight_grader_policy.rb
+    owner: PreflightGraderPolicy
+    method: database_namespace
+    sha: 262738c1aa82a756
+  - path: app/services/preflight_grader_policy.rb
+    owner: PreflightGraderPolicy
+    method: database_env
+    sha: de9b71e603c2332f
+  - path: app/services/preflight_grader_policy.rb
+    owner: PreflightGraderPolicy
+    method: database_files
+    sha: 964043093a285acf
+  - path: app/services/preflight_grader_policy.rb
+    owner: PreflightGraderPolicy
+    method: cleanup_database!
+    sha: 8e15f2fc379fc9c3
+  conformance:
+    mode: pending
+    note: A pure function of (namespace, TEST_ENV_NUMBER); a fixture rendering config/database.yml's
+      suffix (which the manifest cannot hash) and database_files' globs over the same
+      bounded grid would compare with suffix and cleanupMatches.
+- model: TrainOrder.lean
+  mirrors:
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: dependency_order
+    sha: 3061da36b0650ee4
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: self.dependency_ordered
+    sha: e2abfbe3b06b1c7e
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: landing_queue_prerequisite_ids
+    sha: e99bc9983429ff57
+  conformance:
+    mode: pending
+    note: A pure function from member order and prerequisite edges to an ordering.
+      A fixture over every graph on up to four members could compare order with dependency_ordered
+      exactly (the existing spec checks only the two properties).
+- model: UnitReentry.lean
+  mirrors:
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_running!
+    sha: 657f7de5731ac472
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: ensure_active_locks!
+    sha: 2bf8169f56675ad7
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: block!
+    sha: 12f10761baa431a5
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: unblock!
+    sha: 6087bc3806922e02
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_terminal!
+    sha: 7fb5acbfcc215144
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: resume_for_workflow!
+    sha: 5289051bf98ba359
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    method: clear!
+    sha: 3bff2e506a0f7d79
+  conformance:
+    mode: pending
+    note: A stateful protocol over a WorkUnit's state and held locks; simulator scenarios
+      applying mark_running!/block!/unblock!/mark_terminal! and AutoRetryBackoff.clear!
+      (live and terminal Workflow) to a unit, recording (state, holds every runtime
+      lock key) after each step, would compare step and clearAfter.
+- model: UnknownKindHandback.lean
+  mirrors:
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: hand_back_unknown_step_kind?
+    sha: 8173eba7405da144
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: step_kind_provided_here?
+    sha: f14292ca6c35a89d
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    constant: UNKNOWN_KIND_HANDBACK_LIMIT
+    sha: 78c2ee1542604586
+  conformance:
+    mode: pending
+    note: Stateful over a sequence of claims by capable and incapable workers; simulator
+      scenarios running RunJob with and without the step kind registered would compare
+      the outcome with `run 0` at the real limit.
+- model: ValidationGate.lean
+  mirrors:
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: verify
+    sha: 1380ceacb41f751d
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: evidence_for
+    sha: 9d6f9a0e9fede651
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: gate
+    sha: 82dda9f5660f3d97
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: target_blockers
+    sha: 5a27772880068bec
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: manifests_for
+    sha: 4aa13500e92bf9cc
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: reused_entry
+    sha: d6e018f8d20adf0e
+  conformance:
+    mode: pending
+    note: A pure decision over manifest hashes; a fixture of generated manifests (binding,
+      head, snapshot, targets with outcome/required/source_sha/has_evidence/accepted)
+      would compare verify(...).ok? and evidence_for with the model's verify/evidenceFor
+      (CI-phase blockers held empty).
+- model: ValidationReuse.lean
+  mirrors:
+  - path: app/services/landing_validation_cache.rb
+    owner: LandingValidationCache
+    method: self.reusable_for?
+    sha: ce0e27bd6115bca9
+  - path: app/services/landing_validation_cache.rb
+    owner: LandingValidationCache
+    method: self.stale_reason
+    sha: d49146813d79939c
+  conformance:
+    mode: pending
+    note: okAfter is a pure per-identity decision over (cached, current, legacy allowed);
+      a fixture recording validation artifacts with present or missing base ref, base
+      SHA and fingerprints and calling reusable_for? with known or unknown current
+      values would cover it (base tree equality and MAX_AGE staleness outside the
+      model).
+- model: WatchdogStop.lean
+  mirrors:
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: startWatchdog
+    sha: 13450e2a0a4d07c6
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: stopBackend
+    sha: '0339f2d3f2ab792f'
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: startBackend
+    sha: f4b8ab9ca38c5632
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: beginLifecycleAction
+    sha: f550be81ac4d2025
+  conformance:
+    mode: pending
+    note: A desktop test replaying event sequences through startWatchdog with a fake
+      health probe, interleaving stopBackend/startBackend, would compare reported
+      transitions with the model's reports. All of the modelled code is TypeScript;
+      there is no shell part.
+- model: WorkUnits.lean
+  mirrors:
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: terminal?
+    sha: 331d5685d49fb77e
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: active?
+    sha: eb2574eb77a8d47b
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: block!
+    sha: 12f10761baa431a5
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: unblock!
+    sha: 6087bc3806922e02
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_running!
+    sha: 657f7de5731ac472
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_terminal!
+    sha: 7fb5acbfcc215144
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: preempt!
+    sha: 99cfcba1e6073a94
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: ensure_active_locks!
+    sha: 2bf8169f56675ad7
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: same_runtime_lock_owner?
+    sha: f8157cd69f9e823f
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: lock_keys_for_runtime
+    sha: 28ccb70071c33f69
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: reactivate_work_intent!
+    sha: c509eccfcd22a397
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: release_landing_locks!
+    sha: dbfc31fc25f42156
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    constant: EXTERNALLY_CLEARED_BLOCKED_REASONS
+    sha: ef8649c473f6cf09
+  - path: app/services/work_intents/terminal_unit_sync.rb
+    owner: TerminalUnitSync
+    method: call
+    sha: b6748d1234ffe3bc
+  - path: app/services/work_intents/terminal_unit_sync.rb
+    owner: TerminalUnitSync
+    method: cancelled_by_superseding_work?
+    sha: b564344609cd4a1c
+  - path: app/services/work_intents/terminal_unit_sync.rb
+    owner: TerminalUnitSync
+    method: active_sibling_unit?
+    sha: 48a42ebc961ce31f
+  - path: app/services/work_intents/terminal_unit_sync.rb
+    owner: TerminalUnitSync
+    constant: SUPERSEDING_CANCEL_REASONS
+    sha: cb765c2a5e21c199
+  - path: app/models/work_unit_lock.rb
+    owner: WorkUnitLock
+    method: release!
+    sha: 480479778a46d494
+  conformance:
+    mode: pending
+    note: A stateful protocol over intents, units and lock holders. Simulator scenarios
+      that apply block!, unblock!, mark_running!, mark_terminal! and preempt! to small
+      worlds and compare unit, intent and active-lock state with the model's operations
+      would cover it.
+- model: WorkerEvidence.lean
+  mirrors:
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: solid_queue_execution_live?
+    sha: bcac77151207aa37
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: solid_queue_jobs_for_run
+    sha: 6c4876843304b38c
+  conformance:
+    mode: pending
+    note: A pure decision over (queue claims with root Run and liveness, Run states,
+      workflow membership, distributed flag); a fixture over small claim sets with
+      a stubbed solid_queue snapshot would compare solid_queue_execution_live? with
+      the model's after.
+infrastructure:
+- path: AssociationOrder.lean
+  note: Models ActiveRecord's semantics (an appended order after a default order scope
+    versus reorder), not a Syrus method; the 41 fixed call sites are guarded by spec/architecture/default_ordered_association_spec.rb,
+    and there is no single Ruby method or constant to mirror.
+- path: Counterexamples.lean
+  note: Concrete decide-checked example worlds over the Reconciler model (re-entrant
+    finished units, shared-runtime lock skipping, repair order, orphaned requested
+    intent); defines no model of its own and mirrors no Ruby itself.
+- path: Kernel/Examples.lean
+  note: Example worlds for the Kernel reconciler checked by decide (fixtures for the
+    oracle); mirrors no Ruby itself.
+- path: Kernel/Json.lean
+  note: ToJson/FromJson instances and the executable validity check (validB, validB_sound)
+    for the Kernel/Reconcile model, used as the oracle's schema; mirrors no Ruby itself.
+- path: Kernel/Preservation.lean
+  note: Theorems over Kernel/Reconcile.lean's World (validity preservation and repair
+    scoping); defines no model of its own, the Ruby is mirrored through Kernel/Reconcile.lean.
+- path: Proofs.lean
+  note: Frame lemmas and invariant-preservation theorems over Reconciler.lean's World;
+    mirrors no Ruby itself.

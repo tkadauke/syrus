@@ -6765,6 +6765,72 @@ next iteration reads the same bytes. Spec first: "keeps streaming a command's
 output when a read is interrupted by a signal" raised `Errno::EINTR`; it now
 delivers the output and succeeds.
 
+## M128. Every model mirrored -- and the drift that showed
+
+72 of the 117 core model files, and the six kernel files, had no
+`mirrors.yml` entry, so nothing noticed when the code under them changed.
+Each now has one (340 mirrors, plus Go and TypeScript functions for the
+models of the CLI, the desktop app and the web frontend), or is declared
+infrastructure; `spec/architecture/formal_model_inventory_spec.rb` keeps it
+that way. Reading each model beside its code found these differences. None
+breaks a theorem about the code as it is used today unless marked, but each
+is a model that no longer says exactly what the code does. Fixing them is open.
+
+**A theorem no longer holds for the code**
+
+- RetryBudget.lean: one `limit` for both retry paths, on which `job_bound`
+  rests. The in-place path caps at `Run::WORKER_DIED_STEP_MAX_RETRIES` and
+  `MAX_ATTEMPTS` (3); the reconciler's `AutoRetryAttempt.retry_budget_limit_for`
+  allows 20 for worker_died and 8 for outage classifications. Which failures
+  retry in place now comes from `Step::Kind.recovery_handler_for`.
+- RebasedMembers.lean: `rewritten_counterpart` falls back to commit identity
+  (author, date, message) and `member_landed?` accepts patch-equivalence on
+  the landed base and recent build evidence, so `after_sound` (no SHA and no
+  patch match means not landed) no longer describes the Ruby.
+- PluginDisableRecovery.lean: `PluginDisableGuard#workflow_kind_blockers`
+  only blocks on queued or running Workflows of the plugin's trigger or step
+  kinds; it never checks plugin-contributed Job kinds and ignores blocked
+  Workflows, so `active_kinds_installed` is not fully enforced.
+- ApprovalPaths.lean: the fork-review multi-person path
+  (`react_to_upstream_pr_reviews_multi`) still skips approval while a
+  feedback Workflow is active, so feedback activity does change the outcome
+  there; the AASM guard `strict_epic_dependencies_satisfied_for_approval?`
+  is not modelled.
+- WorkUnits.lean: `terminal_parent_work_unit` is now a superseding cancel
+  reason (`TerminalUnitSync::SUPERSEDING_CANCEL_REASONS`, with others), and a
+  unit cancelled for any reason while its Job is closed cancels its intent;
+  the model leaves the intent open in both.
+- Kernel/Basic.lean and Kernel/Reconcile.lean: `stale_terminal_steps` also
+  counts an active publication Step with a failed Run under a failed
+  Workflow; `TerminalWorkflowSync` fails the unit of a blocked auxiliary
+  Workflow; Step and Run have an `awaiting_answer` state the kernel lacks.
+
+**The model is narrower or its text is stale**
+
+- UnknownKindHandback.lean: `limit = 3`, the code's
+  `RunJob::UNKNOWN_KIND_HANDBACK_LIMIT` is 20 (structure unchanged).
+- PinnedDeferralBudget.lean: budget 4 against the code's 40 (scaled, noted).
+- PrestartSlot.lean: header still calls NY7 open; the code adopted option A.
+- InvocationClaim.lean: a non-resumable origin is `non_resumable`, not
+  `invalidated`; claims on finished invocations return `already_claimed` or
+  `unavailable`. Neither can be claimed, so the theorems hold.
+- RepairReuse.lean: an affected CI-mode grader runs a focused substitute and
+  carries the earlier pass forward; `metadata.always_rerun` graders are never
+  kept.
+- ForcePushLease.lean: the push-lease helper moved to
+  `MergeTrainStep#integration_push_lease_args`, which returns no lease (a
+  plain, non-force push) when `ls-remote` fails.
+- ReviewRevision.lean: approve checks the revision inline and accepts a
+  stale one on an idempotent replay; a blank `expected_revision` is accepted.
+- JobClosure.lean: `close_now!` cancels only first-class work-unit kinds.
+- FollowUpFailure.lean, BaseSupersession.lean, JobAttempt.lean,
+  RepairLift.lean, RunningHasWork.lean, UnitReentry.lean, LockAcquire.lean,
+  Kernel/Dependencies.lean, AskNeverApproves.lean, RuleAliases.lean and
+  PluginClosure.lean: small branches the model leaves out.
+
+RepairLift.lean modelled plugin code from core; it moved to the
+main_branch_health plugin's package, where it leaves with the plugin.
+
 ## M127. Approve-once binding -- one open question (NY61)
 
 DOC-44 asks that an approval authorizes the invocation the owner saw and
