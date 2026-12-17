@@ -80,6 +80,14 @@ RSpec.describe "maintenance task definitions" do
       expect(definition).not_to be_pending
       expect(Step).not_to have_received(:unscoped)
     end
+
+    it "checks for matching legacy details without counting them during discovery" do
+      candidates = instance_double(ActiveRecord::Relation, exists?: true)
+      allow(definition).to receive(:candidates).and_return(candidates)
+
+      expect(definition).to be_pending
+      expect(candidates).to have_received(:exists?)
+    end
   end
 
   describe MaintenanceTasks::Definitions::AgentsBackfill do
