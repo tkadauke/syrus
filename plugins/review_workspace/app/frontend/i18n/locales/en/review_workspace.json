@@ -36,6 +36,7 @@
   "send_feedback": "Send feedback",
   "defer": "Defer for this session",
   "mutation_error": "The decision could not be applied. Refresh the evidence and try again.",
+  "approval_retryable": "Approval was blocked by temporary database contention. No landing work started; try approving again.",
   "shortcuts": "J / K move · ← / → evidence · A approve · F feedback · Esc exit",
   "previous_job": "Previous Job",
   "next_job": "Next Job",

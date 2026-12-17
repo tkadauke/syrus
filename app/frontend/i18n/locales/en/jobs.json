@@ -4,6 +4,7 @@
   "loading": "Loading Job...",
   "load_error": "Unable to load Job.",
   "command_error": "Job command failed.",
+  "approval_retryable": "Approval was blocked by temporary database contention. No landing work started; try approving again.",
   "feedback_submitted": "Feedback submitted — a new workflow will start shortly.",
   "view_in_chat": "View in chat",
   "chat": "Chat",
