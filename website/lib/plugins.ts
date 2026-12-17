@@ -25,9 +25,12 @@ export type PluginDocument = {
 
 export type PluginDirectoryEntry = Omit<PluginDoc, "documents">
 
-const REPO_ROOT = path.resolve(process.cwd(), "..")
+const WEBSITE_ROOT = fs.existsSync(path.join(process.cwd(), "website", "lib", "plugins.ts"))
+  ? path.join(process.cwd(), "website")
+  : process.cwd()
+const REPO_ROOT = path.resolve(WEBSITE_ROOT, "..")
 const PLUGINS_ROOT = path.join(REPO_ROOT, "plugins")
-const WEBSITE_PUBLIC_ROOT = path.join(process.cwd(), "public")
+const WEBSITE_PUBLIC_ROOT = path.join(WEBSITE_ROOT, "public")
 const FALLBACK_ICON_URL = "/plugin-icons/spqr_eagle.svg"
 
 function pluginDirs(): string[] {
