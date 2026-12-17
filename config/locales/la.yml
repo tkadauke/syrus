@@ -5,6 +5,7 @@ la:
   mcp:
     runtime_operation:
       reconciliation_released_fence: "%{message}; pulsus durabilis exspiravit, itaque reconciliatio saepem solvit"
+      reconciliation_provider_gone: "%{message}; subsidium provisoris deest, itaque reconciliatio saepem solvit"
       completed_after_cleanup: "Operatio provisoris %{kind} %{outcome}, postquam purgatio operationis superatae perfecta est"
       superseded: "Operatio provisoris %{previous_kind} ab operatione %{kind} superata est"
     runtime_stop:

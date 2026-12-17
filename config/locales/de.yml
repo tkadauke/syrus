@@ -5,6 +5,7 @@ de:
   mcp:
     runtime_operation:
       reconciliation_released_fence: "%{message}; der dauerhafte Heartbeat ist abgelaufen, daher hat die Abstimmung die Sperre aufgehoben"
+      reconciliation_provider_gone: "%{message}; die Provider-Ressource existiert nicht mehr, daher hat die Abstimmung die Sperre aufgehoben"
       completed_after_cleanup: "%{kind}-Provider-Vorgang %{outcome}, nachdem die Bereinigung des abgelösten Vorgangs abgeschlossen wurde"
       superseded: "%{previous_kind}-Provider-Vorgang wurde durch %{kind} abgelöst"
     runtime_stop:

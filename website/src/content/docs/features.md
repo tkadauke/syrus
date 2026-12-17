@@ -474,10 +474,17 @@ doing work. If startup exceeds the caller's bounded wait, `runtime_start`
 returns the non-terminal starting session, its active operation and deadline,
 and an explicit `runtime_status` polling action instead of reporting a failed
 tool call. The 45-second caller wait is separate from the provider's
-five-minute durable deadline. Reconciliation keeps the operation fenced until
-that deadline elapses and its heartbeat is stale; a request handled by another
-web process is not treated as evidence that the provider process was lost. The
-same session remains usable when the provider finishes later.
+five-minute durable deadline. The operation's control lease stays held and is
+renewed while the provider runs, and is released only when the provider
+finishes or the operation is abandoned. Reconciliation keeps the operation
+fenced until that deadline elapses and its heartbeat is stale, and even then
+abandons it only on conclusive evidence: the provider resource is confirmed
+gone, or a two-minute grace after the deadline passes with no live owner. A
+live or unreachable provider keeps the fence, and a request handled by another
+web process is not treated as evidence that the provider process was lost. A
+provider result that arrives after the operation was abandoned is quarantined
+and cleaned up; it never makes the failed session usable again. The same
+session remains usable when the provider finishes in time.
 `runtime_status` reports whether that operation is active, timed out and
 retryable, failed, or completed (including a late completion), while
 `runtime_logs` includes its durable lifecycle and error entries alongside

@@ -126,7 +126,7 @@ module Mcp::Tools
           active_state: was_running ? nil : "starting",
           clear_error: !was_running
         )
-        abandoned_operation = %w[abandoned_after_restart provider_deadline_exceeded superseded_cleanup_failed]
+        abandoned_operation = %w[abandoned_after_restart provider_deadline_exceeded provider_gone superseded_cleanup_failed]
           .include?(current&.fetch("outcome", nil))
         result = operation.call(on_superseded: ->(_value) { provider_class.new.stop_session(runtime_session.id) }) do
           ensure_runtime_job_active!(owner)

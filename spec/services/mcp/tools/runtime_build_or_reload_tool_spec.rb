@@ -72,7 +72,7 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     )
   end
 
-  it "records a bounded timeout and releases the associated build lease" do
+  it "records a bounded timeout and keeps the build lease until the provider completes" do
     stub_const("RuntimeSessions::Operation::DEFAULT_TIMEOUT", 0.01.seconds)
     release = Queue.new
     lease = acquire_build
@@ -86,7 +86,11 @@ RSpec.describe Mcp::Tools::RuntimeBuildOrReloadTool, full_chat_access: :all do
     expect(response).to be_error
     expect(session.reload).to have_attributes(state: "building")
     expect(session.current_runtime_operation).to include("kind" => "build", "state" => "active", "outcome" => "provider_still_running", "lease_id" => lease.id)
-    expect(lease.reload.state).to eq("released")
+    expect(lease.reload.state).to eq("active")
+
+    release << true
+    Timeout.timeout(2) { sleep 0.01 until lease.reload.state == "released" }
+    expect(session.reload.current_runtime_operation).to include("state" => "completed", "outcome" => "late_succeeded")
   ensure
     release << true if release
   end
