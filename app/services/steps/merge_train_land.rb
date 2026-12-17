@@ -696,7 +696,23 @@ module Steps
     # whose disk doesn't hold the earlier objects this workspace once had).
     # Only a row from an older workflow attempt (a genuinely stale carryover
     # member, or nothing at all) fails through to handle_unverified_member!.
+    #
+    # Not after a merge-train rebase: the build's row then names the
+    # pre-rebase commit, and the rebase (an agent rebase may resolve a
+    # conflict with `git rebase --skip`) can have dropped it from what landed.
+    # A row this workflow wrote proves the commit was integrated before the
+    # rebase, not that it survived it (formal/SyrusModel/RebasedMembers.lean,
+    # indeterminate_build_evidence_counterexample).
     def trust_recent_build_evidence?(member_job, last_row)
+      if workflow.artifact("merge_train_rebase_new_base_sha").present?
+        log(
+          "merge_train: could not verify #{member_job.slug}'s landed commit #{last_row.sha.to_s.first(9)} locally, " \
+          "and this train was rebased after its build, so the build-time record no longer describes what landed",
+          kind: "system"
+        )
+        return false
+      end
+
       trusted = last_row.created_at >= workflow.created_at
       if trusted
         log(
