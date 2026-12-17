@@ -1136,7 +1136,7 @@ function SummaryTab({
 
           <PluginUiSlot panels={payload.ui_panels} props={{ job: payload.job }} />
 
-          <PendingFeedbackPanel jobId={payload.job.id} comments={payload.pending_feedback} />
+          <PendingFeedbackPanel canManage={payload.actions.can_manage_execution} jobId={payload.job.id} comments={payload.pending_feedback} />
 
           <AuthorizationRequestsPanel jobId={payload.job.id} requests={payload.authorization_requests ?? []} />
 
@@ -1182,14 +1182,26 @@ function SummaryTab({
                 <KeyValue label={t("detail_creator")}>{payload.job.creator_user.display_name || payload.job.creator_user.email_address}</KeyValue>
               ) : null}
               <KeyValue label={t("detail_priority")}>
-                <PrioritySelector currentPriority={payload.job.priority} priorityPath={payload.paths.app_priority_path} queryKey={queryKey} />
+                {payload.actions.can_manage_execution ? (
+                  <PrioritySelector currentPriority={payload.job.priority} priorityPath={payload.paths.app_priority_path} queryKey={queryKey} />
+                ) : (
+                  <span className="capitalize">{payload.job.priority}</span>
+                )}
               </KeyValue>
               <KeyValue label={t("detail_provider")}>
-                <JobProviderSelector
-                  payload={payload}
-                  providerPath={payload.paths.app_provider_setting_path || `/api/v1/app/jobs/${payload.job.id}/provider_setting`}
-                  queryKey={queryKey}
-                />
+                {payload.actions.can_manage_execution ? (
+                  <JobProviderSelector
+                    payload={payload}
+                    providerPath={payload.paths.app_provider_setting_path || `/api/v1/app/jobs/${payload.job.id}/provider_setting`}
+                    queryKey={queryKey}
+                  />
+                ) : (
+                  <span>
+                    {payload.job.job_provider_setting_options?.find((option) => option.value === payload.job.job_provider_setting)?.label ||
+                      payload.job.job_provider_setting ||
+                      t("provider_setting_default")}
+                  </span>
+                )}
               </KeyValue>
               <KeyValue label={t("detail_validity")}>
                 <span className="capitalize">{payload.job.validity}</span>
@@ -1215,7 +1227,7 @@ function SummaryTab({
                 </KeyValue>
               ) : null}
               <KeyValue label={t("detail_stack_base")}>
-                <StackBaseForm command={command} payload={payload} />
+                {payload.actions.can_manage_execution ? <StackBaseForm command={command} payload={payload} /> : <span>{payload.job.stack_base}</span>}
               </KeyValue>
               {payload.job.pr_number || payload.job.external_pr_number ? (
                 <KeyValue label={t("detail_pull_request")}>
@@ -1597,16 +1609,18 @@ function JobRoutingPanel({ payload }: { payload: JobDetailPayload }) {
           </p>
         </div>
       ))}
-      <ProviderRoutingRulesEditor
-        scope="job"
-        basePath={`/api/v1/app/jobs/${payload.job.id}/provider_routing_rules`}
-        description={t("routing_job_panel_description")}
-        inheritedContext={payload.job.inherited_provider_routing_context}
-        options={payload.job.provider_routing_options}
-        queryKey={jobProviderRoutingQueryKey(payload.job.id)}
-        rules={payload.job.provider_routing_rules}
-        title={t("routing_job_panel_title")}
-      />
+      {payload.actions.can_manage_execution ? (
+        <ProviderRoutingRulesEditor
+          scope="job"
+          basePath={`/api/v1/app/jobs/${payload.job.id}/provider_routing_rules`}
+          description={t("routing_job_panel_description")}
+          inheritedContext={payload.job.inherited_provider_routing_context}
+          options={payload.job.provider_routing_options}
+          queryKey={jobProviderRoutingQueryKey(payload.job.id)}
+          rules={payload.job.provider_routing_rules}
+          title={t("routing_job_panel_title")}
+        />
+      ) : null}
     </Section.Root>
   )
 }
@@ -1835,7 +1849,7 @@ function AuthorizationRequestsPanel({ requests, jobId }: { requests: NonNullable
   )
 }
 
-function PendingFeedbackPanel({ jobId, comments = [] }: { jobId: number; comments?: PendingFeedbackComment[] }) {
+function PendingFeedbackPanel({ jobId, comments = [], canManage }: { jobId: number; comments?: PendingFeedbackComment[]; canManage: boolean }) {
   const { t } = useT("jobs")
   const queryClient = useQueryClient()
   const [replaceId, setReplaceId] = useState<number | null>(null)
@@ -1929,7 +1943,7 @@ function PendingFeedbackPanel({ jobId, comments = [] }: { jobId: number; comment
                 {t("pending_feedback_last_failed", { reason: comment.handling_failure_reason || t("pending_feedback_failure_unknown") })}
               </p>
             ) : null}
-            {replaceId === comment.id ? (
+            {canManage && replaceId === comment.id ? (
               <div className="mt-3 space-y-2">
                 <textarea
                   aria-label={t("replacement_feedback_aria")}
@@ -1955,7 +1969,7 @@ function PendingFeedbackPanel({ jobId, comments = [] }: { jobId: number; comment
                   </button>
                 </div>
               </div>
-            ) : (
+            ) : canManage ? (
               <div className="mt-3 flex flex-wrap gap-2">
                 {comment.retryable ? (
                   <Button disabled={isPending} onClick={() => retry.mutate(comment.id)} size="sm">
@@ -1988,7 +2002,7 @@ function PendingFeedbackPanel({ jobId, comments = [] }: { jobId: number; comment
                   Ignore
                 </button>
               </div>
-            )}
+            ) : null}
           </div>
         ))}
       </div>
@@ -2833,7 +2847,7 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
                     ) : null}
                     {!dependency.succeeded ? <TonePill tone="amber">{t("dependency_not_yet_satisfied")}</TonePill> : null}
                   </span>
-                  {dependency.manual && !epicTarget ? (
+                  {payload.actions.can_manage_execution && dependency.manual && !epicTarget ? (
                     <button
                       className="text-xs text-red-600 hover:underline"
                       disabled={command.isPending}
@@ -2849,7 +2863,7 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
                       {t("remove_dependency")}
                     </button>
                   ) : null}
-                  {dependency.manual && epicTarget ? (
+                  {payload.actions.can_manage_execution && dependency.manual && epicTarget ? (
                     <button
                       className="text-xs text-red-600 hover:underline"
                       disabled={command.isPending}
@@ -2872,7 +2886,7 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
         ) : (
           <p className="mt-2 text-gray-400 dark:text-gray-500">{t("section_no_dependencies")}</p>
         )}
-        {addingDependency ? (
+        {payload.actions.can_manage_execution && addingDependency ? (
           <div className="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
             <label className="block text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
               {t("dependency_search_label")}
@@ -2915,7 +2929,7 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
               {t("cancel")}
             </button>
           </div>
-        ) : addingEpicDependency ? (
+        ) : payload.actions.can_manage_execution && addingEpicDependency ? (
           <div className="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
             <label className="block text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
               {t("epic_dependency_search_label")}
@@ -2958,7 +2972,7 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
               {t("cancel")}
             </button>
           </div>
-        ) : (
+        ) : payload.actions.can_manage_execution ? (
           <div className="mt-3 flex flex-wrap gap-3 border-t border-gray-100 pt-3 dark:border-gray-800">
             <button className="text-xs font-medium text-brand hover:underline" onClick={() => setAddingDependency(true)} type="button">
               {t("add_dependency")}
@@ -2969,7 +2983,7 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
               </button>
             ) : null}
           </div>
-        )}
+        ) : null}
       </div>
       {payload.dependents.length > 0 ? (
         <div className="rounded border border-gray-200 bg-white p-4 text-sm dark:border-gray-700 dark:bg-gray-900" data-testid="job-dependents">
@@ -3024,33 +3038,37 @@ function AttachmentsTab({
 
   return (
     <section className="space-y-4">
-      <form className="rounded border border-border bg-surface p-4" onSubmit={submit}>
-        <SectionHeading>{t("attachment_add_title")}</SectionHeading>
-        <div className="mt-3 flex items-end gap-3">
-          <label className="text-sm font-medium text-text-secondary">
-            {t("attachment_files_label")}
-            <Input className="mt-1 text-sm" multiple onChange={(event) => setFiles(Array.from(event.target.files || []))} type="file" />
-          </label>
-          <Button disabled={add.isPending || files.length === 0} type="submit">
-            {t("attachment_add_button")}
-          </Button>
-        </div>
-        {add.isError ? <p className="mt-2 text-sm text-danger-text">{errorMessage(add.error, t("attachment_add_error"))}</p> : null}
-      </form>
+      {payload.actions.can_manage_execution ? (
+        <form className="rounded border border-border bg-surface p-4" onSubmit={submit}>
+          <SectionHeading>{t("attachment_add_title")}</SectionHeading>
+          <div className="mt-3 flex items-end gap-3">
+            <label className="text-sm font-medium text-text-secondary">
+              {t("attachment_files_label")}
+              <Input className="mt-1 text-sm" multiple onChange={(event) => setFiles(Array.from(event.target.files || []))} type="file" />
+            </label>
+            <Button disabled={add.isPending || files.length === 0} type="submit">
+              {t("attachment_add_button")}
+            </Button>
+          </div>
+          {add.isError ? <p className="mt-2 text-sm text-danger-text">{errorMessage(add.error, t("attachment_add_error"))}</p> : null}
+        </form>
+      ) : null}
 
       {payload.attachments.length > 0 ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {payload.attachments.map((attachment) => (
             <div className="relative" key={attachment.id}>
               <AttachmentCard attachment={attachment} />
-              <button
-                className={ATTACHMENT_REMOVE_BUTTON_CLASS}
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(attachment.app_delete_path)}
-                type="button"
-              >
-                {t("attachment_remove")}
-              </button>
+              {payload.actions.can_manage_execution ? (
+                <button
+                  className={ATTACHMENT_REMOVE_BUTTON_CLASS}
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(attachment.app_delete_path)}
+                  type="button"
+                >
+                  {t("attachment_remove")}
+                </button>
+              ) : null}
             </div>
           ))}
         </div>
