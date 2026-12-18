@@ -94,32 +94,33 @@ RSpec.describe "App API job visibility follows repository access", type: :reques
     end
   end
 
-  describe "a write-tier repository member can mutate a job they don't own" do
+  describe "a write-tier repository member cannot mutate a job they don't own" do
     before do
       RepositoryMembership.find_by(repository: repo, user: member).update!(role: "write")
       sign_in_as(member)
     end
 
-    it "allows submitting chat feedback" do
+    it "rejects submitting chat feedback" do
       job.update!(state: "implemented")
 
       post "/api/v1/app/jobs/#{job.id}/chat_feedback", params: { body: "Please adjust this." }, as: :json
 
-      expect(response).to have_http_status(:created)
+      expect(response).to have_http_status(:forbidden)
+      expect(job.reload.workflows.where(trigger_kind: "chat_feedback")).to be_empty
     end
 
-    it "allows a priority change" do
+    it "rejects a priority change" do
       patch "/api/v1/app/jobs/#{job.id}/priority", params: { priority: "high" }, as: :json
 
-      expect(response).to have_http_status(:ok)
-      expect(job.reload.priority).to eq("high")
+      expect(response).to have_http_status(:forbidden)
+      expect(job.reload.priority).not_to eq("high")
     end
 
-    it "allows cancelling the job" do
+    it "rejects cancelling the job" do
       post "/api/v1/app/jobs/#{job.id}/cancel", as: :json
 
-      expect(response).to have_http_status(:ok)
-      expect(job.reload).to be_closed
+      expect(response).to have_http_status(:forbidden)
+      expect(job.reload).to be_open
     end
   end
 end
