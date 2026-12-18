@@ -36,21 +36,21 @@ RSpec.describe "App API job child access", type: :request do
     attachment
   end
 
-  it "lets repository collaborators read attachment content but only write members mutate attachments" do
+  it "lets repository collaborators read attachment content but only the owner mutates attachments" do
     attachment = attach_text_file(job)
 
     expect_statuses(owner: :ok, writer: :ok, reader: :ok, stranger: :not_found) do
       get "/api/v1/app/jobs/#{job.id}/attachments/#{attachment.id}/content"
     end
 
-    expect_statuses(owner: :ok, writer: :ok, reader: :forbidden, stranger: :not_found) do
+    expect_statuses(owner: :ok, writer: :forbidden, reader: :forbidden, stranger: :not_found) do
       upload = Rack::Test::UploadedFile.new(StringIO.new("context"), "text/plain", original_filename: "context.txt")
       post "/api/v1/app/jobs/#{job.id}/attachments",
            params: { job_attachment: { files: [ upload ] } }
     end
   end
 
-  it "lets repository collaborators read previews but only write members start them" do
+  it "lets repository collaborators read previews but only the owner starts them" do
     job.update_columns(state: "implemented")
     selection = App::PreviewProjects::Result.new(choices: [
       App::PreviewProjects::Choice.new(id: "repo", label: "Repository", path: "", owner_config_path: ".syrus.yml")
@@ -61,13 +61,13 @@ RSpec.describe "App API job child access", type: :request do
       get "/api/v1/app/jobs/#{job.id}/preview", as: :json
     end
 
-    expect_statuses(owner: :created, writer: :created, reader: :forbidden, stranger: :not_found) do
+    expect_statuses(owner: :created, writer: :forbidden, reader: :forbidden, stranger: :not_found) do
       PreviewEnvironment.where(job: job).delete_all
       post "/api/v1/app/jobs/#{job.id}/preview", as: :json
     end
   end
 
-  it "lets repository collaborators read deploy state but only write members enqueue deploys" do
+  it "lets repository collaborators read deploy state but only the owner enqueues deploys" do
     job.update_columns(state: "approved")
     Workflow.create!(job: job, trigger_kind: "deploy", state: "queued")
     allow(WorkUnits::Launcher).to receive(:instantiate) do
@@ -81,13 +81,13 @@ RSpec.describe "App API job child access", type: :request do
       get "/api/v1/app/jobs/#{job.id}/deploy", as: :json
     end
 
-    expect_statuses(owner: :created, writer: :created, reader: :forbidden, stranger: :not_found) do
+    expect_statuses(owner: :created, writer: :forbidden, reader: :forbidden, stranger: :not_found) do
       job.workflows.where(trigger_kind: "deploy").delete_all
       post "/api/v1/app/jobs/#{job.id}/deploy", as: :json
     end
   end
 
-  it "lets repository collaborators read pending feedback but only write members action it" do
+  it "lets repository collaborators read pending feedback but only the owner actions it" do
     job.update_columns(state: "implemented", pr_number: 7)
     PrReviewComment.create!(
       job: job,
@@ -105,7 +105,7 @@ RSpec.describe "App API job child access", type: :request do
       get "/api/v1/app/jobs/#{job.id}/pending_feedback", as: :json
     end
 
-    expect_statuses(owner: :ok, writer: :ok, reader: :forbidden, stranger: :not_found) do
+    expect_statuses(owner: :ok, writer: :forbidden, reader: :forbidden, stranger: :not_found) do
       comment = PrReviewComment.create!(
         job: job,
         pr_type: "direct",
@@ -121,12 +121,12 @@ RSpec.describe "App API job child access", type: :request do
     end
   end
 
-  it "lets repository collaborators read dependency options but only write members mutate metadata" do
+  it "lets repository collaborators read dependency options but only the owner mutates metadata" do
     expect_statuses(owner: :ok, writer: :ok, reader: :ok, stranger: :not_found) do
       get "/api/v1/app/jobs/#{job.id}/dependency_options", as: :json
     end
 
-    expect_statuses(owner: :ok, writer: :ok, reader: :forbidden, stranger: :not_found) do
+    expect_statuses(owner: :ok, writer: :forbidden, reader: :forbidden, stranger: :not_found) do
       post "/api/v1/app/jobs/#{job.id}/tags", params: { tag_name: "theme:shared" }, as: :json
     end
   end
@@ -137,7 +137,7 @@ RSpec.describe "App API job child access", type: :request do
     end
   end
 
-  it "allows only write members to dismiss workflow warnings" do
+  it "allows only the owner to dismiss workflow warnings" do
     workflow = Workflow.create!(job: job, trigger_kind: "initial")
     warning = WorkflowWarnings.record!(
       workflow: workflow,
@@ -146,20 +146,20 @@ RSpec.describe "App API job child access", type: :request do
       suggested_prompt: "Fix the grader"
     )
 
-    expect_statuses(owner: :ok, writer: :ok, reader: :forbidden, stranger: :not_found) do
+    expect_statuses(owner: :ok, writer: :forbidden, reader: :forbidden, stranger: :not_found) do
       warning.update_columns(state: "pending")
       post "/api/v1/app/jobs/#{job.id}/workflow_warnings/#{warning.id}/dismiss", as: :json
     end
   end
 
-  it "allows only write members to open Coding Mode for a visible job" do
+  it "allows only the owner to open Coding Mode for a visible job" do
     allow(Feature).to receive(:coding_mode_enabled?).and_return(true)
     allow(JobCodingMode::Takeover).to receive(:call) do |user:, **|
       chat = instance_double(ChatSession, id: user.id)
       JobCodingMode::Takeover::Result.new(job: job, chat_session: chat, created_chat: true, queued_message: nil)
     end
 
-    expect_statuses(owner: :ok, writer: :ok, reader: :forbidden, stranger: :not_found) do
+    expect_statuses(owner: :ok, writer: :forbidden, reader: :forbidden, stranger: :not_found) do
       post "/api/v1/app/jobs/#{job.id}/open_in_coding_mode", as: :json
     end
   end

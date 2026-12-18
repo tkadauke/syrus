@@ -102,7 +102,7 @@ RSpec.describe "App API job metadata commands", type: :request do
     expect(parse_body["dependency_target_options"]).to contain_exactly(include("value" => "issue:#{repo.id}:#{matching.issue_number}"))
   end
 
-  it "allows repository write collaborators to add visible job, issue, and epic dependencies" do
+  it "does not allow repository write collaborators to add dependencies to another owner's job" do
     writer = Factories.user
     repo.repository_memberships.create!(user: writer, role: "write")
     target = Factories.job_record(repository: repo, issue_number: 41, issue_title: "Prepare marble")
@@ -112,18 +112,18 @@ RSpec.describe "App API job metadata commands", type: :request do
 
     post app_job_path("/dependencies"), params: { dependency_target: "job:#{target.id}" }, as: :json
 
-    expect(response).to have_http_status(:ok)
-    expect(job.reload.dependencies.map(&:depends_on_job_id)).to include(target.id)
+    expect(response).to have_http_status(:forbidden)
+    expect(job.reload.dependencies).to be_empty
 
     post app_job_path("/dependencies"), params: { dependency_target: "issue:#{repo.id}:#{issue_target.issue_number}" }, as: :json
 
-    expect(response).to have_http_status(:ok)
-    expect(job.reload.dependencies.map(&:depends_on_job_id)).to include(issue_target.id)
+    expect(response).to have_http_status(:forbidden)
+    expect(job.reload.dependencies).to be_empty
 
     post app_job_path("/epic_dependencies"), params: { depends_on_epic_id: epic.id }, as: :json
 
-    expect(response).to have_http_status(:ok)
-    expect(job.reload.dependencies.map(&:depends_on_epic_id)).to include(epic.id)
+    expect(response).to have_http_status(:forbidden)
+    expect(job.reload.dependencies).to be_empty
   end
 
   it "does not allow removing parsed dependencies" do

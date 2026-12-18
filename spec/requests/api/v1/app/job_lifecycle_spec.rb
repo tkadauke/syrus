@@ -174,7 +174,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(parse_body.dig("error", "message")).to eq("Nur Jobs im Backlog können freigegeben werden.")
   end
 
-  it "lets a write-tier repository member release a dependency-blocked backlogged job without starting a run" do
+  it "does not let a write-tier repository member release another owner's backlogged job" do
     writer = Factories.user
     RepositoryMembership.create!(repository: repo, user: writer, role: "write")
     prerequisite = Factories.job_record(user: user, repository: repo, issue_number: 50, state: "queued")
@@ -192,12 +192,10 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
     expect {
       post app_job_path(direct, "release_from_backlog"), as: :json
-    }.to change { direct.reload.workflows.count }.from(0).to(1)
-      .and change { direct.runs.count }.by(0)
+    }.not_to change { direct.reload.workflows.count }
 
-    expect(response).to have_http_status(:ok)
-    expect(direct).to be_queued
-    expect(WorkUnits::StartBlock.for(direct.workflows.last).reason).to eq(StepDispatcher::STACK_BLOCK_REASON)
+    expect(response).to have_http_status(:forbidden)
+    expect(direct).to be_backlog
   end
 
   it "releases a backlogged job to triage without creating work when triage checks have not passed" do
@@ -1229,13 +1227,13 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       expect(job.reload).to be_open
     end
 
-    it "allows cancel for a write-tier member" do
+    it "403s cancel for a write-tier member" do
       sign_in_as(write_member)
 
       post app_job_path(job, "cancel"), as: :json
 
-      expect(response).to have_http_status(:ok)
-      expect(job.reload).to be_closed
+      expect(response).to have_http_status(:forbidden)
+      expect(job.reload).to be_open
     end
 
     it "403s stop_landing for a read-tier member" do
@@ -1251,7 +1249,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       expect(job.reload).to be_landing
     end
 
-    it "allows stop_landing for a write-tier member" do
+    it "403s stop_landing for a write-tier member" do
       job.update!(state: "implemented")
       job.approve!(via: "operator")
       job.start_landing!
@@ -1260,8 +1258,8 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
       post app_job_path(job, "stop_landing"), as: :json
 
-      expect(response).to have_http_status(:ok)
-      expect(job.reload).to be_implemented
+      expect(response).to have_http_status(:forbidden)
+      expect(job.reload).to be_landing
     end
 
     it "403s approve for a read-tier member" do
@@ -1297,16 +1295,16 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       expect(response).to have_http_status(:forbidden)
     end
 
-    it "allows run_again for a write-tier member" do
+    it "403s run_again for a write-tier member" do
       job.initial_run.tap { |run| run.start!; run.succeed!; run.save! }
       finish_work_units_for(job)
       sign_in_as(write_member)
 
       expect {
         post app_job_path(job, "run_again"), as: :json
-      }.to change { job.reload.workflows.where(trigger_kind: "retry").count }.by(1)
+      }.not_to change { job.reload.workflows.where(trigger_kind: "retry").count }
 
-      expect(response).to have_http_status(:ok)
+      expect(response).to have_http_status(:forbidden)
     end
 
     it "403s pause for a read-tier member" do
@@ -1318,15 +1316,15 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       expect(job.reload).not_to be_manual_paused
     end
 
-    it "allows pause and unpause for a write-tier member" do
+    it "403s pause and unpause for a write-tier member" do
       sign_in_as(write_member)
 
       post app_job_path(job, "pause"), as: :json
-      expect(response).to have_http_status(:ok)
-      expect(job.reload).to be_manual_paused
+      expect(response).to have_http_status(:forbidden)
+      expect(job.reload).not_to be_manual_paused
 
       post app_job_path(job, "unpause"), as: :json
-      expect(response).to have_http_status(:ok)
+      expect(response).to have_http_status(:forbidden)
       expect(job.reload).not_to be_manual_paused
     end
   end
