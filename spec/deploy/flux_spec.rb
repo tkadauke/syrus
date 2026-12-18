@@ -150,8 +150,22 @@ RSpec.describe Deploy::Flux do
       flux.suspend!
       flux.resume!
 
-      expect(fake.actions.last).to start_with("annotate kustomization apps reconcile.fluxcd.io/requestedAt=")
+      expect(fake.actions).to include(a_string_starting_with("annotate kustomization apps reconcile.fluxcd.io/requestedAt="))
       expect(controls.pending).not_to include("flux kustomization/apps suspension")
+    end
+
+    # Regression: the watchdog slept out its TTL after a clean deploy, so a
+    # second deploy inside that window had Flux resumed mid-rollout.
+    it "takes its own watchdog down once it has resumed" do
+      flux, fake = build({ "kustomization apps" => kustomization })
+
+      flux.configure_ttl!(1)
+      flux.suspend!
+      watchdog = fake.writes.last[:manifest].dig("metadata", "name")
+      flux.resume!
+
+      expect(watchdog).to start_with("syrus-flux-resume-")
+      expect(fake.actions.last).to eq("delete job #{watchdog}")
     end
   end
 

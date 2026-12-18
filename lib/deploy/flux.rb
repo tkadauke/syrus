@@ -101,6 +101,7 @@ module Deploy
         reporter.step("#{label}: resuming flux kustomization/#{config.flux_kustomization}")
         patch_suspend(false)
         request_reconcile!
+        cancel_watchdog!
       end
       @suspended_by_deploy = false
       controls.discharge("flux kustomization/#{config.flux_kustomization} suspension")
@@ -227,12 +228,23 @@ module Deploy
       )
     end
 
+    # The watchdog sleeps out its whole TTL whatever happens. Left running
+    # after a clean resume, it would fire inside the next deploy's suspension
+    # and resume mid-rollout, so a deploy that resumed takes its own one down.
+    def cancel_watchdog!
+      return unless @watchdog_job
+
+      kubectl.in_namespace(config.flux_namespace).delete("job", @watchdog_job)
+      @watchdog_job = nil
+    end
+
     def schedule_watchdog!
+      @watchdog_job = "syrus-flux-resume-#{Time.now.to_i}-#{Process.pid}"
       kubectl.apply(
         "apiVersion" => "batch/v1",
         "kind" => "Job",
         "metadata" => {
-          "name" => "syrus-flux-resume-#{Time.now.to_i}-#{Process.pid}",
+          "name" => @watchdog_job,
           "namespace" => config.flux_namespace,
           "labels" => { "app" => WATCHDOG_SERVICE_ACCOUNT }
         },

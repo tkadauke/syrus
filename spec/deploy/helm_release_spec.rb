@@ -64,8 +64,21 @@ RSpec.describe Deploy::HelmRelease do
     helm.accept_image_tag!
 
     expect(helm.current_tag).to eq("abc1234")
-    expect(fake.actions.last).to start_with("annotate helmrelease syrus reconcile.fluxcd.io/requestedAt=")
+    expect(fake.actions).to include(a_string_starting_with("annotate helmrelease syrus reconcile.fluxcd.io/requestedAt="))
     expect(controls.pending).to be_empty
+  end
+
+  # Regression: the watchdog slept out its TTL after a clean deploy, so a
+  # second deploy inside that window had the release resumed mid-rollout.
+  it "takes its own watchdog down once it has resumed the release" do
+    helm, fake = build({ "helmrelease syrus" => release })
+
+    helm.suspend!(ttl: 600)
+    watchdog = fake.writes.last[:manifest].dig("metadata", "name")
+    helm.resume!
+
+    expect(watchdog).to start_with("syrus-helmrelease-resume-")
+    expect(fake.actions.last).to eq("delete job #{watchdog}")
   end
 
   # A failed deploy must leave the release naming what is actually running, or
