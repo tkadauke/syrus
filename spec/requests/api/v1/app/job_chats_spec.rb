@@ -167,7 +167,7 @@ RSpec.describe "App API job chats", type: :request do
   end
 
   context "as a repository member who did not create the job" do
-    it "allows a write-tier member to start the chat" do
+    it "forbids a write-tier member from starting another owner's chat" do
       job # ensure the job's owner is created first -- the first User in a
       # test example is auto-promoted to admin, which would make this
       # test pass for the wrong reason
@@ -177,10 +177,8 @@ RSpec.describe "App API job chats", type: :request do
 
       post path(job), as: :json
 
-      expect(response).to have_http_status(:ok)
-      chat = ChatSession.last
-      expect(chat.user_id).to eq(writer.id)
-      expect(job.reload.discussion_chat).to eq(chat)
+      expect(response).to have_http_status(:forbidden)
+      expect(job.reload.discussion_chat).to be_nil
     end
 
     it "forbids a write-tier member from posting to another user's existing chat" do
