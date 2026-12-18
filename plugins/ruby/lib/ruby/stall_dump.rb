@@ -13,12 +13,17 @@
 # * With SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS set, it fails any RSpec example
 #   that runs longer than that, after printing the same dump to stderr. The
 #   failure is raised in the example's own thread, so its backtrace is the
-#   line the example was stuck on.
+#   line the example was stuck on. An example that ignores every raise ends
+#   the process with status 124, so a deferred interrupt cannot idle a whole
+#   shard until the grader's silent timeout.
 module SyrusStallDump
   SIGNAL = "URG"
   DIR_ENV = "SYRUS_STALL_DIAGNOSTICS_DIR"
   EXAMPLE_TIMEOUT_ENV = "SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS"
   BACKTRACE_LIMIT = 80
+  RAISE_ATTEMPTS = 3
+  RETRY_SECONDS = 30
+  ABORT_STATUS = 124
 
   # Not a StandardError: a test's own `rescue => e` must not swallow it. RSpec
   # still records it as the example's failure.
@@ -133,14 +138,31 @@ module SyrusStallDump
       running.each do |key, example|
         started[key] ||= { at: now, raised: 0 }
         entry = started[key]
-        # One raise, then again every 30s in case the example swallowed it.
-        next unless now - entry[:at] >= seconds + (entry[:raised] * 30)
-        next if entry[:raised] >= 3
+        # One raise, then again in case the example swallowed it.
+        next unless now - entry[:at] >= seconds + (entry[:raised] * retry_seconds(seconds))
 
-        timeout!(key.first, example, seconds)
-        entry[:raised] += 1
+        if entry[:raised] >= RAISE_ATTEMPTS
+          abort_ignored_timeout!(example, seconds)
+        else
+          timeout!(key.first, example, seconds)
+          entry[:raised] += 1
+        end
       end
     end
+  end
+
+  def retry_seconds(seconds) = [ seconds, RETRY_SECONDS ].min
+
+  # A thread blocked where Ruby defers interrupts -- ActiveSupport's
+  # connection monitor runs Mutex#lock under handle_interrupt(:never) --
+  # never receives the raise. Waiting would leave the whole process idle
+  # until the grader's silent timeout, so end it instead: the dump above
+  # already names the example.
+  def abort_ignored_timeout!(example, seconds)
+    $stderr.write("\n[syrus] example ignored #{RAISE_ATTEMPTS} timeouts after #{seconds.round}s; " \
+                  "ending this process: #{example_label(example)}\n#{report}")
+    $stderr.flush
+    Process.exit!(ABORT_STATUS)
   end
 
   def timeout!(thread, example, seconds)

@@ -109,5 +109,30 @@ RSpec.describe Ruby::StallDiagnostics do
       expect(output).to match(/hang_spec\.rb:3/)
       expect(output).to include("2 examples, 1 failure")
     end
+
+    # ActiveSupport's connection monitor locks under
+    # handle_interrupt(Exception => :never), so a thread waiting there never
+    # receives the raise; the process must end rather than sit idle.
+    it "ends the process when the stuck example defers every timeout raise" do
+      spec = File.join(@dir, "deferred_spec.rb")
+      File.write(spec, <<~RUBY)
+        RSpec.describe "a deferred hang" do
+          it "waits where interrupts are deferred" do
+            Thread.handle_interrupt(Exception => :never) { loop { sleep 0.01 } }
+          end
+        end
+      RUBY
+      env = {
+        "RUBYOPT" => "-r#{hook}",
+        "SYRUS_RSPEC_EXAMPLE_TIMEOUT_SECONDS" => "1",
+        "BUNDLE_GEMFILE" => Rails.root.join("Gemfile").to_s
+      }
+      output, status = Open3.capture2e(env, RbConfig.ruby, "-rbundler/setup", Gem.bin_path("rspec-core", "rspec"),
+        spec, chdir: @dir)
+
+      expect(status.exitstatus).to eq(124)
+      expect(output).to match(%r{\[syrus\] example ignored 3 timeouts after 1s; ending this process: \S*deferred_spec\.rb:2 a deferred hang})
+      expect(output).to match(/deferred_spec\.rb:3/)
+    end
   end
 end
