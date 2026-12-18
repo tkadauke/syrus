@@ -1,0 +1,73 @@
+#!/bin/sh
+# Seeds the Lean toolchain the worker image ships into $HOME/.elan, where
+# bin/check-formal and agents find it, so no worker downloads Lean at grade
+# time.
+#
+# The image carries elan's installer and the pinned toolchain still
+# compressed (/opt/lean, about 600 MB; unpacked it is 3 GB). The Helm chart's
+# seed-lean init container and bin/docker-entrypoint run this script; on a
+# node whose home already has this toolchain it only checks and exits.
+#
+# Pods on one node share its home and start together during a rollout, so
+# the work happens under a lock, and a toolchain is unpacked beside its final
+# place and moved in whole: a pod killed mid-unpack leaves nothing that looks
+# installed.
+#
+#   bin/seed-lean-toolchain [seed directory, default /opt/lean]
+set -eu
+
+seed=${1:-/opt/lean}
+if [ ! -f "$seed/toolchain" ]; then
+  # An image built without Lean (the web image): nothing to seed.
+  exit 0
+fi
+
+elan_home=${ELAN_HOME:-$HOME/.elan}
+toolchain=$(cat "$seed/toolchain")
+# elan names a toolchain's directory after it: leanprover/lean4:v4.36.0 lives
+# in toolchains/leanprover--lean4---v4.36.0.
+toolchain_dir=$elan_home/toolchains/$(printf '%s' "$toolchain" | sed 's|/|--|g; s|:|---|g')
+
+mkdir -p "$elan_home/toolchains"
+# The same lock bin/check-formal installs under.
+lock=$elan_home/.install.lock
+waited=0
+until mkdir "$lock" 2>/dev/null; do
+  # A holder killed outright leaves its lock behind. Neither an unpack nor
+  # bin/check-formal's download takes anywhere near half an hour.
+  if [ -n "$(find "$lock" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then
+    rmdir "$lock" 2>/dev/null || true
+    continue
+  fi
+  waited=$((waited + 1))
+  if [ "$waited" -gt 2100 ]; then
+    echo "seed-lean-toolchain: $lock is still held after 35 minutes" >&2
+    exit 1
+  fi
+  sleep 1
+done
+trap 'rmdir "$lock" 2>/dev/null || true' EXIT INT TERM
+
+# Unpacks a killed predecessor left behind. Safe under the lock.
+rm -rf "$elan_home"/toolchains/.seed.*
+
+if [ ! -x "$elan_home/bin/elan" ]; then
+  echo "seed-lean-toolchain: installing elan into $elan_home"
+  ELAN_HOME=$elan_home "$seed/elan-init" -y --no-modify-path --default-toolchain none >/dev/null
+fi
+
+if [ ! -x "$toolchain_dir/bin/lake" ]; then
+  echo "seed-lean-toolchain: unpacking $toolchain into $toolchain_dir"
+  staging=$(mktemp -d "$elan_home/toolchains/.seed.XXXXXX")
+  zstd -dc "$seed/lean-toolchain.tar.zst" | tar -xf - -C "$staging"
+  rm -rf "$toolchain_dir"
+  # The release tarball holds one top-level directory, lean-<version>-linux.
+  mv "$staging"/lean-* "$toolchain_dir"
+  rm -rf "$staging"
+fi
+
+# With no default, a bare `lean` or `lake` outside a package fails. Keep an
+# operator's own choice of default.
+if ! grep -q '^default_toolchain' "$elan_home/settings.toml" 2>/dev/null; then
+  ELAN_HOME=$elan_home "$elan_home/bin/elan" default "$toolchain" >/dev/null
+fi

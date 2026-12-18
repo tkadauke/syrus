@@ -2541,6 +2541,13 @@ session outcome.
   image also seeds `/opt/mise-seed` from a cached runtime layer so a cold
   cache directory still has usable shims before the shared cache
   populates.
+- The Lean toolchain the formal models pin ships in the worker image the same
+  way, compressed under `/opt/lean`: the chart's `seed-lean` init container
+  (and `bin/docker-entrypoint` under Docker Compose, into the `syrus-lean`
+  volume) runs `bin/seed-lean-toolchain` to unpack it into `$HOME/.elan`
+  once per node and toolchain, so the `formal` grader works offline.
+  `bin/check-formal` falls back to installing it, under a lock in
+  `$HOME/.elan`, where nothing seeded it.
 - Native macOS compute workers are external launchd services, not Kubernetes
   nodes. They run `bin/macos-worker` from a signed source artifact on a
   release-pinned toolchain under `/opt/syrus` (never Homebrew), consume only

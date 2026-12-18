@@ -20,7 +20,7 @@ The chart owns **how Syrus runs**. An environment owns **where and how big**.
 | --- | --- |
 | Workload shapes: which processes exist, their commands, container names, selectors | Hostnames: `app.host`, `app.previewBaseDomain`, ingress TLS secret |
 | Probes, `preStop` hooks, update strategies, grace periods | Node placement: `affinity` / `nodeSelector` per workload and per compute pool |
-| Init containers: `mysql-init`, `db-prepare`, `chown-home`, `seed-mise` and the scripts they run (`files/`) | Storage classes and sizes, the worker `homeHostPath`, an existing MySQL claim |
+| Init containers: `mysql-init`, `db-prepare`, `chown-home`, `seed-mise`, `seed-lean` and the scripts they run (`files/`, `bin/seed-lean-toolchain`) | Storage classes and sizes, the worker `homeHostPath`, an existing MySQL claim |
 | Env wiring the code reads: `SYRUS_ROLE`, `SOLID_QUEUE_CONFIG`, `SOLID_QUEUE_SHUTDOWN_TIMEOUT`, `DB_POOL`, `HOME`/`MISE_DATA_DIR`, service hostnames | Resource requests and limits, CPU budgets (`rspecProcesses`, `chatConcurrency`), MySQL buffer pool and redo-log sizes |
 | Secret *keys* (`master_key`, `password`, `token`, ...) | Secret *names* (`secrets.*`). Values are never in values |
 | MySQL server flags Syrus depends on: no binlog, slow log to a table | Replica counts, enabling preview / git mirror / MySQL / the LAN MySQL Service |
@@ -239,6 +239,14 @@ so a new difference has to be written down there before it can pass.
 always run. The render checks run when `helm` is on `PATH`. The equivalence
 check runs only when the infrastructure checkout and its values file are
 present, and is skipped cleanly otherwise.
+
+The worker image also ships the Lean toolchain the formal models pin, still
+compressed under `/opt/lean`. Each worker-image pod's `seed-lean` init
+container runs `bin/seed-lean-toolchain`, which unpacks it into
+`/syrus-home/.elan` once per node and toolchain (about 3 GB) and only checks
+after that, so the `formal` grader never downloads Lean. The default
+`containerExecution.readOnlyPaths` mounts that directory read-only into
+containerized graders.
 
 The worker toolchain image (the Dockerfile's `worker-deps` stage) ships
 pinned, checksummed `helm` and `kubeconform` binaries plus the Kubernetes JSON

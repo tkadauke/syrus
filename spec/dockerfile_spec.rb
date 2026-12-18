@@ -400,6 +400,46 @@ RSpec.describe "Dockerfile" do
     expect(entrypoint).to include("mise use --global \"go@${SYRUS_MISE_GO_VERSION}\"")
   end
 
+  describe "the Lean toolchain" do
+    def lean_stage
+      dockerfile.match(/FROM runtime-base AS lean-toolchain(?<stage>.*?)\n# =====/m)[:stage]
+    end
+
+    # The formal grader builds every model package with its own pin; a pin
+    # the image does not ship would download Lean at grade time.
+    it "ships the toolchain every formal model package pins" do
+      pins = Dir[Rails.root.join("formal/lean-toolchain"), Rails.root.join("plugins/*/formal/lean-toolchain")]
+        .map { |path| File.read(path).strip }.uniq
+
+      expect(pins).to eq([ lean_stage[/^ARG LEAN_TOOLCHAIN=(.+)$/, 1] ])
+    end
+
+    it "verifies both downloads against pinned checksums" do
+      expect(lean_stage).to match(/^ARG ELAN_VERSION=v\d+\.\d+\.\d+$/)
+      %w[ELAN_LINUX_AMD64_SHA256 ELAN_LINUX_ARM64_SHA256 LEAN_LINUX_AMD64_SHA256 LEAN_LINUX_ARM64_SHA256].each do |arg|
+        expect(lean_stage).to match(/^ARG #{arg}=\h{64}$/)
+      end
+      expect(lean_stage).to include('echo "$elan_sha256  /tmp/elan.tar.gz" | sha256sum -c -')
+      expect(lean_stage).to include('echo "$lean_sha256  /opt/lean/lean-toolchain.tar.zst" | sha256sum -c -')
+    end
+
+    it "gives the worker image what bin/seed-lean-toolchain unpacks with" do
+      expect(worker_deps_stage).to include("COPY --from=lean-toolchain /opt/lean /opt/lean")
+      expect(worker_deps_stage).to match(/apt-get install[^&]*\bzstd\b/m)
+      expect(worker_deps_stage).to include("RUN install -d -o 1000 -g 1000 /home/rails/.elan")
+      expect(lean_stage).to include("/opt/lean/toolchain")
+      expect(File.read(Rails.root.join("bin/seed-lean-toolchain"))).to include(
+        '"$seed/elan-init"', '"$seed/lean-toolchain.tar.zst"', '"$seed/toolchain"'
+      )
+    end
+
+    it "stays out of the web image" do
+      app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)\nFROM /m)[:stage]
+
+      expect(app_stage).not_to include("lean-toolchain", "/opt/lean")
+    end
+  end
+
   # A build fetches a dozen artifacts over the network; one dropped
   # connection used to fail a 20-minute release build on a single attempt.
   it "retries every download" do

@@ -66,8 +66,9 @@ go down.
   then run `bin/formal-mirrors --update`: it runs those conformance specs and
   records the new hashes only if they pass. A model without a conformance
   check can only be reviewed by hand, and the command says so. When the
-  model changed, run `bin/check-formal` (it installs the Lean toolchain on
-  first use) so the proofs and fixtures are checked before CI.
+  model changed, run `bin/check-formal` (on a Linux worker the image has
+  seeded the Lean toolchain into the worker home; elsewhere the script
+  installs it on first use) so the proofs and fixtures are checked before CI.
 - **A conformance case disagrees:** either the model is out of date (fix the
   model and regenerate its fixture with `formal/regenerate-fixtures`) or the
   code changed a decision the model relied on (fix the code, or decide the new

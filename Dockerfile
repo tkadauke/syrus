@@ -379,6 +379,47 @@ RUN /usr/local/bin/mise reshim && \
 
 
 # ============================================================================
+# Lean toolchain stage — the theorem prover the formal models in formal/ (and
+# each plugins/<name>/formal/) are checked with, for the `formal` grader and
+# for agents changing a mirrored method.
+#
+# The toolchain stays compressed here: 600 MB, against 3 GB unpacked. The
+# worker image carries elan's installer and this tarball in /opt/lean, and
+# bin/seed-lean-toolchain unpacks them into the node's worker home once per
+# toolchain (the Helm chart's seed-lean init container, bin/docker-entrypoint
+# under Docker Compose), so graders never download Lean at grade time and
+# work with no network at all.
+#
+# LEAN_TOOLCHAIN must be what formal/lean-toolchain pins (spec/dockerfile_spec.rb
+# checks it). A model change that moves the pin without this one still works:
+# bin/check-formal then downloads the new toolchain on first use.
+# ============================================================================
+FROM runtime-base AS lean-toolchain
+
+ARG ELAN_VERSION=v4.5.0
+ARG ELAN_LINUX_AMD64_SHA256=797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+ARG ELAN_LINUX_ARM64_SHA256=bcbd317af7c5b6a14c55cbaa601045f4bd2513ec36ae38cc0764bd894e270695
+ARG LEAN_TOOLCHAIN=leanprover/lean4:v4.36.0
+ARG LEAN_LINUX_AMD64_SHA256=2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb
+ARG LEAN_LINUX_ARM64_SHA256=35471998152191ef809418ce5bf61f8fc5f209e5e3be05b48bdc4949fdb3e726
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) elan_arch=x86_64; elan_sha256="$ELAN_LINUX_AMD64_SHA256"; lean_suffix=linux; lean_sha256="$LEAN_LINUX_AMD64_SHA256" ;; \
+      arm64) elan_arch=aarch64; elan_sha256="$ELAN_LINUX_ARM64_SHA256"; lean_suffix=linux_aarch64; lean_sha256="$LEAN_LINUX_ARM64_SHA256" ;; \
+      *) echo "unsupported architecture for Lean: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac; \
+    lean_version="${LEAN_TOOLCHAIN##*:v}"; \
+    mkdir -p /opt/lean; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-${elan_arch}-unknown-linux-gnu.tar.gz" -o /tmp/elan.tar.gz; \
+    echo "$elan_sha256  /tmp/elan.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/elan.tar.gz -C /opt/lean elan-init; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/leanprover/lean4/releases/download/v${lean_version}/lean-${lean_version}-${lean_suffix}.tar.zst" -o /opt/lean/lean-toolchain.tar.zst; \
+    echo "$lean_sha256  /opt/lean/lean-toolchain.tar.zst" | sha256sum -c -; \
+    printf '%s\n' "$LEAN_TOOLCHAIN" > /opt/lean/toolchain; \
+    chmod -R a+rX /opt/lean; \
+    rm -f /tmp/elan.tar.gz
+
+# ============================================================================
 # Worker deps stage — generalist tooling so the in-pod claude-code agent
 # can verify its changes against arbitrary external repos (run tests,
 # build assets, etc). Only the worker pod
@@ -433,7 +474,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       default-libmysqlclient-dev libpq-dev libsqlite3-dev \
       libbenchmark-dev libgtest-dev libxkbcommon-dev libxkbcommon-x11-dev \
       sqlite3 postgresql-client default-mysql-client \
-      wget unzip openssh-client jq ripgrep fd-find less vim \
+      wget unzip zstd openssh-client jq ripgrep fd-find less vim \
       python3 python3-pip python3-venv \
       cmake ninja-build \
       qt6-base-dev qt6-declarative-dev libgl1-mesa-dev xvfb xauth \
@@ -613,6 +654,13 @@ RUN set -eu; \
 COPY --chown=1000:1000 --from=runtime-cache /opt/mise /opt/mise-seed
 COPY --chown=1000:1000 --from=runtime-cache /opt/mise /opt/mise
 COPY --from=runtime-cache /usr/local/bin/mise /usr/local/bin/mise
+
+# Lean, still compressed; bin/seed-lean-toolchain unpacks it into the worker
+# home (see the lean-toolchain stage).
+COPY --from=lean-toolchain /opt/lean /opt/lean
+# Under Docker Compose a named volume holds the unpacked toolchain here, and a
+# new volume takes its owner from this directory.
+RUN install -d -o 1000 -g 1000 /home/rails/.elan
 
 # Package managers that don't ship with their default runtime. Python
 # tools live in an isolated venv so `poetry` stays executable without

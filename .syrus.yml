@@ -484,8 +484,9 @@ grade:
       plugins/<name>/formal/ package): every proof builds, none is left
       unfinished with sorry or admit, and every committed conformance fixture
       is what its model answers, so the Ruby conformance specs compare
-      against the models as they are. Installs the pinned Lean toolchain into
-      the worker home on first use. The same script runs in formal CI. When
+      against the models as they are. Uses the Lean toolchain the worker
+      image seeds into the worker home, and installs it on first use where
+      nothing seeded it. The same script runs in formal CI. When
       the mirror check (spec/architecture/formal_mirrors_spec.rb) flags a
       model, update the model and run bin/check-formal before landing.
     run: bin/check-formal

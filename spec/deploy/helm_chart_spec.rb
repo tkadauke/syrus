@@ -260,6 +260,40 @@ RSpec.describe Deploy::HelmChartEquivalence do
       expect(docs.to_yaml).not_to include("exec-broker", "SYRUS_CONTAINER_EXECUTION")
     end
 
+    # Every worker-image pod shares its node's /syrus-home, and the formal
+    # grader reads the Lean toolchain from there: each one seeds it from the
+    # image before its main container starts, so no grader downloads Lean.
+    it "seeds the Lean toolchain into the worker home before any worker-image pod starts" do
+      docs, err = render
+      expect(docs).not_to be_nil, err
+
+      pods = docs.select do |d|
+        %w[Deployment DaemonSet].include?(d["kind"]) && d.dig("metadata", "name").to_s.match?(/\Asyrus-(worker-|preview)/)
+      end
+      expect(pods.map { |d| d.dig("metadata", "name") }).to include("syrus-worker-home", "syrus-preview")
+      pods.each do |pod|
+        init = pod.dig("spec", "template", "spec", "initContainers")
+        lean = init.find { |c| c["name"] == "seed-lean" }
+
+        expect(init.map { |c| c["name"] }).to eq(%w[chown-home seed-mise seed-lean])
+        expect(lean["command"]).to eq([ "/rails/bin/seed-lean-toolchain" ])
+        expect(lean["image"]).to eq(init.find { |c| c["name"] == "seed-mise" }["image"])
+        expect(lean["env"]).to include("name" => "HOME", "value" => "/syrus-home")
+        expect(lean["volumeMounts"]).to eq([ { "mountPath" => "/syrus-home", "name" => "worker-data" } ])
+      end
+    end
+
+    it "lets containerized graders read the seeded Lean toolchain" do
+      docs, err = render("containerExecution.enabled=true", "containerExecution.tag=broker1")
+      expect(docs).not_to be_nil, err
+
+      worker = docs.find { |d| d.dig("metadata", "name") == "syrus-worker-home" }
+      env = worker.dig("spec", "template", "spec", "containers", 0, "env").to_h { |e| [ e["name"], e["value"] ] }
+
+      expect(env.fetch("SYRUS_CONTAINER_EXECUTION_READ_ONLY_PATHS").split(","))
+        .to include("/syrus-home/.local/share/mise", "/syrus-home/.elan")
+    end
+
     it "drops MySQL and points every Rails process at an external database when mysql is disabled" do
       docs, = render("mysql.enabled=false", "database.host=db.example.internal")
       web = docs.find { |d| d["kind"] == "Deployment" && d.dig("metadata", "name") == "syrus-web" }

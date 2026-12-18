@@ -129,7 +129,8 @@ dnsConfig:
 
 {{/*
 /syrus-home is a hostPath: make it writable by the rails user, then seed the
-mise toolchain the image ships so a fresh node does not reinstall it.
+mise toolchain and the Lean toolchain the image ships so a fresh node does not
+reinstall them. seed-lean only checks once a node's home has the toolchain.
 */}}
 {{- define "syrus.workerInitContainers" -}}
 initContainers:
@@ -150,6 +151,17 @@ initContainers:
   env:
   - name: TZ
     value: {{ .Values.timezone | quote }}
+  volumeMounts:
+  - mountPath: /syrus-home
+    name: worker-data
+- name: seed-lean
+  image: {{ printf "%s:%s" .Values.image.workerRepository (include "syrus.image" .) }}
+  command: ["/rails/bin/seed-lean-toolchain"]
+  env:
+  - name: TZ
+    value: {{ .Values.timezone | quote }}
+  - name: HOME
+    value: /syrus-home
   volumeMounts:
   - mountPath: /syrus-home
     name: worker-data

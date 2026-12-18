@@ -94,6 +94,9 @@ services:
       - syrus-data:/home/rails/.syrus
       - syrus-search:/home/rails/.syrus-search
       - syrus-mise-cache:/opt/mise
+      # The Lean toolchain, unpacked once from the image (3 GB) rather than
+      # on every container start.
+      - syrus-lean:/home/rails/.elan
       - syrus-plugins:/home/rails/.syrus-plugins:ro
       - ${SYRUS_BACKUP_HOST_PATH:-./local-backups}:/home/rails/.syrus-backups
     command: ["./bin/jobs"]
@@ -186,4 +189,5 @@ volumes:
   syrus-data:
   syrus-search:
   syrus-mise-cache:
+  syrus-lean:
   syrus-plugins:

@@ -292,7 +292,7 @@ containerExecution:
   registryAuthSecret: ""
   # -- [environment] Directories outside the workspace graders may read,
   # mounted read-only at the same path.
-  readOnlyPaths: /syrus-home/.local/share/mise
+  readOnlyPaths: /syrus-home/.local/share/mise,/syrus-home/.elan
   # -- [environment]
   affinity: {}
   # -- [environment]

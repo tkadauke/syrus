@@ -31,6 +31,12 @@ if [ -n "${SYRUS_MISE_GO_VERSION:-}" ] && [ -d "/opt/mise/installs/go/${SYRUS_MI
   /usr/local/bin/mise reshim go >/dev/null
 fi
 
+# Unpack the Lean toolchain the worker image ships into $HOME/.elan for the
+# formal grader. A no-op once it is there, and in an image without Lean.
+if [ "${SYRUS_ROLE:-}" = "worker" ] && [ -x ./bin/seed-lean-toolchain ]; then
+  ./bin/seed-lean-toolchain
+fi
+
 prepare_search_database() {
   if [ "${SYRUS_SKIP_SEARCH_PREPARE:-}" != "1" ]; then
     ./bin/rails syrus:prepare_search
