@@ -152,6 +152,32 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     expect(WorkUnits::Launcher).not_to have_received(:start!)
   end
 
+  # Regression: a claim taken mid-attempt was recorded and then never applied,
+  # so every later attempt -- retries included -- still ran as the creator, on
+  # the creator's provider account.
+  describe "a claim taken while an attempt was running" do
+    let!(:started) { blocked_workflow.tap { |workflow| workflow.update!(state: "running") } }
+
+    before { described_class.claim!(job: job, user: claimant) }
+
+    it "gives the next attempt to the claimant once the started one has ended" do
+      started.update!(state: "failed")
+      started.work_unit.mark_terminal!("failed")
+
+      retry_workflow = WorkUnits::Launcher.instantiate(kind: "retry", job: job)
+
+      expect(job.reload).to have_attributes(owner_user: claimant, agent_provider: "codex")
+      expect(retry_workflow).to have_attributes(user: claimant, provider_account: claimant_codex_account)
+      expect(retry_workflow.work_unit.work_intent.actor).to eq(claimant)
+      expect(started.reload.user).to eq(creator)
+    end
+
+    it "leaves ownership alone while the started attempt is still active" do
+      expect(described_class.apply_pending_claim!(job: job)).to be_nil
+      expect(job.reload.owner_user).to eq(creator)
+    end
+  end
+
   it "locks the workflow before deciding whether execution has started" do
     workflow = blocked_workflow
     service = described_class.new(job: job, execution_user: claimant)

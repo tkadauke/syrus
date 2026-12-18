@@ -262,6 +262,7 @@ module WorkUnits
     def instantiate
       WorkIntent.transaction(requires_new: true) do
         job.ensure_planned_execution_requirements!
+        JobExecutionOwnership.apply_pending_claim!(job: job)
         intent = find_or_create_intent!
         intent.lock! if idempotency_key.present?
         if (workflow = active_workflow_for(intent))
