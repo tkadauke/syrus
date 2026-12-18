@@ -67,6 +67,13 @@ spec:
         image: {{ .Values.image.repository }}:{{ $tag }}
         env:
         {{- include "syrus.railsEnv" . | nindent 8 }}
+        {{- if and .Values.oidc.issuer .Values.secrets.oidc }}
+        - name: OIDC_ISSUER
+          value: {{ .Values.oidc.issuer | quote }}
+        - name: OIDC_CLIENT_ID
+          value: {{ .Values.oidc.clientId | quote }}
+        {{- include "syrus.secretEnv" (dict "name" "OIDC_CLIENT_SECRET" "secret" .Values.secrets.oidc "key" "client_secret") | nindent 8 }}
+        {{- end }}
         - name: SYRUS_ROLE
           value: web
         - name: SYRUS_METRICS_PUBLIC

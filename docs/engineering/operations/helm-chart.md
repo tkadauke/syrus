@@ -56,6 +56,24 @@ addresses and the TLS secret name. This repository is public, so the real
 identifiers live in the environment's own values file in the infrastructure
 repository.
 
+To enable the bundled Authelia sign-in provider, set the issuer and the name
+of a Secret containing the client secret:
+
+```yaml
+oidc:
+  issuer: https://auth.example.internal
+  clientId: syrus
+secrets:
+  oidc: syrus-oidc
+```
+
+The Secret must contain a `client_secret` key. The chart adds `OIDC_ISSUER`,
+`OIDC_CLIENT_ID`, and an `OIDC_CLIENT_SECRET` Secret reference only to the web
+container, which serves the sign-in and callback routes. If either
+`oidc.issuer` or `secrets.oidc` is empty, it renders none of those variables
+and the provider remains unavailable. The plugin is bundled and enabled by
+default, so no additional plugin list or feature flag is required.
+
 There is exactly one revision value, `image.tag`: the commit SHA every Syrus
 image is tagged with (app, worker, git mirror). Continuous deploy changes
 nothing else.
