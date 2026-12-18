@@ -1004,6 +1004,9 @@ class PollPullRequestJob < ApplicationJob
       }.compact
     end
     reason = "CI failure diagnostics unavailable for #{head_sha[0, 7]}"
+    if failed_checks.any? { |check| (check[:actions_access] || check["actions_access"]).to_s == "forbidden" }
+      reason += ": GitHub refused access to the Actions logs; grant the GitHub App \"Actions: read\""
+    end
     @job.update!(landing_failure_reason: reason) unless @job.landing_failure_reason == reason
     Rails.logger.warn(
       "[PollPullRequestJob] #{@job.slug}: suppressing ci_failure repair for #{head_sha[0, 7]} " \

@@ -52,6 +52,9 @@ RSpec.describe "API: /api/v1/app/admin/github_app", type: :request do
     expect(manifest.dig("default_permissions", "issues")).to eq("write")
     expect(manifest.dig("default_permissions", "pull_requests")).to eq("write")
     expect(manifest.dig("default_permissions", "metadata")).to eq("read")
+    # CI repair reads Actions job logs; on a private repository GitHub refuses
+    # them without this permission.
+    expect(manifest.dig("default_permissions", "actions")).to eq("read")
     expect(manifest).not_to have_key("hook_attributes")
     expect(manifest.to_json).not_to include("github_app/webhook")
   end

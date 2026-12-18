@@ -9,6 +9,7 @@
     "pull_requests": "write",
     "contents": "write",
     "checks": "read",
+    "actions": "read",
     "statuses": "read",
     "metadata": "read"
   }

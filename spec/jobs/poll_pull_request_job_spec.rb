@@ -1289,6 +1289,33 @@ RSpec.describe PollPullRequestJob, :ci_only do
       expect(job.landing_failure_reason).to eq("CI failure diagnostics unavailable for #{sha[0, 7]}")
     end
 
+    # Regression: a private repository's Actions jobs 403 when the GitHub App
+    # lacks "Actions: read" (public ones are readable regardless), and the
+    # skip reason gave no hint that a permission was the cause.
+    it "names the missing Actions permission when GitHub refuses the job" do
+      stub_check_runs(sha, [
+        { name: "rspec", status: "completed", conclusion: "failure",
+          html_url: "https://github.com/acme/widgets/actions/runs/99/job/123",
+          output: { summary: nil, text: nil } }
+      ])
+      stub_request(:get, "https://api.github.com/repos/acme/widgets/actions/jobs/123")
+        .with(query: hash_including({}))
+        .to_return(
+          status: 403,
+          headers: { "Content-Type" => "application/json" },
+          body: { message: "Resource not accessible by integration" }.to_json
+        )
+
+      expect {
+        described_class.perform_now(job.id)
+      }.not_to change { job.workflows.where(trigger_kind: "ci_failure").count }
+
+      expect(job.reload.landing_failure_reason).to eq(
+        "CI failure diagnostics unavailable for #{sha[0, 7]}: " \
+        "GitHub refused access to the Actions logs; grant the GitHub App \"Actions: read\""
+      )
+    end
+
     it "dispatches a rebase instead of CI repair when the PR is behind its base" do
       allow_any_instance_of(RepositoryBareClone).to receive(:commits_behind).and_return(3)
       stub_check_runs(sha, [

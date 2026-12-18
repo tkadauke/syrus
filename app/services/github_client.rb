@@ -1233,7 +1233,13 @@ class GithubClient
     end
 
     metadata.compact
-  rescue Octokit::NotFound, Octokit::Forbidden, Octokit::Unauthorized => e
+  rescue Octokit::Forbidden => e
+    # A public repository's Actions jobs are readable by anyone, so a missing
+    # "Actions: read" permission only shows up on private ones. Say so, rather
+    # than leaving the check looking like it simply had no output.
+    Rails.logger.warn("[GithubClient] could not inspect Actions job #{repo_slug}/#{job_id}: #{e.message}")
+    { actions_access: "forbidden" }
+  rescue Octokit::NotFound, Octokit::Unauthorized => e
     Rails.logger.warn("[GithubClient] could not inspect Actions job #{repo_slug}/#{job_id}: #{e.message}")
     {}
   end
