@@ -111,18 +111,35 @@ module RuntimeSessions
     # Another operation on the session is still within its deadline (F147).
     class AlreadyActive < StandardError; end
 
+    BACKGROUND_THREADS = Set.new
+    BACKGROUND_THREADS_LOCK = Mutex.new
+
+    # The provider call, its heartbeat and a late completion run on threads
+    # that outlive #call by design. Listing them lets the test suite drain
+    # them between examples, so one example's provider never writes into the
+    # next example's database state (spec/support/runtime_operation_threads.rb).
+    def self.background_threads
+      BACKGROUND_THREADS_LOCK.synchronize do
+        BACKGROUND_THREADS.select!(&:alive?)
+        BACKGROUND_THREADS.to_a
+      end
+    end
+
     def call(on_superseded: nil, &provider_call)
       operation = begin_operation!
       queue = Queue.new
-      heartbeat_thread = start_heartbeat(operation)
-      thread = Thread.new do
+      stop_heartbeat = Queue.new
+      heartbeat_thread = start_heartbeat(operation, stop_heartbeat)
+      thread = background do
         ActiveRecord::Base.connection_pool.with_connection do
           queue << [ :succeeded, call_provider_with_control(&provider_call) ]
         end
       rescue Exception => error # rubocop:disable Lint/RescueException
         queue << [ :failed, error ]
       ensure
-        heartbeat_thread.kill
+        # Signalled, never killed: a kill can land inside the heartbeat's
+        # row-lock transaction and leave its connection mid-transaction.
+        stop_heartbeat << true
         heartbeat_thread.join
       end
 
@@ -132,7 +149,7 @@ module RuntimeSessions
       end
 
       mark_timed_out!(operation)
-      Thread.new do
+      background do
         thread.join
         status, value = queue.pop
         ActiveRecord::Base.connection_pool.with_connection { finish(operation, status, value, late: true, on_superseded: on_superseded) }
@@ -345,16 +362,24 @@ module RuntimeSessions
       false
     end
 
-    def start_heartbeat(operation)
-      Thread.new do
-        loop do
-          sleep HEARTBEAT_INTERVAL
+    def start_heartbeat(operation, stop)
+      background do
+        until stop.pop(timeout: HEARTBEAT_INTERVAL.to_f)
           alive = ActiveRecord::Base.connection_pool.with_connection do
             touch_heartbeat(operation.fetch("id"))
           end
           break unless alive
         end
       end
+    end
+
+    def background(&block)
+      thread = Thread.new(&block)
+      BACKGROUND_THREADS_LOCK.synchronize do
+        BACKGROUND_THREADS.select!(&:alive?)
+        BACKGROUND_THREADS << thread
+      end
+      thread
     end
 
     def touch_heartbeat(operation_id)
