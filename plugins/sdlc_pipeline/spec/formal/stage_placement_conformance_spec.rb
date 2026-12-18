@@ -57,6 +57,12 @@ RSpec.describe "StagePlacement model conformance" do
         [ job.id, example ]
       end
 
+      # Placement is the contract under test. Load the complete persisted
+      # fixture once instead of making every drill-down page repeat the same
+      # visibility query and Active Record materialization.
+      loaded_jobs = Job.where(repository_id: repository.id).includes(:epic, :deployment_stage_statuses).to_a
+      allow_any_instance_of(SdlcPipeline::Projection).to receive(:load_jobs).and_return(loaded_jobs)
+
       keys = SdlcPipeline::Projection.new(repository:, user:).call.fetch(:stages).map { |stage| stage.fetch(:key) }
       placements = keys.flat_map do |key|
         page = 1
