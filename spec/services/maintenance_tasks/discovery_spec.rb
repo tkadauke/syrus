@@ -47,6 +47,30 @@ RSpec.describe MaintenanceTasks::Discovery do
     expect { described_class.call }.not_to change(MaintenanceTask, :count)
   end
 
+  it "does not rerun detectors for tasks already running or deliberately dismissed" do
+    %w[running dismissed].each do |state|
+      task = MaintenanceTask.create!(
+        definition_key: "stub_backfill",
+        task_key: "detector:stub_backfill",
+        state: state,
+        recurrence: "one_off",
+        category: "backfill",
+        title: "Stub backfill",
+        summary: "A stub backfill for discovery specs.",
+        trigger_kind: "detector",
+        trigger_key: "stub_backfill",
+        required_role: "admin",
+        total_units: 5
+      )
+      expect(definition).not_to receive(:pending?)
+
+      described_class.call
+
+      expect(task.reload.state).to eq(state)
+      task.destroy!
+    end
+  end
+
   it "revives a completed detector task when work appears again" do
     task = MaintenanceTask.create!(
       definition_key: "stub_backfill",
