@@ -1124,6 +1124,45 @@ RSpec.describe PollPullRequestJob, :ci_only do
       end
     end
 
+    # Regression: a stacked child's base is its parent's PR branch, and health
+    # is only ever recorded for the default branch, so the base was never
+    # "known healthy" and the child's own CI failures were never repaired.
+    # The parent's settled check snapshot at that exact base is the evidence.
+    context "when the PR is stacked on a parent PR" do
+      let!(:parent) do
+        Factories.job_record(
+          repository: repository, issue_number: 41, state: "approved",
+          pr_number: 41, branch_name: "syrus/parent",
+          pr_checks_sha: base_sha, pr_checks_state: "unknown", pr_checks_failing_names: []
+        )
+      end
+
+      before do
+        repository.update!(main_branch_health_enabled: true)
+        job.update!(parent_job: parent)
+        stub_check_runs(sha, [
+          { name: "checks", status: "completed", conclusion: "failure",
+            html_url: "https://github.com/acme/widgets/runs/300", output: { summary: "bundle install failed" } }
+        ])
+      end
+
+      it "repairs the child's failure when the parent's checks are clean at the base" do
+        expect(job.effective_base_branch).to eq("syrus/parent")
+
+        expect {
+          described_class.perform_now(job.id)
+        }.to change { job.workflows.where(trigger_kind: "ci_failure").count }.by(1)
+      end
+
+      it "still suppresses repair when the parent fails the same check" do
+        parent.update!(pr_checks_state: "failing", pr_checks_failing_names: [ "checks" ])
+
+        expect {
+          described_class.perform_now(job.id)
+        }.not_to change { job.workflows.where(trigger_kind: "ci_failure").count }
+      end
+    end
+
     it "instantiates a CiFailure workflow with failed_checks + head_sha as artifacts" do
       rspec_log = Rails.root.join("spec/fixtures/ci_logs/rspec_failure.log").read
       stub_check_runs(sha, [

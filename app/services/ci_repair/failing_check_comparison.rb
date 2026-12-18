@@ -42,12 +42,14 @@ module CiRepair
       end
 
       # A stacked base is its parent PR branch, which main-health polling never
-      # evaluates. Prefer that parent's check snapshot at the start gate so a
-      # failure already red on the parent is not misclassified as introduced.
-      # The poller keeps its historical newest-main fallback by leaving this
-      # option disabled.
-      if stacked_parent_fallback && job.parent_job&.pr_checks_failing_names.present?
-        return normalize(job.parent_job.pr_checks_failing_names)
+      # evaluates, so the parent's own check snapshot is the only evidence
+      # about it: a failure already red on the parent is not introduced here.
+      # A settled snapshot taken at exactly this base with nothing failing is
+      # evidence too -- the base is clean -- and without it a stacked child's
+      # own failures could never be told apart from inherited ones.
+      if stacked_parent_fallback && (parent = job.parent_job)
+        return normalize(parent.pr_checks_failing_names) if parent.pr_checks_failing_names.present?
+        return [] if settled_clean_at_base?(parent)
       end
 
       latest = BaseBranchHealth.checks.where(
@@ -55,6 +57,12 @@ module CiRepair
         branch: job.effective_base_branch
       ).order(id: :desc).first
       latest && normalize(check_names(latest))
+    end
+
+    # "unknown" is what a poll records when the head has no checks at all.
+    def settled_clean_at_base?(parent)
+      parent.pr_checks_sha.present? && parent.pr_checks_sha == base_sha &&
+        parent.pr_checks_state.to_s.in?(%w[passing unknown])
     end
 
     def ci_evidence?(check)

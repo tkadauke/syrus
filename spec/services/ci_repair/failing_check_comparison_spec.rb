@@ -91,4 +91,39 @@ RSpec.describe CiRepair::FailingCheckComparison do
 
     expect(described_class.call(job: job, base_sha: "parent-head")).to eq([ "rspec" ])
   end
+
+  # Regression: a stacked child's base is its parent's PR branch, which never
+  # gets a health record. With the parent's checks settled and clean at that
+  # very SHA, the child's own failures are introduced -- before, nothing could
+  # say so and the child's CI repair was suppressed for good.
+  context "with a stacked parent whose checks were read at the base" do
+    def parent_with(state:, sha: "parent-head", failing: [])
+      Factories.job_record(
+        repository: repository, issue_number: 41,
+        pr_checks_sha: sha, pr_checks_state: state, pr_checks_failing_names: failing
+      )
+    end
+
+    %w[passing unknown].each do |state|
+      it "treats a #{state} parent snapshot at the base as a clean base" do
+        job.update!(parent_job: parent_with(state: state))
+
+        expect(
+          described_class.call(job: job, base_sha: "parent-head", stacked_parent_fallback: true)
+        ).to eq(%w[rspec frontend])
+      end
+    end
+
+    it "does not trust a pending parent snapshot" do
+      job.update!(parent_job: parent_with(state: "pending"))
+
+      expect(described_class.call(job: job, base_sha: "parent-head", stacked_parent_fallback: true)).to be_nil
+    end
+
+    it "does not trust a parent snapshot taken at another SHA" do
+      job.update!(parent_job: parent_with(state: "passing", sha: "older-head"))
+
+      expect(described_class.call(job: job, base_sha: "parent-head", stacked_parent_fallback: true)).to be_nil
+    end
+  end
 end

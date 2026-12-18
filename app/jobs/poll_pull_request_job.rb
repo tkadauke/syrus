@@ -779,7 +779,7 @@ class PollPullRequestJob < ApplicationJob
   # another API call: `cache_pr_checks_state` wrote `pr_checks_failing_names`
   # earlier in this same `react_to_ci_failures` pass.
   def introduced_failing_check_names(base_sha)
-    CiRepair::FailingCheckComparison.call(job: @job, base_sha: base_sha)
+    CiRepair::FailingCheckComparison.call(job: @job, base_sha: base_sha, stacked_parent_fallback: true)
   end
 
   def pr_base_sha
