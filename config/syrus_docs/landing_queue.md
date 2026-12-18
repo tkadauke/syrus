@@ -369,13 +369,12 @@ red and its equivalent grader green on the same commit, and the gate will
 believe the narrower suite. A deployment that cannot run its full grader set
 itself should stay on `all`; that is what the default is for.
 
-One consequence worth stating: CI repair for an approved Epic child is deferred
-to the merge train,
-on the premise that the train grades the integration branch and repairs it
-there. While the checks gate held those members out of the queue, that premise
-could not hold — repair waited for a train that the gate prevented from
-starting. On `none` the train starts and `landing_fix` is what repairs the
-members, which is what the deferral always assumed.
+CI repair for an approved Epic child depends on this setting. On `none`, a
+child's red checks do not hold the merge train, so its repair is left to the
+train: it grades the integration branch and `landing_fix` repairs the members
+there. On `all` and `own_only` the train cannot start while a member's checks
+are red, so the child repairs its own CI with a `ci_failure` workflow, and the
+train starts once the checks pass.
 
 ## Validation manifest and main-grading parity
 

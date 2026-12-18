@@ -1369,7 +1369,7 @@ models:
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: blockage_for
-    sha: 76bb392972dd18dc
+    sha: c88416c9b388b811
   - path: app/models/workflow_warning.rb
     owner: WorkflowWarning
     method: self.holding_automation_ids
@@ -2572,7 +2572,7 @@ models:
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: blockage_for
-    sha: 76bb392972dd18dc
+    sha: c88416c9b388b811
   - path: app/services/merge_train_dispatcher.rb
     owner: MergeTrainDispatcher
     method: blocker_reason

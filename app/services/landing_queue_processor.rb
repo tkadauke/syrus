@@ -936,11 +936,11 @@ class LandingQueueProcessor
     # suite, deciding whether work may land. A deployment whose graders cannot
     # run everything locally should leave it on; that is what it is for.
     #
-    # It is also what deadlocked Epic children: CI repair for an approved Epic
-    # child is deferred to the merge train (see
-    # PollPullRequestJob#ci_repair_deferred_to_epic_merge_train?), while the
-    # train could not start because the member was held here. Repair waited for
-    # the train, the train waited for the repair.
+    # Under this gate an approved Epic child repairs its own CI instead of
+    # waiting for the merge train (see
+    # PollPullRequestJob#ci_repair_deferred_to_epic_merge_train?): the train
+    # cannot start while the member is held here, so deferring the repair to it
+    # deadlocked the Epic.
     if job.repository.pr_checks_gate_landing?
       if no_effective_ci_repair?(job) && job.pr_checks_state.in?(%w[failing pending])
         return blocked({ key: "ci_repair_no_effective_change", params: { slug: job.slug } })

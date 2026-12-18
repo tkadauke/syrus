@@ -695,10 +695,16 @@ class PollPullRequestJob < ApplicationJob
     true
   end
 
+  # An approved Epic child's CI is repaired on the merge train's integration
+  # branch -- but only where PR checks do not gate landing. Under the gate,
+  # MergeTrainDispatcher will not start a train while a member's checks are
+  # red, so deferring there left the repair waiting for the train and the
+  # train waiting for the repair, indefinitely.
   def ci_repair_deferred_to_epic_merge_train?
     return false if @manual
     return false if @job.main_branch_repair?
     return false unless @job.approved? && @job.epic_id.present?
+    return false if @job.repository.pr_checks_gate_landing?
 
     Rails.logger.info("[PollPullRequestJob] #{@job.slug}: ci_failure deferred to Epic merge train")
     true

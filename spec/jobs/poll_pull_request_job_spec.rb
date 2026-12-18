@@ -1406,7 +1406,8 @@ RSpec.describe PollPullRequestJob, :ci_only do
       }.to change { job.workflows.where(trigger_kind: "ci_failure").count }.by(1)
     end
 
-    it "defers autonomous CI repair for approved Epic children to the merge train" do
+    it "defers autonomous CI repair for approved Epic children to the merge train when checks do not gate landing" do
+      repository.update!(pr_check_gate: "none")
       epic = Factories.epic(user: user, repository: repository, state: "in_progress")
       job.update!(epic: epic)
       stub_check_runs(sha, [
@@ -1419,6 +1420,25 @@ RSpec.describe PollPullRequestJob, :ci_only do
       }.not_to change { job.workflows.where(trigger_kind: "ci_failure").count }
 
       expect(job.reload.last_ci_handled_sha).to be_nil
+    end
+
+    # Regression: under the PR-check gate the merge train refuses to start
+    # while a member's checks are red, so deferring the member's repair to
+    # that train deadlocked the Epic. The Job repairs its own CI instead.
+    %w[all own_only].each do |gate|
+      it "repairs an approved Epic child's CI itself when checks gate landing (#{gate})" do
+        repository.update!(pr_check_gate: gate)
+        epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+        job.update!(epic: epic)
+        stub_check_runs(sha, [
+          { name: "test", status: "completed", conclusion: "failure",
+            html_url: "u", output: { summary: "fail" } }
+        ])
+
+        expect {
+          described_class.perform_now(job.id)
+        }.to change { job.workflows.where(trigger_kind: "ci_failure").count }.by(1)
+      end
     end
 
     it "suppresses duplicate CI repairs from WorkIntent payload artifacts when Workflow artifacts are missing" do
