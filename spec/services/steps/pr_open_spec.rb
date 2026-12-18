@@ -2134,4 +2134,67 @@ RSpec.describe Steps::PrOpen, :ci_only do
       end
     end
   end
+
+  # Regression: the PR was always authored with the creator's token. A creator
+  # who is not a collaborator on the repository -- a Job claimed from them, say
+  # -- got a 422 on every attempt, so the Job could never open its PR.
+  describe "authoring the pull request" do
+    let(:run) do
+      pr_open_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, state: "running", iteration: pr_open_step.iteration)
+    end
+    let(:handler) { described_class.new(run) }
+    let(:workspace) { instance_double(WorkflowWorkspace, branch_name: "syrus/direct-#{job.id}") }
+    let(:author_client) { instance_double(GithubClient) }
+    let(:app_client) { instance_double(GithubClient) }
+    let(:author_opener) { instance_double(PullRequestOpener) }
+    let(:app_opener) { instance_double(PullRequestOpener) }
+    let(:not_collaborator) do
+      Octokit::UnprocessableEntity.new(
+        method: :post, url: "https://api.github.com/repos/#{repository.slug}/pulls", status: 422,
+        body: { message: "Validation Failed", errors: [ { resource: "Issue", code: "custom", message: "must be a collaborator" } ] }.to_json,
+        response_headers: { "content-type" => "application/json" }
+      )
+    end
+
+    before do
+      allow(handler).to receive(:workspace).and_return(workspace)
+      allow(handler).to receive(:pr_base_branch).and_return("main")
+      allow(GithubClient).to receive(:for_authorship).with(repository: repository, job: job).and_return(author_client)
+      allow(GithubClient).to receive(:for).with(repository: repository, user: job.user).and_return(app_client)
+      allow(PullRequestOpener).to receive(:new).with(repository, client: author_client).and_return(author_opener)
+      allow(PullRequestOpener).to receive(:new).with(repository, client: app_client).and_return(app_opener)
+      allow(author_opener).to receive(:open).and_raise(not_collaborator)
+      allow(app_opener).to receive(:open).and_return(77)
+      allow(job).to receive(:bot_authored_pull_request?).and_return(false)
+    end
+
+    it "opens the PR as the GitHub App when the creator is not a collaborator" do
+      allow(repository).to receive(:app_credential_active?).and_return(true)
+
+      expect(handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")).to eq(77)
+    end
+
+    it "keeps the refusal when there is no App credential to fall back to" do
+      allow(repository).to receive(:app_credential_active?).and_return(false)
+
+      expect {
+        handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")
+      }.to raise_error(Octokit::UnprocessableEntity, /must be a collaborator/)
+      expect(app_opener).not_to have_received(:open)
+    end
+
+    it "does not retry other validation failures as the App" do
+      allow(repository).to receive(:app_credential_active?).and_return(true)
+      allow(author_opener).to receive(:open).and_raise(Octokit::UnprocessableEntity.new(
+        method: :post, url: "https://api.github.com/repos/#{repository.slug}/pulls", status: 422,
+        body: { message: "No commits between main and syrus/direct-1" }.to_json,
+        response_headers: { "content-type" => "application/json" }
+      ))
+
+      expect {
+        handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")
+      }.to raise_error(Octokit::UnprocessableEntity)
+      expect(app_opener).not_to have_received(:open)
+    end
+  end
 end

@@ -602,17 +602,7 @@ module Steps
     def open_pr
       title, body = pr_title_and_body
       target_repo = job.effective_target_repository
-      opener_client = GithubClient.for_authorship(repository: target_repo, job: job)
-      pr_number = PullRequestOpener.new(
-        target_repo,
-        client: opener_client
-      ).open(
-        branch: workspace.branch_name,
-        title: title,
-        body: body,
-        job: job,
-        base: pr_base_branch
-      )
+      pr_number = open_pull_request_as_author(target_repo, title: title, body: body)
       log("pr_open: opened PR ##{pr_number} (#{title.inspect})")
       job.update!(
         pr_number: pr_number,
@@ -624,6 +614,37 @@ module Steps
       refresh_stack_footer
     rescue Octokit::UnprocessableEntity => e
       raise_pr_open_unprocessable!(e)
+    end
+
+    # A PR is authored by the Job's creator where they have a token. GitHub
+    # refuses a pull request from someone who is not a collaborator on the
+    # target repository -- a Job proposed by such a user, or claimed from one,
+    # could otherwise never open its PR however often it was retried. Where the
+    # repository has an active App credential, the App opens it instead, as it
+    # already does for a creator with no token.
+    def open_pull_request_as_author(target_repo, title:, body:)
+      open_with = lambda do |client|
+        PullRequestOpener.new(target_repo, client: client).open(
+          branch: workspace.branch_name,
+          title: title,
+          body: body,
+          job: job,
+          base: pr_base_branch
+        )
+      end
+
+      begin
+        open_with.call(GithubClient.for_authorship(repository: target_repo, job: job))
+      rescue Octokit::UnprocessableEntity => e
+        raise unless author_not_collaborator?(e) && !job.bot_authored_pull_request? && target_repo.app_credential_active?
+
+        log("pr_open: GitHub refused the PR from the Job creator's account (not a collaborator on #{target_repo.slug}); opening it as the GitHub App")
+        open_with.call(GithubClient.for(repository: target_repo, user: job.user))
+      end
+    end
+
+    def author_not_collaborator?(error)
+      error.message.to_s.match?(/must be a collaborator/i)
     end
 
     # Additive write alongside the legacy pr_number/pr_repository_id columns
