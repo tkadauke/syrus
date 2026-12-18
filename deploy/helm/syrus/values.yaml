@@ -56,6 +56,13 @@ app:
   # -- [environment] Opaque nonce; changing it restarts every Rails pod.
   rolloutRestartToken: ""
 
+oidc:
+  # -- [environment] Authelia OpenID Connect issuer URL. Empty disables the
+  # sign-in provider and renders no OIDC environment variables.
+  issuer: ""
+  # -- [environment] Authelia OpenID Connect client identifier.
+  clientId: syrus
+
 # -- [environment] Secret names. The keys inside each Secret are the chart's
 # contract and are fixed:
 #   rails:     master_key, secret_key_base
@@ -64,6 +71,7 @@ app:
 #   sccache:   access_key_id, secret_access_key
 #   gitMirror: token
 #   containerExecution: token
+#   oidc:      client_secret
 secrets:
   rails: syrus-rails
   mysql: syrus-mysql-password
@@ -71,6 +79,7 @@ secrets:
   sccache: syrus-sccache
   gitMirror: syrus-git-mirror-token
   containerExecution: syrus-exec-broker-token
+  oidc: ""
 
 # -- [environment] Attachment storage (S3-compatible).
 s3:
