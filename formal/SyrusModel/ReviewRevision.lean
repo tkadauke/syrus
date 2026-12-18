@@ -15,6 +15,11 @@ approval lands on the current diff (`approvePersist`). A blank
 `expected_revision` (`none`) skips the check: it is opt-in; only the Review
 workspace sends it (the Job page, CLI and MCP paths do not).
 
+The controller first applies its review-authorization gate. A denied request
+returns without calling `ApprovalCommand`; an authorized request has the same
+revision behavior modelled below (`controllerApprove`). Execution ownership is
+therefore not an additional precondition for applying a review decision.
+
 The revision is `Job#entity_revision` (`Revisionable`): incremented on every
 save of the Job row. Callback-skipping writes (`update_column(s)`) leave it
 unchanged; the ones on Job touch only post-landing fields (`landed_sha`,
@@ -119,6 +124,17 @@ def approvePersist (expected : Option Nat) (applied : Bool) (current : JobState)
   else match expected with
     | none => .approved current.diff
     | some r => if current.revision = r then .approved current.diff else .stale
+
+/-- The approve endpoint's review-authorization gate around
+    `ApprovalCommand#persist`. `authorized` is the result of `JobPolicy#review?`;
+    a denied request returns before the command can act. -/
+def controllerApprove (authorized : Bool) (expected : Option Nat) (applied : Bool)
+    (current : JobState) : Option Outcome :=
+  if authorized then some (approvePersist expected applied current) else none
+
+theorem denied_approve_does_not_act (expected : Option Nat) (applied : Bool)
+    (current : JobState) : controllerApprove false expected applied current = none := by
+  rfl
 
 /-- The controller's inline check before the fix; `applied` is
     `Jobs::ApprovalCommand.applied?` read at check time, before the lock. -/
