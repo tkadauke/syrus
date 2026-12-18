@@ -102,7 +102,7 @@ RSpec.describe "bin/deploy" do
   # an operator's machine, loads no Rails, and a web pod has no business
   # holding the code that replaces it.
   it "is excluded from the application's autoload paths" do
-    application = File.read(File.join(root, "config/application.rb"))
+    application = File.read(File.join(root, "config/application.rb"), encoding: "UTF-8")
 
     expect(application).to match(/autoload_lib\(ignore: %w\[[^\]]*\bdeploy\b/)
   end
@@ -112,7 +112,7 @@ RSpec.describe "bin/deploy" do
   # has to work on.
   it "loads nothing from Rails" do
     offenders = Dir[File.join(root, "lib/deploy/*.rb")].select do |path|
-      code = File.readlines(path).grep_v(/\A\s*#/).join
+      code = File.readlines(path, encoding: "UTF-8").grep_v(/\A\s*#/).join
       code.match?(/\bRails\.|ActiveSupport|require ["']rails/)
     end
 

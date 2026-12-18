@@ -5,7 +5,7 @@ require_relative "deploy_helper"
 # The knobs an operator reaches for when a deploy stalls have to be
 # discoverable without reading the implementation.
 RSpec.describe ".env.example deploy knobs" do
-  subject(:env_example) { File.read(File.join(DeploySpec::ROOT, ".env.example")) }
+  subject(:env_example) { File.read(File.join(DeploySpec::ROOT, ".env.example"), encoding: "UTF-8") }
 
   it "documents both migration budgets with their defaults" do
     expect(env_example).to include("MIGRATION_START_TIMEOUT=5m")
