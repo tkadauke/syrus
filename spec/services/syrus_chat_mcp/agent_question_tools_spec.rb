@@ -38,7 +38,7 @@ RSpec.describe "workflow question chat tools", :full_chat_access do
     expect(answered).to be_error
   end
 
-  it "does not allow a read-only repository member to answer, but allows a writer" do
+  it "does not allow repository members who do not own execution to answer" do
     reader = Factories.user
     writer = Factories.user
     repository.repository_memberships.create!(user: reader, role: "read")
@@ -52,8 +52,8 @@ RSpec.describe "workflow question chat tools", :full_chat_access do
     )
 
     expect(denied).to be_error
-    expect(allowed).not_to be_error
-    expect(question.reload).to have_attributes(answers: [ "Careful" ], answered_by: writer)
+    expect(allowed).to be_error
+    expect(question.reload).to have_attributes(answers: nil, answered_by: nil)
   end
 
   it "preloads runs and jobs for a batch instead of querying per question" do

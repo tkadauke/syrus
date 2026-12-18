@@ -452,7 +452,7 @@ RSpec.describe "App API job run commands", type: :request do
     expect(workflow.reload.artifact("replay_context")).to include("Operator guidance", "List GitMergeDrivers in the host surface.")
   end
 
-  it "allows a repository writer to retry a failed step on another user's job" do
+  it "forbids a repository writer from retrying a failed step on another user's job" do
     writer = Factories.user
     RepositoryMembership.create!(repository: repo, user: writer, role: "write")
     workflow = job.workflows.last
@@ -463,10 +463,9 @@ RSpec.describe "App API job run commands", type: :request do
 
     expect {
       post app_job_path("/workflows/#{workflow.id}/retry_step"), as: :json
-    }.to change { failed_step.reload.runs.count }.by(1)
-      .and have_enqueued_job(RunJob)
+    }.not_to change { failed_step.reload.runs.count }
 
-    expect(response).to have_http_status(:ok)
+    expect(response).to have_http_status(:forbidden)
   end
 
   it "forbids a repository reader from retrying a failed step on another user's job" do
