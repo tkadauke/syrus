@@ -12,6 +12,10 @@ module MaintenanceTasks
 
     def reconcile_definition(definition)
       task = existing_task_for(definition)
+      # A runner owns active work, while dismissal is an operator decision.
+      # Re-running detectors in either state cannot change the task and may
+      # repeat an expensive historical-table scan on every discovery tick.
+      return if task&.state.in?(%w[running dismissed])
 
       if definition.pending?
         ensure_pending_task(definition, task)
