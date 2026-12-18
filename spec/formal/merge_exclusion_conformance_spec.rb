@@ -92,7 +92,7 @@ RSpec.describe "MergeExclusion model conformance" do
   def emergency!(index)
     chat = ChatSession.create!(user: user, repository: repository, mode: "coding", coding_checkout_branch: "syrus/emergency-#{index}")
     job = Factories.job(user: user, repository: repository, state: "coding", linked_chat_id: chat.id,
-      branch_name: "syrus/emergency-#{index}", issue_title: "Fix the incident")
+      branch_name: "syrus/emergency-#{index}", issue_title: "Fix the incident", pr_number: 900)
     stub_repository_history(repository, base: "main", head: job.branch_name, commits: [ { sha: "abc123" } ], merge_base_sha: "base")
     allow(client).to receive(:pull_request).with("acme/widgets", 900, bypass_cache: true).and_return(OpenStruct.new(
       mergeable: true,
@@ -152,8 +152,10 @@ RSpec.describe "MergeExclusion model conformance" do
     allow(Feature).to receive(:emergency_land_enabled?).and_return(true)
     allow(GithubClient).to receive(:for).and_return(client)
     allow(client).to receive(:access_token).and_return("token")
-    allow(client).to receive(:open_pull_request_for_head).and_return(nil)
-    allow(client).to receive(:create_pull_request).and_return(OpenStruct.new(number: 900))
+    # Merge-lock conformance starts from an existing PR. PR creation has its
+    # own coverage and repeating it for every schedule only exercises model
+    # callbacks before the first lock event.
+    expect(client).not_to receive(:create_pull_request)
     allow(client).to receive(:merge_pull_request) do
       event!("acquire")
       event!("write")
