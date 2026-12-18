@@ -227,6 +227,9 @@ export function jobDetailPayload(overrides: Record<string, unknown> = {}) {
     },
     actions: {
       can_write: true,
+      can_manage_execution: true,
+      can_review: true,
+      can_administer: false,
       can_start: false,
       can_release_from_backlog: false,
       can_poll_feedback: true,

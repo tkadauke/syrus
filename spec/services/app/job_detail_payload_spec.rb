@@ -34,12 +34,62 @@ RSpec.describe App::JobDetailPayload do
   it "resolves configured agent providers once while building actions" do
     job = Factories.job_record(user: user, repository: repo, state: "queued")
     job.user = user
-    allow(user).to receive(:configured_agent_providers).once.and_return(%w[claude codex])
+    allow(job.owner_user || user).to receive(:configured_agent_providers).once.and_return(%w[claude codex])
 
     actions = described_class.actions_payload(job: job, user: user).fetch(:actions)
 
     expect(actions[:feedback_agent_options]).to eq([ "codex" ])
     expect(actions[:rebase_agent_options]).to eq([ "codex" ])
+  end
+
+  it "separates execution management, review, claiming, and administration for a repository writer" do
+    Factories.user(admin: true)
+    writer = Factories.user
+    RepositoryMembership.create!(repository: repo, user: writer, role: "write")
+    job = Factories.job_record(user: user, repository: repo, state: "implemented")
+
+    actions = described_class.actions_payload(job: job, user: writer).fetch(:actions)
+
+    expect(actions).to include(
+      can_manage_execution: false,
+      can_review: true,
+      can_claim: true,
+      can_administer: false,
+      can_approve: true,
+      can_retry: false,
+      can_manage_tags: false
+    )
+  end
+
+  it "offers review without claiming or execution management to a read-tier final-say approver" do
+    Factories.user(admin: true)
+    reviewer = Factories.user
+    RepositoryMembership.create!(repository: repo, user: reviewer, role: "read")
+    RepositoryFinalApprover.create!(repository: repo, user: reviewer)
+    repo.update!(review_policy: "final_say")
+    job = Factories.job_record(user: user, repository: repo, state: "implemented")
+
+    actions = described_class.actions_payload(job: job, user: reviewer).fetch(:actions)
+
+    expect(actions).to include(
+      can_manage_execution: false,
+      can_review: true,
+      can_claim: false,
+      can_approve: true
+    )
+  end
+
+  it "updates execution capabilities when effective ownership changes" do
+    Factories.user(admin: true)
+    new_owner = Factories.user
+    RepositoryMembership.create!(repository: repo, user: new_owner, role: "read")
+    job = Factories.job_record(user: user, repository: repo, state: "queued")
+
+    expect(described_class.actions_payload(job: job, user: new_owner).dig(:actions, :can_manage_execution)).to be(false)
+
+    job.update!(owner_user: new_owner)
+
+    expect(described_class.actions_payload(job: job.reload, user: new_owner).dig(:actions, :can_manage_execution)).to be(true)
   end
 
   it "reports unlanding unavailable and omits the action path when the flag is off" do

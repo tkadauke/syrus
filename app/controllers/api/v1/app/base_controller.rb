@@ -216,15 +216,21 @@ module Api
           render_error("forbidden", I18n.t("api.base.admin_forbidden"), status: :forbidden)
         end
 
-        # Shared gate for Job mutation actions (approve, retry, cancel,
-        # submit chat feedback, priority/provider-setting changes): the
-        # creator, a global admin, or a write-tier-or-higher
-        # RepositoryMembership on the Job's repository. Callers typically
+        # Shared gate for execution/configuration mutations. Review, claim,
+        # and administration endpoints use their narrower policy predicates.
+        # Callers typically
         # find the job through the wider, repository-membership-based
         # JobPolicy::Scope first (so a visible-but-not-writable Job 403s
         # here instead of 404ing at the finder).
         def authorize_job_mutation!(job)
-          return true if JobPolicy.new(Current.user, job).write?
+          return true if JobPolicy.new(Current.user, job).manage_execution?
+
+          render_error("forbidden", I18n.t("api.base.job_mutation_forbidden"), status: :forbidden)
+          false
+        end
+
+        def authorize_job_review!(job)
+          return true if JobPolicy.new(Current.user, job).review?
 
           render_error("forbidden", I18n.t("api.base.job_mutation_forbidden"), status: :forbidden)
           false

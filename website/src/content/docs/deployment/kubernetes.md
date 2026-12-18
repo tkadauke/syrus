@@ -99,6 +99,24 @@ The chart should expose, at minimum, values for:
 - Worker resource requests and limits. Agent runs can be memory- and
   network-heavy compared with ordinary Rails requests.
 
+## Authelia sign-in
+
+The bundled Authelia sign-in provider can be enabled for the web deployment
+with an OpenID Connect issuer and a Kubernetes Secret:
+
+```yaml
+oidc:
+  issuer: https://auth.example.internal
+  clientId: syrus
+secrets:
+  oidc: syrus-oidc
+```
+
+The `syrus-oidc` Secret must contain the key `client_secret`. Register the
+callback URL `https://<syrus-host>/auth/authelia/callback` with Authelia. If
+the issuer or Secret name is empty, the chart does not add OIDC variables and
+the sign-in option stays disabled. Workers do not need these credentials.
+
 ## External Mac worker network access
 
 Mac workers are outbound clients. They do not need inbound SSH or Kubernetes

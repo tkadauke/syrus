@@ -27,12 +27,17 @@ app:
   bugReportOwner: tkadauke
   rolloutRestartToken: 2026-06-02-c5946dcc
 
+oidc:
+  issuer: ""
+  clientId: syrus
+
 secrets:
   rails: syrus-rails
   mysql: syrus-mysql-password
   s3: syrus-minio
   sccache: syrus-sccache
   gitMirror: syrus-git-mirror-token
+  oidc: ""
 
 s3:
   bucket: syrus-attachments

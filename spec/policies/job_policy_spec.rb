@@ -52,8 +52,8 @@ RSpec.describe JobPolicy do
       expect(described_class.new(member, job)).not_to be_write
     end
 
-    it "allows a write-tier repository member who does not own the job" do
-      expect(described_class.new(writer, job)).to be_write
+    it "denies a write-tier repository member who does not own the job" do
+      expect(described_class.new(writer, job)).not_to be_write
     end
 
     it "denies a user with no membership on the job's repository" do
@@ -62,6 +62,60 @@ RSpec.describe JobPolicy do
 
     it "allows a global admin regardless of ownership" do
       expect(described_class.new(admin, job)).to be_write
+    end
+  end
+
+  describe "capability groups" do
+    it "lets the effective owner manage execution" do
+      job.update!(owner_user: member)
+
+      expect(described_class.new(member, job)).to be_manage_execution
+      expect(described_class.new(owner, job)).not_to be_manage_execution
+    end
+
+    it "keeps review and claiming available to repository writers" do
+      policy = described_class.new(writer, job)
+
+      expect(policy).to be_review
+      expect(policy).to be_claim
+      expect(policy).not_to be_manage_execution
+    end
+
+    it "allows a read-tier two-person reviewer to review without allowing a claim" do
+      job.repository.update!(review_policy: "two_person")
+
+      policy = described_class.new(member, job)
+
+      expect(policy).to be_review
+      expect(policy).not_to be_claim
+      expect(policy).not_to be_manage_execution
+    end
+
+    it "allows a read-tier final-say reviewer to review without allowing a claim" do
+      job.repository.update!(review_policy: "final_say")
+      RepositoryFinalApprover.create!(repository: job.repository, user: member)
+
+      policy = described_class.new(member, job)
+
+      expect(policy).to be_review
+      expect(policy).not_to be_claim
+      expect(policy).not_to be_manage_execution
+    end
+
+    it "does not treat an unrelated read-tier member as a reviewer" do
+      expect(described_class.new(member, job)).not_to be_review
+    end
+
+    it "lets only the claimant release a claim without administration" do
+      job.update!(claimed_by_user: writer, claimed_at: Time.current)
+
+      expect(described_class.new(writer, job)).to be_unclaim
+      expect(described_class.new(owner, job)).not_to be_unclaim
+    end
+
+    it "reserves administration for admins" do
+      expect(described_class.new(admin, job)).to be_administer
+      expect(described_class.new(owner, job)).not_to be_administer
     end
   end
 
@@ -77,10 +131,13 @@ RSpec.describe JobPolicy do
       expect(described_class.new(team_member, job)).to be_show
     end
 
-    it "allows #write? through a write-tier team grant" do
+    it "allows review and claiming, but not execution management, through a write-tier team grant" do
       team.team_repositories.create!(repository: job.repository, role: "write")
 
-      expect(described_class.new(team_member, job)).to be_write
+      policy = described_class.new(team_member, job)
+      expect(policy).to be_review
+      expect(policy).to be_claim
+      expect(policy).not_to be_write
     end
 
     it "denies #write? through a read-tier team grant" do

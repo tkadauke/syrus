@@ -37,7 +37,7 @@ RSpec.describe Deploy::HelmChartEquivalence do
         { "apiVersion" => "v1", "kind" => "PersistentVolumeClaim", "metadata" => { "name" => "syrus-search", "labels" => { "app" => "syrus" } } },
         { "apiVersion" => "v1", "kind" => "Service", "metadata" => { "name" => "unlabelled" } },
       )
-      helm = { "app.kubernetes.io/managed-by" => "Helm", "helm.sh/chart" => "syrus-0.1.0" }
+      helm = { "app.kubernetes.io/managed-by" => "Helm", "helm.sh/chart" => "syrus-0.1.1" }
       rendered = yaml(
         deployment("syrus-web", labels: { "app" => "syrus" }.merge(helm), image: "ghcr.io/tkadauke/syrus:abc1234567", env: [
           { "name" => "RAILS_MASTER_KEY", "valueFrom" => { "secretKeyRef" => { "key" => "master_key", "name" => "syrus-rails" } } },
@@ -293,6 +293,41 @@ RSpec.describe Deploy::HelmChartEquivalence do
       expect(env.fetch("SYRUS_CONTAINER_EXECUTION_READ_ONLY_PATHS").split(","))
         .to include("/syrus-home/.local/share/mise", "/syrus-home/.elan")
     end
+
+    it "wires Authelia OIDC credentials only into the web container when configured" do
+      docs, err = render("oidc.issuer=https://login.example.test", "secrets.oidc=syrus-oidc")
+      expect(docs).not_to be_nil, err
+      web = docs.find { |d| d["kind"] == "Deployment" && d.dig("metadata", "name") == "syrus-web" }
+      web_container = web.dig("spec", "template", "spec", "containers").find { |c| c["name"] == "syrus-web" }
+      env = web_container["env"].to_h { |entry| [ entry["name"], entry ] }
+
+      expect(env.fetch("OIDC_ISSUER")).to eq("name" => "OIDC_ISSUER", "value" => "https://login.example.test")
+      expect(env.fetch("OIDC_CLIENT_ID")).to eq("name" => "OIDC_CLIENT_ID", "value" => "syrus")
+      expect(env.fetch("OIDC_CLIENT_SECRET")).to eq(
+        "name" => "OIDC_CLIENT_SECRET",
+        "valueFrom" => { "secretKeyRef" => { "key" => "client_secret", "name" => "syrus-oidc" } }
+      )
+
+      other_containers = docs.flat_map do |doc|
+        pod = doc.dig("spec", "template", "spec") || {}
+        Array(pod["initContainers"]) + Array(pod["containers"])
+      end.reject { |container| container.equal?(web_container) }
+      expect(other_containers.flat_map { |container| Array(container["env"]) }.map { |entry| entry["name"] })
+        .not_to include("OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET")
+    end
+
+    it "renders no OIDC environment variables unless both issuer and Secret name are set" do
+      unset_docs, unset_err = render
+      issuer_only_docs, issuer_only_err = render("oidc.issuer=https://login.example.test")
+      secret_only_docs, secret_only_err = render("secrets.oidc=syrus-oidc")
+
+      expect(unset_docs).not_to be_nil, unset_err
+      expect(issuer_only_docs).not_to be_nil, issuer_only_err
+      expect(secret_only_docs).not_to be_nil, secret_only_err
+      [ unset_docs, issuer_only_docs, secret_only_docs ].each do |docs|
+        expect(docs.to_yaml).not_to include("OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET")
+      end
+     end
 
     it "drops MySQL and points every Rails process at an external database when mysql is disabled" do
       docs, = render("mysql.enabled=false", "database.host=db.example.internal")

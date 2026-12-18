@@ -13,7 +13,7 @@ module Api
 
         def acknowledge
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
 
           note = find_note(job)
           note.acknowledge!(user: Syrus::Host::Current.user)
@@ -22,7 +22,7 @@ module Api
 
         def create_discussion_entry
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
 
           note = find_note(job)
           note.add_discussion_entry!(
@@ -37,7 +37,7 @@ module Api
 
         def start_discussion
           job = find_job
-          return unless authorize_job_mutation!(job)
+          return unless authorize_job_review!(job)
 
           note = find_note(job)
           chat_session = nil

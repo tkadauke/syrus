@@ -902,12 +902,12 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       "filename" => "hydraulics.txt",
       "app_delete_path" => "/api/v1/app/jobs/#{job.id}/attachments/#{attachment.id}"
     ))
-    expect(body.dig("actions", "can_poll_feedback")).to eq(true)
-    expect(body.dig("actions", "can_check_mergeability")).to eq(true)
+    expect(body.dig("actions", "can_poll_feedback")).to eq(false)
+    expect(body.dig("actions", "can_check_mergeability")).to eq(false)
     expect(body.dig("actions", "can_claim")).to eq(true)
     expect(body.dig("actions", "can_unclaim")).to eq(false)
     expect(body.dig("actions", "can_view_timeline")).to eq(false)
-    expect(body.dig("actions", "can_manage_tags")).to eq(true)
+    expect(body.dig("actions", "can_manage_tags")).to eq(false)
     expect(body.dig("paths", "app_poll_feedback_path")).to eq("/api/v1/app/jobs/#{job.id}/poll_feedback")
     expect(body.dig("paths", "app_claim_path")).to eq("/api/v1/app/jobs/#{job.id}/claim")
     expect(body.dig("paths", "app_source_path")).to eq("/api/v1/app/jobs/#{job.id}/source")
@@ -1514,6 +1514,19 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     expect(parse_body.dig("job", "claimed_by_current_user")).to eq(false)
     expect(job.reload.claimed_by_user).to be_nil
     expect(job.claimed_at).to be_nil
+  end
+
+  it "lets a repository writer claim but rejects owner-only configuration before takeover" do
+    writer = Factories.user
+    RepositoryMembership.create!(repository: repo, user: writer, role: "write")
+    sign_in_as(writer)
+
+    patch "/api/v1/app/jobs/#{job.id}/priority", params: { priority: "high" }, as: :json
+    expect(response).to have_http_status(:forbidden)
+
+    post "/api/v1/app/jobs/#{job.id}/claim"
+    expect(response).to have_http_status(:ok)
+    expect(job.reload.claimed_by_user_id).to eq(writer.id)
   end
 
   it "does not release another user's claim" do
