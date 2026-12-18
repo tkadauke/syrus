@@ -42,7 +42,7 @@ module Mcp::Tools
         session, error = resolve_runtime_session(owner, session_id)
         return error if error
 
-        with_provider_call(session) { |provider| provider.inspect(session.id, normalize_options(options)) }
+        with_provider_call(session, kind: "inspect") { |provider| provider.inspect(session.id, normalize_options(options)) }
       end
     end
   end

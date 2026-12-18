@@ -5,6 +5,10 @@ la:
   mcp:
     runtime_operation:
       reconciliation_released_fence: "%{message}; pulsus durabilis exspiravit, itaque reconciliatio saepem solvit"
+      reconciliation_provider_gone: "%{message}; subsidium provisoris deest, itaque reconciliatio saepem solvit"
+      stale_provider_result: "%{kind} eventus provisoris venit postquam sessio %{state} facta est (%{reason}); in quarantena positus, vocatio incepta %{started_at}"
+      session_not_usable: "sessio runtime est %{state} (%{reason}, operatio %{operation_id}); causa: %{cause}; runtime_start voca ut restituatur"
+      result_discarded: "sessio runtime %{state} facta est dum provisor respondet (%{reason}, operatio %{operation_id}); eventus serus reiectus est; causa: %{cause}"
       completed_after_cleanup: "Operatio provisoris %{kind} %{outcome}, postquam purgatio operationis superatae perfecta est"
       superseded: "Operatio provisoris %{previous_kind} ab operatione %{kind} superata est"
     runtime_stop:

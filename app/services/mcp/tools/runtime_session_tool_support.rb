@@ -147,17 +147,40 @@ module Mcp::Tools
     # Dispatches a plain provider call (no RuntimeSession state transition)
     # and normalizes both configuration and runtime errors into an `invalid`
     # tool response instead of raising out of the sidecar.
-    def with_provider_call(runtime_session)
+    def with_provider_call(runtime_session, kind: "provider_call", commit: nil)
+      fence = RuntimeSessions::ResultFence.open(runtime_session)
+      admitted = fence.admit
+      return stale_session_error(admitted) unless admitted.usable?
+
       liveness_error = runtime_liveness_error(runtime_session)
       return liveness_error if liveness_error
 
       provider = provider_instance_for(runtime_session)
-      Mcp::Tools.success(yield(provider))
+      result = yield(provider)
+      settled = fence.settle(kind)
+      return stale_session_error(settled, discarded: true) unless settled.usable?
+
+      # Side effects (artifact persistence) run only for a result that
+      # survived the fence, never for a quarantined late one.
+      commit&.call(result)
+      Mcp::Tools.success(result)
     rescue RuntimeSessionProviders::ConfigurationError => e
       Mcp::Tools.invalid(e.message)
     rescue StandardError => e
       RuntimeSessions::LivenessReconciler.reconcile!(runtime_session, diagnostic_error: e, use_cache: false)
       Mcp::Tools.invalid("#{e.class}: #{e.message}")
+    end
+
+    # One authoritative explanation for a terminal or superseded session. It
+    # carries identifiers and the causal failure, never provider output.
+    def stale_session_error(verdict, discarded: false)
+      message = I18n.t(
+        discarded ? "mcp.runtime_operation.result_discarded" : "mcp.runtime_operation.session_not_usable",
+        state: verdict.state, reason: verdict.reason,
+        operation_id: verdict.operation_id || "none",
+        cause: verdict.last_error.presence || "none recorded"
+      )
+      Mcp::Tools.invalid(message)
     end
 
     def runtime_liveness_error(runtime_session)

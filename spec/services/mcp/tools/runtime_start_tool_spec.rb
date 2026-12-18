@@ -709,9 +709,10 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       session = RuntimeSession.create!(
         repository: repository, chat_session: chat_session, workspace_ref: workspace,
         provider_key: "stub", display_name: "Stub Provider", state: "starting",
-        metadata: { "runtime_operation" => { "id" => "abandoned-op", "kind" => "startup", "state" => "active", "deadline_at" => 1.minute.ago.iso8601 } }
+        metadata: { "runtime_operation" => { "id" => "abandoned-op", "kind" => "startup", "state" => "active", "deadline_at" => 3.minutes.ago.iso8601 } }
       )
       acquire_lifecycle(session)
+      allow(RuntimeSessions::LivenessReconciler).to receive(:probe).with(session).and_return(:inconclusive)
 
       provider = instance_double(stub_runtime_provider_class)
       allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
