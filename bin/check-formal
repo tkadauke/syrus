@@ -4,9 +4,11 @@
 # committed conformance fixtures are what the models answer. Formal CI and the
 # `formal` grader in .syrus.yml both run this, so the two cannot drift apart.
 #
-# Installs the toolchain pinned in formal/lean-toolchain on first use, through
-# elan into $HOME/.elan. On a Syrus worker $HOME is the persistent worker home,
-# so only the first run on a worker pays for the download.
+# Uses the toolchain pinned in formal/lean-toolchain from $HOME/.elan. The
+# Linux worker image ships it and seeds it there (bin/seed-lean-toolchain), so
+# a grader there needs no network. Anywhere else -- a Mac worker, a laptop --
+# the first run installs elan and the toolchain, under a lock so two first
+# runs sharing a home do not install over each other.
 #
 #   bin/check-formal               build, sorry check, fixture check
 #   bin/check-formal --no-fixtures build and sorry check only
@@ -23,10 +25,42 @@ for arg in "$@"; do
 done
 
 export PATH="$HOME/.elan/bin:$PATH"
-if ! command -v lake >/dev/null 2>&1; then
-  echo "Installing elan (the Lean toolchain manager) into $HOME/.elan"
-  curl -sSfL --retry 5 --retry-all-errors --retry-delay 3 \
-    https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --no-modify-path --default-toolchain none
+toolchain=$(cat formal/lean-toolchain)
+# elan's directory for leanprover/lean4:v4.36.0 is leanprover--lean4---v4.36.0.
+toolchain_dir="$HOME/.elan/toolchains/$(printf '%s' "$toolchain" | sed 's|/|--|g; s|:|---|g')"
+lean_installed() { command -v lake >/dev/null 2>&1 && [ -x "$toolchain_dir/bin/lake" ]; }
+
+# Only an install writes to $HOME/.elan, so an installed toolchain is read
+# without the lock -- it may be a read-only mount.
+if ! lean_installed; then
+  mkdir -p "$HOME/.elan"
+  lock="$HOME/.elan/.install.lock"
+  waited=0
+  until mkdir "$lock" 2>/dev/null; do
+    # A run killed outright leaves its lock; an install takes a few minutes.
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then
+      rmdir "$lock" 2>/dev/null || true
+      continue
+    fi
+    waited=$((waited + 1))
+    if [ "$waited" -gt 360 ]; then
+      echo "$lock is still held after 30 minutes" >&2
+      exit 1
+    fi
+    sleep 5
+  done
+  trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+  if ! command -v lake >/dev/null 2>&1; then
+    echo "Installing elan (the Lean toolchain manager) into $HOME/.elan"
+    curl -sSfL --retry 5 --retry-all-errors --retry-delay 3 \
+      https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --no-modify-path --default-toolchain none
+  fi
+  if [ ! -x "$toolchain_dir/bin/lake" ]; then
+    echo "Installing $toolchain into $HOME/.elan"
+    elan toolchain install "$toolchain"
+  fi
+  rmdir "$lock"
+  trap - EXIT
 fi
 
 logs=$(mktemp -d)
