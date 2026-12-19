@@ -6,6 +6,7 @@ class EmergencyLandConfirmJob < ApplicationJob
 
   def perform(pending_action_id)
     direct_capture_created = false
+    merge_completed = false
     action = ChatPendingAction.find(pending_action_id)
     return unless action.confirming?
 
@@ -29,19 +30,46 @@ class EmergencyLandConfirmJob < ApplicationJob
       job = capture_direct_job!(payload, chat, user, repository, action)
       direct_capture_created = true
     end
-    result = EmergencyLand::Lander.land(job: job, user: user)
+    expected_sha = payload.fetch("head_sha")
+    if direct_capture_created && !snapshot_sha_matches?(job.emergency_land_source_sha, expected_sha)
+      raise ArgumentError, "The confirmed head moved from #{expected_sha} to #{job.emergency_land_source_sha}; request a new emergency-land confirmation."
+    end
+    result = EmergencyLand::Lander.land(job: job, user: user, expected_sha: direct_capture_created ? job.emergency_land_source_sha : expected_sha)
     raise ArgumentError, result.message if result.refused?
     raise StandardError, result.message if result.failure?
+    merge_completed = true
 
     action.complete_confirmation!(result.job)
     post_message!(chat, "Emergency landed #{result.job.slug} from #{result.job.emergency_land_source_sha} via PR ##{result.pr_number}.")
   rescue StandardError => e
-    job.force_fail! if direct_capture_created && job&.may_force_fail?
-    action&.fail_confirmation!(e) if action&.confirming?
-    post_message!(chat, "Emergency land failed: #{e.message}") if chat
+    merge_completed ||= e.is_a?(EmergencyLand::Lander::MergeCompletedError)
+    Rails.logger.error("[EmergencyLandConfirmJob] action=#{pending_action_id} merge_completed=#{merge_completed} #{e.class}: #{e.message}")
+    unless merge_completed
+      job.force_fail! if direct_capture_created && job&.may_force_fail?
+      action&.fail_confirmation!(e) if action&.confirming?
+    else
+      complete_after_merge(action, job) if action&.confirming?
+    end
+    report_failure(chat, merge_completed: merge_completed, error: e) if chat
   end
 
   private
+
+  def snapshot_sha_matches?(actual, expected)
+    actual.to_s.start_with?(expected.to_s) || expected.to_s.start_with?(actual.to_s)
+  end
+
+  def report_failure(chat, merge_completed:, error:)
+    post_message!(chat, "Emergency land #{merge_completed ? 'completed, but follow-up reporting failed' : 'failed'}: #{error.message}")
+  rescue StandardError => report_error
+    Rails.logger.error("[EmergencyLandConfirmJob] failed to report outcome: #{report_error.class}: #{report_error.message}")
+  end
+
+  def complete_after_merge(action, job)
+    action.complete_confirmation!(job)
+  rescue StandardError => completion_error
+    Rails.logger.error("[EmergencyLandConfirmJob] failed to finalize completed confirmation: #{completion_error.class}: #{completion_error.message}")
+  end
 
   def existing_job!(payload, repository)
     job = repository.jobs.find(payload.fetch("job_id"))

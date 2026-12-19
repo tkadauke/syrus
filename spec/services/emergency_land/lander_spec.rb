@@ -189,6 +189,19 @@ RSpec.describe EmergencyLand::Lander do
       expect(result.message).to include("expected main from acme/widgets:syrus/emergency-1")
     end
 
+    it "refuses when the PR head moved after the operator confirmed the landing" do
+      job.update!(pr_number: 4)
+      stub_ahead_commits
+      stub_mergeable_pr(number: 4, head_sha: "b" * 40)
+      expect(client).not_to receive(:merge_pull_request)
+
+      result = described_class.land(job: job, user: owner, client: client, expected_sha: "a" * 40)
+
+      expect(result).to be_refused
+      expect(result.message).to include("confirmed head moved", "a" * 40, "b" * 40)
+      expect(job.reload).to be_coding
+    end
+
     it "refuses a PR whose head repository does not match the Job repository" do
       job.update!(pr_number: 4)
       stub_ahead_commits
@@ -241,6 +254,19 @@ RSpec.describe EmergencyLand::Lander do
       expect(result).to be_success
       expect(job.reload.emergency_landed_by_user_id).to eq(global_admin.id)
       expect(job.reload.emergency_landed_by_membership_tier).to eq("global_admin")
+    end
+
+    it "distinguishes an audit failure after GitHub has completed the merge" do
+      job.update!(pr_number: 4)
+      stub_ahead_commits
+      stub_mergeable_pr(number: 4)
+      stub_merge(number: 4)
+      allow(job).to receive(:update!).and_raise(ActiveRecord::StatementInvalid, "database unavailable")
+
+      expect {
+        described_class.land(job: job, user: owner, client: client, expected_sha: "headsha123")
+      }.to raise_error(EmergencyLand::Lander::MergeCompletedError, /PR #4 merged.*recording.*failed/)
+      expect(client).to have_received(:merge_pull_request)
     end
   end
 

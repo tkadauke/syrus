@@ -27,7 +27,7 @@ marks it confirmed; failures remain visible with an actionable error.
 
 Repeating the same request reuses only an identical action that is still queued, pending, or confirming. A failed, rejected, cancelled, or confirmed action is historical: a retry creates a fresh confirmation without requiring the operator to dismiss the old action first.
 
-With `job_id`, the target is the Job's recorded, already-pushed branch; an optional `branch_name` must match that recorded branch. Without `job_id`, confirmation captures the active clean, committed Coding Mode checkout, publishes an immutable emergency branch, and creates the audit Job needed to record the landing.
+With `job_id`, the target is the Job's recorded, already-pushed branch; an optional `branch_name` must match that recorded branch. The confirmation records and displays that branch's current head SHA. Without `job_id`, it records the active checkout HEAD, then confirmation captures that exact commit, publishes an immutable emergency branch, and creates the audit Job needed to record the landing. If either head moves before confirmation, landing is refused and the operator must request a fresh confirmation.
 
 If landing fails after that direct capture succeeds, Syrus marks the newly
 created audit Job failed so it cannot be approved or appear as awaiting
@@ -39,7 +39,7 @@ an existing Job does not change that Job's lifecycle state.
 
 The pending-action UI renders with warning styling and states the consequence explicitly: Syrus graders, adversarial review, and visual review are skipped, and the PR is about to be merged directly through GitHub. Confirmation re-checks the feature flag, Coding Mode session, branch validity, repository access, and repository-admin permission before landing.
 
-Emergency land is mutually exclusive with the normal `complete_implement_step` handoff for the same Job. Direct submission captures and verifies the checkout HEAD only after confirmation and rejects dirty worktrees, the wrong active branch, empty diffs, or an unverifiable push. Existing Jobs may be in `implemented`, `approved`, `failed`, `queued`, or `coding` when they have a trustworthy recorded branch and no active runtime work.
+Emergency land is mutually exclusive with the normal `complete_implement_step` handoff for the same Job. Direct submission verifies after confirmation that the checkout still has the HEAD recorded on the confirmation and rejects dirty worktrees, the wrong active branch, empty diffs, or an unverifiable push. Existing Jobs may be in `implemented`, `approved`, `failed`, `queued`, or `coding` when they have a trustworthy recorded branch and no active runtime work.
 
 ## What It Skips
 
@@ -64,6 +64,7 @@ It does not skip GitHub or repository mechanics:
   error reports the attempt count and the Job and branch remain available for a
   fresh operator retry.
 - Syrus merges through GitHub's merge API rather than pushing directly to the default branch.
+- The merge API receives the exact SHA shown on the operator's confirmation. A later branch update cannot be included in that confirmed landing.
 - GitHub branch protection, mergeability, required checks, repository permissions, and merge conflicts still apply.
 - A newly opened PR may temporarily have unknown mergeability while GitHub computes it. Syrus polls for up to about 30 seconds; a reported conflict refuses immediately, while a value that remains unknown produces a distinct retryable refusal.
 - Existing Job branches must already have pushed commits ahead of the repository default branch. Direct checkout submission publishes an immutable emergency branch at the captured HEAD.
@@ -78,3 +79,5 @@ when landing fails. Successful emergency lands additionally close the Job as
 emergency-landed and show the confirming user, membership tier, timestamp, and
 skipped controls. Dashboard filters can surface successful uses by closure
 reason.
+
+Once GitHub reports the merge completed, that result is final. A later audit or chat-reporting error is logged and reported without force-failing the Job.
