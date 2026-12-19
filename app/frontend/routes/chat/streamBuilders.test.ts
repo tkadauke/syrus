@@ -124,6 +124,19 @@ describe("renderChatMessages tool grouping", () => {
 
     expect(injectTemporalMarkers(collapsed, "UTC").map((item) => item.type)).toEqual(["day_divider", "timestamp", "scoped_event_audit"])
   })
+
+  it("keeps only the dismissed turn with an active attributed agent question expanded", () => {
+    const adjacentEvent = { ...dismissedEvent, id: 42 }
+    const messages = [
+      { type: "message", id: 1, role: "system", content: { text: "First" }, text: "First", bookmarkable: false, scoped_event_turn: dismissedEvent },
+      { type: "message", id: 2, role: "system", content: { text: "Second" }, text: "Second", bookmarkable: false, scoped_event_turn: adjacentEvent }
+    ] satisfies ChatMessageItem[]
+
+    const items = collapseDismissedScopedEventTurns(messages, renderChatMessages(messages), new Set([dismissedEvent.id]))
+
+    expect(items[0]).toMatchObject({ type: "message", id: 1 })
+    expect(items[1]).toMatchObject({ type: "scoped_event_audit", event: { id: 42 } })
+  })
   it("removes a retired pending action's anchored tool call and paired result", () => {
     const messages = [
       toolUse(1, {
