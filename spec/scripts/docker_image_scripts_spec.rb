@@ -32,6 +32,16 @@ RSpec.describe "Docker image scripts" do
     expect(test_docker).to include('ChatSession.create!(repository: r, user: u, chat_provider: provider)')
   end
 
+  it "executes and compares the pinned Muse installation in release web and worker images" do
+    expect(test_docker).to include('test "$(command -v muse)" = /opt/muse/bin/muse')
+    expect(test_docker).to include('test "$MUSE_NO_AUTO_UPDATE" = 1')
+    expect(test_docker).to include('muse --version')
+    expect(test_docker).to include('sha256sum /opt/muse/bin/muse /opt/muse/bin/muse-bin-')
+    expect(test_docker).to include('exec -T web bash -c "$muse_probe"')
+    expect(test_docker).to include('exec -T worker bash -c "$muse_probe"')
+    expect(test_docker).to include('[ "$web_muse" = "$worker_muse" ]')
+  end
+
   # The arm64 release build failed here: the stack pulled
   # ghcr.io/tkadauke/syrus-plugin-runtime:latest, which the release only moves
   # at go-live, so the test ran against the last successful release's image --

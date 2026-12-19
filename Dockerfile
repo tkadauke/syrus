@@ -33,7 +33,8 @@ WORKDIR /rails
 #     shells out to it for every clone / commit / push.
 #   - `nodejs` + `npm` are required to install the npm-packaged agent CLIs,
 #     which the agent worker spawns per Run via AgentInvocation. Muse Code is
-#     installed only in the worker stage from checksum-pinned artifacts.
+#     installed in a shared runtime stage because the web process also runs
+#     its credential probe.
 #   - `gnupg` and `ca-certificates` are needed for NodeSource's apt repo.
 #   - `ffmpeg` extracts still frames from walkthrough videos at the
 #     timestamps Gemini flags, so the analysis chat turn can illustrate each
@@ -112,6 +113,35 @@ RUN groupadd --system --gid 1000 rails && \
     useradd rails --uid 1000 --gid 1000 --create-home --shell /bin/bash && \
     mkdir -p /home/rails/.syrus && \
     chown 1000:1000 /home/rails/.syrus
+
+# Muse agent runs execute on workers, while the Credentials UI tests Muse keys
+# synchronously in the web process. Keep one checksum-pinned installation as a
+# shared parent of both runtime images without pulling worker tooling into app.
+FROM base AS muse-runtime
+
+ARG MUSE_LAUNCHER_URL=https://api.meta.ai/muse-launcher.sh
+ARG MUSE_LAUNCHER_SHA256=ffb95b823e2a71f49ce98f9ddcb7cd7c731b77615aae9f5f253819c69453079f
+ARG MUSE_VERSION=1.4.9-R6297.1
+ARG MUSE_LINUX_AMD64_SHA256=a228010021276e112aa8422eb56ae82c0375405701950f6529bed4c9fe8abe05
+ARG MUSE_LINUX_ARM64_SHA256=d64c61f4357b246fb46ab4f01332b36066bb4ac17541a88f520680354a32e06a
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) muse_arch=x86; muse_sha256="$MUSE_LINUX_AMD64_SHA256" ;; \
+      arm64) muse_arch=aarch64; muse_sha256="$MUSE_LINUX_ARM64_SHA256" ;; \
+      *) echo "unsupported architecture for Muse: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /opt/muse/bin; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "$MUSE_LAUNCHER_URL" -o /opt/muse/bin/muse; \
+    echo "$MUSE_LAUNCHER_SHA256  /opt/muse/bin/muse" | sha256sum -c -; \
+    muse_binary="/opt/muse/bin/muse-bin-${MUSE_VERSION}"; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-${muse_arch}-linux" -o "$muse_binary"; \
+    echo "$muse_sha256  $muse_binary" | sha256sum -c -; \
+    chmod 0755 /opt/muse/bin/muse "$muse_binary"; \
+    printf '%s\n' "$MUSE_VERSION" > /opt/muse/bin/.muse-version; \
+    MUSE_NO_AUTO_UPDATE=1 /opt/muse/bin/muse --version
+
+ENV PATH="/opt/muse/bin:${PATH}" \
+    MUSE_NO_AUTO_UPDATE="1"
 
 # Throw-away build stage to reduce size of final image
 FROM base AS build
@@ -214,7 +244,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     cp /usr/local/bin/syrus-credential /usr/local/bin/syrus-credential_store
 
 # Final stage for app image
-FROM base AS app
+FROM muse-runtime AS app
 
 # rails user already created in `base`; just switch to it.
 USER 1000:1000
@@ -425,14 +455,16 @@ RUN set -eu; \
 # build assets, etc). Only the worker pod
 # uses this variant. Web pod stays on the lean `app` stage.
 #
-# Critically, this stage is `FROM base`, NOT `FROM app`. The heavy apt
+# Critically, this stage is `FROM muse-runtime`, NOT `FROM app`. The shared
+# parent adds only the Muse CLI required by both web credential probes and
+# worker agent runs. The heavy apt
 # install + mise copy + npm/pip install layers live ABOVE the rails-code
 # COPY (which happens later in `worker-dev`). Result: changing Rails
 # code only invalidates the rails-copy layer in `worker-dev`, not the
 # heavy stuff here. Cache-from across builds works against this stage's
 # stable hash regardless of commit-to-commit code churn.
 # ============================================================================
-FROM base AS worker-deps
+FROM muse-runtime AS worker-deps
 
 USER root
 
@@ -678,32 +710,6 @@ ENV PATH="/opt/python-tools/bin:/opt/mise/shims:${PATH}" \
     MISE_DATA_DIR=/opt/mise \
     MISE_GLOBAL_CONFIG_FILE=/opt/mise/config.toml \
     SYRUS_MISE_GO_VERSION=${MISE_GO_VERSION}
-
-# Muse is an agent-only tool, so keep it out of the web image. Both the
-# launcher and the native binary it dispatches to are immutable build inputs.
-ARG MUSE_LAUNCHER_URL=https://api.meta.ai/muse-launcher.sh
-ARG MUSE_LAUNCHER_SHA256=ffb95b823e2a71f49ce98f9ddcb7cd7c731b77615aae9f5f253819c69453079f
-ARG MUSE_VERSION=1.4.9-R6297.1
-ARG MUSE_LINUX_AMD64_SHA256=a228010021276e112aa8422eb56ae82c0375405701950f6529bed4c9fe8abe05
-ARG MUSE_LINUX_ARM64_SHA256=d64c61f4357b246fb46ab4f01332b36066bb4ac17541a88f520680354a32e06a
-RUN set -eu; \
-    case "$(dpkg --print-architecture)" in \
-      amd64) muse_arch=x86; muse_sha256="$MUSE_LINUX_AMD64_SHA256" ;; \
-      arm64) muse_arch=aarch64; muse_sha256="$MUSE_LINUX_ARM64_SHA256" ;; \
-      *) echo "unsupported architecture for Muse: $(dpkg --print-architecture)" >&2; exit 1 ;; \
-    esac; \
-    mkdir -p /opt/muse/bin; \
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "$MUSE_LAUNCHER_URL" -o /opt/muse/bin/muse; \
-    echo "$MUSE_LAUNCHER_SHA256  /opt/muse/bin/muse" | sha256sum -c -; \
-    muse_binary="/opt/muse/bin/muse-bin-${MUSE_VERSION}"; \
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-${muse_arch}-linux" -o "$muse_binary"; \
-    echo "$muse_sha256  $muse_binary" | sha256sum -c -; \
-    chmod 0755 /opt/muse/bin/muse "$muse_binary"; \
-    printf '%s\n' "$MUSE_VERSION" > /opt/muse/bin/.muse-version; \
-    MUSE_NO_AUTO_UPDATE=1 /opt/muse/bin/muse --version
-
-ENV PATH="/opt/muse/bin:${PATH}" \
-    MUSE_NO_AUTO_UPDATE="1"
 
 # Headless Chrome + Playwright, for the SyrusBrowser MCP tool set the
 # visual_review agent drives against its own in-step preview (127.0.0.1
