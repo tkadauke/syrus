@@ -93,6 +93,28 @@ RSpec.describe Recovery::Plan do
     )
   end
 
+  it "requires operator review for retryable failures of every operator-reviewed step kind" do
+    operator_review_kinds = Step::Kind.entries.select { |entry| entry.repair_semantics == :operator_review }.map(&:kind)
+
+    expect(operator_review_kinds).to include("deploy")
+
+    operator_review_kinds.product(%w[worker_died timeout]).each do |kind, classification|
+      workflow = failed_workflow
+      step = failed_step(workflow, kind:, classification:)
+
+      plan = described_class.for(workflow, step:, run: step.runs.last)
+
+      expect(plan).to have_attributes(
+        recommended_action: "operator_only", declared: false, automatic?: false
+      ), "expected #{kind} #{classification} recovery to require operator review"
+      expect(WorkEngine::RepairPlanner::Policies::RetryableRunFailure.action_for_plan(
+        plan:, delayed_provider_retry: false, retry_budget_available: true,
+        retry_whole_workflow_safe: true, branch_rewritten: false,
+        session_available: true, workspace_available: true
+      )).to eq(:operator_review_retryable_failure)
+    end
+  end
+
   it "gates a workflow shape through an operator-only work definition" do
     job = Factories.job_record(state: "failed")
     Workflow.create!(job:, trigger_kind: "initial", state: "succeeded")

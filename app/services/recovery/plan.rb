@@ -139,10 +139,21 @@ module Recovery
     end
 
     def permitted?(declaration, target)
+      return false unless automatic_reexecution_permitted?(declaration)
+
       policy = workflow.work_definition.retry_policy
       return true if in_place_rerun_permitted?(policy, declaration)
       return policy.allows_recovery?(declaration.with, target) if policy.respond_to?(:allows_recovery?)
 
+      false
+    end
+
+    def automatic_reexecution_permitted?(declaration)
+      return true unless declaration.respond_to?(:automatic) && declaration.automatic
+      return false unless failed_step
+
+      Step::Kind.fetch(failed_step.kind).repair_semantics != :operator_review
+    rescue ArgumentError
       false
     end
 
