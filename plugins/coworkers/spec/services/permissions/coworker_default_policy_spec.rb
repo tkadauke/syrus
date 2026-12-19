@@ -141,6 +141,28 @@ RSpec.describe Permissions::CoworkerDefaultPolicy do
   end
 
   describe Permissions::CoworkerActions do
+    it "preserves legacy shared-operation rules for both chat access tools" do
+      old_operation = "chats.read_shared/access_scoped_chats@v1"
+
+      %i[allow deny].each do |policy|
+        rule = Permissions::PolicyRule.new(
+          id: "legacy-#{policy}", layer: :agent, policy:, source: "spec",
+          capability: "chats.read_shared@v1", operation: old_operation
+        )
+
+        %w[list_chats read_chat_messages].each do |tool_name|
+          descriptor = described_class.descriptor_for(tool_name)
+          decision = Permissions::PolicyEvaluator.new(
+            descriptor:, role: AgentRole::COWORKER_CHAT,
+            resource_scope: { "scope" => "shared" }, rules: [ rule ], context: {},
+            arguments: { chat_scope: "shared" }
+          ).call
+
+          expect(decision.policy).to eq(policy), "expected legacy #{policy} rule to match #{tool_name}"
+        end
+      end
+    end
+
     it "derives grant defaults from the descriptor table" do
       expect(described_class.grant_default_policy("code.read")).to eq("auto")
       expect(described_class.grant_default_policy("syrus.jobs")).to eq("confirm")
