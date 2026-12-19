@@ -38,17 +38,20 @@ module ResetJobs
 
     def call
       refuse_if_ineligible!
-      cancel_and_supersede!
 
       Job.transaction do
+        active_units = WorkUnits::Ownership.active_units_for_job(job)
+        workflows = self.class.active_workflows(job).to_a
+        runs = runs_for_reset(workflows)
+
         # LandingQueueProcessor serializes its final admission decision on
-        # this row. Hold the same fence through every irreversible remote
-        # write so landing cannot begin after this eligibility check. Lock an
-        # Epic parent first because the reset transition refreshes its rollup.
-        job.epic&.lock!
-        job.lock!
+        # the Job row. Lock every cancellation target's lineage together in
+        # parent-first order so their cancellation APIs only re-lock rows we
+        # already hold. Keep the Job fence through every remote write.
+        Lineage.lock_all!([ job, *active_units, *workflows, *runs ])
         refuse_if_ineligible!
 
+        cancel_and_supersede!(active_units:, workflows:, runs:)
         remove_remote_state!
         remove_local_state!
         restart!
@@ -65,10 +68,7 @@ module ResetJobs
       raise ArgumentError, refusal if refusal
     end
 
-    def cancel_and_supersede!
-      active_units = WorkUnits::Ownership.active_units_for_job(job)
-      workflows = self.class.active_workflows(job).to_a
-      runs = runs_for_reset(workflows)
+    def cancel_and_supersede!(active_units:, workflows:, runs:)
       job.spawned_processes.running.find_each { |process| process.request_kill!(user:) }
       workflows.each do |workflow|
         WorkUnits::WorkflowCancellation.cancel!(workflow, reason: Workflow::SUPERSEDED_BY_RESET_REASON, artifacts: reset_artifacts)
