@@ -63,6 +63,7 @@ module Mcp::Tools
         record = chat_session.agent_questions.create!(
           questions: normalized_questions,
           asked_at: Time.current,
+          chat_scoped_event_id: Integer(server_context[:scoped_event_id], exception: false),
           response_chat_session: (response_chat unless response_chat == chat_session)
         )
 
