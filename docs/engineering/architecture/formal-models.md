@@ -53,10 +53,12 @@ what the model's definitions read, not only the entry point: the helpers,
 predicates and lookup tables the decision depends on.
 
 Every model declares its conformance in its `conformance:` block: `fixture`,
-`sampled` or `simulator` when a spec compares it with the code, `none` with a
-reason when no such check can exist, and `pending` (with a note on what the
-check would compare) until one is built. The number of pending models may only
-go down.
+`sampled` or `simulator` when a spec compares it with the code; `interleaving`
+when a `:ci_only` spec uses `run_concurrent_writers` to force concurrent Ruby
+callers through a named barrier; `none` with a reason when no such check can
+exist; and `pending` (with a note on what the check would compare) until one is
+built. An `interleaving` entry must name an existing spec that uses the shared
+helper. The number of pending models may only go down.
 
 ## When a check fails
 

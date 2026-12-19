@@ -50,6 +50,11 @@ module Syrus
       module Helpers
         def syrus_plugin(root, name: nil) = PluginUnderTest.new(root, name:)
 
+        # Plugin model specs load Rails' support helpers before this kit. Make
+        # the concurrency helper part of the test-kit surface rather than
+        # reaching into core spec/support from plugin code.
+        include ConcurrentWriterHelper if defined?(ConcurrentWriterHelper)
+
         # A definition lives on a module extended with Syrus::PluginApi, never
         # on a singleton class. Filter on that marker before sending messages:
         # ObjectSpace can contain expired RSpec class doubles whose proxy raises
