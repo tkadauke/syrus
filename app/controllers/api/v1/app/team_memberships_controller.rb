@@ -44,12 +44,13 @@ module Api
             return
           end
 
-          if role != "owner" && last_owner?(team, membership)
+          begin
+            membership.update_role!(role)
+          rescue TeamMembership::LastOwnerError
             render_error("validation_failed", I18n.t("api.team_memberships.change_last_owner"), status: :unprocessable_content)
             return
           end
 
-          membership.update!(role: role)
           render json: { membership: team_membership_json(membership), message: I18n.t("api.team_memberships.role_updated", role: role) }
         end
 
@@ -59,12 +60,13 @@ module Api
 
           membership = team.team_memberships.find(params[:id])
 
-          if last_owner?(team, membership)
+          begin
+            membership.destroy_preserving_owner!
+          rescue TeamMembership::LastOwnerError
             render_error("validation_failed", I18n.t("api.team_memberships.remove_last_owner"), status: :unprocessable_content)
             return
           end
 
-          membership.destroy!
           render json: { message: I18n.t("api.team_memberships.removed") }
         end
 
@@ -79,10 +81,6 @@ module Api
 
           render_error("forbidden", I18n.t("api.teams.owner_forbidden"), status: :forbidden)
           false
-        end
-
-        def last_owner?(team, membership)
-          membership.role == "owner" && team.team_memberships.where(role: "owner").count <= 1
         end
 
         def target_user_from_params

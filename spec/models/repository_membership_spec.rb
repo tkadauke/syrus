@@ -61,4 +61,29 @@ RSpec.describe RepositoryMembership do
       expect(repo.repository_memberships.at_least("read")).to include(reader, writer, admin_member)
     end
   end
+
+  describe "protected admin mutations" do
+    it "serializes concurrent demotions so at least one admin remains" do
+      other_admin = repo.repository_memberships.create!(user: user, role: "admin")
+      owner_membership = repo.repository_memberships.find_by!(user: repo_owner)
+      lock = Mutex.new
+      allow_any_instance_of(Repository).to receive(:with_lock) do |_repository, &block|
+        lock.synchronize(&block)
+      end
+
+      errors = [ owner_membership, other_admin ].map do |membership|
+        Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do
+            membership.update_role!("write")
+            nil
+          rescue RepositoryMembership::LastAdminError => error
+            error
+          end
+        end
+      end.map(&:value)
+
+      expect(errors.compact).to contain_exactly(an_instance_of(RepositoryMembership::LastAdminError))
+      expect(repo.repository_memberships.at_least("admin").count).to eq(1)
+    end
+  end
 end
