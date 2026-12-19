@@ -7,7 +7,14 @@ RSpec.describe Telegram::PollUpdatesJob do
   let(:user) { Factories.user }
   let(:token) { "bot-token-xyz" }
 
-  before { enable_telegram_plugin! }
+  around do |example|
+    original_cache = Rails.cache
+    Rails.cache = ActiveSupport::Cache::MemoryStore.new
+    enable_telegram_plugin!
+    example.run
+  ensure
+    Rails.cache = original_cache
+  end
 
   before do
     connect_telegram_bot!(token: token)
@@ -165,8 +172,17 @@ RSpec.describe Telegram::PollUpdatesJob do
     end
 
     context "with a /start linking message" do
-      let(:verifier) { Rails.application.message_verifier(:platform_linking) }
-      let(:link_token) { verifier.generate({ "user_id" => user.id, "platform" => "telegram" }, expires_in: 15.minutes) }
+      let(:link_token) { PlatformIdentityLinking.generate(user: user, platform: "telegram") }
+
+      def linking_update(token: link_token, from_id: 555, username: "linker", update_id: 10)
+        {
+          "update_id" => update_id,
+          "message" => {
+            "from" => { "id" => from_id, "username" => username },
+            "text" => "/start #{token}"
+          }
+        }
+      end
 
       it "creates a PlatformIdentity and broadcasts the linked event" do
         update = {
@@ -228,8 +244,42 @@ RSpec.describe Telegram::PollUpdatesJob do
 
         expect(telegram).to have_received(:send_message).with(
           chat_id: 666,
-          text: include("expired or is invalid")
+          text: include("expired, is invalid, or was already used")
         )
+      end
+
+      it "refuses a token issued for Discord" do
+        discord_token = PlatformIdentityLinking.generate(user: user, platform: "discord")
+        update = linking_update(token: discord_token)
+        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
+
+        described_class.new.perform
+
+        expect(PlatformIdentity.find_by(platform: "telegram", external_id: "555")).to be_nil
+      end
+
+      it "accepts a token only once" do
+        updates = [ linking_update, linking_update(from_id: 556, update_id: 11) ]
+        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return(updates)
+
+        described_class.new.perform
+
+        expect(PlatformIdentity.find_by(platform: "telegram", external_id: "555")).to be_present
+        expect(PlatformIdentity.find_by(platform: "telegram", external_id: "556")).to be_nil
+      end
+
+      it "refuses to move an identity linked to another user" do
+        owner = Factories.user
+        PlatformIdentity.create!(user: owner, platform: "telegram", external_id: "555", linked_at: Time.current)
+        update = linking_update
+        allow_any_instance_of(Telegram::Client).to receive(:get_updates).and_return([update])
+        telegram = instance_double(Telegram::Client, get_updates: [update], send_message: nil)
+        allow(Telegram::Client).to receive(:new).and_return(telegram)
+
+        described_class.new.perform
+
+        expect(PlatformIdentity.find_by!(platform: "telegram", external_id: "555").user).to eq(owner)
+        expect(telegram).to have_received(:send_message).with(chat_id: 555, text: include("Unlink it there"))
       end
     end
 
