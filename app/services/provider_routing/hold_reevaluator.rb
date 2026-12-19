@@ -28,8 +28,14 @@ module ProviderRouting
       unless selection.held?
         artifacts["released_provider_routing_hold_rule_ids"] = released_rule_ids(hold)
       end
-      workflow.update!(artifacts: artifacts)
-      ProviderRouting::HoldAdmission.apply!(workflow: workflow, decision: selection, step: held_step)
+      ProviderRoutingHold.transaction do
+        workflow.lock!
+        hold.lock!
+        return true unless hold.active?
+
+        workflow.update!(artifacts: artifacts)
+        ProviderRouting::HoldAdmission.apply!(workflow: workflow, decision: selection, step: held_step)
+      end
       !selection.held?
     end
 
