@@ -2541,10 +2541,9 @@ class Job < ApplicationRecord
   # children regardless of who created them. This is enforced here (rather
   # than in each call site -- the assign_job_to_epic MCP tool, epic-related
   # controllers, chat proposal materialization) so it can't be bypassed by a
-  # new entry point. Bulk owner-correction paths (`claim_unowned_child_jobs!`,
-  # `reassign_child_jobs_to_owner!`) intentionally use `update_all`, which
-  # skips validations, so they remain free to fix up a mismatch after the
-  # fact.
+  # new entry point. The claim cascade intentionally uses `update_all` to
+  # correct unowned legacy children; reassignment uses the execution ownership
+  # service so callbacks and unstarted attempt rebinding still run.
   def epic_children_share_one_effective_owner
     return unless epic
 
