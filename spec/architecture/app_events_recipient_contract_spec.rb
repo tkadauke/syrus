@@ -53,6 +53,14 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     design_doc_readers: [ "recipient" ]
   }.freeze
 
+  FANOUT_CALL_SITES = {
+    "app/controllers/api/v1/app/chats_controller.rb" => [ "chat_session.app_event_readers.find_each" ],
+    "app/models/chat_message.rb" => [ "recipients = chat.app_event_readers.to_a" ],
+    "app/models/chat_session.rb" => [ "app_event_readers.find_each", "(recipients || app_event_readers).each" ],
+    "app/models/concerns/broadcasts_job_progress.rb" => [ "landing_lane_recipients(owner_job.repository_id).find_each" ],
+    "plugins/design_docs/app/services/design_docs/comment_broadcaster.rb" => [ "recipients.find_each" ]
+  }.freeze
+
   it "enumerates every direct broadcast call site" do
     discovered = Dir.glob(Rails.root.join("{app,plugins}/**/*.rb")).sort.filter_map do |path|
       relative = Pathname(path).relative_path_from(Rails.root).to_s
@@ -75,9 +83,12 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
       end
     end
 
-    expect(Rails.root.join("app/controllers/api/v1/app/chats_controller.rb").read).to include("chat_session.app_event_readers.find_each")
-    expect(Rails.root.join("app/models/chat_message.rb").read).to include("chat.app_event_readers.to_a")
-    expect(Rails.root.join("app/models/chat_session.rb").read.scan(/app_event_readers/).size).to be >= 3
+    FANOUT_CALL_SITES.each do |relative, canonical_scopes|
+      canonical_scopes.each do |canonical_scope|
+        expect(Rails.root.join(relative).read).to include(canonical_scope),
+          "#{relative} must enumerate its canonical policy scope"
+      end
+    end
   end
 
   it "matches the Job reader contract using the canonical visibility scope" do
@@ -118,5 +129,36 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     identity = PlatformIdentity.create!(user: owner, platform: "slack", external_id: "recipient-contract", linked_at: Time.current)
 
     expect([ owner, outsider ].select { |user| identity.user_id == user.id }).to contain_exactly(owner)
+  end
+
+
+  it "matches the repository-admin fanout to the landing-lane read policy" do
+    owner = Factories.user
+    direct_admin = Factories.user
+    reader = Factories.user
+    outsider = Factories.user
+    repository = Factories.repository(user: owner)
+    RepositoryMembership.create!(repository:, user: direct_admin, role: "admin")
+    RepositoryMembership.create!(repository:, user: reader, role: "read")
+    recipient_scope = Workflow.allocate
+
+    recipients = recipient_scope.send(:landing_lane_recipients, repository.id)
+
+    expect(recipients).to contain_exactly(owner, direct_admin)
+    expect(recipients).not_to include(reader, outsider)
+  end
+
+  it "matches the Design Doc fanout to the document read policy" do
+    owner = Factories.user
+    collaborator = Factories.user
+    outsider = Factories.user
+    design_doc = DesignDoc.create!(owner_user: owner, title: "Recipient contract", markdown: "Body", visibility: "private")
+    design_doc.collaborators.create!(user: collaborator, role: "editor", added_by_user: owner)
+    broadcaster = DesignDocs::CommentBroadcaster.new(design_doc:, changed: [ "threads" ])
+
+    recipients = broadcaster.send(:recipients)
+
+    expect(recipients).to contain_exactly(owner, collaborator)
+    expect(recipients).not_to include(outsider)
   end
 end

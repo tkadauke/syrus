@@ -312,6 +312,22 @@ RSpec.describe ChatMessage do
         payload: hash_including(action: "update_sidebar_message_state", unread: true)
       ))
     end
+
+    it "does not inherit the owner's read timestamp for a shared reader" do
+      viewer = Factories.user
+      ChatShare.create!(chat_session: session, target: viewer, shared_by_user: session.user)
+      session.update_columns(last_read_at: 1.day.from_now)
+      session.chat_participants.find_by!(user: session.user).update!(last_read_at: 1.day.from_now)
+      allow(AppEvents).to receive(:broadcast_chat_resource)
+      allow(AppEvents).to receive(:broadcast)
+
+      described_class.create!(chat_session: session, role: "assistant", content: { "text" => "New to the viewer" })
+
+      expect(AppEvents).to have_received(:broadcast).with(hash_including(
+        user: viewer,
+        payload: hash_including(action: "update_sidebar_message_state", unread: true)
+      ))
+    end
   end
 
   describe "#canonical_content_format?" do
