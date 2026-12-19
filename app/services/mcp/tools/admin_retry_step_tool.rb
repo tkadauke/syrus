@@ -46,8 +46,21 @@ module Mcp::Tools
         workflows = ids.map { |id| Workflow.find_by(id: id) }
         missing = ids.zip(workflows).select { |_id, workflow| workflow.nil? }.map(&:first)
         return Mcp::Tools.invalid("workflow not found: #{missing.join(', ')}") if missing.any?
-        not_retryable = workflows.reject { |workflow| workflow.steps.exists?(kind: step_slug) }
-        return Mcp::Tools.invalid("step '#{step_slug}' not found on #{not_retryable.map(&:slug).join(', ')}") if not_retryable.any?
+        preflights = workflows.to_h do |workflow|
+          step = RetryFailedStepEnqueuer.failed_step_for(workflow)
+          result = if step.nil? || step.kind != step_slug
+            "step '#{step_slug}' is not the retryable failed step"
+          else
+            eligibility = RetryFailedStepEnqueuer.resume_eligibility(workflow: workflow, failed_step: step)
+            eligibility.message unless eligibility.eligible?
+          end
+          [ workflow.id, result ]
+        end
+        invalid = workflows.filter_map do |workflow|
+          message = preflights.fetch(workflow.id)
+          "#{workflow.slug}: #{message}" if message
+        end
+        return Mcp::Tools.invalid("Cannot retry #{invalid.size} of #{workflows.size} Workflows - #{invalid.join('; ')}") if invalid.any?
 
         unless bulk
           workflow = workflows.first
