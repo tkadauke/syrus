@@ -19,9 +19,11 @@ enabled the plugin.
 
 ## Prerequisites
 
-The worker/backend image must have the `muse` launcher on `PATH`. Syrus
-production images install it under `/opt/muse/bin`, prepend that directory to
-`PATH`, and set `MUSE_NO_AUTO_UPDATE=1`.
+The web and worker images must have the same `muse` launcher on `PATH`: workers
+run Muse agents, and the web process runs the Credentials -> Muse test. Syrus
+production images install the shared checksum-pinned artifacts under
+`/opt/muse/bin`, prepend that directory to `PATH`, and set
+`MUSE_NO_AUTO_UPDATE=1`.
 
 That image-level variable is not by itself what pins the CLI at run time. Both
 `MuseInvocation` and `MuseCredentialProbe` scrub the environment down to

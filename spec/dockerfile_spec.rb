@@ -6,7 +6,7 @@ RSpec.describe "Dockerfile" do
   end
 
   def worker_deps_stage
-    dockerfile.match(/FROM base AS worker-deps(?<stage>.*?)FROM \$\{WORKER_DEPS_IMAGE\} AS worker-dev/m)[:stage]
+    dockerfile.match(/FROM muse-runtime AS worker-deps(?<stage>.*?)FROM \$\{WORKER_DEPS_IMAGE\} AS worker-dev/m)[:stage]
   end
 
   # bin/deploy builds worker-dev on a prebuilt, digest-tagged toolchain image;
@@ -29,7 +29,7 @@ RSpec.describe "Dockerfile" do
 
   it "creates the data root with rails ownership before runtime stages drop privileges" do
     user_setup = dockerfile.match(/RUN groupadd --system --gid 1000 rails(?<setup>.*?)FROM base AS build/m)[:setup]
-    app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
+    app_stage = dockerfile.match(/FROM muse-runtime AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
     worker_stage = dockerfile.match(/FROM \$\{WORKER_DEPS_IMAGE\} AS worker-dev(?<stage>.*)\z/m)[:stage]
 
     expect(user_setup).to include("mkdir -p /home/rails/.syrus")
@@ -80,22 +80,24 @@ RSpec.describe "Dockerfile" do
     expect(dockerfile).to include("@openai/codex@${CODEX_CLI_VERSION}")
   end
 
-  it "installs checksum-pinned Muse artifacts only in the worker image" do
-    worker_stage = worker_deps_stage
-    app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
+  it "shares one checksum-pinned Muse installation between app and worker images" do
+    muse_stage = stage("muse-runtime")
 
-    expect(worker_stage).to include("ARG MUSE_LAUNCHER_SHA256=")
-    expect(worker_stage).to include("ARG MUSE_VERSION=1.4.9-R6297.1")
-    expect(worker_stage).to include("ARG MUSE_LINUX_AMD64_SHA256=")
-    expect(worker_stage).to include("ARG MUSE_LINUX_ARM64_SHA256=")
-    expect(worker_stage).to include('echo "$MUSE_LAUNCHER_SHA256  /opt/muse/bin/muse" | sha256sum -c -')
-    expect(worker_stage).to include('echo "$muse_sha256  $muse_binary" | sha256sum -c -')
-    expect(worker_stage).to include('printf \'%s\\n\' "$MUSE_VERSION" > /opt/muse/bin/.muse-version')
-    expect(worker_stage).to include("MUSE_NO_AUTO_UPDATE=1 /opt/muse/bin/muse --version")
-    expect(worker_stage).not_to include("MUSE_LAUNCHER_INSTALL=1")
-    expect(worker_stage).not_to include("muse login")
-    expect(worker_stage).not_to include("muse auth")
-    expect(app_stage).not_to include("/opt/muse")
+    expect(dockerfile).to include("FROM muse-runtime AS app")
+    expect(dockerfile).to include("FROM muse-runtime AS worker-deps")
+    expect(muse_stage).to include("ARG MUSE_LAUNCHER_SHA256=")
+    expect(muse_stage).to include("ARG MUSE_VERSION=1.4.9-R6297.1")
+    expect(muse_stage).to include("ARG MUSE_LINUX_AMD64_SHA256=")
+    expect(muse_stage).to include("ARG MUSE_LINUX_ARM64_SHA256=")
+    expect(muse_stage).to include('echo "$MUSE_LAUNCHER_SHA256  /opt/muse/bin/muse" | sha256sum -c -')
+    expect(muse_stage).to include('echo "$muse_sha256  $muse_binary" | sha256sum -c -')
+    expect(muse_stage).to include('printf \'%s\\n\' "$MUSE_VERSION" > /opt/muse/bin/.muse-version')
+    expect(muse_stage).to include("MUSE_NO_AUTO_UPDATE=1 /opt/muse/bin/muse --version")
+    expect(muse_stage).to include('PATH="/opt/muse/bin:${PATH}"')
+    expect(muse_stage).to include('MUSE_NO_AUTO_UPDATE="1"')
+    expect(muse_stage).not_to include("MUSE_LAUNCHER_INSTALL=1")
+    expect(muse_stage).not_to include("muse login")
+    expect(muse_stage).not_to include("muse auth")
   end
 
   it "configures NodeSource with its verified signing key instead of a remote setup script" do
@@ -130,8 +132,8 @@ RSpec.describe "Dockerfile" do
   end
 
   it "builds and installs the Syrus CLI into app and worker runtime images" do
-    cli_stage = stage("cli-build", "base AS app")
-    app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
+    cli_stage = stage("cli-build", "muse-runtime AS app")
+    app_stage = dockerfile.match(/FROM muse-runtime AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
     worker_stage = dockerfile.match(/FROM \$\{WORKER_DEPS_IMAGE\} AS worker-dev(?<stage>.*)\z/m)[:stage]
 
     expect(dockerfile).to include("FROM docker.io/library/golang:1.26.5-bookworm AS cli-build")
@@ -153,7 +155,7 @@ RSpec.describe "Dockerfile" do
     node_stage = stage("runtime-node-cache")
     python_stage = stage("runtime-python-cache")
     go_stage = stage("runtime-go-cache")
-    assembly_stage = stage("runtime-cache", "base AS worker-deps")
+    assembly_stage = stage("runtime-cache", "muse-runtime AS worker-deps")
 
     expect(ruby_stage).to include('ARG MISE_RUBIES="3.4.10 3.3.11"')
     expect(ruby_stage).to include("mise install $(for v in $MISE_RUBIES")
@@ -201,7 +203,7 @@ RSpec.describe "Dockerfile" do
   it "installs version-matched Mull tools when available without blocking the worker image" do
     stage = worker_deps_stage
     worker_dev = dockerfile.match(/FROM \$\{WORKER_DEPS_IMAGE\} AS worker-dev(?<stage>.*)\z/m)[:stage]
-    app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
+    app_stage = dockerfile.match(/FROM muse-runtime AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
 
     expect(stage).to include("ARG MULL_LLVM_VERSION=18")
     expect(stage).to include("mull-project-mull-stable-archive-keyring.gpg")
@@ -247,7 +249,7 @@ RSpec.describe "Dockerfile" do
 
   it "installs headless Chromium via Playwright, only in the worker image" do
     stage = worker_deps_stage
-    app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
+    app_stage = dockerfile.match(/FROM muse-runtime AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
     browser_container = Rails.root.join("plugins/browser/container/Dockerfile").read
 
     expect(stage).to include("ARG PLAYWRIGHT_VERSION=1.66.0")
@@ -275,7 +277,7 @@ RSpec.describe "Dockerfile" do
 
   it "installs sccache and masquerades it as the C/C++ compiler toolchain, only in the worker image" do
     stage = worker_deps_stage
-    app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
+    app_stage = dockerfile.match(/FROM muse-runtime AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
 
     expect(stage).to include("ARG SCCACHE_VERSION=")
     expect(stage).to include('"https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${sccache_tarball}"')
@@ -299,7 +301,7 @@ RSpec.describe "Dockerfile" do
 
   it "installs checksum-pinned helm, kubeconform and offline schemas for the Helm chart grader, only in the worker image" do
     stage = worker_deps_stage
-    app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
+    app_stage = dockerfile.match(/FROM muse-runtime AS app(?<stage>.*?)FROM docker\.io\/library\/debian:bookworm-slim AS runtime-base/m)[:stage]
 
     %w[HELM_LINUX_AMD64_SHA256 HELM_LINUX_ARM64_SHA256 KUBECONFORM_LINUX_AMD64_SHA256 KUBECONFORM_LINUX_ARM64_SHA256].each do |arg|
       expect(stage).to match(/^ARG #{arg}=\h{64}$/)
@@ -434,7 +436,7 @@ RSpec.describe "Dockerfile" do
     end
 
     it "stays out of the web image" do
-      app_stage = dockerfile.match(/FROM base AS app(?<stage>.*?)\nFROM /m)[:stage]
+      app_stage = dockerfile.match(/FROM muse-runtime AS app(?<stage>.*?)\nFROM /m)[:stage]
 
       expect(app_stage).not_to include("lean-toolchain", "/opt/lean")
     end
