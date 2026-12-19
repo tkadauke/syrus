@@ -94,6 +94,7 @@ class ChatTurnJob < ApplicationJob
     @chat.clear_suggested_next_step!
     return if stop_requested?(force: true)
     @current_assistant_content = []
+    @scoped_event_assistant_message_ids = []
     @mcp_ready_server_names = Set.new
     @first_assistant_message_recorded = false
 
@@ -1062,7 +1063,8 @@ class ChatTurnJob < ApplicationJob
 
     blocks = @current_assistant_content.dup
     @current_assistant_content = []
-    @chat.messages.create!(role: "assistant", content: blocks)
+    message = @chat.messages.create!(role: "assistant", content: blocks)
+    @scoped_event_assistant_message_ids << message.id if @scoped_event
   end
 
   def system_content_for(chunk, mcp_servers:)
@@ -1246,9 +1248,10 @@ class ChatTurnJob < ApplicationJob
       return
     end
 
-    assistant_message = @chat.messages.active.where(role: "assistant").where("id > ?", @user_message.id).order(:id).first
+    assistant_message = scoped_event_assistant_messages.first
     if result&.success? && assistant_message
-      @scoped_event.mark_delivered!(chat_message: assistant_message)
+      delivered = @scoped_event.mark_delivered!(chat_message: assistant_message)
+      discard_scoped_event_assistant_messages!(except_id: @scoped_event.reload.chat_message_id) unless delivered
     elsif result&.success?
       fail_scoped_event_delivery!("live agent completed without a visible response or explicit dismissal")
     else
@@ -1272,15 +1275,24 @@ class ChatTurnJob < ApplicationJob
     return unless @scoped_event
 
     @scoped_event.with_lock do
+      discard_scoped_event_assistant_messages!(except_id: @scoped_event.chat_message_id)
       return if @scoped_event.terminal_delivery?
 
-      discard_scoped_event_assistant_messages!
       @scoped_event.mark_delivery_failed!(reason)
     end
   end
 
-  def discard_scoped_event_assistant_messages!
-    assistant_messages = @chat.messages.active.where(role: "assistant").where("id > ?", @user_message.id).order(:id).to_a
+  def scoped_event_assistant_messages
+    ids = Array(@scoped_event_assistant_message_ids)
+    return ChatMessage.none if ids.empty?
+
+    @chat.messages.active.where(role: "assistant", id: ids).order(:id)
+  end
+
+  def discard_scoped_event_assistant_messages!(except_id: nil)
+    assistant_messages = scoped_event_assistant_messages
+    assistant_messages = assistant_messages.where.not(id: except_id) if except_id
+    assistant_messages = assistant_messages.to_a
     assistant_messages.each_with_index do |message, index|
       message.soft_delete_by!(@scoped_event, broadcast: index == assistant_messages.length - 1)
     end
