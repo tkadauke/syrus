@@ -1,6 +1,22 @@
 require "rails_helper"
 
 RSpec.describe ChatScopedEvent do
+  describe "#mark_delivery_failed!" do
+    it "redacts credentials before persisting the delivery error" do
+      event = described_class.create!(
+        chat_session: ChatSession.create!(user: Factories.user),
+        source_kind: "job_failed",
+        payload: { "job_id" => 7 }
+      )
+
+      event.mark_delivery_failed!("provider failed with Authorization: Bearer ghp_#{'a' * 32}")
+
+      expect(event.reload).to have_attributes(delivery_state: "failed")
+      expect(event.delivery_error).to include(ToolPayloadRedactor::REDACTED)
+      expect(event.delivery_error).not_to include("ghp_")
+    end
+  end
+
   describe ".record!" do
     it "returns the existing event for the same chat and dedupe key" do
       chat = ChatSession.create!(user: Factories.user)
