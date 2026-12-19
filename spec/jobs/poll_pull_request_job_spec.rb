@@ -387,10 +387,79 @@ RSpec.describe PollPullRequestJob, :ci_only do
       expect(job.reload.last_feedback_addressed_at).to be_nil
     end
 
-    it "does not enqueue a duplicate pr_comment workflow when a concurrent poller already advanced the watermark" do
+    it "starts exactly one workflow for each comment created in the same second across polls" do
+      first = { id: 11, body: "Fix the first edge case", user: { login: "reviewer" }, created_at: t1.iso8601 }
+      second = { id: 12, body: "Fix the second edge case", user: { login: "reviewer" }, created_at: t1.iso8601 }
+      stub_issue_comments([ first ])
+      stub_review_comments([])
+
+      described_class.perform_now(job.id)
+      mark_workflows_succeeded_for_polling!(job)
+      stub_issue_comments([ first, second ])
+
+      expect {
+        described_class.perform_now(job.id)
+      }.to change { job.workflows.where(trigger_kind: "pr_comment").count }.by(1)
+
+      expect(job.workflows.where(trigger_kind: "pr_comment").count).to eq(2)
+      expect(PrReviewComment.where(github_comment_id: [ 11, 12 ]).pluck(:handling_workflow_id)).to all(be_present)
+    end
+
+    it "starts exactly one workflow for a newly reported comment older than the watermark" do
+      newer = { id: 21, body: "First reported feedback", user: { login: "reviewer" }, created_at: t2.iso8601 }
+      older = { id: 22, body: "Late reported feedback", user: { login: "reviewer" }, created_at: t1.iso8601 }
+      stub_issue_comments([ newer ])
+      stub_review_comments([])
+
+      described_class.perform_now(job.id)
+      mark_workflows_succeeded_for_polling!(job)
+      stub_issue_comments([ older, newer ])
+
+      expect {
+        described_class.perform_now(job.id)
+      }.to change { job.workflows.where(trigger_kind: "pr_comment").count }.by(1)
+
+      expect(job.workflows.where(trigger_kind: "pr_comment").count).to eq(2)
+      expect(PrReviewComment.find_by!(github_comment_id: 22).handling_workflow_id).to be_present
+    end
+
+    it "retries an ingested but unconsumed comment after a WorkUnit lock conflict" do
+      stub_issue_comments([
+        { id: 31, body: "Retry this feedback", user: { login: "reviewer" }, created_at: t1.iso8601 }
+      ])
+      stub_review_comments([])
+      original = WorkUnits::Launcher.method(:instantiate)
+      attempts = 0
+      allow(WorkUnits::Launcher).to receive(:instantiate) do |**args|
+        if args[:kind] == "pr_comment" && attempts.zero?
+          attempts += 1
+          raise WorkUnits::Launcher::LockConflict.new(lock_key: "job:#{job.id}", work_unit: nil)
+        end
+        original.call(**args)
+      end
+
+      expect {
+        described_class.perform_now(job.id)
+      }.not_to change { job.workflows.where(trigger_kind: "pr_comment").count }
+      expect(PrReviewComment.find_by!(github_comment_id: 31).handling_workflow_id).to be_nil
+
+      expect {
+        described_class.perform_now(job.id)
+      }.to change { job.workflows.where(trigger_kind: "pr_comment").count }.by(1)
+
+      expect(attempts).to eq(1)
+      expect(PrReviewComment.find_by!(github_comment_id: 31).handling_workflow_id).to be_present
+
+      mark_workflows_succeeded_for_polling!(job)
+      expect {
+        described_class.perform_now(job.id)
+      }.not_to change { job.workflows.where(trigger_kind: "pr_comment").count }
+    end
+
+    it "does not enqueue a duplicate pr_comment workflow when a concurrent poller already consumed the comment" do
       # Simulates the race the `limits_concurrency` Solid Queue semaphore
       # doesn't fully guard against: two pollers both see the same "new"
-      # comment against a stale `last_seen_comment_at`, e.g. because the
+      # comment against stale local state, e.g. because the
       # semaphore lapsed past `expires_at` or a Run was manually
       # re-enqueued. Here we model the concurrent winner's commit as
       # happening exactly at the point our poller reloads the Job inside
@@ -399,13 +468,16 @@ RSpec.describe PollPullRequestJob, :ci_only do
         { id: 1, body: "Please fix this", user: { login: "reviewer" }, created_at: t1.iso8601 }
       ])
       stub_review_comments([])
+      concurrent_workflow = Workflow.create!(job: job, trigger_kind: "pr_comment", state: "queued")
 
       concurrent_write_done = false
       allow_any_instance_of(Job).to receive(:reload).and_wrap_original do |original, *args|
-        unless concurrent_write_done
+        record = PrReviewComment.find_by(job: job, github_comment_id: 1)
+        if !concurrent_write_done && record
           concurrent_write_done = true
-          # A concurrent poller already processed this exact comment and
-          # committed the watermark past it before we acquired the lock.
+          # A concurrent poller already attached this exact comment to its
+          # workflow before we acquired the lock.
+          record.update_columns(handling_workflow_id: concurrent_workflow.id, handling_state: "active")
           Job.where(id: job.id).update_all(last_seen_comment_at: t1)
         end
         original.call(*args)
@@ -415,6 +487,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
         described_class.perform_now(job.id)
       }.not_to change { job.workflows.where(trigger_kind: "pr_comment").count }
 
+      expect(job.workflows.where(trigger_kind: "pr_comment")).to contain_exactly(concurrent_workflow)
       expect(job.reload.last_seen_comment_at.utc).to be_within(1.second).of(t1)
     end
 
