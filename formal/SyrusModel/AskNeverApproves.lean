@@ -8,8 +8,9 @@ cannot bypass the evaluator."
 `Permissions::PolicyEvaluator` decides `allow`, `ask` or `deny`. Any matching
 deny in any layer wins, matching and scope-normalization failures fail closed,
 over-broad allows are dropped, and non-delegable rules cap the result. The MCP
-gate (`Mcp::Tools::AuthorizationSupport.authorization_gate`) then acts on the
-decision on four paths:
+gate (`Mcp::Tools::AuthorizationSupport.authorization_gate`) returns a
+retryable refusal if durable permission rules cannot be read. Otherwise it
+acts on the decision on four paths:
 
 * scheduled runs (`ScheduledAuthorization`): `allow` runs the tool; `deny`,
   and every routing outcome of `ask` (created, reused, cooldown, cap), return a
@@ -39,9 +40,10 @@ confirm (`runsBefore`, `chat_pending_action_ignores_deny`).
 Proved: every path evaluates the policy (`evaluates_every_path`), a deny never
 runs a tool on any path (`deny_never_runs`), and on every path the effect runs
 on `ask` only for a tool whose effect is a confirmation card
-(`ask_runs_only_confirmation_tools`). Out of scope: essential and `ungated`
-tools and local-mode actions, which the gate also passes without a generic
-request (essentials are non-deniable by design; local-mode actions are
+(`ask_runs_only_confirmation_tools`). An unavailable durable-rule read never
+runs the tool (`unavailable_rules_never_run`). Out of scope: essential and
+`ungated` tools and local-mode actions, which the gate also passes without a
+generic request (essentials are non-deniable by design; local-mode actions are
 evaluated inside the tool). The trust boundary: `approval_effect` is a
 declaration, and a plugin tool definition can declare it (NY12).
 -/
@@ -88,6 +90,15 @@ def runs : Path → Policy → Bool
   | .confirmationTool, .ask => true
   /- `request_on_ask: false`: no request, the tool creates the card. -/
   | .chatPendingAction, .ask => true
+
+/-- The outer authorization gate fails closed when durable permission rules
+    cannot be read. `runs` describes the successfully evaluated inner paths. -/
+def gateRuns (rulesReadable : Bool) (path : Path) (policy : Policy) : Bool :=
+  rulesReadable && runs path policy
+
+theorem unavailable_rules_never_run (p : Path) (d : Policy) :
+    gateRuns false p d = false := by
+  simp [gateRuns]
 
 /-- Before: the pending-action path ran whatever the decision. -/
 def runsBefore : Path → Policy → Bool
