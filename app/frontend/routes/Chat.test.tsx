@@ -3062,6 +3062,96 @@ describe("scoped event evaluator handoffs", () => {
   })
 })
 
+describe("dismissed scoped event audit rows", () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    mockDesktopViewport()
+  })
+
+  it("reactively collapses a live turn and preserves manual expansion across unrelated updates", async () => {
+    const event = {
+      id: 41,
+      disposition: "active",
+      dismissal_reason: null,
+      subject: { kind: "job", id: 7, label: "JOB-7", path: "/jobs/7" },
+      created_at: "2026-12-19T12:00:00Z",
+      dismissed_at: null
+    }
+    const eventMessages = () => [
+      { ...chatMessage(9, "system", "Automation prompt", new Date(event.created_at)), bookmarkable: false, scoped_event_turn: { ...event } },
+      {
+        type: "message",
+        id: 10,
+        role: "tool_use",
+        tool_name: "read_job",
+        content: { type: "tool_use", id: "read-1", name: "read_job", input: { job_id: 7 } },
+        text: "",
+        bookmarkable: false,
+        scoped_event_turn: { ...event }
+      },
+      {
+        type: "message",
+        id: 11,
+        role: "tool_result",
+        tool_name: "read_job",
+        content: { type: "tool_result", tool_use_id: "read-1", content: "No change" },
+        text: "",
+        bookmarkable: false,
+        scoped_event_turn: { ...event }
+      }
+    ]
+    let currentPayload = chatPayload({ messages: eventMessages() })
+    vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+      if (String(input).endsWith("/mark_read") && init?.method === "PATCH") return Promise.resolve(new Response(null, { status: 204 }))
+      return Promise.resolve(jsonResponse(currentPayload))
+    })
+
+    renderRoute()
+    fireEvent.click(await screen.findByRole("button", { name: "Show 1 hidden system message" }))
+    expect(await screen.findByText("Automation prompt")).toBeInTheDocument()
+    expect(screen.queryByTestId("scoped-event-audit-41")).not.toBeInTheDocument()
+
+    event.disposition = "dismissed"
+    event.dismissal_reason = "Nothing changed."
+    event.dismissed_at = "2026-12-19T12:01:00Z"
+    currentPayload = chatPayload({ messages: eventMessages() })
+    act(() => {
+      actionCableSubscriptions.find((subscription) => subscription.params.channel === "ChatChannel")?.mixin.received({
+        type: "updated",
+        resource: "chat",
+        id: 8,
+        changed: ["messages", "scoped_event_turn"],
+        payload: { action: "invalidate" }
+      })
+    })
+
+    const disclosure = await screen.findByRole("button", { name: /Automation.*JOB-7 checked.*No update needed/ })
+    expect(disclosure).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("Automation prompt")).not.toBeInTheDocument()
+    expect(within(screen.getByTestId("scoped-event-audit-41")).getByRole("link", { name: "JOB-7 checked" })).toHaveAttribute("href", "/app-shell/jobs/7")
+
+    fireEvent.click(disclosure)
+    expect(disclosure).toHaveAttribute("aria-expanded", "true")
+    expect(await screen.findByText("Automation prompt")).toBeInTheDocument()
+    expect(screen.getByText("Nothing changed.")).toBeInTheDocument()
+
+    currentPayload = chatPayload({ messages: [...eventMessages(), chatMessage(12, "user", "Unrelated update", new Date("2026-12-19T12:02:00Z"))] })
+    act(() => {
+      actionCableSubscriptions.find((subscription) => subscription.params.channel === "ChatChannel")?.mixin.received({
+        type: "updated",
+        resource: "chat",
+        id: 8,
+        changed: ["messages"],
+        payload: { action: "invalidate" }
+      })
+    })
+
+    expect(await screen.findByText("Unrelated update")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Automation.*JOB-7 checked.*No update needed/ })).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Automation prompt")).toBeInTheDocument()
+  })
+})
+
 describe("chat bookmark picker command", () => {
   beforeEach(() => {
     window.localStorage.clear()
