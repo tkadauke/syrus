@@ -49,6 +49,28 @@ RSpec.describe Coworkers::MentionDeliveryJob do
     expect(Coworkers::Chat.where(coworker: second, role: "mention")).to be_empty
   end
 
+  it "stops a claimed mention when deletion commits before the operation lock is acquired" do
+    receiver = coworker("Maya", "maya-deleted-delivery")
+    Coworkers::ChatAgent.create!(chat_session: source_chat, coworker: receiver, added_by_user: owner)
+    text = "@maya-deleted-delivery please help"
+    message = source_chat.messages.create!(
+      role: "user", content: { "text" => text }, mentions: source_chat.resolve_mentions(text),
+      sender_user: owner, skip_turn_trigger: true
+    )
+    job = described_class.new
+    allow(Coworkers::OperationLock).to receive(:with).with(receiver, wait: 30) do |_coworker, wait:, &block|
+      receiver.destroy!
+      block.call
+    end
+    expect(job).not_to receive(:deliver)
+    expect(Coworkers::MentionSession).not_to receive(:fail!)
+
+    expect { job.perform(message.id, receiver.id) }.to raise_error(ActiveRecord::RecordNotFound)
+
+    expect(Coworkers::Chat.where(role: "mention")).to be_empty
+    expect(enqueued_jobs).not_to include(hash_including(job: ChatTurnJob))
+  end
+
   it "applies the coworker hop cap to a relayed mention" do
     sender = coworker("Maya", "maya-hop")
     receiver = coworker("Rin", "rin-hop")
