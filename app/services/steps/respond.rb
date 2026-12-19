@@ -34,6 +34,7 @@ module Steps
         issue: issue_for_prompt,
         comments: hydrate_comments(comments),
         cutoff: cutoff,
+        new_comment_keys: new_comment_keys,
         prior_summaries: prior_feedback_summaries(Workflow::TriggerKind.feedback_values),
         recent_commits: recent_branch_commits,
         epic: job.epic,
@@ -72,6 +73,15 @@ module Steps
       nil
     end
 
+    def new_comment_keys
+      ids = Array(workflow.artifact("pr_review_comment_ids")).filter_map do |id|
+        Integer(id, exception: false)
+      end
+      return nil if ids.empty?
+
+      job.pr_review_comments.where(id: ids).pluck(:comment_kind, :github_comment_id)
+    end
+
     # Pull agent_summary strings off every prior feedback Workflow
     # on this Job that produced one, in chronological order. The
     # current workflow is excluded — the summary it will produce is
@@ -105,7 +115,8 @@ module Steps
     # as a generic string.
     def hydrate_comments(raw)
       raw.map do |c|
-        Struct.new(:user, :body, :path, :line, :diff_hunk, :created_at, :attributed_to).new(
+        Struct.new(:id, :user, :body, :path, :line, :diff_hunk, :created_at, :attributed_to).new(
+          c["id"],
           Struct.new(:login).new(c["author"] || "reviewer"),
           c["body"], c["path"], c["line"], c["diff_hunk"], c["created_at"], c["attributed_to"]
         )
