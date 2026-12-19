@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ChatMessageItem, ChatRenderItem, ChatToolGroupItem } from "../../api/chats"
-import { collapseDismissedScopedEventTurns, createChatRenderCache, renderChatMessages } from "./streamBuilders"
+import { collapseDismissedScopedEventTurns, createChatRenderCache, injectTemporalMarkers, renderChatMessages } from "./streamBuilders"
 import * as performanceMarkers from "../../lib/performanceMarkers"
 
 function toolUse(id: number, overrides: Partial<ChatMessageItem> & { toolUseId: string; toolName: string; input?: Record<string, unknown> }): ChatMessageItem {
@@ -77,6 +77,27 @@ describe("renderChatMessages tool grouping", () => {
       : [message]
 
     expect(collapseDismissedScopedEventTurns(messages, renderChatMessages(messages)).some((item) => item.type === "scoped_event_audit")).toBe(false)
+  })
+
+  it.each([
+    ["agent question", toolUse(2, { toolUseId: "question", toolName: "ask_user_question", scoped_event_turn: dismissedEvent })],
+    ["structured warning", toolResult(2, { toolUseId: "warning", content: { warning: "Operator review required" }, scoped_event_turn: dismissedEvent })],
+    ["JSON-encoded warning", toolResult(2, { toolUseId: "json-warning", content: JSON.stringify({ warnings: ["Check this result"] }), scoped_event_turn: dismissedEvent })],
+    ["attention flag", toolResult(2, { toolUseId: "attention", content: { needs_attention: true }, scoped_event_turn: dismissedEvent })]
+  ])("keeps dismissed scoped-event work expanded for a %s", (_label, attentionMessage) => {
+    const prompt = { type: "message", id: 1, role: "system", content: { text: "Outcome" }, text: "Outcome", bookmarkable: false, scoped_event_turn: dismissedEvent } satisfies ChatMessageItem
+    const messages = [prompt, attentionMessage]
+
+    expect(collapseDismissedScopedEventTurns(messages, renderChatMessages(messages)).some((item) => item.type === "scoped_event_audit")).toBe(false)
+  })
+
+  it("anchors temporal markers to a collapsed audit turn", () => {
+    const messages = [
+      { type: "message", id: 1, role: "system", content: { text: "Outcome" }, text: "Outcome", bookmarkable: false, scoped_event_turn: dismissedEvent }
+    ] satisfies ChatMessageItem[]
+    const collapsed = collapseDismissedScopedEventTurns(messages, renderChatMessages(messages))
+
+    expect(injectTemporalMarkers(collapsed, "UTC").map((item) => item.type)).toEqual(["day_divider", "timestamp", "scoped_event_audit"])
   })
   it("removes a retired pending action's anchored tool call and paired result", () => {
     const messages = [
