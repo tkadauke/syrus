@@ -23,9 +23,11 @@ RSpec.describe ChatStopReconciler do
 
   it "leaves queued messages pending while a stopped turn still has a live process" do
     chat = ChatSession.create!(user: user, workspace_path: "/tmp/chat-stop-reconciler-live", stop_requested_at: 10.seconds.ago)
-    chat.messages.create!(role: "user", content: { "text" => "Stop this" }, created_at: 20.seconds.ago)
+    message = chat.messages.create!(role: "user", content: { "text" => "Stop this" }, created_at: 20.seconds.ago)
+    chat.begin_turn_for!(message)
     queued_message = chat.chat_queued_messages.create!(content: { "text" => "Wait until process exit" })
     SpawnedProcess.create!(
+      chat_session: chat,
       kind: "agent",
       command: "claude --print",
       workdir: chat.workspace_root.to_s,
@@ -98,7 +100,8 @@ RSpec.describe ChatStopReconciler do
 
   it "marks a failed chat agent process as failed and closes dangling tool calls" do
     chat = ChatSession.create!(user: user, workspace_path: "/tmp/chat-stop-reconciler-failed-process")
-    chat.messages.create!(role: "user", content: { "text" => "This turn crashed" }, created_at: 20.seconds.ago)
+    message = chat.messages.create!(role: "user", content: { "text" => "This turn crashed" }, created_at: 20.seconds.ago)
+    chat.begin_turn_for!(message)
     chat.messages.create!(
       role: "tool_use",
       tool_use_id: "call_crashed_tool",
@@ -156,11 +159,12 @@ RSpec.describe ChatStopReconciler do
 
   it "marks stale unanswered chat turns as failed even when no spawned process was recorded" do
     chat = ChatSession.create!(user: user, workspace_path: "/tmp/chat-stop-reconciler-stale")
-    chat.messages.create!(
+    message = chat.messages.create!(
       role: "user",
       content: { "text" => "This turn disappeared before process registration" },
       created_at: 3.hours.ago
     )
+    chat.begin_turn_for!(message)
 
     expect(described_class.reconcile!(chat_session: chat, stale_before: 2.hours.ago)).to eq(true)
 
@@ -180,6 +184,7 @@ RSpec.describe ChatStopReconciler do
       content: { "text" => "This turn is waiting for its queued job" },
       created_at: 3.hours.ago
     )
+    chat.begin_turn_for!(message)
     queue_job = SolidQueue::Job.create!(
       class_name: "ChatTurnJob",
       queue_name: "chat",
@@ -209,6 +214,7 @@ RSpec.describe ChatStopReconciler do
       content: { "text" => "This turn failed before writing a terminal message" },
       created_at: 3.hours.ago
     )
+    chat.begin_turn_for!(message)
     queue_job = SolidQueue::Job.create!(
       class_name: "ChatTurnJob",
       queue_name: "chat",
