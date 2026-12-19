@@ -36,8 +36,8 @@ en:
       reconciliation_released_fence: "%{message}; its durable heartbeat expired, so reconciliation released the fence"
       reconciliation_provider_gone: "%{message}; the provider resource is gone, so reconciliation released the fence"
       stale_provider_result: "%{kind} provider result arrived after the session became %{state} (%{reason}); quarantined, call started %{started_at}"
-      session_not_usable: "runtime session is %{state} (%{reason}, operation %{operation_id}); cause: %{cause}; call runtime_start to recover it"
-      result_discarded: "runtime session became %{state} while the provider was answering (%{reason}, operation %{operation_id}); the late result was discarded; cause: %{cause}"
+      session_not_usable: "runtime session is %{state} (%{reason}, operation %{operation_id}, control lease %{lease_id}); cause: %{cause}; call runtime_start to recover it"
+      result_discarded: "runtime session became %{state} while the provider was answering (%{reason}, operation %{operation_id}, control lease %{lease_id}); the late result was discarded; cause: %{cause}"
       completed_after_cleanup: "%{kind} provider operation %{outcome} after superseded cleanup completed"
       superseded: "%{previous_kind} provider operation superseded by %{kind}"
     runtime_stop:

@@ -7,8 +7,8 @@ de:
       reconciliation_released_fence: "%{message}; der dauerhafte Heartbeat ist abgelaufen, daher hat die Abstimmung die Sperre aufgehoben"
       reconciliation_provider_gone: "%{message}; die Provider-Ressource existiert nicht mehr, daher hat die Abstimmung die Sperre aufgehoben"
       stale_provider_result: "%{kind}-Provider-Ergebnis traf ein, nachdem die Sitzung %{state} wurde (%{reason}); unter Quarantäne gestellt, Aufruf gestartet %{started_at}"
-      session_not_usable: "Runtime-Sitzung ist %{state} (%{reason}, Operation %{operation_id}); Ursache: %{cause}; runtime_start aufrufen, um sie wiederherzustellen"
-      result_discarded: "Runtime-Sitzung wurde %{state}, während der Provider antwortete (%{reason}, Operation %{operation_id}); das späte Ergebnis wurde verworfen; Ursache: %{cause}"
+      session_not_usable: "Runtime-Sitzung ist %{state} (%{reason}, Operation %{operation_id}, Kontroll-Lease %{lease_id}); Ursache: %{cause}; runtime_start aufrufen, um sie wiederherzustellen"
+      result_discarded: "Runtime-Sitzung wurde %{state}, während der Provider antwortete (%{reason}, Operation %{operation_id}, Kontroll-Lease %{lease_id}); das späte Ergebnis wurde verworfen; Ursache: %{cause}"
       completed_after_cleanup: "%{kind}-Provider-Vorgang %{outcome}, nachdem die Bereinigung des abgelösten Vorgangs abgeschlossen wurde"
       superseded: "%{previous_kind}-Provider-Vorgang wurde durch %{kind} abgelöst"
     runtime_stop:

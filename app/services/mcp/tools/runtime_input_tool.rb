@@ -53,7 +53,9 @@ module Mcp::Tools
         # input control here unless an operator or another agent holds it.
         RuntimeControlLease.ensure_run_input_control!(runtime_session: session, run: owner) if owner.is_a?(Run)
 
-        with_provider_call(session, kind: "input") { |provider| provider.input(session.id, event.merge("_runtime_control_owner" => "agent")) }
+        with_provider_call(session, kind: "input", lease_mode: "input") do |provider|
+          provider.input(session.id, event.merge("_runtime_control_owner" => "agent"))
+        end
       end
     end
   end

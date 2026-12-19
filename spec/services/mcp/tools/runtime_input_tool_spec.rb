@@ -39,6 +39,22 @@ RSpec.describe Mcp::Tools::RuntimeInputTool, full_chat_access: :all do
     expect(body).to eq(delivered: { type: "click" })
   end
 
+  it "quarantines a result after the authorizing input lease is replaced" do
+    original = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "input", reason: "click a button")
+    allow_any_instance_of(stub_runtime_provider_class).to receive(:input) do
+      original.release!
+      RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "input", reason: "takeover")
+      { delivered: "provider payload must not escape" }
+    end
+
+    response = call(event: { type: "click" })
+
+    expect(response).to be_error
+    expect(response.content.first[:text]).to include("control_lease_changed")
+    expect(response.content.first[:text]).not_to include("provider payload")
+    expect(session.reload.runtime_operation_logs.last.fetch("message")).to include("control_lease_changed")
+  end
+
   context "from a visual review Run that started the session" do
     let(:job) { Factories.job(repository: repository, user: user) }
     let(:run) { job.initial_run.tap { |value| value.step.update_column(:kind, "visual_review") } }

@@ -520,6 +520,8 @@ Runtime Session (`runtime_input`, and the equivalent direct
 first request a short-lived `input` control lease with `runtime_acquire_control` and
 release it with `runtime_release_control` when finished, so agent-driven
 interaction never races an operator who is looking at the same session;
+if that exact lease expires, is released, or is taken over while the provider
+is answering, Syrus quarantines the late result and does not expose its payload;
 browser sessions use the semantic `browser_click`, `browser_fill`,
 `browser_hover`, `browser_press_key`, `browser_drag`, `browser_drop`, and
 `browser_file_upload` tools with stable references returned by
