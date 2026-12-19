@@ -317,7 +317,9 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
     it "delivers advertised resize events idempotently at mobile and desktop dimensions" do
       browser_session = instance_double(SyrusBrowser::Session, call_tool: { "result" => { "content" => [] } })
       SyrusBrowser::SessionRegistry.session_factory = ->(_key) { browser_session }
-      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check responsive layouts")
+      lease = RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check responsive layouts")
+      recorded = []
+      allow_any_instance_of(RuntimeControlLease).to receive(:record_input!) { |record, event| recorded << [ record.id, event ] }
 
       [ [ 390, 844 ], [ 390, 844 ], [ 1440, 900 ] ].each do |width, height|
         result = provider.input(runtime_session.id, {
@@ -330,6 +332,11 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
         .with(name: "browser_resize", arguments: { "width" => 390, "height" => 844 }).twice
       expect(browser_session).to have_received(:call_tool)
         .with(name: "browser_resize", arguments: { "width" => 1440, "height" => 900 })
+      expect(recorded).to contain_exactly(
+        [ lease.id, hash_including("type" => "resize", "width" => 390, "height" => 844) ],
+        [ lease.id, hash_including("type" => "resize", "width" => 390, "height" => 844) ],
+        [ lease.id, hash_including("type" => "resize", "width" => 1440, "height" => 900) ]
+      )
     ensure
       SyrusBrowser::SessionRegistry.reset!
     end
@@ -344,7 +351,12 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
         "result" => { "content" => [ { "type" => "text", "text" => "#{SyrusBrowser::EmulateTool::STATE_MARKER}#{encoded}" } ] }
       })
       SyrusBrowser::SessionRegistry.session_factory = ->(_key) { browser_session }
-      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check mobile emulation")
+      lease = RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check mobile emulation")
+      expect_any_instance_of(RuntimeControlLease).to receive(:record_input!).with(
+        hash_including("type" => "emulate", "preset" => "iphone-15-pro")
+      ) do |record|
+        expect(record.id).to eq(lease.id)
+      end
 
       result = provider.input(runtime_session.id, {
         type: "emulate", preset: "iphone-15-pro", "_runtime_control_owner" => "agent"
@@ -355,6 +367,45 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
         name: "browser_run_code_unsafe", arguments: { "code" => include('"width":393', '"height":852') }
       )
     ensure
+      SyrusBrowser::SessionRegistry.reset!
+    end
+
+    it "finishes an admitted viewport mutation before operator abort returns" do
+      mutation_started = Queue.new
+      finish_mutation = Queue.new
+      abort_finished = Queue.new
+      browser_session = instance_double(SyrusBrowser::Session)
+      allow(browser_session).to receive(:call_tool) do
+        mutation_started << true
+        finish_mutation.pop
+        { "result" => { "content" => [] } }
+      end
+      SyrusBrowser::SessionRegistry.session_factory = ->(_key) { browser_session }
+      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check responsive layouts")
+
+      mutation = Thread.new do
+        provider.input(runtime_session.id, {
+          type: "resize", width: 390, height: 844, "_runtime_control_owner" => "agent"
+        })
+      end
+      mutation_started.pop
+      abort = Thread.new do
+        RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session, reason: "operator takeover")
+        abort_finished << true
+      end
+
+      expect { Timeout.timeout(0.05) { abort_finished.pop } }.to raise_error(Timeout::Error)
+      finish_mutation << true
+      expect(mutation.value).to include(error: false, delivered: true)
+      abort.value
+      expect(abort_finished.pop).to be(true)
+      expect(runtime_session.active_agent_input_lease).to be_nil
+      expect(provider.input(runtime_session.id, type: "resize", width: 1440, height: 900)).to include(error: "lease_required")
+      expect(browser_session).to have_received(:call_tool).once
+    ensure
+      finish_mutation << true if finish_mutation && finish_mutation.empty?
+      mutation&.join
+      abort&.join
       SyrusBrowser::SessionRegistry.reset!
     end
 
