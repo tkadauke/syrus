@@ -14,7 +14,7 @@ class TeamMembership < ApplicationRecord
 
   def update_role!(new_role)
     team.with_lock do
-      reload
+      reload(lock: true)
       raise LastOwnerError if role == "owner" && new_role != "owner" && team.team_memberships.where(role: "owner").count <= 1
 
       update!(role: new_role)
@@ -23,7 +23,7 @@ class TeamMembership < ApplicationRecord
 
   def destroy_preserving_owner!
     team.with_lock do
-      reload
+      reload(lock: true)
       raise LastOwnerError if role == "owner" && team.team_memberships.where(role: "owner").count <= 1
 
       destroy!
