@@ -15,6 +15,8 @@ RSpec.describe "live chat event turn disposition" do
       instance.instance_variable_set(:@user_message, trigger)
       instance.instance_variable_set(:@scoped_event, event)
       instance.instance_variable_set(:@current_assistant_content, [])
+      instance.instance_variable_set(:@scoped_event_assistant_message_ids,
+        chat.messages.active.where(role: "assistant").where("id > ?", trigger.id).pluck(:id))
     end
   end
 
