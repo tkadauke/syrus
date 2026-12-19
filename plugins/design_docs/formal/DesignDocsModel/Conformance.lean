@@ -1,5 +1,6 @@
 import DesignDocsModel.SuggestionAccept
 import DesignDocsModel.AcceptOriginal
+import DesignDocsModel.CanonicalUpdateRevision
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -14,7 +15,7 @@ answer is the model's own definition; `formal/regenerate-fixtures` writes
 namespace DesignDocsModel
 namespace Conformance
 
-open Lean SyrusModel.Oracle SuggestionAccept AcceptOriginal
+open Lean SyrusModel.Oracle SuggestionAccept AcceptOriginal CanonicalUpdateRevision
 
 /-! ## `design_doc_autosave_accept`: `DesignDocs::ReviewSuggestion.accept`
 
@@ -116,8 +117,37 @@ def acceptOriginalCases : List AcceptOriginalInput :=
 def acceptOriginalModel : Model :=
   Model.ofFn "design_doc_accept_original" .fixture acceptOriginal acceptOriginalCases
 
+/-! ## `design_doc_canonical_update_revision`: the locked revision guard -/
+
+structure CanonicalUpdateInput where
+  current : Nat
+  base : Option Nat
+  writer : String
+  deriving ToJson, FromJson
+
+structure CanonicalUpdateOutput where
+  applied : Bool
+  next_revision : Nat
+  deriving ToJson, FromJson, BEq
+
+def canonicalUpdate (i : CanonicalUpdateInput) : CanonicalUpdateOutput :=
+  let result := apply i.current { writer := .canonicalUpdate, baseRevision := i.base }
+  { applied := result.applied, next_revision := result.revision }
+
+/-- Four writer labels, current revisions zero through two, and an absent or
+zero-through-two base revision (48 cases). The label records the body writer
+that may have produced `current`; serialization makes the guard independent
+of its source. -/
+def canonicalUpdateCases : List CanonicalUpdateInput :=
+  ["canonical_update", "suggestion_accept", "autosave", "admin_update"].flatMap fun writer =>
+    (List.range 3).flatMap fun current =>
+      (none :: (List.range 3).map some).map fun base => ⟨current, base, writer⟩
+
+def canonicalUpdateModel : Model :=
+  Model.ofFn "design_doc_canonical_update_revision" .fixture canonicalUpdate canonicalUpdateCases
+
 /-- The design_docs models, in fixture order. -/
-def models : List Model := [autosaveAcceptModel, acceptOriginalModel]
+def models : List Model := [autosaveAcceptModel, acceptOriginalModel, canonicalUpdateModel]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 -- The other anchor keeps its text (`accept_keeps_other_anchors`).
