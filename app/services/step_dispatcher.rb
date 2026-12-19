@@ -1744,31 +1744,29 @@ class StepDispatcher
     sha = @from_step.details.to_h["reviewed_head_sha"]
     return if sha.blank?
 
-    entries = Array(@workflow.artifact(artifact_key))
-    index = entries.rindex do |entry|
-      entry["iteration"].to_i == @from_step.iteration && entry["reviewed_head_sha"].blank?
-    end
-    return unless index
+    ReviewEvidence::ArtifactUpdate.call!(workflow: @workflow, artifact_key:) do |entries|
+      index = entries.rindex do |entry|
+        entry["iteration"].to_i == @from_step.iteration && entry["reviewed_head_sha"].blank?
+      end
+      next unless index
 
-    entries[index] = entries[index].merge("reviewed_head_sha" => sha)
-    @workflow.set_artifact!(artifact_key, entries)
+      entries[index] = entries[index].merge("reviewed_head_sha" => sha)
+    end
   end
 
   def apply_review_outcome_override!(artifact_key, review_kind)
-    entries = Array(@workflow.artifact(artifact_key))
-    index = entries.rindex { |entry| entry["iteration"].to_i == @from_step.iteration && !entry["aggregate"] }
-    return unless index
+    ReviewEvidence::ArtifactUpdate.call!(workflow: @workflow, artifact_key:) do |entries|
+      index = entries.rindex { |entry| entry["iteration"].to_i == @from_step.iteration && !entry["aggregate"] }
+      next unless index
 
-    entry = entries[index]
-    reviewed_head_sha = entry["reviewed_head_sha"].presence || @from_step.details.to_h["reviewed_head_sha"]
-    effective = WorkflowOutcomeOverrides::ReviewVerdict.apply!(
-      workflow: @workflow, collector_step: @from_step, review_kind:,
-      panel_id: entry["panel_id"], reviewed_head_sha:, vote: entry
-    )
-    return if effective == entry
-
-    entries[index] = effective
-    @workflow.set_artifact!(artifact_key, entries)
+      entry = entries[index]
+      reviewed_head_sha = entry["reviewed_head_sha"].presence || @from_step.details.to_h["reviewed_head_sha"]
+      effective = WorkflowOutcomeOverrides::ReviewVerdict.apply!(
+        workflow: @workflow, collector_step: @from_step, review_kind:,
+        panel_id: entry["panel_id"], reviewed_head_sha:, vote: entry
+      )
+      entries[index] = effective unless effective == entry
+    end
   end
 
   # The step right after this loop is only skippable when it's another
