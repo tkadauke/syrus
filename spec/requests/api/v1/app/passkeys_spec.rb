@@ -70,6 +70,19 @@ RSpec.describe "API: /api/v1/app/passkeys", type: :request do
         expect(parse_body.dig("error", "code")).to eq("sudo_required")
       end
 
+      it "rejects a confirmation window belonging to a different bearer-token user" do
+        attacker = Factories.user(email_address: "attacker@example.com", password: "supersecret")
+        victim_token = user.generate_api_token!
+        sign_in_as(attacker)
+
+        expect {
+          delete "/api/v1/app/passkeys/#{passkey.id}", headers: { "Authorization" => "Bearer #{victim_token}" }
+        }.not_to change { user.passkeys.count }
+
+        expect(response).to have_http_status(:forbidden)
+        expect(parse_body.dig("error", "code")).to eq("sudo_required")
+      end
+
       it "destroys the passkey and returns 204" do
         expect {
           delete "/api/v1/app/passkeys/#{passkey.id}"
