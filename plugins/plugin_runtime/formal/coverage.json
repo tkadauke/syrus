@@ -37,9 +37,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "remove_unwanted removes listed services outside the desired names and nothing when the manager is unreachable; covered by specs, not yet modelled."
+      "status": "done",
+      "done_by": "PluginRuntimeModel/UnwantedRemoval.lean",
+      "notes": "Proves over arbitrary service lists and every removal prefix that desired services (including failed-spec names) are preserved, a full pass removes disabled services, a partial failure makes only safe progress, the next full pass completes it, and incomplete desired views remove nothing. Assumes a successful manager list is a full snapshot; list errors make no change."
     }
   ],
   "needs_you": []
