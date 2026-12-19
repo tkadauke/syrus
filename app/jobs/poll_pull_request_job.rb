@@ -1,5 +1,4 @@
 class PollPullRequestJob < ApplicationJob
-  COMMENT_WATERMARK_OVERLAP = 5.minutes
   include SkipIfPending
   include GithubPollingRateLimitGuard
   include GithubPrPollHelpers
@@ -322,7 +321,9 @@ class PollPullRequestJob < ApplicationJob
 
     cutoff = feedback_cutoff
     all_comments = fetch_all_comments
-    new_comments = comments_needing_ingestion(all_comments, cutoff: cutoff)
+    new_comments = comments_needing_ingestion(all_comments, cutoff: cutoff) do |comment|
+      comment.respond_to?(:path) && comment.path.present? ? "review" : "issue"
+    end
     return if new_comments.empty?
 
     # Attribute and classify each new comment; only trigger a workflow
@@ -336,18 +337,6 @@ class PollPullRequestJob < ApplicationJob
       new_comments: new_comments,
       qualifying_records: ingestion.qualifying_records
     )
-  end
-
-  def comments_needing_ingestion(comments, cutoff:)
-    return comments if cutoff.nil?
-
-    overlap_cutoff = cutoff - COMMENT_WATERMARK_OVERLAP
-    recorded = PrReviewComment.where(job: @job).pluck(:comment_kind, :github_comment_id).to_set
-    comments.select do |comment|
-      kind = comment.respond_to?(:path) && comment.path.present? ? "review" : "issue"
-      created_at = comment.created_at
-      created_at.nil? || created_at >= overlap_cutoff || !recorded.include?([ kind, comment.id ])
-    end
   end
 
   def pending_followup?
