@@ -42,7 +42,9 @@ class SolidQueueRunJobPruner
     ids = matching_job_ids
     return 0 if ids.empty?
 
-    self.class.delete_job_ids!(ids)
+    return self.class.delete_job_ids!(ids) if include_claimed
+
+    ids.count { |job_id| self.class.delete_ready_job_if!(job_id) { true } }
   rescue NameError, ActiveRecord::StatementInvalid, ActiveRecord::NoDatabaseError => e
     Rails.logger.warn("[SolidQueueRunJobPruner] failed to prune pending RunJob rows for Run ##{run_id}: #{e.class}: #{e.message}")
     0
