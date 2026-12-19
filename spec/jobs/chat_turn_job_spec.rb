@@ -143,6 +143,63 @@ RSpec.describe ChatTurnJob, :ci_only do
       expect(second_partial.reload).to be_deleted
     end
 
+    it "stays failed when failure cleanup wins before successful finalization locks" do
+      successful_trigger = user_message
+      failing_trigger = chat.messages.create!(role: "system", content: { "text" => "Concurrent turn", "scoped_event_id" => 7 })
+      event_record = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      response = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "completed response" } ], chat_scoped_event: event_record, chat_turn_message: successful_trigger)
+      draft = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "failing draft" } ], chat_scoped_event: event_record, chat_turn_message: failing_trigger)
+      successful_event = ChatScopedEvent.find(event_record.id)
+      failing_event = ChatScopedEvent.find(event_record.id)
+      failing_turn = described_class.allocate
+      failing_turn.instance_variable_set(:@chat, chat)
+      failing_turn.instance_variable_set(:@user_message, failing_trigger)
+      failing_turn.instance_variable_set(:@scoped_event, failing_event)
+      successful_turn = described_class.allocate
+      successful_turn.instance_variable_set(:@chat, chat)
+      successful_turn.instance_variable_set(:@user_message, successful_trigger)
+      successful_turn.instance_variable_set(:@scoped_event, successful_event)
+      failure_interleaved = false
+      allow(successful_event).to receive(:with_lock).and_wrap_original do |lock, *args, &block|
+        unless failure_interleaved
+          failure_interleaved = true
+          failing_turn.send(:fail_scoped_event_delivery!, "concurrent turn failed")
+        end
+        lock.call(*args, &block)
+      end
+
+      successful_turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+
+      expect(event_record.reload.delivery_state).to eq("failed")
+      expect(event_record.delivery_error).to be_present
+      expect(event_record.chat_message_id).to be_nil
+      expect(response.reload).to be_deleted
+      expect(draft.reload).to be_deleted
+    end
+
+    it "preserves visible delivery when successful finalization locks before failure cleanup" do
+      successful_trigger = user_message
+      failing_trigger = chat.messages.create!(role: "system", content: { "text" => "Concurrent turn", "scoped_event_id" => 7 })
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      response = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "completed response" } ], chat_scoped_event: event, chat_turn_message: successful_trigger)
+      draft = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "failing draft" } ], chat_scoped_event: event, chat_turn_message: failing_trigger)
+      successful_turn = described_class.allocate
+      successful_turn.instance_variable_set(:@chat, chat)
+      successful_turn.instance_variable_set(:@user_message, successful_trigger)
+      successful_turn.instance_variable_set(:@scoped_event, event)
+      failing_turn = described_class.allocate
+      failing_turn.instance_variable_set(:@chat, chat)
+      failing_turn.instance_variable_set(:@user_message, failing_trigger)
+      failing_turn.instance_variable_set(:@scoped_event, event)
+
+      successful_turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+      failing_turn.send(:fail_scoped_event_delivery!, "concurrent turn failed")
+
+      expect(event.reload).to have_attributes(delivery_state: "delivered", chat_message_id: response.id)
+      expect(response.reload).not_to be_deleted
+      expect(draft.reload).to be_deleted
+    end
+
     it "removes its own draft when dismissal wins delivery finalization" do
       message = user_message
       unrelated = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "other turn" } ])
