@@ -624,7 +624,8 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
 
     patch "/api/v1/app/design_docs/#{doc.id}", params: {
       design_doc: {
-        state: "draft"
+        state: "draft",
+        base_revision: doc.canonical_revision
       }
     }
 
@@ -635,9 +636,31 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
 
     doc.update!(state: "archived")
     patch "/api/v1/app/design_docs/#{doc.id}", params: {
+      design_doc: { state: "draft" }
+    }
+
+    expect(response).to have_http_status(:conflict)
+    expect(parse_body.dig("error", "code")).to eq("revision_conflict")
+    expect(doc.reload.state).to eq("archived")
+
+    stale_revision = doc.canonical_revision
+    doc.update!(title: "Changed while archived")
+    patch "/api/v1/app/design_docs/#{doc.id}", params: {
       design_doc: {
         state: "draft",
-        markdown: "Unexpected rewrite"
+        base_revision: stale_revision
+      }
+    }
+
+    expect(response).to have_http_status(:conflict)
+    expect(parse_body.dig("error", "code")).to eq("revision_conflict")
+    expect(doc.reload.state).to eq("archived")
+
+    patch "/api/v1/app/design_docs/#{doc.id}", params: {
+      design_doc: {
+        state: "draft",
+        markdown: "Unexpected rewrite",
+        base_revision: doc.canonical_revision
       }
     }
 
