@@ -156,6 +156,16 @@ RSpec.describe K8sCluster::CredentialRefresher do
     expect(cluster.credential_refresh_error).to include("returned an unreadable response")
   end
 
+  it "requires operator action when a successful token response is valid non-object JSON" do
+    credential = attach(kubeconfig(id_token: jwt(now + 5.minutes), refresh_token: "old-refresh"), expires_at: now + 5.minutes)
+    http = refresh_http(successful_response(JSON.generate([])))
+
+    expect(described_class.call(cluster, now: now, http: http)).to eq(:operator_action_required)
+    expect(oidc_payload(credential)).to include("refresh-token" => "old-refresh")
+    expect(cluster.reload.credential_refresh_status).to eq("operator_action_required")
+    expect(cluster.credential_refresh_error).to include("token response must be a JSON object")
+  end
+
   it "records malformed discovery as an ordinary refresh failure" do
     credential = attach(kubeconfig(id_token: jwt(now + 5.minutes), refresh_token: "old-refresh"), expires_at: now + 5.minutes)
     http = class_double(Net::HTTP)

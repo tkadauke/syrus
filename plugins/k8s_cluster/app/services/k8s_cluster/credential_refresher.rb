@@ -49,8 +49,14 @@ module K8sCluster
       raise RefreshError, "identity provider rejected the credential refresh" unless response.is_a?(Net::HTTPSuccess)
 
       tokens = begin
-        JSON.parse(response.body)
-      rescue JSON::ParserError => e
+        parsed = JSON.parse(response.body)
+        unless parsed.is_a?(Hash)
+          raise TokenResponseUnknown,
+            "The identity provider may have rotated this credential but returned an unreadable response; paste a replacement kubeconfig (token response must be a JSON object)"
+        end
+
+        parsed
+      rescue JSON::ParserError, TypeError => e
         raise TokenResponseUnknown,
           "The identity provider may have rotated this credential but returned an unreadable response; paste a replacement kubeconfig (#{e.message})"
       end
