@@ -48,6 +48,18 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     )
   end
 
+  def queue_run(workflow, user: creator, account: creator_account)
+    workflow.runs.create!(
+      job: job,
+      step: workflow.steps.first,
+      user: user,
+      trigger_kind: workflow.trigger_kind,
+      agent_provider: "claude",
+      provider_account: account,
+      state: "queued"
+    )
+  end
+
   before do
     RepositoryMembership.create!(repository: repository, user: claimant, role: "read")
     allow(WorkUnits::Launcher).to receive(:start!)
@@ -165,6 +177,26 @@ RSpec.describe JobExecutionOwnership, :ci_only do
       provider_account: claimant_codex_account
     )
     expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
+  end
+
+  it "rebinds an existing queued Run before it starts" do
+    workflow = blocked_workflow
+    run = queue_run(workflow)
+
+    result = described_class.claim!(job: job, user: claimant)
+
+    expect(result).to be_execution_rebound
+    expect(workflow.reload).to have_attributes(
+      user: claimant,
+      agent_provider: "codex",
+      provider_account: claimant_codex_account
+    )
+    expect(run.reload).to have_attributes(
+      user: claimant,
+      agent_provider: "codex",
+      provider_account: claimant_codex_account,
+      started_at: nil
+    )
   end
 
   # Regression: a claim taken mid-attempt was recorded and then never applied,
