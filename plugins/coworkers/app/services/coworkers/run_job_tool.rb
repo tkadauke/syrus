@@ -32,6 +32,18 @@ module Coworkers
         raise ArgumentError, "workspace repository is unavailable" unless repository
         raise ArgumentError, "repository write access is required" unless Syrus::Host::RepositoryAccess.write?(coworker.owner_user, repository)
 
+        Coworkers::OperationLock.with(coworker, wait: 30) do
+          coworker.reload
+          launch(coworker:, destination:, repository:, instructions:, title:, after_run:)
+        end
+      rescue Coworkers::BackgroundRunDestination::Invalid, Coworkers::OperationLock::Busy,
+             ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound, ArgumentError => error
+        Syrus::Host::McpTools.invalid(error.message)
+      end
+
+      private
+
+      def launch(coworker:, destination:, repository:, instructions:, title:, after_run:)
         job = Syrus::Host::Jobs.create!(
           user: coworker.owner_user, repository:, kind: "coworker_task", priority: "low",
           origin: "coworkers", origin_id: coworker.id.to_s,
@@ -50,8 +62,6 @@ module Coworkers
           job_id: job.id, job_slug: job.slug, workflow_id: workflow.id, workflow_slug: workflow.slug,
           chat_session_id: destination.id, chat_slug: "CHAT-#{destination.id}"
         )
-      rescue Coworkers::BackgroundRunDestination::Invalid, ActiveRecord::RecordInvalid, ArgumentError => error
-        Syrus::Host::McpTools.invalid(error.message)
       end
     end
   end

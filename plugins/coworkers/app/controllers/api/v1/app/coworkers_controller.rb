@@ -175,10 +175,7 @@ module Api
         end
 
         def destroy
-          coworker = Coworkers::Coworker.find(params[:id])
-          unless CoworkerPolicy.new(Syrus::Host::Current.user, coworker).destroy?
-            return render_error("forbidden", I18n.t("api.coworkers.delete_forbidden"), status: :forbidden)
-          end
+          coworker = find_coworker
           authorize coworker, :destroy?, policy_class: CoworkerPolicy
           branch = Coworkers::BranchLifecycle.new(coworker).archive!
           render json: { archived_branch: branch }
