@@ -68,6 +68,9 @@ with `role` currently either `owner` or `member`; the owner is the convenience
 the complete transcript without making them a participant: recipients cannot
 post or start a turn, and revocation removes access immediately. Shared chats
 appear under **Shared with me** in the sidebar.
+Agent turns in a group chat always use the chat owner's pinned provider and
+credentials. Members can mention `@syrus` without configuring that provider
+on their own accounts.
 Typing `@` in the composer opens chat-scoped mention suggestions. The list is
 limited to the chat's human participants and rostered agents, the owner's own
 not-yet-rostered coworkers in the owner's chats, and Syrus; it never searches
