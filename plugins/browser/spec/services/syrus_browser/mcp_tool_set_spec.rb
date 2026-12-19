@@ -43,6 +43,13 @@ RSpec.describe SyrusBrowser::McpToolSet do
       expect(click[:input_schema][:required]).to eq([ "target" ])
       expect(fill[:input_schema][:required]).to eq([ "target", "text" ])
     end
+
+    it "classifies viewport changes as interactions rather than observations" do
+      viewport_definitions = defs.select { |definition| %w[browser_resize browser_emulate].include?(definition[:name]) }
+
+      expect(viewport_definitions.map { |definition| definition[:capability_descriptor].capability })
+        .to contain_exactly("browser.interact@v1", "browser.interact@v1")
+    end
   end
 
   describe ".available_for?" do
