@@ -426,6 +426,11 @@ class ChatSession < ApplicationRecord
       lock!
       return false if deleted?
 
+      if current_turn_message_id.present?
+        liveness = ChatTurnLiveness.new(self)
+        return false if liveness.live_agent_process? || liveness.pending_chat_turn_job?
+      end
+
       update_columns(current_turn_message_id: message.id, turn_in_flight: true)
       self.current_turn_message_id = message.id
       self.turn_in_flight = true
