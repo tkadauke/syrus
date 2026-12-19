@@ -11,15 +11,19 @@ Proved for all delivery states and both orders of two competing turn
 finalizers: publication is idempotent by transition id; a delivered or
 dismissed event never changes; after competing finalizers complete there is
 exactly one visible winning response; a finalizer that loses to dismissal
-removes its draft; failure/cancellation/crash removes partial assistant output;
-and a fair recovery step takes every nonterminal event out of `enqueued`,
-either to a terminal state or to `failed` with a visible error. The fairness
-premise is exactly that the reconciler/retry and the next admitted turn
-eventually run; provider and operator failures may remain visibly `failed`.
+removes its draft; any positive number of assistant-message flushes from the
+winning turn is reduced to its final response; failure/cancellation/crash
+removes partial assistant output; and a fair recovery step takes every
+nonterminal event out of `enqueued`, either to a terminal state or to `failed`
+with a visible error. The fairness premise is exactly that the
+reconciler/retry and the next admitted turn eventually run; provider and
+operator failures may remain visibly `failed`.
 
 Counterexamples retain the bugs the Ruby had or deliberately still has:
 `before_terminal_changes` shows an unguarded late failure overwriting delivery;
 `before_crash_duplicates` shows partial output surviving a crash and a retry;
+`before_multiple_flushes_remain_visible` shows one tool-using turn leaving
+multiple assistant messages;
 and `publication_failure_drops_outcome` records the still-open best-effort
 publication question -- the callback rescues an exception, leaving no event
 for any reconciler to find.
@@ -92,6 +96,23 @@ theorem delivered_at_most_once (event : Event) (action : Finish)
   | mk state visible error =>
     cases state <;> cases action <;> simp [finish, terminal] at atMostOne ⊢
     all_goals assumption
+
+/-- Before successful finalization cleaned up turn-owned output, every flush
+    remained visible. -/
+def finalizeFlushesBefore (visible : Nat) : Nat := visible
+
+/-- Successful finalization keeps the last response when one exists. -/
+def finalizeFlushes (visible : Nat) : Nat := if visible = 0 then 0 else 1
+
+theorem before_multiple_flushes_remain_visible :
+    finalizeFlushesBefore 2 = 2 := by
+  decide
+
+/-- Over every possible number of flushes, successful finalization leaves at
+    most one visible assistant message. -/
+theorem multiple_flushes_deliver_at_most_once (visible : Nat) :
+    finalizeFlushes visible ≤ 1 := by
+  by_cases empty : visible = 0 <;> simp [finalizeFlushes, empty]
 
 theorem before_terminal_changes :
     let delivered : Event := ⟨.delivered, 1, false⟩
