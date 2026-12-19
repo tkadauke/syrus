@@ -166,11 +166,15 @@ models:
   - path: app/models/job.rb
     owner: Job
     method: publish_deterministic_chat_outcome
-    sha: 848f072fae2c7a65
+    sha: 6b0d62913e38aa50
   - path: app/services/chat_job_outcome.rb
     owner: ChatJobOutcome
     method: outcome
     sha: d7992f9e40dc781e
+  - path: app/services/chat_job_outcome.rb
+    owner: ChatJobOutcome
+    method: self.publish!
+    sha: 00db14bbc56cde36
   - path: app/services/chat_work_events.rb
     owner: ChatWorkEvents
     method: publish_for_chat!
@@ -238,7 +242,15 @@ models:
   - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
     owner: ChatScopedEventDeliveryReconcilerJob
     method: perform
-    sha: 827e799404c02d62
+    sha: ebcf5d7a2f2da8f3
+  - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
+    owner: ChatScopedEventDeliveryReconcilerJob
+    method: recover_missing_job_outcomes
+    sha: d826e49f359176db
+  - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
+    owner: ChatScopedEventDeliveryReconcilerJob
+    constant: RECOVERY_WINDOW
+    sha: 1b7d19ad607ee39c
   - path: app/jobs/chat_scoped_event_retry_failed_job.rb
     owner: ChatScopedEventRetryFailedJob
     method: perform
