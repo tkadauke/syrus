@@ -15,6 +15,7 @@ require "rails_helper"
 # the accepted body and the other anchor's text must be the model's.
 RSpec.describe "Design doc SuggestionAccept model conformance" do
   cases = FormalConformance.cases("design_doc_autosave_accept")
+  original_cases = FormalConformance.cases("design_doc_accept_original")
 
   let(:owner) { Factories.user(email_address: "owner@example.com") }
   let(:collaborator) { Factories.user(email_address: "collaborator@example.com") }
@@ -97,6 +98,43 @@ RSpec.describe "Design doc SuggestionAccept model conformance" do
       doc.update!(markdown: "bb")
 
       expect(DesignDocs::ReviewSuggestion.accept(suggestion: autosave, user: owner).suggestion.state).to eq("stale")
+    end
+  end
+
+  describe "original-text guard" do
+    it "covers both paths and every one- and two-letter original/current text" do
+      expect(original_cases.size).to eq(72)
+      expect(original_cases.map { |example| example.values_at("marked", "original", "current") }.uniq.size).to eq(72)
+    end
+
+    original_cases.each do |example|
+      marked, original_letters, current_letters = example.values_at("marked", "original", "current")
+      expected = example.slice("state", "applied", "visible", "replaced")
+      original = original_letters.map { |letter| letter.zero? ? "a" : "b" }.join
+      current = current_letters.map { |letter| letter.zero? ? "a" : "b" }.join
+
+      it "#{expected.fetch('state')}s the #{marked ? 'marked' : 'autosave'} suggestion made against #{original.inspect} when the range contains #{current.inspect}" do
+        doc = design_doc("a#{original}b")
+        suggestion = suggest(doc, doc.markdown, 1, 1 + original.length, "ba", autosave: !marked)
+
+        if marked
+          start_marker = DesignDocs::AnchorMarkers.range_start_marker(suggestion.anchor.marker_id)
+          end_marker = DesignDocs::AnchorMarkers.range_end_marker(suggestion.anchor.marker_id)
+          doc.update!(markdown: doc.markdown.sub(/#{Regexp.escape(start_marker)}.*?#{Regexp.escape(end_marker)}/m, "#{start_marker}#{current}#{end_marker}"))
+        else
+          doc.update!(markdown: "a#{current}b")
+        end
+
+        result = DesignDocs::ReviewSuggestion.accept(suggestion: suggestion, user: owner)
+        actual = {
+          "state" => result.suggestion.state,
+          "applied" => result.applied,
+          "visible" => DesignDocs::AnchorMarkers.strip(result.design_doc.markdown),
+          "replaced" => result.applied ? current : nil
+        }
+
+        expect(actual).to eq(expected)
+      end
     end
   end
 end

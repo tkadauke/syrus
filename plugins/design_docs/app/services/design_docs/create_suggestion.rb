@@ -171,7 +171,7 @@ module DesignDocs
     end
 
     def provenance(base_version)
-      {
+      provenance = {
         "suggested_at" => Time.current.iso8601,
         "autosave" => autosave?,
         "suggested_by_user_id" => actor_kind == "user" ? user&.id : nil,
@@ -183,6 +183,8 @@ module DesignDocs
         "design_doc_agent_run_id" => attributes[:design_doc_agent_run_id].presence,
         "triggering_comment_id" => attributes[:triggering_comment_id].presence
       }.compact
+      provenance["autosave_body_sha256"] = Digest::SHA256.hexdigest(AnchorMarkers.strip(design_doc.markdown)) if autosave?
+      provenance
     end
 
     def agent_run

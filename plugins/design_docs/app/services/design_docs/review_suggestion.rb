@@ -108,7 +108,8 @@ module DesignDocs
       start_offset = anchor.last_known_start_offset || anchor.start_offset
       end_offset = anchor.last_known_end_offset || anchor.end_offset
       current_text = visible[start_offset...end_offset].to_s
-      return mark_stale!(current_text) unless current_text == suggestion.original_markdown.to_s
+      return mark_stale!(current_text) unless current_text == suggestion.original_markdown.to_s &&
+        autosave_body_matches?(visible)
 
       marked = AnchorMarkers.insert(
         markdown: design_doc.markdown, marker_id: anchor.marker_id,
@@ -139,6 +140,15 @@ module DesignDocs
       NormalizeAnchorMarkers.call(design_doc: design_doc)
 
       Result.new(design_doc: design_doc.reload, suggestion: suggestion.reload, version: version, applied: true)
+    end
+
+    # An unmarked autosave range is located only by cached offsets. A changed
+    # body can make that range consume adjacent text which, by coincidence,
+    # reconstructs original_markdown. Bind it to the full visible body it was
+    # created against; suggestions predating the digest fail closed.
+    def autosave_body_matches?(visible)
+      expected = suggestion.provenance&.fetch("autosave_body_sha256", nil)
+      expected.present? && expected == Digest::SHA256.hexdigest(visible)
     end
 
     # Non-overlapping anchors keep their markers when a suggestion is
