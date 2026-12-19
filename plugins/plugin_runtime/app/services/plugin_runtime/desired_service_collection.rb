@@ -1,5 +1,7 @@
 module PluginRuntime
   module DesiredServiceCollection
+    class IncompleteDesiredSet < StandardError; end
+
     Entry = Data.define(:name, :plugin, :provider)
 
     def all
@@ -17,13 +19,15 @@ module PluginRuntime
     def entry_for(plugin, ref)
       provider = ref.is_a?(String) ? ref.safe_constantize : ref
       unless provider && contract.implemented_by?(provider)
-        Rails.logger.warn("[PluginRuntime] #{plugin} contributes #{ref.inspect} to #{point}, which does not implement the #{label} contract")
-        return nil
+        raise IncompleteDesiredSet,
+          "#{plugin} contributes #{ref.inspect} to #{point}, which does not implement the #{label} contract"
       end
       Entry.new(name: public_name_for(provider).to_s, plugin: plugin, provider: provider)
+    rescue IncompleteDesiredSet
+      raise
     rescue StandardError => e
-      Rails.logger.warn("[PluginRuntime] #{plugin} #{label} #{ref.inspect} could not be read: #{e.class}: #{e.message}")
-      nil
+      raise IncompleteDesiredSet,
+        "#{plugin} #{label} #{ref.inspect} could not be read: #{e.class}: #{e.message}"
     end
 
     # Two plugins claiming one service name would fight over one container,

@@ -45,10 +45,20 @@ RSpec.describe PluginRuntime::DesiredServices do
     expect(described_class.all.sole.provider).to eq(implementer)
   end
 
-  it "skips a contribution that does not implement the contract" do
+  it "rejects the whole desired view when a contribution does not implement the contract" do
     with_manifests(manifest("broken", enabled: true, provides: { described_class::POINT => Class.new }))
 
-    expect(described_class.all).to be_empty
+    expect { described_class.all }.to raise_error(PluginRuntime::DesiredServiceCollection::IncompleteDesiredSet, /does not implement/)
+  end
+
+  it "rejects the whole desired view when a provider definition raises" do
+    broken = Class.new do
+      def self.service_name = raise("definition failed")
+      def self.service_spec = {}
+    end
+    with_manifests(manifest("broken", enabled: true, provides: { described_class::POINT => broken }))
+
+    expect { described_class.all }.to raise_error(PluginRuntime::DesiredServiceCollection::IncompleteDesiredSet, /definition failed/)
   end
 
   # Two owners for one name would each replace the other's container every
