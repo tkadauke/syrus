@@ -16,6 +16,25 @@ RSpec.describe BranchCleanup::Reconciler do
     expect(client).to have_received(:delete_branch).with(repository.slug, "syrus/job-bundle-1")
   end
 
+  it "protects an ingested external PR branch even when it uses the Syrus namespace" do
+    job = Job.create!(
+      user: user,
+      owner_user: user,
+      repository: repository,
+      kind: "external_pr",
+      external_pr_number: 17,
+      external_pr_fork: false,
+      issue_number: nil,
+      branch_name: "syrus/contributor-branch",
+      state: "implemented",
+      issue_title: "Contributor change"
+    )
+    job.update_columns(state: "closed", finished_at: Time.current)
+
+    expect(reconcile(branch: job.branch_name, owner_job: job).status).to eq(:protected)
+    expect(client).not_to have_received(:delete_branch)
+  end
+
   it "treats an already missing ref as reconciled" do
     allow(client).to receive(:branch_head_sha).and_return(nil)
     expect(reconcile.status).to eq(:deleted)
