@@ -7,14 +7,15 @@ event-triggered turn, and the delivery/reconciliation operations in
 `ChatDeterministicEventDelivery`, `ChatTurnJob`, and the scoped-event retry and
 reconciler jobs.
 
-Proved for all delivery states and all orders of terminal writers: publication
-is idempotent by transition id; a delivered or dismissed event never changes;
-there is at most one visible assistant response; failure/cancellation/crash
-removes partial assistant output; dismissal leaves none; and a fair recovery
-step takes every nonterminal event out of `enqueued`, either to a terminal
-state or to `failed` with a visible error. The fairness premise is exactly that
-the reconciler/retry and the next admitted turn eventually run; provider and
-operator failures may remain visibly `failed`.
+Proved for all delivery states and both orders of two competing turn
+finalizers: publication is idempotent by transition id; a delivered or
+dismissed event never changes; after competing finalizers complete there is
+exactly one visible winning response; a finalizer that loses to dismissal
+removes its draft; failure/cancellation/crash removes partial assistant output;
+and a fair recovery step takes every nonterminal event out of `enqueued`,
+either to a terminal state or to `failed` with a visible error. The fairness
+premise is exactly that the reconciler/retry and the next admitted turn
+eventually run; provider and operator failures may remain visibly `failed`.
 
 Counterexamples retain the bugs the Ruby had or deliberately still has:
 `before_terminal_changes` shows an unguarded late failure overwriting delivery;
@@ -37,7 +38,7 @@ inductive Finish where
 
 structure Event where
   state : DeliveryState
-  visibleAssistant : Bool
+  visibleAssistants : Nat
   errorVisible : Bool
   deriving DecidableEq, Repr
 
@@ -50,55 +51,107 @@ def terminal : DeliveryState → Bool
 def finish (action : Finish) (event : Event) : Event :=
   if terminal event.state then event
   else match action with
-    | .deliver => ⟨.delivered, true, false⟩
-    | .dismiss => ⟨.dismissed, false, false⟩
-    | .fail => ⟨.failed, false, true⟩
+    | .deliver => ⟨.delivered, 1, false⟩
+    | .dismiss => ⟨.dismissed, 0, false⟩
+    | .fail => ⟨.failed, 0, true⟩
 
 /-- Before the fix, writers updated terminal rows without a locked recheck. -/
 def finishBefore (action : Finish) (event : Event) : Event :=
   match action with
-  | .deliver => ⟨.delivered, true, false⟩
-  | .dismiss => ⟨.dismissed, false, false⟩
-  | .fail => ⟨.failed, event.visibleAssistant, true⟩
+  | .deliver => ⟨.delivered, 1, false⟩
+  | .dismiss => ⟨.dismissed, 0, false⟩
+  | .fail => ⟨.failed, event.visibleAssistants, true⟩
 
 theorem terminal_never_changes (event : Event) (action : Finish)
     (h : terminal event.state = true) : finish action event = event := by
   simp [finish, h]
 
 def WellFormed (event : Event) : Prop :=
-  event.state = .dismissed → event.visibleAssistant = false
+  event.visibleAssistants ≤ 1 ∧
+    (event.state = .dismissed → event.visibleAssistants = 0)
 
 theorem dismissed_has_no_visible_assistant (event : Event) (valid : WellFormed event) :
     (finish .dismiss event).state = .dismissed →
-      (finish .dismiss event).visibleAssistant = false := by
+      (finish .dismiss event).visibleAssistants = 0 := by
   cases event with
   | mk state visible error =>
     cases state <;> simp [finish, terminal, WellFormed] at valid ⊢
-    exact valid
+    exact valid.2
 
 theorem failure_removes_partial_output (event : Event)
     (h : terminal event.state = false) :
-    (finish .fail event).visibleAssistant = false ∧
+    (finish .fail event).visibleAssistants = 0 ∧
       (finish .fail event).errorVisible = true := by
   simp [finish, h]
 
-/-- `Bool` represents the only permissible visible response slot, so every
-    state and every interleaving has zero or one visible assistant response. -/
-theorem delivered_at_most_once (event : Event) :
-    event.visibleAssistant = false ∨ event.visibleAssistant = true := by
-  cases event.visibleAssistant <;> simp
+/-- A single terminal writer preserves the at-most-one invariant. -/
+theorem delivered_at_most_once (event : Event) (action : Finish)
+    (valid : WellFormed event) : (finish action event).visibleAssistants ≤ 1 := by
+  rcases valid with ⟨atMostOne, dismissedEmpty⟩
+  cases event with
+  | mk state visible error =>
+    cases state <;> cases action <;> simp [finish, terminal] at atMostOne ⊢
+    all_goals assumption
 
 theorem before_terminal_changes :
-    let delivered : Event := ⟨.delivered, true, false⟩
+    let delivered : Event := ⟨.delivered, 1, false⟩
     (finishBefore .fail delivered).state = .failed ∧
       (finishBefore .fail delivered).state ≠ delivered.state := by
   decide
 
 theorem before_crash_duplicates :
-    let partialOutput : Event := ⟨.enqueued, true, false⟩
+    let partialOutput : Event := ⟨.enqueued, 1, false⟩
     let crashed := finishBefore .fail partialOutput
     let retried := finishBefore .deliver crashed
-    crashed.visibleAssistant = true ∧ retried.visibleAssistant = true := by
+    crashed.visibleAssistants = 1 ∧ retried.visibleAssistants = 1 := by
+  decide
+
+/-- Two admitted turns have distinct output ownership. `winner` records the
+    turn whose message id the terminal event references. -/
+structure TwoTurnRace where
+  state : DeliveryState
+  winner : Option Bool
+  firstVisible : Bool
+  secondVisible : Bool
+  deriving DecidableEq, Repr
+
+def visibleCount (race : TwoTurnRace) : Nat :=
+  (if race.firstVisible then 1 else 0) + (if race.secondVisible then 1 else 0)
+
+/-- The fixed finalizer removes only its own output when another terminal
+    writer won, preserving the message referenced by the event. -/
+def finalizeTurn (turn : Bool) (race : TwoTurnRace) : TwoTurnRace :=
+  if terminal race.state then
+    if race.winner = some turn then race
+    else if turn then { race with secondVisible := false }
+    else { race with firstVisible := false }
+  else
+    { race with state := .delivered, winner := some turn }
+
+/-- Before turn-owned cleanup, a losing finalizer left both messages visible. -/
+def finalizeTurnBefore (turn : Bool) (race : TwoTurnRace) : TwoTurnRace :=
+  if terminal race.state then race
+  else { race with state := .delivered, winner := some turn }
+
+def twoTurnRace : TwoTurnRace := ⟨.enqueued, none, true, true⟩
+
+theorem before_concurrent_turns_leave_two_visible :
+    visibleCount (finalizeTurnBefore true (finalizeTurnBefore false twoTurnRace)) = 2 := by
+  decide
+
+/-- Exhaustive over both possible winners: once both admitted turns finalize,
+    exactly the winner's message remains visible. -/
+theorem competing_turns_deliver_once (firstWinner : Bool) :
+    let afterFirst := finalizeTurn firstWinner twoTurnRace
+    let afterSecond := finalizeTurn (!firstWinner) afterFirst
+    visibleCount afterSecond = 1 ∧ afterSecond.winner = some firstWinner := by
+  cases firstWinner <;> decide
+
+/-- If dismissal wins after one turn has produced a draft, that turn's
+    finalizer removes its owned output. -/
+theorem dismissal_race_removes_draft :
+    let dismissed : TwoTurnRace := ⟨.dismissed, none, true, false⟩
+    visibleCount (finalizeTurn false dismissed) = 0 := by
   decide
 
 /-- A transition id is the dedupe key. Two publications select the same slot. -/
