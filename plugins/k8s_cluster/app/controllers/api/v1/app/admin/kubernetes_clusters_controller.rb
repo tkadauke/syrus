@@ -160,6 +160,7 @@ module Api
 
           def credential_health(cluster, credential)
             return "legacy" unless credential
+            return "operator_action_required" if cluster.credential_refresh_status == "operator_action_required"
             return "failed" if cluster.credential_refresh_status == "failed"
             return "expired" if credential.expired?
             return "expiring" if credential.expires_at && credential.expires_at <= 15.minutes.from_now

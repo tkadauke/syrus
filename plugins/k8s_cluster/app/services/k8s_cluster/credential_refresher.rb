@@ -8,6 +8,7 @@ module K8sCluster
     REFRESH_WINDOW = 15.minutes
 
     class RefreshError < StandardError; end
+    class TokenResponseUnknown < RefreshError; end
 
     def self.call(cluster, now: Time.current, http: Net::HTTP)
       new(cluster, now:, http:).call
@@ -48,8 +49,8 @@ module K8sCluster
       raise RefreshError, "identity provider rejected the credential refresh" unless response.is_a?(Net::HTTPSuccess)
 
       tokens = JSON.parse(response.body)
+      persist_rotated_refresh_token!(credential, config, oidc, tokens["refresh_token"])
       oidc["id-token"] = tokens.fetch("id_token")
-      oidc["refresh-token"] = tokens["refresh_token"] if tokens["refresh_token"].present?
       rotated = YAML.dump(config)
       parsed = KubeconfigParser.parse(rotated)
       raise RefreshError, "refreshed credential did not include a future expiry" unless parsed.expires_at && parsed.expires_at > now
@@ -58,11 +59,22 @@ module K8sCluster
       audit!(credential, result: "allowed")
       cluster.update!(credential_refresh_status: "healthy", credential_refresh_error: nil, credential_refresh_attempted_at: now)
       :refreshed
-    rescue RefreshError, JSON::ParserError, KeyError, Psych::Exception, URI::InvalidURIError,
+    rescue TokenResponseUnknown => e
+      cluster.update!(credential_refresh_status: "operator_action_required", credential_refresh_error: e.message, credential_refresh_attempted_at: now)
+      audit!(credential, result: "failed") if credential&.persisted?
+      :operator_action_required
+    rescue RefreshError, KubeconfigParser::ParseError, JSON::ParserError, KeyError, Psych::Exception, URI::InvalidURIError,
       Net::OpenTimeout, Net::ReadTimeout, SocketError, SystemCallError, OpenSSL::SSL::SSLError => e
       cluster.update!(credential_refresh_status: "failed", credential_refresh_error: e.message, credential_refresh_attempted_at: now)
       audit!(credential, result: "failed") if credential&.persisted?
       :failed
+    end
+
+    def persist_rotated_refresh_token!(credential, config, oidc, refresh_token)
+      return unless refresh_token.present?
+
+      oidc["refresh-token"] = refresh_token
+      credential.update!(payload: YAML.dump(config))
     end
 
     def current_user(config)
@@ -93,6 +105,8 @@ module K8sCluster
         "client_secret" => oidc["client-secret"]
       )
       http.start(uri.hostname, uri.port, use_ssl: uri.scheme == "https") { |connection| connection.request(request) }
+    rescue Net::OpenTimeout, Net::ReadTimeout, EOFError, SocketError, SystemCallError, OpenSSL::SSL::SSLError => e
+      raise TokenResponseUnknown, "The identity provider may have rotated this credential without returning it; paste a replacement kubeconfig (#{e.message})"
     end
 
     def audit!(credential, result:)
