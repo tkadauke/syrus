@@ -3,6 +3,7 @@ module Api
     module App
       module Admin
         class MacosWorkerUpdatesController < BaseController
+          skip_before_action :reject_invocation_context
           skip_before_action :require_admin
           before_action :require_macos_worker_update_access
           after_action :audit_macos_worker_credential
