@@ -20,16 +20,17 @@ class LocalToolCall < ApplicationRecord
   scope :terminal, -> { where(state: %w[completed failed timed_out]) }
 
   def dispatch!
-    now = Time.current
-    claimed = self.class.where(id: id, state: "pending")
-      .where("deadline_at > ?", now)
-      .update_all(
-      state: "dispatched",
-      dispatched_at: now,
-      updated_at: now
-    ) == 1
-    reload if claimed
-    claimed
+    with_lock do
+      now = Time.current
+      return false unless state == "pending" && deadline_at.present? && deadline_at > now
+
+      update!(state: "dispatched", dispatched_at: now)
+      # Keep timeout! excluded until the daemon has received the call. If the
+      # requester reaches its deadline concurrently, it waits here and can
+      # only give up after this transmission finishes.
+      yield self if block_given?
+    end
+    true
   end
 
   def complete!(result:)
