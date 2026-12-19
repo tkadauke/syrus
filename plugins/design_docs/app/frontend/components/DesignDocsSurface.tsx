@@ -831,7 +831,7 @@ function DesignDocEditor({
       repository_ids?: number[]
       collaborator_user_ids?: number[]
     }) =>
-      updateDesignDoc(doc.id, input).then(async (payload) => {
+      updateDesignDoc(doc.id, { ...input, base_revision: canonicalRevisionRef.current }).then(async (payload) => {
         if (payload.design_doc) return payload
 
         const { design_doc } = await fetchDesignDoc(doc.id)
