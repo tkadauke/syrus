@@ -8,7 +8,12 @@ class Coworkers::MentionDeliveryJob < Syrus::Host::PluginJob
     source_message = nil
     source_message = Syrus::Host::ChatMessages.find(source_message_id)
     coworker = Coworkers::Coworker.find(coworker_id)
-    Coworkers::OperationLock.with(coworker, wait: 30) { deliver(source_message, coworker) }
+    Coworkers::OperationLock.with(coworker, wait: 30) do
+      coworker.reload
+      deliver(source_message, coworker)
+    end
+  rescue ActiveRecord::RecordNotFound
+    raise
   rescue StandardError => error
     Coworkers::MentionSession.fail!(source_message:, coworker:, error:)
     raise
