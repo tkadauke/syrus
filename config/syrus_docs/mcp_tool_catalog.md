@@ -135,6 +135,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `detach_job` | chat | essential | write | yes | - | - | - | - | gated (operational, external_write) |
 | `detach_repository` | chat | essential | write | no | - | - | - | - | essential |
 | `diagnose_run_queue` | chat | essential | read | yes | - | - | - | - | deniable (instance wide observability) |
+| `dismiss_chat_event` | chat | essential | write | no | - | - | - | - | essential |
 | `emergency_land` | chat | essential | write | no | `chat:coding` | - | - | `emergency_land` | gated (operational, external_write, destructive, irreversible) |
 | `force_fail_job` | chat | essential | write | yes | - | - | - | - | gated (operational, destructive) |
 | `force_landing_recheck` | chat | essential | write | yes | - | - | - | - | gated (operational) |
@@ -323,6 +324,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `detach_job` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational, external_write) |
 | `detach_repository` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `code.read` | - | essential |
 | `diagnose_run_queue` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `ops.read_logs` | - | deniable (instance wide observability) |
+| `dismiss_chat_event` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_events` | - | essential |
 | `force_fail_job` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational, destructive) |
 | `force_landing_recheck` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.landing_queue` | - | gated (operational) |
 | `force_rebase` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational, external_write) |
