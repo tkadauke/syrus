@@ -1,4 +1,5 @@
 require "rails_helper"
+require "syrus/plugin/test_kit"
 
 RSpec.describe MainBranchHealth::HealthCheck do
   let(:user) { Factories.user }
@@ -571,59 +572,41 @@ end
 RSpec.describe "main branch health writer concurrency", :ci_only do
   self.use_transactional_tests = false
 
-  after do
-    @repository&.destroy!
-    complete_memory_offboarding!(@user) if @user
-    ActiveRecord::Base.connection_handler.clear_all_connections!
-  end
-
   it "serializes concurrent CI and grader writers before their lookup" do
     @user = Factories.user
     @repository = Factories.repository(user: @user)
     @repository.update!(ci_health: "unknown", grader_health: "unknown")
-    arrivals = 0
-    mutex = Mutex.new
-    condition = ConditionVariable.new
+    barrier = nil
 
     allow(MainBranchHealth::HealthCheck).to receive(:where).and_wrap_original do |original, *args|
       if args.one? && args.first.is_a?(Hash) && args.first[:sha] == "simultaneous"
-        mutex.synchronize do
-          arrivals += 1
-          condition.broadcast
-          condition.wait(mutex, 0.2) if arrivals < 2
-        end
+        barrier.wait(:before_lookup)
       end
       original.call(*args)
     end
 
-    errors = Queue.new
-    ready = Queue.new
-    start = Queue.new
     writers = [
       [ :record_ci_poll, { ci_health: "healthy" } ],
       [ :record_grader_workflow, { grader_health: "healthy" } ]
     ].map do |method, attributes|
-      Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
-          ready << true
-          start.pop
-          repository = Repository.find(@repository.id)
-          MainBranchHealth::HealthCheck.public_send(
-            method, repository: repository, sha: "simultaneous", **attributes
-          )
-        rescue StandardError => error
-          errors << error
-        end
+      lambda do |writer_barrier|
+        barrier = writer_barrier
+        repository = Repository.find(@repository.id)
+        MainBranchHealth::HealthCheck.public_send(
+          method, repository: repository, sha: "simultaneous", **attributes
+        )
       end
     end
-    writers.size.times { ready.pop }
-    writers.size.times { start << true }
-    writers.each(&:join)
-    raise errors.pop unless errors.empty?
 
-    checks = MainBranchHealth::HealthCheck.where(repository: @repository, sha: "simultaneous")
-      .where.not(source: "concern_quorum")
-    expect(checks.count).to eq(1)
-    expect(checks.first).to have_attributes(ci_health: "healthy", grader_health: "healthy")
+    cleanup = lambda do
+      @repository&.destroy!
+      complete_memory_offboarding!(@user) if @user
+    end
+    run_concurrent_writers(writers, cleanup:) do
+      checks = MainBranchHealth::HealthCheck.where(repository: @repository, sha: "simultaneous")
+        .where.not(source: "concern_quorum")
+      expect(checks.count).to eq(1)
+      expect(checks.first).to have_attributes(ci_health: "healthy", grader_health: "healthy")
+    end
   end
 end
