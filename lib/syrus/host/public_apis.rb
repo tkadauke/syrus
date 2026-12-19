@@ -975,6 +975,7 @@ module Syrus
         Repositories: [ "Queries repositories by access and archival state and creates them; credentials, synchronization, and persistence are not promised.", %w[where find find_by find_by! active accessible_to writable_by accessible_repository_ids_for arel_table create! build] ],
         Users: [ "Queries users and reports the supported chat providers; credentials, preferences, and persistence are not promised.", %w[where find find_by order limit count chat_providers user?] ],
         Runs: [ "Queries runs; dispatch, lifecycle transitions, and persistence are not promised.", %w[where joins find] ],
+        Steps: [ "Queries steps; dispatch, lifecycle transitions, and persistence are not promised.", %w[where joins] ],
         Epics: [ "Queries epics and names the archived state; Epic transitions and persistence are not promised.", %w[where archived_state] ],
         Workflows: [ "Queries workflows and names the queue a worker resumes them on; scheduling, transitions, and persistence are not promised.", %w[all where joins find resume_queue_name] ],
         ChatSessions: [ "Queries and creates chat sessions, enqueues a first turn, and extends the chat session model; turns, broadcasts, and other associations are not promised.", %w[where active find find_by create! fallback_title_for effort_levels enqueue_turn extend_model] ],

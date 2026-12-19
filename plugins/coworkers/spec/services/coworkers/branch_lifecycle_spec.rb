@@ -129,6 +129,20 @@ RSpec.describe Coworkers::BranchLifecycle do
     end
   end
 
+  it "blocks while a coworker background step is queued before it has a Run" do
+    repository = Factories.repository(user: owner)
+    coworker.update!(workspace_repo: repository.remote_url)
+    job = Job.create!(user: owner, repository:, kind: "coworker_task", priority: "low", origin: "coworkers",
+      origin_id: coworker.id.to_s, issue_title: "Queued work", issue_body: "Wait")
+    workflow = Coworkers::Workflow.instantiate(job:)
+    step = workflow.steps.find_by!(kind: "coworker_run")
+
+    expect(step.runs).to be_empty
+    expect { lifecycle.archive! }.to raise_error(Coworkers::OperationLock::Busy) do |error|
+      expect(error.blockers).to include(include(kind: "background_run", id: step.id, path: "/workflows/#{workflow.id}"))
+    end
+  end
+
 
   it "restores the home ref and coworker when archive commit fails after deletion" do
     chat = ChatSession.create!(user: owner, title: "Maya")
