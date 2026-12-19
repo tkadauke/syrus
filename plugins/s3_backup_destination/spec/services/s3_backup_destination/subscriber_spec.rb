@@ -42,6 +42,38 @@ RSpec.describe S3BackupDestination::Subscriber do
     )
   end
 
+  it "records verified only after upload completion and a matching remote read-back" do
+    order = []
+    allow(S3BackupDestination::Destination).to receive(:upload) do
+      order << :completed
+      { remote_reference: "opaque", checksum: "remote" }
+    end
+    allow(S3BackupDestination::Destination).to receive(:verify) do
+      order << :read_back_matched
+      { verified: true, checksum: "remote" }
+    end
+    allow(source).to receive(:record_replication) { order << :recorded }
+
+    described_class.replicate(event)
+
+    expect(order).to eq(%i[completed read_back_matched recorded])
+  end
+
+  it "records failure rather than verified when remote read-back does not match" do
+    allow(S3BackupDestination::Destination).to receive(:upload).and_return(remote_reference: "opaque", checksum: "remote")
+    allow(S3BackupDestination::Destination).to receive(:verify).and_raise(S3BackupDestination::Destination::VerificationFailed, "mismatch")
+
+    described_class.replicate(event)
+
+    expect(source).to have_received(:record_replication).with(
+      "backup-1", destination: S3BackupDestination::Destination::IDENTITY, context: lease_context,
+      result: hash_including(state: "failed")
+    )
+    expect(source).not_to have_received(:record_replication).with(
+      anything, hash_including(result: hash_including(state: "verified"))
+    )
+  end
+
   it "contains destination failure and records a redacted failure" do
     allow(S3BackupDestination::Destination).to receive(:upload).and_raise("https://secret.example/object failed")
 

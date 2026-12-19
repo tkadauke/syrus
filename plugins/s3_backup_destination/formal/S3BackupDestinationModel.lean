@@ -1,2 +1,3 @@
 import S3BackupDestinationModel.PartLimit
+import S3BackupDestinationModel.Replication
 import S3BackupDestinationModel.Conformance
