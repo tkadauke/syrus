@@ -32,16 +32,28 @@ RSpec.describe Coworkers::MessageDeliveryJob do
     expect(sender_chat.reload).not_to be_turn_in_flight
   end
 
-  it "holds both coworker locks while revalidating and posting a claimed delivery" do
-    sender, = create_coworker(name: "Maya", handle: "maya-locked-delivery")
-    receiver, = create_coworker(name: "Rin", handle: "rin-locked-delivery")
-    expect(Coworkers::OperationLock).to receive(:with_many)
-      .with(match_array([ sender, receiver ]), wait: 30).and_yield
+  %i[sender receiver].each do |deleted_participant|
+    it "stops a claimed delivery when the #{deleted_participant} is deleted before both locks are acquired" do
+      sender, sender_chat = create_coworker(name: "Maya", handle: "maya-#{deleted_participant}-deleted")
+      receiver, receiver_chat = create_coworker(name: "Rin", handle: "rin-#{deleted_participant}-deleted")
+      participant = deleted_participant == :sender ? sender : receiver
+      allow(Coworkers::OperationLock).to receive(:with_many)
+        .with(match_array([ sender, receiver ]), wait: 30) do |_coworkers, wait:, &block|
+          participant.destroy!
+          block.call
+        end
 
-    described_class.perform_now(
-      sender.id, receiver.id, "Do not race deletion.",
-      { "origin_turn_id" => 42, "hop_count" => 1 }
-    )
+      expect {
+        described_class.new.perform(
+          sender.id, receiver.id, "Do not race deletion.",
+          { "origin_turn_id" => 42, "hop_count" => 1 }
+        )
+      }.to raise_error(ActiveRecord::RecordNotFound)
+
+      expect(sender_chat.messages).to be_empty
+      expect(receiver_chat.messages).to be_empty
+      expect(receiver_chat.queued_messages).to be_empty
+    end
   end
 
   it "queues delivery behind a receiver turn already in flight" do
