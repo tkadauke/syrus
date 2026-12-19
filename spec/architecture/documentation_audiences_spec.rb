@@ -212,6 +212,17 @@ RSpec.describe "documentation audiences" do
     expect(offenders).to be_empty
   end
 
+  it "documents personal sign-in security in the searchable account guide" do
+    searchable = root.join("config/syrus_docs/account_settings.md").read.squish
+
+    expect(searchable).to include("**Profile**")
+    expect(searchable).to include("**Credentials** is reserved for integration")
+    expect(searchable).to include("password or one of its passkeys")
+    expect(searchable).to include("linked external provider")
+    expect(searchable).to include("ten-minute window")
+    expect(searchable).to include("enforced by the server")
+  end
+
   it "splits remaining mixed feature guides by audience" do
     architecture_pages = %w[
       preview-panels preview-environments admin-recovery delivery-tracks
