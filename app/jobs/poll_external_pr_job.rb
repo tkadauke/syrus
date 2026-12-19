@@ -1,4 +1,5 @@
 class PollExternalPrJob < ApplicationJob
+  COMMENT_WATERMARK_OVERLAP = 5.minutes
   include SkipIfPending
   include GithubPollingRateLimitGuard
   include GithubPrPollHelpers
@@ -125,8 +126,9 @@ class PollExternalPrJob < ApplicationJob
     all_issue_comments = reject_syrus_bot_comments(@client.pr_issue_comments(@slug, @job.external_pr_number))
                          .reject { |comment| ExternalPrBotPolicy.bot_command?(comment.body) }
     all_review_comments = reject_syrus_bot_comments(@client.pr_review_comments(@slug, @job.external_pr_number))
-    issue_comments = new_since(all_issue_comments, cutoff)
-    review_comments = new_since(all_review_comments, cutoff)
+    recorded = PrReviewComment.where(job: @job).pluck(:comment_kind, :github_comment_id).to_set
+    issue_comments = comments_needing_ingestion(all_issue_comments, cutoff: cutoff, kind: "issue", recorded: recorded)
+    review_comments = comments_needing_ingestion(all_review_comments, cutoff: cutoff, kind: "review", recorded: recorded)
     return if issue_comments.empty? && review_comments.empty?
 
     user = @job.owner_user || @job.user
@@ -148,8 +150,14 @@ class PollExternalPrJob < ApplicationJob
     advance_comment_watermark(issue_comments + review_comments, cutoff) unless unconsumed_feedback?(qualifying_records)
   end
 
-  def new_since(comments, cutoff)
-    comments.select { |comment| cutoff.nil? || (comment.created_at && comment.created_at > cutoff) }
+  def comments_needing_ingestion(comments, cutoff:, kind:, recorded:)
+    return comments if cutoff.nil?
+
+    overlap_cutoff = cutoff - COMMENT_WATERMARK_OVERLAP
+    comments.select do |comment|
+      created_at = comment.created_at
+      created_at.nil? || created_at >= overlap_cutoff || !recorded.include?([ kind, comment.id ])
+    end
   end
 
   # `qualifying_records` (per PrCommentIngester#qualifies_for_workflow?)
