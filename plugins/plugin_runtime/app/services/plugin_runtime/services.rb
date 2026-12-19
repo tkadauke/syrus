@@ -16,7 +16,13 @@ module PluginRuntime
     end
 
     def self.reconcile!(driver: self.driver)
-      driver.reconcile(DesiredServices.all, privileged: DesiredPrivilegedServices.all)
+      # Build both collections before handing either to a destructive driver.
+      # Any registry, database, or provider-definition failure raises, so the
+      # caller leaves every running service alone rather than reconciling a
+      # partial desired view.
+      desired = DesiredServices.all
+      privileged = DesiredPrivilegedServices.all
+      driver.reconcile(desired, privileged:)
     end
 
     # The service's address, or nil when it is not usable right now.

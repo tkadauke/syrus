@@ -6,7 +6,7 @@ RSpec.describe PluginRuntime::ManagedDriver do
   let(:client) do
     Class.new do
       attr_reader :ensured, :ensured_privileged, :removed
-      attr_accessor :running, :refuse, :unavailable, :manager_error_for, :list_manager_error
+      attr_accessor :running, :refuse, :unavailable, :manager_error_for, :list_manager_error, :remove_manager_error_for
 
       def initialize
         @ensured = []
@@ -41,6 +41,8 @@ RSpec.describe PluginRuntime::ManagedDriver do
       end
 
       def remove(name, purge: false)
+        raise manager_error("remove failed") if remove_manager_error_for == name
+
         @removed << [ name, purge ]
       end
 
@@ -186,6 +188,21 @@ RSpec.describe PluginRuntime::ManagedDriver do
 
     expect(client.removed).to be_empty
     expect(PluginRuntime::StatusCache.read("git-mirror")).to be_available
+  end
+
+  it "makes only safe progress on a removal failure and finishes on the next full pass" do
+    client.running = %w[git-mirror disabled-one disabled-two]
+    client.remove_manager_error_for = "disabled-two"
+
+    driver.reconcile([ entry("git-mirror") ])
+
+    expect(client.removed).to eq([ [ "disabled-one", false ] ])
+    client.running = %w[git-mirror disabled-two]
+    client.remove_manager_error_for = nil
+
+    driver.reconcile([ entry("git-mirror") ])
+
+    expect(client.removed).to eq([ [ "disabled-one", false ], [ "disabled-two", false ] ])
   end
 
   describe "privileged services" do

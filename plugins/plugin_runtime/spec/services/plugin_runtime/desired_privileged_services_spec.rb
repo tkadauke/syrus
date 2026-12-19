@@ -53,10 +53,10 @@ RSpec.describe PluginRuntime::DesiredPrivilegedServices do
     expect(described_class.all.sole.provider).to eq(implementer)
   end
 
-  it "skips a contribution that does not implement the privileged service contract" do
+  it "rejects the whole desired view when a contribution does not implement the privileged service contract" do
     with_manifests(manifest("tailscale", enabled: true, provides: { described_class::POINT => Class.new }))
 
-    expect(described_class.all).to be_empty
+    expect { described_class.all }.to raise_error(PluginRuntime::DesiredServiceCollection::IncompleteDesiredSet, /does not implement/)
   end
 
   # Same container-fight guard as generic services, after the privileged
