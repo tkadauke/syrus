@@ -2,6 +2,7 @@ module MaintenanceTasks
   class Runner
     TARGET_BATCH_SECONDS = 15.0
     CHECKPOINT_CLAIM_KEY = "_syrus_batch_claim".freeze
+    CLAIM_RETRY_DELAY = 30.seconds
 
     def initialize(task, chain_token: task.chain_token, claim_owner: SecureRandom.uuid)
       @task = task
@@ -11,7 +12,13 @@ module MaintenanceTasks
     end
 
     def call
-      claim = claim_checkpoint
+      claim_result = claim_checkpoint
+      if claim_result == :deferred
+        MaintenanceTaskRunJob.set(wait: CLAIM_RETRY_DELAY).perform_later(@task.id, @chain_token)
+        return
+      end
+
+      claim = claim_result
       return unless claim
 
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -95,7 +102,11 @@ module MaintenanceTasks
         existing_claim = @task.checkpoint.to_h[CHECKPOINT_CLAIM_KEY].to_h
         if existing_claim.present?
           claim = existing_claim if existing_claim["owner"] == @claim_owner && existing_claim["chain_token"] == @chain_token
-          next if claim || existing_claim["chain_token"] == @chain_token || claim_owner_live?(existing_claim["owner"])
+          next if claim || existing_claim["chain_token"] == @chain_token
+          if claim_owner_live?(existing_claim["owner"])
+            claim = :deferred
+            next
+          end
         end
 
         claim = {
