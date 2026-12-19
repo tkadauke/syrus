@@ -108,6 +108,23 @@
       "notes": "Induction over arbitrary finite interleavings of claim, release, reassignment, launch, Run start, finish, retry and resume proves that the active attempt belongs to the creator or effective owner, every Run has its Workflow user, and a started attempt is pinned across a claim. Explicit reassignment may change the social owner immediately while the pinned attempt runs as the creator, whom RunJob accepts independently; reassignment from a non-creator execution owner is deferred. A pending claim is applied to the next launch only after the active queued/running/blocked attempt is gone. RunJob refusal is derived from that reachable-state invariant, and its pure owner check is exhaustively compared over all 16 Boolean input combinations. Blocked is intentionally active: a started Workflow blocked on the previous owner's provider can remain stranded forever unless another path unblocks or terminates it; progress is not claimed and ownership is not rebound. Ruby transaction/locking and authorization are assumed and covered by service specs."
     },
     {
+      "id": "handle-retirement",
+      "area": "concurrency",
+      "title": "Retired handles are never reissued and live handles stay unique",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "HandleRegistry claims, generated claims, renames, releases and retirements",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "HandleRetirement.lean",
+      "notes": "Proves over every pair of caller operations that database-accepted transitions keep normalized live handles unique and retired handles unavailable; release permits reuse, and a fresh generated suffix exists for every finite registry. Assumes the database unique indexes atomically reject duplicate normalized handle and owner rows, numeric suffixes form an unbounded abstract sequence, and row-locked lifecycle operations recheck ownership. The paired counterexample shows why that final assumption is necessary; Ruby regression specs cover it."
+    },
+    {
       "id": "waiting-intent-with-active-unit",
       "area": "ownership",
       "title": "A waiting WorkIntent whose gates now pass still has an active WorkUnit",

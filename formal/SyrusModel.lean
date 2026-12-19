@@ -90,6 +90,7 @@ import SyrusModel.ApprovalEffectBacking
 import SyrusModel.SupersededCiRepair
 import SyrusModel.CheckoutHooks
 import SyrusModel.RollbackImage
+import SyrusModel.HandleRetirement
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.WakeupChain
 import SyrusModel.PluginDeletion

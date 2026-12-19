@@ -89,6 +89,63 @@ models:
       retry and resume transitions are covered by JobExecutionOwnership's service
       specs; their database locks, provider/account rebinding and wake/broadcast
       effects are outside the pure fixture.
+- model: HandleRetirement.lean
+  mirrors:
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: claim!
+    sha: 93b72dfe0f2bb0c4
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: claim_generated!
+    sha: 627723c49ed6878c
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: rename!
+    sha: 60156cfd42e197e7
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: release!
+    sha: b2914099779adea1
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: retire!
+    sha: 61bdf1d402e66fb7
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: normalize
+    sha: 15aef92fe48eb8aa
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: claimed_handle
+    sha: c9e82ca76618776a
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: owned_by?
+    sha: 0b34376cfa5dca3f
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: source_for
+    sha: 331b7bfd9942388f
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: generated_base
+    sha: 6402d21d94624fd4
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: with_suffix
+    sha: 58a36af07405667d
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    constant: HANDLE_MAX_LENGTH
+    sha: 88ccc587be7cbf73
+  - path: app/models/handle.rb
+    owner: Handle
+    method: reserved?
+    sha: dd882f87df2f6d10
+  conformance:
+    mode: none
+    reason: The model covers database-serialized state transitions and stale-row interleavings; no pure Ruby decision captures those concurrent transactions. The regression specs exercise the ownership recheck, and Handle/model specs exercise both unique indexes and normalization.
 - model: CascadeReplay.lean
   mirrors:
   - path: app/services/work_engine/repair_executor.rb
