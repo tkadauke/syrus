@@ -48,7 +48,7 @@ module Syrus
     # How a model's conformance is checked (formal/ORACLE.md, Part 1). A model
     # entry without a `conformance:` block reads as `pending`, so a package
     # added before its models are classified stays valid.
-    MODES = %w[fixture sampled simulator none pending].freeze
+    MODES = %w[fixture sampled simulator interleaving none pending].freeze
     # Why a `none` model has no conformance check.
     REASONS = %w[concurrency external_service side_effect counterexample_only].freeze
 
