@@ -15,12 +15,13 @@ import (
 )
 
 type fakeInboxClient struct {
-	lists          map[string][]api.JobItem
-	details        map[string]api.JobDetail
-	listFilters    []url.Values
-	detailRequests []string
-	approved       []string
-	retried        []string
+	lists             map[string][]api.JobItem
+	details           map[string]api.JobDetail
+	listFilters       []url.Values
+	detailRequests    []string
+	approved          []string
+	approvedRevisions []int64
+	retried           []string
 }
 
 func (f *fakeInboxClient) ListJobs(_ context.Context, filters url.Values) (api.JobList, error) {
@@ -42,8 +43,9 @@ func (f *fakeInboxClient) GetJobDiff(context.Context, string) (api.JobDiff, erro
 	return api.JobDiff{}, nil
 }
 
-func (f *fakeInboxClient) ApproveJob(_ context.Context, id string) error {
+func (f *fakeInboxClient) ApproveJob(_ context.Context, id string, expectedRevision int64) error {
 	f.approved = append(f.approved, id)
+	f.approvedRevisions = append(f.approvedRevisions, expectedRevision)
 	return nil
 }
 
@@ -83,7 +85,7 @@ func TestFetchInboxJobsScopesToRepoAndAttentionStates(t *testing.T) {
 func TestInboxApproveMarksRowHandledAfterConfirmation(t *testing.T) {
 	client := &fakeInboxClient{lists: map[string][]api.JobItem{}}
 	model := newInboxModel(client, inboxOptions{})
-	model.jobs = []api.JobItem{{ID: 456, State: "implemented", Title: "Add dark mode"}}
+	model.jobs = []api.JobItem{{ID: 456, EntityRevision: 19, State: "implemented", Title: "Add dark mode"}}
 
 	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
 	model = updated.(inboxModel)
@@ -99,6 +101,9 @@ func TestInboxApproveMarksRowHandledAfterConfirmation(t *testing.T) {
 	}
 	if got := client.approved; len(got) != 1 || got[0] != "456" {
 		t.Fatalf("approved = %v", got)
+	}
+	if got := client.approvedRevisions; len(got) != 1 || got[0] != 19 {
+		t.Fatalf("approved revisions = %v", got)
 	}
 
 	updated, refreshCmd := model.Update(msg)

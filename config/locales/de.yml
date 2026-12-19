@@ -800,6 +800,7 @@ de:
 
     base:
       stale_job: "Dieser Job hat sich seit der Anzeige geändert. Prüfe den aktuellen Stand, bevor du handelst."
+      approval_job_changed: "Der Job hat sich geändert. Prüfe ihn erneut, bevor du ihn genehmigst."
       unauthorized: "Bitte gib im Header `Authorization: Bearer <token>` ein gültiges API-Token an."
       admin_required: "Admin-API-Endpunkte erfordern das Token eines Administrator-Benutzers."
       sign_in_required: "Bitte melde dich an, um die App-API zu verwenden."

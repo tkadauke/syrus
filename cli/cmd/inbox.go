@@ -27,7 +27,7 @@ type inboxAPI interface {
 	GetJobDetail(context.Context, string) (api.JobDetail, error)
 	GetJobTranscript(context.Context, string) (api.JobTranscript, error)
 	GetJobDiff(context.Context, string) (api.JobDiff, error)
-	ApproveJob(context.Context, string) error
+	ApproveJob(context.Context, string, int64) error
 	RunJobAction(context.Context, string, string) error
 }
 
@@ -371,12 +371,22 @@ func (m inboxModel) confirmAction() (tea.Model, tea.Cmd) {
 		var err error
 		id := strconv.FormatInt(jobID, 10)
 		if kind == "approve" {
-			err = m.client.ApproveJob(context.Background(), id)
+			job, _ := findJobByID(m.jobs, jobID)
+			err = m.client.ApproveJob(context.Background(), id, job.EntityRevision)
 		} else {
 			err = m.client.RunJobAction(context.Background(), id, "run_again")
 		}
 		return inboxActionMsg{jobID: jobID, kind: kind, handled: true, read: true, err: err}
 	}
+}
+
+func findJobByID(jobs []api.JobItem, id int64) (api.JobItem, bool) {
+	for _, job := range jobs {
+		if job.ID == id {
+			return job, true
+		}
+	}
+	return api.JobItem{}, false
 }
 
 func (m *inboxModel) mergeRefresh(jobs []api.JobItem) {

@@ -24,6 +24,7 @@ describe("job approval", () => {
       fetchInboxJobs: vi.fn().mockResolvedValue([
         {
           id: 42,
+          entity_revision: 7,
           title: "Test job",
           state: "implemented",
           summary_state: "implemented",
@@ -68,7 +69,7 @@ describe("job approval", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Approve for landing" }))
 
     await waitFor(() => expect(approveJob).toHaveBeenCalledTimes(1))
-    expect(approveJob).toHaveBeenCalledWith(42)
+    expect(approveJob).toHaveBeenCalledWith(42, 7)
     expect(bridge).not.toHaveProperty("confirmApproveJob")
     expect(screen.getByText("approved")).toBeDefined()
 
