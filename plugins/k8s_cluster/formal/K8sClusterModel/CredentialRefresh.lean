@@ -11,10 +11,11 @@ kubeconfig parsing, and expiry validation. `Outcome` names every failure point.
 provider rotated and Syrus received the new token, but a missing `id_token`
 discarded it. `after_keeps_newest_received` proves over every outcome that the
 stored token is the newest refresh token Syrus received. `unknown_response_needs_operator`
-proves that timeouts and dropped responses after the request are never reported
-healthy; the provider may have rotated, but Syrus received no token it could
-store. Persistence and the cluster row lock are assumptions supplied by
-Active Record and the calling Ruby method, not modelled here.
+proves that timeouts, dropped responses, and unreadable successful responses
+after the request require operator action; the provider may have rotated, but
+Syrus received no token it could store. Persistence and the cluster row lock
+are assumptions supplied by Active Record and the calling Ruby method, not
+modelled here.
 -/
 
 namespace K8sClusterModel
@@ -69,7 +70,8 @@ def afterRefresh (outcome : Outcome) : Result :=
   let stored := if receivedRotated outcome then Token.rotated else .old
   let status :=
     if outcome == .success then Status.healthy
-    else if outcome == .readTimeout || outcome == .droppedResponse then .operatorActionRequired
+    else if outcome == .malformedResponse || outcome == .readTimeout || outcome == .droppedResponse then
+      .operatorActionRequired
     else .failed
   ⟨stored, providerState outcome, status⟩
 
@@ -87,13 +89,14 @@ theorem after_keeps_newest_received (outcome : Outcome) :
     (afterRefresh outcome).stored = if receivedRotated outcome then .rotated else .old := by
   cases outcome <;> decide
 
-/-- A request whose response is lost may have rotated at the provider, but is
-always surfaced as requiring operator action rather than healthy. -/
+/-- A request whose response is unreadable or lost may have rotated at the
+provider, but is always surfaced as requiring operator action rather than
+healthy. -/
 theorem unknown_response_needs_operator (outcome : Outcome)
-    (unknown : outcome = .readTimeout ∨ outcome = .droppedResponse) :
+    (unknown : outcome = .malformedResponse ∨ outcome = .readTimeout ∨ outcome = .droppedResponse) :
     (afterRefresh outcome).provider = .rotated ∧
       (afterRefresh outcome).status = .operatorActionRequired := by
-  rcases unknown with rfl | rfl <;> decide
+  rcases unknown with rfl | rfl | rfl <;> decide
 
 end CredentialRefresh
 end K8sClusterModel
