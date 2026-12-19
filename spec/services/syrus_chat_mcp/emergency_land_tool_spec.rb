@@ -33,6 +33,10 @@ RSpec.describe Mcp::Tools::EmergencyLandTool do
     JSON.parse(response.dig(:result, :content, 0, :text), symbolize_names: true)
   end
 
+  def branch_head(job)
+    RepositoryContent.for(repository, user: owner).resolve(job.branch_name, max_age: 0).id
+  end
+
   it "creates a pending emergency land confirmation without landing immediately" do
     job = Factories.job_record(user: owner, repository: repository, state: "coding",
                                linked_chat_id: chat_session.id, branch_name: "syrus/incident", pr_number: nil)
@@ -48,14 +52,15 @@ RSpec.describe Mcp::Tools::EmergencyLandTool do
     expect(pending_action.payload).to include(
       "chat_session_id" => chat_session.id,
       "job_id" => job.id,
-      "branch_name" => "syrus/incident"
+      "branch_name" => "syrus/incident",
+      "head_sha" => branch_head(job)
     )
     expect(EmergencyLand::Lander).not_to have_received(:land)
   end
 
   it "creates a direct checkout confirmation without requiring a pre-existing Job" do
     allow(ChatWorkspace).to receive(:coding_checkout_snapshot).with(chat_session, repository)
-      .and_return(current_branch: "incident-fix")
+      .and_return(current_branch: "incident-fix", full_head_sha: "a" * 40)
 
     response = call_tool(title: "Restore service", description: "Fix the incident")
     result = payload(response)
@@ -66,6 +71,7 @@ RSpec.describe Mcp::Tools::EmergencyLandTool do
       "job_id" => nil,
       "repository_id" => repository.id,
       "branch_name" => "incident-fix",
+      "head_sha" => "a" * 40,
       "title" => "Restore service",
       "description" => "Fix the incident"
     )
@@ -104,7 +110,7 @@ RSpec.describe Mcp::Tools::EmergencyLandTool do
       action: "emergency_land",
       payload: {
         "chat_session_id" => chat_session.id, "job_id" => job.id, "repository_id" => repository.id,
-        "branch_name" => "syrus/incident", "title" => nil, "description" => nil
+        "branch_name" => "syrus/incident", "head_sha" => branch_head(job), "title" => nil, "description" => nil
       },
       requested_by: "agent"
     )
@@ -124,7 +130,7 @@ RSpec.describe Mcp::Tools::EmergencyLandTool do
       action: "emergency_land",
       payload: {
         "chat_session_id" => chat_session.id, "job_id" => job.id, "repository_id" => repository.id,
-        "branch_name" => "syrus/incident", "title" => nil, "description" => nil
+        "branch_name" => "syrus/incident", "head_sha" => branch_head(job), "title" => nil, "description" => nil
       },
       requested_by: "agent",
       state: "failed"

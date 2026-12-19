@@ -13,7 +13,8 @@ RSpec.describe EmergencyLandConfirmJob do
 
   it "captures a direct checkout, creates its audit Job, and lands without a Workflow" do
     action = chat.pending_actions.create!(action: "emergency_land", requested_by: "agent", payload: {
-      "repository_id" => repository.id, "branch_name" => "incident-fix", "title" => "Restore service", "description" => "Fix the incident"
+      "repository_id" => repository.id, "branch_name" => "incident-fix", "head_sha" => "a" * 40,
+      "title" => "Restore service", "description" => "Fix the incident"
     })
     action.start_confirmation!(user: owner, status: "queued", step: "Waiting")
     allow(CodingHandoffCapture).to receive(:capture!).and_return("handoff_branch" => "syrus/chat-#{chat.id}-emergency-#{action.id}", "head_sha" => "a" * 40)
@@ -31,7 +32,7 @@ RSpec.describe EmergencyLandConfirmJob do
   end
 
   it "fails a newly captured Job durably when PR opening fails" do
-    action = direct_action
+    action = direct_action("b" * 40)
     handoff_branch = "syrus/chat-#{chat.id}-emergency-#{action.id}"
     allow(CodingHandoffCapture).to receive(:capture!).and_return("handoff_branch" => handoff_branch, "head_sha" => "b" * 40)
     allow(EmergencyLand::Lander).to receive(:land) do |job:, **|
@@ -49,7 +50,7 @@ RSpec.describe EmergencyLandConfirmJob do
   end
 
   it "preserves a recorded PR when landing fails after opening it" do
-    action = direct_action
+    action = direct_action("c" * 40)
     allow(CodingHandoffCapture).to receive(:capture!).and_return(
       "handoff_branch" => "syrus/chat-#{chat.id}-emergency-#{action.id}", "head_sha" => "c" * 40
     )
@@ -78,7 +79,7 @@ RSpec.describe EmergencyLandConfirmJob do
     expect { described_class.perform_now(action.id) }.not_to change(Job, :count)
 
     expect(CodingHandoffCapture).not_to have_received(:capture!)
-    expect(EmergencyLand::Lander).to have_received(:land).with(job: captured, user: owner)
+    expect(EmergencyLand::Lander).to have_received(:land).with(job: captured, user: owner, expected_sha: "d" * 40)
     expect(captured.reload).to have_attributes(state: "closed", pr_number: 73, branch_name: "syrus/chat-capture")
     expect(action.reload).to be_confirmed
   end
@@ -86,14 +87,14 @@ RSpec.describe EmergencyLandConfirmJob do
   it "lands an existing implemented branch-backed Job without Coding Mode takeover" do
     job = Factories.job_record(user: owner, repository: repository, state: "implemented", branch_name: "syrus/existing")
     action = chat.pending_actions.create!(action: "emergency_land", requested_by: "agent", payload: {
-      "job_id" => job.id, "repository_id" => repository.id, "branch_name" => job.branch_name
+      "job_id" => job.id, "repository_id" => repository.id, "branch_name" => job.branch_name, "head_sha" => "e" * 40
     })
     action.start_confirmation!(user: owner, status: "queued", step: "Waiting")
     result = EmergencyLand::Lander::Result.new(status: :success, message: "merged", job: job, pr_number: 8)
     allow(EmergencyLand::Lander).to receive(:land).and_return(result)
 
     expect { described_class.perform_now(action.id) }.not_to change(Workflow, :count)
-    expect(EmergencyLand::Lander).to have_received(:land).with(job: job, user: owner)
+    expect(EmergencyLand::Lander).to have_received(:land).with(job: job, user: owner, expected_sha: "e" * 40)
     expect(job.reload).to be_implemented
     expect(action.reload).to be_confirmed
   end
@@ -101,7 +102,8 @@ RSpec.describe EmergencyLandConfirmJob do
 
   it "durably fails the confirmation when checkout capture is refused" do
     action = chat.pending_actions.create!(action: "emergency_land", requested_by: "agent", payload: {
-      "repository_id" => repository.id, "branch_name" => "incident-fix", "title" => "Restore service", "description" => "Fix the incident"
+      "repository_id" => repository.id, "branch_name" => "incident-fix", "head_sha" => "a" * 40,
+      "title" => "Restore service", "description" => "Fix the incident"
     })
     action.start_confirmation!(user: owner, status: "queued", step: "Waiting")
     allow(CodingHandoffCapture).to receive(:capture!).and_raise(CodingHandoffCapture::CaptureError, "coding checkout has uncommitted changes")
@@ -126,9 +128,41 @@ RSpec.describe EmergencyLandConfirmJob do
     expect(action.reload).to be_failed
   end
 
-  def direct_action
+  it "does not fail a captured Job when follow-up reporting raises after a successful merge" do
+    action = direct_action
+    allow(CodingHandoffCapture).to receive(:capture!).and_return(
+      "handoff_branch" => "syrus/chat-#{chat.id}-emergency-#{action.id}", "head_sha" => "a" * 40
+    )
+    allow(EmergencyLand::Lander).to receive(:land) do |job:, **|
+      job.update!(state: "closed", closure_reason: "emergency_landed")
+      EmergencyLand::Lander::Result.new(status: :success, message: "merged", job: job, pr_number: 73)
+    end
+    allow_any_instance_of(described_class).to receive(:post_message!).and_raise(StandardError, "chat unavailable")
+
+    expect { described_class.perform_now(action.id) }.not_to raise_error
+
+    expect(Job.order(:id).last).to have_attributes(state: "closed", closure_reason: "emergency_landed")
+    expect(action.reload).to be_confirmed
+  end
+
+  it "does not fail a captured Job when audit recording raises after GitHub merged" do
+    action = direct_action
+    allow(CodingHandoffCapture).to receive(:capture!).and_return(
+      "handoff_branch" => "syrus/chat-#{chat.id}-emergency-#{action.id}", "head_sha" => "a" * 40
+    )
+    allow(EmergencyLand::Lander).to receive(:land)
+      .and_raise(EmergencyLand::Lander::MergeCompletedError, "PR #73 merged, but audit failed")
+
+    expect { described_class.perform_now(action.id) }.not_to raise_error
+
+    expect(Job.order(:id).last).to be_implemented
+    expect(action.reload).to be_confirmed
+  end
+
+  def direct_action(head_sha = "a" * 40)
     action = chat.pending_actions.create!(action: "emergency_land", requested_by: "agent", payload: {
-      "repository_id" => repository.id, "branch_name" => "incident-fix", "title" => "Restore service", "description" => "Fix the incident"
+      "repository_id" => repository.id, "branch_name" => "incident-fix", "head_sha" => head_sha,
+      "title" => "Restore service", "description" => "Fix the incident"
     })
     action.start_confirmation!(user: owner, status: "queued", step: "Waiting")
     action
@@ -136,7 +170,8 @@ RSpec.describe EmergencyLandConfirmJob do
 
   def existing_action(job)
     action = chat.pending_actions.create!(action: "emergency_land", requested_by: "agent", payload: {
-      "job_id" => job.id, "repository_id" => repository.id, "branch_name" => job.branch_name
+      "job_id" => job.id, "repository_id" => repository.id, "branch_name" => job.branch_name,
+      "head_sha" => job.emergency_land_source_sha.presence || "d" * 40
     })
     action.start_confirmation!(user: owner, status: "queued", step: "Waiting")
     action
