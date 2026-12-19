@@ -12,7 +12,7 @@ class MaintenanceTaskRunJob < ApplicationJob
 
     # Jobs enqueued before chain tokens were added have one argument. They
     # belong to the initial token and become stale after the first restart.
-    MaintenanceTasks::Runner.new(task, chain_token: chain_token || 0).call
+    MaintenanceTasks::Runner.new(task, chain_token: chain_token || 0, claim_owner: job_id).call
   end
 
   def operational_log_context
