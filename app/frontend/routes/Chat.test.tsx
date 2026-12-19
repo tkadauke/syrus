@@ -3125,13 +3125,15 @@ describe("dismissed scoped event audit rows", () => {
     event.dismissed_at = "2026-12-19T12:01:00Z"
     currentPayload = chatPayload({ messages: eventMessages() })
     act(() => {
-      actionCableSubscriptions.find((subscription) => subscription.params.channel === "ChatChannel")?.mixin.received({
-        type: "updated",
-        resource: "chat",
-        id: 8,
-        changed: ["messages", "scoped_event_turn"],
-        payload: { action: "invalidate" }
-      })
+      actionCableSubscriptions
+        .find((subscription) => subscription.params.channel === "ChatChannel")
+        ?.mixin.received({
+          type: "updated",
+          resource: "chat",
+          id: 8,
+          changed: ["messages", "scoped_event_turn"],
+          payload: { action: "invalidate" }
+        })
     })
 
     const disclosure = await screen.findByRole("button", { name: /Automation.*JOB-7 checked.*No update needed/ })
@@ -3146,13 +3148,15 @@ describe("dismissed scoped event audit rows", () => {
 
     currentPayload = chatPayload({ messages: [...eventMessages(), chatMessage(12, "user", "Unrelated update", new Date("2026-12-19T12:02:00Z"))] })
     act(() => {
-      actionCableSubscriptions.find((subscription) => subscription.params.channel === "ChatChannel")?.mixin.received({
-        type: "updated",
-        resource: "chat",
-        id: 8,
-        changed: ["messages"],
-        payload: { action: "invalidate" }
-      })
+      actionCableSubscriptions
+        .find((subscription) => subscription.params.channel === "ChatChannel")
+        ?.mixin.received({
+          type: "updated",
+          resource: "chat",
+          id: 8,
+          changed: ["messages"],
+          payload: { action: "invalidate" }
+        })
     })
 
     expect(await screen.findByText("Unrelated update")).toBeInTheDocument()
