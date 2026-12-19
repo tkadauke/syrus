@@ -71,6 +71,62 @@ RSpec.describe Syrus::PluginBootSafety do
     end
   end
 
+  # Regression: probing an attempt created its lease file, so every boot
+  # re-created the files of attempts that had died, and nothing removed them
+  # -- thousands of empty files accumulated on a worker's data root.
+  describe "lease files of boots that died" do
+    def crash!(ledger_path, attempt_id)
+      described_class.attempt_leases.delete([ ledger_path.to_s, attempt_id ]).close
+    end
+
+    def lease_files(root) = Dir.glob(root.join("state.json.attempt-*.lock").to_s)
+
+    it "does not re-create a dead attempt's lease while counting failures" do
+      Dir.mktmpdir do |directory|
+        root = Pathname.new(directory)
+        path = root.join("state.json")
+        ledger = described_class.new(path:, env: {})
+        crashed = ledger.begin_boot!([])
+        crash!(path, crashed)
+        FileUtils.rm_f(root.join("state.json.attempt-#{crashed}.lock"))
+
+        ledger.begin_boot!([])
+
+        expect(lease_files(root).map { |file| File.basename(file) }).not_to include("state.json.attempt-#{crashed}.lock")
+      end
+    end
+
+    it "removes leases the ledger no longer records once a boot is good" do
+      Dir.mktmpdir do |directory|
+        root = Pathname.new(directory)
+        path = root.join("state.json")
+        current_time = Time.utc(2026, 1, 1)
+        ledger = described_class.new(path:, env: { "SYRUS_BOOT_FAILURE_WINDOW_SECONDS" => "10" }, clock: -> { current_time })
+        crash!(path, ledger.begin_boot!([]))
+        current_time += 11
+
+        ledger.mark_good!([], attempt_id: ledger.begin_boot!([]))
+
+        expect(lease_files(root)).to be_empty
+      end
+    end
+
+    it "keeps the lease of an attempt that is still booting" do
+      Dir.mktmpdir do |directory|
+        root = Pathname.new(directory)
+        path = root.join("state.json")
+        ledger = described_class.new(path:, env: {})
+        live = ledger.begin_boot!([])
+
+        ledger.mark_good!([], attempt_id: ledger.begin_boot!([]))
+
+        expect(lease_files(root).map { |file| File.basename(file) }).to eq([ "state.json.attempt-#{live}.lock" ])
+      ensure
+        described_class.attempt_leases.delete([ path.to_s, live ])&.close
+      end
+    end
+  end
+
   it "begins a boot before the data-root directory exists" do
     Dir.mktmpdir do |directory|
       root = Pathname.new(directory)
