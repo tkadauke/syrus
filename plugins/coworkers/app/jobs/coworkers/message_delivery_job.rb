@@ -9,9 +9,11 @@ module Coworkers
 
       sender = Coworkers::Coworker.find(sender_id)
       receiver = Coworkers::Coworker.find(receiver_id)
-      return unless deliverable?(sender, receiver)
-
-      Coworkers::OperationLock.with(receiver, wait: 30) { deliver(sender, receiver, text, delivery_context) }
+      Coworkers::OperationLock.with_many([ sender, receiver ], wait: 30) do
+        sender.reload
+        receiver.reload
+        deliver(sender, receiver, text, delivery_context) if deliverable?(sender, receiver)
+      end
     end
 
     def deliver(sender, receiver, text, delivery_context)
