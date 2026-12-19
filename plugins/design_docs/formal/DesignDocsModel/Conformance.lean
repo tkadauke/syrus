@@ -1,4 +1,5 @@
 import DesignDocsModel.SuggestionAccept
+import DesignDocsModel.AcceptOriginal
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -13,7 +14,7 @@ answer is the model's own definition; `formal/regenerate-fixtures` writes
 namespace DesignDocsModel
 namespace Conformance
 
-open Lean SyrusModel.Oracle SuggestionAccept
+open Lean SyrusModel.Oracle SuggestionAccept AcceptOriginal
 
 /-! ## `design_doc_autosave_accept`: `DesignDocs::ReviewSuggestion.accept`
 

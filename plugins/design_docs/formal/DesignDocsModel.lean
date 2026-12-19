@@ -1,2 +1,3 @@
 import DesignDocsModel.SuggestionAccept
+import DesignDocsModel.AcceptOriginal
 import DesignDocsModel.Conformance
