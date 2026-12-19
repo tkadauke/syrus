@@ -11,7 +11,7 @@ RSpec.describe "Approving a job with a blocked auxiliary workflow", type: :reque
     wf = Workflow.create!(job: job, trigger_kind: "visual_diff", state: "blocked")
     attach_work_unit(wf, kind: "visual_diff", state: "blocked", blocked_reason: "agent_cannot_proceed")
 
-    post "/api/v1/app/jobs/#{job.id}/approve"
+    post "/api/v1/app/jobs/#{job.id}/approve", params: { expected_revision: job.entity_revision }
 
     expect(response).to have_http_status(:ok)
     expect(job.job_approvals.where(user: user)).to exist
@@ -21,7 +21,7 @@ RSpec.describe "Approving a job with a blocked auxiliary workflow", type: :reque
     wf = Workflow.create!(job: job, trigger_kind: "retry", state: "running")
     attach_work_unit(wf, kind: "retry", state: "running")
 
-    post "/api/v1/app/jobs/#{job.id}/approve"
+    post "/api/v1/app/jobs/#{job.id}/approve", params: { expected_revision: job.entity_revision }
 
     expect(response).to have_http_status(:ok)
     expect(job.job_approvals.where(user: user)).to exist
@@ -34,7 +34,7 @@ RSpec.describe "Approving a job with a blocked auxiliary workflow", type: :reque
     repo.update!(review_policy: "final_say")
     sign_in_as(reviewer)
 
-    post "/api/v1/app/jobs/#{job.id}/approve"
+    post "/api/v1/app/jobs/#{job.id}/approve", params: { expected_revision: job.entity_revision }
 
     expect(response).to have_http_status(:ok)
     expect(job.job_approvals.where(user: reviewer)).to exist

@@ -125,6 +125,10 @@ func TestApproveCommandApprovesJob(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"job":{"id":456,"entity_revision":11}}`))
+			return
+		}
 		if r.Method != http.MethodPost {
 			t.Fatalf("method = %s", r.Method)
 		}

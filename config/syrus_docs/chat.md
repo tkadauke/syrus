@@ -473,7 +473,9 @@ operator message for later.
 Mutating commands show an inline confirmation before running. `/approve [id]`
 approves an implemented Job for landing through `POST /api/v1/app/jobs/:id/approve`.
 It accepts `JOB-123`, `job-123`, or `123`; without an ID it opens the Job picker
-filtered to `implemented` Jobs.
+filtered to `implemented` Jobs. Interactive approval clients send the Job's
+displayed `entity_revision` as `expected_revision`; the endpoint rejects a
+missing or superseded revision and requires the operator to review again.
 
 Skill commands, such as `/canvas`, `/feedback`, `/propose`, and `/remind`, are
 sent through the normal chat message path so the agent can interpret them and

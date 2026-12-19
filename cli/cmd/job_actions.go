@@ -94,7 +94,16 @@ func newJobActionCommand(spec jobActionSpec) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := client.RunJobAction(cmd.Context(), args[0], spec.action); err != nil {
+			if spec.action == "approve" {
+				job, err := client.GetJobDetail(cmd.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				err = client.ApproveJob(cmd.Context(), args[0], job.Job.EntityRevision)
+				if err != nil {
+					return err
+				}
+			} else if err := client.RunJobAction(cmd.Context(), args[0], spec.action); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s %s.\n", jobSlug(args[0]), strings.TrimSuffix(strings.ToLower(spec.message), "."))

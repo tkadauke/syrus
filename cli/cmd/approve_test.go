@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -44,8 +45,15 @@ func TestApproveCommandAcceptsNumericJobID(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	var requestedURL string
+	var requestedBody string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"job":{"id":42,"entity_revision":7}}`))
+			return
+		}
 		requestedURL = r.URL.String()
+		body, _ := io.ReadAll(r.Body)
+		requestedBody = string(body)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
@@ -64,6 +72,9 @@ func TestApproveCommandAcceptsNumericJobID(t *testing.T) {
 	if requestedURL != "/api/v1/app/jobs/42/approve" {
 		t.Fatalf("unexpected request URL: %s", requestedURL)
 	}
+	if requestedBody != `{"expected_revision":7}` {
+		t.Fatalf("unexpected request body: %s", requestedBody)
+	}
 	if got := output.String(); got != "Approved JOB-42. Landing will begin shortly.\n" {
 		t.Fatalf("output = %q", got)
 	}
@@ -75,6 +86,10 @@ func TestApproveCommandAcceptsJobSlug(t *testing.T) {
 
 	var requestedURL string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"job":{"id":42,"entity_revision":9}}`))
+			return
+		}
 		requestedURL = r.URL.String()
 		w.WriteHeader(http.StatusNoContent)
 	}))

@@ -900,7 +900,12 @@ export function Compose({
           notice = t("job_approved_notice")
         }
         const path = `/api/v1/app/jobs/${encodeURIComponent(action.jobId)}/${endpoint}`
-        await postJobCommand(path)
+        if (action.action === "approve") {
+          const detail = await fetchJobDetail(action.jobId)
+          await postJobCommand(path, { expected_revision: detail.job.entity_revision })
+        } else {
+          await postJobCommand(path)
+        }
         return { jobId: action.jobId, notice }
       }
 

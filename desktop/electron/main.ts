@@ -68,6 +68,7 @@ const execFileAsync = promisify(execFile)
 
 type JobItem = {
   id: number
+  entity_revision: number
   epic_id: number | null
   epic_title: string | null
   state: string
@@ -757,7 +758,7 @@ const fetchRepositories = async () => {
   return payload.active_repositories ?? payload.repositories ?? []
 }
 
-const approveJob = async (jobID: number) => {
+const approveJob = async (jobID: number, expectedRevision: number) => {
   const credentials = cachedCredentials ?? (await loadCredentials())
   if (!credentials) {
     throw new Error("Connect Syrus before approving jobs.")
@@ -766,8 +767,10 @@ const approveJob = async (jobID: number) => {
   const response = await fetch(appApiUrl(credentials.url, `/api/v1/app/jobs/${jobID}/approve`), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${credentials.token.trim()}`
-    }
+      Authorization: `Bearer ${credentials.token.trim()}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ expected_revision: expectedRevision })
   })
 
   throwIfUnauthorized(credentials, response)
@@ -2885,7 +2888,7 @@ ipcMain.handle("fetch-notification-unread-count", async () => fetchNotificationU
 ipcMain.handle("fetch-notifications", async () => fetchNotifications())
 ipcMain.handle("mark-notification-read", async (_event, id: number) => markNotificationRead(id))
 ipcMain.handle("mark-all-notifications-read", async () => markAllNotificationsRead())
-ipcMain.handle("approve-job", async (_event, jobID: number) => approveJob(jobID))
+ipcMain.handle("approve-job", async (_event, jobID: number, expectedRevision: number) => approveJob(jobID, expectedRevision))
 ipcMain.handle("retry-job", async (_event, jobID: number) => retryJob(jobID))
 ipcMain.handle("submit-job-feedback", async (_event, jobID: number, body: string) => submitJobFeedback(jobID, body))
 ipcMain.handle("get-app-version", async () => app.getVersion())

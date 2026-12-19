@@ -635,7 +635,7 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
     available.push({
       key: "approve",
       label: payload.job.landing_failure_reason ? t("reapprove") : t("approve"),
-      input: { method: "post", path: paths.app_approve_path },
+      input: { method: "post", path: paths.app_approve_path, body: { expected_revision: payload.job.entity_revision } },
       tone: "success"
     })
   if (actions.can_unapprove)
