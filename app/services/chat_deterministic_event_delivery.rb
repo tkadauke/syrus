@@ -11,18 +11,21 @@ class ChatDeterministicEventDelivery
     wakeup = nil
     ChatScopedEvent.transaction do
       event = ChatScopedEvent.lock.find(@event.id)
-      wakeup = event.has_attribute?(:chat_wakeup_id) ? event.chat_wakeup : nil
+      chat_session = associated_record(:chat_session, event.chat_session_id) || event.chat_session
+      wakeup = if event.has_attribute?(:chat_wakeup_id) && event.chat_wakeup_id
+        associated_record(:chat_wakeup, event.chat_wakeup_id) || event.chat_wakeup
+      end
       return wakeup if event.terminal_delivery?
       return wakeup if event.delivery_state == "enqueued" && wakeup&.pending?
       return wakeup if event.delivery_state == "enqueued" && wakeup&.fired? && event.updated_at > 30.minutes.ago
-      return wakeup if event.delivery_state == "enqueued" && (event.chat_session.turn_in_flight? || event.chat_session.agent_busy?)
-      if event.chat_session.deleted?
+      return wakeup if event.delivery_state == "enqueued" && (chat_session.turn_in_flight? || chat_session.agent_busy?)
+      if chat_session.deleted?
         event.mark_dismissed!(reason: "Originating chat was deleted.")
         return
       end
 
-      wakeup = event.chat_session.wakeups.create!(
-        user: event.chat_session.user,
+      wakeup = chat_session.wakeups.create!(
+        user: chat_session.user,
         prompt: prompt_for(event),
         fire_at: Time.current,
         metadata: {
@@ -44,6 +47,14 @@ class ChatDeterministicEventDelivery
   end
 
   private
+
+  def associated_record(name, expected_id)
+    association = @event.association(name)
+    return unless association.loaded?
+
+    record = association.target
+    record if record&.id == expected_id
+  end
 
   def prompt_for(event)
     <<~PROMPT.strip
