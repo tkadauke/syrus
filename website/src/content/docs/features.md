@@ -1210,7 +1210,9 @@ filtered to people not already in the chat). The owner may remove members;
 members may only remove themselves, which reads as "Leave" and takes them back
 out of the chat. The owner cannot be removed. The message list labels each
 human message with its sender's name so a multi-person transcript stays
-readable, and because the
+readable. Group-chat agent turns use the owner's selected provider and
+credentials, so other participants do not need to connect that provider.
+Because the
 agent only replies to a group chat message that resolves an exact structured
 mention of `@syrus` or an agent on the chat roster, the composer shows a
 lightweight reminder whenever more than one human is currently in the chat.
