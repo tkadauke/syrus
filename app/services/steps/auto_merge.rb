@@ -186,8 +186,6 @@ module Steps
     def landed_commits_between(previous_base_sha, sha)
       content = RepositoryContent.for(repository, user: job.user)
       content.history(base: content.revision(previous_base_sha), head: content.revision(sha)).commits
-    rescue RepositoryContent::Truncated => e
-      e.partial.commits
     end
 
     def close_job_for_closed_pull_request!(pr, client)

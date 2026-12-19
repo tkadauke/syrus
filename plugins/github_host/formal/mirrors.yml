@@ -18,8 +18,8 @@ models:
       only "a file" and "no file". A directory at the path is answered as no file
       (NotFound), which the spec drives; a submodule, or a symlink GitHub reports
       as type "symlink", is also read as NotFound although git has an entry there.
-      That gap is open: such a NotFound is final for the chain, and neither the
-      model nor the spec says whether it is true for those entry kinds.'
+      That gap is open: such a NotFound is final for the chain, and neither the model
+      nor the spec says whether it is true for those entry kinds.'
   mirrors:
   - path: app/services/github_host/content_provider.rb
     owner: ContentProvider
@@ -29,3 +29,26 @@ models:
     owner: ContentProvider
     method: translate
     sha: 6bc33164a0333a8b
+- model: GithubHostModel/TruncatedDecision.lean
+  conformance:
+    mode: none
+    reason: The property spans heterogeneous callers rather than one pure Ruby decision.
+      The architecture spec inventories every production partial read, and focused
+      Ruby regression specs exercise each corrected decision path.
+  mirrors:
+  - path: app/services/github_host/content_provider.rb
+    owner: ContentProvider
+    method: tree
+    sha: a4046a5fb3c5d2ec
+  - path: app/services/github_host/content_provider.rb
+    owner: ContentProvider
+    method: children
+    sha: ed076005e47c1e5b
+  - path: app/services/github_host/content_provider.rb
+    owner: ContentProvider
+    method: changes
+    sha: ce27f34198b54564
+  - path: app/services/github_host/content_provider.rb
+    owner: ContentProvider
+    method: history
+    sha: 997a3a39722fac2c
