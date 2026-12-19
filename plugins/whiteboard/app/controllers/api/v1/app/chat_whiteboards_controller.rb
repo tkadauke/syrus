@@ -60,7 +60,7 @@ module Api
         private
 
         def find_chat_session
-          Syrus::Host::Current.user.accessible_chat_sessions.find(params[:id])
+          invocation_scoped_chat_scope(Syrus::Host::Current.user.accessible_chat_sessions).find(params[:id])
         end
 
         def whiteboard_payload(whiteboard, fields: nil, include_files: false)

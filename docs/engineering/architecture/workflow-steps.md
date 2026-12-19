@@ -9,8 +9,9 @@ their environment: `SYRUS_CLI_URL` points at the app API and
 current Run. The `syrus` CLI prefers that internal context over
 `~/.syrus/credentials`, so agent shells can call app API commands without a
 long-lived human API token. The token resolves to the Run's user and is scoped
-to the current run/job/repository boundary; app API requests that try to cross
-that boundary are rejected or filtered. Invocation-context CLI requests are
+to that Run, its Workflow, its Job, and its repository; it cannot enter the app
+API admin namespace. App API requests that try to cross that boundary are
+rejected or filtered. Invocation-context CLI requests are
 read-only by default: mutating app API calls return `403` and must go through
 the MCP/admin confirmation path instead. Each internal CLI request writes an
 operational audit event with user, repository, job, workflow, run, command

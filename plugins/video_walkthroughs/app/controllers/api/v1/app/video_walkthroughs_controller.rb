@@ -9,7 +9,7 @@ module Api
       # (video_walkthrough.analyzing → .analyzed | .failed).
       class VideoWalkthroughsController < Syrus::Host::AppController
         def create
-          chat = Syrus::Host::Current.user.accessible_chat_sessions.find(params[:chat_id])
+          chat = invocation_scoped_chat_scope(Syrus::Host::Current.user.accessible_chat_sessions).find(params[:chat_id])
 
           unless Syrus::Host::Current.user.gemini_configured?
             render_error("gemini_not_configured",
@@ -52,7 +52,7 @@ module Api
         # succeeded, the job skips Gemini and just re-delivers the turn.
         def retry
           walkthrough = VideoWalkthroughs::Walkthrough
-            .where(chat_session_id: Syrus::Host::Current.user.accessible_chat_sessions.select(:id), user_id: Syrus::Host::Current.user.id)
+            .where(chat_session_id: invocation_scoped_chat_scope(Syrus::Host::Current.user.accessible_chat_sessions).select(:id), user_id: Syrus::Host::Current.user.id)
             .find(params[:id])
           unless walkthrough.failed?
             render_error("not_retryable", "Only failed analyses can be retried.", status: :unprocessable_content)
