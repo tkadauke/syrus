@@ -127,12 +127,19 @@ module SyrusBrowser
       def arguments = { paths: event["paths"] }.compact
     end
 
-    class Resize < RuntimeInputEvent
+    class ViewportMutation < RuntimeInputEvent
+      def deliver(runtime_session, owner: "agent", lease: nil)
+        lease&.record_input!(event)
+        super
+      end
+    end
+
+    class Resize < ViewportMutation
       def tool = ResizeTool
       def arguments = { width: event["width"], height: event["height"] }
     end
 
-    class Emulate < RuntimeInputEvent
+    class Emulate < ViewportMutation
       def tool = EmulateTool
       def arguments = event.except("type").symbolize_keys
     end

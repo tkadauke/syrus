@@ -124,22 +124,28 @@ module SyrusBrowser
     end
 
     # The caller must hold an active input-mode RuntimeControlLease (DOC-17's
-    # Shared Human/Agent Control) before any pointer/keyboard/touch/text event
+    # Shared Human/Agent Control) before any interaction or viewport mutation
     # reaches the shared browser session. Core tags generic runtime_input
     # payloads with the caller owner ("agent" or "user"); Browser translates
-    # the neutral event shape into DOM-level input inside the current page.
+    # the neutral event shape into Playwright-backed operations on the page.
     def input(session_id, event)
       runtime_session = find_runtime_session(session_id)
       event = event.to_h.stringify_keys
       owner = event.delete("_runtime_control_owner").presence || "agent"
-      lease = input_lease_for(runtime_session, owner)
+      response = if owner == "user"
+        lease = user_input_lease_for(runtime_session)
+        RuntimeInputEvent.for(event).deliver(runtime_session, owner: owner, lease: lease) if lease
+      else
+        Syrus::Host::RuntimeControlLease.with_agent_input_control(runtime_session) do |lease|
+          RuntimeInputEvent.for(event).deliver(runtime_session, owner: owner, lease: lease)
+        end
+      end
 
-      unless lease
+      unless response
         Syrus::Host::RuntimeControlLease.audit_input_rejected!(runtime_session: runtime_session, event: event)
         return { error: "lease_required", message: "the #{owner} must hold an active input lease before sending input events" }
       end
 
-      response = RuntimeInputEvent.for(event).deliver(runtime_session, owner: owner, lease: lease)
       result = tool_response_to_hash(response)
       result.merge(delivered: !result[:error])
     end
@@ -183,12 +189,8 @@ module SyrusBrowser
       { runtime_session: runtime_session }
     end
 
-    def input_lease_for(runtime_session, owner)
-      if owner == "user"
-        runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first
-      else
-        runtime_session.active_agent_input_lease
-      end
+    def user_input_lease_for(runtime_session)
+      runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first
     end
 
     def tool_response_to_hash(response)
