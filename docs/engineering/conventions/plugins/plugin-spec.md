@@ -452,6 +452,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::PersistentMcpDaemon` (since 0.1.16) — Addresses the persistent MCP daemon (host, port, MCP_PATH, INVOCATION_CONTEXT_HEADER); daemon lifecycle is not promised. Only the listed members are supported. Supported members: `INVOCATION_CONTEXT_HEADER`, `MCP_PATH`, `host`, `port`.
 - `Syrus::Host::PlatformConfigBase` (since 0.1.16) — Bases the per-platform configuration class a chat-platform plugin defines; only subclassing is promised. Only the listed members are supported. Supported members: `new`.
 - `Syrus::Host::PlatformDelivery` (since 0.1.16) — Defines outbound chat-platform delivery plugins may provide; routing and retry policy are not promised. Only the listed members are supported. Supported members: `connector_job_class`, `deliver`, `platform_config_class`, `platform_key`.
+- `Syrus::Host::PlatformIdentityLinking` (since 0.1.16) — Generates and single-use consumes platform-scoped identity-linking tokens; consume returns a result supporting linked? and already_linked?. Only the listed members are supported. Supported members: `consume`, `generate`.
 - `Syrus::Host::PlatformIdentityRecord` (since 0.1.16) — Finds or creates the identity a chat-platform user maps to; columns and linking policy beyond find_or_initialize_by are not promised. Only the listed members are supported. Supported members: `find_or_initialize_by`.
 - `Syrus::Host::PlatformPollingJob` (since 0.1.16) — Bases a platform-delivery polling job (at most one live instance per key); scheduling and deduplication internals are not promised. Only the listed members are supported.
 - `Syrus::Host::PluginApi` (since 0.1.16) — Declares and installs plugin manifests; Definition internals are not promised. Only the listed members are supported. Supported members: `enabled?`, `register!`, `syrus_plugin`, `syrus_plugin_definition`.
@@ -673,4 +674,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 154666 bytes (UTF-8, including this line).
+Size: 154947 bytes (UTF-8, including this line).
