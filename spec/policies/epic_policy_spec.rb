@@ -25,13 +25,9 @@ RSpec.describe EpicPolicy do
   end
 
   describe "#reassign?" do
-    it "requires admin when reassigning via the owner_user_id param" do
-      expect(described_class.new(other_user, epic).reassign?(via_owner_user_id_param: true)).to eq(false)
-      expect(described_class.new(admin, epic).reassign?(via_owner_user_id_param: true)).to eq(true)
-    end
-
-    it "does not require admin via the legacy owner_id param" do
-      expect(described_class.new(other_user, epic).reassign?(via_owner_user_id_param: false)).to eq(true)
+    it "requires admin" do
+      expect(described_class.new(other_user, epic)).not_to be_reassign
+      expect(described_class.new(admin, epic)).to be_reassign
     end
   end
 

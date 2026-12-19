@@ -1,8 +1,8 @@
 # Wraps today's Epic access rules: the base visibility scope
 # (`Epic.accessible_to(user)`, from repository membership) plus the
 # repository write access plus owner/admin for unclaim, admin-only for
-# reassigning via the `owner_user_id` param, and the product-owner advancement
-# block. Global admins bypass all of it.
+# reassigning, and the product-owner advancement block. Global admins bypass
+# all of it.
 class EpicPolicy < ApplicationPolicy
   # Mutating an Epic requires effective write access to its repository.
   # Repository#member_at_least? includes direct memberships, team grants,
@@ -17,12 +17,7 @@ class EpicPolicy < ApplicationPolicy
     admin? || record.owner_user_id == user&.id
   end
 
-  # Mirrors EpicsController#reassign's existing guard: reassigning via the
-  # `owner_user_id` param is admin-only; the legacy `owner_id` param path is
-  # not restricted here (see EpicsController#reassign).
-  def reassign?(via_owner_user_id_param:)
-    !via_owner_user_id_param || admin?
-  end
+  def reassign? = admin?
 
   # Mirrors EpicsController#authorize_epic_action!'s existing guard: product
   # owners cannot advance an Epic into ready/in_progress/done.
