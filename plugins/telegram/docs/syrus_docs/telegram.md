@@ -44,11 +44,14 @@ connector starts only then too.
 
 ## Account linking
 
-The web UI issues a signed linking token; `Telegram::PlatformConfig#instructions`
-tells the user to send `/start <token>` to the bot. `Telegram::PollUpdatesJob`
-verifies the token, resolves the `User`, creates or updates a `PlatformIdentity`
-(`platform: "telegram"`), and confirms in chat. An invalid or expired token gets
-a reply asking the user to generate a new one.
+The web UI issues a platform-specific linking token;
+`Telegram::PlatformConfig#instructions` tells the user to send `/start <token>`
+to the bot. The token expires after 15 minutes, can be used only once, and is
+accepted only by Telegram. `Telegram::PollUpdatesJob` consumes it and links the
+Telegram identity to the Syrus user that requested it, then confirms in chat.
+An invalid, expired, previously used, or wrong-platform token is refused. A
+Telegram identity already linked to another Syrus user is not moved: that user
+must disconnect it before a fresh token can link it elsewhere.
 
 ## Inbound: long polling
 
