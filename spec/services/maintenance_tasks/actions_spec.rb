@@ -96,14 +96,23 @@ RSpec.describe MaintenanceTasks::Actions do
   end
 
   it "preserves completed progress on resume" do
-    task.update!(state: "paused", total_units: 40, completed_units: 60)
+    task.update!(
+      state: "paused",
+      total_units: 40,
+      completed_units: 60,
+      checkpoint: {
+        "after_id" => 60,
+        MaintenanceTasks::Runner::CHECKPOINT_CLAIM_KEY => { "id" => "interrupted-claim" }
+      }
+    )
 
     described_class.resume!(task, user: admin)
 
     expect(task.reload).to have_attributes(
       state: "running",
       completed_units: 60,
-      total_units: 40
+      total_units: 40,
+      checkpoint: { "after_id" => 60 }
     )
   end
 end
