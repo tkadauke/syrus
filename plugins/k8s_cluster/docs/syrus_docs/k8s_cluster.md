@@ -730,9 +730,10 @@ attempts. If the provider returns a rotated refresh token, Syrus checkpoints
 that token before validating the new ID token and expiry, while retaining the
 previous ID token and expiry until validation succeeds. A later validation
 failure therefore remains retryable and exposes a failed status. If the token
-request times out or its response is dropped, the provider may have invalidated
-the stored token without returning its replacement; Syrus marks the credential
-as requiring operator action instead of reporting it healthy. Operator and
+request times out, its response is dropped, or a successful response is
+unreadable, the provider may have invalidated the stored token without returning
+a usable replacement; Syrus marks the credential as requiring operator action
+instead of reporting it healthy. Operator and
 automatic rotations append Credential Store audit events
 with the actor/source and result, but never credential material.
 Already-expired replacement or refreshed credentials are rejected. Credential
