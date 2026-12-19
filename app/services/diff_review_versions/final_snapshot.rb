@@ -65,42 +65,13 @@ module DiffReviewVersions
         run: run,
         source: truncated ? "live_branch_truncated" : "live_branch"
       )
-    rescue RepositoryContent::Truncated => e
-      materialize_truncated(e)
     rescue RepositoryContent::Error => e
       logger.info("[DiffReviewVersions::FinalSnapshot] skipped #{job.slug}: #{e.class}: #{e.message}")
       nil
     end
 
-    def materialize_truncated(error)
-      partial = Array(error.partial)
-      if partial.first.respond_to?(:path)
-        files = partial.map { |change| file_hash(change) }
-        return if files.empty?
-      else
-        return
-      end
-
-      run = best_historical_run
-      return unless run&.base_sha.present? && run&.head_sha.present? && run.base_sha != run.head_sha
-
-      create_final_version(
-        base_sha: run.base_sha,
-        head_sha: run.head_sha,
-        base_ref: job_base_branch,
-        head_ref: job.branch_name,
-        files: files,
-        truncated: true,
-        workflow: run.workflow,
-        run: run,
-        source: "live_branch_truncated"
-      )
-    end
-
     def diff_changes(content:, base_sha:, head_sha:)
       [ content.changes(base: content.resolve(base_sha), head: content.resolve(head_sha), patch: true), false ]
-    rescue RepositoryContent::Truncated => e
-      [ Array(e.partial), true ]
     end
 
     def from_historical_run

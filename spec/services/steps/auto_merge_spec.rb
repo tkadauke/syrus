@@ -296,6 +296,16 @@ RSpec.describe Steps::AutoMerge, :ci_only do
       expect(job.closure_reason).to eq("pr_merged")
     end
 
+    it "does not record a truncated commit history as complete landing evidence" do
+      allow(client).to receive(:branch_head_sha).with("acme/widgets", "main").and_return("base-before-merge")
+      stub_repository_history(repository, base: "base-before-merge", head: "tip-sha", resolve_refs: false,
+        commits: [ { sha: "tip-sha", message: "Partial", date: "2026-08-27T12:00:00Z" } ],
+        merge_base_sha: "base-before-merge", truncated: true)
+
+      expect { described_class.new(run).call }.not_to raise_error
+      expect(LandedCommit.where(landable: job)).to be_empty
+    end
+
     it "does not fail the landing when the history has no commits" do
       allow(client).to receive(:branch_head_sha).with("acme/widgets", "main").and_return("base-before-merge")
       stub_repository_history(repository, base: "base-before-merge", head: "tip-sha", resolve_refs: false, commits: [])
