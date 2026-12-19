@@ -152,7 +152,9 @@ RSpec.describe MaintenanceTasks::Runner do
       definition.before_process = nil
       MaintenanceTasks::Actions.pause!(running_task, user: admin)
       MaintenanceTasks::Actions.resume!(running_task, user: admin)
-      described_class.new(MaintenanceTask.find(running_task.id), chain_token: 2, claim_owner: "resumed-job").call
+      resumed_runner = described_class.new(MaintenanceTask.find(running_task.id), chain_token: 2, claim_owner: "resumed-job")
+      allow(resumed_runner).to receive(:claim_owner_live?).with("original-job").and_return(true)
+      resumed_runner.call
     end
 
     described_class.new(task, chain_token: 1, claim_owner: "original-job").call
@@ -184,6 +186,57 @@ RSpec.describe MaintenanceTasks::Runner do
 
     expect(definition.after_ids).to eq([ 0 ])
     expect(task.reload).to have_attributes(completed_units: 1, checkpoint: { "after_id" => 1 })
+  end
+
+  it "replaces a superseded claim after its owner is no longer live" do
+    admin = User.create!(email_address: "abandoned-claim-admin@example.test", password: "password", password_confirmation: "password", global_role: "admin")
+    definition = SpecChainMaintenanceDefinition.new
+    task = MaintenanceTask.create!(
+      definition_key: "spec_chain", task_key: "spec:abandoned-claim", state: "paused", recurrence: "one_off",
+      category: "cleanup", title: "Spec chain", summary: "Exercises abandoned claim recovery.",
+      trigger_kind: "spec", trigger_key: "abandoned-claim", required_role: "admin", total_units: 3,
+      batch_size: 1, max_parallelism: 1, chain_token: 1,
+      checkpoint: {
+        MaintenanceTasks::Runner::CHECKPOINT_CLAIM_KEY => {
+          "id" => "abandoned-claim", "owner" => "abandoned-job", "after_id" => 0, "chain_token" => 1
+        }
+      }
+    )
+    allow(MaintenanceTasks::Registry).to receive(:fetch).with("spec_chain").and_return(definition)
+    allow_any_instance_of(described_class).to receive(:database_busy?).and_return(false)
+    MaintenanceTasks::Actions.resume!(task, user: admin)
+    resumed_runner = described_class.new(task.reload, chain_token: 2, claim_owner: "resumed-job")
+    allow(resumed_runner).to receive(:claim_owner_live?).with("abandoned-job").and_return(false)
+
+    resumed_runner.call
+
+    expect(definition.after_ids).to eq([ 0 ])
+    expect(task.reload).to have_attributes(
+      state: "running", chain_token: 2, completed_units: 1, checkpoint: { "after_id" => 1 }
+    )
+  end
+
+  it "recognizes a claim owner with a live Solid Queue execution" do
+    ensure_solid_queue_test_tables!
+    clear_solid_queue_test_tables!
+    process = SolidQueue::Process.create!(
+      hostname: "maintenance-worker", kind: "Worker", name: "maintenance-worker-1",
+      pid: 123, last_heartbeat_at: Time.current, metadata: {}
+    )
+    queue_job = SolidQueue::Job.create!(
+      active_job_id: "live-owner", class_name: "MaintenanceTaskRunJob",
+      queue_name: "low_priority_maintenance", arguments: "{}",
+      created_at: Time.current, updated_at: Time.current
+    )
+    SolidQueue::ClaimedExecution.create!(job: queue_job, process: process, created_at: Time.current)
+    runner = described_class.allocate
+
+    expect(runner.send(:claim_owner_live?, "live-owner")).to be(true)
+
+    process.destroy!
+    expect(runner.send(:claim_owner_live?, "live-owner")).to be(false)
+  ensure
+    clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
   end
 
   it "lets only the resumed chain process the next checkpoint window" do
