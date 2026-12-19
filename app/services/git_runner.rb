@@ -1,4 +1,6 @@
 class GitRunner
+  class BranchOwnershipError < StandardError; end
+
   # Redacts tokens out of any string that contains a
   # `https://x-access-token:TOKEN@github.com/...` URL — the form
   # WorkflowWorkspace + push/fetch helpers pass when they need
@@ -203,6 +205,23 @@ class GitRunner
   def configure_author(identity, chdir:)
     run("config", "--local", "user.name", identity.git_name, chdir: chdir)
     run("config", "--local", "user.email", identity.git_email, chdir: chdir)
+  end
+
+  # Publish HEAD only when the checkout is still on the branch its caller owns.
+  # Keeping the branch check and the explicit destination ref together prevents
+  # a workspace that was switched behind Syrus's back from updating that ref.
+  def push_owned_branch(remote, branch:, chdir:, env: {})
+    expected = branch.to_s
+    raise BranchOwnershipError, "refusing to push: the owning branch is not set" if expected.blank?
+
+    current = run("branch", "--show-current", chdir: chdir).strip
+    unless current == expected
+      actual = current.presence || "detached HEAD"
+      raise BranchOwnershipError,
+            "refusing to push #{actual}: this workspace owns only #{expected}"
+    end
+
+    run("push", remote, "HEAD:refs/heads/#{expected}", chdir: chdir, env: env)
   end
 
   private

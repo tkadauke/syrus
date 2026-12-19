@@ -6,7 +6,8 @@ RSpec.describe PushPendingCommitsJob, :ci_only do
   let(:bare_remote_dir) { Pathname.new(Dir.mktmpdir("syrus-push-bare")) }
   let(:user)       { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main") }
-  let(:job)        { Factories.job(repository: repository, issue_number: 42) }
+  let(:owned_branch) { "syrus/issue-42-owned" }
+  let(:job)        { Factories.job(repository: repository, issue_number: 42, branch_name: owned_branch) }
   let(:workflow) do
     Workflow.create!(job: job, trigger_kind: "initial",
                      state: "failed", started_at: 1.minute.ago, finished_at: Time.current)
@@ -30,17 +31,17 @@ RSpec.describe PushPendingCommitsJob, :ci_only do
     WorkflowWorkspace.path_for(workflow)
   end
 
-  def setup_workspace_with_commit(branch: "syrus/issue-42-#{job.id}")
+  def setup_workspace_with_commit(branch: owned_branch)
     path = workspace_path
     sh("git clone -q file://#{bare_remote_dir} #{path}")
-    sh("git -C #{path} checkout -q -b #{branch}")
+    sh("git -C #{path} checkout -q -b #{branch}") unless branch == repository.default_branch
     File.write(path.join("feature.rb"), "def greet; 'hello'; end\n")
     sh("git -C #{path} add .")
     sh("git -C #{path} commit -q -m 'Add greeting'")
     branch
   end
 
-  def setup_workspace_with_uncommitted_only(branch: "syrus/issue-42-#{job.id}")
+  def setup_workspace_with_uncommitted_only(branch: owned_branch)
     path = workspace_path
     sh("git clone -q file://#{bare_remote_dir} #{path}")
     sh("git -C #{path} checkout -q -b #{branch}")
@@ -86,14 +87,26 @@ RSpec.describe PushPendingCommitsJob, :ci_only do
     described_class.perform_now(workflow.id)
   end
 
-  it "stamps commits_pushed_branch using the branch name from HEAD, not job.branch_name" do
-    # branch_name on the job may be nil (first push); the job derives it from git.
-    branch = setup_workspace_with_commit(branch: "syrus/issue-42-#{job.id}")
-    expect(job.branch_name).to be_nil  # never set on this test job
+  it "refuses to push when the workspace is checked out on the default branch" do
+    setup_workspace_with_commit(branch: repository.default_branch)
+    main_before = `git --git-dir=#{bare_remote_dir} rev-parse refs/heads/main`.strip
 
-    described_class.perform_now(workflow.id)
+    expect { described_class.perform_now(workflow.id) }
+      .to raise_error(GitRunner::BranchOwnershipError, /workspace owns only #{Regexp.escape(owned_branch)}/)
 
-    expect(workflow.reload.artifact("commits_pushed_branch")).to eq("syrus/issue-42-#{job.id}")
+    expect(`git --git-dir=#{bare_remote_dir} rev-parse refs/heads/main`.strip).to eq(main_before)
+    expect(workflow.reload.artifact("commits_pushed_at")).to be_nil
+  end
+
+  it "refuses to push when the workspace is checked out on another Job's branch" do
+    other_branch = "syrus/issue-99-other"
+    setup_workspace_with_commit(branch: other_branch)
+
+    expect { described_class.perform_now(workflow.id) }
+      .to raise_error(GitRunner::BranchOwnershipError, /workspace owns only #{Regexp.escape(owned_branch)}/)
+
+    expect(`git --git-dir=#{bare_remote_dir} branch --list #{other_branch}`.strip).to be_empty
+    expect(workflow.reload.artifact("commits_pushed_at")).to be_nil
   end
 
   # ---- helpers -------------------------------------------------------
