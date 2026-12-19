@@ -1983,6 +1983,11 @@ export type ChatJobStatusJobItem = {
   updated_at: string
 }
 
+export type ChatJobStatusRestrictedJobItem = {
+  kind: "restricted_job"
+  updated_at: string
+}
+
 export type ChatJobStatusEpicItem = {
   kind: "epic"
   epic_id: number
@@ -1990,11 +1995,11 @@ export type ChatJobStatusEpicItem = {
   title: string | null
   state: string
   progress: { done: number; total: number }
-  children: ChatJobStatusJobItem[]
+  children: (ChatJobStatusJobItem | ChatJobStatusRestrictedJobItem)[]
   latest_updated_at: string
 }
 
-export type ChatJobStatusItem = ChatJobStatusEpicItem | ChatJobStatusJobItem
+export type ChatJobStatusItem = ChatJobStatusEpicItem | ChatJobStatusJobItem | ChatJobStatusRestrictedJobItem
 
 export type ChatJobStatusPendingProposal = {
   id: number

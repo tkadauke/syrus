@@ -7,6 +7,7 @@ import type {
   ChatJobStatusEpicItem,
   ChatJobStatusItem,
   ChatJobStatusJobItem,
+  ChatJobStatusRestrictedJobItem,
   ChatJobStatusPendingProposal
 } from "../api/chats"
 import { confirmChatProposal, fetchChatJobStatus, rejectChatProposal } from "../api/chats"
@@ -118,11 +119,21 @@ function JobStatusCard({ job, onClick }: { job: ChatJobStatusJobItem; onClick: (
   )
 }
 
+function RestrictedJobStatusCard({ job: _job }: { job: ChatJobStatusRestrictedJobItem }) {
+  const { t } = useT("chat")
+
+  return (
+    <div className="w-full border-l-4 border-l-gray-300 bg-white px-3 py-2.5 dark:bg-gray-900">
+      <p className="text-sm font-medium text-gray-500 dark:text-gray-400">{t("job_status_restricted_job")}</p>
+    </div>
+  )
+}
+
 function EpicSection({ epic, hideClosedJobs, onJobClick }: { epic: ChatJobStatusEpicItem; hideClosedJobs: boolean; onJobClick: (jobId: number) => void }) {
   const [expanded, setExpanded] = useState(true)
   const { t } = useT("chat")
 
-  const visibleChildren = hideClosedJobs ? epic.children.filter((j) => j.state !== "closed") : epic.children
+  const visibleChildren = hideClosedJobs ? epic.children.filter((j) => j.kind === "restricted_job" || j.state !== "closed") : epic.children
 
   const ariaLabel = expanded
     ? t("job_status_collapse_epic", { title: epic.title || epic.slug })
@@ -166,9 +177,13 @@ function EpicSection({ epic, hideClosedJobs, onJobClick }: { epic: ChatJobStatus
       </div>
       {expanded && visibleChildren.length > 0 ? (
         <div className="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
-          {visibleChildren.map((job) => (
-            <JobStatusCard key={job.job_id} job={job} onClick={() => onJobClick(job.job_id)} />
-          ))}
+          {visibleChildren.map((job, index) =>
+            job.kind === "restricted_job" ? (
+              <RestrictedJobStatusCard job={job} key={`restricted-${job.updated_at}-${index}`} />
+            ) : (
+              <JobStatusCard key={job.job_id} job={job} onClick={() => onJobClick(job.job_id)} />
+            )
+          )}
         </div>
       ) : null}
     </div>
@@ -407,13 +422,13 @@ export function ChatJobStatusPanel({ chatId, onSelectMessage }: { chatId: string
   }
 
   const epics = items.filter((item): item is ChatJobStatusEpicItem => item.kind === "epic")
-  const jobs = items.filter((item): item is ChatJobStatusJobItem => item.kind === "job")
+  const jobs = items.filter((item): item is ChatJobStatusJobItem | ChatJobStatusRestrictedJobItem => item.kind === "job" || item.kind === "restricted_job")
 
-  const visibleEpics = hideClosedJobs ? epics.filter((epic) => epic.children.some((j) => j.state !== "closed")) : epics
+  const visibleEpics = hideClosedJobs ? epics.filter((epic) => epic.children.some((j) => j.kind === "restricted_job" || j.state !== "closed")) : epics
 
-  const visibleJobs = hideClosedJobs ? jobs.filter((j) => j.state !== "closed") : jobs
+  const visibleJobs = hideClosedJobs ? jobs.filter((j) => j.kind === "restricted_job" || j.state !== "closed") : jobs
 
-  const hasClosedItems = jobs.some((j) => j.state === "closed") || epics.some((epic) => epic.children.some((j) => j.state === "closed"))
+  const hasClosedItems = jobs.some((j) => j.kind === "job" && j.state === "closed") || epics.some((epic) => epic.children.some((j) => j.kind === "job" && j.state === "closed"))
 
   function navigateToJob(jobId: number) {
     navigate(withRoutePrefix(`/jobs/${jobId}`, prefix))
@@ -451,9 +466,13 @@ export function ChatJobStatusPanel({ chatId, onSelectMessage }: { chatId: string
       ))}
       {visibleJobs.length > 0 ? (
         <div className="divide-y divide-gray-100 rounded border border-gray-200 dark:divide-gray-800 dark:border-gray-700">
-          {visibleJobs.map((job) => (
-            <JobStatusCard job={job} key={job.job_id} onClick={() => navigateToJob(job.job_id)} />
-          ))}
+          {visibleJobs.map((job, index) =>
+            job.kind === "restricted_job" ? (
+              <RestrictedJobStatusCard job={job} key={`restricted-${job.updated_at}-${index}`} />
+            ) : (
+              <JobStatusCard job={job} key={job.job_id} onClick={() => navigateToJob(job.job_id)} />
+            )
+          )}
         </div>
       ) : null}
     </div>

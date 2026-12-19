@@ -424,6 +424,7 @@
   "job_status_tab": "Jobs",
   "job_status_loading": "Jobs werden geladen...",
   "job_status_error": "Job-Status konnte nicht geladen werden.",
+  "job_status_restricted_job": "Die Jobdetails sind für dich nicht verfügbar.",
   "job_status_empty": "Noch keine bestätigten Vorschläge.",
   "job_status_step": "Schritt: {{step}}",
   "job_status_pr": "PR #{{number}}",

@@ -424,6 +424,7 @@
   "job_status_tab": "Opera",
   "job_status_loading": "Opera onerantur...",
   "job_status_error": "Status operum onerari non potuit.",
+  "job_status_restricted_job": "Singula operis tibi non praesto sunt.",
   "job_status_empty": "Nulla propositio confirmata adhuc.",
   "job_status_step": "Gradus: {{step}}",
   "job_status_pr": "PR #{{number}}",

@@ -1479,6 +1479,18 @@ describe("applyAppEvent", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9", "job_status"] })
   })
 
+  it("invalidates job status for a restricted Job without exposing its id", () => {
+    const queryClient = new QueryClient()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+
+    applyAppEvent(queryClient, {
+      ...event("chat", 9),
+      payload: { action: "job_status_changed" }
+    })
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats", "9", "job_status"] })
+  })
+
   it("dispatches a syrus:theme-preview DOM event for open_theme_preview payloads", () => {
     const queryClient = new QueryClient()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")

@@ -588,15 +588,23 @@ class ChatSession < ApplicationRecord
   end
 
   def broadcast_app_job_status_update(job_id)
-    status_item = ChatJobStatusQuery.call(self).fetch(:items).find do |item|
-      item[:job_id] == job_id || item[:children]&.any? { |child| child[:job_id] == job_id }
+    (participants.to_a.presence || [ user ]).each do |recipient|
+      visible = Job.visible_to(recipient).exists?(id: job_id)
+      status_item = if visible
+        ChatJobStatusQuery.call(self, user: recipient).fetch(:items).find do |item|
+          item[:job_id] == job_id || item[:children]&.any? { |child| child[:job_id] == job_id }
+        end
+      end
+      payload = { action: "job_status_changed" }
+      payload.merge!(job_id:, item: status_item) if visible
+      AppEvents.broadcast(
+        user: recipient,
+        type: "chat.updated",
+        resource: "chat",
+        id: id,
+        payload: payload.compact
+      )
     end
-    broadcast_to_participants(
-      type: "chat.updated",
-      resource: "chat",
-      id: id,
-      payload: { action: "job_status_changed", job_id: job_id, item: status_item }.compact
-    )
   end
 
   def broadcast_app_chat_model_header_update
