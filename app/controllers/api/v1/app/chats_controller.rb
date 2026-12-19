@@ -2070,7 +2070,7 @@ module Api
             changed: [ "proposal" ],
             payload: payload
           }
-          (chat_session.participants.to_a.presence || [ chat_session.user ]).each do |p|
+          chat_session.app_event_readers.find_each do |p|
             AppEvents.broadcast(user: p, **event_args)
           end
         end
