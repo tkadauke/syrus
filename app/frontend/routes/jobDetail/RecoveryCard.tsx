@@ -30,10 +30,10 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
     (operatorDirected
       ? payload.actions.retry_implementation_action
       : decision.mode === "failed_step"
-      ? payload.actions.retry_failed_step_action
-      : decision.mode === "implementation"
-        ? payload.actions.retry_implementation_action
-        : null)
+        ? payload.actions.retry_failed_step_action
+        : decision.mode === "implementation"
+          ? payload.actions.retry_implementation_action
+          : null)
   const failures = decision.measured_failures ?? []
   const inconclusive = (decision.inconclusive_infrastructure_failures ?? []).map(
     (failure) => failure.name || failure.classification || t("recovery_unnamed_infrastructure_failure")
@@ -61,7 +61,9 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
             {operatorDirected ? t("recovery_operator_title") : decision.headline || t(`recovery_title_${decision.kind}`)}
           </h2>
           <p className="mt-2 text-sm text-text-secondary">{operatorDirected ? t("recovery_operator_explanation") : decision.explanation}</p>
-          {operatorDirected && workflowLabel ? <p className="mt-3 text-sm font-medium text-text-secondary">{t("recovery_affected_workflow", { workflow: workflowLabel })}</p> : null}
+          {operatorDirected && workflowLabel ? (
+            <p className="mt-3 text-sm font-medium text-text-secondary">{t("recovery_affected_workflow", { workflow: workflowLabel })}</p>
+          ) : null}
         </div>
         {timeline.length ? (
           <div>
