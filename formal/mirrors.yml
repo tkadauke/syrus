@@ -145,7 +145,7 @@ models:
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: finalize_scoped_event_delivery!
-    sha: 78cec009a3ee026f
+    sha: c202a285cd7dbb07
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: finalize_interrupted_scoped_event!
