@@ -16,6 +16,13 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
   after { SyrusBrowser::SessionRegistry.reset! }
 
   describe "requires_input_lease?" do
+    it "classifies every registered tool as lease-enforced or explicitly exempt" do
+      enforced, exempt = SyrusBrowser::McpToolSet::TOOL_CLASSES.partition(&:requires_input_lease?)
+
+      expect(enforced & SyrusBrowser::McpToolSet::INPUT_LEASE_EXEMPT_TOOL_CLASSES).to be_empty
+      expect(exempt).to match_array(SyrusBrowser::McpToolSet::INPUT_LEASE_EXEMPT_TOOL_CLASSES)
+    end
+
     it "flags the pointer/keyboard input tools" do
       expect(SyrusBrowser::ClickTool.requires_input_lease?).to be true
       expect(SyrusBrowser::FillTool.requires_input_lease?).to be true
