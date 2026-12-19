@@ -108,7 +108,8 @@ class ChatScopedEvent < ApplicationRecord
     evaluator_attempts_count < MAX_EVALUATOR_ATTEMPTS
   end
 
-  def self.record!(chat_session:, source_kind:, payload:, repository: nil, job: nil, epic: nil, proposal: nil, dedupe_key: nil)
+  def self.record!(chat_session:, source_kind:, payload:, repository: nil, job: nil, epic: nil, proposal: nil, dedupe_key: nil,
+    delivery_kind: nil, evaluator_state: nil, evaluator_result: nil, evaluated_at: nil)
     normalized_dedupe_key = dedupe_key.to_s.presence
     if normalized_dedupe_key
       existing = find_by(chat_session: chat_session, dedupe_key: normalized_dedupe_key)
@@ -125,6 +126,10 @@ class ChatScopedEvent < ApplicationRecord
       proposal: proposal,
       dedupe_key: normalized_dedupe_key
     }
+    attributes[:delivery_kind] = delivery_kind if delivery_kind.present? && attribute_names.include?("delivery_kind")
+    attributes[:evaluator_state] = evaluator_state if evaluator_state.present?
+    attributes[:evaluator_result] = evaluator_result if evaluator_result.present?
+    attributes[:evaluated_at] = evaluated_at if evaluated_at.present?
 
     attempts = 0
     begin

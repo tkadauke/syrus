@@ -29,14 +29,27 @@ RSpec.describe "live chat event turn disposition" do
 
   it "removes assistant output after explicit dismissal and releases the turn slot normally" do
     chat.update!(turn_in_flight: true, current_turn_message_id: trigger.id)
-    chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "draft" } ])
+    message = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "draft" } ])
+    checkpoint = chat.context_checkpoints.create!(
+      compacted_through_message_id: message.id,
+      source_message_count: 1,
+      summary_version: 1,
+      summary: "draft summary"
+    )
+    allow(AppEvents).to receive(:broadcast_chat_resource)
     event.mark_dismissed!(reason: "No longer relevant")
     instance = turn_job
 
     instance.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
     chat.end_turn_for!(trigger)
 
-    expect(chat.messages.where(role: "assistant")).to be_empty
+    expect(message.reload).to be_deleted
+    expect(chat.messages.active.where(role: "assistant")).to be_empty
+    expect(ChatContextCheckpoint.exists?(checkpoint.id)).to be(false)
+    expect(AppEvents).to have_received(:broadcast_chat_resource).with(hash_including(
+      chat_session_id: chat.id,
+      payload: hash_including(action: "replace_tail")
+    ))
     expect(chat.reload).to have_attributes(turn_in_flight: false, current_turn_message_id: nil)
     expect(event.reload).to have_attributes(delivery_state: "dismissed", dismissal_reason: "No longer relevant")
   end

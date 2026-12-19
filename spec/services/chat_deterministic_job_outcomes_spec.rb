@@ -14,6 +14,26 @@ RSpec.describe "deterministic Job outcome chat delivery" do
 
   before { clear_enqueued_jobs }
 
+  it "persists deterministic classification with the initial event insert" do
+    chat = ChatSession.create!(user: user, repository: repository)
+    event = ChatScopedEvent.record!(
+      chat_session: chat,
+      source_kind: "job_implemented",
+      payload: { "job_id" => job.id },
+      job: job,
+      delivery_kind: "deterministic",
+      evaluator_state: "completed",
+      evaluator_result: { "decision" => "live_agent" },
+      evaluated_at: Time.current
+    )
+
+    expect(event).to have_attributes(
+      delivery_kind: "deterministic",
+      evaluator_state: "completed",
+      evaluator_result: { "decision" => "live_agent" }
+    )
+  end
+
   it "routes implemented directly to every confirmed proposal chat without evaluator suppression" do
     chats = [ ChatSession.create!(user: user, repository: repository), ChatSession.create!(user: user, repository: repository) ]
     chats.each_with_index { |chat, index| associate(chat, "proposal-#{index}") }
