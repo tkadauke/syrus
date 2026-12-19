@@ -1,7 +1,24 @@
 module GithubPrPollHelpers
   extend ActiveSupport::Concern
 
+  COMMENT_WATERMARK_OVERLAP = 5.minutes
+
   private
+
+  # The timestamp is only an ingestion optimization. Durable comment IDs are
+  # the exactly-once boundary, so always include unrecorded comments even when
+  # GitHub reports them at or behind the current watermark.
+  def comments_needing_ingestion(comments, cutoff:, recorded: nil, &comment_kind)
+    return comments if cutoff.nil?
+
+    recorded ||= PrReviewComment.where(job: @job).pluck(:comment_kind, :github_comment_id).to_set
+    overlap_cutoff = cutoff - COMMENT_WATERMARK_OVERLAP
+    comments.select do |comment|
+      created_at = comment.created_at
+      key = [ comment_kind.call(comment), comment.id ]
+      created_at.nil? || created_at >= overlap_cutoff || !recorded.include?(key)
+    end
+  end
 
   # Octokit returns Sawyer::Resource objects; serialize to a plain
   # hash that round-trips through Workflow.artifacts (JSON column).
