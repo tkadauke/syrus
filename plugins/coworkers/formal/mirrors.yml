@@ -3,6 +3,79 @@
 # model names to this directory. When a hash goes stale, review the model, then
 # run `bin/formal-mirrors --update`.
 models:
+- model: CoworkersModel/DeletionSafety.lean
+  conformance:
+    mode: none
+    reason: The property combines advisory locks, Active Job and Solid Queue state, ActiveRecord destruction callbacks and transactions, remote branch mutation, and historical chat presentation, so it is not a pure decision suitable for a fixture. Focused operation-lock, delivery-job, branch-lifecycle, request, and identity-provider specs cover lock ordering, in-lock revalidation, durable blockers, idempotent record absence, handle retirement, and archived snapshots.
+  mirrors:
+  - path: app/services/coworkers/operation_lock.rb
+    owner: OperationLock
+    method: self.with
+    sha: f22196c19b4c4edb
+  - path: app/services/coworkers/operation_lock.rb
+    owner: OperationLock
+    method: self.with_many
+    sha: dfbb5d014313208d
+  - path: app/services/coworkers/operation_lock.rb
+    owner: OperationLock
+    method: self.acquire_many
+    sha: b1f1e2d16af50986
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: archive!
+    sha: e20f3a8f5cb61859
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: ensure_idle!
+    sha: fe53c3ba70f78854
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: active_background_runs
+    sha: 6f212475b4d1e7a3
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: pending_deliveries
+    sha: 6a3d342a4513b7eb
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: archive_chats!
+    sha: 602123969180ee9c
+  - path: app/services/coworkers/message_dispatcher.rb
+    owner: MessageDispatcher
+    method: call
+    sha: d431d3132bf0b8c0
+  - path: app/services/coworkers/message_dispatcher.rb
+    owner: MessageDispatcher
+    method: dispatch
+    sha: 1dd8433e361f71f3
+  - path: app/services/coworkers/mention_message_callback.rb
+    owner: MentionMessageCallback
+    method: delegate_coworker_mention
+    sha: e91e3856731a2f72
+  - path: app/jobs/coworkers/message_delivery_job.rb
+    owner: MessageDeliveryJob
+    method: perform
+    sha: 328ac723d58977e7
+  - path: app/jobs/coworkers/message_delivery_job.rb
+    owner: MessageDeliveryJob
+    method: deliver
+    sha: d1e7fa1a4d45ccd4
+  - path: app/jobs/coworkers/mention_delivery_job.rb
+    owner: MentionDeliveryJob
+    method: perform
+    sha: 93c49c20d24e0eb1
+  - path: app/jobs/coworkers/mention_delivery_job.rb
+    owner: MentionDeliveryJob
+    method: deliver
+    sha: 84aa822b0567bea1
+  - path: app/services/coworkers/scheduled_task_fire_handler.rb
+    owner: ScheduledTaskFireHandler
+    method: create_job
+    sha: ddc853ebb12a0469
+  - path: app/models/coworkers/chat.rb
+    owner: Chat
+    method: archived_identity?
+    sha: 7a9bead33f911a19
 - model: CoworkersModel/ConflictResolutionTermination.lean
   conformance:
     mode: none
