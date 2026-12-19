@@ -544,6 +544,7 @@ class ChatSession < ApplicationRecord
 
       {
         id: question.id,
+        chat_scoped_event_id: question.chat_scoped_event_id,
         questions: questions_payload,
         asked_at: question.asked_at&.iso8601,
         app_answer_path: "/api/v1/app/chats/#{id}/agent_questions/#{question.id}/answer"
