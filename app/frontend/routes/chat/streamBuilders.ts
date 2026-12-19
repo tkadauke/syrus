@@ -304,11 +304,9 @@ export function collapseDismissedScopedEventTurns(messages: ChatMessageItem[], i
   for (const [eventId, eventMessages] of messagesByEvent) {
     const event = eventMessages[0]?.scoped_event_turn
     if (!event || event.disposition !== "dismissed") continue
-    const hasAttentionArtifact = eventMessages.some((message, index) =>
-      Boolean(message.pending_action) ||
-      message.role === "assistant" ||
-      (message.role === "system" && index > 0) ||
-      messageRequiresOperatorAttention(message)
+    const hasAttentionArtifact = eventMessages.some(
+      (message, index) =>
+        Boolean(message.pending_action) || message.role === "assistant" || (message.role === "system" && index > 0) || messageRequiresOperatorAttention(message)
     )
     if (!hasAttentionArtifact) collapsible.set(eventId, event)
   }
@@ -606,11 +604,8 @@ export function injectTemporalMarkers(items: ChatStreamItem[], timeZone = Intl.D
   let lastMessageDate: Date | null = null
 
   for (const item of items) {
-    const anchorCreatedAt = item.type === "scoped_event_audit"
-      ? item.event.created_at
-      : item.type === "message" && temporalAnchorRole(item.role)
-        ? item.created_at
-        : null
+    const anchorCreatedAt =
+      item.type === "scoped_event_audit" ? item.event.created_at : item.type === "message" && temporalAnchorRole(item.role) ? item.created_at : null
     if (anchorCreatedAt) {
       const messageDate = new Date(anchorCreatedAt)
       if (!Number.isNaN(messageDate.getTime())) {
