@@ -88,9 +88,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "MemoryPersistenceFailed is raised from the review path; the lifecycle (ReviewMemoryLifecycle, tombstoning) is not yet modelled."
+      "status": "done",
+      "done_by": "CoworkersModel/ReviewMemoryLifecycle.lean",
+      "notes": "success_has_persisted_memory and retries_preserve_success_property prove that direct and contributed review completion, over every finite retry sequence, can succeed only with persisted memory. tombstoned_run_absorbing proves update, persistence, retention, and repeated tombstoning never leave tombstoned. retention_preserves_running proves retention leaves active reviews untouched. The model assumes the database serializes each individual transition; filesystem/database effects have Ruby regression coverage."
     },
     {
       "id": "coworker-conflict-resolution-terminates",

@@ -14,11 +14,17 @@ class Coworkers::ReviewContext < Syrus::Host::Record
   validates :persistence_state, inclusion: { in: STATES }
   validates :manifest, :exact_context, :workspace_path, presence: true
 
-  scope :retention_candidates, -> { where.not(persistence_state: "tombstoned") }
+  scope :retention_candidates, -> {
+    joins(:run)
+      .where.not(persistence_state: "tombstoned")
+      .where(runs: { state: Run::TERMINAL_STATES })
+  }
 
   before_destroy :remove_live_workspace
 
   def tombstone!
+    return self if persistence_state == "tombstoned"
+
     update!(exact_context: "[tombstoned]", workspace_path: "[tombstoned]",
             persistence_state: "tombstoned", tombstoned_at: Time.current)
   end
