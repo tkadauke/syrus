@@ -1,6 +1,25 @@
 require "rails_helper"
 
 RSpec.describe ChatScopedEvent do
+  describe "terminal delivery states" do
+    it "does not let later delivery writers change delivered or dismissed events" do
+      chat = ChatSession.create!(user: Factories.user)
+      message = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "done" } ])
+      delivered = described_class.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 })
+      dismissed = described_class.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 8 })
+
+      delivered.mark_delivered!(chat_message: message)
+      dismissed.mark_dismissed!(reason: "not useful")
+
+      expect(delivered.mark_delivery_failed!("late crash")).to be(false)
+      expect(delivered.mark_dismissed!(reason: "late dismissal")).to be(false)
+      expect(dismissed.mark_delivered!(chat_message: message)).to be(false)
+      expect(dismissed.mark_delivery_failed!("late crash")).to be(false)
+      expect(delivered.reload.delivery_state).to eq("delivered")
+      expect(dismissed.reload.delivery_state).to eq("dismissed")
+    end
+  end
+
   describe "#mark_delivery_failed!" do
     it "redacts credentials before persisting the delivery error" do
       event = described_class.create!(
