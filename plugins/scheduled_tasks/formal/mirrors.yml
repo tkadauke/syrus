@@ -3,6 +3,28 @@
 # model names to this directory. When a hash goes stale, review the model, then
 # run `bin/formal-mirrors --update`.
 models:
+- model: ScheduledTasksModel/CatchUpWindow.lean
+  conformance:
+    mode: fixture
+    oracle: scheduled_task_catch_up_window
+    spec: spec/formal/scheduled_task_catch_up_window_conformance_spec.rb
+    domain: >
+      Exhaustive for first and yesterday local-date ordinals 0...9 and positive
+      limits 1...4 (400 cases), comparing catch_up_partition's returned and
+      skipped dates. Timezone conversion is deliberately outside this pure
+      decision; the coworkers integration spec covers local yesterday across
+      DST and month boundaries. The journal transition is proved from the
+      contract that a non-failed result advances last_journaled_on, mirrored
+      from Task#record_system_result! and covered by its model specs.
+  mirrors:
+  - path: app/services/scheduled_tasks/system_schedules.rb
+    owner: SystemSchedules
+    method: catch_up_partition
+    sha: 49fc51c6dbae42de
+  - path: app/models/scheduled_tasks/task.rb
+    owner: Task
+    method: record_system_result!
+    sha: 2130b7349e68e36d
 - model: ScheduledTasksModel/FireOccurrence.lean
   conformance:
     mode: fixture
