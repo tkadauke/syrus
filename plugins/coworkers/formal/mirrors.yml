@@ -22,6 +22,10 @@ models:
     sha: b1f1e2d16af50986
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
+    method: rename!
+    sha: 70844389cd2bc8c7
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
     method: archive!
     sha: e20f3a8f5cb61859
   - path: app/services/coworkers/branch_lifecycle.rb
