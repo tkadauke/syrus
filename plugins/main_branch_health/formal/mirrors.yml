@@ -20,7 +20,7 @@ models:
   - path: app/models/main_branch_health/health_check.rb
     owner: HealthCheck
     method: self.with_health_record_lock
-    sha: 38a71710cab5e691
+    sha: 3205af73d4e84faa
 - model: MainBranchHealthModel/Verdict.lean
   conformance:
     mode: fixture
