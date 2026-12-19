@@ -255,6 +255,25 @@ RSpec.describe LocalTunnelChannel, type: :channel do
       expect(tool_call.reload.state).to eq("dispatched")
     end
 
+    it "transmits inside the dispatch claim's critical section" do
+      subscribe_to(daemon_session)
+      perform :receive, { "type" => "connect", "repo" => "r", "branch" => "b" }
+      tool_call = LocalToolCall.create!(local_daemon_session: daemon_session, chat_session: chat, tool_use_id: "call-timeout-race", tool_name: "write_file", tool_input: { path: "/repo/file", content: "x" }, state: "pending")
+      claim_open = false
+      transmitted_while_claim_open = false
+      allow(tool_call).to receive(:dispatch!) do |&block|
+        claim_open = true
+        block.call(tool_call)
+        claim_open = false
+        true
+      end
+      allow(subscription).to receive(:transmit) { transmitted_while_claim_open = claim_open }
+
+      subscription.send(:dispatch_tool_call, tool_call)
+
+      expect(transmitted_while_claim_open).to be(true)
+    end
+
     it "does not dispatch a call whose requester timed out before reconnect" do
       tool_call = LocalToolCall.create!(local_daemon_session: daemon_session, chat_session: chat, tool_use_id: "call-expired", tool_name: "write_file", tool_input: { path: "/repo/file", content: "x" }, state: "pending", deadline_at: 1.second.ago)
       expect { tool_call.wait_for_result }.to raise_error(LocalToolCall::TimedOut)

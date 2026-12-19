@@ -45,6 +45,24 @@ RSpec.describe LocalToolCall, type: :model do
       expect(stale_copy.dispatch!).to be(false)
       expect(stale_copy.reload.state).to eq("dispatched")
     end
+
+    it "keeps the claim lock held while yielding for transmission" do
+      call = tool_call
+      lock_held = false
+      yielded_under_lock = false
+      allow(call).to receive(:with_lock).and_wrap_original do |original, *args, &block|
+        original.call(*args) do
+          lock_held = true
+          block.call
+        ensure
+          lock_held = false
+        end
+      end
+
+      expect(call.dispatch! { yielded_under_lock = lock_held }).to be(true)
+
+      expect(yielded_under_lock).to be(true)
+    end
   end
 
   describe "#complete!" do
