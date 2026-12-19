@@ -963,6 +963,7 @@ class RunJob < ApplicationJob
   def acquire_run_execution!
     stale_reentry = false
     acquired = false
+    blocking_macos_drain = nil
 
     with_lifecycle_lock_retry("acquire_execution") do
       # Claiming the Run starts its Step and Workflow and writes its Job, so
@@ -971,7 +972,8 @@ class RunJob < ApplicationJob
       Run.transaction do
         Lineage.lock!(@run)
         reload_lineage_for_update!
-        claimed_attempt = claim_queued_run! if @run.queued?
+        blocking_macos_drain = locked_blocking_macos_drain if @run.queued?
+        claimed_attempt = claim_queued_run! if @run.queued? && blocking_macos_drain.nil?
         # Lost the claim: another perform started this Run between our read
         # and our write. Decide from the row as it now is.
         reload_lineage_for_update! if @run.queued? && claimed_attempt.nil?
@@ -1000,6 +1002,14 @@ class RunJob < ApplicationJob
       end
     end
 
+    if blocking_macos_drain
+      worker_storage_key = WorkerStorageIdentity.queue_key
+      hostname = SyrusVersion.hostname
+      record_macos_worker_drain_deferral!(blocking_macos_drain, worker_storage_key: worker_storage_key, hostname: hostname)
+      defer_run(@run.id, MACOS_WORKER_DRAIN_RETRY_DELAY)
+      return false
+    end
+
     return handle_running_reentry if stale_reentry
     record_run_started_activity! if acquired
 
@@ -1019,6 +1029,17 @@ class RunJob < ApplicationJob
     )
     defer_run(@run.id, ACQUIRE_CONTENTION_RETRY_DELAY + rand(0.0..ACQUIRE_CONTENTION_RETRY_DELAY.to_f).seconds)
     false
+  end
+
+  def locked_blocking_macos_drain
+    return unless compute_run?
+    return unless local_macos_worker?
+
+    MacosWorkerDrain
+      .for_identity(worker_storage_key: WorkerStorageIdentity.queue_key, hostname: SyrusVersion.hostname)
+      .blocking_admission
+      .lock
+      .first
   end
 
   # Re-reads the Run and its ancestry with locking reads, which return the
