@@ -39,6 +39,20 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     "plugins/whiteboard/app/models/whiteboard/snapshot.rb" => %i[chat_owner]
   }.freeze
 
+  # These are deliberately exact principal expressions, not broad patterns.
+  # The inventory therefore checks both that every call is classified and
+  # that its implementation still uses the principal promised by that class.
+  RECIPIENT_EXPRESSIONS = {
+    chat_readers: %w[p recipient],
+    requesting_user: [ "Current.user", "user" ],
+    chat_owner: [ "chat_session.user", "user || chat_session.user" ],
+    job_owner: [ "job.user", "owner_job.user", "user" ],
+    repository_admins: [ "recipient" ],
+    record_owner: [ "user", "briefing.owner_user", "theme.owner_user", "walkthrough.user" ],
+    execution_owner: [ "execution_user" ],
+    design_doc_readers: [ "recipient" ]
+  }.freeze
+
   it "enumerates every direct broadcast call site" do
     discovered = Dir.glob(Rails.root.join("{app,plugins}/**/*.rb")).sort.filter_map do |path|
       relative = Pathname(path).relative_path_from(Rails.root).to_s
@@ -47,6 +61,23 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     end.to_h
 
     expect(discovered).to eq(CALL_SITES.transform_values(&:size))
+  end
+
+  it "binds every classified call to its declared recipient principal" do
+    CALL_SITES.each do |relative, policies|
+      source = Rails.root.join(relative).read
+      expressions = source.scan(/(?:Syrus::Host::)?AppEvents\.broadcast\s*\(.{0,600}?user:\s*([^,\n\)]+)/m).flatten.map(&:strip)
+
+      expect(expressions.size).to eq(policies.size), "could not extract every recipient from #{relative}"
+      policies.zip(expressions).each_with_index do |(policy, expression), index|
+        expect(RECIPIENT_EXPRESSIONS.fetch(policy)).to include(expression),
+          "#{relative} broadcast ##{index + 1} uses #{expression.inspect}, not the #{policy} principal"
+      end
+    end
+
+    expect(Rails.root.join("app/controllers/api/v1/app/chats_controller.rb").read).to include("chat_session.app_event_readers.find_each")
+    expect(Rails.root.join("app/models/chat_message.rb").read).to include("chat.app_event_readers.to_a")
+    expect(Rails.root.join("app/models/chat_session.rb").read.scan(/app_event_readers/).size).to be >= 3
   end
 
   it "matches the Job reader contract using the canonical visibility scope" do
@@ -78,6 +109,7 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     end
 
     expect(readers).to contain_exactly(owner, participant, viewer)
+    expect(chat.app_event_readers).to contain_exactly(owner, participant, viewer)
   end
 
   it "keeps personalized and owner-only events scoped to their policy principal" do

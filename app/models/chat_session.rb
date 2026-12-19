@@ -588,7 +588,7 @@ class ChatSession < ApplicationRecord
   end
 
   def broadcast_app_job_status_update(job_id)
-    (participants.to_a.presence || [ user ]).each do |recipient|
+    app_event_readers.find_each do |recipient|
       visible = Job.visible_to(recipient).exists?(id: job_id)
       status_item = if visible
         ChatJobStatusQuery.call(self, user: recipient).fetch(:items).find do |item|
@@ -783,10 +783,19 @@ class ChatSession < ApplicationRecord
   end
 
   def broadcast_to_participants(recipients: nil, **event_args)
-    (recipients || participants.to_a.presence || [ user ]).each do |p|
+    (recipients || app_event_readers).each do |p|
       AppEvents.broadcast(user: p, **event_args)
     end
   end
+
+  # AppUserChannel recipients must match the same read policy used by the
+  # REST endpoints: owner/participants plus user-targeted shares.
+  def app_event_readers
+    participant_ids = chat_participants.select(:user_id)
+    shared_user_ids = chat_shares.where(target_type: "User").select(:target_id)
+    User.where(id: user_id).or(User.where(id: participant_ids)).or(User.where(id: shared_user_ids))
+  end
+  public :app_event_readers
 
   def add_owner_participant
     chat_participants.create!(user: user, role: "owner", joined_at: created_at)

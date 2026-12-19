@@ -584,6 +584,28 @@ RSpec.describe ChatSession do
       expect(participant_event[:payload]).not_to have_key(:job_id)
     end
 
+    it "broadcasts Job status invalidations to shared readers through their Job visibility" do
+      viewer = Factories.user
+      session = described_class.create!(repository: repo, user: repo.user, conversation_kind: "group")
+      ChatShare.create!(chat_session: session, target: viewer, shared_by_user: repo.user)
+      job = Factories.job_record(
+        user: repo.user, repository: repo, issue_title: "Private Job",
+        origin: "private_tasks", origin_id: "shared-reader-private"
+      )
+      ChatProposal.create!(
+        chat_session: session, slug: "shared-reader-private", kind: "job", title: "Private Job",
+        body: "Details", state: "confirmed", job: job, repository: repo
+      )
+      events = []
+      allow(AppEvents).to receive(:broadcast) { |**args| events << args }
+
+      session.broadcast_app_job_status_update(job.id)
+
+      viewer_event = events.find { |event| event[:user] == viewer }
+      expect(viewer_event).to be_present
+      expect(viewer_event[:payload]).to eq(action: "job_status_changed")
+    end
+
     it "does not broadcast a header update for the initial repository attachment" do
       expect(AppEvents).not_to receive(:broadcast)
 
