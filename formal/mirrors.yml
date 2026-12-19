@@ -36,7 +36,10 @@ models:
 - model: ChatOutcomeDelivery.lean
   conformance:
     mode: none
-    reason: The model is a concurrent persistence protocol rather than a pure decision function. Ruby regression specs cover dedupe, terminal-state locking, crash cleanup, retry, reconciliation, cancellation, and dismissal against real records.
+    reason: concurrency
+    note: The model is a concurrent persistence protocol rather than a pure decision
+      function. Ruby regression specs cover dedupe, terminal-state locking, crash
+      cleanup, retry, reconciliation, cancellation, and dismissal against real records.
   mirrors:
   - path: app/models/job.rb
     owner: Job
