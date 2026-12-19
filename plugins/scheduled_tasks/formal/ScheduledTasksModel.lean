@@ -1,2 +1,3 @@
 import ScheduledTasksModel.FireOccurrence
+import ScheduledTasksModel.CatchUpWindow
 import ScheduledTasksModel.Conformance

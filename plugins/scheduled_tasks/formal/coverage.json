@@ -88,9 +88,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "SystemSchedules.target_dates bounds catch-up to CATCH_UP_LIMIT and records out-of-window dates as skipped; not yet modelled."
+      "status": "done",
+      "done_by": "CatchUpWindow",
+      "notes": "CatchUpWindow proves over all natural-number local date ordinals and positive limits that returned dates are outstanding daily occurrences inside the window, their count is bounded by the limit, and every outstanding occurrence is returned or skipped exactly once. It also proves journaled returned dates cannot recur after the first outstanding date advances past yesterday. The model assumes the caller's timezone conversion produces local calendar dates; conformance is exhaustive for first/yesterday 0...9 and limits 1...4, while Ruby integration specs cover DST boundaries. The paired before_old_failure_is_neither counterexample found and fixed an old failed date omitted after later journaling advanced last_journaled_on."
     },
     {
       "id": "scheduled-pileup-own-prs",

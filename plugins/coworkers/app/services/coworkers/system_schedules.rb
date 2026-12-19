@@ -22,32 +22,14 @@ module Coworkers
       end
 
       def target_dates(task, now: Time.current)
-        zone = ActiveSupport::TimeZone[task.schedule_timezone] || ActiveSupport::TimeZone["UTC"]
-        yesterday = now.in_time_zone(zone).to_date - 1
-        failed_dates = Array(task.system_result_history).filter_map do |entry|
-          Date.iso8601(entry["date"]) if entry["result"] == "failed" && entry["date"].present?
-        rescue Date::Error
-          nil
-        end
-        # A future timestamp can appear under clock skew (and in time-travel
-        # tests); never let it suppress the most recently completed local day.
-        created_on = [ task.created_at.in_time_zone(zone).to_date, yesterday ].min
-        next_unprocessed = task.last_journaled_on ? task.last_journaled_on + 1 : created_on
-        first = ([ next_unprocessed ] + failed_dates.select { |date| date <= yesterday }).min
-        return [] if first > yesterday
-
-        catch_up_start = [ first, yesterday - CATCH_UP_LIMIT + 1 ].max
-        catch_up_start.upto(yesterday).to_a
+        first, yesterday = catch_up_bounds(task, now:)
+        ScheduledTasks::SystemSchedules.catch_up_partition(first:, yesterday:, limit: CATCH_UP_LIMIT).target_dates
       end
 
       def record_out_of_window_dates!(task, now: Time.current)
-        zone = ActiveSupport::TimeZone[task.schedule_timezone] || ActiveSupport::TimeZone["UTC"]
-        yesterday = now.in_time_zone(zone).to_date - 1
-        first = task.last_journaled_on ? task.last_journaled_on + 1 : [ task.created_at.in_time_zone(zone).to_date, yesterday ].min
-        cutoff = yesterday - CATCH_UP_LIMIT
-        return if first > cutoff
-
-        first.upto(cutoff) do |date|
+        first, yesterday = catch_up_bounds(task, now:)
+        partition = ScheduledTasks::SystemSchedules.catch_up_partition(first:, yesterday:, limit: CATCH_UP_LIMIT)
+        partition.skipped_dates.each do |date|
           task.record_system_result!(date:, result: "skipped", reason: "out_of_catch_up_window")
         end
       end
@@ -67,6 +49,22 @@ module Coworkers
       end
 
       private
+
+      def catch_up_bounds(task, now:)
+        zone = ActiveSupport::TimeZone[task.schedule_timezone] || ActiveSupport::TimeZone["UTC"]
+        yesterday = now.in_time_zone(zone).to_date - 1
+        failed_dates = Array(task.system_result_history).filter_map do |entry|
+          Date.iso8601(entry["date"]) if entry["result"] == "failed" && entry["date"].present?
+        rescue Date::Error
+          nil
+        end
+        # A future timestamp can appear under clock skew (and in time-travel
+        # tests); never let it suppress the most recently completed local day.
+        created_on = [ task.created_at.in_time_zone(zone).to_date, yesterday ].min
+        next_unprocessed = task.last_journaled_on ? task.last_journaled_on + 1 : created_on
+        first = ([ next_unprocessed ] + failed_dates.select { |date| date <= yesterday }).min
+        [ first, yesterday ]
+      end
 
       def attributes_for(coworker)
         zone = coworker.owner_user.time_zone
