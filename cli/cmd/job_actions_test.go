@@ -410,6 +410,13 @@ func TestJobActionPostsEndpoint(t *testing.T) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/app/jobs/456/approve" {
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(body); got != `{"expected_revision":13}` {
+			t.Fatalf("request body = %q", got)
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()

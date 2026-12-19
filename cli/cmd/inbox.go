@@ -371,7 +371,10 @@ func (m inboxModel) confirmAction() (tea.Model, tea.Cmd) {
 		var err error
 		id := strconv.FormatInt(jobID, 10)
 		if kind == "approve" {
-			job, _ := findJobByID(m.jobs, jobID)
+			job, found := findJobByID(m.jobs, jobID)
+			if !found {
+				return inboxActionMsg{jobID: jobID, kind: kind, handled: true, read: true, err: fmt.Errorf("JOB-%d is no longer in the inbox; refresh and review it again", jobID)}
+			}
 			err = m.client.ApproveJob(context.Background(), id, job.EntityRevision)
 		} else {
 			err = m.client.RunJobAction(context.Background(), id, "run_again")
