@@ -66,7 +66,7 @@ class ChatTurnAutoRetryReconciler
 
     candidate_sessions.find_in_batches do |chats|
       turn_identities = chats.to_h do |chat|
-        [ chat.id, ChatTurnLiveness.new(chat).latest_user_message&.id ]
+        [ chat.id, ChatTurnLiveness.new(chat).turn_message&.id ]
       end
       failed_job_errors = ChatTurnLiveness.failed_chat_turn_job_errors_for(turn_identities)
 
@@ -86,9 +86,8 @@ class ChatTurnAutoRetryReconciler
 
   def reconcile_spawned_process!(spawned_process, finished_at:)
     return false unless spawned_process&.kind == "agent"
-    return false if spawned_process.workdir.blank?
 
-    chat = ChatTurnLiveness.chat_session_for_workdir(spawned_process.workdir)
+    chat = spawned_process.chat_session || ChatTurnLiveness.chat_session_for_workdir(spawned_process.workdir)
     return false unless chat
     return false if stop_request_should_use_terminal_path?(chat, spawned_process, finished_at)
     return true unless spawned_process_failed?(spawned_process)
@@ -114,10 +113,10 @@ class ChatTurnAutoRetryReconciler
         next
       end
 
-      latest_user_message = liveness.latest_user_message
-      next false unless latest_user_message
+      turn_message = liveness.turn_message
+      next false unless turn_message
 
-      root_message = root_user_message_for(latest_user_message)
+      root_message = root_user_message_for(turn_message)
       next false if exhausted?(chat, root_message)
       next false if pending_attempt?(chat, root_message)
 
@@ -125,7 +124,7 @@ class ChatTurnAutoRetryReconciler
       if attempts_used >= ChatTurnAutoRetryAttempt::MAX_ATTEMPTS
         exhaust_budget!(chat, root_message)
       else
-        create_attempt!(chat, root_message, latest_user_message, attempts_used + 1)
+        create_attempt!(chat, root_message, turn_message, attempts_used + 1)
       end
       changed = true
     end
@@ -138,9 +137,9 @@ class ChatTurnAutoRetryReconciler
     return false unless chat.turn_in_flight?
 
     liveness = ChatTurnLiveness.new(chat)
-    latest_user_message = liveness.latest_user_message
-    return false unless latest_user_message
-    return false if require_stale && latest_user_message.created_at >= stale_before
+    turn_message = liveness.turn_message
+    return false unless turn_message
+    return false if require_stale && turn_message.created_at >= stale_before
     return false if liveness.live_agent_process?
     return false if liveness.pending_chat_turn_job?
 
@@ -168,10 +167,10 @@ class ChatTurnAutoRetryReconciler
   end
 
   def newer_turn_than_spawned_process?(chat, spawned_process)
-    latest_user_message = ChatTurnLiveness.new(chat).latest_user_message
-    return false unless latest_user_message
+    turn_message = ChatTurnLiveness.new(chat).turn_message
+    return false unless turn_message
 
-    latest_user_message.created_at > spawned_process.started_at
+    turn_message.created_at > spawned_process.started_at
   end
 
   def pending_attempt?(chat, root_message)
@@ -226,8 +225,8 @@ class ChatTurnAutoRetryReconciler
         next result(:turn_inactive, "The chat turn is no longer in flight.")
       end
 
-      latest_user_message = ChatTurnLiveness.new(chat).latest_user_message
-      unless latest_user_message&.id == locked_attempt.user_message_id
+      turn_message = ChatTurnLiveness.new(chat).turn_message
+      unless turn_message&.id == locked_attempt.user_message_id
         locked_attempt.update!(skipped_reason: "chat turn moved to a newer user message")
         next result(:stale_turn, "The chat turn moved to a newer user message.")
       end
