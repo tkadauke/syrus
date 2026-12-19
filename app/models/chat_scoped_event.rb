@@ -13,6 +13,7 @@ class ChatScopedEvent < ApplicationRecord
   belongs_to :proposal, class_name: "ChatProposal", optional: true
   belongs_to :chat_message, optional: true
   belongs_to :chat_wakeup, optional: true
+  has_many :delivery_messages, class_name: "ChatMessage", foreign_key: :chat_scoped_event_id, dependent: :nullify
 
   validates :source_kind, presence: true, length: { maximum: MAX_SOURCE_KIND_LENGTH }
   validates :delivery_state, presence: true, inclusion: { in: DELIVERY_STATES }
