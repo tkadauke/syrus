@@ -3430,5 +3430,13 @@
   "workspace_new_activity": "Workspace hat neue Aktivität",
   "insertion_label": "Einfügung",
   "insertion_position": "Eingefügt nach {{after}}, vor {{before}}",
-  "insertion_position_tail": "Eingefügt nach {{after}} (Ende der Kette)"
+  "insertion_position_tail": "Eingefügt nach {{after}} (Ende der Kette)",
+  "scoped_event_audit": {
+    "automation": "Automatisierung",
+    "subject_checked": "{{subject}} geprüft",
+    "generic_checked": "Aktualisierung geprüft",
+    "no_update_needed": "Keine Aktualisierung nötig",
+    "dismissal_reason": "Grund:",
+    "no_reason": "Kein Grund erfasst."
+  }
 }
