@@ -1416,7 +1416,11 @@ it("requires the handle, shows busy blockers, and navigates after deleting a cow
   const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "DELETE") {
       attempts += 1
-      if (attempts === 1) return jsonResponse({ error: { code: "coworker_busy", message: "coworker has active work", blockers: [{ kind: "chat_turn", id: 12, path: "/chats/12" }] } }, 409)
+      if (attempts === 1)
+        return jsonResponse(
+          { error: { code: "coworker_busy", message: "coworker has active work", blockers: [{ kind: "chat_turn", id: 12, path: "/chats/12" }] } },
+          409
+        )
       return jsonResponse({ archived_branch: "coworkers/archived/maya-2026-12-19" })
     }
     if (String(input).endsWith("/api/v1/app/coworkers")) return jsonResponse({ ...summaryPayload, coworkers: [] })
