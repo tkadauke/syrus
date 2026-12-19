@@ -34,6 +34,15 @@ def pass (desired : List Service) (listing : Option (List Service)) (budget : Na
   | none => []
   | some running => (candidates desired running).take budget
 
+/-- The manager state after applying every successful removal request in a
+pass. Removing a service name removes it from the running set; a list failure
+therefore preserves the original state. -/
+def remaining (desired running : List Service) (listingAnswered : Bool) (budget : Nat) : List Service :=
+  if listingAnswered then
+    running.filter fun service => !(pass desired (some running) budget).contains service
+  else
+    running
+
 /-- The caller only permits cleanup after every desired collection was built. -/
 def safePass (complete : Bool) (desired running : List Service) (budget : Nat) : List Service :=
   if complete then pass desired (some running) budget else []
@@ -51,6 +60,9 @@ theorem desired_never_removed {desired running : List Service} {budget : Nat} {s
 
 theorem list_failure_removes_nothing (desired : List Service) (budget : Nat) :
     pass desired none budget = [] := by rfl
+
+theorem list_failure_preserves_state (desired running : List Service) (budget : Nat) :
+    remaining desired running false budget = running := by rfl
 
 theorem incomplete_view_removes_nothing (desired running : List Service) (budget : Nat) :
     safePass false desired running budget = [] := by rfl
@@ -70,6 +82,33 @@ theorem partial_failure_only_makes_safe_progress {desired running : List Service
   have hc : service ∈ candidates desired running := List.mem_of_mem_take h
   have parts : service ∈ running ∧ service ∉ desired := by simpa [candidates] using hc
   exact full_pass_removes_every_unwanted parts.1 parts.2
+
+/-- Applying a partial pass preserves every desired running service. -/
+theorem partial_failure_preserves_desired {desired running : List Service} {budget : Nat}
+    {service : Service} (hr : service ∈ running) (hw : service ∈ desired) :
+    service ∈ remaining desired running true budget := by
+  simp [remaining, hr, desired_never_removed hw]
+
+/-- A full pass changes the manager state to exactly the desired services that
+were running when the pass began. -/
+theorem full_pass_remaining (desired running : List Service) :
+    remaining desired running true running.length =
+      running.filter fun service => desired.contains service := by
+  simp only [remaining, ite_true, pass, candidates]
+  rw [List.take_of_length_le (List.length_filter_le ..)]
+  apply List.filter_congr
+  intro service hr
+  simp [hr]
+
+/-- After any partial failure, a full retry over the actual remaining manager
+state finishes cleanup: every service left running is desired. -/
+theorem next_full_pass_finishes {desired running : List Service} {budget : Nat}
+    {service : Service}
+    (h : service ∈ remaining desired (remaining desired running true budget) true
+      (remaining desired running true budget).length) :
+    service ∈ desired := by
+  rw [full_pass_remaining] at h
+  simpa using (List.mem_filter.mp h).2
 
 /-- The old caller allowed a failed provider definition to omit service 1 from
 the desired view, so a full pass removed that still-wanted service. -/
