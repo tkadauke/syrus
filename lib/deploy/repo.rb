@@ -106,7 +106,12 @@ module Deploy
     # a history.
     def move_release_tag(name)
       shell.write([ "git", "tag", "-f", name, sha ])
-      shell.write([ "git", "push", "--force", "origin", name ])
+      remote = git("ls-remote", "--tags", "origin", "refs/tags/#{name}").out
+      expected = remote.lines.filter_map do |line|
+        remote_sha, ref = line.split
+        remote_sha if ref == "refs/tags/#{name}"
+      end.first.to_s
+      shell.write([ "git", "push", "--force-with-lease=refs/tags/#{name}:#{expected}", "origin", name ])
     end
 
     def toplevel

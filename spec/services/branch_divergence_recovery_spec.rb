@@ -147,7 +147,7 @@ RSpec.describe BranchDivergenceRecovery do
     # the branch needs no clone. Requiring one made this fail purely because of
     # which worker picked up the action.
     it "republishes the branch from the published checkpoint" do
-      checkpoint_for("local-sha")
+      checkpoint = checkpoint_for("local-sha")
       client = instance_double(GithubClient)
       allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
       allow(client).to receive(:update_branch_ref).and_return(true)
@@ -156,7 +156,8 @@ RSpec.describe BranchDivergenceRecovery do
 
       expect(result).to be_success
       expect(client).to have_received(:update_branch_ref)
-        .with("acme/widgets", "syrus/issue-42-1", "local-sha", expected_sha: "remote-sha")
+        .with("acme/widgets", "syrus/issue-42-1", "local-sha", expected_sha: "remote-sha",
+              source_ref: checkpoint.remote_ref)
       expect(workflow.reload.artifact("branch_divergence_recovery")).to include("action" => "force_pushed")
       expect(job.reload).to be_implemented
     end

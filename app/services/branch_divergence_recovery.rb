@@ -173,7 +173,10 @@ class BranchDivergenceRecovery
 
   def push_from_checkpoint!(checkpoint)
     GithubClient.for(repository: job.repository, user: job.user)
-      .update_branch_ref(job.repository.slug, branch, checkpoint.commit_sha, expected_sha: remote_sha)
+      .update_branch_ref(
+        job.repository.slug, branch, checkpoint.commit_sha,
+        expected_sha: remote_sha, source_ref: checkpoint.remote_ref
+      )
   end
 
   # Only a checkpoint that is published (its ref is really on the remote) and
