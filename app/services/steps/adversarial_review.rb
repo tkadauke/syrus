@@ -444,28 +444,29 @@ module Steps
 
     def skip_review!(reason)
       critique = "#{review_skip_label} skipped: #{reason}"
-      iterations = review_iterations
-      iterations << {
-        "iteration" => step.iteration,
-        "step_id" => step.id,
-        "run_id" => run.id,
-        "critique" => critique,
-        "verdict" => "skipped",
-        "skipped" => true,
-        "skip_reason" => reason
-      }.merge(step.details.to_h.slice("panel_id", "provider", "model"))
-      workflow.set_artifact!(Step::Kind.fetch(review_step_kind).review_gate.fetch(:artifact_key), iterations)
-      ReviewFindingEvents.record(
-        workflow: workflow,
-        step: step,
-        run: run,
-        review_kind: review_event_kind,
-        iteration: step.iteration,
-        verdict: "skipped",
-        critique: critique,
-        skipped: true,
-        skip_reason: reason
-      )
+      artifact_key = Step::Kind.fetch(review_step_kind).review_gate.fetch(:artifact_key)
+      ReviewEvidence::ArtifactUpdate.call!(workflow:, artifact_key:) do |iterations|
+        iterations << {
+          "iteration" => step.iteration,
+          "step_id" => step.id,
+          "run_id" => run.id,
+          "critique" => critique,
+          "verdict" => "skipped",
+          "skipped" => true,
+          "skip_reason" => reason
+        }.merge(step.details.to_h.slice("panel_id", "provider", "model"))
+        ReviewFindingEvents.record(
+          workflow: workflow,
+          step: step,
+          run: run,
+          review_kind: review_event_kind,
+          iteration: step.iteration,
+          verdict: "skipped",
+          critique: critique,
+          skipped: true,
+          skip_reason: reason
+        )
+      end
       step.details = step.details.to_h.merge(
         "#{review_step_kind}_skipped" => true,
         "#{review_step_kind}_skip_reason" => reason
