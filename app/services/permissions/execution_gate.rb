@@ -105,8 +105,8 @@ module Permissions
 
       Management.new(user).rules.map(&:to_policy_rule)
     rescue ActiveRecord::ActiveRecordError => error
-      @logger.warn("[permissions] execution rules unavailable, evaluating ceilings only: #{error.class}")
-      []
+      @logger.warn("[permissions] execution rules unavailable, refusing execution: #{error.class}")
+      raise RulesUnavailable
     end
 
     def owner_for(request) = request.chat_session&.user || request.job&.user
