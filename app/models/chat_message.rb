@@ -268,7 +268,8 @@ class ChatMessage < ApplicationRecord
     read_at_by_user_id = participant_rows.to_h { |row| [ row.user_id, row.last_read_at ] }
 
     recipients.each do |recipient|
-      last_read_at = read_at_by_user_id[recipient.id] || chat.last_read_at
+      last_read_at = read_at_by_user_id[recipient.id]
+      last_read_at ||= chat.last_read_at if recipient.id == chat.user_id
       unread = chat.last_message_at.present? && (last_read_at.blank? || chat.last_message_at > last_read_at)
       AppEvents.broadcast(
         user: recipient,
