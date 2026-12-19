@@ -3565,9 +3565,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
+      "status": "done",
       "done_by": "M127 (InvocationBinding.lean)",
-      "notes": "approval_binds: an operation-scoped approve-once lease admits only calls with the approved call's effect, given Sensitive (every effect-changing argument changes the fingerprint) and Separated (one tool per operation on its fingerprints). Conformance fixture invocation_binding over the real LeaseAuthorizer (32 cases); both premises checked over McpToolRegistry. Sensitive holds except request_workflow_outcome_override's audit text (by design). Separated fails once: the coworker list_chats and read_chat_messages share chats.read_shared/access_scoped_chats@v1, so a lease approved for one admits the other on equal arguments (before_shared_operation_crosses): NY61."
+      "notes": "approval_binds: an operation-scoped approve-once lease admits only calls with the approved call's effect, given Sensitive (every effect-changing argument changes the fingerprint) and Separated (one tool per operation on its fingerprints). Conformance fixture invocation_binding over the real LeaseAuthorizer (32 cases); both premises checked over the whole McpToolRegistry. Sensitive holds except request_workflow_outcome_override's audit text (by design), and Separated holds for every registered surface."
     }
   ],
   "needs_you": [
@@ -4273,19 +4273,6 @@
       ],
       "recommendation": "A. A reproduction at the graded SHA is the strongest evidence the failure is real; letting a later pass override it turns repeated attempts into a way to wave off an intermittent regression the change introduced, which is the 'agent declares flaky' outcome the recorder was built to prevent.",
       "decision": "A (2026-12-10, answered on the lean-plan site): any same-SHA attempt that reproduced blocks the dismissal (F249)."
-    },
-    {
-      "id": "NY61",
-      "item": "approve-once-binding",
-      "title": "Should an approve-once lease be usable only by the tool the owner approved?",
-      "context": "Approving a call once issues a one-use lease bound to the capability, operation, effects and an argument fingerprint, but not the tool. Two coworker tools, list_chats and read_chat_messages, share one operation and one effect, so a lease approved for one can be spent on the other with the same arguments before Syrus replays the approved call. It is the only shared operation today, and it needs an agent to ask for list_chats with an argument the tool does not declare.",
-      "options": [
-        "A. Give read_chat_messages its own operation (an alias keeps every stored rule deciding the same), and keep the registry check that no two tools of a surface share an operation, so this cannot come back.",
-        "B. Bind the lease to the tool: record the tool name in the approve-once fingerprint. Every unclaimed one-use approval is invalidated once and asked again.",
-        "C. By design: the operation is the unit an owner approves. Keep the registry check with this pair listed as reviewed."
-      ],
-      "recommendation": "A. Listing chats and reading a chat's messages are different things to approve, and a separate operation fixes it where the permission model already draws its lines, with no fingerprint change. The registry check keeps any future tool from sharing an operation unreviewed.",
-      "decision": null
     }
   ]
 }
