@@ -428,7 +428,8 @@ export function ChatJobStatusPanel({ chatId, onSelectMessage }: { chatId: string
 
   const visibleJobs = hideClosedJobs ? jobs.filter((j) => j.kind === "restricted_job" || j.state !== "closed") : jobs
 
-  const hasClosedItems = jobs.some((j) => j.kind === "job" && j.state === "closed") || epics.some((epic) => epic.children.some((j) => j.kind === "job" && j.state === "closed"))
+  const hasClosedItems =
+    jobs.some((j) => j.kind === "job" && j.state === "closed") || epics.some((epic) => epic.children.some((j) => j.kind === "job" && j.state === "closed"))
 
   function navigateToJob(jobId: number) {
     navigate(withRoutePrefix(`/jobs/${jobId}`, prefix))
