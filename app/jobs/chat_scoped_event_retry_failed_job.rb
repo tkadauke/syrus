@@ -12,6 +12,7 @@ class ChatScopedEventRetryFailedJob < ApplicationJob
       .order(:evaluated_at, :id)
       .limit(MAX_EVENTS)
       .find_each do |event|
+        next if event.deterministic?
         next unless event.retry_evaluator!
 
         ChatScopedEventEvaluatorJob.perform_later(event.id, event.chat_session_id)

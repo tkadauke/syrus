@@ -151,7 +151,8 @@ RSpec.describe ChatScopedEventEvaluatorJob do
     }.not_to change(ChatMessage, :count)
 
     expect(chat_session.wakeups).to be_empty
-    expect(event.reload).to be_pending
+    expect(event.reload).to be_dismissed
+    expect(event.dismissal_reason).to eq("harmless merge event")
   end
 
   it "creates a structured wakeup for actionable evaluator decisions" do
@@ -179,7 +180,7 @@ RSpec.describe ChatScopedEventEvaluatorJob do
     )
     expect(wakeup.metadata).not_to have_key("supervisor_event")
     expect(wakeup.metadata["scoped_event"]).to include("summary" => "New insight", "scoped_event_id" => event.id)
-    expect(event.reload).to be_delivered
+    expect(event.reload.delivery_state).to eq("enqueued")
   end
 
   describe "judgment on widened success-kind events" do
@@ -202,7 +203,7 @@ RSpec.describe ChatScopedEventEvaluatorJob do
 
       described_class.perform_now(event.id, chat_session.id)
 
-      expect(event.reload).to be_delivered
+      expect(event.reload.delivery_state).to eq("enqueued")
       expect(event.evaluator_result["decision"]).to eq("respond")
       wakeup = chat_session.wakeups.last
       expect(wakeup).to be_present
@@ -221,7 +222,7 @@ RSpec.describe ChatScopedEventEvaluatorJob do
         described_class.perform_now(event.id, chat_session.id)
       }.not_to change(ChatWakeup, :count)
 
-      expect(event.reload).to be_pending
+      expect(event.reload).to be_dismissed
       expect(event.evaluator_result["decision"]).to eq("no_op")
     end
   end
@@ -269,7 +270,7 @@ RSpec.describe ChatScopedEventEvaluatorJob do
       described_class.perform_now(event.id, chat_session.id)
     }.to change(ChatWakeup, :count).by(1)
 
-    expect(event.reload).to be_delivered
+    expect(event.reload.delivery_state).to eq("enqueued")
   end
 
   it "skips already delivered scoped events" do

@@ -69,6 +69,25 @@ RSpec.describe ChatWakeupFireJob do
     described_class.perform_now(wakeup.id)
   end
 
+  it "leaves a wakeup pending while the chat is busy and delivers it after the turn clears" do
+    wakeup = create_wakeup
+    chat_session.update!(turn_in_flight: true)
+
+    expect {
+      described_class.perform_now(wakeup.id)
+    }.to have_enqueued_job(described_class).with(wakeup.id).on_queue("control_plane")
+
+    expect(wakeup.reload).to be_pending
+    expect(chat_session.messages).to be_empty
+
+    chat_session.update!(turn_in_flight: false)
+    described_class.perform_now(wakeup.id)
+
+    expect(wakeup.reload).to be_fired
+    expect(chat_session.reload).to be_turn_in_flight
+    expect(chat_session.messages.count).to eq(1)
+  end
+
   it "resumes the intended chat exactly once when the fire job is retried" do
     other_chat = ChatSession.create!(user: user)
     wakeup = create_wakeup

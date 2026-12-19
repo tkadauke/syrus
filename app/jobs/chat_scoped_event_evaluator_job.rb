@@ -10,7 +10,8 @@ class ChatScopedEventEvaluatorJob < ApplicationJob
     return unless event
     return if chat_session_id.present? && event.chat_session_id != chat_session_id.to_i
     return if event.chat_session.deleted?
-    return if event.delivered?
+    return if event.terminal_delivery?
+    return if event.deterministic?
 
     result = ChatEventEvaluator.new(event: event, chat_session: event.chat_session).call
     ChatScopedEventWakeup.new(event: event.reload, evaluator_result: result).call

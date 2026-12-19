@@ -70,6 +70,7 @@ class ChatTurnJob < ApplicationJob
 
     @chat = chat
     @user_message = user_message
+    @scoped_event = scoped_event_for(user_message)
     @turn_lifecycle = lifecycle
     @agent_chat = lifecycle.context
     @turn_started_at = Time.current
@@ -151,6 +152,7 @@ class ChatTurnJob < ApplicationJob
 
     log_mcp_startup_stall!(result) if result
     flush_current_assistant_content!
+    finalize_scoped_event_delivery!(result)
     return if @chat.reload.deleted?
 
     capture_session!(provider, result) if result && !ephemeral_agent_turn?
@@ -176,8 +178,10 @@ class ChatTurnJob < ApplicationJob
     @turn_lifecycle&.after_execution(result: result, exception: e) if @turn_lifecycle&.respond_to?(:after_execution)
     stop_requested?(force: true) || create_terminal_failure_message!(exception: e)
     touch_chat! if @chat
+    @scoped_event&.mark_delivery_failed!(e) unless @scoped_event&.terminal_delivery?
     raise
   ensure
+    finalize_interrupted_scoped_event! if turn_started
     finalize_turn! if turn_started
     Thread.current[:syrus_current_chat_session] = nil
   end
@@ -749,6 +753,7 @@ class ChatTurnJob < ApplicationJob
       @chat,
       worker_id: decision.daemon_identity["worker_id"],
       current_message: @user_message,
+      scoped_event_id: @scoped_event&.id,
       tier: tier,
       provider: active_chat.effective_chat_provider,
       expires_in: AgentInvocation::DEFAULT_TIMEOUT_SECONDS.seconds
@@ -760,6 +765,7 @@ class ChatTurnJob < ApplicationJob
       @chat,
       worker_id: fallback.identity.fetch(:worker_id),
       current_message: @user_message,
+      scoped_event_id: @scoped_event&.id,
       tier: tier,
       provider: active_chat.effective_chat_provider
     )
@@ -919,6 +925,7 @@ class ChatTurnJob < ApplicationJob
       block["signature"] = signature if signature.present?
       @current_assistant_content << block
     when "assistant_text"
+      return if scoped_event_dismissed?
       record_first_assistant_message!
       @current_assistant_content << { "type" => "text", "text" => chunk.to_s }
     when "tool_call"
@@ -1029,6 +1036,10 @@ class ChatTurnJob < ApplicationJob
   end
 
   def flush_current_assistant_content!
+    if scoped_event_dismissed?
+      @current_assistant_content = []
+      return
+    end
     return if @current_assistant_content.nil? || @current_assistant_content.empty?
     if @chat.reload.deleted?
       @current_assistant_content = []
@@ -1200,6 +1211,42 @@ class ChatTurnJob < ApplicationJob
     return if @chat.reload.deleted?
 
     @chat.messages.create!(role: role, content: content.stringify_keys)
+  end
+
+  def scoped_event_for(message)
+    event_id = Integer(message.content.to_h["scoped_event_id"], exception: false)
+    return unless event_id
+
+    ChatScopedEvent.find_by(id: event_id, chat_session_id: message.chat_session_id, delivery_state: "enqueued")
+  end
+
+  def scoped_event_dismissed?
+    @scoped_event&.reload&.dismissed? == true
+  end
+
+  def finalize_scoped_event_delivery!(result)
+    return unless @scoped_event
+    if scoped_event_dismissed?
+      @chat.messages.where(role: "assistant").where("id > ?", @user_message.id).delete_all
+      @turn_completed_successfully = true
+      return
+    end
+
+    assistant_message = @chat.messages.active.where(role: "assistant").where("id > ?", @user_message.id).order(:id).first
+    if result&.success? && assistant_message
+      @scoped_event.mark_delivered!(chat_message: assistant_message)
+    elsif result&.success?
+      @scoped_event.mark_delivery_failed!("live agent completed without a visible response or explicit dismissal")
+    else
+      @scoped_event.mark_delivery_failed!(result&.final_text.presence || "live agent delivery failed")
+    end
+  end
+
+  def finalize_interrupted_scoped_event!
+    return unless @scoped_event&.reload&.delivery_state == "enqueued"
+
+    reason = @cancelled ? "event-triggered turn was cancelled" : "event-triggered turn ended before delivery or dismissal"
+    @scoped_event.mark_delivery_failed!(reason)
   end
 
   def close_dangling_tool_calls!(reason = ChatDanglingToolCallCloser::DEFAULT_REASON)

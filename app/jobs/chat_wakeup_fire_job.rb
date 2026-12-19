@@ -15,6 +15,10 @@ class ChatWakeupFireJob < ApplicationJob
         wakeup.update!(state: "cancelled")
         return
       end
+      if chat_session.turn_in_flight? || chat_session.agent_busy?
+        self.class.set(wait: 30.seconds).perform_later(wakeup.id)
+        return
+      end
 
       message = ChatSession::WakeupTurn.new(wakeup).run
       wakeup.update!(state: message ? "fired" : "cancelled")

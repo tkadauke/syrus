@@ -87,6 +87,7 @@ RSpec.describe ChatTurnJob, :ci_only do
       chat,
       worker_id: "worker-chat",
       current_message: user_message,
+      scoped_event_id: nil,
       tier: "essential",
       provider: chat.effective_chat_provider,
       expires_in: AgentInvocation::DEFAULT_TIMEOUT_SECONDS.seconds
