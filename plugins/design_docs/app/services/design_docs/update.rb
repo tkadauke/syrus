@@ -40,12 +40,13 @@ module DesignDocs
     def unarchive_update?
       actor_kind == "user" &&
         design_doc.state == "archived" &&
-        attributes.keys == [ :state ] &&
+        attributes.except(:base_revision).keys == [ :state ] &&
         attributes[:state] == "draft" &&
         DesignDocPolicy.new(user, design_doc).unarchive?
     end
 
     def apply_unarchive_update
+      verify_base_revision!
       design_doc.update!(state: "draft")
       Result.new(design_doc: design_doc.reload, version: nil, suggestion: nil, mode: "canonical")
     end
