@@ -105,9 +105,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "close_prior_open_prs iterates task.open_pr_jobs; not yet modelled."
+      "status": "done",
+      "done_by": "PileupOwnership",
+      "notes": "PileupOwnership proves over every policy and every combination of Job/task/occurrence links that skip and pile close nothing, while replace closes only an open PR whose Job and earlier occurrence both belong to the firing task. before_adopted_job_closed demonstrates the prior bug: re-pointing another task's Job made the task-only selector close it. The Ruby query now requires an occurrence owned by the task with due_at before the occurrence starting; the model assumes open_threads and with_pr correctly classify GitHub/thread state."
     }
   ],
   "needs_you": []
