@@ -396,38 +396,52 @@ RSpec.describe ScheduledTasks::Task do
   end
 
   describe "#has_open_pr?" do
+    let(:task) { build_cron.tap(&:save!) }
+    let(:prior_occurrence) { task.occurrences.create!(due_at: 2.hours.ago) }
+    let(:current_occurrence) { task.occurrences.create!(due_at: 1.hour.ago) }
+
     it "returns true when a prior cron Job for this task has an open PR" do
-      task = build_cron
-      task.save!
       task.jobs.create!(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id,
+        scheduled_task_occurrence_id: prior_occurrence.id,
         issue_number: nil, pr_number: 99
       )
-      expect(task.has_open_pr?).to be true
+      expect(task.has_open_pr?(before_occurrence: current_occurrence)).to be true
     end
 
-    it "returns true when a prior Job has an external PR" do
-      task = build_cron
-      task.save!
+    it "returns false when an adopted external PR has no task occurrence" do
       task.jobs.create!(
         user: user, repository: repository,
         kind: "external_pr", state: "implemented",
         scheduled_task_id: task.id, external_pr_number: 99
       )
-      expect(task.has_open_pr?).to be true
+      expect(task.has_open_pr?(before_occurrence: current_occurrence)).to be false
+    end
+
+    it "returns false when a Job points at another task's occurrence" do
+      other_task = build_cron(name: "Other schedule")
+      other_task.save!
+      other_occurrence = other_task.occurrences.create!(due_at: 2.hours.ago)
+      job = other_task.jobs.create!(
+        user: user, repository: repository,
+        kind: "cron", scheduled_task_occurrence_id: other_occurrence.id,
+        issue_number: nil, pr_number: 98
+      )
+      job.update_column(:scheduled_task_id, task.id)
+
+      expect(task.has_open_pr?(before_occurrence: current_occurrence)).to be false
     end
 
     it "returns false when prior Jobs are closed" do
-      task = build_cron
-      task.save!
       job = task.jobs.create!(
         user: user, repository: repository,
         kind: "cron", scheduled_task_id: task.id,
+        scheduled_task_occurrence_id: prior_occurrence.id,
         issue_number: nil, pr_number: 99
       )
       job.close_with_reason!("pr_merged")
-      expect(task.has_open_pr?).to be false
+      expect(task.has_open_pr?(before_occurrence: current_occurrence)).to be false
     end
   end
 
