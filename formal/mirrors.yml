@@ -1594,7 +1594,7 @@ models:
   - path: app/services/mcp/tools/authorization_support.rb
     owner: AuthorizationSupport
     method: authorization_gate
-    sha: ce071b3b74ef4415
+    sha: fe90943e4b7c3623
   - path: app/services/mcp/tools/authorization_support.rb
     owner: AuthorizationSupport
     method: pending_scheduled_authorization
@@ -1629,10 +1629,10 @@ models:
     sha: 8168f42afb5de711
   conformance:
     mode: pending
-    note: A pure decision over (path, policy) -> does the tool body run; a fixture
-      driving authorization_gate with a stubbed evaluator decision on each of the
-      scheduled, operator/coworker chat and confirmation-tool paths would compare
-      it with runs.
+    note: A pure decision over (rules readable, path, policy) -> does the tool body
+      run; a fixture driving authorization_gate with a stubbed rule-read outcome
+      and evaluator decision on each of the scheduled, operator/coworker chat and
+      confirmation-tool paths would compare it with gateRuns.
 - model: AtomicSuccess.lean
   mirrors:
   - path: app/jobs/run_job.rb
