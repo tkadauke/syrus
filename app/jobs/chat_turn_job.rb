@@ -405,7 +405,14 @@ class ChatTurnJob < ApplicationJob
   def prompt_for(parent_session_id, user_text:)
     snapshot = AgentEnvironmentSnapshot.for_chat(repository: active_chat.repository, chat_session: @chat)
     goal_context = Prompts::ChatGoalContext.new(chat_session: @chat, current_message: @user_message).to_s
-    return with_plugin_prompt_suffix(proposal_outcome_prompt(snapshot: snapshot, user_text: user_text)) if proposal_outcome_message?
+    if proposal_outcome_message?
+      chat_system = Prompts::ChatSystem.new(
+        repository: active_chat.repository, chat_session: @chat, current_message: @user_message
+      )
+      prompt = [ chat_system.plugin_guidance.presence, proposal_outcome_prompt(snapshot: snapshot, user_text: user_text) ]
+        .compact.join("\n\n---\n\n")
+      return with_plugin_prompt_suffix(prompt)
+    end
 
     if @skill_invocation
       return with_plugin_prompt_suffix([ snapshot, system_guidance(parent_session_id), goal_context, chat_history_fallback, skill_invocation_text ]
