@@ -155,8 +155,9 @@ stored title, canonical Markdown (including private anchor markers), state,
 visibility, repositories, and collaborators. Owner title/Markdown updates send
 that value as `base_revision`; autosaves submit only those editable draft
 fields, not unchanged visibility, state, repository, or collaborator metadata.
-If a suggestion accept or another canonical write changed the document
-meanwhile, the API returns `409` with
+All canonical updates, including metadata and admin API updates, must send
+`base_revision`. If a suggestion accept or another canonical write changed the
+document meanwhile, the API returns `409` with
 `error.code == "revision_conflict"` and leaves the newer canonical text
 untouched. The editor waits for an already-started autosave before reviewing
 suggestions and applies consecutive reviews in order. On conflict, reload the
