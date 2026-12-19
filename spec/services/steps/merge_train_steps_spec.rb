@@ -365,11 +365,16 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       handler = step_handler(described_class, "merge_train_build", train, a)
       git = stub_git(handler)
       allow(handler).to receive(:run_agent)
+      allow(git).to receive(:run)
+        .with("ls-remote", "--heads", authenticated_fetch_url,
+              "refs/heads/#{train.integration_branch}", chdir: "/tmp/ws")
+        .and_return("previous123\trefs/heads/#{train.integration_branch}\n")
+      BranchPublication.record!(branch_name: train.integration_branch, sha: "previous123")
 
       handler.call
 
       expect(git).to have_received(:run).with(
-        "push", "--force", authenticated_fetch_url,
+        "push", "--force-with-lease=refs/heads/#{train.integration_branch}:previous123", authenticated_fetch_url,
         "#{train.integration_branch}:refs/heads/#{train.integration_branch}", chdir: "/tmp/ws"
       )
       expect(git).to have_received(:run).with(
@@ -377,6 +382,27 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       )
       expect(handler.workflow.artifact(WorkflowWorkspace::REQUIRED_BRANCH_ARTIFACT))
         .to eq(train.integration_branch)
+    end
+
+    it "refuses to publish when the integration branch moved to unrecorded work" do
+      a = member_job(issue_number: 1)
+      train = build_train([ a ])
+      handler = step_handler(described_class, "merge_train_build", train, a)
+      git = stub_git(handler)
+      allow(handler).to receive(:run_agent)
+      allow(git).to receive(:run)
+        .with("ls-remote", "--heads", authenticated_fetch_url,
+              "refs/heads/#{train.integration_branch}", chdir: "/tmp/ws")
+        .and_return("concurrent123\trefs/heads/#{train.integration_branch}\n")
+      allow(BranchTruth).to receive(:classify).and_return(
+        BranchTruth::Result.new(
+          relation: :diverged, outcome: :ambiguous, local_sha: "intsha999", remote_sha: "concurrent123",
+          base_sha: nil, local_fresh: nil, remote_fresh: nil, evidence: {}
+        )
+      )
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /rebuild required/)
+      expect(git).not_to have_received(:run).with("push", any_args)
     end
 
     it "records per-member LandedCommit rows with no cross-member bleed" do

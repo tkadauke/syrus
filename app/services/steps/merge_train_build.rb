@@ -121,7 +121,10 @@ module Steps
     # `merge_train_land` force-pushes this same ref moments later anyway.
     def publish_integration_branch!(sha)
       GithubAuthenticatedGit.run(repository: repository, user: job.user, git: @git, operation_type: "git_merge_train_publish", log: method(:log)) do |url|
-        @git.run("push", "--force", url, "#{@integration}:refs/heads/#{@integration}", chdir: @chdir)
+        lease_args = integration_push_lease_args(
+          @git, @chdir, @integration, url, train: merge_train, context: "merge_train_build"
+        )
+        @git.run("push", *lease_args, url, "#{@integration}:refs/heads/#{@integration}", chdir: @chdir)
       end
       # Give later `--force-with-lease` pushes a baseline to compare against;
       # pushing to a URL rather than a named remote leaves no tracking ref.
