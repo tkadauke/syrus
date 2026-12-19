@@ -451,6 +451,13 @@ en:
       stacked_children: "Live stacked children depend on this branch: %{slugs}; reset or land them first."
       state: "%{slug} cannot be reset from %{state}; retry or reopen it first."
   api:
+    account_security:
+      sudo_required: "Confirm your identity before making this change."
+      rate_limited: "Try again later."
+      invalid_password: "The password is incorrect."
+      passkey_unavailable: "No passkey is available for this account."
+      invalid_passkey: "The passkey could not be verified."
+      updated: "Account security settings updated."
     runtime_sessions:
       control_busy: "A provider operation is in progress. Retry taking control in a moment."
     runtime_terminal:
