@@ -94,7 +94,7 @@ models:
   - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
     owner: ChatScopedEventDeliveryReconcilerJob
     method: recover_missing_job_outcomes
-    sha: d826e49f359176db
+    sha: 9ba7d38d7aaa4647
   - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
     owner: ChatScopedEventDeliveryReconcilerJob
     constant: RECOVERY_WINDOW
