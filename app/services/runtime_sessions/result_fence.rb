@@ -10,27 +10,29 @@ module RuntimeSessions
     TERMINAL_STATES = %w[failed stopping stopped].freeze
     LOG_LIMIT = RuntimeSessions::Operation::LOG_LIMIT
 
-    Verdict = Data.define(:usable, :reason, :state, :operation_id, :last_error) do
+    Verdict = Data.define(:usable, :reason, :state, :operation_id, :lease_id, :last_error) do
       def usable? = usable
     end
 
     # Snapshot of the identity under which the call was authorized.
-    attr_reader :operation_id, :started_at
+    attr_reader :operation_id, :lease_id, :started_at
 
-    def self.open(session)
-      new(session.reload)
+    def self.open(session, lease_mode: nil)
+      new(session.reload, lease_mode: lease_mode)
     end
 
-    def initialize(session)
+    def initialize(session, lease_mode: nil)
       @session = session
+      @lease_mode = lease_mode
       @operation_id = RuntimeSessions::Operation.current(session)&.fetch("id", nil)
+      @lease_id = current_lease_id
       @started_at = Time.current
     end
 
     # Checked before dispatch: a terminal session never reaches the provider.
     def admit
       session = @session.reload
-      return Verdict.new(usable: true, reason: nil, state: session.state, operation_id: operation_id, last_error: nil) unless TERMINAL_STATES.include?(session.state)
+      return usable_verdict(session) unless TERMINAL_STATES.include?(session.state)
 
       verdict(session, "session_terminal")
     end
@@ -42,18 +44,34 @@ module RuntimeSessions
         "session_terminal"
       elsif RuntimeSessions::Operation.current(session)&.fetch("id", nil) != operation_id
         "operation_generation_changed"
+      elsif current_lease_id != lease_id
+        "control_lease_changed"
       end
-      return Verdict.new(usable: true, reason: nil, state: session.state, operation_id: operation_id, last_error: nil) unless reason
+      return usable_verdict(session) unless reason
 
       verdict(session, reason).tap { |result| record_stale!(session, kind, result) }
     end
 
     private
 
+    def usable_verdict(session)
+      Verdict.new(
+        usable: true, reason: nil, state: session.state,
+        operation_id: operation_id, lease_id: lease_id, last_error: nil
+      )
+    end
+
+    def current_lease_id
+      return unless @lease_mode
+
+      @session.runtime_control_leases.active.held_by("agent").for_mode(@lease_mode).pick(:id)
+    end
+
     def verdict(session, reason)
       Verdict.new(
         usable: false, reason: reason, state: session.state,
         operation_id: RuntimeSessions::Operation.current(session)&.fetch("id", nil),
+        lease_id: current_lease_id,
         last_error: session.last_error
       )
     end
