@@ -1263,29 +1263,7 @@ class Job < ApplicationRecord
     transition = StateTransition.find_by(id: last_recorded_state_transition_id, subject: self)
     return unless transition && transition.to_state == state
 
-    outcome = ChatJobOutcome.for(job: self, transition: transition)
-    return unless outcome
-
-    ChatWorkEvents.publish!(
-      kind: outcome.kind,
-      severity: outcome.severity,
-      subject: outcome.subject,
-      repository: repository,
-      job: self,
-      summary: outcome.summary,
-      details: {
-        "job_id" => id,
-        "job_slug" => slug,
-        "from_state" => transition.from_state,
-        "to_state" => transition.to_state,
-        "closure_reason" => closure_reason,
-        "landing_failure_reason" => landing_failure_reason,
-        "landing_failure_code" => landing_failure_code,
-        "state_transition_id" => transition.id
-      }.compact,
-      dedupe_key: "job-transition:#{transition.id}",
-      deterministic: true
-    )
+    ChatJobOutcome.publish!(job: self, transition: transition)
   rescue StandardError => error
     Rails.logger.error("[Job] deterministic chat outcome publication failed job_id=#{id}: #{error.class}: #{error.message}")
   end
