@@ -6,7 +6,8 @@ models:
 - model: RuntimeSessionUniqueness.lean
   conformance:
     mode: none
-    reason: The subject is database row-lock exclusion across concurrent lookup/create transactions, not a pure decision function. The two-thread Ruby regression is plugins/coworkers/spec/services/coworkers/background_runtime_concurrency_spec.rb.
+    reason: concurrency
+    note: The subject is database row-lock exclusion across concurrent lookup/create transactions, not a pure decision function. The two-thread Ruby regression is plugins/coworkers/spec/services/coworkers/background_runtime_concurrency_spec.rb.
   mirrors:
   - path: app/services/mcp/tools/runtime_start_tool.rb
     owner: RuntimeStartTool
@@ -16,6 +17,22 @@ models:
     owner: RuntimeSessionToolSupport
     method: runtime_sessions_for
     sha: 6616a5f86461960c
+- model: RepositoryContentChain.lean
+  mirrors:
+  - path: app/services/repository_content/reader.rb
+    owner: Reader
+    method: through_chain
+    sha: 8e65ef43b0538d5d
+  conformance:
+    mode: fixture
+    oracle: repository_content_chain
+    spec: spec/formal/repository_content_chain_conformance_spec.rb
+    domain: Every provider list of length zero through three over two distinct
+      values, NotFound, each declared fall-through error, two distinct Truncated
+      partials, and an unexpected StandardError. The Lean proofs cover lists of
+      arbitrary length; the bounded fixture invokes the real private
+      Reader#through_chain with fake providers and compares the returned value or
+      raised error class and Truncated partial.
 - model: ExecutionOwnership.lean
   mirrors:
   - path: app/services/job_execution_ownership.rb
@@ -45,7 +62,7 @@ models:
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: change_ownership!
-    sha: 4324fec0352f7ba6
+    sha: c55fd6590c737841
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: active_workflow
@@ -53,7 +70,7 @@ models:
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: rebind_workflow!
-    sha: d5290b0bc1e894ba
+    sha: 858f627930594f5e
   - path: app/services/work_units/launcher.rb
     owner: Launcher
     method: instantiate
@@ -1386,6 +1403,76 @@ models:
     owner: Operation
     method: call_provider_with_control
     sha: 01ba60879bb07ec5
+- model: RuntimeResultFence.lean
+  conformance:
+    mode: fixture
+    oracle: runtime_result_fence
+    spec: spec/formal/runtime_result_fence_conformance_spec.rb
+    domain: >
+      Every combination of the five RuntimeSession states and opened/current
+      operation and input-lease ids chosen from none, 0 and 1 (405 cases). The
+      operation id is the durable generation; the separately captured lease id
+      is the exact agent input lease that authorized a leased call. The spec
+      opens and settles the real ResultFence, creates/releases real
+      RuntimeControlLease rows, and checks the verdict and durable diagnostic log.
+      The provider payload is deliberately absent: stale logging never records
+      it. Database reload/row-lock serialization and a lifecycle transition
+      strictly after settle's reload are outside the pure decision; settle is
+      the response's linearization point, so such a later transition does not
+      make the result stale at the check.
+  mirrors:
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: initialize
+    sha: 3c17499cd0bda714
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: settle
+    sha: 9a46781545083883
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: usable_verdict
+    sha: 14a8f97a09fd148a
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: current_lease_id
+    sha: 916a70a65cc88f20
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: verdict
+    sha: da2be95ae232bfdf
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: record_stale!
+    sha: 08767c513b156934
+  - path: app/services/mcp/tools/runtime_session_tool_support.rb
+    owner: RuntimeSessionToolSupport
+    method: with_provider_call
+    sha: 301faae78ec9957c
+  - path: app/services/mcp/tools/runtime_launch_tool.rb
+    owner: RuntimeLaunchTool
+    method: call
+    sha: c02921f74028034b
+  - path: app/services/mcp/tools/runtime_snapshot_tool.rb
+    owner: RuntimeSnapshotTool
+    method: call
+    sha: 624607a66077561c
+  - path: app/services/mcp/tools/runtime_inspect_tool.rb
+    owner: RuntimeInspectTool
+    method: call
+    sha: 96612110c47c2e9d
+  - path: app/services/mcp/tools/runtime_input_tool.rb
+    owner: RuntimeInputTool
+    method: call
+    sha: aae0f92008e36004
+  - path: app/services/mcp/tools/runtime_wait_tool.rb
+    owner: RuntimeWaitTool
+    method: call
+    sha: 1968a5911bff39b5
+  - path: app/services/mcp/tools/runtime_capture_artifact_tool.rb
+    owner: RuntimeCaptureArtifactTool
+    method: call
+    sha: 22ab71f1c86a2431
 - model: EvidenceHold.lean
   conformance:
     mode: fixture
