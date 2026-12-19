@@ -726,9 +726,14 @@ OIDC `auth-provider` kubeconfigs containing an `id-token`, `refresh-token`,
 `client-id`, and `idp-issuer-url` are refreshed within 15 minutes of expiry.
 The five-minute plugin tick enqueues `K8sCluster::RefreshCredentialsJob` on
 the consumed `low_priority_maintenance` queue. A cluster row lock serializes
-attempts. Success replaces the encrypted kubeconfig and expiry atomically;
-failure keeps the prior encrypted payload and exposes a redacted actionable
-status. Operator and automatic rotations append Credential Store audit events
+attempts. If the provider returns a rotated refresh token, Syrus checkpoints
+that token before validating the new ID token and expiry, while retaining the
+previous ID token and expiry until validation succeeds. A later validation
+failure therefore remains retryable and exposes a failed status. If the token
+request times out or its response is dropped, the provider may have invalidated
+the stored token without returning its replacement; Syrus marks the credential
+as requiring operator action instead of reporting it healthy. Operator and
+automatic rotations append Credential Store audit events
 with the actor/source and result, but never credential material.
 Already-expired replacement or refreshed credentials are rejected. Credential
 Store continues to reject expired credentials until a rotation or successful

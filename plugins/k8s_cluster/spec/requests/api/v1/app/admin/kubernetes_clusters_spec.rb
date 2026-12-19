@@ -102,7 +102,7 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
         expires_at: 10.minutes.from_now,
         last_rotated_at: 1.hour.ago
       )
-      Factories.kubernetes_cluster(label: "Staging", credential_store_credential_id: credential.id, credential_kind: "token")
+      stored_cluster = Factories.kubernetes_cluster(label: "Staging", credential_store_credential_id: credential.id, credential_kind: "token")
       expect(CredentialStore::Credential).not_to receive(:find_by)
 
       get "/api/v1/app/admin/kubernetes_clusters"
@@ -113,6 +113,10 @@ RSpec.describe "API: /api/v1/app/admin/kubernetes_clusters", type: :request do
       expect(cluster["credential_health"]).to eq("expiring")
       expect(cluster["credential_expires_at"]).to eq(credential.expires_at.iso8601)
       expect(response.body).not_to include("s3cret-token")
+
+      stored_cluster.update!(credential_refresh_status: "operator_action_required")
+      get "/api/v1/app/admin/kubernetes_clusters"
+      expect(parse_body.dig("kubernetes_clusters", 0, "credential_health")).to eq("operator_action_required")
     end
 
     it "preloads team membership counts for credential scope options" do

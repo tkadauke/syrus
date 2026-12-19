@@ -34,6 +34,19 @@ RSpec.describe K8sCluster::CredentialRefresher do
     Net::HTTPOK.new("1.1", "200", "OK").tap { |response| response.define_singleton_method(:body) { body } }
   end
 
+  def refresh_http(response)
+    discovery = successful_response(JSON.generate(token_endpoint: "https://idp.example.com/token"))
+    connection = instance_double(Net::HTTP, request: response)
+    class_double(Net::HTTP).tap do |http|
+      allow(http).to receive(:get_response).and_return(discovery)
+      allow(http).to receive(:start).and_yield(connection)
+    end
+  end
+
+  def oidc_payload(credential)
+    YAML.safe_load(credential.reload.payload).fetch("users").first.fetch("user").fetch("auth-provider").fetch("config")
+  end
+
   it "marks an expiring non-refreshable credential for operator rotation" do
     credential = attach(kubeconfig(id_token: jwt(now + 5.minutes)), expires_at: now + 5.minutes)
 
@@ -84,6 +97,53 @@ RSpec.describe K8sCluster::CredentialRefresher do
     expect(described_class.call(cluster, now: now, http: http)).to eq(:failed)
     expect(credential.reload.payload).to include("old-refresh")
     expect(cluster.reload.credential_refresh_status).to eq("failed")
+  end
+
+  it "keeps a rotated refresh token when the response has no id token" do
+    old_id_token = jwt(now + 5.minutes)
+    credential = attach(kubeconfig(id_token: old_id_token, refresh_token: "old-refresh"), expires_at: now + 5.minutes)
+    http = refresh_http(successful_response(JSON.generate(refresh_token: "new-refresh")))
+
+    expect(described_class.call(cluster, now: now, http: http)).to eq(:failed)
+    expect(oidc_payload(credential)).to include("refresh-token" => "new-refresh", "id-token" => old_id_token)
+    expect(credential.expires_at).to eq(now + 5.minutes)
+    expect(cluster.reload.credential_refresh_status).to eq("failed")
+  end
+
+  it "keeps a rotated refresh token when the new id token has no future expiry" do
+    old_id_token = jwt(now + 5.minutes)
+    credential = attach(kubeconfig(id_token: old_id_token, refresh_token: "old-refresh"), expires_at: now + 5.minutes)
+    http = refresh_http(successful_response(JSON.generate(id_token: jwt(now - 1.minute), refresh_token: "new-refresh")))
+
+    expect(described_class.call(cluster, now: now, http: http)).to eq(:failed)
+    expect(oidc_payload(credential)).to include("refresh-token" => "new-refresh", "id-token" => old_id_token)
+    expect(credential.expires_at).to eq(now + 5.minutes)
+    expect(cluster.reload.credential_refresh_status).to eq("failed")
+  end
+
+  it "keeps a rotated refresh token when the rotated kubeconfig will not parse" do
+    old_id_token = jwt(now + 5.minutes)
+    credential = attach(kubeconfig(id_token: old_id_token, refresh_token: "old-refresh"), expires_at: now + 5.minutes)
+    http = refresh_http(successful_response(JSON.generate(id_token: jwt(now + 1.hour), refresh_token: "new-refresh")))
+    allow(K8sCluster::KubeconfigParser).to receive(:parse).and_raise(K8sCluster::KubeconfigParser::ParseError, "invalid kubeconfig")
+
+    expect(described_class.call(cluster, now: now, http: http)).to eq(:failed)
+    expect(oidc_payload(credential)).to include("refresh-token" => "new-refresh", "id-token" => old_id_token)
+    expect(credential.expires_at).to eq(now + 5.minutes)
+    expect(cluster.reload.credential_refresh_status).to eq("failed")
+  end
+
+  it "requires operator action when the provider may have rotated before the response was lost" do
+    credential = attach(kubeconfig(id_token: jwt(now + 5.minutes), refresh_token: "old-refresh"), expires_at: now + 5.minutes)
+    discovery = successful_response(JSON.generate(token_endpoint: "https://idp.example.com/token"))
+    http = class_double(Net::HTTP)
+    allow(http).to receive(:get_response).and_return(discovery)
+    allow(http).to receive(:start).and_raise(Net::ReadTimeout, "response lost")
+
+    expect(described_class.call(cluster, now: now, http: http)).to eq(:operator_action_required)
+    expect(oidc_payload(credential)).to include("refresh-token" => "old-refresh")
+    expect(cluster.reload.credential_refresh_status).to eq("operator_action_required")
+    expect(cluster.credential_refresh_error).to include("paste a replacement kubeconfig")
   end
 
   it "serializes refresh attempts with the cluster row lock" do
