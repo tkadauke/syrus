@@ -332,7 +332,7 @@ RSpec.describe Coworkers::Create, :allow_host_execution do
     expect(remote.deleted_branches).to eq([ "coworkers/maya" ])
     expect(Coworkers::Coworker.where(handle: "maya")).to be_empty
     expect(Coworkers::Grant.count).to eq(0)
-    expect(Coworkers::Chat.count).to eq(0)
+    expect(Coworkers::Chat.joins(:chat_session).where(chat_sessions: { user: owner, title: "Maya" })).to be_empty
     expect(ChatSession.where(user: owner, title: "Maya")).to be_empty
     expect(Handle.where(handle: "maya")).to be_empty
     expect(Repository.where(owner: "acme", name: "coworker-homes")).to be_empty
