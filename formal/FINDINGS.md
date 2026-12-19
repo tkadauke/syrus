@@ -6938,7 +6938,7 @@ is a model that no longer says exactly what the code does. Fixed in M129.
 RepairLift.lean modelled plugin code from core; it moved to the
 main_branch_health plugin's package, where it leaves with the plugin.
 
-## M127. Approve-once binding -- one open question (NY61)
+## M127. Approve-once binding -- fixed
 
 DOC-44 asks that an approval authorizes the invocation the owner saw and
 nothing else. InvocationClaim.lean proves the replay path: the
@@ -6967,17 +6967,15 @@ tool nor the operation.
   `request_workflow_outcome_override`'s `diagnosis`, `reason` and
   `remediation_attempted`: audit text that only reaches the owner's own
   confirmation card, which shows what was sent (by design).
-- **Counterexample (NY61):** the coworker surface's `list_chats` and
-  `read_chat_messages` share `chats.read_shared/access_scoped_chats@v1`,
-  both `confidential_read`, default ask. A lease approved for one admits the
-  other on equal normalized arguments
-  (`spec/services/permissions/invocation_binding_spec.rb`). It needs an
-  agent to ask for `list_chats` with an argument it does not declare (the
-  authorization gate runs before Ruby rejects unknown keywords, and MCP
-  schema validation allows extra properties), the owner to approve it once,
-  and the sibling call before the replay claims it. Latent: no production
-  occurrence known. The chat surface shares the operation too, but there
-  the two effects differ, so the effects check already separates them.
+- **Fixed:** the coworker surface now gives `list_chats` and
+  `read_chat_messages` separate canonical operations. The latter aliases the
+  old shared operation so stored permission rules keep their prior decisions,
+  while an approve-once lease issued for either canonical operation cannot be
+  spent on the other (`spec/services/permissions/invocation_binding_spec.rb`).
+  The registry premise spec now requires `Separated` across every registered
+  surface with no reviewed shared-operation exceptions. The abstract
+  `before_shared_operation_crosses` theorem remains as the counterexample that
+  explains why this separation is necessary.
 - A family-wide approve-once lease binds only the capability and the
   fingerprint (`family_wide_crosses_operations`). The operator chooses that
   breadth explicitly; by design.
