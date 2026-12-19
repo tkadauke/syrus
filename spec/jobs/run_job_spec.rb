@@ -1630,6 +1630,34 @@ RSpec.describe RunJob, :ci_only do
       end
     end
 
+    it "defers a Run when a drain starts after the early guard but before the claim" do
+      run = job.initial_run
+      run_job = RunJob.new(run.id)
+      run_job.instance_variable_set(:@run, run)
+      run_job.instance_variable_set(:@step, run.step)
+      run_job.instance_variable_set(:@workflow, run.workflow)
+      run_job.instance_variable_set(:@job, run.job)
+      allow(WorkerCapabilities).to receive(:current).and_return(
+        capabilities: { "os" => [ "macos" ] },
+        diagnostics: {}
+      )
+      allow(WorkerStorageIdentity).to receive(:queue_key).and_return("storage-a")
+      allow(SyrusVersion).to receive(:hostname).and_return("mac-mini-a")
+      MacosWorkerDrain.create!(
+        worker_storage_key: "storage-a",
+        hostname: "mac-mini-a",
+        state: "draining",
+        drain_started_at: Time.current,
+        desired_git_sha: "abc1234"
+      )
+
+      expect {
+        expect(run_job.send(:acquire_run_execution!)).to be(false)
+      }.to have_enqueued_job(RunJob).with(run.id).on_queue("runs")
+
+      expect(run.reload).to be_queued
+    end
+
     describe "macOS release version skew" do
       let(:run) { job.workflows.last.first_step.runs.first }
 
