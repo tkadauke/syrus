@@ -57,22 +57,21 @@ module Telegram
     end
 
     def handle_linking(token:, from:)
-      payload = Rails.application.message_verifier(:platform_linking).verify(token)
-      user = User.find(payload["user_id"])
-
-      identity = PlatformIdentity.find_or_initialize_by(platform: "telegram", external_id: from["id"].to_s)
-      identity.assign_attributes(user_id: user.id, external_handle: from["username"], linked_at: Time.current)
-      identity.save!
-
-      telegram_client.send_message(
-        chat_id: from["id"],
-        text: "You're connected! You can now chat with Syrus here."
+      result = Syrus::Host::PlatformIdentityLinking.consume(
+        token: token,
+        platform: "telegram",
+        external_id: from["id"],
+        external_handle: from["username"]
       )
-    rescue ActiveSupport::MessageVerifier::InvalidSignature
-      telegram_client.send_message(
-        chat_id: from["id"],
-        text: "This link has expired or is invalid. Please generate a new one from Syrus → Settings → Connected Platforms."
-      )
+
+      text = if result.linked?
+        "You're connected! You can now chat with Syrus here."
+      elsif result.already_linked?
+        "This Telegram account is already linked to another Syrus user. Unlink it there before linking it here."
+      else
+        "This link has expired, is invalid, or was already used. Please generate a new one from Syrus → Settings → Connected Platforms."
+      end
+      telegram_client.send_message(chat_id: from["id"], text: text)
     end
   end
 end
