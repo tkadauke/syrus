@@ -1,2 +1,3 @@
 import GithubHostModel.FileAnswer
+import GithubHostModel.TruncatedDecision
 import GithubHostModel.Conformance
