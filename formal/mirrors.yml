@@ -42,7 +42,7 @@ models:
   - path: app/services/handle_registry.rb
     owner: HandleRegistry
     method: claim_generated!
-    sha: 627723c49ed6878c
+    sha: 4f557b18728b283e
   - path: app/services/handle_registry.rb
     owner: HandleRegistry
     method: rename!
@@ -81,15 +81,23 @@ models:
     sha: 58a36af07405667d
   - path: app/services/handle_registry.rb
     owner: HandleRegistry
+    method: next_suffix
+    sha: c527bdc0c065b409
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
     constant: HANDLE_MAX_LENGTH
     sha: 88ccc587be7cbf73
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    constant: MAX_GENERATED_SUFFIX
+    sha: 882e3ff64a998f76
   - path: app/models/handle.rb
     owner: Handle
     method: reserved?
     sha: dd882f87df2f6d10
   conformance:
     mode: none
-    reason: The model covers database-serialized state transitions and stale-row interleavings; no pure Ruby decision captures those concurrent transactions. The regression specs exercise the ownership recheck, and Handle/model specs exercise both unique indexes and normalization.
+    reason: The model covers database-serialized state transitions and stale-row interleavings; no pure Ruby decision captures those concurrent transactions. Regression specs exercise the ownership recheck and finite suffix exhaustion, and Handle/model specs exercise both unique indexes and normalization.
 - model: CascadeReplay.lean
   mirrors:
   - path: app/services/work_engine/repair_executor.rb
