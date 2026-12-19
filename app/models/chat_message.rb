@@ -16,6 +16,7 @@ class ChatMessage < ApplicationRecord
   belongs_to :pending_action, class_name: "ChatPendingAction", optional: true
   belongs_to :sender_user, class_name: "User", optional: true
   belongs_to :deleted_by_user, class_name: "User", optional: true
+  belongs_to :chat_scoped_event, optional: true
 
   has_many :bookmarks, class_name: "ChatBookmark", dependent: :destroy, inverse_of: :chat_message
   has_many :pins, class_name: "ChatMessagePin", dependent: :destroy, inverse_of: :chat_message

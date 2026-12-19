@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ChatMessageItem, ChatRenderItem, ChatToolGroupItem } from "../../api/chats"
-import { createChatRenderCache, renderChatMessages } from "./streamBuilders"
+import { collapseDismissedScopedEventTurns, createChatRenderCache, renderChatMessages } from "./streamBuilders"
 import * as performanceMarkers from "../../lib/performanceMarkers"
 
 function toolUse(id: number, overrides: Partial<ChatMessageItem> & { toolUseId: string; toolName: string; input?: Record<string, unknown> }): ChatMessageItem {
@@ -36,6 +36,48 @@ function group(item: ChatRenderItem | undefined): ChatToolGroupItem {
 }
 
 describe("renderChatMessages tool grouping", () => {
+  const dismissedEvent = {
+    id: 41,
+    disposition: "dismissed" as const,
+    dismissal_reason: "No operator-facing change.",
+    subject: { kind: "job" as const, id: 7, label: "JOB-7", path: "/jobs/7" },
+    created_at: "2026-12-19T12:00:00Z",
+    dismissed_at: "2026-12-19T12:01:00Z"
+  }
+
+  it("atomically collapses a dismissed event prompt and completed tools while keeping adjacent turns independent", () => {
+    const messages = [
+      { type: "message", id: 1, role: "system", content: { text: "Outcome" }, text: "Outcome", bookmarkable: false, scoped_event_turn: dismissedEvent },
+      toolUse(2, { toolUseId: "tu_read", toolName: "read_job", scoped_event_turn: dismissedEvent }),
+      toolResult(3, { toolUseId: "tu_read", content: "done", scoped_event_turn: dismissedEvent }),
+      { type: "message", id: 4, role: "user", content: { text: "Hello" }, text: "Hello", bookmarkable: true }
+    ] satisfies ChatMessageItem[]
+
+    const items = collapseDismissedScopedEventTurns(messages, renderChatMessages(messages))
+
+    expect(items).toHaveLength(2)
+    expect(items[0]).toMatchObject({ type: "scoped_event_audit", event: { id: 41 }, items: [{ id: 1 }, { type: "tool_group" }] })
+    expect(items[1]).toMatchObject({ type: "message", id: 4 })
+  })
+
+  it.each([
+    ["active", {}],
+    ["failed", {}],
+    ["visible response", { disposition: "dismissed", role: "assistant" }],
+    ["pending action", { disposition: "dismissed", pending_action: { id: 2 } }],
+    ["tool failure", { disposition: "dismissed", toolError: true }]
+  ] as Array<[string, { disposition?: string; role?: ChatMessageItem["role"]; pending_action?: { id: number }; toolError?: boolean }]>)
+  ("keeps %s scoped-event work expanded", (_label, condition) => {
+    const event = { ...dismissedEvent, disposition: (condition.disposition || _label) as typeof dismissedEvent.disposition }
+    const role = condition.role || "system"
+    const message = { type: "message", id: 1, role, content: { text: "Outcome" }, text: "Outcome", bookmarkable: false, scoped_event_turn: event,
+      pending_action: condition.pending_action as ChatMessageItem["pending_action"] } as ChatMessageItem
+    const messages = condition.toolError
+      ? [message, toolUse(2, { toolUseId: "bad", toolName: "read_job", scoped_event_turn: event }), toolResult(3, { toolUseId: "bad", isError: true, scoped_event_turn: event })]
+      : [message]
+
+    expect(collapseDismissedScopedEventTurns(messages, renderChatMessages(messages)).some((item) => item.type === "scoped_event_audit")).toBe(false)
+  })
   it("removes a retired pending action's anchored tool call and paired result", () => {
     const messages = [
       toolUse(1, {
