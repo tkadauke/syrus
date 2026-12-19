@@ -964,7 +964,7 @@ module Syrus
         ChatDelivery: [ "Delivers the next queued chat message when the chat is idle and names the internal-role metadata key; queue ordering and batching are not promised.", %w[internal_role_key deliver_next_if_idle!] ],
         ChatTurns: [ "Enqueues an agent turn for a chat message; turn execution is not promised.", %w[enqueue] ],
         ChatWorkspaces: [ "Resolves a chat's repository checkout path and reports its git state; workspace layout beyond the returned paths is not promised.", %w[repo_path_for ensure_root! rebase_in_progress? uncommitted_changes?] ],
-        Handles: [ "Normalizes, claims, renames, and releases unique owner handles; handle generation is not promised.", %w[normalize claim! rename! release! taken? FORMAT] ],
+        Handles: [ "Normalizes, claims, renames, releases, and permanently retires unique owner handles; handle generation is not promised.", %w[normalize claim! rename! release! retire! taken? FORMAT] ],
         PermissionRules: [ "Queries durable permission rules and groups changes in a transaction; evaluation and audit behavior are not promised.", %w[where active transaction create!] ],
         PermissionLeases: [ "Queries permission leases; issuance and expiry are not promised.", %w[where] ],
         PermissionPolicies: [ "Ranks policy outcomes (deny strictest) as the core evaluator does; evaluation is not promised.", %w[rank] ],

@@ -6,6 +6,7 @@
   "built_in": "Inclusus · machinator",
   "card": { "weekly_spend": "${{amount}} hac hebdomade" },
   "coming_later": "Postea veniet",
+  "delete": { "title": "Zona periculosa", "summary": "Hunc collegam perpetuo dele, colloquiis et spatio laboris in archivo legibili servatis.", "action": "Collegam delere", "confirm_title": "@{{handle}} delere?", "consequences": "Colloquia in archivum ponentur, nomen perpetuo reservabitur, ramus spatii laboris sub nomine archivato servabitur, et tempora constituta removebuntur.", "type_handle": "Scribe {{handle}} ad confirmandum", "busy": "Hic collega occupatus est. Prius hoc opus fini aut siste:", "blockers": { "chat_turn": "Colloquium {{id}} responsum agit", "queued_message": "Colloquium {{id}} nuntium in ordine habet", "background_run": "Cursus {{id}} agitur", "pending_delivery": "Traditio nuntii pendet" }, "cancel": "Remittere", "confirm": "Perpetuo delere" },
   "provisioning": {
     "title": "Purgatio institutionis",
     "retry": "Purgationem repete",

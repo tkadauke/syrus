@@ -11,6 +11,11 @@ module Coworkers
       receiver = Coworkers::Coworker.find(receiver_id)
       return unless deliverable?(sender, receiver)
 
+      Coworkers::OperationLock.with(receiver, wait: 30) { deliver(sender, receiver, text, delivery_context) }
+    end
+
+    def deliver(sender, receiver, text, delivery_context)
+
       sender_chat = main_chat(sender)
       receiver_chat = main_chat(receiver)
 

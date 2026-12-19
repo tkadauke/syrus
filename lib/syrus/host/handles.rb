@@ -8,7 +8,7 @@ module Syrus
 
       FORMAT = ::Handle::FORMAT
 
-      def_delegators "::HandleRegistry", :normalize, :claim!, :rename!, :release!
+      def_delegators "::HandleRegistry", :normalize, :claim!, :rename!, :release!, :retire!
 
       def self.taken?(handle) = ::Handle.exists?(handle: handle)
     end
