@@ -11,6 +11,19 @@ RSpec.describe ChatTurnJob, :ci_only do
   let(:user_message) { chat.messages.create!(role: "user", content: { text: "What is the plan?" }) }
 
   describe "failed scoped-event delivery" do
+    it "records assistant messages as output owned by this turn" do
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@scoped_event, event)
+      turn.instance_variable_set(:@current_assistant_content, [ { "type" => "text", "text" => "owned" } ])
+      turn.instance_variable_set(:@scoped_event_assistant_message_ids, [])
+
+      turn.send(:flush_current_assistant_content!)
+
+      expect(turn.send(:scoped_event_assistant_messages).pluck(:id)).to eq(chat.messages.active.where(role: "assistant").pluck(:id))
+    end
+
     it "removes partial assistant output before making the event retryable" do
       message = user_message
       partial = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "partial" } ])
@@ -19,6 +32,7 @@ RSpec.describe ChatTurnJob, :ci_only do
       turn.instance_variable_set(:@chat, chat)
       turn.instance_variable_set(:@user_message, message)
       turn.instance_variable_set(:@scoped_event, event)
+      turn.instance_variable_set(:@scoped_event_assistant_message_ids, [ partial.id ])
 
       turn.send(:fail_scoped_event_delivery!, "agent crashed")
 
@@ -35,11 +49,50 @@ RSpec.describe ChatTurnJob, :ci_only do
       turn.instance_variable_set(:@chat, chat)
       turn.instance_variable_set(:@user_message, message)
       turn.instance_variable_set(:@scoped_event, event)
+      turn.instance_variable_set(:@scoped_event_assistant_message_ids, [ partial.id ])
 
       turn.send(:finalize_interrupted_scoped_event!)
 
       expect(event.reload.delivery_state).to eq("dismissed")
       expect(partial.reload).to be_deleted
+    end
+
+    it "removes only the losing turn output when another turn delivers first" do
+      message = user_message
+      winner = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "winner" } ])
+      loser = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "loser" } ])
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      event.mark_delivered!(chat_message: winner)
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, message)
+      turn.instance_variable_set(:@scoped_event, event)
+      turn.instance_variable_set(:@scoped_event_assistant_message_ids, [ loser.id ])
+
+      turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+
+      expect(event.reload).to have_attributes(delivery_state: "delivered", chat_message_id: winner.id)
+      expect(winner.reload).not_to be_deleted
+      expect(loser.reload).to be_deleted
+    end
+
+    it "removes its own draft when dismissal wins delivery finalization" do
+      message = user_message
+      draft = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "draft" } ])
+      unrelated = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "other turn" } ])
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      event.mark_dismissed!(reason: "no longer useful")
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, message)
+      turn.instance_variable_set(:@scoped_event, event)
+      turn.instance_variable_set(:@scoped_event_assistant_message_ids, [ draft.id ])
+
+      turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+
+      expect(event.reload.delivery_state).to eq("dismissed")
+      expect(draft.reload).to be_deleted
+      expect(unrelated.reload).not_to be_deleted
     end
   end
 
