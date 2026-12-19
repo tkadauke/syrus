@@ -431,6 +431,23 @@ RSpec.describe "Syrus grader configuration" do
     )
   end
 
+  it "requires adversarial review to verify claims made by Lean models" do
+    config = SyrusYml.new(Rails.root.join(".syrus.yml").read).parse
+    criterion = config.adversarial_review.criteria.find { |entry| entry.include?("formal/") }
+
+    expect(criterion).to include(
+      "plugins/*/formal/",
+      "every schedule",
+      "counterexample",
+      "state its bound",
+      "mirrored Ruby method",
+      "Reject sorry, admit, new axioms",
+      "Pure decisions need conformance",
+      "against the real Ruby",
+      "done means"
+    )
+  end
+
   it "fails clearly for malformed or unavailable terminal visual-review configuration" do
     expect do
       SyrusYml.new(<<~YAML).parse

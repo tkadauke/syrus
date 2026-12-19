@@ -244,6 +244,26 @@ adversarial_review:
       website/src/content/docs/ is updated too, or the PR body explains why no
       update is needed.
     - |-
+      If the diff adds or changes a Lean model under formal/ or
+      plugins/*/formal/, or changes a mirrors.yml entry, reject it unless the
+      model proves the claimed property faithfully. Concurrent actors such as
+      writers, workers, locks, and retries must interleave step by step, and
+      the property must hold for every schedule rather than one fixed order or
+      trace. A theorem checking one concrete trace with decide is only an
+      example or counterexample and must be named before_... or similarly, not
+      presented as the claimed property. Any finite native_decide or decide
+      search must state its bound in the doc comment and make no broader
+      coverage claim. Compare every mirrored Ruby method with the model: all
+      branches, guards, and failure paths must appear, or the doc comment must
+      name and justify each abstraction. Reject sorry, admit, new axioms, or
+      @[implemented_by] proof bypasses. Every premise of the main theorem must
+      be proved for the real code (for example by a registry spec) or listed as
+      an assumption in the coverage notes. Pure decisions need conformance
+      fixtures and specs against the real Ruby; mode: none entries need a
+      reason and a Ruby regression spec that fails without the change. Reject
+      coverage status or notes that overstate the proof: done means the
+      property is proved for the code as it is, with no open counterexample.
+    - |-
       If the diff adds new public methods, service classes, or step handlers,
       check whether the change includes corresponding spec additions or
       modifications. The rspec grader verifies the suite passes, but does not
