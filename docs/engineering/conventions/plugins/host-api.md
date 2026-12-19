@@ -2213,7 +2213,7 @@ Supported members:
 
 Since: `0.1.16`
 
-Normalizes, claims, renames, and releases unique owner handles; handle generation is not promised.
+Normalizes, claims, renames, releases, and permanently retires unique owner handles; handle generation is not promised.
 
 Supported members:
 
@@ -2222,6 +2222,7 @@ Supported members:
 - `normalize`
 - `release!`
 - `rename!`
+- `retire!`
 - `taken?`
 
 ### `Syrus::Host::HasConfigurableRetention`
@@ -4760,6 +4761,17 @@ Resolves the workspace of a workflow step; directory layout beyond the returned 
 Supported members:
 
 - `for`
+
+### `Syrus::Host::Steps`
+
+Since: `0.1.16`
+
+Queries steps; dispatch, lifecycle transitions, and persistence are not promised.
+
+Supported members:
+
+- `joins`
+- `where`
 
 ### `Syrus::Host::StepsGraderFanoutTargetSelectionsArtifactKey`
 
