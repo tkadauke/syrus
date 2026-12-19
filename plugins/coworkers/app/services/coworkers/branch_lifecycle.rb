@@ -42,6 +42,7 @@ class Coworkers::BranchLifecycle
     guard = Coworkers::PushGuard.new(coworker: @coworker)
     source = home(@coworker.handle)
     Coworkers::OperationLock.with(@coworker) do
+      @coworker.reload
       ensure_idle!
       destination = available_archive_branch
       @remote.copy!(source:, destination:, guard: guard)
