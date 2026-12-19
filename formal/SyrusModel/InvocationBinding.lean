@@ -26,12 +26,11 @@ premises about the registry, stated here as `Sensitive` and `Separated`:
 
 `approval_binds` proves that under both premises a call admitted by an
 operation-scoped approve-once lease has exactly the effect of the call the
-owner approved. `before_shared_operation` is the counterexample when two
-tools share an operation: the coworker surface's `list_chats` and
-`read_chat_messages` are both `chats.read_shared/access_scoped_chats@v1` with
-the `confidential_read` effect, so a lease approved for one admits the other
-on the same arguments (spec/services/permissions/invocation_binding_spec.rb).
-A family-wide lease drops the operation from the binding altogether
+owner approved. Both premises hold over the whole `McpToolRegistry`, as checked
+by `spec/formal/invocation_binding_registry_spec.rb`; in particular, every tool
+on a surface now has its own operation. `before_shared_operation` retains the
+abstract counterexample showing why that separation is necessary. A
+family-wide lease drops the operation from the binding altogether
 (`family_wide_crosses_operations`): it is an operator's explicit choice of
 breadth.
 

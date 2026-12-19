@@ -126,6 +126,18 @@ RSpec.describe Permissions::CapabilityRegistryValidator do
     expect(described_class.new(registrations).findings.map(&:code)).to include(:conflicting_identifier)
   end
 
+  it "accepts an operation split that aliases the retained old operation" do
+    registrations = [
+      registration("list_examples", descriptor: descriptor),
+      registration("read_example", descriptor: descriptor(
+        operation: "example.data/read_one@v1",
+        operation_aliases: [ "example.data/read@v1" ]
+      ))
+    ]
+
+    expect(described_class.new(registrations).findings).to be_empty
+  end
+
   it "rejects conflicting policy and effect contracts for one operation" do
     registrations = [
       registration("read_example", descriptor: descriptor),
