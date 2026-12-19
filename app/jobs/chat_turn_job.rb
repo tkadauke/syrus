@@ -781,7 +781,8 @@ class ChatTurnJob < ApplicationJob
       current_message: @user_message,
       scoped_event_id: @scoped_event&.id,
       tier: tier,
-      provider: active_chat.effective_chat_provider
+      provider: active_chat.effective_chat_provider,
+      expires_in: AgentInvocation::DEFAULT_TIMEOUT_SECONDS.seconds
     )
   end
 

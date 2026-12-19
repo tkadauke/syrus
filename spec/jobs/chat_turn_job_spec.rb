@@ -96,6 +96,24 @@ RSpec.describe ChatTurnJob, :ci_only do
     expect(job.send(:mint_chat_invocation_context_token, decision, tier: "essential")).to eq("token")
   end
 
+  it "keeps the stdio fallback MCP token valid for the turn ceiling but rejects it after the turn ends" do
+    job = described_class.new
+    job.instance_variable_set(:@chat, chat)
+    job.instance_variable_set(:@user_message, user_message)
+    fallback = instance_double("ChatMcpStdioFallback::Server", identity: { worker_id: "worker-chat" })
+    token = travel_to(10.minutes.ago) do
+      job.send(:mint_chat_stdio_fallback_token, fallback, tier: "essential")
+    end
+
+    resolved = McpInvocationContext.resolve(token, worker_id: "worker-chat")
+
+    expect(resolved.current_message_id).to eq(user_message.id)
+    chat.messages.create!(role: "assistant", content: { "text" => "done" })
+    expect(Rails.logger).to receive(:warn).with(a_string_matching(/TurnEnded/))
+    expect { McpInvocationContext.resolve(token, worker_id: "worker-chat") }
+      .to raise_error(McpInvocationContext::TurnEnded, /message #{user_message.id} is no longer active/)
+  end
+
   before do
     ChatTurnJob.agent_runner = nil
     allow(ChatWorkspace).to receive(:path_for).and_call_original
