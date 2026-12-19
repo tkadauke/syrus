@@ -940,19 +940,20 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
   end
 
   it "rejects reassigning an Epic to a user without repository write access" do
-    user.update!(global_role: "user")
+    admin = Factories.user(admin: true)
+    admin_repo = Factories.repository(user: admin, owner: "acme", name: "read-only-reassign")
     next_owner = Factories.user(email_address: "reader@example.com")
-    repository.repository_memberships.create!(user: next_owner, role: "read")
-    epic = Factories.epic(user: user, repository: repository, state: "ready", owner_user: user)
-    child = Factories.job_record(user: user, repository: repository, epic: epic, owner_user: user)
-    sign_in_as(user)
+    admin_repo.repository_memberships.create!(user: next_owner, role: "read")
+    epic = Factories.epic(user: admin, repository: admin_repo, state: "ready", owner_user: admin)
+    child = Factories.job_record(user: admin, repository: admin_repo, epic: epic, owner_user: admin)
+    sign_in_as(admin)
 
     patch "/api/v1/app/epics/#{epic.id}/reassign", params: { owner_user_id: next_owner.id }
 
     expect(response).to have_http_status(:forbidden)
     expect(parse_body.dig("error", "code")).to eq("forbidden")
-    expect(epic.reload.owner_user).to eq(user)
-    expect(child.reload.owner_user).to eq(user)
+    expect(epic.reload.owner_user).to eq(admin)
+    expect(child.reload.owner_user).to eq(admin)
   end
 
   it "requires admin access to reassign Epic ownership" do
