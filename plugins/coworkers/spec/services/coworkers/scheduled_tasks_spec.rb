@@ -344,6 +344,20 @@ RSpec.describe "Coworker scheduled tasks" do
     expect(journaling.last_journaled_on).to eq(Date.new(2026, 11, 3))
   end
 
+  it "records an old failed date outside the catch-up window as skipped" do
+    journaling = Coworkers::SystemSchedules.reconcile!(coworker)
+    journaling.record_system_result!(date: Date.new(2026, 10, 20), result: "failed", reason: "push failed")
+    journaling.record_system_result!(date: Date.new(2026, 11, 2), result: "journaled")
+
+    Coworkers::SystemSchedules.record_out_of_window_dates!(journaling, now: Time.utc(2026, 11, 11, 1))
+
+    expect(journaling.reload.system_result_history).to include(
+      a_hash_including("date" => "2026-10-20", "result" => "skipped", "reason" => "out_of_catch_up_window")
+    )
+    expect(Coworkers::SystemSchedules.target_dates(journaling, now: Time.utc(2026, 11, 11, 1)))
+      .to eq((Date.new(2026, 11, 4)..Date.new(2026, 11, 10)).to_a)
+  end
+
   it "counts active coworkers without a fire or recorded skip inside 25 hours" do
     journaling = Coworkers::SystemSchedules.reconcile!(coworker)
 

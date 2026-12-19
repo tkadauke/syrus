@@ -1,5 +1,7 @@
 module ScheduledTasks
   module SystemSchedules
+    CatchUpPartition = Data.define(:target_dates, :skipped_dates)
+
     # A system schedule whose definition is not registered in this process,
     # even after the plugin installer has synced. Deliberately not an
     # ArgumentError: callers rescue ArgumentError to mean "this schedule's
@@ -20,6 +22,20 @@ module ScheduledTasks
     end
 
     class << self
+      # Splits every outstanding daily occurrence through yesterday into the
+      # bounded catch-up window or the durable skipped journal before it.
+      def catch_up_partition(first:, yesterday:, limit:)
+        return CatchUpPartition.new(target_dates: [], skipped_dates: []) if first > yesterday
+
+        cutoff = yesterday - limit
+        skipped_dates = first <= cutoff ? first.upto(cutoff).to_a : []
+        catch_up_start = [ first, cutoff + 1 ].max
+        CatchUpPartition.new(
+          target_dates: catch_up_start.upto(yesterday).to_a,
+          skipped_dates:
+        )
+      end
+
       def register(key, definition:)
         definitions[key.to_s] = definition
       end
