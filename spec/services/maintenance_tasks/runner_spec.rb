@@ -136,6 +136,56 @@ RSpec.describe MaintenanceTasks::Runner do
     expect(task.reload).to have_attributes(completed_units: 1, checkpoint: { "after_id" => 1 })
   end
 
+  it "finishes an owned window before handing off to a resumed chain" do
+    admin = User.create!(email_address: "in-flight-admin@example.test", password: "password", password_confirmation: "password", global_role: "admin")
+    definition = SpecChainMaintenanceDefinition.new
+    task = MaintenanceTask.create!(
+      definition_key: "spec_chain", task_key: "spec:in-flight-chain", state: "running", recurrence: "one_off",
+      category: "cleanup", title: "Spec chain", summary: "Exercises in-flight handoff.",
+      trigger_kind: "spec", trigger_key: "in-flight-chain", required_role: "admin", total_units: 3,
+      batch_size: 1, max_parallelism: 1, chain_token: 1
+    )
+    allow(MaintenanceTasks::Registry).to receive(:fetch).with("spec_chain").and_return(definition)
+    allow_any_instance_of(described_class).to receive(:database_busy?).and_return(false)
+
+    definition.before_process = ->(running_task) do
+      definition.before_process = nil
+      MaintenanceTasks::Actions.pause!(running_task, user: admin)
+      MaintenanceTasks::Actions.resume!(running_task, user: admin)
+      described_class.new(MaintenanceTask.find(running_task.id), chain_token: 2, claim_owner: "resumed-job").call
+    end
+
+    described_class.new(task, chain_token: 1, claim_owner: "original-job").call
+
+    expect(definition.after_ids).to eq([ 0 ])
+    expect(task.reload).to have_attributes(
+      state: "running", chain_token: 2, completed_units: 1, checkpoint: { "after_id" => 1 }
+    )
+    expect(MaintenanceTaskRunJob).to have_been_enqueued.with(task.id, 2).at_least(:once)
+  end
+
+  it "lets a retried job resume its own durable claim" do
+    definition = SpecChainMaintenanceDefinition.new
+    task = MaintenanceTask.create!(
+      definition_key: "spec_chain", task_key: "spec:retried-claim", state: "running", recurrence: "one_off",
+      category: "cleanup", title: "Spec chain", summary: "Exercises claim recovery.",
+      trigger_kind: "spec", trigger_key: "retried-claim", required_role: "admin", total_units: 3,
+      batch_size: 1, max_parallelism: 1, chain_token: 1,
+      checkpoint: {
+        MaintenanceTasks::Runner::CHECKPOINT_CLAIM_KEY => {
+          "id" => "durable-claim", "owner" => "retried-job", "after_id" => 0, "chain_token" => 1
+        }
+      }
+    )
+    allow(MaintenanceTasks::Registry).to receive(:fetch).with("spec_chain").and_return(definition)
+    allow_any_instance_of(described_class).to receive(:database_busy?).and_return(false)
+
+    described_class.new(task, chain_token: 1, claim_owner: "retried-job").call
+
+    expect(definition.after_ids).to eq([ 0 ])
+    expect(task.reload).to have_attributes(completed_units: 1, checkpoint: { "after_id" => 1 })
+  end
+
   it "lets only the resumed chain process the next checkpoint window" do
     admin = User.create!(email_address: "chain-admin@example.test", password: "password", password_confirmation: "password", global_role: "admin")
     definition = SpecChainMaintenanceDefinition.new

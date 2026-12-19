@@ -3,9 +3,10 @@ module MaintenanceTasks
     TARGET_BATCH_SECONDS = 15.0
     CHECKPOINT_CLAIM_KEY = "_syrus_batch_claim".freeze
 
-    def initialize(task, chain_token: task.chain_token)
+    def initialize(task, chain_token: task.chain_token, claim_owner: SecureRandom.uuid)
       @task = task
       @chain_token = chain_token
+      @claim_owner = claim_owner
       @definition = task.definition
     end
 
@@ -25,14 +26,7 @@ module MaintenanceTasks
       task.with_lock do
         task.reload(lock: true)
         return unless owns_claim?(task, claim)
-
-        unless current_chain?(task)
-          task.checkpoint_will_change!
-          task.checkpoint.delete(CHECKPOINT_CLAIM_KEY)
-          task.save!
-          replacement_chain_token = task.chain_token if task.state == "running"
-          next
-        end
+        chain_changed = task.chain_token != @chain_token
 
         completed = task.completed_units.to_i + result.processed.to_i
         failed =
@@ -54,7 +48,7 @@ module MaintenanceTasks
           last_error: nil
         )
 
-        if result.done
+        if result.done && task.state == "running"
           task.finished_at = Time.current
           task.eta_seconds = 0
 
@@ -73,6 +67,7 @@ module MaintenanceTasks
           level: result.level.presence || "progress",
           metadata: result.metadata.merge(elapsed_seconds: elapsed.round(3))
         )
+        replacement_chain_token = task.chain_token if chain_changed && task.state == "running"
       end
 
       if replacement_chain_token
@@ -85,7 +80,8 @@ module MaintenanceTasks
         MaintenanceTaskRunJob.set(wait: next_batch_delay).perform_later(@task.id, @chain_token)
       end
     rescue StandardError => e
-      fail_current_chain!(e, claim) if @task.persisted?
+      replacement_chain_token = fail_current_chain!(e, claim) if @task.persisted?
+      MaintenanceTaskRunJob.perform_later(@task.id, replacement_chain_token) if replacement_chain_token
       raise
     end
 
@@ -96,10 +92,15 @@ module MaintenanceTasks
       @task.with_lock do
         @task.reload(lock: true)
         return unless current_chain?(@task)
-        return if @task.checkpoint.to_h[CHECKPOINT_CLAIM_KEY].present?
+        existing_claim = @task.checkpoint.to_h[CHECKPOINT_CLAIM_KEY].to_h
+        if existing_claim.present?
+          claim = existing_claim if existing_claim["owner"] == @claim_owner && existing_claim["chain_token"] == @chain_token
+          next
+        end
 
         claim = {
           "id" => SecureRandom.uuid,
+          "owner" => @claim_owner,
           "after_id" => checkpoint_after_id(@task),
           "chain_token" => @chain_token
         }
@@ -126,17 +127,23 @@ module MaintenanceTasks
     end
 
     def fail_current_chain!(error, claim)
+      replacement_chain_token = nil
       @task.with_lock do
         @task.reload(lock: true)
         return if claim && !owns_claim?(@task, claim)
 
         @task.checkpoint_will_change!
         @task.checkpoint.delete(CHECKPOINT_CLAIM_KEY)
-        return @task.save! unless current_chain?(@task)
+        unless current_chain?(@task)
+          @task.save!
+          replacement_chain_token = @task.chain_token if @task.state == "running"
+          next
+        end
 
         @task.update!(state: "failed", last_error: "#{error.class}: #{error.message}")
         @task.log!("#{error.class}: #{error.message}", level: "error")
       end
+      replacement_chain_token
     end
 
     # Busy MySQL: this many statements executing at once means foreground
