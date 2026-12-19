@@ -95,6 +95,23 @@
   ],
   "items": [
     {
+      "id": "handle-retirement",
+      "area": "concurrency",
+      "title": "Retired handles are never reissued and live handles stay unique",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "HandleRegistry claims, generated claims, renames, releases and retirements",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "HandleRetirement.lean",
+      "notes": "Proves over every pair of caller operations that database-accepted transitions keep normalized live handles unique and retired handles unavailable; release permits reuse, and a fresh generated suffix exists for every finite registry. Assumes the database unique indexes atomically reject duplicate normalized handle and owner rows, numeric suffixes form an unbounded abstract sequence, and row-locked lifecycle operations recheck ownership. The paired counterexample shows why that final assumption is necessary; Ruby regression specs cover it."
+    },
+    {
       "id": "waiting-intent-with-active-unit",
       "area": "ownership",
       "title": "A waiting WorkIntent whose gates now pass still has an active WorkUnit",
