@@ -8,7 +8,9 @@ event-triggered turn, and the delivery/reconciliation operations in
 reconciler jobs.
 
 Proved for all delivery states and both orders of two competing turn
-finalizers: publication is idempotent by transition id; a delivered or
+finalizers: publication is idempotent by transition id; a failed callback
+publication is recovered for every meaningful transition inside the bounded
+scan window once the reconciler runs; a delivered or
 dismissed event never changes; after competing finalizers complete there is
 exactly one visible winning response; a finalizer that loses to dismissal
 removes its draft; any positive number of assistant-message flushes from the
@@ -32,9 +34,8 @@ cannot let a new retry instance remove the crashed turn's partial response;
 cannot select the completed response when another turn wrote a newer partial;
 `before_candidate_deleted_between_selection_and_delivery` shows why selecting
 a response before taking the event lock can deliver a deleted row;
-and `publication_failure_drops_outcome` records the still-open best-effort
-publication question -- the callback rescues an exception, leaving no event
-for any reconciler to find.
+The recovery-window hypotheses are necessary: routine transitions and old
+transitions are deliberately outside the recovery scan.
 -/
 
 namespace SyrusModel
@@ -315,14 +316,37 @@ theorem fair_recovery_terminal_or_visible_failure (turn : Finish) (event : Event
   | mk state visible error =>
     cases state <;> cases turn <;> simp [recover, finish, terminal]
 
-/-- The callback's rescued publication exception is intentionally unchanged:
-    no event exists, so reconciliation has no object on which to act. -/
+/-- The callback can still fail before creating an event. -/
 def publishWithFailure (fails : Bool) (transitionId : Nat) : Option Nat :=
   if fails then none else some transitionId
 
-theorem publication_failure_drops_outcome (transitionId : Nat) :
-    publishWithFailure true transitionId = none := by
-  simp [publishWithFailure]
+/-- The delivery reconciler republishes a missing outcome only when the exact
+    `ChatJobOutcome.for` selection says it is meaningful and the transition is
+    inside the named recovery window. The optional slot models the unique
+    per-chat dedupe key. -/
+def recoverMissingPublication (meaningful insideWindow reconcilerRuns : Bool)
+    (event : Option Nat) (transitionId : Nat) : Option Nat :=
+  if meaningful && insideWindow && reconcilerRuns then publish event transitionId else event
+
+/-- Even when callback publication raised, a fair reconciler pass creates the
+    transition's one deduplicated event. -/
+theorem failed_publication_eventually_has_exactly_one_event (transitionId : Nat) :
+    recoverMissingPublication true true true
+      (publishWithFailure true transitionId) transitionId = some transitionId := by
+  simp [recoverMissingPublication, publishWithFailure, publish]
+
+/-- A successful callback racing the reconciler still occupies the same one
+    event slot. -/
+theorem concurrent_publication_still_has_exactly_one_event (transitionId : Nat) :
+    recoverMissingPublication true true true
+      (publishWithFailure false transitionId) transitionId = some transitionId := by
+  simp [recoverMissingPublication, publishWithFailure, publish]
+
+/-- The shared meaningful-outcome predicate excludes routine transitions from
+    recovery. -/
+theorem routine_transition_is_never_recovered (transitionId : Nat) :
+    recoverMissingPublication false true true none transitionId = none := by
+  simp [recoverMissingPublication]
 
 end ChatOutcomeDelivery
 end SyrusModel
