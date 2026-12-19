@@ -36,6 +36,28 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "returns a placeholder instead of Job details a chat participant cannot read" do
+    participant = Factories.user
+    chat_session.update_column(:conversation_kind, "group")
+    chat_session.chat_participants.create!(user: participant, role: "member")
+    job = Factories.job_record(
+      user: user, repository: repository, state: "running", issue_title: "Confidential migration",
+      origin: "private_tasks", origin_id: "confidential"
+    )
+    ChatProposal.create!(
+      chat_session: chat_session, slug: "confidential", kind: "job",
+      title: "Confidential migration", body: "Private details.", state: "confirmed",
+      job: job, repository: repository
+    )
+    sign_in_as(participant)
+
+    get "/api/v1/app/chats/#{chat_session.id}/job_status"
+
+    expect(response).to have_http_status(:ok)
+    expect(parse_body).to eq([ { "kind" => "restricted_job", "updated_at" => chat_session.updated_at.iso8601 } ])
+    expect(response.body).not_to include(job.slug, job.title, job.state)
+  end
+
   context "when signed in" do
     before { sign_in_as(user) }
 

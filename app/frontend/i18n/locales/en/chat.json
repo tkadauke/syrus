@@ -711,6 +711,7 @@
   "job_status_tab": "Jobs",
   "job_status_loading": "Loading jobs...",
   "job_status_error": "Could not load job status.",
+  "job_status_restricted_job": "Job details are not available to you.",
   "job_status_empty": "No confirmed proposals yet.",
   "job_status_step": "Step: {{step}}",
   "job_status_pr": "PR #{{number}}",
