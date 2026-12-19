@@ -59,8 +59,10 @@ inductive Phase where | acquire | lookup | write | release | finished
   deriving DecidableEq, Repr
 
 structure State where
-  row : Option Record := none
+  rows : List Record := []
   lock : Option Writer := none
+  ciFound : Bool := false
+  graderFound : Bool := false
   ciPhase : Phase := .acquire
   graderPhase : Phase := .acquire
   deriving DecidableEq, Repr
@@ -73,16 +75,29 @@ def setPhase (w : Writer) (p : Phase) (s : State) : State :=
   | .ci => { s with ciPhase := p }
   | .grader => { s with graderPhase := p }
 
+def setFound (w : Writer) (found : Bool) (s : State) : State :=
+  match w with
+  | .ci => { s with ciFound := found }
+  | .grader => { s with graderFound := found }
+
+def found (w : Writer) (s : State) : Bool :=
+  match w with | .ci => s.ciFound | .grader => s.graderFound
+
 /-- One scheduler step. Phases are acquire, lookup, write, release, finished.
     A writer that does not own the lock cannot advance. -/
 def step (w : Writer) (s : State) : State :=
   match phase w s with
   | .acquire => if s.lock.isNone then setPhase w .lookup { s with lock := some w } else s
-  | .lookup => if s.lock == some w then setPhase w .write s else s
+  | .lookup =>
+      if s.lock == some w then
+        setPhase w .write (setFound w (!s.rows.isEmpty) s)
+      else s
   | .write =>
       if s.lock == some w then
-        let row := some (setSignal w (s.row.getD ⟨false, false⟩))
-        setPhase w .release { s with row := row }
+        let rows := if found w s
+          then s.rows.map (setSignal w)
+          else setSignal w ⟨false, false⟩ :: s.rows
+        setPhase w .release { s with rows := rows }
       else s
   | .release => if s.lock == some w then setPhase w .finished { s with lock := none } else s
   | .finished => s
@@ -91,23 +106,53 @@ def run (schedule : List Writer) : State := schedule.foldl (fun s w => step w s)
 
 def hasWritten (p : Phase) : Bool := p == .release || p == .finished
 
-def carriesSignal (w : Writer) (row : Option Record) : Bool :=
-  match w, row with
-  | .ci, some r => r.ci
-  | .grader, some r => r.grader
-  | _, none => false
+def active (p : Phase) : Bool :=
+  p == .lookup || p == .write || p == .release
+
+def isWrite (p : Phase) : Bool := p == .write
+
+def carriesSignal (w : Writer) (rows : List Record) : Bool :=
+  rows.any fun row => match w with | .ci => row.ci | .grader => row.grader
 
 def invariant (s : State) : Bool :=
-  (!hasWritten s.ciPhase || carriesSignal .ci s.row) &&
-    (!hasWritten s.graderPhase || carriesSignal .grader s.row)
+  s.rows.length ≤ 1 &&
+    (!active s.ciPhase || s.lock == some .ci) &&
+    (!active s.graderPhase || s.lock == some .grader) &&
+    (s.lock != some .ci || active s.ciPhase) &&
+    (s.lock != some .grader || active s.graderPhase) &&
+    (!isWrite s.ciPhase || s.ciFound == !s.rows.isEmpty) &&
+    (!isWrite s.graderPhase || s.graderFound == !s.rows.isEmpty) &&
+    (!hasWritten s.ciPhase || carriesSignal .ci s.rows) &&
+    (!hasWritten s.graderPhase || carriesSignal .grader s.rows)
 
 theorem invariant_step (w : Writer) (s : State) (h : invariant s = true) :
     invariant (step w s) = true := by
   cases w <;> cases s with
-  | mk row lock ciPhase graderPhase =>
-    cases row <;> cases ciPhase <;> cases graderPhase <;>
-      simp_all [invariant, hasWritten, carriesSignal, step, phase, setPhase, setSignal] <;>
-      split <;> simp_all
+  | mk rows lock ciFound graderFound ciPhase graderPhase =>
+    cases rows with
+    | nil =>
+      cases lock with
+      | none =>
+        cases ciPhase <;> cases graderPhase <;>
+          simp_all [invariant, active, isWrite, hasWritten, carriesSignal, step,
+            phase, setPhase]
+      | some owner =>
+        cases owner <;> cases ciPhase <;> cases graderPhase <;>
+          simp_all [invariant, active, isWrite, hasWritten, carriesSignal, step,
+            phase, setPhase, setFound, found, setSignal]
+    | cons head tail =>
+      cases tail with
+      | nil =>
+        cases lock with
+        | none =>
+          cases ciPhase <;> cases graderPhase <;>
+            simp_all [invariant, active, isWrite, hasWritten, carriesSignal, step,
+              phase, setPhase]
+        | some owner =>
+          cases owner <;> cases ciPhase <;> cases graderPhase <;>
+            simp_all [invariant, active, isWrite, hasWritten, carriesSignal, step,
+              phase, setPhase, setFound, found, setSignal]
+      | cons second rest => simp_all [invariant]
 
 theorem invariant_fold (schedule : List Writer) (s : State)
     (h : invariant s = true) :
@@ -122,23 +167,27 @@ theorem invariant_run (schedule : List Writer) : invariant (run schedule) = true
   exact invariant_fold schedule {} (by decide)
 
 theorem at_most_one_after_every_interleaving (schedule : List Writer) :
-    (run schedule).row.toList.length ≤ 1 := by
-  cases (run schedule).row <;> simp
+    (run schedule).rows.length ≤ 1 := by
+  have hi := invariant_run schedule
+  simp_all [invariant]
 
 def finished (s : State) : Bool :=
   s.ciPhase == .finished && s.graderPhase == .finished
 
 def oneRecordWithBothSignals (s : State) : Bool :=
-  match s.row with
-  | some r => r.ci && r.grader
-  | none => false
+  match s.rows with
+  | [row] => row.ci && row.grader
+  | _ => false
 
 theorem after_every_interleaving (schedule : List Writer)
     (h : finished (run schedule) = true) :
     oneRecordWithBothSignals (run schedule) = true := by
   have hi := invariant_run schedule
-  cases hr : (run schedule).row <;>
-    simp_all [finished, invariant, hasWritten, oneRecordWithBothSignals, carriesSignal]
+  cases hr : (run schedule).rows with
+  | nil => simp_all [finished, invariant, hasWritten, carriesSignal]
+  | cons head tail =>
+    cases tail <;>
+      simp_all [finished, invariant, hasWritten, oneRecordWithBothSignals, carriesSignal]
 
 end OneRecord
 end MainBranchHealthModel
