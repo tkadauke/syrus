@@ -50,6 +50,10 @@ module Mcp::Tools
           pending_actor_approval(tool, server_context, arguments)
       rescue AuthorizationError
         raise
+      rescue Permissions::RulesUnavailable
+        Mcp::Tools.permission_rules_unavailable
+      rescue ActiveRecord::ActiveRecordError
+        Mcp::Tools.permission_rules_unavailable
       rescue StandardError => e
         Mcp::Tools.exception_response(e)
       end

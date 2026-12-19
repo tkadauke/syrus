@@ -85,4 +85,20 @@ RSpec.describe "operator approval for plugin-provided chat tools" do
 
     expect { expect(gate(tool)).to be_nil }.not_to change { request_count }
   end
+
+  it "returns a retryable refusal when permission rules cannot be read" do
+    tool = plugin_shaped_tool(name: "pluginwrite_thing", descriptor: descriptor_for("pluginwrite_thing", mutation: true))
+    allow(PermissionRule).to receive(:for_owner).with(user).and_raise(ActiveRecord::ConnectionNotEstablished)
+
+    result = Mcp::Tools::AuthorizationSupport.authorization_gate(tool, server_context, { thing: 1 })
+
+    expect(result).to be_error
+    expect(JSON.parse(result.content.first[:text])).to eq(
+      "error" => {
+        "code" => "permission_rules_unavailable",
+        "message" => "Permission rules could not be read. Retry the tool call.",
+        "retryable" => true
+      }
+    )
+  end
 end
