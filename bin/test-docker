@@ -11,8 +11,7 @@
 #   b) uploads           — Active Storage writes to the local data volume
 #   c) worker            — the worker registers and drains jobs
 #   d) dev toolchain     — ruby / node / python / go are usable in the image
-#   e) Muse CLI          — identical pinned artifacts run in web and worker
-#   f) MCP sidecar       — boots full Rails without errors
+#   e) MCP sidecar       — boots full Rails without errors
 #
 # Usage: bin/test-docker
 #   SYRUS_IMAGE=ghcr.io/tkadauke/syrus-backend:TAG  test a specific image
@@ -202,22 +201,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-note "e) Muse CLI (shared web/worker installation)"
-muse_probe='test "$(command -v muse)" = /opt/muse/bin/muse && test "$MUSE_NO_AUTO_UPDATE" = 1 && muse --version && sha256sum /opt/muse/bin/muse /opt/muse/bin/muse-bin-"$(cat /opt/muse/bin/.muse-version)"'
-web_muse="$(compose -p "$PROJECT" exec -T web bash -c "$muse_probe" 2>&1)"
-web_muse_status=$?
-worker_muse="$(compose -p "$PROJECT" exec -T worker bash -c "$muse_probe" 2>&1)"
-worker_muse_status=$?
-if [ "$web_muse_status" -eq 0 ] && [ "$worker_muse_status" -eq 0 ] && [ "$web_muse" = "$worker_muse" ]; then
-  ok "Muse is executable on PATH with identical pinned artifacts in web and worker:"; dump "$web_muse"
-else
-  bad "Muse is missing, unusable, or differs between web and worker"
-  dump "web (exit $web_muse_status): $web_muse"
-  dump "worker (exit $worker_muse_status): $worker_muse"
-fi
-
-# ---------------------------------------------------------------------------
-note "f) MCP sidecar (claude-style initialize handshake)"
+note "e) MCP sidecar (claude-style initialize handshake)"
 # Reproduce what `claude` actually does: spawn the sidecar with a real --run-id
 # and perform the stdio handshake (initialize -> tools/list). This is stronger
 # than a standalone boot check — it exercises the exact path that fails when the

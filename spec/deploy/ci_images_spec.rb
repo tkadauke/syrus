@@ -18,12 +18,13 @@ RSpec.describe Deploy::CiImages do
   # imagetools create makes a tag resolve, and every command is recorded.
   class DeploySpec::FakeBuildShell
     attr_reader :calls, :tags
-    attr_accessor :fail_smoke
+    attr_accessor :fail_smoke, :fail_muse_smoke
 
     def initialize
       @calls = []
       @tags = {}
       @fail_smoke = false
+      @fail_muse_smoke = false
     end
 
     def dry_run? = false
@@ -62,6 +63,8 @@ RSpec.describe Deploy::CiImages do
         ok("")
       when "syrus_worker_native_build_smoke"
         fail_smoke ? failed : ok("")
+      when "syrus_muse_runtime_smoke"
+        fail_muse_smoke ? failed : ok("")
       else ok("")
       end
     end
@@ -125,20 +128,31 @@ RSpec.describe Deploy::CiImages do
     expect(shell.commands.grep(/\Asyrus_docker_buildx_image worker-deps/)).to be_empty
   end
 
-  it "tags nothing until every image built and the worker image passed its smoke check" do
+  it "checks the actual app and worker-dev images before tagging either one" do
     ci_images.call
 
-    smoke = index_of(/\Asyrus_worker_native_build_smoke ghcr.io\/tkadauke\/syrus-worker-dev@sha256:/)
+    app_digest = "sha256:#{Digest::SHA256.hexdigest("ghcr.io/tkadauke/syrus")}"
+    worker_digest = "sha256:#{Digest::SHA256.hexdigest("ghcr.io/tkadauke/syrus-worker-dev")}"
+    muse_smoke = index_of(
+      /\Asyrus_muse_runtime_smoke ghcr.io\/tkadauke\/syrus@#{app_digest} ghcr.io\/tkadauke\/syrus-worker-dev@#{worker_digest}\z/
+    )
     first_tag = index_of(/\Adocker buildx imagetools create --tag /)
     last_build = shell.commands.rindex { |command| command.match?(/\A(syrus_docker_buildx_image|docker buildx build) /) }
-    expect(smoke).to be > last_build
-    expect(first_tag).to be > smoke
+    expect(muse_smoke).to be > last_build
+    expect(first_tag).to be > muse_smoke
   end
 
   it "leaves no tag behind when the smoke check fails" do
     shell.fail_smoke = true
 
     expect { ci_images.call }.to raise_error(Deploy::Failure, /cannot compile a native extension/)
+    expect(shell.commands.grep(/imagetools create/)).to be_empty
+  end
+
+  it "leaves no tag behind when Muse differs between app and worker-dev" do
+    shell.fail_muse_smoke = true
+
+    expect { ci_images.call }.to raise_error(Deploy::Failure, /same usable Muse runtime/)
     expect(shell.commands.grep(/imagetools create/)).to be_empty
   end
 

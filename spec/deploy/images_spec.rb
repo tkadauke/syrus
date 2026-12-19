@@ -95,6 +95,9 @@ RSpec.describe Deploy::Images do
       expect(out.string).to include("#{deps_image}: toolchain unchanged; reusing the registry image")
       expect(shell).to have_received(:docker_lib).with("syrus_docker_build_image", "worker-dev", "abc1234",
         *Array.new(6) { anything }, "--build-arg", "WORKER_DEPS_IMAGE=#{deps_image}", any_args)
+      expect(shell).to have_received(:docker_lib).with(
+        "syrus_muse_runtime_smoke", "ghcr.io/tkadauke/syrus:abc1234", "ghcr.io/tkadauke/syrus-worker-dev:abc1234"
+      )
       expect(shell).not_to have_received(:docker_lib).with("syrus_docker_build_image", "worker-deps", any_args)
       expect(shell).to have_received(:docker_lib).with("syrus_docker_prune_old_repo_tags", key, deps_registry)
     end
