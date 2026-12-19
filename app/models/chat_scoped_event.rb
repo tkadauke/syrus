@@ -189,7 +189,20 @@ class ChatScopedEvent < ApplicationRecord
     true
   end
 
+  after_update_commit :broadcast_presentation_update, if: :saved_change_to_delivery_state?
+
   private
+
+  def broadcast_presentation_update
+    AppEvents.broadcast_chat_resource(
+      chat_session_id: chat_session_id,
+      type: "updated",
+      resource: "chat",
+      id: chat_session_id,
+      changed: [ "messages", "scoped_event_turn" ],
+      payload: { action: "invalidate", reason: "scoped_event_disposition_changed" }
+    )
+  end
 
   # The guard keeps new workers compatible with a pre-migration column cache
   # during a rolling deploy. The fallback matches the behavior before the
