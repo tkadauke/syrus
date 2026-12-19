@@ -351,6 +351,7 @@ if [ "$SKIP_BUILD" = false ]; then
     -t "${WORKER_DEV_REGISTRY}:latest" \
     .
   syrus_worker_native_build_smoke "${WORKER_DEV_REGISTRY}:${SHA}"
+  syrus_muse_runtime_smoke "${REGISTRY}:${SHA}" "${WORKER_DEV_REGISTRY}:${SHA}"
   echo "→ ${WORKER_DEV_REGISTRY}:${SHA} push"
   docker push "${WORKER_DEV_REGISTRY}:${SHA}"
   docker push "${WORKER_DEV_REGISTRY}:latest"
