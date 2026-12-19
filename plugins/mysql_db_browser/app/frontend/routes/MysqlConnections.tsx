@@ -458,81 +458,58 @@ function connectionColumns({
 }): Array<AdminEventLogTableColumn<MysqlConnectionRow>> {
   return [
     {
-      key: "label",
-      header: t("col_label"),
-      className: "font-medium text-gray-900 dark:text-gray-100",
-      render: (connection) => connection.label,
+      key: "connection",
+      header: t("col_connection"),
+      render: (connection) => (
+        <div className="min-w-48 max-w-80">
+          <p className="font-medium text-gray-900 dark:text-gray-100">{connection.label}</p>
+          <p className="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">
+            {connection.host}:{connection.port}
+          </p>
+        </div>
+      ),
       sort: "label",
       sortValue: (connection) => connection.label
     },
     {
-      key: "host",
-      header: t("col_host"),
-      className: "font-mono text-gray-700 dark:text-gray-300",
-      render: (connection) => `${connection.host}:${connection.port}`,
-      sort: "host",
-      sortValue: (connection) => `${connection.host}:${connection.port}`
-    },
-    {
-      key: "username",
-      header: t("col_username"),
-      className: "text-gray-700 dark:text-gray-300",
-      render: (connection) => connection.username,
-      sort: "username",
-      sortValue: (connection) => connection.username
-    },
-    {
-      key: "default_database",
-      header: t("col_default_database"),
-      className: "text-gray-700 dark:text-gray-300",
-      render: (connection) => connection.default_database || "-",
+      key: "database",
+      header: t("col_database"),
+      render: (connection) => (
+        <div className="min-w-36 space-y-1 text-xs text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-gray-900 dark:text-gray-100">{connection.default_database || "-"}</p>
+          <p>{connection.username}</p>
+          <StatusBadge tone={connection.has_password ? "success" : "neutral"}>
+            {connection.has_password ? t("has_password_yes") : t("has_password_no")}
+          </StatusBadge>
+        </div>
+      ),
       sort: "default_database",
       sortValue: (connection) => connection.default_database || ""
     },
     {
-      key: "password",
-      header: t("col_password"),
+      key: "access",
+      header: t("col_access"),
       render: (connection) => (
-        <StatusBadge tone={connection.has_password ? "success" : "neutral"}>
-          {connection.has_password ? t("has_password_yes") : t("has_password_no")}
-        </StatusBadge>
+        <div className="min-w-40 space-y-2 text-xs text-gray-600 dark:text-gray-300">
+          <div>
+            {connection.legacy_credentials ? (
+              <StatusBadge tone="warning">{t("credential_scope_legacy")}</StatusBadge>
+            ) : (
+              t(`credential_scope_${connection.credential_scope_type || "user"}`)
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <StatusBadge tone={connection.agentic_access_enabled ? "success" : "neutral"}>
+              {connection.agentic_access_enabled ? t("agentic_enabled") : t("agentic_disabled")}
+            </StatusBadge>
+            <StatusBadge tone={connection.allow_writes ? "warning" : "neutral"}>
+              {connection.allow_writes ? t("allow_writes_enabled") : t("allow_writes_disabled")}
+            </StatusBadge>
+          </div>
+        </div>
       ),
-      sort: "password",
-      sortValue: (connection) => Number(connection.has_password)
-    },
-    {
-      key: "credential_scope",
-      header: t("col_credential_scope"),
-      render: (connection) =>
-        connection.legacy_credentials ? (
-          <StatusBadge tone="warning">{t("credential_scope_legacy")}</StatusBadge>
-        ) : (
-          t(`credential_scope_${connection.credential_scope_type || "user"}`)
-        ),
       sort: "credential_scope",
       sortValue: (connection) => (connection.legacy_credentials ? "legacy" : connection.credential_scope_type || "")
-    },
-    {
-      key: "agentic_access",
-      header: t("col_agentic_access"),
-      render: (connection) => (
-        <StatusBadge tone={connection.agentic_access_enabled ? "success" : "neutral"}>
-          {connection.agentic_access_enabled ? t("agentic_enabled") : t("agentic_disabled")}
-        </StatusBadge>
-      ),
-      sort: "agentic_access",
-      sortValue: (connection) => Number(connection.agentic_access_enabled)
-    },
-    {
-      key: "allow_writes",
-      header: t("col_allow_writes"),
-      render: (connection) => (
-        <StatusBadge tone={connection.allow_writes ? "warning" : "neutral"}>
-          {connection.allow_writes ? t("allow_writes_enabled") : t("allow_writes_disabled")}
-        </StatusBadge>
-      ),
-      sort: "allow_writes",
-      sortValue: (connection) => Number(connection.allow_writes)
     },
     {
       key: "created_at",
@@ -695,7 +672,7 @@ function ConnectionActions({
 
   return (
     <div>
-      <div className={`flex flex-wrap items-start gap-2 ${align === "end" ? "justify-end" : ""}`}>
+      <div className={align === "end" ? "grid grid-cols-2 gap-1.5" : "flex flex-wrap items-start gap-2"}>
         <Button onClick={onBrowse} type="button" variant="primary">
           {t("browse_button")}
         </Button>
