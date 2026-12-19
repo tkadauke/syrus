@@ -32,7 +32,8 @@ models:
 - model: GithubHostModel/TruncatedDecision.lean
   conformance:
     mode: none
-    reason: The property spans heterogeneous callers rather than one pure Ruby decision.
+    reason: side_effect
+    note: The property spans heterogeneous callers rather than one pure Ruby decision.
       The architecture spec inventories every production partial read, and focused
       Ruby regression specs exercise each corrected decision path.
   mirrors:
