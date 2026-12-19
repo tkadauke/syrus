@@ -243,6 +243,11 @@ endpoints call `ChatSession#broadcast_participants_update!`, which fans out an
 just-removed participant's own client still gets notified even though it is no
 longer in `chat.participants` by the time the event fires.
 
+Provider availability in a group-chat payload is evaluated against the owner,
+matching `ChatProviders::Base`, which resolves provider accounts and legacy
+credentials from `chat.user`. A member therefore does not need the pinned
+provider configured to post an agent mention.
+
 `GET /api/v1/app/users/invitable` powers the add-participant picker: it lists
 `{ id, name, avatar_url }` for every user except the caller, and an optional
 `exclude_chat_id` param additionally excludes that chat's current

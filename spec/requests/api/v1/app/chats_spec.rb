@@ -2719,6 +2719,27 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     )
   end
 
+  it "reports a group chat as available to a participant when its owner configured the pinned provider" do
+    owner = Factories.user(chat_provider: "codex", codex_api_key: "sk-owner")
+    participant = Factories.user(chat_provider: "claude", claude_oauth_token: nil)
+    chat = ChatSession.create!(user: owner, conversation_kind: "group", chat_provider: "codex")
+    chat.chat_participants.create!(user: participant, role: "member")
+    sign_in_as(participant)
+
+    get "/api/v1/app/chats/#{chat.id}"
+
+    expect(response).to have_http_status(:ok)
+    expect(parse_body).to include(
+      "chat_available" => true,
+      "chat_provider_display_name" => "Codex"
+    )
+
+    expect {
+      post "/api/v1/app/chats/#{chat.id}/message", params: { chat_message: { text: "@syrus, please help" } }
+    }.to have_enqueued_job(ChatTurnJob).with(chat.id, kind_of(Integer))
+    expect(response).to have_http_status(:ok)
+  end
+
   describe "POST /api/v1/app/chats/:id/retry_turn" do
     it "performs a scheduled retry immediately and returns the refreshed chat payload" do
       sign_in_as(user)
