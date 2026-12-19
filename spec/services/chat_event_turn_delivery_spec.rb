@@ -20,7 +20,7 @@ RSpec.describe "live chat event turn disposition" do
 
   it "records visible delivery against the assistant message" do
     trigger
-    message = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "The Job is ready." } ], chat_scoped_event: event)
+    message = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "The Job is ready." } ], chat_scoped_event: event, chat_turn_message: trigger)
 
     turn_job.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
 
@@ -29,7 +29,7 @@ RSpec.describe "live chat event turn disposition" do
 
   it "removes assistant output after explicit dismissal and releases the turn slot normally" do
     chat.update!(turn_in_flight: true, current_turn_message_id: trigger.id)
-    message = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "draft" } ], chat_scoped_event: event)
+    message = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "draft" } ], chat_scoped_event: event, chat_turn_message: trigger)
     checkpoint = chat.context_checkpoints.create!(
       compacted_through_message_id: message.id,
       source_message_count: 1,

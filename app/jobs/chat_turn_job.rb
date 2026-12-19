@@ -1062,7 +1062,17 @@ class ChatTurnJob < ApplicationJob
 
     blocks = @current_assistant_content.dup
     @current_assistant_content = []
-    @chat.messages.create!(role: "assistant", content: blocks, chat_scoped_event: @scoped_event)
+    attributes = { role: "assistant", content: blocks }
+    unless @scoped_event
+      @chat.messages.create!(**attributes)
+      return
+    end
+
+    @scoped_event.with_lock do
+      next if @scoped_event.terminal_delivery?
+
+      @chat.messages.create!(**attributes, chat_scoped_event: @scoped_event, chat_turn_message: @user_message)
+    end
   end
 
   def system_content_for(chunk, mcp_servers:)
@@ -1246,7 +1256,7 @@ class ChatTurnJob < ApplicationJob
       return
     end
 
-    assistant_message = scoped_event_assistant_messages.last
+    assistant_message = current_turn_scoped_event_assistant_messages.last
     if result&.success? && assistant_message
       @scoped_event.with_lock do
         delivered = @scoped_event.mark_delivered!(chat_message: assistant_message)
@@ -1287,6 +1297,12 @@ class ChatTurnJob < ApplicationJob
     return ChatMessage.none unless @scoped_event
 
     @chat.messages.active.where(role: "assistant", chat_scoped_event_id: @scoped_event.id).order(:id)
+  end
+
+  def current_turn_scoped_event_assistant_messages
+    return ChatMessage.none unless @scoped_event && @user_message
+
+    scoped_event_assistant_messages.where(chat_turn_message_id: @user_message.id)
   end
 
   def discard_scoped_event_assistant_messages!(except_id: nil)
