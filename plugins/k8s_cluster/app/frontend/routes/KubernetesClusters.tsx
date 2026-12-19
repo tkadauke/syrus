@@ -513,7 +513,7 @@ function credentialLabel(cluster: KubernetesClusterRow, t: ReturnType<typeof use
 function credentialHealthTone(health: KubernetesClusterRow["credential_health"]): "success" | "warning" | "error" | "neutral" {
   if (health === "healthy") return "success"
   if (health === "expiring") return "warning"
-  if (health === "expired" || health === "failed") return "error"
+  if (health === "expired" || health === "failed" || health === "operator_action_required") return "error"
   return "neutral"
 }
 
