@@ -148,29 +148,44 @@ class ChatScopedEvent < ApplicationRecord
   end
 
   def mark_delivered!(chat_message:)
-    attributes = {
-      delivery_state: "delivered",
-      delivered_at: Time.current,
-      chat_message: chat_message
-    }
-    attributes[:delivery_error] = nil if has_attribute?(:delivery_error)
-    update!(attributes)
+    with_lock do
+      return false if terminal_delivery?
+
+      attributes = {
+        delivery_state: "delivered",
+        delivered_at: Time.current,
+        chat_message: chat_message
+      }
+      attributes[:delivery_error] = nil if has_attribute?(:delivery_error)
+      update!(attributes)
+    end
+    true
   end
 
   def mark_dismissed!(reason:)
-    attributes = { delivery_state: "dismissed" }
-    attributes[:dismissed_at] = Time.current if has_attribute?(:dismissed_at)
-    attributes[:dismissal_reason] = reason if has_attribute?(:dismissal_reason)
-    attributes[:delivery_error] = nil if has_attribute?(:delivery_error)
-    update!(attributes)
+    with_lock do
+      return false if terminal_delivery?
+
+      attributes = { delivery_state: "dismissed" }
+      attributes[:dismissed_at] = Time.current if has_attribute?(:dismissed_at)
+      attributes[:dismissal_reason] = reason if has_attribute?(:dismissal_reason)
+      attributes[:delivery_error] = nil if has_attribute?(:delivery_error)
+      update!(attributes)
+    end
+    true
   end
 
   def mark_delivery_failed!(error)
-    attributes = { delivery_state: "failed" }
-    if has_attribute?(:delivery_error)
-      attributes[:delivery_error] = ToolPayloadRedactor.redact_text(error.to_s).safe_byteslice(0, 2_000)
+    with_lock do
+      return false if terminal_delivery?
+
+      attributes = { delivery_state: "failed" }
+      if has_attribute?(:delivery_error)
+        attributes[:delivery_error] = ToolPayloadRedactor.redact_text(error.to_s).safe_byteslice(0, 2_000)
+      end
+      update!(attributes)
     end
-    update!(attributes)
+    true
   end
 
   private
