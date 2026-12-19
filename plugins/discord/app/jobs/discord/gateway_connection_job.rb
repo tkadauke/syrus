@@ -122,19 +122,21 @@ module Discord
     end
 
     def handle_linking(token:, author:)
-      payload = Rails.application.message_verifier(:platform_linking).verify(token)
-      user = Syrus::Host::UserRecord.find(payload["user_id"])
-
-      identity = Syrus::Host::PlatformIdentityRecord.find_or_initialize_by(platform: "discord", external_id: author["id"].to_s)
-      identity.assign_attributes(user_id: user.id, external_handle: author["username"], linked_at: Time.current)
-      identity.save!
-
-      discord_client.send_dm(user_id: author["id"], text: "You're connected! You can now chat with Syrus here.")
-    rescue ActiveSupport::MessageVerifier::InvalidSignature
-      discord_client.send_dm(
-        user_id: author["id"],
-        text: "This link has expired or is invalid. Please generate a new one from Syrus → Settings → Connected Platforms."
+      result = Syrus::Host::PlatformIdentityLinking.consume(
+        token: token,
+        platform: "discord",
+        external_id: author["id"],
+        external_handle: author["username"]
       )
+
+      text = if result.linked?
+        "You're connected! You can now chat with Syrus here."
+      elsif result.already_linked?
+        "This Discord account is already linked to another Syrus user. Unlink it there before linking it here."
+      else
+        "This link has expired, is invalid, or was already used. Please generate a new one from Syrus → Settings → Connected Platforms."
+      end
+      discord_client.send_dm(user_id: author["id"], text: text)
     end
   end
 end
