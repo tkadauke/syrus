@@ -179,8 +179,11 @@ class GithubClient
     raise
   end
 
-  def open_pull_request_for_head(repo_slug, base:, head:)
-    track_rate_limits { @client.pull_requests(repo_slug, state: "open", base: base, head: head).first }
+  def open_pull_request_for_head(repo_slug, base:, head:, bypass_cache: false)
+    client = -> { bypass_cache ? uncached_client : @client }
+    track_rate_limits(response_client: client) do
+      client.call.pull_requests(repo_slug, state: "open", base: base, head: head).first
+    end
   rescue Octokit::TooManyRequests => e
     Rails.logger.warn("[GithubClient] #{@user.email_address} rate-limited looking up #{repo_slug} PR #{head} -> #{base}: #{e.message}")
     raise
