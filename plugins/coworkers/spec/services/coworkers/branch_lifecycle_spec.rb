@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Coworkers::BranchLifecycle do
+  before { ActiveJob::Base.queue_adapter.enqueued_jobs.clear }
+
   class BranchLifecycleRemoteFake
     attr_reader :branches
     attr_accessor :fail_on
@@ -86,24 +88,58 @@ RSpec.describe Coworkers::BranchLifecycle do
     expect(remote.branches).to contain_exactly("coworkers/maya")
   end
 
-  it "archives on delete, frees the handle, and avoids a same-day reuse collision" do
+  it "archives chats, retires the handle, and keeps the archived workspace branch" do
+    chat = ChatSession.create!(user: owner, title: "Maya")
+    link = Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
+
     expect(lifecycle.archive!).to eq("coworkers/archived/maya-2026-10-29")
-    replacement = Coworkers::Coworker.create!(owner_user: owner, name: "Maya II", handle: "maya", workspace_repo: coworker.workspace_repo)
-    remote.branches.add("coworkers/maya")
+    expect(remote.branches).to contain_exactly("coworkers/archived/maya-2026-10-29")
+    expect(chat.chat_participants.find_by!(user_id: owner.id).hidden_at).to be_present
+    expect(link.reload).to have_attributes(coworker_id: nil, archived_coworker_name: "Maya", archived_coworker_handle: "maya")
+    expect(Handle.find_by!(handle: "maya")).to be_reserved
+    expect {
+      Coworkers::Coworker.create!(owner_user: owner, name: "Maya II", handle: "maya", workspace_repo: coworker.workspace_repo)
+    }.to raise_error(ActiveRecord::RecordInvalid)
+  end
 
-    second = described_class.new(replacement, remote:, date: Date.new(2026, 10, 29)).archive!
+  it "reports every active chat blocker without changing identity or refs" do
+    active = ChatSession.create!(user: owner, title: "Active", turn_in_flight: true)
+    queued = ChatSession.create!(user: owner, title: "Queued")
+    Coworkers::Chat.create!(coworker:, chat_session: active, role: "main")
+    Coworkers::Chat.create!(coworker:, chat_session: queued, role: "side")
+    queued.chat_queued_messages.create!(content: { "text" => "Later" })
 
-    expect(second).to eq("coworkers/archived/maya-2026-10-29-2")
-    expect(Handle.where(handle: "maya")).to be_empty
+    expect { lifecycle.archive! }.to raise_error(Coworkers::OperationLock::Busy) do |error|
+      expect(error.blockers).to include(
+        include(kind: "chat_turn", id: active.id),
+        include(kind: "queued_message", id: queued.id)
+      )
+    end
+    expect(coworker.reload).to be_persisted
+    expect(Handle.find_by!(owner: coworker).handle).to eq("maya")
+    expect(remote.branches).to contain_exactly("coworkers/maya")
+  end
+
+  it "blocks while a coworker message delivery is queued" do
+    sender = Coworkers::Coworker.create!(owner_user: owner, name: "Ada", handle: "ada-delivery", workspace_repo: coworker.workspace_repo)
+    Coworkers::MessageDeliveryJob.perform_later(sender.id, coworker.id, "Hello", { "origin_turn_id" => 1, "hop_count" => 1 })
+
+    expect { lifecycle.archive! }.to raise_error(Coworkers::OperationLock::Busy) do |error|
+      expect(error.blockers).to include(include(kind: "pending_delivery"))
+    end
   end
 
 
   it "restores the home ref and coworker when archive commit fails after deletion" do
+    chat = ChatSession.create!(user: owner, title: "Maya")
+    link = Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
     remote.fail_on = :after_delete
 
     expect { lifecycle.archive! }.to raise_error("transaction commit failed")
     expect(remote.branches).to contain_exactly("coworkers/maya")
     expect(Coworkers::Coworker.find(coworker.id).handle).to eq("maya")
     expect(Handle.find_by!(owner: coworker).handle).to eq("maya")
+    expect(chat.chat_participants.find_by!(user_id: owner.id).hidden_at).to be_nil
+    expect(link.reload).to have_attributes(coworker_id: coworker.id, archived_coworker_handle: nil)
   end
 end

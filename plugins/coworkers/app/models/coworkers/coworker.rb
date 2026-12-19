@@ -10,9 +10,9 @@ class Coworkers::Coworker < Syrus::Host::Record
   AVATAR_MAX_BYTES = 5.megabytes
 
   belongs_to :owner_user, class_name: "User"
-  has_one :handle_record, as: :owner, class_name: "Handle", dependent: :destroy
+  has_one :handle_record, as: :owner, class_name: "Handle"
   has_many :grants, class_name: "Coworkers::Grant", dependent: :destroy, inverse_of: :coworker
-  has_many :coworker_chats, class_name: "Coworkers::Chat", dependent: :destroy, inverse_of: :coworker
+  has_many :coworker_chats, class_name: "Coworkers::Chat", dependent: :nullify, inverse_of: :coworker
   has_many :chats, through: :coworker_chats, source: :chat_session
   has_many :chat_agents, class_name: "Coworkers::ChatAgent", dependent: :destroy, inverse_of: :coworker
   has_many :review_contexts, class_name: "Coworkers::ReviewContext", dependent: :destroy, inverse_of: :coworker
@@ -38,7 +38,7 @@ class Coworkers::Coworker < Syrus::Host::Record
   after_update_commit :suspend_environment_after_pause, if: -> { saved_change_to_state? && state == "paused" }
   after_update_commit :disable_environment_after_archive, if: -> { saved_change_to_state? && state == "archived" }
   before_destroy :preserve_environment_audit_history, prepend: true
-  after_destroy :release_handle!
+  after_destroy :retire_handle!
 
   def display_name = name
   def handle = self[:handle]
@@ -191,7 +191,7 @@ class Coworkers::Coworker < Syrus::Host::Record
   end
   def claim_handle! = Syrus::Host::Handles.claim!(handle: handle, owner: self)
   def rename_handle! = Syrus::Host::Handles.rename!(owner: self, handle: handle)
-  def release_handle! = Syrus::Host::Handles.release!(owner: self)
+  def retire_handle! = Syrus::Host::Handles.retire!(owner: self)
 
   def reconcile_environment_after_activation = (Coworkers::EnvironmentReconcileJob.perform_later if environment)
   def suspend_environment_after_pause = (Coworkers::EnvironmentLifecycle.new(environment).suspend!(actor: "coworker_pause") if environment)

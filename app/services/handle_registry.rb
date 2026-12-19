@@ -36,6 +36,13 @@ class HandleRegistry
       owner.association(:handle_record).reset
     end
 
+    def retire!(owner:)
+      record = Handle.find_by(owner: owner)
+      record&.update!(owner: nil)
+      owner.association(:handle_record).reset
+      record
+    end
+
     def normalize(value) = value.to_s.downcase.strip
 
     private

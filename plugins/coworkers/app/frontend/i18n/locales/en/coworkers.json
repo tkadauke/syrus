@@ -6,6 +6,7 @@
   "built_in": "Built-in · engineer",
   "card": { "weekly_spend": "${{amount}} this week" },
   "coming_later": "Coming later",
+  "delete": { "title": "Danger zone", "summary": "Permanently delete this coworker while preserving an archived, readable record of their chats and workspace.", "action": "Delete coworker", "confirm_title": "Delete @{{handle}}?", "consequences": "Their chats will be archived, their handle retired permanently, their workspace branch kept under its archived name, and their schedules removed.", "type_handle": "Type {{handle}} to confirm", "busy": "This coworker is busy. Finish or stop this work first:", "blockers": { "chat_turn": "Chat {{id}} has a turn in progress", "queued_message": "Chat {{id}} has a queued message", "background_run": "Run {{id}} is active", "pending_delivery": "A message delivery is pending" }, "cancel": "Cancel", "confirm": "Delete permanently" },
   "provisioning": {
     "title": "Provisioning cleanup",
     "retry": "Retry cleanup",

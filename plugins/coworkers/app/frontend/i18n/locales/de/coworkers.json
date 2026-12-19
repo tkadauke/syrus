@@ -6,6 +6,7 @@
   "built_in": "Integriert · Entwickler",
   "card": { "weekly_spend": "${{amount}} diese Woche" },
   "coming_later": "Kommt später",
+  "delete": { "title": "Gefahrenzone", "summary": "Lösche diesen Coworker dauerhaft und bewahre seine Chats und seinen Workspace als lesbares Archiv auf.", "action": "Coworker löschen", "confirm_title": "@{{handle}} löschen?", "consequences": "Seine Chats werden archiviert, sein Handle dauerhaft gesperrt, sein Workspace-Branch unter dem Archivnamen behalten und seine Zeitpläne entfernt.", "type_handle": "Gib {{handle}} zur Bestätigung ein", "busy": "Dieser Coworker ist beschäftigt. Beende oder stoppe zuerst diese Arbeit:", "blockers": { "chat_turn": "In Chat {{id}} läuft ein Turn", "queued_message": "Chat {{id}} enthält eine Nachricht in der Warteschlange", "background_run": "Run {{id}} ist aktiv", "pending_delivery": "Eine Nachrichtenzustellung steht aus" }, "cancel": "Abbrechen", "confirm": "Dauerhaft löschen" },
   "provisioning": {
     "title": "Bereinigung der Bereitstellung",
     "retry": "Bereinigung wiederholen",

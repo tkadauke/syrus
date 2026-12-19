@@ -1292,4 +1292,32 @@ RSpec.describe "API: coworkers", type: :request do
     expect(response).to have_http_status(:accepted)
     expect(link.reload.unsaved_workspace_retry_token).not_to eq("old-token")
   end
+
+  it "forbids non-owners from deleting a coworker" do
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-delete-forbidden", workspace_repo: "https://github.com/acme/workspace.git")
+    other = Factories.user(global_role: "user", email_address: "other-delete@example.com")
+    expect(other.id).not_to eq(owner.id)
+    expect(CoworkerPolicy.new(other, coworker).destroy?).to be(false)
+    sign_in_as(other)
+
+    delete "/api/v1/app/coworkers/#{coworker.id}"
+
+    expect(response).to have_http_status(:forbidden)
+    expect(coworker.reload).to be_persisted
+  end
+
+  it "returns structured blockers when deleting a busy coworker" do
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-delete-busy", workspace_repo: "https://github.com/acme/workspace.git")
+    chat = ChatSession.create!(user: owner, title: "Maya", turn_in_flight: true)
+    Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
+    sign_in_as(owner)
+
+    delete "/api/v1/app/coworkers/#{coworker.id}"
+
+    expect(response).to have_http_status(:conflict)
+    expect(response.parsed_body.dig("error", "code")).to eq("coworker_busy")
+    expect(response.parsed_body.dig("error", "blockers")).to include(
+      include("kind" => "chat_turn", "id" => chat.id, "path" => "/chats/#{chat.id}")
+    )
+  end
 end

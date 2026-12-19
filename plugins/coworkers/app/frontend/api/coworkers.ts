@@ -365,6 +365,9 @@ export function createCoworker(form: FormData) {
 export function updateCoworker(id: string, attributes: Record<string, string | null>) {
   return patchJson<{ coworker: CoworkerDetail }>(`/api/v1/app/coworkers/${id}`, attributes)
 }
+export function deleteCoworker(id: string) {
+  return deleteJson<{ archived_branch: string }>(`/api/v1/app/coworkers/${id}`)
+}
 export function createSideChat(id: number) {
   return postJson<{ chat_path: string }>(`/api/v1/app/coworkers/${id}/chats`)
 }

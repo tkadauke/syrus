@@ -47,6 +47,7 @@ class Coworkers::BranchLifecycle
       @remote.copy!(source:, destination:, guard: guard)
       begin
         Syrus::Host::Record.transaction do
+          archive_chats!
           @coworker.destroy!
           @remote.guarded_delete!(source, guard: guard)
         end
@@ -71,7 +72,51 @@ class Coworkers::BranchLifecycle
 
   def ensure_idle!
     chats = Syrus::Host::ChatSessions.where(id: Coworkers::Chat.where(coworker_id: @coworker.id).select(:chat_session_id))
-    raise Coworkers::OperationLock::Busy, "coworker has a turn in flight" if chats.where(turn_in_flight: true).exists?
+    blockers = chats.where(turn_in_flight: true).map { |chat| blocker("chat_turn", chat.id, "/chats/#{chat.id}") }
+    blockers.concat(chats.joins(:queued_messages).distinct.map { |chat| blocker("queued_message", chat.id, "/chats/#{chat.id}") })
+    blockers.concat(active_background_runs)
+    blockers.concat(pending_deliveries)
+    raise Coworkers::OperationLock::Busy.new("coworker has active work", blockers:) if blockers.any?
+  end
+
+  def active_background_runs
+    Syrus::Host::Runs.joins(:job, :step)
+      .where(state: %w[queued running], jobs: { origin: "coworkers", origin_id: @coworker.id.to_s }, steps: { kind: "coworker_run" })
+      .map { |run| blocker("background_run", run.id, "/runs/#{run.id}") }
+  end
+
+  def blocker(kind, id, path) = { kind:, id:, path: }
+
+  def pending_deliveries
+    test_jobs = ActiveJob::Base.queue_adapter.respond_to?(:enqueued_jobs) ? ActiveJob::Base.queue_adapter.enqueued_jobs : []
+    blockers = test_jobs.filter_map.with_index do |job, index|
+      next unless job[:job].to_s.in?([ "Coworkers::MessageDeliveryJob", "Coworkers::MentionDeliveryJob" ])
+      next unless Array(job[:args]).first(2).include?(@coworker.id)
+
+      blocker("pending_delivery", job[:job_id] || index, nil)
+    end
+    return blockers unless defined?(SolidQueue::Job)
+
+    SolidQueue::Job.where(class_name: %w[Coworkers::MessageDeliveryJob Coworkers::MentionDeliveryJob], finished_at: nil).find_each do |job|
+      arguments = JSON.parse(job.arguments).fetch("arguments", []).first(2)
+      blockers << blocker("pending_delivery", job.id, nil) if arguments.include?(@coworker.id)
+    rescue JSON::ParserError
+      next
+    end
+    blockers.uniq { |entry| [ entry[:kind], entry[:id] ] }
+  end
+
+  def archive_chats!
+    now = Time.current
+    @coworker.coworker_chats.includes(:chat_session).find_each do |link|
+      link.chat_session.chat_participants.where(user_id: @coworker.owner_user_id).update_all(hidden_at: now)
+      link.update!(
+        archived_coworker_name: @coworker.name,
+        archived_coworker_handle: @coworker.handle,
+        archived_coworker_accent_hex: @coworker.accent_hex,
+        archived_coworker_avatar_key: @coworker.avatar_key
+      )
+    end
   end
 
   def available_archive_branch
