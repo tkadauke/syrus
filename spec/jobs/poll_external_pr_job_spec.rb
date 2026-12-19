@@ -794,6 +794,36 @@ RSpec.describe PollExternalPrJob, :ci_only do
         .not_to change { external_pr_job.workflows.where(trigger_kind: "external_pr_feedback").count }
     end
 
+    it "dispatches feedback received while the previous feedback workflow was active on the next poll" do
+      first_created_at = 1.hour.ago
+      second_created_at = 30.minutes.ago
+      allow(PrCommentClassifier).to receive(:call).and_return(
+        PrCommentClassifier::Result.new(actionable: true, reason: "requests a change", error: nil)
+      )
+      first = { id: 1, body: "Please fix the typo", user: { login: "owner-handle" }, created_at: first_created_at.iso8601 }
+      second = { id: 2, body: "Also fix this", user: { login: "owner-handle" }, created_at: second_created_at.iso8601 }
+      stub_issue_comments([ first ])
+      stub_review_comments([])
+      described_class.perform_now(external_pr_job.id)
+
+      stub_issue_comments([ first, second ])
+      expect {
+        described_class.perform_now(external_pr_job.id)
+      }.not_to change { external_pr_job.workflows.where(trigger_kind: "external_pr_feedback").count }
+      expect(external_pr_job.reload.last_seen_comment_at).to be_within(1.second).of(first_created_at)
+      expect(PrReviewComment.find_by!(github_comment_id: 2).handling_workflow_id).to be_nil
+
+      external_pr_job.workflows.update_all(state: "succeeded")
+      WorkUnits::TerminalWorkflowSync.for_job(external_pr_job)
+
+      expect {
+        described_class.perform_now(external_pr_job.id)
+      }.to change { external_pr_job.workflows.where(trigger_kind: "external_pr_feedback").count }.by(1)
+
+      expect(PrReviewComment.find_by!(github_comment_id: 2).handling_workflow_id).to be_present
+      expect(external_pr_job.reload.last_seen_comment_at).to be_within(1.second).of(second_created_at)
+    end
+
     it "does not dispatch a duplicate workflow when a conflicting WorkUnit slips past the active-unit precheck" do
       # `pending_external_pr_feedback?`'s active-feedback check is a
       # plain unlocked SELECT with a TOCTOU gap. Simulate it losing the
