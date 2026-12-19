@@ -11,6 +11,15 @@ Use these rules when writing tests, reviewing diffs, and managing test workspace
   `spec/support/`. WebMock + VCR for GitHub. The agent runner is stubbed
   via `RunJob.agent_runner` and `PrSummarizer.runner` test seams; never
   shell out to real `claude` from tests.
+- **Concurrent database writers** — use `run_concurrent_writers` from
+  `spec/support/concurrent_writer_helper.rb`. Each callable runs on its own
+  thread and checked-out connection and receives a barrier; call
+  `barrier.wait(:named_point)` immediately before the lookup or write whose
+  interleaving matters. Pass `cleanup:` for records committed outside the
+  example transaction. These specs must be `:ci_only` and set
+  `self.use_transactional_tests = false` because they require real commits
+  visible across connections. Plugin specs access the helper through
+  `Syrus::Plugin::TestKit`.
 - **Failure decisions replay against production** — changes to
   `RunFailureClassifier`, `Problem::Kind` retryability, or AutoRetryJob's
   retryability recheck (`AutoRetryJob.retryability_recheck_skips?`) are
