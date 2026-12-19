@@ -33,6 +33,87 @@ models:
       arbitrary length; the bounded fixture invokes the real private
       Reader#through_chain with fake providers and compares the returned value or
       raised error class and Truncated partial.
+- model: ChatOutcomeDelivery.lean
+  conformance:
+    mode: none
+    reason: The model is a concurrent persistence protocol rather than a pure decision function. Ruby regression specs cover dedupe, terminal-state locking, crash cleanup, retry, reconciliation, cancellation, and dismissal against real records.
+  mirrors:
+  - path: app/models/job.rb
+    owner: Job
+    method: publish_deterministic_chat_outcome
+    sha: 848f072fae2c7a65
+  - path: app/services/chat_job_outcome.rb
+    owner: ChatJobOutcome
+    method: outcome
+    sha: d7992f9e40dc781e
+  - path: app/services/chat_work_events.rb
+    owner: ChatWorkEvents
+    method: publish_for_chat!
+    sha: 6f8cbbe0a0c80456
+  - path: app/models/chat_scoped_event.rb
+    owner: ChatScopedEvent
+    method: self.record!
+    sha: b17be50c44220292
+  - path: app/models/chat_scoped_event.rb
+    owner: ChatScopedEvent
+    method: terminal_delivery?
+    sha: 02345c4184148492
+  - path: app/models/chat_scoped_event.rb
+    owner: ChatScopedEvent
+    method: mark_delivered!
+    sha: 0df76b447a7c95bc
+  - path: app/models/chat_scoped_event.rb
+    owner: ChatScopedEvent
+    method: mark_dismissed!
+    sha: 8bf02637b8748e98
+  - path: app/models/chat_scoped_event.rb
+    owner: ChatScopedEvent
+    method: mark_delivery_failed!
+    sha: a04aed48e59482c8
+  - path: app/services/chat_deterministic_event_delivery.rb
+    owner: ChatDeterministicEventDelivery
+    method: enqueue!
+    sha: 42a077539e6363d3
+  - path: app/services/chat_deterministic_event_delivery.rb
+    owner: ChatDeterministicEventDelivery
+    method: record_delivery_failure!
+    sha: fb720242e7d6190c
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
+    method: scoped_event_for
+    sha: d27e2d2069722ade
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
+    method: finalize_scoped_event_delivery!
+    sha: 3e28c4109f645e91
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
+    method: finalize_interrupted_scoped_event!
+    sha: 55521fa8c48ca6d0
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
+    method: fail_scoped_event_delivery!
+    sha: 4b6ad93b67a079dd
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
+    method: discard_scoped_event_assistant_messages!
+    sha: 25af13fe592bb533
+  - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
+    owner: ChatScopedEventDeliveryReconcilerJob
+    method: perform
+    sha: 827e799404c02d62
+  - path: app/jobs/chat_scoped_event_retry_failed_job.rb
+    owner: ChatScopedEventRetryFailedJob
+    method: perform
+    sha: bde6998e6a3c77c3
+  - path: app/jobs/chat_scoped_event_evaluator_job.rb
+    owner: ChatScopedEventEvaluatorJob
+    method: perform
+    sha: cbf4ee944fefe296
+  - path: app/services/chat_scoped_event_wakeup.rb
+    owner: ChatScopedEventWakeup
+    method: call
+    sha: 2a477a62e6b31023
 - model: CascadeReplay.lean
   mirrors:
   - path: app/services/work_engine/repair_executor.rb
