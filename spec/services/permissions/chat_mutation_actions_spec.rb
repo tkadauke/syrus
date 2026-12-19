@@ -39,7 +39,7 @@ RSpec.describe Permissions::ChatMutationActions do
 
     allowed = %w[
       withdraw_pending_action set_bookmark rename_chat pin_chat unpin_chat
-      suggest_next_step ask_user_question mark_goal_completed mark_goal_blocked
+      suggest_next_step ask_user_question dismiss_chat_event mark_goal_completed mark_goal_blocked
       update_pinned_context remove_pinned_context
     ]
     allowed.each { |name| expect(entries.fetch(name).descriptor.defaults.values.uniq).to eq([ :allow ]) }

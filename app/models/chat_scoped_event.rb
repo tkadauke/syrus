@@ -1,5 +1,6 @@
 class ChatScopedEvent < ApplicationRecord
-  DELIVERY_STATES = %w[pending delivered].freeze
+  DELIVERY_STATES = %w[pending enqueued delivered dismissed failed].freeze
+  DELIVERY_KINDS = %w[evaluated deterministic].freeze
   EVALUATOR_STATES = %w[pending running completed failed].freeze
   MAX_DEDUPE_KEY_LENGTH = 255
   MAX_SOURCE_KIND_LENGTH = 100
@@ -11,10 +12,13 @@ class ChatScopedEvent < ApplicationRecord
   belongs_to :epic, optional: true
   belongs_to :proposal, class_name: "ChatProposal", optional: true
   belongs_to :chat_message, optional: true
+  belongs_to :chat_wakeup, optional: true
 
   validates :source_kind, presence: true, length: { maximum: MAX_SOURCE_KIND_LENGTH }
   validates :delivery_state, presence: true, inclusion: { in: DELIVERY_STATES }
   validates :evaluator_state, presence: true, inclusion: { in: EVALUATOR_STATES }
+  validates :delivery_kind, inclusion: { in: DELIVERY_KINDS }, allow_nil: true,
+    if: -> { has_attribute?(:delivery_kind) }
   validates :dedupe_key, length: { maximum: MAX_DEDUPE_KEY_LENGTH }, allow_nil: true
   validates :payload, presence: true
 
@@ -28,6 +32,10 @@ class ChatScopedEvent < ApplicationRecord
   def delivered?
     delivery_state == "delivered"
   end
+
+  def deterministic? = has_attribute?(:delivery_kind) && delivery_kind == "deterministic"
+  def dismissed? = delivery_state == "dismissed"
+  def terminal_delivery? = delivery_state.in?(%w[delivered dismissed])
 
   def evaluator_pending?
     evaluator_state == "pending"
@@ -135,11 +143,27 @@ class ChatScopedEvent < ApplicationRecord
   end
 
   def mark_delivered!(chat_message:)
-    update!(
+    attributes = {
       delivery_state: "delivered",
       delivered_at: Time.current,
       chat_message: chat_message
-    )
+    }
+    attributes[:delivery_error] = nil if has_attribute?(:delivery_error)
+    update!(attributes)
+  end
+
+  def mark_dismissed!(reason:)
+    attributes = { delivery_state: "dismissed" }
+    attributes[:dismissed_at] = Time.current if has_attribute?(:dismissed_at)
+    attributes[:dismissal_reason] = reason if has_attribute?(:dismissal_reason)
+    attributes[:delivery_error] = nil if has_attribute?(:delivery_error)
+    update!(attributes)
+  end
+
+  def mark_delivery_failed!(error)
+    attributes = { delivery_state: "failed" }
+    attributes[:delivery_error] = error.to_s.safe_byteslice(0, 2_000) if has_attribute?(:delivery_error)
+    update!(attributes)
   end
 
   private
