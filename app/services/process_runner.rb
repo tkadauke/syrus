@@ -722,6 +722,9 @@ class ProcessRunner
     @on_spawned_process = on_spawned_process
     @workload_policy = workload_policy
     @initial_resource_attribution = resource_attribution.deep_stringify_keys
+    if @chat_session&.current_turn_message_id.present?
+      @initial_resource_attribution["chat_turn_message_id"] = @chat_session.current_turn_message_id
+    end
     if @workload_policy&.respond_to?(:runtime_image_digest) && @workload_policy.runtime_image_digest.present?
       @initial_resource_attribution["runtime_image_digest"] = @workload_policy.runtime_image_digest
     end
