@@ -287,6 +287,7 @@ class McpToolRegistry
         mutation_chat(Mcp::Tools::UnpinChatTool, mutation: true, default_policy: :allow),
         mutation_chat(Mcp::Tools::SuggestNextStepTool, mutation: true, default_policy: :allow),
         mutation_chat(Mcp::Tools::AskUserQuestionTool, mutation: true, default_policy: :allow),
+        mutation_chat(Mcp::Tools::DismissChatEventTool, mutation: true, default_policy: :allow, ungated: true),
         mutation_chat(Mcp::Tools::MarkGoalCompletedTool, mutation: true, default_policy: :allow),
         mutation_chat(Mcp::Tools::MarkGoalBlockedTool, mutation: true, default_policy: :allow),
         mutation_chat(Mcp::Tools::StartLoopTool, mutation: true, default_policy: :allow),

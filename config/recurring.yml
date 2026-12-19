@@ -79,6 +79,10 @@ default: &default
     class: ChatScopedEventRetryFailedJob
     queue: low_priority_maintenance
     schedule: every 5 minutes
+  reconcile_deterministic_chat_scoped_event_delivery:
+    class: ChatScopedEventDeliveryReconcilerJob
+    queue: low_priority_maintenance
+    schedule: every 5 minutes
   flush_observability_events:
     class: FlushObservabilityEventsJob
     queue: low_priority_maintenance

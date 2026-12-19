@@ -2,7 +2,7 @@ class ChatWorkEvents
   SEVERITIES = %w[info warning critical].freeze
 
   class << self
-    def publish!(kind:, severity:, subject:, repository: nil, job: nil, epic: nil, proposal: nil, workflow: nil, run: nil, pr_number: nil, actor: nil, summary:, details: nil, dedupe_key: nil)
+    def publish!(kind:, severity:, subject:, repository: nil, job: nil, epic: nil, proposal: nil, workflow: nil, run: nil, pr_number: nil, actor: nil, summary:, details: nil, dedupe_key: nil, deterministic: false)
       recipients = ChatScopedEventRecipients.new(
         repository: repository,
         job: job,
@@ -32,14 +32,15 @@ class ChatWorkEvents
           repository: recipients.repository,
           job: recipients.job,
           epic: recipients.epic,
-          proposal: recipients.proposal
+          proposal: recipients.proposal,
+          deterministic: deterministic
         )
       end
     end
 
     private
 
-    def publish_for_chat!(chat, event, repository:, job:, epic:, proposal:)
+    def publish_for_chat!(chat, event, repository:, job:, epic:, proposal:, deterministic:)
       scoped_event = nil
       created = false
       now = Time.current
@@ -55,10 +56,18 @@ class ChatWorkEvents
           dedupe_key: event["dedupe_key"]
         )
         created = scoped_event.previously_new_record?
+        if deterministic && scoped_event.has_attribute?(:delivery_kind) && scoped_event.delivery_kind != "deterministic"
+          scoped_event.update!(delivery_kind: "deterministic", evaluator_state: "completed",
+            evaluator_result: { "decision" => "live_agent", "reason" => "Deterministic Job outcome" }, evaluated_at: now)
+        end
       end
       return unless created
 
-      ChatScopedEventEvaluatorJob.perform_later(scoped_event.id, chat.id)
+      if deterministic
+        ChatDeterministicEventDelivery.enqueue!(scoped_event)
+      else
+        ChatScopedEventEvaluatorJob.perform_later(scoped_event.id, chat.id)
+      end
 
       scoped_event
     end

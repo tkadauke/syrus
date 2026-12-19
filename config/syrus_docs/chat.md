@@ -385,6 +385,21 @@ collapsed; Epics with failed or attention-marked Jobs start expanded. Epic and
 Job slugs retain their entity preview, copy, and navigation interactions, and
 long Job lists scroll inside a bounded popover. Unread messages use the existing
 bold title without a separate dot.
+
+### Confirmed-proposal Job outcomes
+
+Meaningful outcomes for a Job created from a confirmed proposal automatically
+start a turn in each originating chat. This includes becoming ready for review,
+implementation or landing failure, successful landing, and abnormal closure.
+Routine scheduling and progress states do not start turns. These outcome turns
+go directly to the normal live chat agent rather than through ambient-event
+relevance filtering. The agent first checks current Job state, then responds or
+acts normally when useful. If the full conversation shows that the outcome is
+irrelevant, the agent can explicitly dismiss that one event; dismissal is
+recorded but adds no visible assistant response. Future subscription features
+may widen the watched transitions, but are not required for this baseline
+delivery behavior.
+
 The sidebar settings can filter the paginated list to unread chats. The chat
 currently open remains visible after it is marked read and drops out when the
 operator navigates away.

@@ -91,7 +91,7 @@ module RecordsStateTransitions
     metadata = StateTransition.transition_metadata_for(self)
     metadata["reason_key"] = reason_key if reason_key.present?
 
-    StateTransition.create!(
+    transition = StateTransition.create!(
       subject: self,
       from_state: from,
       to_state: to,
@@ -101,6 +101,7 @@ module RecordsStateTransitions
       run_id: StateTransition.current_run_id,
       metadata: metadata
     )
+    @last_recorded_state_transition_id = transition.id
   rescue StandardError => e
     # An audit-write failure must not roll back the state machine.
     # The transition still happened; we just don't have a record.
@@ -108,5 +109,9 @@ module RecordsStateTransitions
       "[state_transition] failed to record #{self.class.name}##{id} " \
       "#{aasm.from_state} → #{aasm.to_state}: #{e.class}: #{e.message}"
     )
+  end
+
+  def last_recorded_state_transition_id
+    @last_recorded_state_transition_id
   end
 end

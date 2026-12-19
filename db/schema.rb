@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_151912) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_143619) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -907,11 +907,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_151912) do
     t.text "evaluator_error"
     t.datetime "evaluated_at"
     t.integer "evaluator_attempts", default: 0, null: false
+    t.string "delivery_kind"
+    t.integer "chat_wakeup_id"
+    t.datetime "dismissed_at"
+    t.text "dismissal_reason"
+    t.text "delivery_error"
     t.index ["chat_message_id"], name: "index_chat_scoped_events_on_chat_message_id"
     t.index ["chat_session_id", "created_at", "id"], name: "idx_chat_scoped_events_session_created_id"
     t.index ["chat_session_id", "dedupe_key"], name: "idx_chat_scoped_events_dedupe", unique: true
     t.index ["chat_session_id", "delivery_state", "created_at"], name: "idx_chat_scoped_events_delivery"
     t.index ["chat_session_id"], name: "index_chat_scoped_events_on_chat_session_id"
+    t.index ["chat_wakeup_id"], name: "index_chat_scoped_events_on_chat_wakeup_id"
     t.index ["created_at", "id"], name: "idx_chat_scoped_events_recent_observability"
     t.index ["epic_id"], name: "index_chat_scoped_events_on_epic_id"
     t.index ["evaluator_state", "created_at"], name: "idx_chat_scoped_events_evaluator"

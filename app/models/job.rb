@@ -1004,6 +1004,7 @@ class Job < ApplicationRecord
   after_update_commit :publish_job_closed_event, if: :saved_change_to_closed?
   after_update_commit :publish_job_approved_event, if: :saved_change_to_approved?
   after_update_commit :publish_job_state_changed_event, if: :state_changed_in_transaction?
+  after_update_commit :publish_deterministic_chat_outcome, if: :state_changed_in_transaction?
   after_update_commit :cancel_queued_chat_pending_actions, if: :saved_change_to_closed?
   after_update_commit :finish_stale_work_units_after_close, if: :saved_change_to_closed?
   after_update_commit :cancel_stale_work_intents_after_close, if: :saved_change_to_closed?
@@ -1256,6 +1257,37 @@ class Job < ApplicationRecord
   def publish_job_state_changed_event
     previous, current = saved_change_to_state
     Syrus::Events.publish("job.state_changed", **domain_event_payload.merge(previous_state: previous, state: current))
+  end
+
+  def publish_deterministic_chat_outcome
+    transition = StateTransition.find_by(id: last_recorded_state_transition_id, subject: self)
+    return unless transition && transition.to_state == state
+
+    outcome = ChatJobOutcome.for(job: self, transition: transition)
+    return unless outcome
+
+    ChatWorkEvents.publish!(
+      kind: outcome.kind,
+      severity: outcome.severity,
+      subject: outcome.subject,
+      repository: repository,
+      job: self,
+      summary: outcome.summary,
+      details: {
+        "job_id" => id,
+        "job_slug" => slug,
+        "from_state" => transition.from_state,
+        "to_state" => transition.to_state,
+        "closure_reason" => closure_reason,
+        "landing_failure_reason" => landing_failure_reason,
+        "landing_failure_code" => landing_failure_code,
+        "state_transition_id" => transition.id
+      }.compact,
+      dedupe_key: "job-transition:#{transition.id}",
+      deterministic: true
+    )
+  rescue StandardError => error
+    Rails.logger.error("[Job] deterministic chat outcome publication failed job_id=#{id}: #{error.class}: #{error.message}")
   end
 
   # The stored reason under its current registry name. Rows written before a

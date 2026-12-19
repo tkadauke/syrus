@@ -10,13 +10,20 @@ class ChatScopedEventWakeup
   end
 
   def call
-    return unless ACTIONABLE_DECISIONS.include?(@evaluator_result["decision"].to_s)
-    return if @event.delivered?
+    decision = @evaluator_result["decision"].to_s
+    if decision == "no_op"
+      @event.mark_dismissed!(reason: @evaluator_result["reason"].to_s.presence || "Ambient event evaluator found no useful response.") unless @event.terminal_delivery?
+      return
+    end
+    return unless ACTIONABLE_DECISIONS.include?(decision)
+    return if @event.terminal_delivery?
+    return @event.chat_wakeup if @event.delivery_state == "enqueued" && @event.has_attribute?(:chat_wakeup_id) && @event.chat_wakeup
 
     wakeup = nil
     ChatScopedEvent.transaction(requires_new: true) do
       locked_event = ChatScopedEvent.lock.find(@event.id)
-      next if locked_event.delivered?
+      next if locked_event.terminal_delivery?
+      next if locked_event.delivery_state == "enqueued" && locked_event.has_attribute?(:chat_wakeup_id) && locked_event.chat_wakeup
 
       wakeup = @chat_session.wakeups.create!(
         user: @chat_session.user,
@@ -24,7 +31,10 @@ class ChatScopedEventWakeup
         fire_at: Time.current,
         metadata: metadata_for(locked_event)
       )
-      locked_event.mark_delivered!(chat_message: nil)
+      attributes = { delivery_state: "enqueued" }
+      attributes[:delivery_kind] = "evaluated" if locked_event.has_attribute?(:delivery_kind)
+      attributes[:chat_wakeup_id] = wakeup.id if locked_event.has_attribute?(:chat_wakeup_id)
+      locked_event.update!(attributes)
     end
     wakeup
   end
