@@ -523,10 +523,14 @@ interaction never races an operator who is looking at the same session;
 browser sessions use the semantic `browser_click`, `browser_fill`,
 `browser_hover`, `browser_press_key`, `browser_drag`, `browser_drop`, and
 `browser_file_upload` tools with stable references returned by
-`browser_snapshot`. The older `runtime_input` browser event shape remains only
-as a deprecated compatibility adapter onto those same Playwright-backed
-operations; it is not a second input engine. Non-browser providers continue to
-use `runtime_input` with their advertised event types;
+`browser_snapshot`. The `runtime_input` browser event shape is a compatibility
+adapter onto those same Playwright-backed operations, not a second input
+engine. It is also the provider-neutral path for advertised viewport
+capabilities: with an input lease,
+`{"type":"resize","width":390,"height":844}` sets exact CSS-pixel dimensions,
+while `{"type":"emulate",...}` applies Browser's emulation fields. Clients can
+confirm the dimensions with structural inspection and screenshot read-back.
+Non-browser providers continue to use `runtime_input` with their advertised event types;
 chat tool cards show input delivery errors and provider event details, while
 typed text is masked by default and can only be revealed with an explicit
 control. The input audit kept in run logs and sent to the Runtime panel

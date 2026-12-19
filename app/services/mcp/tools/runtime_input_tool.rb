@@ -15,6 +15,11 @@ module Mcp::Tools
       sessions it started automatically, unless an operator or another
       agent has taken control. Defaults to the chat's primary active session
       when `session_id` is omitted.
+
+      Providers may also expose leased viewport mutations through this tool.
+      Browser sessions accept { "type": "resize", "width": 390,
+      "height": 844 } and { "type": "emulate", ... } when those operations
+      appear in the session's `capabilities.viewport` list.
     DESC
 
     input_schema(
@@ -26,7 +31,9 @@ module Mcp::Tools
                        "e.g. { \"type\": \"click\", \"target\": \"e3\" }, " \
                        "{ \"type\": \"fill\", \"target\": \"e4\", \"text\": \"name@example.com\" }, " \
                        "or { \"type\": \"key\", \"key\": \"Enter\" }. Terminal sessions may use " \
-                       "{ \"type\": \"key\", \"key\": \"Ctrl+C\" }."
+                       "{ \"type\": \"key\", \"key\": \"Ctrl+C\" }. Browser viewport mutations use " \
+                       "{ \"type\": \"resize\", \"width\": 390, \"height\": 844 } or " \
+                       "{ \"type\": \"emulate\", \"preset\": \"iphone-15-pro\" }."
         }
       },
       required: %w[event]

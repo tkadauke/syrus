@@ -314,6 +314,66 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
       SyrusBrowser::SessionRegistry.reset!
     end
 
+    it "delivers advertised resize events idempotently at mobile and desktop dimensions" do
+      browser_session = instance_double(SyrusBrowser::Session, call_tool: { "result" => { "content" => [] } })
+      SyrusBrowser::SessionRegistry.session_factory = ->(_key) { browser_session }
+      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check responsive layouts")
+
+      [ [ 390, 844 ], [ 390, 844 ], [ 1440, 900 ] ].each do |width, height|
+        result = provider.input(runtime_session.id, {
+          type: "resize", width: width, height: height, "_runtime_control_owner" => "agent"
+        })
+        expect(result).to include(error: false, delivered: true)
+      end
+
+      expect(browser_session).to have_received(:call_tool)
+        .with(name: "browser_resize", arguments: { "width" => 390, "height" => 844 }).twice
+      expect(browser_session).to have_received(:call_tool)
+        .with(name: "browser_resize", arguments: { "width" => 1440, "height" => 900 })
+    ensure
+      SyrusBrowser::SessionRegistry.reset!
+    end
+
+    it "delivers advertised emulation events through the authoritative emulation tool" do
+      encoded = Base64.strict_encode64(JSON.generate(
+        viewport: { width: 393, height: 852 }, device_scale_factor: 3,
+        is_mobile: true, has_touch: true, user_agent: "", safe_area_insets: { top: 0, right: 0, bottom: 0, left: 0 },
+        color_scheme: nil, reduced_motion: nil
+      ))
+      browser_session = instance_double(SyrusBrowser::Session, call_tool: {
+        "result" => { "content" => [ { "type" => "text", "text" => "#{SyrusBrowser::EmulateTool::STATE_MARKER}#{encoded}" } ] }
+      })
+      SyrusBrowser::SessionRegistry.session_factory = ->(_key) { browser_session }
+      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check mobile emulation")
+
+      result = provider.input(runtime_session.id, {
+        type: "emulate", preset: "iphone-15-pro", "_runtime_control_owner" => "agent"
+      })
+
+      expect(result).to include(error: false, delivered: true)
+      expect(browser_session).to have_received(:call_tool).with(
+        name: "browser_run_code_unsafe", arguments: { "code" => include('"width":393', '"height":852') }
+      )
+    ensure
+      SyrusBrowser::SessionRegistry.reset!
+    end
+
+    it "rejects malformed resize events without mutating the browser" do
+      browser_session = instance_double(SyrusBrowser::Session, call_tool: { "result" => { "content" => [] } })
+      SyrusBrowser::SessionRegistry.session_factory = ->(_key) { browser_session }
+      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check responsive layouts")
+
+      result = provider.input(runtime_session.id, {
+        type: "resize", width: 390.5, height: 844, "_runtime_control_owner" => "agent"
+      })
+
+      expect(result).to include(error: true, delivered: false)
+      expect(result[:content].first[:text]).to include("width must be an integer between 1 and 10000")
+      expect(browser_session).not_to have_received(:call_tool)
+    ensure
+      SyrusBrowser::SessionRegistry.reset!
+    end
+
     it "delivers coordinate pointer input through Playwright's mouse and records it on the lease" do
       browser_session = instance_double(SyrusBrowser::Session, call_tool: { "result" => { "content" => [] } })
       SyrusBrowser::SessionRegistry.session_factory = ->(_key) { browser_session }
