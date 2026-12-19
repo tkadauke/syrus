@@ -74,8 +74,10 @@ RSpec.describe Syrus::SchemaCache do
       expect(ActiveRecord::ConnectionAdapters::SchemaReflection.check_schema_cache_dump_version).to be(true)
       path = File.join(@dir, "schema_cache.yml")
       dump_primary(path)
-      current = pool.with_connection(&:schema_version)
-      File.write(path, File.read(path).sub(/version: '?#{current}'?/, "version: '20000101000000'"))
+      contents = File.read(path)
+      stale_contents = contents.sub(/^(\s*version:).*$/, "\\1 '20000101000000'")
+      expect(stale_contents).not_to eq(contents)
+      File.write(path, stale_contents)
 
       reflection = ActiveRecord::ConnectionAdapters::SchemaReflection.new(path)
       expect { reflection.load!(pool) }.to output(/Ignoring .*schema_cache\.yml because it has expired/).to_stderr
