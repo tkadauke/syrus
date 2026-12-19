@@ -1256,15 +1256,18 @@ class ChatTurnJob < ApplicationJob
       return
     end
 
-    assistant_message = current_turn_scoped_event_assistant_messages.last
-    if result&.success? && assistant_message
+    if result&.success?
       @scoped_event.with_lock do
-        delivered = @scoped_event.mark_delivered!(chat_message: assistant_message)
-        winning_message_id = delivered ? assistant_message.id : @scoped_event.chat_message_id
-        discard_scoped_event_assistant_messages!(except_id: winning_message_id)
+        assistant_message = current_turn_scoped_event_assistant_messages.last
+        if assistant_message
+          delivered = @scoped_event.mark_delivered!(chat_message: assistant_message)
+          winning_message_id = delivered ? assistant_message.id : @scoped_event.chat_message_id
+          discard_scoped_event_assistant_messages!(except_id: winning_message_id)
+        else
+          discard_scoped_event_assistant_messages!(except_id: @scoped_event.chat_message_id)
+          @scoped_event.mark_delivery_failed!("live agent completed without a visible response or explicit dismissal") unless @scoped_event.terminal_delivery?
+        end
       end
-    elsif result&.success?
-      fail_scoped_event_delivery!("live agent completed without a visible response or explicit dismissal")
     else
       fail_scoped_event_delivery!(result&.final_text.presence || "live agent delivery failed")
     end
