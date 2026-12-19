@@ -3,6 +3,23 @@
 # root, model names to this directory. When a hash goes stale, review the
 # model, then run `bin/formal-mirrors --update`.
 models:
+- model: MainBranchHealthModel/OneRecord.lean
+  conformance:
+    mode: none
+    reason: The model proves the lock protocol over all writer interleavings; the model spec exercises the concurrent Ruby protocol directly.
+  mirrors:
+  - path: app/models/main_branch_health/health_check.rb
+    owner: HealthCheck
+    method: self.record_ci_poll
+    sha: 23f23fbca1fbe545
+  - path: app/models/main_branch_health/health_check.rb
+    owner: HealthCheck
+    method: self.record_grader_workflow
+    sha: d4351659f1b8c35b
+  - path: app/models/main_branch_health/health_check.rb
+    owner: HealthCheck
+    method: self.with_health_record_lock
+    sha: 38a71710cab5e691
 - model: MainBranchHealthModel/Verdict.lean
   conformance:
     mode: fixture
