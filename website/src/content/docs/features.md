@@ -2561,15 +2561,22 @@ successful validation and persistence stay silent, while failed validation,
 exhausted retries, or the one-hour deadline produce one warning without
 discarding either side. Worker-local checkouts are disposable and are
 re-cloned from the durable remote when lost.
-Renaming a coworker moves its home branch while no turn is running. Deleting
-one archives that branch under `coworkers/archived/` and releases the handle
-for reuse. From any main or side coworker chat, `run_coworker_job` launches
-immediate one-off background work and returns a receipt naming its Job,
-Workflow, and destination chat. Its result card, workspace conflict state, and
-optional follow-up turn return only to the chat that launched it. A deleted,
-archived, or unrelated destination fails delivery explicitly and never falls
-back to the main chat. Use `manage_coworker_schedule` for persistent schedules,
-whose results continue to belong to the main chat; chat wakeups only schedule
+Renaming a coworker moves its home branch while no turn is running. An owner
+can delete an idle coworker from the **Danger zone** on its page after typing
+the coworker's handle to confirm. Syrus archives every main, side, and mention
+chat so it stays readable under the former coworker's name and handle, retires
+the handle permanently, removes the coworker's schedules, and keeps the home
+branch under `coworkers/archived/<handle>-<date>`. Deletion waits while a chat
+turn or background run is active, or while a message or delivery is queued;
+the confirmation dialog identifies the work that must finish first.
+
+From any main or side coworker chat, `run_coworker_job` launches immediate
+one-off background work and returns a receipt naming its Job, Workflow, and
+destination chat. Its result card, workspace conflict state, and optional
+follow-up turn return only to the chat that launched it. A deleted, archived,
+or unrelated destination fails delivery explicitly and never falls back to the
+main chat. Use `manage_coworker_schedule` for persistent schedules, whose
+results continue to belong to the main chat; chat wakeups only schedule
 chat-local timing and do not run worker Jobs.
 
 Background work posts the agent's final Markdown result, duration, and cost,
