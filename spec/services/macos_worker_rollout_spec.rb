@@ -119,6 +119,32 @@ RSpec.describe MacosWorkerRollout do
     end
   end
 
+  it "continues with another worker after a vanished worker's drain failed" do
+    travel_to(now) do
+      failed = MacosWorkerDrain.create!(
+        worker_storage_key: "storage-a",
+        hostname: "mac-mini-a",
+        state: "failed",
+        drain_started_at: now - 20.minutes,
+        failed_at: now - 1.minute,
+        last_error: "Worker heartbeat is stale or missing.",
+        desired_git_sha: "newsha",
+        desired_version: desired_version
+      )
+      mac_worker(hostname: "mac-mini-b")
+      sample(hostname: "mac-mini-b", storage_key: "storage-b")
+
+      result = described_class.advance!(desired_version: desired_version, now: now)
+
+      expect(result.state).to eq("updating")
+      expect(result.drain.worker_storage_key).to eq("storage-b")
+      expect(failed.reload).to have_attributes(
+        state: "failed",
+        last_error: "Worker heartbeat is stale or missing."
+      )
+    end
+  end
+
   it "allows forced termination to move an active worker into update" do
     travel_to(now) do
       job = Factories.job
