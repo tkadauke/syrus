@@ -25,8 +25,7 @@ module Api
             return render_error("not_configured", I18n.t("api.platform_identities.not_configured", platform: platform.titleize), status: :unprocessable_entity)
           end
 
-          token = Rails.application.message_verifier(:platform_linking)
-            .generate({ "user_id" => Current.user.id, "platform" => platform }, expires_in: 15.minutes)
+          token = PlatformIdentityLinking.generate(user: Current.user, platform: platform)
 
           render json: {
             token: token,
