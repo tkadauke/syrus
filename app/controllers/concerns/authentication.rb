@@ -58,11 +58,15 @@ module Authentication
 
     def identity_recently_confirmed?
       confirmed_at = session[:identity_confirmed_at]
-      confirmed_at.present? && Time.zone.at(confirmed_at.to_i) >= SUDO_MODE_WINDOW.ago
+      confirmed_user_id = session[:identity_confirmed_user_id]
+      confirmed_at.present? &&
+        confirmed_user_id.to_i == Current.user&.id &&
+        Time.zone.at(confirmed_at.to_i) >= SUDO_MODE_WINDOW.ago
     end
 
     def confirm_identity
       session[:identity_confirmed_at] = Time.current.to_i
+      session[:identity_confirmed_user_id] = Current.user.id
     end
 
     def require_recent_identity_confirmation
