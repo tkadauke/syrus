@@ -48,7 +48,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   ]
     .filter(Boolean)
     .join("\n\n")
-  const actionLabel = operatorDirected && action ? t("retry_with") : t(ACTION_KEYS[decision.recommended_action])
+  const actionLabel = operatorDirected ? t("retry_with") : t(ACTION_KEYS[decision.recommended_action])
   const blocker = decision.mode === "failed_step" ? payload.actions.retry_failed_step_blocker : null
   const workflowLabel = decision.evidence.source_workflow_id ? `WF-${decision.evidence.source_workflow_id}` : null
 
@@ -85,7 +85,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
           <p className="text-sm font-medium text-text-primary">
             {operatorDirected ? t("recovery_available_options") : t("recovery_next_step", { action: actionLabel })}
           </p>
-          {nonActionable ? (
+          {operatorDirected && !action ? null : nonActionable ? (
             <span className="text-sm font-medium text-text-secondary">{actionLabel}</span>
           ) : (
             <Button disabled={!payload.actions.can_write || !action || command.isPending} onClick={() => setDialogOpen(true)} variant="primary">

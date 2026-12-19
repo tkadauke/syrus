@@ -253,7 +253,7 @@ describe("RecoveryCard", () => {
     )
 
     expect(screen.getByText("No recovery option is available for this failure.")).toBeVisible()
-    expect(screen.queryByRole("button", { name: "Retry with ..." })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
   })
 
   it("explains permission-disabled operator-directed recovery", () => {
@@ -269,13 +269,14 @@ describe("RecoveryCard", () => {
             explanation: "No automatic recovery is declared.",
             evidence: {}
           },
-          retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/restart" }
+          recovery_action: null,
+          retry_implementation_action: null
         })}
       />
     )
 
     expect(screen.getByText(/do not have permission/)).toBeVisible()
-    expect(screen.getByRole("button", { name: "Retry with ..." })).toBeDisabled()
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
     expect(screen.queryByText("No recovery option is available for this failure.")).not.toBeInTheDocument()
   })
 
