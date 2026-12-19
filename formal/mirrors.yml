@@ -2337,7 +2337,7 @@ models:
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: acquire_run_execution!
-    sha: c8567d9559774721
+    sha: 9d29bcd4c5b5d169
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: claim_queued_run!

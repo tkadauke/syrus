@@ -60,34 +60,36 @@ class MacosWorkerRollout
   attr_reader :desired_version, :worker_storage_key, :hostname, :now
 
   def settle_drain!(drain)
-    worker = worker_for_drain(drain)
-    active_count = active_run_count(drain)
-    return fail_drain!(drain, "Worker heartbeat is stale or missing.") unless worker
-    return fail_drain!(drain, updater_failure_message(worker)) if updater_failed?(worker)
+    drain.with_lock do
+      worker = worker_for_drain(drain)
+      active_count = active_run_count(drain)
+      return fail_drain!(drain, "Worker heartbeat is stale or missing.") unless worker
+      return fail_drain!(drain, updater_failure_message(worker)) if updater_failed?(worker)
 
-    if active_count.positive? && !drain.force_termination_requested?
-      drain.update!(state: MacosWorkerDrain::DRAINING, hostname: worker.hostname, worker_storage_key: worker_storage_key_for(worker))
-      return result("waiting_for_active_work", worker: worker_payload(worker), drain: drain, active_run_count: active_count, message: "Waiting for active work to finish.")
+      if active_count.positive? && !drain.force_termination_requested?
+        drain.update!(state: MacosWorkerDrain::DRAINING, hostname: worker.hostname, worker_storage_key: worker_storage_key_for(worker))
+        return result("waiting_for_active_work", worker: worker_payload(worker), drain: drain, active_run_count: active_count, message: "Waiting for active work to finish.")
+      end
+
+      unless worker_at_desired_version?(worker)
+        drain.update!(
+          state: MacosWorkerDrain::UPDATING,
+          hostname: worker.hostname,
+          worker_storage_key: worker_storage_key_for(worker),
+          update_started_at: drain.update_started_at || now
+        )
+        return fail_drain!(drain, "Worker did not heartbeat at the desired version before the update timeout.") if drain.update_started_at && drain.update_started_at < now - UPDATE_STALE_AFTER
+
+        return result("updating", worker: worker_payload(worker), drain: drain, active_run_count: active_count, message: "Worker is updating to the desired release.")
+      end
+
+      unless smoke_check_passed?(worker)
+        return fail_drain!(drain, "Worker heartbeat reached the desired version but did not advertise macOS capability and Xcode diagnostics.")
+      end
+
+      drain.update!(state: MacosWorkerDrain::COMPLETED, completed_at: now, last_error: nil)
+      result("completed", worker: worker_payload(worker), drain: drain, active_run_count: active_count, message: "Worker updated and passed capability smoke checks.")
     end
-
-    unless worker_at_desired_version?(worker)
-      drain.update!(
-        state: MacosWorkerDrain::UPDATING,
-        hostname: worker.hostname,
-        worker_storage_key: worker_storage_key_for(worker),
-        update_started_at: drain.update_started_at || now
-      )
-      return fail_drain!(drain, "Worker did not heartbeat at the desired version before the update timeout.") if drain.update_started_at && drain.update_started_at < now - UPDATE_STALE_AFTER
-
-      return result("updating", worker: worker_payload(worker), drain: drain, active_run_count: active_count, message: "Worker is updating to the desired release.")
-    end
-
-    unless smoke_check_passed?(worker)
-      return fail_drain!(drain, "Worker heartbeat reached the desired version but did not advertise macOS capability and Xcode diagnostics.")
-    end
-
-    drain.update!(state: MacosWorkerDrain::COMPLETED, completed_at: now, last_error: nil)
-    result("completed", worker: worker_payload(worker), drain: drain, active_run_count: active_count, message: "Worker updated and passed capability smoke checks.")
   end
 
   def create_next_drain
@@ -122,7 +124,7 @@ class MacosWorkerRollout
   end
 
   def active_drain
-    @active_drain ||= MacosWorkerDrain.where(state: %w[draining updating failed]).order(:created_at).first
+    @active_drain ||= MacosWorkerDrain.blocking_admission.order(:created_at).first
   end
 
   def selected_drain
