@@ -66,10 +66,12 @@ RSpec.describe "review artifact writes" do
       )
       alias_key = "adversarial_review_iterations"
       workflow.set_artifact!(alias_key, entries)
+      workflow.set_artifact!("coworker_review_iterations", entries)
       workflow.set_artifact!("unrelated", entries)
     RUBY
 
-    expect(direct_writes(source)).to eq([ 1, 2, 7 ])
+    expect(review_artifact_keys).to include("coworker_review_iterations")
+    expect(direct_writes(source)).to eq([ 1, 2, 7, 8 ])
   end
 
   it "keeps every application panel-review artifact write behind the locked helper" do
