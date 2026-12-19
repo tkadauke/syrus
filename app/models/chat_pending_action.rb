@@ -467,16 +467,24 @@ class ChatPendingAction < ApplicationRecord
   end
 
   def complete_confirmation!(record = nil, outcome: "applied", step: "Applied.")
-    updates = {
-      state: "confirmed",
-      confirmed_at: Time.current,
-      execution_status: outcome,
-      execution_step: step,
-      execution_error: nil,
-      execution_finished_at: Time.current
-    }
-    updates[:result] = record if record
-    update!(updates)
+    with_lock do
+      unless confirming?
+        return record_late_confirmation!(record, outcome:, step:) if stalled_confirmation_failure?
+
+        return false
+      end
+
+      updates = {
+        state: "confirmed",
+        confirmed_at: Time.current,
+        execution_status: outcome,
+        execution_step: step,
+        execution_error: nil,
+        execution_finished_at: Time.current
+      }
+      updates[:result] = record if record
+      update!(updates)
+    end
   end
 
   def complete_sequenced_confirmation!
@@ -556,9 +564,12 @@ class ChatPendingAction < ApplicationRecord
 
   def cancel!(user: nil)
     raise ActiveRecord::RecordNotFound, "pending action belongs to another user" if user && self.user != user
-    return false unless pending? || queued?
 
-    update!(state: "cancelled", cancelled_at: Time.current)
+    with_lock do
+      return false unless pending? || queued?
+
+      update!(state: "cancelled", cancelled_at: Time.current)
+    end
   end
 
   def dismiss!(user: nil)
@@ -593,11 +604,18 @@ class ChatPendingAction < ApplicationRecord
   # live work. Safe to call on anything: it answers false unless the action is
   # genuinely stuck.
   def fail_stalled_confirmation!
-    return false unless stalled_confirmation?
+    with_lock do
+      return false unless stalled_confirmation?
 
-    fail_confirmation!(ConfirmationStalled.new(
-      "confirmation stopped without recording an outcome; last progress was #{execution_step.presence || 'none'}"
-    ))
+      update!(
+        state: "failed",
+        execution_status: "failed",
+        execution_step: "Failed.",
+        execution_error: "#{ConfirmationStalled}: confirmation stopped without recording an outcome; " \
+          "last progress was #{execution_step.presence || 'none'}",
+        execution_finished_at: Time.current
+      )
+    end
   end
 
   def ensure_outcome_notification!
@@ -933,6 +951,29 @@ class ChatPendingAction < ApplicationRecord
     return true unless finalize
 
     complete_confirmation!(record, outcome: "partial", step: "Repair applied; final audit evidence could not be persisted.")
+    true
+  end
+
+  def stalled_confirmation_failure?
+    failed? && execution_error.to_s.start_with?(ConfirmationStalled.name)
+  end
+
+  def record_late_confirmation!(record, outcome:, step:)
+    finished_at = Time.current
+    updates = {
+      execution_status: "completed_after_timeout",
+      execution_step: "Completed after the confirmation timed out: #{step}",
+      execution_finished_at: finished_at
+    }
+    updates[:result] = record if record
+    update!(updates)
+    transitions.create!(
+      sequence: transitions.maximum(:sequence).to_i + 1,
+      event_type: "confirmation_completed_late",
+      from_state: state,
+      to_state: state,
+      metadata: { "outcome" => outcome, "step" => step, "completed_at" => finished_at.iso8601(6) }
+    )
     true
   end
 
