@@ -14,7 +14,8 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_19_210137) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_223327) do
+
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -521,7 +522,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_210137) do
     t.datetime "times_out_at"
     t.datetime "timed_out_at"
     t.datetime "withdrawn_at"
+    t.integer "chat_scoped_event_id"
     t.index ["answered_by_id"], name: "index_chat_agent_questions_on_answered_by_id"
+    t.index ["chat_scoped_event_id"], name: "index_chat_agent_questions_on_chat_scoped_event_id"
     t.index ["chat_session_id", "answered_at", "expired_at"], name: "idx_chat_agent_questions_active"
     t.index ["chat_session_id"], name: "index_chat_agent_questions_on_chat_session_id"
     t.index ["response_chat_session_id"], name: "index_chat_agent_questions_on_response_chat_session_id"

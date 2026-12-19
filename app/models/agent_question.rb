@@ -10,6 +10,7 @@ class AgentQuestion < ApplicationRecord
   belongs_to :chat_session, optional: true
   belongs_to :response_chat_session, class_name: "ChatSession", optional: true
   belongs_to :run, optional: true
+  belongs_to :chat_scoped_event, optional: true
   belongs_to :answered_by, class_name: "User", optional: true
   has_many :events, class_name: "AgentQuestionEvent", dependent: :destroy
 
