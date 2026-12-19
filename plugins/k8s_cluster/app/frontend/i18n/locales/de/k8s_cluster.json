@@ -69,6 +69,7 @@
   "credential_health_expiring": "Läuft bald ab — Ersatz einfügen",
   "credential_health_expired": "Abgelaufen — Ersatz einfügen",
   "credential_health_failed": "Erneuerung fehlgeschlagen — Ersatz einfügen oder erneut versuchen",
+  "credential_health_operator_action_required": "Aktualisierungstoken möglicherweise ungültig — Ersatz einfügen",
   "credential_health_unknown": "Ablauf unbekannt",
   "credential_health_legacy": "Alte Zugangsdaten",
   "credential_expires": "Läuft {{date}} ab",
