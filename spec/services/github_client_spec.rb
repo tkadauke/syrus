@@ -5,6 +5,41 @@ RSpec.describe GithubClient do
   let(:user) { Factories.user(github_token: "ghp_test_token") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
+  describe "#update_branch_ref" do
+    it "refuses a force update when the branch moved after the expected SHA was observed" do
+      Dir.mktmpdir("leased-ref-remote") do |remote|
+        Dir.mktmpdir("leased-ref-seed") do |seed|
+          system("git", "init", "--quiet", "--bare", remote, exception: true)
+          system("git", "init", "--quiet", "-b", "main", seed, exception: true)
+          system("git", "-C", seed, "config", "user.email", "spec@example.test", exception: true)
+          system("git", "-C", seed, "config", "user.name", "Spec", exception: true)
+          3.times do |index|
+            File.write(File.join(seed, "value"), index.to_s)
+            system("git", "-C", seed, "add", "value", exception: true)
+            system("git", "-C", seed, "commit", "--quiet", "-m", "commit #{index}", exception: true)
+          end
+          target_sha = `git -C #{Shellwords.escape(seed)} rev-parse HEAD~2`.strip
+          expected_sha = `git -C #{Shellwords.escape(seed)} rev-parse HEAD~1`.strip
+          concurrent_sha = `git -C #{Shellwords.escape(seed)} rev-parse HEAD`.strip
+          system("git", "-C", seed, "push", "--quiet", remote,
+                 "#{target_sha}:refs/syrus/checkpoints/runs/1",
+                 "#{concurrent_sha}:refs/heads/feature", exception: true)
+          allow(repository).to receive(:authenticated_push_url).with("ghp_test_token").and_return(remote)
+
+          client = described_class.new(user: user, repository: repository)
+          expect {
+            client.update_branch_ref(
+              repository.slug, "feature", target_sha,
+              expected_sha: expected_sha, source_ref: "refs/syrus/checkpoints/runs/1"
+            )
+          }.to raise_error(GithubClient::RefLeaseFailed, /moved since/)
+
+          expect(`git --git-dir=#{Shellwords.escape(remote)} rev-parse refs/heads/feature`.strip).to eq(concurrent_sha)
+        end
+      end
+    end
+  end
+
   describe "#close_pull_request" do
     it "is idempotent when GitHub reports that the PR is already closed or gone" do
       stub_request(:patch, "https://api.github.com/repos/acme/widgets/pulls/12")

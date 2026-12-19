@@ -250,27 +250,41 @@ class GithubClient
   end
 
   # Force-updates a branch ref to `sha`, but only while the branch still points
-  # at `expected_sha`. This is the GitHub-API equivalent of
+  # at `expected_sha`. This uses git's atomic equivalent of
   # `git push --force-with-lease=<branch>:<expected_sha>`, and exists so a
   # branch can be republished from a commit that is already on the remote (a
-  # RunCheckpoint ref) without a local clone -- workspaces are node-local, so
-  # requiring one makes the operation depend on which worker happens to run it.
+  # RunCheckpoint ref) without the workflow's local clone -- workspaces are
+  # node-local, so requiring that clone makes the operation depend on which
+  # worker happens to run it.
   #
   # Raises RefLeaseFailed when the branch moved since `expected_sha` was
   # observed, so a concurrent push is never silently overwritten.
   class RefLeaseFailed < StandardError; end
 
-  def update_branch_ref(repo_slug, branch_name, sha, expected_sha:)
-    current = branch_head_sha(repo_slug, branch_name)
-    if current.blank?
-      raise RefLeaseFailed, "#{repo_slug}@#{branch_name} no longer exists on the remote"
-    end
-    unless current == expected_sha
-      raise RefLeaseFailed,
-            "#{repo_slug}@#{branch_name} moved to #{current[0, 12]} since #{expected_sha.to_s[0, 12]} was observed"
-    end
+  def update_branch_ref(repo_slug, branch_name, sha, expected_sha:, source_ref:)
+    raise ArgumentError, "repository is required for a leased ref update" unless @repository
 
-    track_rate_limits { @client.update_ref(repo_slug, "heads/#{branch_name}", sha, true) }
+    Dir.mktmpdir("syrus-ref-lease") do |path|
+      git = GitRunner.new
+      git.run("init", "--quiet", path)
+      GithubAuthenticatedGit.run(
+        repository: @repository, user: @user, git: git, operation_type: "git_update_branch_ref"
+      ) do |url|
+        git.run("fetch", "--no-tags", url, source_ref, chdir: path)
+        fetched_sha = git.run("rev-parse", "FETCH_HEAD", chdir: path).strip
+        raise RefLeaseFailed, "#{repo_slug}@#{source_ref} moved away from #{sha.to_s[0, 12]}" unless fetched_sha == sha
+
+        git.run(
+          "push", "--force-with-lease=refs/heads/#{branch_name}:#{expected_sha}",
+          url, "FETCH_HEAD:refs/heads/#{branch_name}", chdir: path
+        )
+      end
+    rescue GitRunner::GitError => e
+      raise unless "#{e.message}\n#{e.output}".match?(/stale info|rejected.*stale/i)
+
+      raise RefLeaseFailed,
+            "#{repo_slug}@#{branch_name} moved since #{expected_sha.to_s[0, 12]} was observed (#{e.message})"
+    end
     true
   end
 
