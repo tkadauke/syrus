@@ -78,8 +78,45 @@ def autosaveCases : List AutosaveAcceptInput :=
 def autosaveAcceptModel : Model :=
   Model.ofFn "design_doc_autosave_accept" .fixture autosaveAccept autosaveCases
 
+/-! ## `design_doc_accept_original`: the original-text guard -/
+
+structure AcceptOriginalInput where
+  marked : Bool
+  original : List Nat
+  current : List Nat
+  deriving ToJson, FromJson
+
+structure AcceptOriginalOutput where
+  state : String
+  applied : Bool
+  visible : String
+  replaced : Option String
+  deriving ToJson, FromJson, BEq
+
+def acceptOriginal (i : AcceptOriginalInput) : AcceptOriginalOutput :=
+  -- Markers locate the current range exactly. An unmarked autosave is bound
+  -- to the full visible body captured at creation; this fixture varies only
+  -- the selected range, so the digest matches exactly when the texts match.
+  let rangeValid := i.marked || i.current = i.original
+  let result := review rangeValid [0] i.current [1] i.original proposed
+  { state := if result.state = .accepted then "accepted" else "stale",
+    applied := result.state = .accepted,
+    visible := String.join (result.body.map letter),
+    replaced := result.replaced.map fun text => String.join (text.map letter) }
+
+/-- Both Ruby paths, and all one- and two-letter original/current texts over
+the two-letter alphabet (72 cases). -/
+def acceptOriginalCases : List AcceptOriginalInput :=
+  [true, false].flatMap fun marked =>
+    [1, 2].flatMap fun originalLength => (words originalLength).flatMap fun original =>
+      [1, 2].flatMap fun currentLength => (words currentLength).map fun current =>
+        ⟨marked, original, current⟩
+
+def acceptOriginalModel : Model :=
+  Model.ofFn "design_doc_accept_original" .fixture acceptOriginal acceptOriginalCases
+
 /-- The design_docs models, in fixture order. -/
-def models : List Model := [autosaveAcceptModel]
+def models : List Model := [autosaveAcceptModel, acceptOriginalModel]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 -- The other anchor keeps its text (`accept_keeps_other_anchors`).

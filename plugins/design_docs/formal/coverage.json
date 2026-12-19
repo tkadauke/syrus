@@ -37,9 +37,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "ReviewSuggestion#accept marks a suggestion stale unless the located text equals original_markdown, under the doc and suggestion row locks; holds by reading, not modelled."
+      "status": "done",
+      "done_by": "DesignDocsModel/SuggestionAccept.lean",
+      "notes": "accepted_replaced_original proves over arbitrary prefix, current selection, suffix, original text, proposal, and range-validity input that acceptance implies the replaced text equals original_markdown. changed_is_stale_and_unchanged proves a mismatch is stale and preserves the visible body; before_accepts_changed_text exhibits the missing-guard bug. The current selection is assumed to be read while the design doc and suggestion row locks are held, as ReviewSuggestion#call does. Marked ranges are located by their markers; unmarked autosave ranges are valid only while their creation-time full-visible-body digest matches. Both paths are checked against Ruby by design_doc_accept_original."
     },
     {
       "id": "design-doc-canonical-update-revision",
