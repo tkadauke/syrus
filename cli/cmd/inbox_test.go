@@ -125,6 +125,23 @@ func TestInboxApproveMarksRowHandledAfterConfirmation(t *testing.T) {
 	}
 }
 
+func TestInboxApproveRefusesMissingCachedJob(t *testing.T) {
+	client := &fakeInboxClient{}
+	model := newInboxModel(client, inboxOptions{})
+	model.pendingID = 456
+	model.confirm = "approve"
+
+	_, cmd := model.confirmAction()
+	msg := cmd().(inboxActionMsg)
+
+	if msg.err == nil || !strings.Contains(msg.err.Error(), "no longer in the inbox") {
+		t.Fatalf("error = %v", msg.err)
+	}
+	if len(client.approved) != 0 {
+		t.Fatalf("approved = %v", client.approved)
+	}
+}
+
 func TestInboxRefreshPreservesExistingOrderAndHandledRows(t *testing.T) {
 	model := newInboxModel(&fakeInboxClient{}, inboxOptions{})
 	model.jobs = []api.JobItem{
