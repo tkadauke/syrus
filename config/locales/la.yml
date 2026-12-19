@@ -807,6 +807,7 @@ la:
 
     base:
       stale_job: "Hic Job post ostensionem mutatus est. Statum praesentem recense antequam agas."
+      approval_job_changed: "Hic Job mutatus est. Eum denuo recense antequam approbes."
       unauthorized: "Da validum signum API per `Authorization: Bearer <signum>`."
       admin_required: "Termini API administratoris signum usori administratoris requirunt."
       sign_in_required: "Intra ut API applicationis utaris."

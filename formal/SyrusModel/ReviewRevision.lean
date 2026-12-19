@@ -6,14 +6,15 @@ workspace freshness"). The workspace sends `expected_revision: job.revision`
 with approve and feedback, and the app API rejects a mismatch. Feedback
 (`JobsController#chat_feedback`) goes through
 `Api::V1::App::BaseController#reject_stale_job_revision?` (`accepted`).
-Approve (`JobLifecycleController#approve`) passes `expected_revision` into
-`Jobs::ApprovalCommand.call`; `ApprovalCommand#persist` checks it under the Job
+Approve (`JobLifecycleController#approve`) first requires `expected_revision`,
+then passes it into `Jobs::ApprovalCommand.call`; `ApprovalCommand#persist` checks it under the Job
 row lock, after the idempotent-replay check: an approval already applied
 (recorded, Job approved/landing/closed) is `:already_applied` whatever the
-revision, otherwise a mismatch is `:stale` (409 `stale_job`), otherwise the
+revision, otherwise a mismatch is `:stale` (409 `approval_revision_mismatch`), otherwise the
 approval lands on the current diff (`approvePersist`). A blank
-`expected_revision` (`none`) skips the check: it is opt-in; only the Review
-workspace sends it (the Job page, CLI and MCP paths do not).
+`expected_revision` (`none`) is refused by the interactive controller before
+the command runs. `ApprovalCommand` retains its optional argument for
+non-interactive callers that do not pass through this endpoint.
 
 The controller first applies its review-authorization gate. A denied request
 returns without calling `ApprovalCommand`; an authorized request has the same
@@ -29,10 +30,12 @@ diff happens inside a Workflow, whose state transitions save the Job.
 Model: a history of events after the review. A `save` bumps the revision
 and may change the diff; a `columnWrite` changes neither (the audited
 assumption `columnWrite` never touches the diff is built into the type).
-Proved: if the revision the operator saw is still current when the decision
+Proved: the interactive controller refuses a missing revision
+(`controller_requires_revision`). If the revision the operator saw is still current when the decision
 arrives, the diff is exactly the one they reviewed
-(`same_revision_same_diff`, `accepted_acts_on_reviewed_diff`). A blank
-revision carries no such guarantee (`blank_counterexample`). An approve that
+(`same_revision_same_diff`, `accepted_acts_on_reviewed_diff`). The lower-level
+optional guard still demonstrates why a blank revision carries no guarantee
+(`blank_counterexample`). An approve that
 lands acts on the reviewed diff, whatever was saved between the review and the
 row lock (`approve_acts_on_reviewed_diff`); a replay of an applied approval is
 a no-op (`approve_replay_noop`).
@@ -108,6 +111,8 @@ theorem blank_counterexample :
 
 /-- What `ApprovalCommand#persist` returns to the approve endpoint. -/
 inductive Outcome where
+  /-- The interactive endpoint requires the revision the operator reviewed. -/
+  | revisionRequired
   /-- `:already_applied`: an idempotent replay; nothing new is recorded. -/
   | alreadyApplied
   /-- `:stale`: the expected revision is not current under the lock (409). -/
@@ -130,10 +135,20 @@ def approvePersist (expected : Option Nat) (applied : Bool) (current : JobState)
     a denied request returns before the command can act. -/
 def controllerApprove (authorized : Bool) (expected : Option Nat) (applied : Bool)
     (current : JobState) : Option Outcome :=
-  if authorized then some (approvePersist expected applied current) else none
+  if authorized then
+    match expected with
+    | none => some .revisionRequired
+    | some r => some (approvePersist (some r) applied current)
+  else none
 
 theorem denied_approve_does_not_act (expected : Option Nat) (applied : Bool)
     (current : JobState) : controllerApprove false expected applied current = none := by
+  rfl
+
+/-- An authorized interactive approve without a reviewed revision is refused
+    before `ApprovalCommand#persist` can act. -/
+theorem controller_requires_revision (applied : Bool) (current : JobState) :
+    controllerApprove true none applied current = some .revisionRequired := by
   rfl
 
 /-- The controller's inline check before the fix; `applied` is

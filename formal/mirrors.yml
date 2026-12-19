@@ -3322,7 +3322,7 @@ models:
   - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
     owner: JobLifecycleController
     method: approve
-    sha: 1c56507debf27092
+    sha: 257013bc7ed078b4
   - path: app/models/concerns/revisionable.rb
     owner: Revisionable
     method: bump_entity_revision

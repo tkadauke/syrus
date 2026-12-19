@@ -5511,7 +5511,7 @@ describe("Job Detail keyboard shortcuts", () => {
 
   it("arms a confirmation before approving on the shortcut path and executes on confirm", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Job approved." }))
-    const payload = jobPayload({ job: { ...baseJob(), state: "implemented", summary_state: "implemented" } })
+    const payload = jobPayload({ job: { ...baseJob(), entity_revision: 23, state: "implemented", summary_state: "implemented" } })
     renderJobDetail({ ...payload, actions: { ...payload.actions, can_approve: true } })
 
     fireEvent.keyDown(window, { key: "a", altKey: true })
@@ -5523,7 +5523,10 @@ describe("Job Detail keyboard shortcuts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/jobs/1/approve", expect.objectContaining({ method: "POST" }))
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/app/jobs/1/approve",
+        expect.objectContaining({ method: "POST", body: JSON.stringify({ expected_revision: 23 }) })
+      )
     })
   })
 

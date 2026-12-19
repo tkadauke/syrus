@@ -414,7 +414,7 @@ export function JobDetailView({
 
     if (notificationAction === "approve" && payload.actions.can_approve) {
       void command.confirm({ message: t("confirm_approve_shortcut"), destructive: true }).then((confirmed) => {
-        if (confirmed) withPreviewStop(() => command.mutate({ method: "post", path: payload.paths.app_approve_path }))
+        if (confirmed) withPreviewStop(() => command.mutate({ method: "post", path: payload.paths.app_approve_path, body: { expected_revision: payload.job.entity_revision } }))
       })
       return
     }
@@ -613,7 +613,11 @@ export function JobDetailView({
           <div className="flex w-auto min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-3" data-testid="job-header-actions">
             <HeaderActions
               command={command}
-              onApprove={() => withPreviewStop(() => command.mutate({ method: "post", path: payload.paths.app_approve_path }))}
+              onApprove={() =>
+                withPreviewStop(() =>
+                  command.mutate({ method: "post", path: payload.paths.app_approve_path, body: { expected_revision: payload.job.entity_revision } })
+                )
+              }
               onToggleFeedbackPanel={() => withPreviewStop(() => setFeedbackPanelOpen((current) => !current))}
               payload={payload}
             />

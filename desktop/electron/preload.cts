@@ -11,6 +11,7 @@ type CredentialsUser = {
 
 type JobItem = {
   id: number
+  entity_revision: number
   epic_id: number | null
   epic_title: string | null
   state: string
@@ -213,7 +214,7 @@ contextBridge.exposeInMainWorld("syrusDesktop", {
     ipcRenderer.invoke("mark-all-notifications-read") as Promise<NotificationsPayload>,
   createDirectJob: (request: CreateJobRequest) =>
     ipcRenderer.invoke("create-direct-job", request) as Promise<CreateJobResponse>,
-  approveJob: (jobID: number) => ipcRenderer.invoke("approve-job", jobID) as Promise<void>,
+  approveJob: (jobID: number, expectedRevision: number) => ipcRenderer.invoke("approve-job", jobID, expectedRevision) as Promise<void>,
   retryJob: (jobID: number) => ipcRenderer.invoke("retry-job", jobID) as Promise<void>,
   submitJobFeedback: (jobID: number, body: string) =>
     ipcRenderer.invoke("submit-job-feedback", jobID, body) as Promise<void>,
