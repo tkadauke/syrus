@@ -1,4 +1,5 @@
 import ScheduledTasksModel.FireOccurrence
+import ScheduledTasksModel.CatchUpWindow
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -15,6 +16,7 @@ namespace Conformance
 
 open Lean SyrusModel.Oracle
 open FireOccurrence
+open CatchUpWindow
 
 /-! ## `scheduled_task_fire_occurrence`: `ScheduledTasks::FireDueTaskJob#perform` -/
 
@@ -58,11 +60,37 @@ def fireOccurrence : Model :=
     ([false, true].flatMap fun system =>
       (List.range 4).flatMap fun n => (sequences n).map fun attempts => ⟨system, attempts⟩)
 
+/-! ## `scheduled_task_catch_up_window`: pure local-date partition -/
+
+structure CatchUpInput where
+  first : Nat
+  yesterday : Nat
+  limit : Nat
+  deriving ToJson, FromJson
+
+structure CatchUpOutput where
+  targets : List Nat
+  skipped : List Nat
+  deriving ToJson, FromJson
+
+def catchUpAnswer (i : CatchUpInput) : CatchUpOutput :=
+  let answer := partition i.first i.yesterday i.limit
+  { targets := answer.targets, skipped := answer.skipped }
+
+/-- Exhaustive over first and yesterday in 0...9 and positive limits 1...4:
+400 cases, including empty, partial, exact and overflowing windows. -/
+def catchUpWindow : Model :=
+  Model.ofFn "scheduled_task_catch_up_window" .fixture catchUpAnswer
+    ((List.range 10).flatMap fun first =>
+      (List.range 10).flatMap fun yesterday =>
+        (List.range 4).map fun offset => ⟨first, yesterday, offset + 1⟩)
+
 /-- The scheduled_tasks models, in fixture order. -/
-def models : List Model := [fireOccurrence]
+def models : List Model := [fireOccurrence, catchUpWindow]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 #guard fireOccurrence.fixtureInputs.length == 170
+#guard catchUpWindow.fixtureInputs.length == 400
 -- The model's own theorems, read back through the answer.
 #guard (fireOccurrenceAnswer ⟨false, [⟨false, false⟩, ⟨true, false⟩]⟩).jobs == 1
 #guard (fireOccurrenceAnswer ⟨true, [⟨false, false⟩, ⟨true, false⟩]⟩).jobs == 0
