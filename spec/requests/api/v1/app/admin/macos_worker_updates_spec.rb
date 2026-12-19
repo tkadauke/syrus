@@ -68,6 +68,25 @@ RSpec.describe "API: /api/v1/app/admin/macos_worker_update", type: :request do
     expect(parse_body.dig("error", "code")).to eq("forbidden")
   end
 
+  it "rejects admin-owned run and chat invocation tokens", :skip_sign_in do
+    run = Factories.job(user: admin).initial_run
+    chat = ChatSession.create!(user: admin)
+    allow(MacosWorkerRollout).to receive(:advance!)
+
+    [
+      McpInvocationContext.issue_for_app_run(run),
+      McpInvocationContext.issue_for_app_chat(chat)
+    ].each do |token|
+      post "/api/v1/app/admin/macos_worker_update/advance",
+        headers: { "Authorization" => "Bearer #{token}" }
+
+      expect(response).to have_http_status(:forbidden)
+      expect(parse_body.dig("error", "code")).to eq("forbidden")
+    end
+
+    expect(MacosWorkerRollout).not_to have_received(:advance!)
+  end
+
   it "returns configured desired macOS worker release metadata without enabling unselected workers" do
     sign_in_as(admin)
     AppSetting.current.update!(
