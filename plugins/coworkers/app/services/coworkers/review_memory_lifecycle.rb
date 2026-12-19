@@ -38,6 +38,8 @@ class Coworkers::ReviewMemoryLifecycle
 
     def update!(coworker:, run:, path:, content:)
       context = context_for!(coworker, run)
+      raise PersistenceError, "tombstoned review memory cannot be updated" if context.persistence_state == "tombstoned"
+
       relative = path.to_s.downcase
       raise ArgumentError, "path must match memory/<name>.md" unless relative.match?(APPROVED_MEMORY_PATH)
       raise ArgumentError, "memory content is too large" if content.to_s.bytesize > 32.kilobytes
@@ -53,6 +55,7 @@ class Coworkers::ReviewMemoryLifecycle
       Coworkers::OperationLock.with(coworker, wait: 30) do
         context = context_for!(coworker, run)
         return context if context.persistence_state == "persisted"
+        raise PersistenceError, "tombstoned review memory cannot be persisted" if context.persistence_state == "tombstoned"
 
         journal = safe_destination(context, "reviews/journal/evidence-#{context.review_evidence_id}.md")
         FileUtils.mkdir_p(journal.dirname)
@@ -69,9 +72,11 @@ class Coworkers::ReviewMemoryLifecycle
         persist_checkout!(coworker, run, context)
       end
     rescue StandardError => error
-      context&.update!(persistence_state: "failed", persistence_error_code: "coworker_memory_persistence_failed",
-                       persistence_error_details: { "class" => error.class.name,
-                                                    "message" => I18n.t("api.coworkers.review_memory_persistence_failed") })
+      if context && context.persistence_state != "tombstoned"
+        context.update!(persistence_state: "failed", persistence_error_code: "coworker_memory_persistence_failed",
+                        persistence_error_details: { "class" => error.class.name,
+                                                     "message" => I18n.t("api.coworkers.review_memory_persistence_failed") })
+      end
       raise PersistenceError, "coworker memory persistence failed"
     end
 
