@@ -75,7 +75,14 @@ class JobExecutionOwnership
       end
       unless unchanged_reason.present?
         attributes[:owner_user] = execution_user
-        attributes[:agent_provider] = resolved_provider if job.job_provider_setting_default?
+        if job.job_provider_setting_default?
+          provider = resolved_provider
+          attributes[:agent_provider] = provider
+          if provider != job.agent_provider
+            attributes[:model] = nil
+            attributes[:effort_level] = nil
+          end
+        end
       end
       job.update!(attributes)
 
@@ -116,13 +123,17 @@ class JobExecutionOwnership
       user: execution_user,
       agent_provider: provider,
       provider_account: account,
+      model: job.model,
+      effort_level: job.effort_level,
       artifacts: artifacts
     )
     workflow.runs.where(started_at: nil).find_each do |run|
       run.update!(
         user: execution_user,
         agent_provider: provider,
-        provider_account: account
+        provider_account: account,
+        model: job.model,
+        effort_level: job.effort_level
       )
     end
     StepDispatcher.refresh_default_workflow_agent_provider!(workflow)
