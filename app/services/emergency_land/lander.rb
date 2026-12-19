@@ -11,6 +11,8 @@ module EmergencyLand
   # its own -- this is the backend capability an operator-confirmed pending
   # action calls into; that wiring is a separate Job.
   class Lander
+    class MergeCompletedError < StandardError; end
+
     class PullRequestCreationRetriesExhausted < StandardError
       attr_reader :attempts, :last_error
 
@@ -48,17 +50,17 @@ module EmergencyLand
 
     def self.eligible_state?(job) = job.state.in?(ELIGIBLE_STATES)
 
-    def self.land(job:, user:, client: nil, mergeability_poll_interval: MERGEABILITY_POLL_INTERVAL,
+    def self.land(job:, user:, expected_sha: nil, client: nil, mergeability_poll_interval: MERGEABILITY_POLL_INTERVAL,
       mergeability_wait_ceiling: MERGEABILITY_WAIT_CEILING, sleeper: Kernel.method(:sleep),
       pr_create_max_attempts: PR_CREATE_MAX_ATTEMPTS, pr_create_initial_delay: PR_CREATE_INITIAL_DELAY,
       pr_create_max_delay: PR_CREATE_MAX_DELAY, retry_randomizer: Random.method(:rand))
-      new(job: job, user: user, client: client, mergeability_poll_interval: mergeability_poll_interval,
+      new(job: job, user: user, expected_sha: expected_sha, client: client, mergeability_poll_interval: mergeability_poll_interval,
         mergeability_wait_ceiling: mergeability_wait_ceiling, sleeper: sleeper,
         pr_create_max_attempts: pr_create_max_attempts, pr_create_initial_delay: pr_create_initial_delay,
         pr_create_max_delay: pr_create_max_delay, retry_randomizer: retry_randomizer).land
     end
 
-    def initialize(job:, user:, client: nil, mergeability_poll_interval: MERGEABILITY_POLL_INTERVAL,
+    def initialize(job:, user:, expected_sha: nil, client: nil, mergeability_poll_interval: MERGEABILITY_POLL_INTERVAL,
       mergeability_wait_ceiling: MERGEABILITY_WAIT_CEILING, sleeper: Kernel.method(:sleep),
       pr_create_max_attempts: PR_CREATE_MAX_ATTEMPTS, pr_create_initial_delay: PR_CREATE_INITIAL_DELAY,
       pr_create_max_delay: PR_CREATE_MAX_DELAY, retry_randomizer: Random.method(:rand))
@@ -66,6 +68,7 @@ module EmergencyLand
       @user = user
       @repository = job.repository
       @client = client
+      @expected_sha = expected_sha.to_s.presence
       @mergeability_poll_interval = mergeability_poll_interval
       @mergeability_wait_ceiling = mergeability_wait_ceiling
       @sleeper = sleeper
@@ -91,8 +94,10 @@ module EmergencyLand
       return refuse(pr_identity_mismatch_message(pr_number, pull_request)) unless pull_request_matches_job?(pull_request)
       return refuse(not_mergeable_message(pr_number)) if pull_request.mergeable == false
       return refuse(mergeability_unknown_message(pr_number)) if pull_request.mergeable.nil?
-      expected_sha = pr_head_sha(pull_request)
-      return failure("GitHub did not report a head SHA for PR ##{pr_number}.") if expected_sha.blank?
+      current_sha = pr_head_sha(pull_request)
+      return failure("GitHub did not report a head SHA for PR ##{pr_number}.") if current_sha.blank?
+      confirmed_sha = expected_sha || current_sha
+      return refuse(head_moved_message(current_sha)) unless current_sha == confirmed_sha
 
       runtime_retired = job.with_lock do
         next false unless runtime_retirable?
@@ -102,12 +107,16 @@ module EmergencyLand
       end
       return refuse("#{job.slug} acquired active runtime work while emergency land was validating; retry after it finishes.") unless runtime_retired
 
-      merge = with_merge_lock { merge!(pr_number, expected_sha: expected_sha) }
+      merge = with_merge_lock { merge!(pr_number, expected_sha: confirmed_sha) }
       return refuse(merge_lock_busy_message) if merge == :merge_lock_busy
       return failure("GitHub did not report PR ##{pr_number} as merged.") unless merged?(merge)
 
-      record_audit!(pr_number: pr_number, merge: merge, source_sha: expected_sha)
-      success(pr_number)
+      begin
+        record_audit!(pr_number: pr_number, merge: merge, source_sha: confirmed_sha)
+        success(pr_number)
+      rescue StandardError => e
+        raise MergeCompletedError, "PR ##{pr_number} merged, but recording its emergency-land result failed: #{e.class}: #{e.message}"
+      end
     rescue WorkUnits::Launcher::LockConflict => e
       refuse("#{job.slug} acquired active work (#{e.work_unit&.slug || e.lock_key}) while emergency land was validating; retry after it finishes.")
     rescue PullRequestCreationRetriesExhausted => e
@@ -121,7 +130,7 @@ module EmergencyLand
 
     private
 
-    attr_reader :job, :user, :repository
+    attr_reader :job, :user, :repository, :expected_sha
 
     def runtime_retirable?
       return false if job.any_active_run?
@@ -241,6 +250,10 @@ module EmergencyLand
 
     def pr_head_sha(pull_request)
       pull_request&.head&.sha.to_s.presence
+    end
+
+    def head_moved_message(current_sha)
+      "The confirmed head moved from #{expected_sha} to #{current_sha}; request a new emergency-land confirmation."
     end
 
     def merge!(pr_number, expected_sha:)
