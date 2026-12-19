@@ -188,7 +188,9 @@ function CredentialsView({
     <>
       {section === "agent" ? <ProviderAccountsPanel onNotice={onNotice} payload={payload} /> : null}
       <CredentialsForm key={`${payload.user.id}:${section}`} onNotice={onNotice} payload={payload} prefix={prefix} section={section} />
-      {section === "profile" ? <AccountSecurityPanel emailAddress={payload.user.email_address} identities={payload.sign_in_identities || []} onNotice={onNotice} /> : null}
+      {section === "profile" ? (
+        <AccountSecurityPanel emailAddress={payload.user.email_address} identities={payload.sign_in_identities || []} onNotice={onNotice} />
+      ) : null}
     </>
   )
 }
@@ -765,7 +767,11 @@ function PasskeysPanel({ ensureSudo }: { ensureSudo: (action: () => void | Promi
   )
 }
 
-function AccountSecurityPanel({ emailAddress, identities, onNotice }: {
+function AccountSecurityPanel({
+  emailAddress,
+  identities,
+  onNotice
+}: {
   emailAddress: string
   identities: NonNullable<CredentialsPayload["sign_in_identities"]>
   onNotice: (message: string | null) => void
@@ -836,7 +842,9 @@ function AccountSecurityPanel({ emailAddress, identities, onNotice }: {
             <Form.Label>{t("account_settings.email_address")}</Form.Label>
             <Form.Input autoComplete="email" onChange={(event) => setEmail(event.target.value)} type="email" value={email} />
           </Form.Field>
-          <Button onClick={() => ensureSudo(saveEmail)} variant="primary">{t("account_settings.change_email")}</Button>
+          <Button onClick={() => ensureSudo(saveEmail)} variant="primary">
+            {t("account_settings.change_email")}
+          </Button>
           <div className="grid gap-4 sm:grid-cols-2">
             <Form.Field>
               <Form.Label>{t("account_settings.new_password")}</Form.Label>
@@ -844,10 +852,18 @@ function AccountSecurityPanel({ emailAddress, identities, onNotice }: {
             </Form.Field>
             <Form.Field>
               <Form.Label>{t("account_settings.confirm_new_password")}</Form.Label>
-              <Form.Input autoComplete="new-password" minLength={8} onChange={(event) => setPasswordConfirmation(event.target.value)} type="password" value={passwordConfirmation} />
+              <Form.Input
+                autoComplete="new-password"
+                minLength={8}
+                onChange={(event) => setPasswordConfirmation(event.target.value)}
+                type="password"
+                value={passwordConfirmation}
+              />
             </Form.Field>
           </div>
-          <Button disabled={!password || !passwordConfirmation} onClick={() => ensureSudo(savePassword)} variant="primary">{t("account_settings.change_password")}</Button>
+          <Button disabled={!password || !passwordConfirmation} onClick={() => ensureSudo(savePassword)} variant="primary">
+            {t("account_settings.change_password")}
+          </Button>
         </div>
       </Surface>
 
@@ -857,19 +873,40 @@ function AccountSecurityPanel({ emailAddress, identities, onNotice }: {
           <p className="mt-1 text-sm text-muted">{t("account_settings.sudo_desc")}</p>
           {security.data?.password ? (
             <div className="mt-3 flex gap-2">
-              <Input aria-label={t("account_settings.current_password")} autoComplete="current-password" onChange={(event) => setConfirmationPassword(event.target.value)} type="password" value={confirmationPassword} />
-              <Button onClick={() => finishConfirmation(() => confirmAccountPassword(confirmationPassword))} variant="primary">{t("account_settings.confirm_identity")}</Button>
+              <Input
+                aria-label={t("account_settings.current_password")}
+                autoComplete="current-password"
+                onChange={(event) => setConfirmationPassword(event.target.value)}
+                type="password"
+                value={confirmationPassword}
+              />
+              <Button onClick={() => finishConfirmation(() => confirmAccountPassword(confirmationPassword))} variant="primary">
+                {t("account_settings.confirm_identity")}
+              </Button>
             </div>
           ) : null}
           {security.data?.passkey && isPasskeySupported() ? (
-            <Button className="mt-3" onClick={() => finishConfirmation(() => signInWithPasskey(fetchAccountSecurityPasskeyOptions, (credential, challenge) => confirmAccountPasskey(credential, challenge).then(() => ({ redirect_to: "" })) ))}>
+            <Button
+              className="mt-3"
+              onClick={() =>
+                finishConfirmation(() =>
+                  signInWithPasskey(fetchAccountSecurityPasskeyOptions, (credential, challenge) =>
+                    confirmAccountPasskey(credential, challenge).then(() => ({ redirect_to: "" }))
+                  )
+                )
+              }
+            >
               {t("account_settings.confirm_with_passkey")}
             </Button>
           ) : null}
           {security.data?.sign_in_providers.map((provider) => (
-            <a className="mt-3 block text-sm text-brand underline" href={provider.href} key={provider.key}>{t("account_settings.confirm_with_provider", { provider: provider.display_name })}</a>
+            <a className="mt-3 block text-sm text-brand underline" href={provider.href} key={provider.key}>
+              {t("account_settings.confirm_with_provider", { provider: provider.display_name })}
+            </a>
           ))}
-          <Button className="mt-3" onClick={() => setPendingAction(null)}>{t("account_settings.passkeys_cancel")}</Button>
+          <Button className="mt-3" onClick={() => setPendingAction(null)}>
+            {t("account_settings.passkeys_cancel")}
+          </Button>
         </section>
       ) : null}
 
