@@ -97,20 +97,13 @@ module Api
         end
 
         def update_password
-          user = User.find_by_password_reset_token!(params[:token])
           password_params = params.permit(:password, :password_confirmation)
+          result = PasswordResets::Consumer.call(token: params[:token], password_params:)
 
-          user.with_lock do
-            # Re-resolve after acquiring the row lock. A competing reset changes
-            # password_digest and invalidates this token before the loser writes.
-            raise ActiveSupport::MessageVerifier::InvalidSignature unless User.find_by_password_reset_token!(params[:token]).id == user.id
-
-            if password_params[:password].present? && user.update(password_params)
-              user.sessions.destroy_all
-              render json: { message: I18n.t("api.auth.password_reset_success"), redirect_to: new_session_path }
-            else
-              render_error("validation_failed", user.errors.full_messages.to_sentence.presence || I18n.t("api.auth.password_mismatch"), status: :unprocessable_content)
-            end
+          if result.success?
+            render json: { message: I18n.t("api.auth.password_reset_success"), redirect_to: new_session_path }
+          else
+            render_error("validation_failed", result.user.errors.full_messages.to_sentence.presence || I18n.t("api.auth.password_mismatch"), status: :unprocessable_content)
           end
         rescue ActiveSupport::MessageVerifier::InvalidSignature
           render_invalid_password_token
