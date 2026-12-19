@@ -63,7 +63,7 @@ module Deploy
         "worker-dev", config.worker_dev_registry, extra: [ "--build-arg", "WORKER_DEPS_IMAGE=#{deps}" ]
       )
       images.plugin_images.each { |dir, registry| digests[registry] = build_plugin!(dir, registry) }
-      smoke!(config.worker_dev_registry, digests[config.worker_dev_registry])
+      smoke!(digests)
 
       digests.each { |registry, digest| tag!(registry, digest) }
       manifest
@@ -161,19 +161,25 @@ module Deploy
     # cache is already exported to the registry, and a hosted runner's disk
     # has to hold the pulled worker image (~12GB) on its own. A kept cache
     # (the self-hosted runner) loses only its stale entries.
-    def smoke!(registry, digest)
-      ref = "#{registry}@#{digest}"
+    def smoke!(digests)
+      app_ref = "#{config.registry}@#{digests.fetch(config.registry)}"
+      worker_ref = "#{config.worker_dev_registry}@#{digests.fetch(config.worker_dev_registry)}"
       prune = if keep_build_cache
         [ "docker", "buildx", "prune", "--force", "--filter", "until=#{KEPT_CACHE_MAX_AGE}" ]
       else
         [ "docker", "buildx", "prune", "--all", "--force" ]
       end
       shell.stream_write(prune)
-      pull = shell.stream_write([ "docker", "pull", "--platform", platform, ref ])
-      raise Failure.new("#{ref} could not be pulled for the smoke check") unless pull.success?
+      [ app_ref, worker_ref ].each do |ref|
+        pull = shell.stream_write([ "docker", "pull", "--platform", platform, ref ])
+        raise Failure.new("#{ref} could not be pulled for the smoke check") unless pull.success?
+      end
 
-      result = shell.docker_lib("syrus_worker_native_build_smoke", ref)
-      raise Failure.new("#{registry}:#{sha} cannot compile a native extension") unless result.success?
+      native = shell.docker_lib("syrus_worker_native_build_smoke", worker_ref)
+      raise Failure.new("#{config.worker_dev_registry}:#{sha} cannot compile a native extension") unless native.success?
+
+      muse = shell.docker_lib("syrus_muse_runtime_smoke", app_ref, worker_ref)
+      raise Failure.new("app and worker-dev images do not contain the same usable Muse runtime") unless muse.success?
     end
 
     def tag!(registry, digest)

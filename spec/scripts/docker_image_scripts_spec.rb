@@ -32,16 +32,6 @@ RSpec.describe "Docker image scripts" do
     expect(test_docker).to include('ChatSession.create!(repository: r, user: u, chat_provider: provider)')
   end
 
-  it "executes and compares the pinned Muse installation in release web and worker images" do
-    expect(test_docker).to include('test "$(command -v muse)" = /opt/muse/bin/muse')
-    expect(test_docker).to include('test "$MUSE_NO_AUTO_UPDATE" = 1')
-    expect(test_docker).to include('muse --version')
-    expect(test_docker).to include('sha256sum /opt/muse/bin/muse /opt/muse/bin/muse-bin-')
-    expect(test_docker).to include('exec -T web bash -c "$muse_probe"')
-    expect(test_docker).to include('exec -T worker bash -c "$muse_probe"')
-    expect(test_docker).to include('[ "$web_muse" = "$worker_muse" ]')
-  end
-
   # The arm64 release build failed here: the stack pulled
   # ghcr.io/tkadauke/syrus-plugin-runtime:latest, which the release only moves
   # at go-live, so the test ran against the last successful release's image --
@@ -115,6 +105,7 @@ RSpec.describe "Docker image scripts" do
     expect(helper).to include("syrus_ghcr_login()")
     expect(helper).to include("syrus_verify_pushed()")
     expect(helper).to include("syrus_worker_native_build_smoke()")
+    expect(helper).to include("syrus_muse_runtime_smoke()")
     expect(helper).to include("syrus_docker_build_image()")
     expect(helper).to include("syrus_docker_buildx_image()")
   end
@@ -254,6 +245,21 @@ RSpec.describe "Docker image scripts" do
     expect(live_smoke).to include("command -v make")
     expect(live_smoke).to include('cd "$(mktemp -d)"')
     expect(live_smoke).to include("try_compile")
+  end
+
+  it "runs and compares Muse in the distinct app and worker-dev images" do
+    smoke = helper[/syrus_muse_runtime_smoke\(\)[\s\S]*?\n}/]
+
+    expect(smoke).to include('test "$(command -v muse)" = /opt/muse/bin/muse')
+    expect(smoke).to include('test "$MUSE_NO_AUTO_UPDATE" = 1')
+    expect(smoke).to include("muse --version")
+    expect(smoke).to include("sha256sum /opt/muse/bin/muse /opt/muse/bin/muse-bin-")
+    expect(smoke).to include('docker run --rm --entrypoint bash "$app_image"')
+    expect(smoke).to include('docker run --rm --entrypoint bash "$worker_image"')
+    expect(smoke).to include('[ "$app_muse" != "$worker_muse" ]')
+    expect(deploy).to include(
+      'syrus_muse_runtime_smoke "${REGISTRY}:${SHA}" "${WORKER_DEV_REGISTRY}:${SHA}"'
+    )
   end
 
   it "restores the local bundle before deploy's eager-load preflight" do

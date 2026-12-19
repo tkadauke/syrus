@@ -133,6 +133,11 @@ module Deploy
       smoke = shell.docker_lib("syrus_worker_native_build_smoke", "#{config.worker_dev_registry}:#{sha}")
       raise Failure.new("#{config.worker_dev_registry}:#{sha} cannot compile a native extension") unless smoke.success?
 
+      muse_smoke = shell.docker_lib(
+        "syrus_muse_runtime_smoke", "#{config.registry}:#{sha}", "#{config.worker_dev_registry}:#{sha}"
+      )
+      raise Failure.new("app and worker-dev images do not contain the same usable Muse runtime") unless muse_smoke.success?
+
       push!(config.worker_dev_registry)
     end
 

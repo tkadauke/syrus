@@ -133,6 +133,34 @@ syrus_worker_native_build_smoke() {
      ruby -rmkmf -e '\''abort "native compiler smoke check failed" unless try_compile("int main(){return 0;}")'\'''
 }
 
+syrus_muse_runtime_smoke() {
+  local app_image="${1:?usage: syrus_muse_runtime_smoke APP_IMAGE WORKER_IMAGE}"
+  local worker_image="${2:?usage: syrus_muse_runtime_smoke APP_IMAGE WORKER_IMAGE}"
+  local probe app_muse worker_muse
+
+  probe='set -euo pipefail
+    test "$(command -v muse)" = /opt/muse/bin/muse
+    test "$MUSE_NO_AUTO_UPDATE" = 1
+    muse --version
+    sha256sum /opt/muse/bin/muse /opt/muse/bin/muse-bin-"$(cat /opt/muse/bin/.muse-version)"'
+
+  echo "→ Muse runtime smoke check: ${app_image} (app) = ${worker_image} (worker-dev)"
+  app_muse="$(docker run --rm --entrypoint bash "$app_image" -c "$probe" 2>&1)" || {
+    printf '%s\n' "$app_muse" >&2
+    return 1
+  }
+  worker_muse="$(docker run --rm --entrypoint bash "$worker_image" -c "$probe" 2>&1)" || {
+    printf '%s\n' "$worker_muse" >&2
+    return 1
+  }
+
+  if [ "$app_muse" != "$worker_muse" ]; then
+    echo "Muse runtime artifacts differ between app and worker-dev images" >&2
+    printf 'app:\n%s\nworker-dev:\n%s\n' "$app_muse" "$worker_muse" >&2
+    return 1
+  fi
+}
+
 # Optional metadata flags immediately after GIT_SHA, in any order:
 #   --version=X.Y.Z   feeds the SYRUS_VERSION build-arg (release version)
 #   --version-description=TEXT feeds the display-only build description
