@@ -503,14 +503,19 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
   # ---- db_sweep: branch deletion on failed workflow cleanup --------
 
-  def make_failed_workflow_with_branch(branch_name: "syrus/test-branch", branch_deleted_at: nil, job_state: "closed")
-    user = Factories.user
-    repo = Factories.repository(user: user)
+  def make_failed_workflow_with_branch(branch_name: "syrus/test-branch", branch_deleted_at: nil, job_state: "closed",
+                                       kind: "issue", external_pr_number: nil, external_pr_fork: false)
+    user = Factories.user(github_token: "ghp_test")
+    repo = Factories.repository(user: user, owner: "acme", name: "widgets")
     job = Job.create!(
       user: user,
       owner_user: user,
       repository: repo,
-      issue_number: 42,
+      issue_number: (42 unless kind == "external_pr"),
+      kind: kind,
+      state: kind == "external_pr" ? "implemented" : "triaging",
+      external_pr_number: external_pr_number,
+      external_pr_fork: external_pr_fork,
       branch_name: branch_name,
       branch_deleted_at: branch_deleted_at
     )
@@ -525,19 +530,38 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
   it "db_sweep deletes the branch and stamps branch_deleted_at when a failed workflow is past retention and the job is closed with a branch" do
     job, _wf = make_failed_workflow_with_branch
-    client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).and_return(client)
-    allow(client).to receive(:delete_branch).and_return(true)
+    allow_any_instance_of(GithubClient).to receive(:branch_head_sha).and_return("owned-sha")
+    allow_any_instance_of(GithubClient).to receive(:list_open_pull_requests).and_return([])
+    delete_stub = stub_request(:delete, "https://api.github.com/repos/acme/widgets/git/refs/heads/syrus/test-branch")
+      .to_return(status: 204, body: "")
 
     described_class.perform_now
 
-    expect(client).to have_received(:delete_branch).with(job.repository.slug, job.branch_name)
+    expect(delete_stub).to have_been_requested
     expect(job.reload.branch_deleted_at).to be_present
+  end
+
+  it "db_sweep does not delete a closed external PR Job branch" do
+    job, _wf = make_failed_workflow_with_branch(
+      branch_name: "syrus/contributor-branch",
+      kind: "external_pr",
+      external_pr_number: 17,
+      external_pr_fork: false
+    )
+    delete_stub = stub_request(
+      :delete,
+      "https://api.github.com/repos/acme/widgets/git/refs/heads/syrus/contributor-branch"
+    )
+
+    described_class.perform_now
+
+    expect(delete_stub).not_to have_been_requested
+    expect(job.reload.branch_deleted_at).to be_nil
   end
 
   it "db_sweep does not delete the branch when the job is not closed" do
     job, _wf = make_failed_workflow_with_branch(job_state: "running")
-    client = instance_double(GithubClient)
+    client = instance_double(GithubClient, branch_head_sha: "owned-sha", list_open_pull_requests: [])
     allow(GithubClient).to receive(:for).and_return(client)
     allow(client).to receive(:delete_branch).and_return(true)
 
@@ -548,7 +572,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
   it "db_sweep does not delete the branch when branch_deleted_at is already set" do
     job, _wf = make_failed_workflow_with_branch(branch_deleted_at: 1.hour.ago)
-    client = instance_double(GithubClient)
+    client = instance_double(GithubClient, branch_head_sha: "owned-sha", list_open_pull_requests: [])
     allow(GithubClient).to receive(:for).and_return(client)
     allow(client).to receive(:delete_branch).and_return(true)
 
@@ -559,7 +583,7 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
   it "db_sweep does not delete the branch when branch_name is blank" do
     job, _wf = make_failed_workflow_with_branch(branch_name: nil)
-    client = instance_double(GithubClient)
+    client = instance_double(GithubClient, branch_head_sha: "owned-sha", list_open_pull_requests: [])
     allow(GithubClient).to receive(:for).and_return(client)
     allow(client).to receive(:delete_branch).and_return(true)
 
@@ -570,13 +594,13 @@ RSpec.describe WorkflowWorkspacePruneJob do
 
   it "db_sweep logs a warning and continues when delete_branch raises" do
     job, _wf = make_failed_workflow_with_branch
-    client = instance_double(GithubClient)
+    client = instance_double(GithubClient, branch_head_sha: "owned-sha", list_open_pull_requests: [])
     allow(GithubClient).to receive(:for).and_return(client)
     allow(client).to receive(:delete_branch).and_raise(StandardError, "network failure")
     allow(Rails.logger).to receive(:warn)
 
     expect { described_class.perform_now }.not_to raise_error
-    expect(Rails.logger).to have_received(:warn).with(a_string_including("WorkflowWorkspacePrune"))
+    expect(Rails.logger).to have_received(:warn).with(a_string_including("branch_cleanup"))
     expect(job.reload.branch_deleted_at).to be_nil
   end
 
