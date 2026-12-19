@@ -32,6 +32,7 @@ Rails.application.config.to_prepare do
     "AppEvents",
     "ApplicationCable::Connection",
     "ClientMetrics",
+    "ChatScopedEventDeliveryReconcilerJob",
     "Metrics::AmplificationSampler"
   ].each do |owner|
     owner.constantize

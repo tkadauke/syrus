@@ -5,6 +5,32 @@ class ChatJobOutcome
     new(job:, transition:).outcome
   end
 
+  def self.publish!(job:, transition:)
+    outcome = self.for(job:, transition:)
+    return [] unless outcome
+
+    ChatWorkEvents.publish!(
+      kind: outcome.kind,
+      severity: outcome.severity,
+      subject: outcome.subject,
+      repository: job.repository,
+      job: job,
+      summary: outcome.summary,
+      details: {
+        "job_id" => job.id,
+        "job_slug" => job.slug,
+        "from_state" => transition.from_state,
+        "to_state" => transition.to_state,
+        "closure_reason" => job.closure_reason,
+        "landing_failure_reason" => job.landing_failure_reason,
+        "landing_failure_code" => job.landing_failure_code,
+        "state_transition_id" => transition.id
+      }.compact,
+      dedupe_key: "job-transition:#{transition.id}",
+      deterministic: true
+    )
+  end
+
   def initialize(job:, transition:)
     @job = job
     @transition = transition
