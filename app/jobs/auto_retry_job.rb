@@ -70,9 +70,9 @@ class AutoRetryJob < ApplicationJob
 
   def self.dispatch_action(plan:, retry_kind:, fresh_workflow_required:)
     return RETRY_DISPATCH.fetch(retry_kind, :retry_workflow) if retry_kind == AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
+    return nil if plan.declaration && !plan.automatic?
     return :retry_workflow if fresh_workflow_required
     return RETRY_DISPATCH.fetch(retry_kind, :retry_workflow) unless plan.declared?
-    return nil unless plan.automatic?
     return :retry_workflow if plan.recommended_action == "fresh_implementation"
     return RETRY_DISPATCH.fetch(retry_kind, :retry_workflow) if plan.recommended_action == "wait"
     return :resume_failed_step if plan.recommended_action == "resume"
