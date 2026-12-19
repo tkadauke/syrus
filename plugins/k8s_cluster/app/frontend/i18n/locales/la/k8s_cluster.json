@@ -69,6 +69,7 @@
   "credential_health_expiring": "Mox exspirabit — vicem pone",
   "credential_health_expired": "Exspirata — vicem pone",
   "credential_health_failed": "Renovatio defecit — vicem pone vel iterum tempta",
+  "credential_health_operator_action_required": "Signum renovationis fortasse invalidum est — vicem pone",
   "credential_health_unknown": "Exspiratio ignota",
   "credential_health_legacy": "Credentialia vetera",
   "credential_expires": "Exspirat {{date}}",

@@ -54,9 +54,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "CredentialRefresher serializes on the cluster lock and keeps the stored kubeconfig when a refresh fails. If the identity provider rotates the refresh token and a later step fails (no id_token expiry, a parse error, a read timeout after the provider processed the request), the new refresh token is discarded and the old one is no longer valid; an operator must paste a new kubeconfig. Not modelled."
+      "status": "done",
+      "done_by": "K8sClusterModel/CredentialRefresh.lean",
+      "notes": "after_keeps_newest_received proves over every modelled outcome that Syrus stores the newest refresh token it received; before_missing_id_loses_rotated_token retains the old-code counterexample. unknown_response_needs_operator proves that a read timeout or dropped response, where the provider may have rotated but Syrus received no token, requires operator action. Assumes the serialized Active Record writes succeed."
     }
   ],
   "needs_you": [
