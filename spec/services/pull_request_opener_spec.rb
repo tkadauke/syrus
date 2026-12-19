@@ -68,6 +68,12 @@ RSpec.describe PullRequestOpener do
     pr_number = opener.open(branch: "syrus/issue-1-1", title: "T", body: "B")
 
     expect(pr_number).to eq(90)
+    expect(fake_client).to have_received(:open_pull_request_for_head).with(
+      "acme/widgets",
+      base: "main",
+      head: "acme:syrus/issue-1-1",
+      bypass_cache: true
+    ).twice
   end
 
   it "uses the Job's effective base branch while keeping the PR in the configured repository" do

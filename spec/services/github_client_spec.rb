@@ -33,6 +33,35 @@ RSpec.describe GithubClient do
     end
   end
 
+  describe "#open_pull_request_for_head" do
+    it "uses the uncached client when the caller needs an idempotency read" do
+      pull_request = double(number: 42)
+      cached_octokit = double(last_response: nil)
+      uncached_octokit = double(last_response: nil)
+      allow(cached_octokit).to receive(:pull_requests)
+      allow(uncached_octokit).to receive(:pull_requests).and_return([ pull_request ])
+      client = described_class.new(user)
+      client.instance_variable_set(:@client, cached_octokit)
+      client.instance_variable_set(:@uncached_client, uncached_octokit)
+
+      result = client.open_pull_request_for_head(
+        repository.slug,
+        base: "main",
+        head: "acme:syrus/issue-1-1",
+        bypass_cache: true
+      )
+
+      expect(result).to eq(pull_request)
+      expect(uncached_octokit).to have_received(:pull_requests).with(
+        repository.slug,
+        state: "open",
+        base: "main",
+        head: "acme:syrus/issue-1-1"
+      )
+      expect(cached_octokit).not_to have_received(:pull_requests)
+    end
+  end
+
   describe ".for" do
     it "records GitHub API usage by credential, repository, and operation" do
       reset_at = 1.hour.from_now.change(usec: 0)

@@ -43,7 +43,10 @@ class PullRequestOpener
   end
 
   def existing_open_pull_request(base:, head:)
-    @client.open_pull_request_for_head(@repository.slug, base: base, head: head)
+    # This lookup is the idempotency barrier around PR creation. A cached empty
+    # response can survive an ambiguous 5xx where GitHub created the PR, making
+    # both the immediate recovery and a later retry miss the existing PR.
+    @client.open_pull_request_for_head(@repository.slug, base: base, head: head, bypass_cache: true)
   end
 
   def pull_request_already_exists?(error)
