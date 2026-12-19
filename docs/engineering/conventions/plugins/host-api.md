@@ -3348,6 +3348,17 @@ Supported members:
 - `platform_config_class`
 - `platform_key`
 
+### `Syrus::Host::PlatformIdentityLinking`
+
+Since: `0.1.16`
+
+Generates and single-use consumes platform-scoped identity-linking tokens; consume returns a result supporting linked? and already_linked?. Only the listed members are supported.
+
+Supported members:
+
+- `consume`
+- `generate`
+
 ### `Syrus::Host::PlatformIdentityRecord`
 
 Since: `0.1.16`
