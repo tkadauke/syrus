@@ -55,6 +55,7 @@ module MaintenanceTasks
     private
 
     def transition_to_running!(verb)
+      chain_token = nil
       @task.with_lock do
         @task.reload(lock: true)
         raise TransitionConflict, "maintenance task is not runnable from #{@task.state}" unless @task.runnable? || @task.state == "dismissed"
@@ -73,12 +74,14 @@ module MaintenanceTasks
           paused_at: nil,
           finished_at: nil,
           cancelled_at: nil,
-          last_error: nil
+          last_error: nil,
+          chain_token: @task.chain_token + 1
         )
+        chain_token = @task.chain_token
         @task.log!("#{verb} by #{@user.display_name}.")
       end
 
-      MaintenanceTaskRunJob.perform_later(@task.id)
+      MaintenanceTaskRunJob.perform_later(@task.id, chain_token)
       @task
     end
   end

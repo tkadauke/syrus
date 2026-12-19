@@ -2,13 +2,15 @@ module MaintenanceTasks
   class Runner
     TARGET_BATCH_SECONDS = 15.0
 
-    def initialize(task)
+    def initialize(task, chain_token: task.chain_token)
       @task = task
+      @chain_token = chain_token
       @definition = task.definition
     end
 
     def call
-      return unless @task.state == "running"
+      claimed_after_id = claim_checkpoint
+      return if claimed_after_id.nil?
 
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       result = @definition.perform_batch(@task)
@@ -20,7 +22,8 @@ module MaintenanceTasks
       task = MaintenanceTask.find(@task.id)
       task.with_lock do
         task.reload(lock: true)
-        return unless task.state == "running"
+        return unless current_chain?(task)
+        return unless checkpoint_after_id(task) == claimed_after_id
 
         completed = task.completed_units.to_i + result.processed.to_i
         failed =
@@ -63,14 +66,45 @@ module MaintenanceTasks
         )
       end
 
-      MaintenanceTaskRunJob.set(wait: next_batch_delay).perform_later(@task.id) if @task.reload.state == "running"
+      @task.reload
+      if current_chain?(@task)
+        MaintenanceTaskRunJob.set(wait: next_batch_delay).perform_later(@task.id, @chain_token)
+      end
     rescue StandardError => e
-      @task.update!(state: "failed", last_error: "#{e.class}: #{e.message}") if @task.persisted?
-      @task.log!("#{e.class}: #{e.message}", level: "error") if @task.persisted?
+      fail_current_chain!(e) if @task.persisted?
       raise
     end
 
     private
+
+    def claim_checkpoint
+      claimed_after_id = nil
+      @task.with_lock do
+        @task.reload(lock: true)
+        return unless current_chain?(@task)
+
+        claimed_after_id = checkpoint_after_id(@task)
+      end
+      claimed_after_id
+    end
+
+    def checkpoint_after_id(task)
+      task.checkpoint.to_h["after_id"].to_i
+    end
+
+    def current_chain?(task)
+      task.state == "running" && task.chain_token == @chain_token
+    end
+
+    def fail_current_chain!(error)
+      @task.with_lock do
+        @task.reload(lock: true)
+        return unless current_chain?(@task)
+
+        @task.update!(state: "failed", last_error: "#{error.class}: #{error.message}")
+        @task.log!("#{error.class}: #{error.message}", level: "error")
+      end
+    end
 
     # Busy MySQL: this many statements executing at once means foreground
     # work is already competing, so background batches step aside.
