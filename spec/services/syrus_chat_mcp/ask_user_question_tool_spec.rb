@@ -5,11 +5,11 @@ RSpec.describe Mcp::Tools::AskUserQuestionTool, :full_chat_access do
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
-  def server
+  def server(scoped_event_id: nil)
     MCP::Server.new(
       name: "syrus-chat-sidecar",
       tools: [ described_class ],
-      server_context: { chat_session: chat_session }
+      server_context: { chat_session: chat_session, scoped_event_id: scoped_event_id }.compact
     )
   end
 
@@ -18,8 +18,9 @@ RSpec.describe Mcp::Tools::AskUserQuestionTool, :full_chat_access do
     raw && JSON.parse(raw, symbolize_names: true)
   end
 
-  def call_tool(arguments)
-    jsonrpc(server, "tools/call", params: { name: "ask_user_question", arguments: arguments })
+  def call_tool(arguments = nil, scoped_event_id: nil, **keyword_arguments)
+    arguments ||= keyword_arguments
+    jsonrpc(server(scoped_event_id: scoped_event_id), "tools/call", params: { name: "ask_user_question", arguments: arguments })
   end
 
   def response_payload(response)
@@ -35,6 +36,14 @@ RSpec.describe Mcp::Tools::AskUserQuestionTool, :full_chat_access do
     expect(question.answered_at).to be_nil
     expect(response[:result][:isError]).to be_falsey
     expect(response_payload(response)).to include(question_id: question.id)
+  end
+
+  it "attributes an event-turn question to its scoped event" do
+    event = chat_session.scoped_events.create!(source_kind: "job_outcome", payload: { "job_id" => 7 })
+
+    call_tool({ questions: [ { question: "Should the operator intervene?" } ] }, scoped_event_id: event.id)
+
+    expect(chat_session.agent_questions.sole.chat_scoped_event).to eq(event)
   end
 
   it "records a delegated question in the owner chat and resumes the execution chat when answered" do
