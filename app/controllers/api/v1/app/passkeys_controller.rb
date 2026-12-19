@@ -2,6 +2,7 @@ module Api
   module V1
     module App
       class PasskeysController < BaseController
+        before_action :require_recent_identity_confirmation, only: %i[registration_options register destroy]
         skip_before_action :require_authentication, only: %i[authentication_options authenticate]
 
         rate_limit to: 10, within: 3.minutes,

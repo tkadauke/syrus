@@ -43,6 +43,11 @@ Rails.application.routes.draw do
         patch "themes/:id", to: "themes#update", constraints: { id: /\d+/ }
         delete "themes/:id", to: "themes#destroy", constraints: { id: /\d+/ }
         get "auth/status", to: "auth#status"
+        resource :account_security, controller: "account_security", only: %i[show update] do
+          post :confirm_password
+          get :passkey_options
+          post :confirm_passkey
+        end
         get "auth/signup", to: "auth#signup"
         post "auth/session", to: "auth#create_session"
         delete "auth/session", to: "auth#destroy_session"

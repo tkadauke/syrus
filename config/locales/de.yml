@@ -417,6 +417,13 @@ de:
       stacked_children: "Aktive gestapelte Kind-Jobs hängen von diesem Branch ab: %{slugs}; setze sie zurück oder lande sie zuerst."
       state: "%{slug} kann im Status %{state} nicht zurückgesetzt werden; wiederhole oder öffne ihn zuerst erneut."
   api:
+    account_security:
+      sudo_required: "Bestätige deine Identität, bevor du diese Änderung vornimmst."
+      rate_limited: "Versuche es später erneut."
+      invalid_password: "Das Passwort ist falsch."
+      passkey_unavailable: "Für dieses Konto ist kein Passkey verfügbar."
+      invalid_passkey: "Der Passkey konnte nicht bestätigt werden."
+      updated: "Kontosicherheitseinstellungen aktualisiert."
     runtime_sessions:
       control_busy: "Ein Provider-Vorgang läuft gerade. Versuche gleich noch einmal, die Kontrolle zu übernehmen."
     runtime_terminal:

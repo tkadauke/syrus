@@ -592,7 +592,7 @@ Each user owns their own profile, credentials, agent preferences, and account pr
 
 | Setting | Purpose |
 | --- | --- |
-| Profile | Display name, name fields, company, location, website, GitHub handle, avatar URL, and bio on `/profile` |
+| Profile | Display name, name fields, company, location, website, GitHub handle, avatar URL, bio, email, password, passkeys, and linked sign-in identities on `/profile`; email, password, and passkey changes require a recent identity confirmation |
 | Role | User-facing role, either `developer` or `product_owner`; users can set their own role on `/profile`, and admins can override it from `/admin/users` |
 | GitHub token | Used to list issues, read PRs, push branches, open PRs, edit `.github/workflows/*`, and post updates for that user's repositories. Create a classic PAT with `repo` for private-repository use or `public_repo` for intentionally public-only use; add the optional `workflow` scope only when agents must edit GitHub Actions workflow files through the PAT. Fine-grained PATs remain supported through repository-specific validation. Configured on `/credentials` |
 | Agent provider | Default provider for new Jobs, selected from enabled agent-provider plugins such as `claude`, `codex`, `agy`, or `muse`; configured on `/settings/agent`, with ordered routing rules available for user defaults, repository overrides, and Job overrides. Each provider may have multiple labeled subscriptions with independent credentials, health, usage, enablement, thresholds, and routing weights; routing can select an account automatically or pin one by its opaque identifier. |

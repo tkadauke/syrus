@@ -11,6 +11,12 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 
 | Owner | Method | Path | Handler |
 |---|---|---|---|
+| core | GET | `/api/v1/app/account_security` | `api/v1/app/account_security#show` |
+| core | PATCH | `/api/v1/app/account_security` | `api/v1/app/account_security#update` |
+| core | PUT | `/api/v1/app/account_security` | `api/v1/app/account_security#update` |
+| core | POST | `/api/v1/app/account_security/confirm_passkey` | `api/v1/app/account_security#confirm_passkey` |
+| core | POST | `/api/v1/app/account_security/confirm_password` | `api/v1/app/account_security#confirm_password` |
+| core | GET | `/api/v1/app/account_security/passkey_options` | `api/v1/app/account_security#passkey_options` |
 | core | GET | `/api/v1/app/agent_questions` | `api/v1/app/agent_questions#index` |
 | core | POST | `/api/v1/app/agent_questions/:id/answer` | `api/v1/app/agent_questions#answer` |
 | core | GET | `/api/v1/app/approval_delegations` | `api/v1/app/approval_delegations#index` |

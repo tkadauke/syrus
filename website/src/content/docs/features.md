@@ -2284,7 +2284,7 @@ a `/skill-name key=value ...` slash command, instead of launching a Job.
 
 Each user owns their own profile, credentials, defaults, and preferences:
 
-- **Profile** stores display name, role, GitHub handle, avatar, bio, and public team profile fields.
+- **Profile** stores display name, role, GitHub handle, avatar, bio, public team profile fields, and personal sign-in security. Users can change their email or password and manage passkeys there. Email, password, and passkey changes require a recent password, passkey, or linked external-provider confirmation; one confirmation opens a ten-minute window for further sensitive changes.
 - **Identity accents** use a shared library of 72 named colors arranged as five
   tone rows across twelve aligned hues, plus a separate Naturals row. Syrus
   stores one solid accent per agent and derives contrast-safe avatar text,
@@ -2293,7 +2293,7 @@ Each user owns their own profile, credentials, defaults, and preferences:
   combines tone and hue controls with five lightness adjustments and a live
   avatar, message, mention, and presence preview. A non-persisted preview is
   available under Agent Settings until coworker profile editing is available.
-- **Credentials** stores GitHub PAT fallback, Claude credentials, Codex credentials, and the admin API token panel for admins.
+- **Credentials** stores integration credentials only: GitHub PAT fallback, Claude credentials, Codex credentials, and the admin API token panel for admins.
 - **Credential Store** is the management surface for generic scoped credentials
   owned by the bundled `credential_store` plugin. It stores payload material as
   encrypted write-only blobs, exposes only safe metadata and last-used audit
