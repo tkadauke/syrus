@@ -1,5 +1,7 @@
 class HandleRegistry
   HANDLE_MAX_LENGTH = 32
+  MAX_GENERATED_SUFFIX = (10**(HANDLE_MAX_LENGTH - 1)) - 1
+  GenerationExhausted = Class.new(StandardError)
 
   class << self
     def claim!(handle:, owner:)
@@ -16,12 +18,12 @@ class HandleRegistry
       rescue ActiveRecord::RecordNotUnique
         return claimed_handle(owner) if Handle.exists?(owner: owner)
 
-        suffix = suffix ? suffix + 1 : 2
+        suffix = next_suffix(suffix)
       rescue ActiveRecord::RecordInvalid => error
         return claimed_handle(owner) if Handle.exists?(owner: owner)
         raise unless error.record.errors.of_kind?(:handle, :taken)
 
-        suffix = suffix ? suffix + 1 : 2
+        suffix = next_suffix(suffix)
       end
     end
 
@@ -77,6 +79,13 @@ class HandleRegistry
 
       suffix = "-#{number}"
       "#{base.first(HANDLE_MAX_LENGTH - suffix.length)}#{suffix}"
+    end
+
+    def next_suffix(number)
+      candidate = number ? number + 1 : 2
+      raise GenerationExhausted, "generated handle namespace exhausted" if candidate > MAX_GENERATED_SUFFIX
+
+      candidate
     end
   end
 end
