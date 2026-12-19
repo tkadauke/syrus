@@ -6,7 +6,7 @@ models:
 - model: DesignDocsModel/SuggestionAccept.lean
   conformance:
     mode: fixture
-    oracle: design_doc_autosave_accept, design_doc_accept_original
+    oracle: design_doc_autosave_accept
     spec: spec/formal/design_doc_autosave_accept_conformance_spec.rb
     domain: 'The spec runs the real flow: CreateSuggestion marks the other pending
       suggestion, CreateSuggestion with autosave adds the unmarked one, ReviewSuggestion.accept
@@ -15,10 +15,6 @@ models:
       created: an empty autosave range fails the presence of original_markdown, and
       a non-empty one overlapping the pending suggestion raises PendingOverlap; an
       autosave whose text changed is marked stale, not accepted. The spec drives each.
-      The design_doc_accept_original fixture additionally compares the common
-      original-text decision through both the marked and unmarked-autosave Ruby
-      paths for every one- and two-letter original/current text over a two-letter
-      alphabet, including length-changing concurrent edits.
       Not modelled: newlines and Markdown block syntax (block_safe_placement puts a
       marker on its own line before a list item, heading or table row, and the raw/visible
       offset walks skip that newline), point anchors, comment anchors without a pending
@@ -28,28 +24,8 @@ models:
   mirrors:
   - path: app/services/design_docs/review_suggestion.rb
     owner: ReviewSuggestion
-    method: call
-    sha: 9d8612604fdc4fbe
-  - path: app/services/design_docs/review_suggestion.rb
-    owner: ReviewSuggestion
     method: accept_unmarked_autosave_range
     sha: 7b4a8bca986e3382
-  - path: app/services/design_docs/review_suggestion.rb
-    owner: ReviewSuggestion
-    method: accept
-    sha: 57cb765b187cd2a9
-  - path: app/services/design_docs/review_suggestion.rb
-    owner: ReviewSuggestion
-    method: mark_stale!
-    sha: 4af09d676e211613
-  - path: app/services/design_docs/review_suggestion.rb
-    owner: ReviewSuggestion
-    method: autosave_body_matches?
-    sha: 367d912fb9e8a2cf
-  - path: app/services/design_docs/create_suggestion.rb
-    owner: CreateSuggestion
-    method: provenance
-    sha: 0b3815f644116dbf
   - path: app/services/design_docs/anchor_markers.rb
     owner: AnchorMarkers
     method: replace_range
@@ -66,3 +42,39 @@ models:
     owner: AnchorMarkers
     method: raw_offset_for_visible_offset
     sha: d14e18ef525bd144
+- model: DesignDocsModel/AcceptOriginal.lean
+  conformance:
+    mode: fixture
+    oracle: design_doc_accept_original
+    spec: spec/formal/design_doc_autosave_accept_conformance_spec.rb
+    domain: 'The fixture compares the original-text decision through both the
+      marked and unmarked-autosave Ruby paths for every one- and two-letter
+      original/current text over a two-letter alphabet, including length-changing
+      concurrent edits. The body has a one-letter prefix and suffix and the proposal
+      is `ba`; the proof itself is universal over prefix, suffix, proposal, original,
+      current text, and range validity.'
+  mirrors:
+  - path: app/services/design_docs/review_suggestion.rb
+    owner: ReviewSuggestion
+    method: call
+    sha: 9d8612604fdc4fbe
+  - path: app/services/design_docs/review_suggestion.rb
+    owner: ReviewSuggestion
+    method: accept
+    sha: 57cb765b187cd2a9
+  - path: app/services/design_docs/review_suggestion.rb
+    owner: ReviewSuggestion
+    method: accept_unmarked_autosave_range
+    sha: 7b4a8bca986e3382
+  - path: app/services/design_docs/review_suggestion.rb
+    owner: ReviewSuggestion
+    method: mark_stale!
+    sha: 4af09d676e211613
+  - path: app/services/design_docs/review_suggestion.rb
+    owner: ReviewSuggestion
+    method: autosave_body_matches?
+    sha: 367d912fb9e8a2cf
+  - path: app/services/design_docs/create_suggestion.rb
+    owner: CreateSuggestion
+    method: provenance
+    sha: 0b3815f644116dbf
