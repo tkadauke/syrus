@@ -12,6 +12,7 @@ class ChatMessage < ApplicationRecord
   MAX_TOOL_RESULT_BYTES = 256.kilobytes
 
   belongs_to :chat_session
+  belongs_to :chat_scoped_event, optional: true
   belongs_to :proposal, class_name: "ChatProposal", optional: true
   belongs_to :pending_action, class_name: "ChatPendingAction", optional: true
   belongs_to :sender_user, class_name: "User", optional: true
