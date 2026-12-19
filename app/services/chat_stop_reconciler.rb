@@ -21,9 +21,7 @@ class ChatStopReconciler
 
   def self.reconcile_spawned_process!(spawned_process, finished_at: Time.current)
     return false unless spawned_process&.kind == "agent"
-    return false if spawned_process.workdir.blank?
-
-    chat = chat_session_for_workdir(spawned_process.workdir)
+    chat = spawned_process.chat_session || chat_session_for_workdir(spawned_process.workdir)
     return false unless chat
 
     reconcile!(
@@ -101,15 +99,15 @@ class ChatStopReconciler
     return false unless spawned_process_failed?
     return false if newer_turn_than_spawned_process?(chat)
 
-    chat.turn_in_flight? || dangling_tool_calls_after_latest_user?(chat)
+    chat.turn_in_flight? || dangling_tool_calls_after_turn_message?(chat)
   end
 
   def reconcile_stale_turn?(chat)
     return false unless @stale_before
 
-    latest_user_message = latest_user_message(chat)
-    return false unless latest_user_message
-    return false unless latest_user_message.created_at < @stale_before
+    turn_message = turn_message(chat)
+    return false unless turn_message
+    return false unless turn_message.created_at < @stale_before
 
     chat.turn_in_flight?
   end
@@ -125,30 +123,30 @@ class ChatStopReconciler
   def newer_turn_than_spawned_process?(chat)
     return false unless @spawned_process
 
-    latest_user_message = latest_user_message(chat)
-    return false unless latest_user_message
+    turn_message = turn_message(chat)
+    return false unless turn_message
 
-    latest_user_message.created_at > @spawned_process.started_at
+    turn_message.created_at > @spawned_process.started_at
   end
 
-  def latest_user_message(chat)
-    ChatTurnLiveness.new(chat).latest_user_message
+  def turn_message(chat)
+    ChatTurnLiveness.new(chat).turn_message
   end
 
-  def dangling_tool_calls_after_latest_user?(chat)
-    latest_user_message = latest_user_message(chat)
-    return false unless latest_user_message
+  def dangling_tool_calls_after_turn_message?(chat)
+    turn_message = turn_message(chat)
+    return false unless turn_message
 
-    messages_after_latest_user = chat.messages.active.where(
+    messages_after_turn = chat.messages.active.where(
       "created_at > ? OR (created_at = ? AND id > ?)",
-      latest_user_message.created_at,
-      latest_user_message.created_at,
-      latest_user_message.id
+      turn_message.created_at,
+      turn_message.created_at,
+      turn_message.id
     )
-    tool_use_ids = messages_after_latest_user.where(role: "tool_use").pluck(:tool_use_id).compact_blank
+    tool_use_ids = messages_after_turn.where(role: "tool_use").pluck(:tool_use_id).compact_blank
     return false if tool_use_ids.empty?
 
-    answered_ids = messages_after_latest_user
+    answered_ids = messages_after_turn
       .where(role: "tool_result", tool_use_id: tool_use_ids)
       .pluck(:tool_use_id)
     (tool_use_ids - answered_ids).any?
