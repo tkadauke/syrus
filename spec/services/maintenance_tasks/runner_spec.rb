@@ -205,7 +205,18 @@ RSpec.describe MaintenanceTasks::Runner do
     allow(MaintenanceTasks::Registry).to receive(:fetch).with("spec_chain").and_return(definition)
     allow_any_instance_of(described_class).to receive(:database_busy?).and_return(false)
     MaintenanceTasks::Actions.resume!(task, user: admin)
-    resumed_runner = described_class.new(task.reload, chain_token: 2, claim_owner: "resumed-job")
+    live_owner_runner = described_class.new(task.reload, chain_token: 2, claim_owner: "first-resumed-job")
+    allow(live_owner_runner).to receive(:claim_owner_live?).with("abandoned-job").and_return(true)
+    configured_retry = class_double(MaintenanceTaskRunJob, perform_later: true)
+    allow(MaintenanceTaskRunJob).to receive(:set).and_return(configured_retry)
+
+    live_owner_runner.call
+
+    expect(definition.after_ids).to be_empty
+    expect(MaintenanceTaskRunJob).to have_received(:set).with(wait: MaintenanceTasks::Runner::CLAIM_RETRY_DELAY)
+    expect(configured_retry).to have_received(:perform_later).with(task.id, 2)
+
+    resumed_runner = described_class.new(task.reload, chain_token: 2, claim_owner: "delayed-resumed-job")
     allow(resumed_runner).to receive(:claim_owner_live?).with("abandoned-job").and_return(false)
 
     resumed_runner.call
