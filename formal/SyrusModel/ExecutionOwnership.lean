@@ -11,10 +11,9 @@ while an attempt remains pinned to the creator; reassignment from a non-creator
 execution owner is deferred. Consequently RunJob's owner-mismatch refusal is
 unreachable.
 
-Blocked Workflows are deliberately active. A claim cannot move a blocked
-started attempt and `apply_pending_claim!` cannot apply while it remains
-blocked. Safety holds, but progress is not proved: without a separate
-unblock/terminal transition that Job can remain stranded forever.
+Whether an attempt can move depends on execution, not Workflow state. Applying
+a pending claim rebinds a queued, running, or blocked attempt when no Run has
+started, while an attempt with a started Run remains pinned.
 -/
 
 namespace SyrusModel.ExecutionOwnership
@@ -43,18 +42,6 @@ def ownerConsistent (creator owner run workflow : User) : Bool :=
 def ownerConsistentFacts (runMatches workflowCreator ownerPresent workflowOwner : Bool) : Bool :=
   runMatches && (workflowCreator || (ownerPresent && workflowOwner))
 
-def applyPending (s : S) : S :=
-  if s.current.isSome then s else
-    match s.pendingClaim with
-    | none => s
-    | some claimant => { s with owner := claimant }
-
-/-- An active attempt is returned rather than duplicated, as in the launcher. -/
-def launch (s : S) : S :=
-  if s.current.isSome then s else
-    let s' := applyPending s
-    { s' with current := some ⟨s'.owner, .queued, false, []⟩ }
-
 /-- A started attempt remains pinned. A zero-Run attempt may be rebound. -/
 def changeOwnership (creator : User) (claim : Bool) (u : User) (s : S) : S :=
   let pending := if claim then some u else s.pendingClaim
@@ -70,6 +57,17 @@ def changeOwnership (creator : User) (claim : Bool) (u : User) (s : S) : S :=
 def claim (creator u : User) (s : S) : S := changeOwnership creator true u s
 def reassign (creator u : User) (s : S) : S := changeOwnership creator false u s
 def release (s : S) : S := { s with pendingClaim := none }
+
+def applyPending (s : S) : S :=
+  match s.pendingClaim with
+  | none => s
+  | some claimant => claim .creator claimant s
+
+/-- An active attempt is returned rather than duplicated, as in the launcher. -/
+def launch (s : S) : S :=
+  if s.current.isSome then applyPending s else
+    let s' := applyPending s
+    { s' with current := some ⟨s'.owner, .queued, false, []⟩ }
 
 /-- Run creation/start takes its user from its Workflow. -/
 def startRun (s : S) : S :=
@@ -152,7 +150,14 @@ theorem before_started_reassignment_reaches_refusal :
 theorem pending_claim_moves_idle_launch (old claimant : User) :
     let s : S := ⟨old, some claimant, [], none⟩
     (launch s).owner = claimant ∧ (launch s).current.map (·.user) = some claimant := by
-  simp [launch, applyPending]
+  by_cases h : claimant = old <;> simp [launch, applyPending, claim, changeOwnership, h]
+
+theorem pending_claim_rebinds_unstarted_attempt (old claimant : User)
+    (state : WorkflowState) :
+    let a : Attempt := ⟨old, state, false, []⟩
+    let s : S := ⟨old, some claimant, [], some a⟩
+    (applyPending s).current.map (·.user) = some claimant := by
+  by_cases h : claimant = old <;> simp [applyPending, claim, changeOwnership, h]
 
 theorem claim_keeps_started_attempt (s : S) (a : Attempt)
     (h : s.current = some a) (hs : a.started = true) (creator u : User) :
@@ -188,15 +193,27 @@ theorem initial_safe (creator : User) : Safe creator (initial creator) := by
 theorem launch_preserves_safe (creator : User) (s : S) (hs : Safe creator s) :
     Safe creator (launch s) := by
   cases hc : s.current with
-  | some a => simpa [Safe, launch, hc] using hs
+  | some a =>
+    cases hp : s.pendingClaim with
+    | none => simpa [Safe, launch, applyPending, hc, hp] using hs
+    | some u =>
+      by_cases hu : u = s.owner
+      · simpa [Safe, launch, applyPending, claim, changeOwnership, hc, hp, hu] using hs
+      · by_cases hstarted : a.started || !a.runs.isEmpty
+        · simpa [Safe, launch, applyPending, claim, changeOwnership, hc, hp, hu, hstarted] using hs
+        · simp [Safe, launch, applyPending, claim, changeOwnership, hc, hp, hu, hstarted] at hs ⊢
+          exact ⟨hs.1, by simp_all [Attempt.runsMatch]⟩
   | none =>
     cases hp : s.pendingClaim with
     | none =>
       simp [Safe, launch, applyPending, hc, hp] at hs ⊢
       exact ⟨hs, by simp [Attempt.runsMatch]⟩
     | some u =>
-      simp [Safe, launch, applyPending, hc, hp] at hs ⊢
-      exact ⟨hs, by simp [Attempt.runsMatch]⟩
+      by_cases hu : u = s.owner
+      · simp [Safe, launch, applyPending, claim, changeOwnership, hc, hp, hu] at hs ⊢
+        exact ⟨hs, by simp [Attempt.runsMatch]⟩
+      · simp [Safe, launch, applyPending, claim, changeOwnership, hc, hp, hu] at hs ⊢
+        exact ⟨hs, by simp [Attempt.runsMatch]⟩
 
 theorem step_preserves_safe (creator : User) (s : S) (action : Action)
     (hs : Safe creator s) : Safe creator (step creator s action) := by
@@ -267,9 +284,9 @@ theorem runjob_refusal_unreachable (creator : User) (actions : List Action) (a :
   rw [Safe, h] at hs
   rcases hs.2.2 with hu | hu <;> simp [ownerConsistent, hu]
 
-theorem blocked_started_can_remain_stranded :
+theorem pending_claim_keeps_started_attempt :
     let a : Attempt := ⟨.firstOwner, .blocked, true, [.firstOwner]⟩
     let s : S := ⟨.firstOwner, some .claimant, [], some a⟩
-    applyPending s = s ∧ (claim .creator .claimant s).current.map (·.user) = some .firstOwner := by decide
+    (applyPending s).current = some a ∧ (applyPending s).owner = .firstOwner := by decide
 
 end SyrusModel.ExecutionOwnership
