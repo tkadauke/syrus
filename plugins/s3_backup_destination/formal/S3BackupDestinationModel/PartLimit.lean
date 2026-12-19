@@ -13,9 +13,8 @@ Proved for every artifact size `n`, minimum part size `p > 0` and part limit
 cover every byte (`parts_cover_artifact`), and no part is below the minimum
 (`at_least_minimum`).
 
-The upload records a backup only after S3 completes the multipart upload and
-`verify` reads the whole remote object back to the streamed checksum; that
-ordering lives in `Subscriber.replicate` and is checked by its specs.
+The upload's record/verification ordering is proved separately in
+`Replication.lean`.
 -/
 
 namespace S3BackupDestinationModel

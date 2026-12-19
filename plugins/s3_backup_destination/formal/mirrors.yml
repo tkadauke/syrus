@@ -33,3 +33,25 @@ models:
     owner: Destination
     method: self.upload
     sha: af225334b6b3cac6
+- model: S3BackupDestinationModel/Replication.lean
+  conformance:
+    mode: none
+    reason: >
+      This is a stateful protocol over S3 multipart side effects, a streamed
+      remote read-back, exception handling, and a lease-token compare-and-set
+      supplied by local_backups. There is no pure decision function to fixture.
+      Subscriber specs assert the observable ordering and failure behavior;
+      the local_backups package separately specifies and tests lease ownership.
+  mirrors:
+  - path: app/services/s3_backup_destination/subscriber.rb
+    owner: Subscriber
+    method: self.replicate
+    sha: 10cfc9c9990e82ca
+  - path: app/services/s3_backup_destination/destination.rb
+    owner: Destination
+    method: self.upload
+    sha: af225334b6b3cac6
+  - path: app/services/s3_backup_destination/destination.rb
+    owner: Destination
+    method: self.verify
+    sha: a415482e4416f7d9
