@@ -48,7 +48,7 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     )
   end
 
-  def queue_run(workflow, user: creator, account: creator_account)
+  def queue_run(workflow, user: creator, account: creator_account, model: nil, effort_level: nil)
     workflow.runs.create!(
       job: job,
       step: workflow.steps.first,
@@ -56,6 +56,8 @@ RSpec.describe JobExecutionOwnership, :ci_only do
       trigger_kind: workflow.trigger_kind,
       agent_provider: "claude",
       provider_account: account,
+      model: model,
+      effort_level: effort_level,
       state: "queued"
     )
   end
@@ -180,8 +182,10 @@ RSpec.describe JobExecutionOwnership, :ci_only do
   end
 
   it "rebinds an existing queued Run before it starts" do
+    job.update!(model: "claude-sonnet", effort_level: "high")
     workflow = blocked_workflow
-    run = queue_run(workflow)
+    workflow.update!(model: "claude-sonnet", effort_level: "high")
+    run = queue_run(workflow, model: "claude-sonnet", effort_level: "high")
 
     result = described_class.claim!(job: job, user: claimant)
 
@@ -189,14 +193,19 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     expect(workflow.reload).to have_attributes(
       user: claimant,
       agent_provider: "codex",
-      provider_account: claimant_codex_account
+      provider_account: claimant_codex_account,
+      model: nil,
+      effort_level: nil
     )
     expect(run.reload).to have_attributes(
       user: claimant,
       agent_provider: "codex",
       provider_account: claimant_codex_account,
+      model: nil,
+      effort_level: nil,
       started_at: nil
     )
+    expect(job.reload).to have_attributes(agent_provider: "codex", model: nil, effort_level: nil)
   end
 
   # Regression: a claim taken mid-attempt was recorded and then never applied,
