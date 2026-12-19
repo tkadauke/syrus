@@ -70,8 +70,6 @@ class RepositoryReadiness
 
   def repository_tree(revision)
     [ @content.tree(revision), false ]
-  rescue RepositoryContent::Truncated => e
-    [ e.partial, true ]
   end
 
   def credential_check
