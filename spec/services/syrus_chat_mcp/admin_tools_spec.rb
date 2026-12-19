@@ -356,6 +356,9 @@ RSpec.describe "Mcp::Tools admin tools" do
     Factories.job_record(user: admin, repository: repository, epic: epic, state: "approved", branch_name: "syrus/epic-#{epic.id}-child", pr_number: 77, commits_behind_base: 1)
     drift_job = Factories.job_record(user: admin, repository: repository, state: "running")
     Workflow.create!(job: drift_job, trigger_kind: "initial", agent_provider: "claude", state: "failed", finished_at: 1.minute.ago)
+    retry_workflow = Factories.job(user: admin, repository: repository, issue_number: 42).initial_run.step.workflow
+    retry_workflow.update_columns(state: "failed", finished_at: 1.minute.ago)
+    retry_workflow.steps.find_by!(kind: "implement").update_columns(state: "failed", finished_at: 1.minute.ago)
 
     cases = {
       "admin_kill_process" => [ { process_id: process.id }, { "process_id" => process.id } ],
@@ -367,7 +370,7 @@ RSpec.describe "Mcp::Tools admin tools" do
       "admin_clear_github_cache" => [ {}, {} ],
       "admin_pause_user_scheduling" => [ { user_id: target_user.id }, { "user_id" => target_user.id } ],
       "admin_unpause_user_scheduling" => [ { user_id: target_user.id }, { "user_id" => target_user.id } ],
-      "admin_retry_step" => [ { workflow_id: workflow.id, step_slug: "implement", reason: "Retry the failed step." }, { "workflow_id" => workflow.id, "step_slug" => "implement" } ],
+      "admin_retry_step" => [ { workflow_id: retry_workflow.id, step_slug: "implement", reason: "Retry the failed step." }, { "workflow_id" => retry_workflow.id, "step_slug" => "implement" } ],
       "admin_cleanup_workspace" => [ { workflow_id: workflow.id, reason: "Remove stale workspace files." }, { "workflow_id" => workflow.id } ],
       "admin_refresh_installations" => [ {}, {} ],
       "force_fail_job" => [ { job_id: workflow.job.id, reason: "Operator determined it is stuck." }, { "job_id" => workflow.job.id, "previous_state" => workflow.job.state } ],
@@ -1145,6 +1148,47 @@ RSpec.describe "Mcp::Tools admin tools" do
 
       expect(response.dig(:result, :isError)).to be true
       expect(error_text(response)).to include("reason is required")
+      expect(PendingActionGroup.count).to eq(0)
+    end
+
+    it "rejects a non-resumable admin_retry_step before creating a confirmation" do
+      job = Factories.job_record(user: admin, repository: repository, state: "failed")
+      workflow = Workflow.create!(job:, trigger_kind: "initial", state: "failed",
+        started_at: 10.minutes.ago, finished_at: 1.minute.ago)
+      step = workflow.steps.create!(kind: "pr_open", state: "failed", position: 1)
+      run = step.runs.create!(job:, trigger_kind: "initial", state: "failed",
+        started_at: 5.minutes.ago, finished_at: 1.minute.ago)
+      run.create_run_failure_classification!(classification: "git_state_corrupt", retryable: true,
+        confidence: 1.0, classified_at: Time.current)
+      states = [ job.state, workflow.state, step.state, run.state ]
+
+      response = call_tool(admin_session, "admin_retry_step",
+        { workflow_id: workflow.id, step_slug: "pr_open", reason: "Retry publication." })
+
+      expect(response.dig(:result, :isError)).to be(true)
+      expect(error_text(response)).to include(workflow.slug, "cannot be resumed in place", "mode: implementation")
+      expect(admin_session.pending_actions.where(action: "admin_retry_step")).to be_empty
+      expect(PendingActionGroup.count).to eq(0)
+      expect([ job.reload.state, workflow.reload.state, step.reload.state, run.reload.state ]).to eq(states)
+    end
+
+    it "rejects an admin_retry_step group atomically when one Workflow is non-resumable" do
+      resumable_job = Factories.job_record(user: admin, repository: repository, state: "failed")
+      resumable = Workflow.create!(job: resumable_job, trigger_kind: "initial", state: "failed")
+      resumable.steps.create!(kind: "pr_open", state: "failed", position: 1)
+      blocked_job = Factories.job_record(user: admin, repository: repository, state: "failed", issue_number: 46)
+      blocked = Workflow.create!(job: blocked_job, trigger_kind: "initial", state: "failed")
+      blocked_step = blocked.steps.create!(kind: "pr_open", state: "failed", position: 1)
+      blocked_run = blocked_step.runs.create!(job: blocked_job, trigger_kind: "initial", state: "failed")
+      blocked_run.create_run_failure_classification!(classification: "git_state_corrupt", retryable: true,
+        confidence: 1.0, classified_at: Time.current)
+
+      response = call_tool(admin_session, "admin_retry_step",
+        { workflow_ids: [ resumable.id, blocked.id ], step_slug: "pr_open", reason: "Retry publication." })
+
+      expect(response.dig(:result, :isError)).to be(true)
+      expect(error_text(response)).to include(blocked.slug, "cannot be resumed in place")
+      expect(admin_session.pending_actions.where(action: "admin_retry_step")).to be_empty
       expect(PendingActionGroup.count).to eq(0)
     end
 

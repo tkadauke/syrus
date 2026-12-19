@@ -28,9 +28,29 @@ class RetryFailedStepEnqueuer
     def active_work_lock? = error.to_s.start_with?("#{ACTIVE_WORK_LOCK_ERROR}:")
   end
 
+  ResumeEligibility = Data.define(:step, :source_step, :remediation) do
+    def eligible?
+      remediation.resume_step? || remediation.rebuild_unit?
+    end
+
+    def message
+      return if eligible?
+
+      if remediation.restart_workflow?
+        "Step '#{source_step.kind}' cannot be resumed in place; call retry_job with mode: implementation to start a new Workflow attempt."
+      else
+        "Step '#{source_step.kind}' cannot be resumed in place (remediation: #{remediation.action})."
+      end
+    end
+  end
+
   def self.call(...) = new(...).call
 
   def self.preflight(workflow:) = new(workflow: workflow).active_work_blocker
+
+  def self.resume_eligibility(workflow:, failed_step:)
+    new(workflow: workflow, failed_step: failed_step).resume_eligibility
+  end
 
   def self.fresh_workflow_required_for?(step)
     classification = failure_evidence_run(step)&.run_failure_classification&.classification
@@ -295,12 +315,9 @@ class RetryFailedStepEnqueuer
 
     failed_step = targeted_failed_step || self.class.failed_step_for(workflow)
     return failure("No failed step to retry.") unless failed_step
-    # A recovery plan for a grader timeout targets the grade section's start,
-    # so the transient-only collect is the target's source, not the target.
-    failed_step = self.class.infrastructure_failed_grader_for(failed_step) ||
-      self.class.infrastructure_failed_grader_for(recovery_source_step_for(failed_step)) ||
-      failed_step
-    recovery_source_step = recovery_source_step_for(failed_step)
+    eligibility = resume_eligibility(failed_step)
+    failed_step = eligibility.step
+    recovery_source_step = eligibility.source_step
     recovery_branch = if recovery_source_step != failed_step
       recovery_branch_for(failed_step, through: recovery_source_step)
     else
@@ -308,9 +325,9 @@ class RetryFailedStepEnqueuer
     end
     return rebuild_merge_train if terminal_merge_train_rebuild_required?
 
-    remediation = remediation_for(recovery_source_step)
+    remediation = eligibility.remediation
     return rebuild_merge_train if remediation.rebuild_unit?
-    return failure("Failed step requires a new workflow attempt.") unless remediation.resume_step?
+    return failure(eligibility.message) unless eligibility.eligible?
     if (blocker = active_work_blocker)
       return failure("#{ACTIVE_WORK_LOCK_ERROR}: #{blocker.message}")
     end
@@ -376,6 +393,29 @@ class RetryFailedStepEnqueuer
 
     raise ArgumentError, "targeted retry Step must be failed, cancelled, or a declared recovery target in Workflow ##{workflow.id}"
   end
+
+  public
+
+  # Side-effect-free and shared by request-time preflight and locked execution.
+  # A recovery plan may target an earlier Step than the one holding the failure
+  # evidence, so resolve that source before asking the remediation resolver.
+  def resume_eligibility(candidate = nil)
+    target = candidate || targeted_failed_step || self.class.failed_step_for(workflow)
+    raise ArgumentError, "No failed step to retry." unless target
+
+    target = self.class.infrastructure_failed_grader_for(target) ||
+      self.class.infrastructure_failed_grader_for(recovery_source_step_for(target)) ||
+      target
+    source = recovery_source_step_for(target)
+    remediation = if terminal_merge_train_rebuild_required?
+      Remediation[:rebuild_unit, source: :work_definition]
+    else
+      remediation_for(source)
+    end
+    ResumeEligibility.new(step: target, source_step: source, remediation: remediation)
+  end
+
+  private
 
   def declared_recovery_target?(step)
     step.succeeded? && recovery_source_step_for(step) != step
