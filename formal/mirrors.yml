@@ -70,7 +70,7 @@ models:
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: rebind_workflow!
-    sha: 385a7f1014ff2bdf
+    sha: d5290b0bc1e894ba
   - path: app/services/work_units/launcher.rb
     owner: Launcher
     method: instantiate

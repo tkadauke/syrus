@@ -120,6 +120,13 @@ class JobExecutionOwnership
       provider_account: account,
       artifacts: artifacts
     )
+    workflow.runs.where(started_at: nil).find_each do |run|
+      run.update!(
+        user: execution_user,
+        agent_provider: provider,
+        provider_account: account
+      )
+    end
     StepDispatcher.refresh_default_workflow_agent_provider!(workflow)
   end
 

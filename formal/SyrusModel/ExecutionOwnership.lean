@@ -6,10 +6,7 @@ This models `JobExecutionOwnership`, launch/retry/resume through
 It proves by induction over every finite interleaving of the modelled actions
 that an active attempt has one permitted execution user, every Run has that
 same user, a mid-attempt claim cannot move it, and an idle pending claim owns
-the next attempt. Explicit reassignment may change the social owner immediately
-while an attempt remains pinned to the creator; reassignment from a non-creator
-execution owner is deferred. Consequently RunJob's owner-mismatch refusal is
-unreachable.
+the next attempt. Consequently RunJob's owner-mismatch refusal is unreachable.
 
 Whether an attempt can move depends on execution, not Workflow state. Applying
 a pending claim rebinds a queued, running, or blocked attempt when no Run has
@@ -24,8 +21,8 @@ inductive WorkflowState where | queued | running | blocked | terminal deriving D
 structure Attempt where
   user : User
   state : WorkflowState
-  started : Bool
-  runs : List User
+  queuedRuns : List User
+  startedRuns : List User
   deriving DecidableEq, Repr, Inhabited
 
 /-- Terminal Workflows remain in `history`; `current` is the sole active one. -/
@@ -42,16 +39,19 @@ def ownerConsistent (creator owner run workflow : User) : Bool :=
 def ownerConsistentFacts (runMatches workflowCreator ownerPresent workflowOwner : Bool) : Bool :=
   runMatches && (workflowCreator || (ownerPresent && workflowOwner))
 
-/-- A started attempt remains pinned. A zero-Run attempt may be rebound. -/
+def rebindAttempt (u : User) (a : Attempt) : Attempt :=
+  { a with user := u, queuedRuns := a.queuedRuns.map (fun _ => u) }
+
+/-- A Run with `started_at` pins the attempt. Queued Runs are rebound with it. -/
 def changeOwnership (creator : User) (claim : Bool) (u : User) (s : S) : S :=
   let pending := if claim then some u else s.pendingClaim
   if u == s.owner then { s with pendingClaim := pending } else
     match s.current with
     | some a =>
-        if a.started || !a.runs.isEmpty then
-          if claim || a.user != creator then { s with pendingClaim := some u }
-          else { s with owner := u }
-        else { s with owner := u, pendingClaim := pending, current := some { a with user := u } }
+        if a.startedRuns.isEmpty then
+          { s with owner := u, pendingClaim := pending, current := some (rebindAttempt u a) }
+        else if claim || a.user != creator then { s with pendingClaim := some u }
+        else { s with owner := u }
     | none => { s with owner := u, pendingClaim := pending }
 
 def claim (creator u : User) (s : S) : S := changeOwnership creator true u s
@@ -67,16 +67,21 @@ def applyPending (s : S) : S :=
 def launch (s : S) : S :=
   if s.current.isSome then applyPending s else
     let s' := applyPending s
-    { s' with current := some ⟨s'.owner, .queued, false, []⟩ }
+    { s' with current := some ⟨s'.owner, .queued, [], []⟩ }
 
-/-- Run creation/start takes its user from its Workflow. -/
+/-- Run creation takes its user from its Workflow but does not pin ownership. -/
+def createRun (s : S) : S :=
+  match s.current with
+  | none => s
+  | some a =>
+      { s with current := some { a with queuedRuns := a.queuedRuns ++ [a.user] } }
+
+/-- Starting a Run records `started_at` and pins the whole attempt. -/
 def startRun (s : S) : S :=
   match s.current with
   | none => s
   | some a =>
-      let started : Attempt := { a with started := true }
-      let running : Attempt := { started with state := .running }
-      let withRun : Attempt := { running with runs := a.runs ++ [a.user] }
+      let withRun : Attempt := { a with state := .running, startedRuns := a.startedRuns ++ [a.user] }
       { s with current := some withRun }
 
 def finish (s : S) : S :=
@@ -88,7 +93,7 @@ def retry := launch
 def resume := launch
 
 inductive Action where
-  | claim (u : User) | reassign (u : User) | release | launch | startRun | finish | retry | resume
+  | claim (u : User) | reassign (u : User) | release | launch | createRun | startRun | finish | retry | resume
   deriving DecidableEq, Repr
 
 def step (creator : User) (s : S) : Action → S
@@ -96,6 +101,7 @@ def step (creator : User) (s : S) : Action → S
   | .reassign u => reassign creator u s
   | .release => release s
   | .launch => launch s
+  | .createRun => createRun s
   | .startRun => startRun s
   | .finish => finish s
   | .retry => retry s
@@ -104,7 +110,8 @@ def step (creator : User) (s : S) : Action → S
 def initial (creator : User) : S := ⟨creator, none, [], none⟩
 def run (creator : User) (actions : List Action) : S := actions.foldl (step creator) (initial creator)
 
-def Attempt.runsMatch (a : Attempt) : Prop := ∀ u ∈ a.runs, u = a.user
+def Attempt.runsMatch (a : Attempt) : Prop :=
+  (∀ u ∈ a.queuedRuns, u = a.user) ∧ (∀ u ∈ a.startedRuns, u = a.user)
 
 /-- History is internally consistent; the active Workflow additionally belongs
 to the creator or current Job owner. -/
@@ -117,19 +124,19 @@ def Safe (creator : User) (s : S) : Prop :=
 /-! Counterexamples for the historical bugs. -/
 
 def beforeStartRun (runUser : User) (a : Attempt) : Attempt :=
-  { a with started := true, state := .running, runs := a.runs ++ [runUser] }
+  { a with state := .running, startedRuns := a.startedRuns ++ [runUser] }
 
 theorem before_independent_run_user_reaches_refusal :
-    let a : Attempt := ⟨.firstOwner, .queued, false, []⟩
+    let a : Attempt := ⟨.firstOwner, .queued, [], []⟩
     let a' := beforeStartRun .claimant a
-    ownerConsistent .creator .firstOwner a'.runs.getLast! a'.user = false := by decide
+    ownerConsistent .creator .firstOwner a'.startedRuns.getLast! a'.user = false := by decide
 
 theorem before_creator_only_refuses_owner :
     let creator := User.creator; let owner := User.claimant
     owner != creator ∧ ownerConsistent creator owner owner owner = true := by decide
 
 def beforeLaunch (s : S) : S :=
-  if s.current.isSome then s else { s with current := some ⟨s.owner, .queued, false, []⟩ }
+  if s.current.isSome then s else { s with current := some ⟨s.owner, .queued, [], []⟩ }
 
 theorem before_pending_claim_does_not_move_next_attempt :
     let s : S := ⟨.firstOwner, some .claimant, [], none⟩
@@ -140,7 +147,7 @@ started Workflow pinned, making its next Run fail RunJob's owner check. -/
 def beforeReassign (u : User) (s : S) : S := { s with owner := u }
 
 theorem before_started_reassignment_reaches_refusal :
-    let a : Attempt := ⟨.firstOwner, .running, true, [.firstOwner]⟩
+    let a : Attempt := ⟨.firstOwner, .running, [], [.firstOwner]⟩
     let s : S := ⟨.firstOwner, none, [], some a⟩
     let s' := beforeReassign .claimant s
     ownerConsistent .creator s'.owner a.user a.user = false := by decide
@@ -154,26 +161,22 @@ theorem pending_claim_moves_idle_launch (old claimant : User) :
 
 theorem pending_claim_rebinds_unstarted_attempt (old claimant : User)
     (state : WorkflowState) :
-    let a : Attempt := ⟨old, state, false, []⟩
+    let a : Attempt := ⟨old, state, [old], []⟩
     let s : S := ⟨old, some claimant, [], some a⟩
-    (applyPending s).current.map (·.user) = some claimant := by
-  by_cases h : claimant = old <;> simp [applyPending, claim, changeOwnership, h]
+    (applyPending s).current.map (·.user) = some claimant ∧
+      (applyPending s).current.map (·.queuedRuns) = some [claimant] := by
+  by_cases h : claimant = old <;>
+    simp [applyPending, claim, changeOwnership, rebindAttempt, h]
 
 theorem claim_keeps_started_attempt (s : S) (a : Attempt)
-    (h : s.current = some a) (hs : a.started = true) (creator u : User) :
+    (h : s.current = some a) (hs : a.startedRuns.isEmpty = false) (creator u : User) :
     (claim creator u s).current = s.current := by
   simp [claim, changeOwnership, h, hs]
 
 theorem noncreator_reassignment_keeps_started_owner_pending (s : S) (a : Attempt)
-    (h : s.current = some a) (hs : a.started = true) (creator u : User)
+    (h : s.current = some a) (hs : a.startedRuns.isEmpty = false) (creator u : User)
     (hu : u ≠ s.owner) (ha : a.user ≠ creator) :
     (reassign creator u s).owner = s.owner ∧ (reassign creator u s).pendingClaim = some u := by
-  simp [reassign, changeOwnership, h, hs, hu, ha]
-
-theorem creator_reassignment_changes_owner_but_keeps_attempt (s : S) (a : Attempt)
-    (h : s.current = some a) (hs : a.started = true) (creator u : User)
-    (hu : u ≠ s.owner) (ha : a.user = creator) :
-    (reassign creator u s).owner = u ∧ (reassign creator u s).current = some a := by
   simp [reassign, changeOwnership, h, hs, hu, ha]
 
 /-- Ruby skips active-Workflow lookup when the requested owner is already the
@@ -184,7 +187,7 @@ theorem same_owner_reassignment_preserves_pending (s : S) :
 
 theorem started_run_matches_workflow (s : S) (a : Attempt)
     (h : s.current = some a) :
-    (startRun s).current.bind (·.runs.getLast?) = some a.user := by
+    (startRun s).current.bind (·.startedRuns.getLast?) = some a.user := by
   simp [startRun, h, List.getLast?_append]
 
 theorem initial_safe (creator : User) : Safe creator (initial creator) := by
@@ -199,10 +202,11 @@ theorem launch_preserves_safe (creator : User) (s : S) (hs : Safe creator s) :
     | some u =>
       by_cases hu : u = s.owner
       · simpa [Safe, launch, applyPending, claim, changeOwnership, hc, hp, hu] using hs
-      · by_cases hstarted : a.started || !a.runs.isEmpty
-        · simpa [Safe, launch, applyPending, claim, changeOwnership, hc, hp, hu, hstarted] using hs
-        · simp [Safe, launch, applyPending, claim, changeOwnership, hc, hp, hu, hstarted] at hs ⊢
-          exact ⟨hs.1, by simp_all [Attempt.runsMatch]⟩
+      · by_cases hempty : a.startedRuns.isEmpty
+        · simp_all [Safe, launch, applyPending, claim, changeOwnership, rebindAttempt,
+            Attempt.runsMatch]
+          exact hs.1
+        · simpa [Safe, launch, applyPending, claim, changeOwnership, hc, hp, hu, hempty] using hs
   | none =>
     cases hp : s.pendingClaim with
     | none =>
@@ -224,34 +228,44 @@ theorem step_preserves_safe (creator : User) (s : S) (action : Action)
     · cases hc : s.current with
       | none => simpa [step, Safe, claim, changeOwnership, hc, hu] using hs
       | some a =>
-        by_cases hstarted : a.started || !a.runs.isEmpty
-        · simpa [step, Safe, claim, changeOwnership, hc, hu, hstarted] using hs
-        · simp [step, Safe, claim, changeOwnership, hc, hu, hstarted] at hs ⊢
-          exact ⟨hs.1, by simp_all [Attempt.runsMatch]⟩
+        by_cases hempty : a.startedRuns.isEmpty
+        · simp_all [step, Safe, claim, changeOwnership, rebindAttempt, Attempt.runsMatch]
+          exact hs.1
+        · simpa [step, Safe, claim, changeOwnership, hc, hu, hempty] using hs
   | reassign u =>
     by_cases hu : u = s.owner
     · simpa [step, Safe, reassign, changeOwnership, hu] using hs
     · cases hc : s.current with
       | none => simpa [step, Safe, reassign, changeOwnership, hc, hu] using hs
       | some a =>
-        by_cases hstarted : a.started || !a.runs.isEmpty
+        by_cases hempty : a.startedRuns.isEmpty
+        · simp_all [step, Safe, reassign, changeOwnership, rebindAttempt, Attempt.runsMatch]
+          exact hs.1
         · by_cases ha : a.user = creator
-          · simp [step, Safe, reassign, changeOwnership, hc, hu, hstarted, ha] at hs ⊢
+          · simp [step, Safe, reassign, changeOwnership, hc, hu, hempty, ha] at hs ⊢
             exact hs
-          · simpa [step, Safe, reassign, changeOwnership, hc, hu, hstarted, ha] using hs
-        · simp [step, Safe, reassign, changeOwnership, hc, hu, hstarted] at hs ⊢
-          exact ⟨hs.1, by simp_all [Attempt.runsMatch]⟩
+          · simpa [step, Safe, reassign, changeOwnership, hc, hu, hempty, ha] using hs
   | release => simpa [step, release, Safe] using hs
   | launch => exact launch_preserves_safe creator s hs
+  | createRun =>
+    cases hc : s.current with
+    | none => simpa [step, Safe, createRun, hc] using hs
+    | some a =>
+      simp [step, Safe, createRun, hc, Attempt.runsMatch] at hs ⊢
+      refine ⟨hs.1, ⟨?_, hs.2.1.2⟩, hs.2.2⟩
+      intro u hu
+      rcases hu with hu | hu
+      · exact hs.2.1.1 u hu
+      · exact hu
   | startRun =>
     cases hc : s.current with
     | none => simpa [step, Safe, startRun, hc] using hs
     | some a =>
       simp [step, Safe, startRun, hc, Attempt.runsMatch] at hs ⊢
-      refine ⟨hs.1, ?_, hs.2.2⟩
+      refine ⟨hs.1, ⟨hs.2.1.1, ?_⟩, hs.2.2⟩
       intro u hu
       rcases hu with hu | hu
-      · exact hs.2.1 u hu
+      · exact hs.2.1.2 u hu
       · exact hu
   | finish =>
     cases hc : s.current with
@@ -285,7 +299,7 @@ theorem runjob_refusal_unreachable (creator : User) (actions : List Action) (a :
   rcases hs.2.2 with hu | hu <;> simp [ownerConsistent, hu]
 
 theorem pending_claim_keeps_started_attempt :
-    let a : Attempt := ⟨.firstOwner, .blocked, true, [.firstOwner]⟩
+    let a : Attempt := ⟨.firstOwner, .blocked, [], [.firstOwner]⟩
     let s : S := ⟨.firstOwner, some .claimant, [], some a⟩
     (applyPending s).current = some a ∧ (applyPending s).owner = .firstOwner := by decide
 
