@@ -71,9 +71,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "checkpoint review of main 3f5d9f7731",
-      "notes": "Holds by reading: find-or-create runs under the chat row lock, and visual review sessions are per Run with no chat. Not yet modelled."
+      "status": "done",
+      "done_by": "CoworkersModel/RuntimeSessionUniqueness.lean",
+      "notes": "after_coworker_starts proves over any number of starters and every finite interleaving of lookup, create, and becoming non-live that the ownership row lock leaves at most one live session for a fixed ownership/chat, repository, provider and workspace key. before_coworker_starts_without_lock retains the two-starter counterexample. Assumes database row-lock exclusion; visual-review sessions are Run-owned and have no chat."
     },
     {
       "id": "coworker-review-memory-persisted",
