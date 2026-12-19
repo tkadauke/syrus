@@ -1288,7 +1288,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_143619) do
 
   create_table "coworker_chats", force: :cascade do |t|
     t.integer "chat_session_id", null: false
-    t.integer "coworker_id", null: false
+    t.integer "coworker_id"
     t.string "role", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
@@ -1307,6 +1307,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_143619) do
     t.integer "source_chat_session_id"
     t.integer "last_delivered_message_id"
     t.virtual "main_coworker_id", type: :bigint, as: "CASE WHEN role = 'main' THEN coworker_id ELSE NULL END", stored: true
+    t.string "archived_coworker_name"
+    t.string "archived_coworker_handle"
+    t.string "archived_coworker_accent_hex"
+    t.string "archived_coworker_avatar_key"
+    t.index ["archived_coworker_handle"], name: "index_coworker_chats_on_archived_coworker_handle"
     t.index ["chat_session_id"], name: "index_coworker_chats_on_chat_session_id", unique: true
     t.index ["coworker_id", "source_chat_session_id"], name: "idx_coworker_chats_mention_source", unique: true
     t.index ["main_coworker_id"], name: "index_coworker_chats_on_main_coworker_id", unique: true

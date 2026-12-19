@@ -16,6 +16,7 @@ import { FilterBar, type FilterLinkBuilder, type FilterTree } from "@app/compone
 import { encodeFilterTree } from "@app/components/filterBar/helpers"
 import { CodeSurface, DataTable, DescriptionList, LinkText, Notice, Page, Pill, Section, Stack, Text, buttonClasses } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
+import { ApiError } from "@app/api/client"
 import { Markdown } from "@app/lib/Markdown"
 import { withRoutePrefix } from "@app/lib/routing"
 import { defaultAccentSelection, resolveAccentSelection, type AccentSelection } from "@app/lib/appearance"
@@ -30,6 +31,7 @@ import {
   renameCoworkerConversation,
   archiveCoworkerConversation,
   deleteCoworkerConversation,
+  deleteCoworker,
   fetchCoworkerOptions,
   fetchCoworkerTab,
   fetchCoworkerActivity,
@@ -515,7 +517,61 @@ function CoworkerPage({ id }: { id: string }) {
       {!["chat", "capabilities", "autonomy", "approvals", "schedule", "workspace", "environment", "activity"].includes(tab) ? (
         <PanelMessage>{t("coming_later")}</PanelMessage>
       ) : null}
+      <DeleteCoworkerDangerZone coworker={coworker} />
     </Page.Root>
+  )
+}
+
+type DeleteBlocker = { kind: string; id: number; path?: string }
+
+function DeleteCoworkerDangerZone({ coworker }: { coworker: CoworkerDetail }) {
+  const { t } = useT("coworkers")
+  const navigate = useNavigate()
+  const prefix = usePrefix()
+  const [open, setOpen] = useState(false)
+  const [confirmation, setConfirmation] = useState("")
+  const [blockers, setBlockers] = useState<DeleteBlocker[]>([])
+  const mutation = useMutation({
+    mutationFn: () => deleteCoworker(String(coworker.id)),
+    onSuccess: () => navigate(`${prefix}/coworkers`),
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === "coworker_busy") {
+        const payload = error.payload as { error?: { blockers?: DeleteBlocker[] } }
+        setBlockers(payload.error?.blockers || [])
+      }
+    }
+  })
+  return (
+    <section className="mt-10 rounded border border-danger bg-surface p-5" aria-label={t("delete.title")}>
+      <h2 className="font-semibold text-danger">{t("delete.title")}</h2>
+      <p className="mt-1 text-sm text-text-secondary">{t("delete.summary")}</p>
+      <button className="mt-4 rounded bg-danger px-3 py-2 text-sm font-medium text-white" onClick={() => setOpen(true)}>{t("delete.action")}</button>
+      {open ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-coworker-title">
+          <div className="w-full max-w-lg rounded bg-surface p-5 shadow-xl">
+            <h2 className="text-lg font-semibold" id="delete-coworker-title">{t("delete.confirm_title", { handle: coworker.handle })}</h2>
+            <p className="mt-2 text-sm text-text-secondary">{t("delete.consequences")}</p>
+            <label className="mt-4 block text-sm font-medium">
+              {t("delete.type_handle", { handle: coworker.handle })}
+              <Input className="mt-1" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoFocus />
+            </label>
+            {blockers.length ? (
+              <div className="mt-4 rounded border border-warning bg-warning-surface p-3">
+                <div className="font-medium">{t("delete.busy")}</div>
+                <ul className="mt-2 list-disc pl-5 text-sm">
+                  {blockers.map((blocker) => <li key={`${blocker.kind}-${blocker.id}`}>{t(`delete.blockers.${blocker.kind}`, { id: blocker.id })}</li>)}
+                </ul>
+              </div>
+            ) : null}
+            {mutation.isError && !blockers.length ? <PanelMessage>{mutation.error.message}</PanelMessage> : null}
+            <div className="mt-5 flex justify-end gap-2">
+              <button className="rounded border border-border px-3 py-2 text-sm" onClick={() => setOpen(false)}>{t("delete.cancel")}</button>
+              <button className="rounded bg-danger px-3 py-2 text-sm font-medium text-white disabled:opacity-50" disabled={confirmation !== coworker.handle || mutation.isPending} onClick={() => mutation.mutate()}>{t("delete.confirm")}</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </section>
   )
 }
 

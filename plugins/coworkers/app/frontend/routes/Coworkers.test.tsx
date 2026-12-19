@@ -1230,7 +1230,7 @@ it("warns when the workspace tree and selected file are truncated", async () => 
   expect(screen.getByText("Branches: 1 home · 4 chat · 2 run")).toBeInTheDocument()
   fireEvent.click(screen.getByRole("treeitem", { name: "README.md" }))
   expect(await screen.findByText("This large file is shown in part.")).toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: /edit|save|delete/i })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /edit|save/i })).not.toBeInTheDocument()
 })
 
 it("hides branch counts when the remote count is unavailable", async () => {
@@ -1409,4 +1409,29 @@ it("renders Syrus without a workspace or main chat and links its fixed surfaces"
   fireEvent.click(screen.getByRole("button", { name: "Memory" }))
   expect(screen.getByRole("link", { name: "Memory" })).toHaveAttribute("href", "/memories")
   expect(fetchSpy).not.toHaveBeenCalled()
+})
+
+it("requires the handle, shows busy blockers, and navigates after deleting a coworker", async () => {
+  let attempts = 0
+  const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "DELETE") {
+      attempts += 1
+      if (attempts === 1) return jsonResponse({ error: { code: "coworker_busy", message: "coworker has active work", blockers: [{ kind: "chat_turn", id: 12, path: "/chats/12" }] } }, 409)
+      return jsonResponse({ archived_branch: "coworkers/archived/maya-2026-12-19" })
+    }
+    if (String(input).endsWith("/api/v1/app/coworkers")) return jsonResponse({ ...summaryPayload, coworkers: [] })
+    return jsonResponse(detailPayload)
+  })
+  vi.stubGlobal("fetch", fetchSpy)
+  renderRoute("/coworkers/7")
+  await screen.findByRole("heading", { name: "Maya" })
+  fireEvent.click(screen.getByRole("button", { name: "Delete coworker" }))
+  const confirm = screen.getByRole("button", { name: "Delete permanently" })
+  expect(confirm).toBeDisabled()
+  fireEvent.change(screen.getByLabelText("Type maya to confirm"), { target: { value: "maya" } })
+  fireEvent.click(confirm)
+  expect(await screen.findByText("Chat 12 has a turn in progress")).toBeInTheDocument()
+  fireEvent.click(confirm)
+  expect(await screen.findByRole("heading", { name: "Coworkers" })).toBeInTheDocument()
+  expect(screen.queryByText("@maya")).not.toBeInTheDocument()
 })

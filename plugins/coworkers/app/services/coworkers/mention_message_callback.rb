@@ -13,6 +13,11 @@ module Coworkers::MentionMessageCallback
     coworker_ids = message_mentions.filter_map { |mention| mention["id"].to_i if mention["kind"] == "coworker" }
     coworker = Coworkers::ChatAgent.where(chat_session_id: chat_session_id, coworker_id: coworker_ids)
       .includes(:coworker).index_by(&:coworker_id).then { |roster| coworker_ids.filter_map { |id| roster[id]&.coworker }.first }
-    Coworkers::MentionDeliveryJob.perform_later(id, coworker.id) if coworker
+    return unless coworker
+
+    Coworkers::OperationLock.with(coworker, wait: 30) do
+      coworker.reload
+      Coworkers::MentionDeliveryJob.perform_later(id, coworker.id)
+    end
   end
 end
