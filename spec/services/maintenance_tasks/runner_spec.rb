@@ -88,6 +88,53 @@ RSpec.describe MaintenanceTasks::Runner do
     end
   end
 
+  class SpecChainMaintenanceDefinition < MaintenanceTasks::Definitions::Base
+    key "spec_chain"
+    title "Spec chain"
+    summary "Exercises single-chain checkpoint handling."
+    category "cleanup"
+    recurrence "one_off"
+    required_role "admin"
+
+    attr_reader :after_ids
+
+    def initialize
+      @after_ids = []
+    end
+
+    def estimate_total_units = 3
+
+    def perform_batch(task)
+      after_id = task.checkpoint.to_h["after_id"].to_i
+      @after_ids << after_id
+      task.checkpoint = task.checkpoint.to_h.merge("after_id" => after_id + 1)
+      Result.new(done: false, processed: 1, failed: 0, message: "Processed one.", level: "progress")
+    end
+  end
+
+  it "lets only the resumed chain process the next checkpoint window" do
+    admin = User.create!(email_address: "chain-admin@example.test", password: "password", password_confirmation: "password", global_role: "admin")
+    definition = SpecChainMaintenanceDefinition.new
+    task = MaintenanceTask.create!(
+      definition_key: "spec_chain", task_key: "spec:chain", state: "running", recurrence: "one_off",
+      category: "cleanup", title: "Spec chain", summary: "Exercises chain ownership.",
+      trigger_kind: "spec", trigger_key: "chain", required_role: "admin", total_units: 3,
+      batch_size: 1, max_parallelism: 1, chain_token: 1
+    )
+    allow(MaintenanceTasks::Registry).to receive(:fetch).with("spec_chain").and_return(definition)
+    allow_any_instance_of(described_class).to receive(:database_busy?).and_return(false)
+
+    MaintenanceTaskRunJob.perform_now(task.id, 1)
+    MaintenanceTasks::Actions.pause!(task, user: admin)
+    MaintenanceTasks::Actions.resume!(task, user: admin)
+
+    MaintenanceTaskRunJob.perform_now(task.id, 1)
+    MaintenanceTaskRunJob.perform_now(task.id, 2)
+
+    expect(definition.after_ids).to eq([ 0, 1 ])
+    expect(task.reload).to have_attributes(completed_units: 2, checkpoint: hash_including("after_id" => 2))
+  end
+
   # Regression: batches re-enqueued with no pause ran a ~50 million row
   # backfill back-to-back, held MySQL at its memory limit, and took
   # production down.
@@ -112,7 +159,7 @@ RSpec.describe MaintenanceTasks::Runner do
       described_class.new(task).call
 
       expect(MaintenanceTaskRunJob).to have_received(:set).with(wait: 2.0)
-      expect(configured).to have_received(:perform_later).with(task.id)
+      expect(configured).to have_received(:perform_later).with(task.id, task.chain_token)
     end
 
     it "steps aside for a minute while the database is busy" do

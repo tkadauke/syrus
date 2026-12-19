@@ -102,7 +102,7 @@ RSpec.describe Mcp::Tools::AdminMaintenanceTasksTool, :full_chat_access do
 
     expect {
       PendingActions::AdminMaintenanceTask.new(pending_action).execute
-    }.to have_enqueued_job(MaintenanceTaskRunJob).with(task.id)
+    }.to have_enqueued_job(MaintenanceTaskRunJob).with(task.id, 1)
 
     expect(task.reload.state).to eq("running")
     expect(task.requested_by_user).to eq(admin)
