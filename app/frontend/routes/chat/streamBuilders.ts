@@ -292,7 +292,11 @@ function renderChatMessagesUnmeasured(messages: ChatMessageItem[], cache?: ChatR
   return reconciled
 }
 
-export function collapseDismissedScopedEventTurns(messages: ChatMessageItem[], items: ChatRenderItem[]): Array<ChatRenderItem | ChatScopedEventAuditItem> {
+export function collapseDismissedScopedEventTurns(
+  messages: ChatMessageItem[],
+  items: ChatRenderItem[],
+  activeQuestionEventIds: ReadonlySet<number> = new Set()
+): Array<ChatRenderItem | ChatScopedEventAuditItem> {
   const messagesByEvent = new Map<number, ChatMessageItem[]>()
   for (const message of messages) {
     const event = message.scoped_event_turn
@@ -303,7 +307,7 @@ export function collapseDismissedScopedEventTurns(messages: ChatMessageItem[], i
   const collapsible = new Map<number, NonNullable<ChatMessageItem["scoped_event_turn"]>>()
   for (const [eventId, eventMessages] of messagesByEvent) {
     const event = eventMessages[0]?.scoped_event_turn
-    if (!event || event.disposition !== "dismissed") continue
+    if (!event || event.disposition !== "dismissed" || activeQuestionEventIds.has(eventId)) continue
     const hasAttentionArtifact = eventMessages.some(
       (message, index) =>
         Boolean(message.pending_action) || message.role === "assistant" || (message.role === "system" && index > 0) || messageRequiresOperatorAttention(message)

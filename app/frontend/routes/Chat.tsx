@@ -822,11 +822,15 @@ function MessageStream({
   const lastAutoSelectedFindSignatureRef = useRef<string | null>(null)
   const renderCacheRef = useRef(createChatRenderCache())
   const displayedMessages = useMemo(() => mergeChatMessages(olderMessages, payload.messages), [olderMessages, payload.messages])
-  const displayedItems = useMemo(
-    () => collapseDismissedScopedEventTurns(displayedMessages, renderChatMessages(displayedMessages, renderCacheRef.current)),
-    [displayedMessages]
-  )
   const agentQuestions = payload.agent_questions || []
+  const activeQuestionEventIds = useMemo(
+    () => new Set(agentQuestions.flatMap((question) => (question.chat_scoped_event_id ? [question.chat_scoped_event_id] : []))),
+    [agentQuestions]
+  )
+  const displayedItems = useMemo(
+    () => collapseDismissedScopedEventTurns(displayedMessages, renderChatMessages(displayedMessages, renderCacheRef.current), activeQuestionEventIds),
+    [activeQuestionEventIds, displayedMessages]
+  )
   const hiddenSystemMessageCount = useMemo(
     () => displayedItems.filter((item) => item.type !== "scoped_event_audit" && isLowPrioritySystemMessage(item)).length,
     [displayedItems]
@@ -2811,8 +2815,11 @@ function LocalDaemonBanner({ payload }: { payload: ChatPayload }) {
     )
   }
 
+  const notConnectedPanelClassName =
+    "rounded border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+
   return (
-    <section className="rounded border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+    <section className={notConnectedPanelClassName}>
       <div className="font-semibold">{t("local_daemon_not_connected_title")}</div>
       <p className="mt-1">{t(isDesktop ? "local_daemon_not_connected_body" : "local_daemon_not_connected_mobile_body")}</p>
       {isDesktop ? (

@@ -751,6 +751,7 @@ export type ChatAgentSubQuestion = {
 
 export type ChatAgentQuestion = {
   id: number
+  chat_scoped_event_id?: number | null
   questions: ChatAgentSubQuestion[]
   asked_at: string | null
   app_answer_path: string
