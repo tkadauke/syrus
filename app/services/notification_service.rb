@@ -45,6 +45,7 @@ class NotificationService
     ActionCable.server.broadcast(
       AppUserChannel.broadcasting_for(user),
       {
+        v: ApiVersion::CURRENT,
         type: "notification_created",
         unread_count: user.notifications.unread.count,
         payload: {

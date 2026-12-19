@@ -612,6 +612,7 @@ class Epic < ApplicationRecord
     return unless user
 
     event = {
+      v: ApiVersion::CURRENT,
       type: "epic.updated",
       resource: "epic",
       id: id,
