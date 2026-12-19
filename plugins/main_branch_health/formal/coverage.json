@@ -37,9 +37,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "record_ci_poll and record_grader_workflow find-or-create without serializing against each other, so a CI poll and a grader finishing in the same instant could create two records, and a later summary could read the one without the grader verdict. Production (2026-12-05): no duplicate commit in any repository's recent health records. Not yet fixed or modelled."
+      "status": "done",
+      "done_by": "OneRecord",
+      "notes": "before_two_records exhibits the unserialized lookup/create race; after_every_interleaving proves every completed serialized writer schedule leaves at most one non-quorum record carrying both signals."
     }
   ],
   "needs_you": []

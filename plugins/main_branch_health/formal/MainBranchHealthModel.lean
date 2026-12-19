@@ -2,3 +2,4 @@ import MainBranchHealthModel.Verdict
 import MainBranchHealthModel.RepairApproval
 import MainBranchHealthModel.Conformance
 import MainBranchHealthModel.RepairLift
+import MainBranchHealthModel.OneRecord

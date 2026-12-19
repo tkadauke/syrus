@@ -12,11 +12,8 @@ passed and CI passed or is not configured (`healthy_needs_both`), so a
 missing, pending or cancelled signal never reads as healthy; and an
 `inconclusive` signal never hides a `broken` one (`broken_dominates`).
 
-`HealthCheck.record_ci_poll` and `record_grader_workflow` find the commit's
-record and update it, or create one. They are not serialized against each
-other, so a CI poll and a grader workflow finishing in the same instant could
-each create a record; production health history showed no duplicate commit
-in any repository's recent records. Left as a partial coverage item.
+The writers' one-record protocol and its former race are proved separately in
+`MainBranchHealthModel.OneRecord`.
 -/
 
 namespace MainBranchHealthModel
