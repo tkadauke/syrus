@@ -23,6 +23,7 @@ are computed at read time with `rate()`.
 | `syrus_auto_retry_attempts_total` | counter | `skip_reason` | no | Auto-retry attempts by settled outcome -- "none" means the retry was performed, any other value is a bounded AutoRetryAttempt skip-reason category (see AutoRetryAttempt.skip_reason_category) |
 | `syrus_cable_connections` | gauge | — | no | Live Action Cable connections held by this process |
 | `syrus_cable_connections_per_user_max` | gauge | — | no | Busiest single user's live connection count on this process (never per-user labeled -- shows multi-tab fan-out instead) |
+| `syrus_chat_job_outcomes_recovered_total` | counter | — | no | Meaningful Job transitions whose missing chat outcome event was recovered |
 | `syrus_client_entity_patch_applications_total` | counter | `resource`, `visibility_state` | no | Browser entity-store patches applied directly from an application event, by resource and the tab's visibility state when it applied -- reported by the frontend |
 | `syrus_client_hidden_tab_suppressed_fetches_total` | counter | `resource` | no | Refetches a hidden browser tab deferred instead of running immediately, by resource -- reported by the frontend |
 | `syrus_client_revision_gap_recoveries_total` | counter | `resource` | no | Browser-detected application-event sequence gaps recovered with a targeted refetch, by resource -- reported by the frontend |
