@@ -782,6 +782,32 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
       expect(job.reload).to be_implemented
     end
 
+    # Regression: the guard accepted only the Job's creator, so an attempt a
+    # claim had moved to the new owner was refused at its first step.
+    it "executes a Run owned by the user who has taken over the Job" do
+      claimant = Factories.user
+      job.update_columns(owner_user_id: claimant.id)
+      workflow.update_columns(user_id: claimant.id)
+      run = StepDispatcher.start_workflow(workflow)
+      run.update_columns(user_id: claimant.id)
+
+      described_class.perform_now(run.id)
+
+      expect(run.reload.agent_outcome).not_to eq("execution_owner_mismatch")
+      expect(Steps).to have_received(:handler_for).at_least(:once)
+    end
+
+    it "refuses a Run whose owner differs from its workflow's" do
+      claimant = Factories.user
+      run = StepDispatcher.start_workflow(workflow)
+      job.update_columns(owner_user_id: claimant.id)
+      run.update_columns(user_id: claimant.id)
+
+      described_class.perform_now(run.id)
+
+      expect(run.reload.agent_outcome).to eq("execution_owner_mismatch")
+    end
+
     it "refuses to execute a Run whose explicit owner does not match the Job owner" do
       other_user = Factories.user
       run = StepDispatcher.start_workflow(workflow)

@@ -1462,8 +1462,13 @@ class RunJob < ApplicationJob
     )
   end
 
+  # An attempt runs as one user, who must be the Job's creator or, once
+  # ownership has been claimed or reassigned, its owner -- the same rule
+  # Run and Workflow validate. Checking only the creator refused every
+  # attempt that a claim or owner change had moved to someone else.
   def execution_owner_consistent?
-    @run.user_id == @job.user_id && @workflow.user_id == @job.user_id
+    allowed_user_ids = [ @job.user_id, @job.owner_user_id ].compact
+    @run.user_id == @workflow.user_id && @workflow.user_id.in?(allowed_user_ids)
   end
 
   def fail_run_without_validation!(outcome)
