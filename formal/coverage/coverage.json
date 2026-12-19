@@ -95,6 +95,19 @@
   ],
   "items": [
     {
+      "id": "job-execution-ownership",
+      "area": "ownership",
+      "title": "A Job attempt and every Run have exactly one execution owner",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "both",
+      "status": "proved",
+      "done_by": "ExecutionOwnership.lean",
+      "notes": "Proves over all modelled action sequences that launch, retry and resume create an attempt for the creator or effective owner, Runs start only as their Workflow user, and a started attempt is pinned across a claim. A pending claim is applied to the next launch only after all queued/running/blocked attempts are gone. RunJob's pure owner check is exhaustively compared over its 16 Boolean input combinations. Blocked is intentionally active: a started Workflow blocked on the previous owner's provider can remain stranded forever unless another path unblocks or terminates it; progress is not claimed and ownership is not rebound. Ruby transaction/locking and authorization are assumed and covered by service specs."
+    },
+    {
       "id": "waiting-intent-with-active-unit",
       "area": "ownership",
       "title": "A waiting WorkIntent whose gates now pass still has an active WorkUnit",

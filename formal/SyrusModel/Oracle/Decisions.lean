@@ -8,6 +8,7 @@ import SyrusModel.PluginDeletion
 import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
+import SyrusModel.ExecutionOwnership
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -73,6 +74,27 @@ instance : FromJson PluginDeletion.Owner where
       | none => throw s!"unknown owner {name.quote}"
 
 /-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
+
+/-! ## `execution_ownership`: `RunJob#execution_owner_consistent?` -/
+
+structure ExecutionOwnershipInput where
+  run_matches_workflow : Bool
+  workflow_is_creator : Bool
+  owner_present : Bool
+  workflow_is_owner : Bool
+  deriving ToJson, FromJson
+
+structure ExecutionOwnershipOutput where
+  consistent : Bool
+  deriving ToJson, FromJson
+
+def executionOwnership : Model :=
+  Model.ofFn "execution_ownership" .fixture
+    (fun (i : ExecutionOwnershipInput) =>
+      ({ consistent := ExecutionOwnership.ownerConsistentFacts i.run_matches_workflow
+          i.workflow_is_creator i.owner_present i.workflow_is_owner } : ExecutionOwnershipOutput))
+    ([true, false].flatMap fun r => [true, false].flatMap fun c =>
+      [true, false].flatMap fun p => [true, false].map fun o => ⟨r, c, p, o⟩)
 
 structure AutoApprovalInput where
   job_state : AutoApproval.J
@@ -396,13 +418,13 @@ def pluginRemoval : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel
