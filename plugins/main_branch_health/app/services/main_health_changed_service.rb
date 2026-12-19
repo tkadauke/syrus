@@ -162,6 +162,13 @@ class MainHealthChangedService
     return unless @repository.main_branch_health_enabled?
     return unless @repository.main_branch_repair_enabled?
     return unless @repository.main_health_broken?
+
+    MainBranchHealth::RepositoryState.with_repository_lock(@repository) do
+      ensure_repair_job_under_lock!(force: force)
+    end
+  end
+
+  private def ensure_repair_job_under_lock!(force:)
     if (job = blocking_fix_job)
       # Decide staleness BEFORE refreshing. refresh_repair_context! writes the
       # prompt back to the Job, which bumps updated_at to now, and
@@ -174,7 +181,7 @@ class MainHealthChangedService
       stuck_job = stuck_blocking_repair_job
       refresh_repair_context!(job)
       surface_stuck_blocking_repair!(stuck_job) if stuck_job
-      return
+      return job
     end
     # A failed repair with a pending auto-retry is not over: the retry will
     # relaunch it. Spawning another repair meanwhile ran two at once, each with
