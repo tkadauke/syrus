@@ -16,6 +16,21 @@ RSpec.describe ChatScopedEventDeliveryReconcilerJob do
     expect(ChatWakeup.count).to eq(1)
   end
 
+  it "passes preloaded delivery associations through reconciliation" do
+    event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 10 },
+      delivery_kind: "deterministic", delivery_state: "pending", evaluator_state: "completed")
+    allow(ChatDeterministicEventDelivery).to receive(:enqueue!).and_wrap_original do |method, scoped_event|
+      expect(scoped_event.association(:chat_session)).to be_loaded
+      expect(scoped_event.association(:chat_wakeup)).to be_loaded
+      expect(scoped_event.chat_session.association(:user)).to be_loaded
+      method.call(scoped_event)
+    end
+
+    described_class.perform_now
+
+    expect(event.reload.delivery_state).to eq("enqueued")
+  end
+
   it "leaves dismissed and visibly delivered events alone" do
     dismissed = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 1 },
       delivery_kind: "deterministic", delivery_state: "dismissed", evaluator_state: "completed",
