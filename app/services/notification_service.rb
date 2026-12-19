@@ -112,10 +112,8 @@ class NotificationService
 
   def self.publish_chat_work_event(user:, kind:, job:, repository:, actor:, pr_url:, body:, dedupe_key:)
     return unless chat_work_event_kind?(kind)
-    # Job state transitions publish their confirmed-proposal outcomes directly
-    # with the causal StateTransition id. Keep notifications from creating a
-    # second, evaluator-gated copy of the same outcome.
-    return if job && kind.to_s.in?(%w[job_failed job_implemented pr_merged])
+
+    transition_id = deterministic_job_transition_id(kind, job)
 
     ChatWorkEvents.publish!(
       kind: kind,
@@ -126,10 +124,19 @@ class NotificationService
       actor: actor || user,
       summary: body,
       details: { "notification_kind" => kind, "job_id" => job&.id, "pr_url" => pr_url }.compact,
-      dedupe_key: dedupe_key || default_dedupe_key(kind, job, repository, body)
+      dedupe_key: dedupe_key || ("job-transition:#{transition_id}" if transition_id) ||
+        default_dedupe_key(kind, job, repository, body),
+      deterministic: transition_id.present?
     )
   end
   private_class_method :publish_chat_work_event
+
+  def self.deterministic_job_transition_id(kind, job)
+    return unless job && kind.to_s.in?(%w[job_failed job_implemented pr_merged])
+
+    job.last_recorded_state_transition_id
+  end
+  private_class_method :deterministic_job_transition_id
 
   def self.subject_for(kind, job)
     return "#{job.slug}: #{kind.to_s.humanize}" if job
