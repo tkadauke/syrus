@@ -31,17 +31,18 @@ RSpec.describe ScheduledTasks::PrPileupPolicies do
       )
     end
     let(:fire_service) { instance_double(ScheduledTasks::Fire, now: Time.current) }
+    let(:occurrence) { instance_double(ScheduledTasks::Occurrence) }
 
     it "returns nil when no open PR exists" do
-      allow(task).to receive(:has_open_pr?).and_return(false)
-      policy = described_class.new(task, fire_service: fire_service)
+      allow(task).to receive(:has_open_pr?).with(before_occurrence: occurrence).and_return(false)
+      policy = described_class.new(task, fire_service: fire_service, occurrence: occurrence)
       expect(policy.check_pileup).to be_nil
     end
 
     it "returns a skipped Result and stamps the fire when a prior PR is open" do
-      allow(task).to receive(:has_open_pr?).and_return(true)
+      allow(task).to receive(:has_open_pr?).with(before_occurrence: occurrence).and_return(true)
       allow(task).to receive(:record_fire!)
-      policy = described_class.new(task, fire_service: fire_service)
+      policy = described_class.new(task, fire_service: fire_service, occurrence: occurrence)
 
       result = policy.check_pileup
       expect(result).not_to be_nil
@@ -52,11 +53,12 @@ RSpec.describe ScheduledTasks::PrPileupPolicies do
 
   describe ScheduledTasks::PrPileupPolicies::ReplacePolicy do
     it "delegates to fire_service.close_prior_open_prs and returns nil" do
-      fire_service = instance_double(ScheduledTasks::Fire, close_prior_open_prs: nil)
+      occurrence = instance_double(ScheduledTasks::Occurrence)
+      fire_service = instance_double(ScheduledTasks::Fire)
       task = instance_double(ScheduledTasks::Task)
-      policy = described_class.new(task, fire_service: fire_service)
+      policy = described_class.new(task, fire_service: fire_service, occurrence: occurrence)
 
-      expect(fire_service).to receive(:close_prior_open_prs)
+      expect(fire_service).to receive(:close_prior_open_prs).with(before_occurrence: occurrence)
       expect(policy.check_pileup).to be_nil
     end
   end
@@ -65,7 +67,8 @@ RSpec.describe ScheduledTasks::PrPileupPolicies do
     it "always returns nil (fire proceeds)" do
       fire_service = instance_double(ScheduledTasks::Fire)
       task = instance_double(ScheduledTasks::Task)
-      policy = described_class.new(task, fire_service: fire_service)
+      occurrence = instance_double(ScheduledTasks::Occurrence)
+      policy = described_class.new(task, fire_service: fire_service, occurrence: occurrence)
 
       expect(policy.check_pileup).to be_nil
     end

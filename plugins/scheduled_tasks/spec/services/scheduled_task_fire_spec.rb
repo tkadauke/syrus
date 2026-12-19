@@ -12,9 +12,11 @@ RSpec.describe ScheduledTasks::Fire do
   end
 
   def make_open_pr_job(pr_number: 99)
+    occurrence = task.occurrences.create!(due_at: 2.hours.ago)
     task.jobs.create!(
       user: user, repository: repository,
       kind: "cron", scheduled_task_id: task.id,
+      scheduled_task_occurrence_id: occurrence.id,
       issue_number: nil, pr_number: pr_number
     )
   end
@@ -472,7 +474,7 @@ RSpec.describe ScheduledTasks::Fire do
         expect { described_class.new(task).call }.to change { Job.count }.by(1)
       end
 
-      it "closes a prior external PR before spawning the new Job" do
+      it "does not close an adopted external PR that the task did not fire" do
         task.update!(pr_pileup_policy: "replace")
         old = task.jobs.create!(
           user: user, repository: repository,
@@ -481,12 +483,31 @@ RSpec.describe ScheduledTasks::Fire do
         )
         client = instance_double(GithubClient)
         allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
-        expect(client).to receive(:close_pull_request).with(repository.slug, 123)
+        expect(client).not_to receive(:close_pull_request)
 
         expect { described_class.new(task).call }.to change { Job.count }.by(1)
 
-        expect(old.reload.state).to eq("closed")
-        expect(old.closure_reason).to eq("replaced_by_scheduled_task")
+        expect(old.reload.state).not_to eq("closed")
+      end
+
+      it "does not close a Job re-pointed from another task's occurrence" do
+        task.update!(pr_pileup_policy: "replace")
+        other_task = task.dup
+        other_task.name = "Other schedule"
+        other_task.save!
+        occurrence = other_task.occurrences.create!(due_at: 2.hours.ago)
+        adopted = other_task.jobs.create!(
+          user: user, repository: repository, kind: "cron",
+          scheduled_task_occurrence_id: occurrence.id, issue_number: nil, pr_number: 124
+        )
+        adopted.update_column(:scheduled_task_id, task.id)
+        client = instance_double(GithubClient)
+        allow(GithubClient).to receive(:for).with(repository: repository, user: user).and_return(client)
+        expect(client).not_to receive(:close_pull_request)
+
+        described_class.new(task).call
+
+        expect(adopted.reload.state).not_to eq("closed")
       end
     end
 
@@ -534,9 +555,11 @@ RSpec.describe ScheduledTasks::Fire do
       end
 
       it "still honors pr_pileup_policy for skill tasks" do
+        occurrence = task.occurrences.create!(due_at: 2.hours.ago)
         task.jobs.create!(
           user: user, repository: repository,
           kind: "cron", scheduled_task_id: task.id,
+          scheduled_task_occurrence_id: occurrence.id,
           issue_number: nil, pr_number: 99
         )
 
