@@ -23,6 +23,7 @@ module Permissions
       ask_user_question suggest_next_step mark_goal_completed mark_goal_blocked
       start_loop pause_loop resume_loop stop_loop
       rename_chat pin_chat unpin_chat set_bookmark update_pinned_context remove_pinned_context
+      dismiss_chat_event
     ].freeze
 
     # Withdrawing anything the agent itself put forward (a request, a card, a

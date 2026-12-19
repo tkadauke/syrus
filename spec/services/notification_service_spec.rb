@@ -191,6 +191,17 @@ RSpec.describe NotificationService do
       described_class.create_for(user: user, kind: "job_failed", job: job, body: "failed")
     end
 
+    it "uses the causal transition identity for a deterministic Job outcome" do
+      allow(job).to receive(:last_recorded_state_transition_id).and_return(42)
+      expect(ChatWorkEvents).to receive(:publish!).with(hash_including(
+        kind: "job_failed",
+        dedupe_key: "job-transition:42",
+        deterministic: true
+      ))
+
+      described_class.create_for(user: user, kind: "job_failed", job: job, body: "failed")
+    end
+
     # Success completions now publish too -- the evaluator (not this
     # allowlist) decides per-event whether the chat cares about the outcome.
     it "publishes an event for widened success-completion kinds" do
