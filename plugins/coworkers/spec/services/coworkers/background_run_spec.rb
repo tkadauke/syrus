@@ -722,6 +722,8 @@ RSpec.describe "Coworker background runs" do
     handler.call
 
     expect(run.reload.agent_summary).to eq("## Verdict\n\nAll clear.")
+    expect(run.prompt.index("Owner-first instruction precedence")).to be < run.prompt.index("unattended background task")
+    expect(run.prompt).to end_with(Coworkers::PromptProtocol::CHECKLIST)
     # nil with containment off: a background run is confined on the same
     # operator switch as any other chat turn, not by virtue of being a coworker.
     expect(handler).to have_received(:run_agent).with(prompt: run.prompt, workload_policy: nil)
@@ -1015,7 +1017,10 @@ RSpec.describe "Coworker background runs" do
     expect(main_chat.messages.order(:id).second_to_last.content.fetch("background_run")).to include(
       "run_id" => source_run.id, "state" => "failed", "merge_state" => "merged"
     )
-    expect(main_chat.messages.order(:id).last.content.fetch("internal_prompt")).to include("Result: failed", "Background task failed.")
+    followup = main_chat.messages.order(:id).last.content.fetch("internal_prompt")
+    expect(followup).to include("Result: failed", "Background task failed.", "Owner-first instruction precedence")
+    expect(followup.index("Owner-first instruction precedence")).to be < followup.index("Scheduled instructions")
+    expect(followup).to end_with(Coworkers::PromptProtocol::CHECKLIST)
     expect(lifecycle).to have_received(:finalize_background!).with(
       path: StepWorkspace.for(source_step, run: source_run).path,
       workflow: workflow

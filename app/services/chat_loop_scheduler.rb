@@ -73,7 +73,7 @@ class ChatLoopScheduler
         Iteration: #{iteration}
         Cadence: #{cadence}
 
-        Follow the original prompt now. Call stop_loop with loop_id=#{loop_record.id} when the work is complete or continued execution is no longer useful.
+        Follow the original prompt now unless the chat's owner has told you otherwise. Call stop_loop with loop_id=#{loop_record.id} when the work is complete or continued execution is no longer useful.
       PROMPT
       "requested_by" => "loop", "source" => "chat_loop_iteration",
       "chat_loop_id" => loop_record.id, "loop_iteration" => iteration,

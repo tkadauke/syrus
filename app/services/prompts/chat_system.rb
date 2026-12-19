@@ -198,6 +198,18 @@ module Prompts
       [ developer_elaboration_guidance, plugin_guidance.presence ].compact.join("\n\n")
     end
 
+    def plugin_prompt_suffix
+      Syrus::Plugin::ChatIntegration.contributions(:prompt_injectors).filter_map do |provider|
+        next unless provider.respond_to?(:chat_prompt_suffix)
+
+        Syrus::PluginInvocation.value(Syrus::PluginInvocation.call(
+          extension_point: :chat_prompt_injector, provider:, operation: :chat_prompt_suffix, on_decline: nil
+        ) do
+          provider.chat_prompt_suffix(chat_session: @chat_session, repository: @repository, message: @current_message)
+        end).presence
+      end.join("\n\n")
+    end
+
     private
 
     def job_state_names

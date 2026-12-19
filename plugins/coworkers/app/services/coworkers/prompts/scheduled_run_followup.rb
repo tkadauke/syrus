@@ -9,7 +9,7 @@ module Coworkers
       end
 
       def to_s
-        <<~PROMPT.strip
+        Coworkers::PromptProtocol.wrap(<<~PROMPT)
           This is a follow-up to your scheduled run "#{@task.name}".
 
           Scheduled instructions:

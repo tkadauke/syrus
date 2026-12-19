@@ -520,7 +520,7 @@ module Syrus
         RuntimeSessionLiveness: [ "Reconciles runtime-session rows with provider liveness before a plugin selects or acts on a live session; probe internals are not promised.", %w[reconcile! reconcile_all!] ],
         ChatJobStatusExtension: [ "Lets a plugin add actions to the chat Jobs workspace by returning a hash merged into the job-status response's extensions member; response assembly is not promised.", %w[payload] ],
         ChatMediaSource: [ "Lets a plugin list chat media and panel context for a chat session; media storage and panel rendering are not promised.", %w[list_chat_media chat_media_context chat_media_panel] ],
-        ChatPromptInjector: [ "Lets a plugin add a section to the chat agent's system prompt; prompt assembly and ordering beyond provider order are not promised.", %w[chat_prompt_section] ],
+        ChatPromptInjector: [ "Lets a plugin add a section or final suffix to a chat agent prompt; provider order is preserved.", %w[chat_prompt_section chat_prompt_suffix] ],
         DomainSubscriber: [ "Lets a plugin observe domain events by declaring subscriptions; event delivery, ordering and retries are not promised.", %w[subscriptions] ],
         GraderFailureSummarizer: [ "Lets a plugin summarize a failed grader step; summary storage and when the summarizer is asked are not promised.", %w[summarize_grader_failure] ],
         JobOrigin: [ "Describes where a Job originated (label, url, icon, synthetic issue, auto-approve mode); origin resolution and storage are not promised.", %w[origin_key label url icon synthetic_issue auto_approve_mode] ],
