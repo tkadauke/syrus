@@ -139,7 +139,9 @@ Inside Syrus-managed workflow and chat runtimes, the CLI does not read a
 human user's `~/.syrus/credentials` file. Syrus injects a short-lived
 invocation context through `SYRUS_CLI_URL` and
 `SYRUS_CLI_INVOCATION_CONTEXT`; commands authenticate as the current run
-or chat and are scoped to that invocation's user and resources. If that
+or chat. Run contexts can access only their Run, Workflow, Job, and repository;
+chat contexts can access only their chat; neither can enter the app API admin
+namespace. If that
 internal context is missing or expires, the CLI reports a runtime
 configuration error instead of telling the agent to run `syrus login`.
 Internal invocation contexts are read-only by default. Commands that would
