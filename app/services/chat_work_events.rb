@@ -53,7 +53,11 @@ class ChatWorkEvents
           job: job,
           epic: epic,
           proposal: proposal,
-          dedupe_key: event["dedupe_key"]
+          dedupe_key: event["dedupe_key"],
+          delivery_kind: deterministic ? "deterministic" : nil,
+          evaluator_state: deterministic ? "completed" : nil,
+          evaluator_result: deterministic ? { "decision" => "live_agent", "reason" => "Deterministic Job outcome" } : nil,
+          evaluated_at: deterministic ? now : nil
         )
         created = scoped_event.previously_new_record?
         if deterministic && scoped_event.has_attribute?(:delivery_kind) && scoped_event.delivery_kind != "deterministic"
