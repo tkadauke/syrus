@@ -40,6 +40,7 @@ module BranchCleanup
     attr_reader :repository, :user, :branch_name, :recorded_sha, :require_recorded_sha, :owner_job, :dry_run
 
     def unsafe_reason
+      return "branch was not created by Syrus for this Job" if owner_job&.external_pr?
       return "branch is not in the Syrus namespace" unless branch_name.start_with?("syrus/")
       return "branch is the repository default branch" if branch_name == repository.default_branch
       return "branch belongs to nonterminal work" if live_job_branch?
