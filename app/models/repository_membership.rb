@@ -25,7 +25,7 @@ class RepositoryMembership < ApplicationRecord
 
   def update_role!(new_role)
     repository.with_lock do
-      reload
+      reload(lock: true)
       raise LastAdminError if role == "admin" && new_role != "admin" && repository.repository_memberships.at_least("admin").count <= 1
 
       update!(role: new_role)
@@ -34,7 +34,7 @@ class RepositoryMembership < ApplicationRecord
 
   def destroy_preserving_admin!
     repository.with_lock do
-      reload
+      reload(lock: true)
       raise LastAdminError if role == "admin" && repository.repository_memberships.at_least("admin").count <= 1
 
       destroy!
