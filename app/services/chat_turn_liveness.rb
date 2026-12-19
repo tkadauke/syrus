@@ -30,18 +30,23 @@ class ChatTurnLiveness
     @chat_session = chat_session
   end
 
-  def latest_user_message
-    @latest_user_message ||= @chat_session.messages.active.where(role: "user").order(:created_at, :id).last
+  def turn_message
+    return @turn_message if defined?(@turn_message)
+
+    @turn_message = @chat_session.messages.active.find_by(id: @chat_session.current_turn_message_id)
   end
 
   def live_agent_process?
+    message = turn_message
+    return false unless message
+
     SpawnedProcess.live_agent
-                  .where(workdir: @chat_session.workspace_root.to_s)
-                  .exists?
+                  .where(chat_session_id: @chat_session.id)
+                  .any? { |process| process_for_turn?(process, message) }
   end
 
   def pending_chat_turn_job?
-    message = latest_user_message
+    message = turn_message
     return false unless message
 
     active_chat_turn_job_arguments.any? do |arguments|
@@ -50,13 +55,20 @@ class ChatTurnLiveness
   end
 
   def failed_chat_turn_job_error
-    message = latest_user_message
+    message = turn_message
     return unless message
 
     self.class.failed_chat_turn_job_errors_for(@chat_session.id => message.id)[@chat_session.id]
   end
 
   private
+
+  def process_for_turn?(process, message)
+    recorded_message_id = process.resource_attribution&.fetch("chat_turn_message_id", nil)
+    return recorded_message_id.to_i == message.id if recorded_message_id.present?
+
+    process.started_at >= message.created_at
+  end
 
   def active_chat_turn_job_arguments
     [
