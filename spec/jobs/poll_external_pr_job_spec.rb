@@ -506,9 +506,15 @@ RSpec.describe PollExternalPrJob, :ci_only do
       expect(external_pr_job.reload.last_seen_comment_at).to be_within(1.second).of(t1)
     end
 
-    it "does not reprocess comments already covered by the watermark" do
+    it "does not reprocess recorded comments within the watermark overlap" do
       t1 = 1.hour.ago
       external_pr_job.update!(last_seen_comment_at: t1)
+      PrReviewComment.create!(
+        job: external_pr_job,
+        pr_type: "external",
+        comment_kind: "issue",
+        github_comment_id: 1
+      )
       stub_issue_comments([
         { id: 1, body: "Old comment", user: { login: "rando" }, created_at: (t1 - 1.minute).iso8601 }
       ])
@@ -822,6 +828,52 @@ RSpec.describe PollExternalPrJob, :ci_only do
 
       expect(PrReviewComment.find_by!(github_comment_id: 2).handling_workflow_id).to be_present
       expect(external_pr_job.reload.last_seen_comment_at).to be_within(1.second).of(second_created_at)
+    end
+
+    it "dispatches newly reported feedback with the same timestamp as the watermark" do
+      created_at = 1.hour.ago
+      allow(PrCommentClassifier).to receive(:call).and_return(
+        PrCommentClassifier::Result.new(actionable: true, reason: "requests a change", error: nil)
+      )
+      first = { id: 1, body: "Fix the first edge case", user: { login: "owner-handle" }, created_at: created_at.iso8601 }
+      second = { id: 2, body: "Fix the second edge case", user: { login: "owner-handle" }, created_at: created_at.iso8601 }
+      stub_issue_comments([ first ])
+      stub_review_comments([])
+      described_class.perform_now(external_pr_job.id)
+
+      external_pr_job.workflows.update_all(state: "succeeded")
+      WorkUnits::TerminalWorkflowSync.for_job(external_pr_job)
+      stub_issue_comments([ first, second ])
+
+      expect {
+        described_class.perform_now(external_pr_job.id)
+      }.to change { external_pr_job.workflows.where(trigger_kind: "external_pr_feedback").count }.by(1)
+
+      expect(PrReviewComment.find_by!(github_comment_id: 2).handling_workflow_id).to be_present
+    end
+
+    it "dispatches newly reported feedback older than the watermark" do
+      newer_created_at = 30.minutes.ago
+      older_created_at = 1.hour.ago
+      allow(PrCommentClassifier).to receive(:call).and_return(
+        PrCommentClassifier::Result.new(actionable: true, reason: "requests a change", error: nil)
+      )
+      newer = { id: 1, body: "Fix the visible edge case", user: { login: "owner-handle" }, created_at: newer_created_at.iso8601 }
+      older = { id: 2, body: "Fix the delayed edge case", user: { login: "owner-handle" }, created_at: older_created_at.iso8601 }
+      stub_issue_comments([ newer ])
+      stub_review_comments([])
+      described_class.perform_now(external_pr_job.id)
+
+      external_pr_job.workflows.update_all(state: "succeeded")
+      WorkUnits::TerminalWorkflowSync.for_job(external_pr_job)
+      stub_issue_comments([ older, newer ])
+
+      expect {
+        described_class.perform_now(external_pr_job.id)
+      }.to change { external_pr_job.workflows.where(trigger_kind: "external_pr_feedback").count }.by(1)
+
+      expect(PrReviewComment.find_by!(github_comment_id: 2).handling_workflow_id).to be_present
+      expect(external_pr_job.reload.last_seen_comment_at).to be_within(1.second).of(newer_created_at)
     end
 
     it "does not dispatch a duplicate workflow when a conflicting WorkUnit slips past the active-unit precheck" do
