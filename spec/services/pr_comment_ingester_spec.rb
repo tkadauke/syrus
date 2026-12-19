@@ -107,6 +107,32 @@ RSpec.describe PrCommentIngester do
     }.not_to change { PrReviewComment.count }
   end
 
+  it "returns a previously recorded qualifying comment that no workflow consumed" do
+    comment = make_comment(id: 111, login: "alice", body: "Fix the typo")
+    record = PrReviewComment.create!(
+      job: job, pr_type: "direct", comment_kind: "issue",
+      github_comment_id: 111, github_handle: "alice",
+      attributed_to: "job_owner", actionable: true, body: "Fix the typo",
+      qualified_for_workflow: true, qualification_gate: "qualified"
+    )
+
+    expect(call([ comment ]).qualifying_records).to contain_exactly(record)
+  end
+
+  it "does not return a previously recorded comment already owned by a workflow" do
+    comment = make_comment(id: 112, login: "alice", body: "Fix the typo")
+    workflow = job.latest_workflow
+    PrReviewComment.create!(
+      job: job, pr_type: "direct", comment_kind: "issue",
+      github_comment_id: 112, github_handle: "alice",
+      attributed_to: "job_owner", actionable: true, body: "Fix the typo",
+      qualified_for_workflow: true, qualification_gate: "qualified",
+      handling_workflow: workflow, handling_state: "active"
+    )
+
+    expect(call([ comment ]).qualifying_records).to be_empty
+  end
+
   it "returns qualifying records for actionable job_owner comments" do
     comment = make_comment(id: 102, login: "alice", body: "Add tests")
     result = call([ comment ])
