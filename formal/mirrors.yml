@@ -67,7 +67,8 @@ models:
     sha: dd882f87df2f6d10
   conformance:
     mode: none
-    reason: The model covers database-serialized state transitions and stale-row interleavings; no pure Ruby decision captures those concurrent transactions. Regression specs exercise the ownership recheck and finite suffix exhaustion, and Handle/model specs exercise both unique indexes and normalization.
+    reason: concurrency
+    note: The model covers database-serialized state transitions and stale-row interleavings; no pure Ruby decision captures those concurrent transactions. Regression specs exercise the ownership recheck and the finite 10^31-candidate suffix namespace's explicit exhaustion, and Handle/model specs exercise both unique indexes and normalization.
 - model: CascadeReplay.lean
   mirrors:
   - path: app/services/work_engine/repair_executor.rb
