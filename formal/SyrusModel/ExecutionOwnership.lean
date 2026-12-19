@@ -55,11 +55,12 @@ def launch (s : S) : S :=
 /-- A started attempt remains pinned. A zero-Run attempt may be rebound. -/
 def changeOwnership (claim : Bool) (u : User) (s : S) : S :=
   let pending := if claim then some u else s.pendingClaim
-  match s.current with
-  | some a =>
-      if a.started || !a.runs.isEmpty then { s with pendingClaim := some u }
-      else { s with owner := u, pendingClaim := pending, current := some { a with user := u } }
-  | none => { s with owner := u, pendingClaim := pending }
+  if u == s.owner then { s with pendingClaim := pending } else
+    match s.current with
+    | some a =>
+        if a.started || !a.runs.isEmpty then { s with pendingClaim := some u }
+        else { s with owner := u, pendingClaim := pending, current := some { a with user := u } }
+    | none => { s with owner := u, pendingClaim := pending }
 
 def claim (u : User) (s : S) : S := changeOwnership true u s
 def reassign (u : User) (s : S) : S := changeOwnership false u s
@@ -154,9 +155,15 @@ theorem claim_keeps_started_attempt (s : S) (a : Attempt)
   simp [claim, changeOwnership, h, hs]
 
 theorem reassignment_keeps_started_owner_pending (s : S) (a : Attempt)
-    (h : s.current = some a) (hs : a.started = true) (u : User) :
+    (h : s.current = some a) (hs : a.started = true) (u : User) (hu : u ≠ s.owner) :
     (reassign u s).owner = s.owner ∧ (reassign u s).pendingClaim = some u := by
-  simp [reassign, changeOwnership, h, hs]
+  simp [reassign, changeOwnership, h, hs, hu]
+
+/-- Ruby skips active-Workflow lookup when the requested owner is already the
+effective owner, so a same-owner assignment preserves an earlier pending claim. -/
+theorem same_owner_reassignment_preserves_pending (s : S) :
+    (reassign s.owner s).pendingClaim = s.pendingClaim := by
+  simp [reassign, changeOwnership]
 
 theorem started_run_matches_workflow (s : S) (a : Attempt)
     (h : s.current = some a) :
@@ -181,42 +188,50 @@ theorem launch_preserves_safe (creator : User) (s : S) (hs : Safe creator s) :
 
 theorem step_preserves_safe (creator : User) (s : S) (action : Action)
     (hs : Safe creator s) : Safe creator (step s action) := by
-  cases action <;> simp only [step]
-  · cases hc : s.current with
-    | none => simpa [Safe, claim, changeOwnership, hc] using hs
+  cases action with
+  | claim u =>
+    by_cases hu : u = s.owner
+    · simpa [step, Safe, claim, changeOwnership, hu] using hs
+    · cases hc : s.current with
+      | none => simpa [step, Safe, claim, changeOwnership, hc, hu] using hs
+      | some a =>
+        by_cases hstarted : a.started || !a.runs.isEmpty
+        · simpa [step, Safe, claim, changeOwnership, hc, hu, hstarted] using hs
+        · simp [step, Safe, claim, changeOwnership, hc, hu, hstarted] at hs ⊢
+          exact ⟨hs.1, by simp_all [Attempt.runsMatch]⟩
+  | reassign u =>
+    by_cases hu : u = s.owner
+    · simpa [step, Safe, reassign, changeOwnership, hu] using hs
+    · cases hc : s.current with
+      | none => simpa [step, Safe, reassign, changeOwnership, hc, hu] using hs
+      | some a =>
+        by_cases hstarted : a.started || !a.runs.isEmpty
+        · simpa [step, Safe, reassign, changeOwnership, hc, hu, hstarted] using hs
+        · simp [step, Safe, reassign, changeOwnership, hc, hu, hstarted] at hs ⊢
+          exact ⟨hs.1, by simp_all [Attempt.runsMatch]⟩
+  | release => simpa [step, release, Safe] using hs
+  | launch => exact launch_preserves_safe creator s hs
+  | startRun =>
+    cases hc : s.current with
+    | none => simpa [step, Safe, startRun, hc] using hs
     | some a =>
-      by_cases hstarted : a.started || !a.runs.isEmpty
-      · simpa [Safe, claim, changeOwnership, hc, hstarted] using hs
-      · simp [Safe, claim, changeOwnership, hc, hstarted] at hs ⊢
-        exact ⟨hs.1, by simp_all [Attempt.runsMatch]⟩
-  · cases hc : s.current with
-    | none => simpa [Safe, reassign, changeOwnership, hc] using hs
-    | some a =>
-      by_cases hstarted : a.started || !a.runs.isEmpty
-      · simpa [Safe, reassign, changeOwnership, hc, hstarted] using hs
-      · simp [Safe, reassign, changeOwnership, hc, hstarted] at hs ⊢
-        exact ⟨hs.1, by simp_all [Attempt.runsMatch]⟩
-  · simpa [release, Safe] using hs
-  · exact launch_preserves_safe creator s hs
-  · cases hc : s.current with
-    | none => simpa [Safe, startRun, hc] using hs
-    | some a =>
-      simp [Safe, startRun, hc, Attempt.runsMatch] at hs ⊢
+      simp [step, Safe, startRun, hc, Attempt.runsMatch] at hs ⊢
       refine ⟨hs.1, ?_, hs.2.2⟩
       intro u hu
       rcases hu with hu | hu
       · exact hs.2.1 u hu
       · exact hu
-  · cases hc : s.current with
-    | none => simpa [Safe, finish, hc] using hs
+  | finish =>
+    cases hc : s.current with
+    | none => simpa [step, Safe, finish, hc] using hs
     | some a =>
-      simp [Safe, finish, hc] at hs ⊢
+      simp [step, Safe, finish, hc] at hs ⊢
       intro a' ha'
       rcases ha' with ha' | rfl
       · exact hs.1 a' ha'
       · exact hs.2.1
-  · simpa [retry] using launch_preserves_safe creator s hs
-  · simpa [resume] using launch_preserves_safe creator s hs
+  | retry => simpa [step, retry] using launch_preserves_safe creator s hs
+  | resume => simpa [step, resume] using launch_preserves_safe creator s hs
 
 theorem foldl_preserves_safe (creator : User) (s : S) (actions : List Action)
     (hs : Safe creator s) : Safe creator (actions.foldl step s) := by
