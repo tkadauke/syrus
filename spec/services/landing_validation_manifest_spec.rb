@@ -96,6 +96,35 @@ RSpec.describe LandingValidationManifest, :real_landing_validation_gate do
     end
   end
 
+  describe ".verify for a repository with no graders" do
+    def no_graders(targets: [], **extra)
+      manifest(targets: targets, "no_graders_configured" => true, **extra)
+    end
+
+    it "accepts a no-graders manifest for the landing SHA" do
+      expect(described_class.verify(no_graders, expected_sha: sha)).to be_ok
+    end
+
+    it "still requires the manifest to be for the landing SHA" do
+      verdict = described_class.verify(no_graders(head_sha: "b" * 40), expected_sha: sha)
+
+      expect(verdict).not_to be_ok
+      expect(verdict.blockers.map(&:code)).to include("sha_mismatch")
+    end
+
+    it "refuses a no-graders manifest that lists grader results" do
+      verdict = described_class.verify(no_graders(targets: [ target("rspec", outcome: "test_failed") ]), expected_sha: sha)
+
+      expect(verdict.blockers.map(&:code)).to include("no_graders_manifest_has_targets")
+    end
+
+    it "refuses a no-graders manifest carried forward by a clean rebase" do
+      verdict = described_class.verify(no_graders("binding" => "clean_rebase_carry_forward"), expected_sha: sha)
+
+      expect(verdict.blockers.map(&:code)).to include("no_graders_not_exact")
+    end
+  end
+
   # Conformance with formal/SyrusModel/ValidationGate.lean: for every target
   # shape and both bindings, Ruby accepts exactly when the model's `verify`
   # does (manifest head and snapshot are the landing SHA here, so only the
@@ -139,6 +168,23 @@ RSpec.describe LandingValidationManifest, :real_landing_validation_gate do
               end
             end
           end
+        end
+      end
+
+      expect(disagreements).to be_empty, disagreements.join("\n")
+    end
+
+    # The model's no-graders branch: accepted exactly when the manifest lists
+    # no targets and is bound to the exact head (`ok_no_graders`).
+    it "accepts exactly the no-graders manifests the model accepts" do
+      shapes = { "no targets" => [], "a passing target" => [ target("rspec") ], "a failing target" => [ target("rspec", outcome: "test_failed") ] }
+      disagreements = []
+      bindings.each do |binding_name, binding|
+        shapes.each do |shape_name, targets|
+          expected = targets.empty? && binding.nil?
+          candidate = manifest(targets: targets, "no_graders_configured" => true).merge("binding" => binding).compact
+          verdict = described_class.verify(candidate, expected_sha: sha)
+          disagreements << "#{binding_name}/#{shape_name}: ruby=#{verdict.ok?} model=#{expected}" unless verdict.ok? == expected
         end
       end
 

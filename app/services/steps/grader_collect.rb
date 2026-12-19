@@ -914,12 +914,17 @@ module Steps
     # and main grading consume. Unlike the cache it is NOT best-effort: a
     # missing manifest later blocks landing with an actionable reason.
     def record_validation_manifest!(head_sha:, base_sha:, base_ref:)
+      nothing_ran = Array(@manifest_grader_steps).empty? && Array(@manifest_carried_forward).empty? && Array(@manifest_target_health_skipped).empty?
+      # A repository with no graders still needs SHA-bound evidence that its
+      # grade plan was evaluated, or the landing gate refuses it for ever.
+      no_graders = nothing_ran && current_iteration_fanout&.details.to_h&.dig("grader_fanout_outcome") == "no_graders_configured"
       # A pass that reused a cached conclusion ran nothing here; the manifest
       # recorded by the workflow that actually ran the graders stays the
       # evidence (found by head SHA), rather than an empty one shadowing it.
-      return if Array(@manifest_grader_steps).empty? && Array(@manifest_carried_forward).empty? && Array(@manifest_target_health_skipped).empty?
+      return if nothing_ran && !no_graders
 
       LandingValidationManifest.record!(
+        no_graders_configured: no_graders,
         workflow: workflow,
         head_sha: head_sha,
         tree_sha: current_tree_sha,

@@ -1936,6 +1936,31 @@ RSpec.describe Steps::GraderCollect do
 
       expect { handler.call }.not_to raise_error
     end
+
+    # Regression: with no graders to run, no manifest was recorded, and the
+    # landing gate refused every auto-merge and merge train in a repository
+    # without graders, retrying for ever with approval kept.
+    it "records SHA-bound no-graders evidence that the landing gate accepts" do
+      workflow.steps.where(kind: "grader_fanout").sole.update!(
+        details: { "grader_fanout_outcome" => "no_graders_configured" }
+      )
+
+      handler.call
+
+      manifest = workflow.reload.artifact(LandingValidationManifest::ARTIFACT_KEY)
+      expect(manifest).to include("head_sha" => "abc123", "no_graders_configured" => true, "targets" => [])
+      expect(LandingValidationManifest.verify(manifest, expected_sha: "abc123")).to be_ok
+    end
+
+    it "records no evidence when graders exist but every one was skipped" do
+      workflow.steps.where(kind: "grader_fanout").sole.update!(
+        details: { "grader_fanout_outcome" => "all_graders_skipped" }
+      )
+
+      handler.call
+
+      expect(workflow.reload.artifact(LandingValidationManifest::ARTIFACT_KEY)).to be_nil
+    end
   end
 
   # The repair agent that runs after a failed iteration used to get whatever

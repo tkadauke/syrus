@@ -3495,7 +3495,7 @@ models:
   - path: app/services/landing_validation_manifest.rb
     owner: LandingValidationManifest
     method: verify
-    sha: 1380ceacb41f751d
+    sha: 21d457ee4ba56b2c
   - path: app/services/landing_validation_manifest.rb
     owner: LandingValidationManifest
     method: evidence_for

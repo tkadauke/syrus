@@ -406,6 +406,7 @@ another SHA is never promoted to exact-SHA evidence,
 even when the tree is identical; the only exception is an explicit,
 operator-trusted clean-rebase carry-forward (`trust_clean_rebase_grade`),
 which re-binds the manifest to the rebased SHA and records `carried_from_sha`.
+
 A pass counts as evidence only with recorded command and environment
 fingerprints; `source_binding` states whether the SHA came from an immutable
 source snapshot or from the grading workspace HEAD. Landing fails with problem `landing_validation_unproven`
@@ -415,6 +416,8 @@ and a reason that names the target when a required result is:
 | --- | --- |
 | `manifest_missing` | No manifest exists; re-run landing validation. |
 | `sha_mismatch` | Evidence is for another SHA (the branch moved after grading). |
+| `no_graders_manifest_has_targets` | A manifest recorded as having no graders lists grader results. |
+| `no_graders_not_exact` | A no-graders manifest was carried to another SHA; re-run landing validation. |
 | `required_result_missing` | No required result was recorded. |
 | `required_result_inconclusive` | Missing exit status, timeout, etc. -- never a verdict. |
 | `required_result_infrastructure_failed` | The grader could not run; retry, do not repair code. |
@@ -423,6 +426,14 @@ and a reason that names the target when a required result is:
 | `source_snapshot_mismatch` | Graders ran against a different snapshot SHA. |
 | `ci_phase_target_set_unavailable` | The target set main grading will run could not be resolved (fail closed). |
 | `ci_phase_target_not_validated` | An affected required CI-phase target has no passing landing result. |
+
+A repository whose grade plan has no graders (no `.syrus.yml`, or no graders
+in the landing phase) records a manifest with `no_graders_configured: true`
+and no targets, for the exact SHA graded. The gate accepts it for that SHA
+only: it is never carried forward by a clean rebase, because the rebase may
+bring in graders from the base, and then they have to run. The repository's
+PR-check gate still applies, so with `pr_check_gate: all` its GitHub CI must
+be green before anything lands.
 
 Landing grading runs under the main-grading contract: for ordinary landing,
 `LandingGraderPlan` adds every required CI-phase grader that is not already

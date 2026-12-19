@@ -54,7 +54,7 @@ class LandingValidationManifest
   class << self
     # --- building -----------------------------------------------------
 
-    def build(workflow:, head_sha:, tree_sha:, base_sha:, base_ref:, grader_steps:, carried_forward: [], target_health_skipped: [])
+    def build(workflow:, head_sha:, tree_sha:, base_sha:, base_ref:, grader_steps:, carried_forward: [], target_health_skipped: [], no_graders_configured: false)
       targets = grader_steps.map { |grader| step_entry(grader, head_sha) }
       targets.concat(Array(carried_forward).map { |entry| reused_entry(entry, "carried_forward", head_sha) })
       targets.concat(Array(target_health_skipped).map { |entry| reused_entry(entry, "target_health", head_sha) })
@@ -72,6 +72,7 @@ class LandingValidationManifest
         "source_snapshot" => source_snapshot_for(grader_steps),
         "targets" => targets,
         "ci_phase_target_set" => workflow.artifact(CI_TARGET_SET_ARTIFACT_KEY),
+        "no_graders_configured" => (true if no_graders_configured),
         "recorded_at" => Time.current.iso8601
       }.compact
     end
@@ -125,9 +126,19 @@ class LandingValidationManifest
         blockers << Blocker.new("source_snapshot_mismatch", "graders ran against snapshot #{short(snapshot_sha)}, not #{short(expected_sha)}", nil)
       end
 
-      required = Array(manifest["targets"]).select { |target| target["required"] }
-      blockers << Blocker.new("required_result_missing", "manifest records no required grader results", nil) if required.empty?
-      required.each { |target| blockers.concat(target_blockers(target, expected_sha, binding)) }
+      if manifest["no_graders_configured"] == true
+        # A repository whose grade plan has no graders has nothing to record a
+        # required result for. The manifest still proves that the plan for
+        # exactly this SHA was evaluated and found empty -- so it may list no
+        # targets, and only exact-head binding holds: a rebase can bring the
+        # base's graders in, and those must run.
+        blockers << Blocker.new("no_graders_manifest_has_targets", "a manifest recorded as having no graders lists grader results", nil) if Array(manifest["targets"]).any?
+        blockers << Blocker.new("no_graders_not_exact", "a no-graders manifest is only evidence for the SHA it was recorded at; re-run landing validation", nil) unless binding == "exact_head"
+      else
+        required = Array(manifest["targets"]).select { |target| target["required"] }
+        blockers << Blocker.new("required_result_missing", "manifest records no required grader results", nil) if required.empty?
+        required.each { |target| blockers.concat(target_blockers(target, expected_sha, binding)) }
+      end
       blockers.concat(ci_phase_blockers(manifest))
 
       Verdict.new(blockers.empty?, binding, manifest, blockers)
