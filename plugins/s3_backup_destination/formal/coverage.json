@@ -37,9 +37,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "Subscriber.replicate records 'verified' only after complete_multipart_upload and a full remote read-back matching the streamed checksum, under the local_backups lease (AbandonedReplication). Covered by specs; the ordering is not yet modelled."
+      "status": "done",
+      "done_by": "S3BackupDestinationModel/Replication.lean",
+      "notes": "Replication.recorded_only_after_completed_and_matched proves over every finite two-replicator interleaving that a verified record follows multipart completion and a matching full read-back. lost_lease_never_records proves stale terminal writes are no-ops under the assumed local_backups lease-token contract, and failure_is_not_left_uploading proves ordinary failures while the lease is owned record failed and clear ownership. Cleanup after actual lease loss is the local_backups abandoned-replication liveness property."
     }
   ],
   "needs_you": []
