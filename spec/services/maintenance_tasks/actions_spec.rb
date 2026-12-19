@@ -100,10 +100,7 @@ RSpec.describe MaintenanceTasks::Actions do
       state: "paused",
       total_units: 40,
       completed_units: 60,
-      checkpoint: {
-        "after_id" => 60,
-        MaintenanceTasks::Runner::CHECKPOINT_CLAIM_KEY => { "id" => "interrupted-claim" }
-      }
+      checkpoint: { "after_id" => 60 }
     )
 
     described_class.resume!(task, user: admin)
