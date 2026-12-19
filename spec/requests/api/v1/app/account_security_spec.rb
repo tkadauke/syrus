@@ -51,6 +51,22 @@ RSpec.describe "API: /api/v1/app/account_security", type: :request do
     expect(user.authenticate("supersecret")).to eq(user)
   end
 
+  it "rejects a confirmation window belonging to a different bearer-token user" do
+    attacker = Factories.user(email_address: "attacker@example.com", password: "supersecret")
+    victim_token = user.generate_api_token!
+    sign_in_as(attacker)
+
+    patch "/api/v1/app/account_security",
+          params: { email_address: "stolen@example.com", password: "stolensecret", password_confirmation: "stolensecret" },
+          headers: { "Authorization" => "Bearer #{victim_token}" },
+          as: :json
+
+    expect(response).to have_http_status(:forbidden)
+    expect(body.dig("error", "code")).to eq("sudo_required")
+    expect(user.reload.email_address).to eq("old@example.com")
+    expect(user.authenticate("supersecret")).to eq(user)
+  end
+
   it "refreshes the window with the current password" do
     sign_in_as(user)
     travel 11.minutes
