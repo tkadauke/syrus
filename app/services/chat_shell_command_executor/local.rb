@@ -21,7 +21,11 @@ module ChatShellCommandExecutor
       session = chat_session.local_daemon_session
       return Result.new(outcome: "error", output: DISCONNECTED_ERROR) unless daemon_actually_connected?(chat_session)
 
-      tool_call = session.dispatch_tool_call!("run_command", { command: command_record.command })
+      tool_call = session.dispatch_tool_call!(
+        "run_command",
+        { command: command_record.command },
+        timeout: ChatShellCommandJob::MAX_RUNTIME_SECONDS
+      )
       command_record.update_columns(local_tool_call_id: tool_call.id)
 
       outcome = tool_call.wait_for_result(timeout: ChatShellCommandJob::MAX_RUNTIME_SECONDS)
