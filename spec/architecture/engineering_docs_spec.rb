@@ -109,7 +109,7 @@ RSpec.describe "engineering documentation hierarchy" do
     topics = {
       "architecture/domain-model-and-work-engine.md" => %w[WorkIntent WorkUnit access security],
       "architecture/workflow-execution.md" => %w[pipeline feedback rebase landing],
-      "architecture/scheduling-and-polling.md" => %w[PollRepositoryJob scheduled external stale],
+      "architecture/scheduling-and-polling.md" => %w[PollAllInputSourcesJob scheduled external stale],
       "architecture/runtime-services-and-ui.md" => %w[Terminal preview live Browser],
       "architecture/chat-and-sidecars.md" => %w[chat MCP sidecar external],
       "operations/deployment.md" => %w[deploy migration worker rollout],

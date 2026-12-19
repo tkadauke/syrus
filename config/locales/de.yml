@@ -930,6 +930,7 @@ de:
       developer_required: "Entwickler- oder Administrator-Zugriff erforderlich."
       not_triage: "Job wartet nicht auf Triage-Freigabe."
       polling: "Polling von %{slug} gestartet."
+      github_source_missing: "GitHub-Polling ist für %{slug} nicht konfiguriert."
       released_triage: "%{slug} für Triage freigegeben."
       repository_landing_resumed: "Arbeit für %{slug} fortgesetzt."
       no_github_token: "Kein GitHub-Token konfiguriert — bitte in den Einstellungen hinzufügen."

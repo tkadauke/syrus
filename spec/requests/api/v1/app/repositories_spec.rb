@@ -1571,7 +1571,7 @@ RSpec.describe "API: /api/v1/app/repositories", :ci_only, type: :request do
 
     expect {
       post "/api/v1/app/repositories/#{repository.id}/poll"
-    }.not_to have_enqueued_job(PollRepositoryJob)
+    }.not_to have_enqueued_job(PollInputSourceJob)
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")

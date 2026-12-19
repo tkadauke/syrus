@@ -1,12 +1,12 @@
 # Runs the ingestion classifier off the inline poll path.
 #
-# Before: PollRepositoryJob → Job.create! → IngestionClassifier.call
+# Before: issue ingestion → Job.create! → IngestionClassifier.call
 # (inline, agent subprocess in the same Ruby frame). A deploy SIGKILL
 # during the agent call killed the codex process before Ruby could
 # rescue, leaving the Job in `triaging / classifier_pending` with no
 # retry path (subsequent polls dedup on the existing Job and skip).
 #
-# After: PollRepositoryJob enqueues ClassifyIssueJob.enqueue_for_job!
+# After: the input source enqueues ClassifyIssueJob.enqueue_for_job!
 # and returns immediately. SolidQueue's at-least-once delivery covers
 # ordinary worker loss, and the enqueue helper recovers the pruner's
 # FailedExecution shape before it can strand the classifier key.
@@ -192,7 +192,7 @@ class ClassifyIssueJob < ApplicationJob
     job = Job.find(job_id)
 
     # Pre-flight guards — these were the inline checks in
-    # PollRepositoryJob#classify_if_available, lifted here so the
+    # InputSources::Github#classify_if_available helper, lifted here so the
     # SolidQueue job is the single owner of "should the classifier
     # run". The reaper enqueues without re-checking; the job
     # short-circuits cleanly if conditions changed since enqueue.

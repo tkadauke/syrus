@@ -1191,7 +1191,7 @@ models:
     oracle: issue_ingestion
     spec: spec/formal/issue_ingestion_conformance_spec.rb
     domain: The model has two polls of one new issue with no prior Job; the spec runs
-      each as a real PollRepositoryJob#perform_now in a Fiber, paused after latest_jobs_by_issue_number,
+      each as a real InputSources::Github#poll! in a Fiber, paused after latest_jobs_by_issue_number,
       so every interleaving runs on one thread and one SQLite connection. The row
       lock that create_issue_job_once takes is the mutual exclusion the model assumes;
       the spec's sequential Fibers cannot test that MySQL's lock really serializes
@@ -1201,14 +1201,14 @@ models:
       path creates through the same create_issue_job_once; the Epic marker paths
       create through their own code, not this check.
   mirrors:
-  - path: app/jobs/poll_repository_job.rb
-    owner: PollRepositoryJob
+  - path: plugins/github_source/app/models/input_sources/github.rb
+    owner: Github
     method: ingest
-    sha: 83a40f78e15677a4
-  - path: app/jobs/poll_repository_job.rb
-    owner: PollRepositoryJob
+    sha: 9867e65ecee6495e
+  - path: plugins/github_source/app/models/input_sources/github.rb
+    owner: Github
     method: create_issue_job_once
-    sha: 7242701ef3145213
+    sha: 2e98ec1ffaf0a0c2
 - model: ExecutionRouting.lean
   conformance:
     mode: fixture
