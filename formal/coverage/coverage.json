@@ -2725,7 +2725,7 @@
       "simulator": [],
       "status": "done",
       "done_by": "ChatOutcomeDelivery.lean",
-      "notes": "Proves transition-key dedupe, terminal-state immutability, at-most-once visible assistant output, dismissal cleanup, and convergence out of enqueued under the fairness assumption that reconciliation/retry and an admitted turn eventually run. A provider or turn failure may remain failed only with its error visible. The model found and the Ruby fixes terminal-writer races and partial assistant output surviving a crashed turn. Publication itself remains best effort: Job#publish_deterministic_chat_outcome rescues publication errors, which can drop a meaningful outcome before an event exists; the model retains this counterexample because acceptability is an open operator question."
+      "notes": "Proves transition-key dedupe, terminal-state immutability, at-most-once visible assistant output after both orders of two competing turn finalizers, dismissal cleanup, and convergence out of enqueued under the fairness assumption that reconciliation/retry and an admitted turn eventually run. Competing turns have separate output ownership; a losing finalizer removes only its own output and preserves the message referenced by the winning event. A provider or turn failure may remain failed only with its error visible. The model found and the Ruby fixes terminal-writer races and partial assistant output surviving a crashed turn. Publication itself remains best effort: Job#publish_deterministic_chat_outcome rescues publication errors, which can drop a meaningful outcome before an event exists; the model retains this counterexample because acceptability is an open operator question."
     },
     {
       "id": "frontend-entity-merge",
