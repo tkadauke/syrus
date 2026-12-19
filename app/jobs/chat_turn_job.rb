@@ -1227,7 +1227,10 @@ class ChatTurnJob < ApplicationJob
   def finalize_scoped_event_delivery!(result)
     return unless @scoped_event
     if scoped_event_dismissed?
-      @chat.messages.where(role: "assistant").where("id > ?", @user_message.id).delete_all
+      assistant_messages = @chat.messages.active.where(role: "assistant").where("id > ?", @user_message.id).order(:id).to_a
+      assistant_messages.each_with_index do |message, index|
+        message.soft_delete_by!(@scoped_event, broadcast: index == assistant_messages.length - 1)
+      end
       @turn_completed_successfully = true
       return
     end

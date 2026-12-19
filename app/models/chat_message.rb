@@ -71,8 +71,9 @@ class ChatMessage < ApplicationRecord
     errors.add(:content, I18n.t("server.errors.chat_attachments.embedded_data_not_allowed"))
   end
 
-  def soft_delete_by!(actor)
+  def soft_delete_by!(actor, broadcast: false)
     update!(deleted_at: Time.current, deleted_by_user: actor.is_a?(User) ? actor : nil)
+    broadcast_app_event if broadcast
   end
 
   def deleted?
