@@ -137,9 +137,9 @@ module Mcp::Tools
         # one repository let the coworker file into another (F164).
         repository = job&.repository || if arguments.key?(:repo) && context.chat_session
           ProposalToolSupport.resolve_repository(context.chat_session, arguments[:repo])
-        else
+                                        else
           context.chat_session&.repository
-        end
+                                        end
         return false unless repository
 
         decision = actor.job_autonomy.authorize(tool_name:, repository:, job:)
