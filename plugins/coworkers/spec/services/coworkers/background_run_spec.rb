@@ -70,6 +70,7 @@ RSpec.describe "Coworker background runs" do
     task = instance_double(ScheduledTasks::Task, coworker_id: coworker.id, user_id: owner.id, repository: repository,
       user: owner, id: 43, name: "Ordinary task", prompt: "Summarize the workspace.")
     allow(WorkUnits::Launcher).to receive(:start!)
+    expect(Coworkers::OperationLock).to receive(:with).with(coworker, wait: 30).and_call_original
 
     created = Coworkers::ScheduledTaskFireHandler.new(task).fire!(now: Time.current)
 

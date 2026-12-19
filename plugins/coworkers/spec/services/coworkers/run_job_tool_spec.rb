@@ -19,6 +19,7 @@ RSpec.describe Coworkers::RunJobTool do
   def payload(response) = JSON.parse(response.content.first.fetch(:text))
 
   it "launches one Job and Workflow from a side chat without schedule state" do
+    expect(Coworkers::OperationLock).to receive(:with).with(coworker, wait: 30).and_call_original
     response = nil
     task_count = ScheduledTasks::Task.count
     expect do

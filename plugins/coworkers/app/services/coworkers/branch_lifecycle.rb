@@ -80,14 +80,21 @@ class Coworkers::BranchLifecycle
   end
 
   def active_background_runs
-    Syrus::Host::Runs.joins(:job, :step)
+    active_runs = Syrus::Host::Runs.joins(:job, :step)
       .where(state: %w[queued running], jobs: { origin: "coworkers", origin_id: @coworker.id.to_s }, steps: { kind: "coworker_run" })
-      .map { |run| blocker("background_run", run.id, "/runs/#{run.id}") }
+    run_step_ids = active_runs.pluck(:step_id)
+    runs = active_runs.map { |run| blocker("background_run", run.id, "/runs/#{run.id}") }
+    steps = Syrus::Host::Steps.joins(workflow: :job)
+      .where(state: %w[queued running], kind: "coworker_run", jobs: { origin: "coworkers", origin_id: @coworker.id.to_s })
+      .where.not(id: run_step_ids)
+      .map { |step| blocker("background_run", step.id, "/workflows/#{step.workflow_id}") }
+    runs + steps
   end
 
   def blocker(kind, id, path) = { kind:, id:, path: }
 
   def pending_deliveries
+    # Test runs use Active Job's in-memory adapter because Solid Queue tables are not loaded in the test database.
     test_jobs = ActiveJob::Base.queue_adapter.respond_to?(:enqueued_jobs) ? ActiveJob::Base.queue_adapter.enqueued_jobs : []
     blockers = test_jobs.filter_map.with_index do |job, index|
       next unless job[:job].to_s.in?([ "Coworkers::MessageDeliveryJob", "Coworkers::MentionDeliveryJob" ])

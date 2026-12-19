@@ -1,5 +1,26 @@
 require "rails_helper"
 
+class CoworkerDeleteRemoteFake
+  attr_reader :branches
+
+  def initialize(branches)
+    @branches = branches.to_set
+  end
+
+  def branch_exists?(branch) = branches.include?(branch)
+
+  def copy!(source:, destination:, guard:)
+    guard.allow!(source)
+    guard.allow!(destination)
+    branches.add(destination)
+  end
+
+  def guarded_delete!(branch, guard:)
+    guard.allow!(branch)
+    branches.delete(branch)
+  end
+end
+
 RSpec.describe "API: coworkers", type: :request do
   let(:owner) do
     Factories.user(admin: true) unless User.exists?
@@ -551,7 +572,7 @@ RSpec.describe "API: coworkers", type: :request do
     large_counts = association_query_counts.call(capture_index_queries.call)
 
     expect(large_counts).to eq(small_counts)
-    expect(large_counts).to include(coworker_chats: 3, coworkers: 1, epics: 1)
+    expect(large_counts).to include(coworker_chats: 3, coworkers: 2, epics: 1)
   end
 
   it "scopes mention autocomplete without leaking the user or coworker directory" do
@@ -1293,7 +1314,7 @@ RSpec.describe "API: coworkers", type: :request do
     expect(link.reload.unsaved_workspace_retry_token).not_to eq("old-token")
   end
 
-  it "forbids non-owners from deleting a coworker" do
+  it "does not reveal another owner's coworker when deleting" do
     coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-delete-forbidden", workspace_repo: "https://github.com/acme/workspace.git")
     other = Factories.user(global_role: "user", email_address: "other-delete@example.com")
     expect(other.id).not_to eq(owner.id)
@@ -1302,8 +1323,29 @@ RSpec.describe "API: coworkers", type: :request do
 
     delete "/api/v1/app/coworkers/#{coworker.id}"
 
-    expect(response).to have_http_status(:forbidden)
+    expect(response).to have_http_status(:not_found)
     expect(coworker.reload).to be_persisted
+  end
+
+  it "deletes an idle coworker and returns its archived workspace branch" do
+    coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-delete-idle", workspace_repo: "https://github.com/acme/workspace.git")
+    chat = ChatSession.create!(user: owner, title: "Maya")
+    link = Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
+    remote = CoworkerDeleteRemoteFake.new([ "coworkers/maya-delete-idle" ])
+    allow(Coworkers::BranchLifecycle).to receive(:new).with(coworker)
+      .and_return(Coworkers::BranchLifecycle.new(coworker, remote:, date: Date.new(2026, 12, 19)))
+    sign_in_as(owner)
+
+    delete "/api/v1/app/coworkers/#{coworker.id}"
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("archived_branch" => "coworkers/archived/maya-delete-idle-2026-12-19")
+    expect(Coworkers::Coworker.where(id: coworker.id)).to be_empty
+    expect(chat.reload).to be_persisted
+    expect(chat.chat_participants.find_by!(user_id: owner.id).hidden_at).to be_present
+    expect(link.reload).to have_attributes(coworker_id: nil, archived_coworker_name: "Maya", archived_coworker_handle: "maya-delete-idle")
+    expect(Handle.find_by!(handle: "maya-delete-idle")).to be_reserved
+    expect(remote.branches).to contain_exactly("coworkers/archived/maya-delete-idle-2026-12-19")
   end
 
   it "returns structured blockers when deleting a busy coworker" do
