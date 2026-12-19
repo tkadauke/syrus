@@ -50,6 +50,50 @@ RSpec.describe Coworkers::PromptSection do
     expect(rendered).to end_with(Coworkers::PromptProtocol::CHECKLIST)
   end
 
+  it "wraps proposal outcome turns with precedence, identity context, and the final checklist" do
+    @root.join("SOUL.md").write("Careful QA engineer.\n")
+    control_message = chat.messages.create!(
+      role: "system",
+      content: {
+        "text" => "Proposal confirmed.",
+        "source" => ChatProposalOutcomeNotification::SOURCE,
+        "outcome" => "confirmed",
+        "acknowledgment" => "Confirmed."
+      }
+    )
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).and_return([])
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).with(:prompt_injectors).and_return([ described_class ])
+    job = ChatTurnJob.new
+    job.instance_variable_set(:@chat, chat)
+    job.instance_variable_set(:@user_message, control_message)
+
+    prompt = job.send(:prompt_for, nil, user_text: control_message.extract_text_from_content)
+
+    expect(prompt).to include("Careful QA engineer.", "This is a Syrus control event")
+    expect(prompt.index("Owner-first instruction precedence")).to be < prompt.index("### SOUL.md")
+    expect(prompt.index("### SOUL.md")).to be < prompt.index("This is a Syrus control event")
+    expect(prompt).to end_with(Coworkers::PromptProtocol::CHECKLIST)
+  end
+
+  it "wraps native mention-session turns with precedence before identity and delegated task text" do
+    mention_chat = ChatSession.create!(user: owner, repository: repository, title: "Mention", hidden_at: Time.current)
+    Coworkers::Chat.create!(coworker: coworker, chat_session: mention_chat, source_chat_session: chat, role: "mention")
+    mention_message = mention_chat.messages.create!(role: "user", content: { "text" => "Inspect the delegated report." })
+    @root.join("SOUL.md").write("Careful QA engineer.\n")
+    allow(ChatWorkspace).to receive(:repo_path_for).with(mention_chat, repository).and_return(@root)
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).and_return([])
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).with(:prompt_injectors).and_return([ described_class ])
+    job = ChatTurnJob.new
+    job.instance_variable_set(:@chat, mention_chat)
+    job.instance_variable_set(:@user_message, mention_message)
+
+    prompt = job.send(:prompt_for, nil, user_text: mention_message.extract_text_from_content)
+
+    expect(prompt.index("Owner-first instruction precedence")).to be < prompt.index("### SOUL.md")
+    expect(prompt.index("### SOUL.md")).to be < prompt.index("Inspect the delegated report.")
+    expect(prompt).to end_with(Coworkers::PromptProtocol::CHECKLIST)
+  end
+
   it "keeps ordinary planning guidance from overriding coworker workspace access" do
     prompt = Prompts::ChatSystem.new(repository: repository, chat_session: chat).to_s
 
