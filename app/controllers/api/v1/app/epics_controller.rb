@@ -211,12 +211,11 @@ module Api
 
         def reassign
           epic = find_epic
-          owner_param = params[:owner_user_id].presence || params[:owner_id].presence
-          unless EpicPolicy.new(Current.user, epic).reassign?(via_owner_user_id_param: params[:owner_user_id].present?)
+          unless EpicPolicy.new(Current.user, epic).reassign?
             return render_error("forbidden", I18n.t("api.epics.admin_forbidden"), status: :forbidden)
           end
 
-          owner = User.find_by(id: owner_param)
+          owner = User.find_by(id: params[:owner_user_id])
           return render_error("owner_not_found", I18n.t("api.epics.owner_not_found"), status: :not_found) unless owner
           return unless authorize_epic_repository_write!(epic.repository, user: owner)
 

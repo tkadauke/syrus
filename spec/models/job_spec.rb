@@ -3799,12 +3799,13 @@ it "auto-creates and starts a workflow for direct jobs on advance_after_triage" 
       expect { job.update!(issue_title: "renamed") }.not_to raise_error
     end
 
-    it "does not block the existing owner-correction cascade, which bypasses validations" do
+    it "does not block the existing owner-correction cascade" do
       epic = Factories.epic(user: user, repository: repository)
       Factories.job_record(user: user, repository: repository, epic: epic, owner_user: user, state: "queued")
       mismatched = Factories.job_record(user: user, repository: repository, owner_user: other_user, state: "queued")
       mismatched.update_column(:epic_id, epic.id)
 
+      expect(JobExecutionOwnership).to receive(:assign_owner!).twice.and_call_original
       expect { epic.reassign_child_jobs_to_owner!(user) }.not_to raise_error
       expect(mismatched.reload.owner_user_id).to eq(user.id)
     end
