@@ -101,8 +101,9 @@ RSpec.describe Coworkers::Create, :allow_host_execution do
     expect(remote.seeded_files.fetch("AGENTS.md")).to include(
       "During every turn", "without asking permission", "Before replying",
       "memory/repos/<owner>__<name>.md", "memory/banks/*", "Never store credentials",
-      "one entry per event", "@handle", "at most 64 KiB", Coworkers::PromptSection::TRUNCATION_MARKER
+      "Owner rules", "Replace or remove superseded", "@handle", "at most 64 KiB", Coworkers::PromptSection::TRUNCATION_MARKER
     )
+    expect(remote.seeded_files.fetch("AGENTS.md").downcase).not_to include("never delete", "never rewrite")
     expect(remote.seeded_files.fetch("AGENTS.md")).to include(
       "Immediate work and scheduling mechanisms are distinct", "`run_coworker_job`", "`schedule_recurring`", "`schedule_wakeup`",
       "chat-local", "side chats", "`manage_coworker_schedule`", "deliver results to your main chat",

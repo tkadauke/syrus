@@ -405,30 +405,37 @@ class ChatTurnJob < ApplicationJob
   def prompt_for(parent_session_id, user_text:)
     snapshot = AgentEnvironmentSnapshot.for_chat(repository: active_chat.repository, chat_session: @chat)
     goal_context = Prompts::ChatGoalContext.new(chat_session: @chat, current_message: @user_message).to_s
-    return proposal_outcome_prompt(snapshot: snapshot, user_text: user_text) if proposal_outcome_message?
+    return with_plugin_prompt_suffix(proposal_outcome_prompt(snapshot: snapshot, user_text: user_text)) if proposal_outcome_message?
 
     if @skill_invocation
-      return [ snapshot, system_guidance(parent_session_id), goal_context, chat_history_fallback, skill_invocation_text ]
-        .compact.join("\n\n---\n\n")
+      return with_plugin_prompt_suffix([ snapshot, system_guidance(parent_session_id), goal_context, chat_history_fallback, skill_invocation_text ]
+        .compact.join("\n\n---\n\n"))
     end
 
     plugin_orientation = plugin_turn_orientation(user_note: user_text)
     if plugin_orientation
-      return [ snapshot, system_guidance(parent_session_id), goal_context, chat_history_fallback, plugin_orientation ]
-        .compact.join("\n\n---\n\n")
+      return with_plugin_prompt_suffix([ snapshot, system_guidance(parent_session_id), goal_context, chat_history_fallback, plugin_orientation ]
+        .compact.join("\n\n---\n\n"))
     end
 
     if parent_session_id.present?
       elaboration_guidance = Prompts::ChatSystem.new(
         repository: active_chat.repository, chat_session: @chat, current_message: @user_message
       ).elaboration_guidance
-      return [ snapshot, elaboration_guidance.presence, coding_mode_guidance, goal_context, chat_history_fallback, user_text ].compact.join("\n\n---\n\n")
+      return with_plugin_prompt_suffix([ snapshot, elaboration_guidance.presence, coding_mode_guidance, goal_context, chat_history_fallback, user_text ].compact.join("\n\n---\n\n"))
     end
 
     chat_system = Prompts::ChatSystem.new(
       repository: active_chat.repository, chat_session: @chat, current_message: @user_message
     )
-    [ chat_system.to_s, coding_mode_guidance, goal_context, chat_history_fallback, user_text ].compact.join("\n\n---\n\n")
+    with_plugin_prompt_suffix([ chat_system.to_s, coding_mode_guidance, goal_context, chat_history_fallback, user_text ].compact.join("\n\n---\n\n"))
+  end
+
+  def with_plugin_prompt_suffix(prompt)
+    suffix = Prompts::ChatSystem.new(
+      repository: active_chat.repository, chat_session: @chat, current_message: @user_message
+    ).plugin_prompt_suffix.presence
+    [ prompt, suffix ].compact.join("\n\n---\n\n")
   end
 
   # Some messages are not really "the user said this" -- a walkthrough video is

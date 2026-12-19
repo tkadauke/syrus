@@ -38,9 +38,10 @@ class Coworkers::Create
     `memory/people/<handle>.md`, repository context in
     `memory/repos/<owner>__<name>.md`, and opinions, experiences, reflections,
     and commitments in the matching `memory/banks/*` file. Put owner
-    preferences in USER.md and your identity and rules in SOUL.md and AGENTS.md.
-    Keep entries short and factual. Append one entry per event rather than
-    rewriting earlier entries, and link people using their `@handle`.
+    rules in an `## Owner rules` section at the top of USER.md and your identity
+    and other rules in SOUL.md and AGENTS.md. Owner rules win. Keep entries short
+    and factual. Replace or remove superseded and contradictory lines instead of
+    accumulating them, and link people using their `@handle`.
 
     Read older daily files and the opinion, experience, reflection, and
     commitment banks on demand when they are relevant. Read at most 64 KiB

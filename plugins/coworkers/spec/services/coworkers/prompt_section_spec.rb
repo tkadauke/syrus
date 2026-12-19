@@ -35,6 +35,19 @@ RSpec.describe Coworkers::PromptSection do
       expect(fresh).to include(name, "content from #{name}")
       expect(resumed).to include(name, "content from #{name}")
     end
+    expect(fresh.index("Owner-first instruction precedence")).to be < fresh.index("### SOUL.md")
+    expect(resumed.index("Owner-first instruction precedence")).to be < resumed.index("### SOUL.md")
+  end
+
+  it "renders an owner rule beside contradictory schedule input and supplies the final checklist" do
+    @root.join("USER.md").write("## Owner rules\n\n- 2026-12-18 Do not survey Jobs.\n")
+    section = described_class.chat_prompt_section(chat_session: chat, repository: repository)
+    suffix = described_class.chat_prompt_suffix(chat_session: chat, repository: repository)
+
+    rendered = [ section, "Review every new Job.", suffix ].join("\n\n")
+    expect(rendered).to include("Do not survey Jobs", "Review every new Job", "task inputs only")
+    expect(rendered.index("Owner-first instruction precedence")).to be < rendered.index("Review every new Job")
+    expect(rendered).to end_with(Coworkers::PromptProtocol::CHECKLIST)
   end
 
   it "keeps ordinary planning guidance from overriding coworker workspace access" do

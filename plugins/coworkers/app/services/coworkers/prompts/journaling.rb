@@ -43,16 +43,19 @@ module Coworkers
       def prompt(task:, target_date:)
         coworker = Coworkers::Coworker.find(task.coworker_id)
         material = Coworkers::JournalingActivity.new(coworker:, date: target_date).material
-        <<~PROMPT
+        Coworkers::PromptProtocol.wrap(<<~PROMPT)
           You are performing your private nightly journaling for #{target_date.iso8601}. Work only on that date.
           This run is silent on success. Do not message your owner and do not create or trigger schedules.
 
           Organize durable facts from memory/daily/#{target_date.iso8601}.md and the material below into memory/people/, memory/repos/,
-          and memory/banks/. Merge duplicates and resolve contradictions while keeping files concise. Never delete memory content.
+          and memory/banks/. Merge duplicates and resolve contradictions while keeping files concise. Delete content when the owner
+          has asked you to forget it; otherwise preserve still-useful history and replace or mark superseded lines as appropriate.
           Mark entries that are no longer current exactly as:
           `#{SUPERSEDED_FORMAT}`
           Preserve the original text, date, replacement reference, and reason. Tidy only coworker-owned workspace paths; move or mark
-          mis-filed notes instead of deleting them. Change SOUL.md, USER.md, or AGENTS.md only when your workspace grant policy permits it.
+          mis-filed notes when they remain useful. For this consistency pass, you may edit SOUL.md, USER.md, and AGENTS.md: compare
+          the `## Owner rules` section in USER.md with all three identity files and your own schedule prompts, replace or remove
+          contradictions, and update conflicting schedules through the coworker schedule tool. Owner rules win.
 
           Write or update memory/diary/#{target_date.iso8601}.md idempotently. In your own first-person voice, chronicle experiences,
           decisions and their reasons, important discussions, lessons, and open commitments. Link relevant chats and Jobs using canonical

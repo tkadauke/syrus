@@ -22,7 +22,7 @@ module Syrus
       class LegacyAdapter
         DELEGATED_METHODS = %i[
           chat_payload chat_payload_paths chat_payload_counts chat_message_payload
-          chat_prompt_section chat_media_kind chat_media_exists? attach_chat_media list_chat_media
+          chat_prompt_section chat_prompt_suffix chat_media_kind chat_media_exists? attach_chat_media list_chat_media
           chat_media_context chat_media_panel chat_turn_orientation after_chat_turn applies_to?
           prepare! finalize! new payload chat_identities chat_turn_identity chat_turn_trigger
           chat_search_ownership chat_group_ownership chat_message_presentations

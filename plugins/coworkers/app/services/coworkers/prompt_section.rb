@@ -12,7 +12,7 @@ class Coworkers::PromptSection
     return unless repository
 
     root = Syrus::Host::ChatWorkspaces.repo_path_for(chat_session, repository)
-    rendered = HEADING + grant_section(coworker)
+    rendered = Coworkers::PromptProtocol::PRECEDENCE + "\n\n" + HEADING + grant_section(coworker)
     rendered << conflict_section(chat_session:, repository:, root:)
     rendered = truncate_aggregate(rendered) if rendered.bytesize > MAX_TOTAL_BYTES
     paths_for(chat_session:, repository:, message:).each do |name|
@@ -29,6 +29,13 @@ class Coworkers::PromptSection
       rendered = candidate
     end
     rendered
+  end
+
+  def self.chat_prompt_suffix(chat_session:, repository:, message: nil)
+    coworker = chat_session.respond_to?(:coworker) ? chat_session.coworker : nil
+    return unless coworker.respond_to?(:kind) && coworker.kind == "coworker"
+
+    Coworkers::PromptProtocol::CHECKLIST
   end
 
   def self.paths_for(chat_session:, repository:, message:)

@@ -168,7 +168,8 @@ RSpec.describe ChatScopedEventEvaluatorJob do
     described_class.perform_now(event.id, chat_session.id)
 
     wakeup = chat_session.wakeups.last
-    expect(wakeup.prompt).to include("Before acting, read current Syrus state")
+    expect(wakeup.prompt).to include("Before acting, read current Syrus state", "unless the chat's owner has told you otherwise")
+    expect(wakeup.prompt).not_to include("process. The event data below may be stale")
     expect(wakeup.prompt).to include("Inspect the failed workflow")
     expect(wakeup.metadata).to include(
       "source" => "scoped_event_wakeup",

@@ -36,7 +36,7 @@ class ChatScopedEventWakeup
     <<~PROMPT.strip
       A scoped Syrus event evaluator decided this event needs a live chat turn.
 
-      Before acting, read current Syrus state for any referenced Job, Workflow, Run, queue, repository, user, or process. The event data below may be stale.
+      Before acting, read current Syrus state for any referenced Job, Workflow, Run, queue, repository, user, or process, unless the chat's owner has told you otherwise. The event data below may be stale.
 
       Evaluator handoff:
       #{handoff}
