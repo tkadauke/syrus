@@ -88,6 +88,19 @@ RSpec.describe Coworkers::BranchLifecycle do
     expect(remote.branches).to contain_exactly("coworkers/maya")
   end
 
+  it "does not rename a branch when deletion commits before the operation lock is acquired" do
+    allow(Coworkers::OperationLock).to receive(:with).with(coworker) do |_coworker, &block|
+      coworker.destroy!
+      block.call
+    end
+
+    expect { lifecycle.rename!(handle: "maya-renamed") }.to raise_error(ActiveRecord::RecordNotFound)
+
+    expect(remote.branches).to contain_exactly("coworkers/maya")
+    expect(Handle.find_by!(handle: "maya")).to be_reserved
+    expect(Handle.find_by(handle: "maya-renamed")).to be_nil
+  end
+
   it "archives chats, retires the handle, and keeps the archived workspace branch" do
     chat = ChatSession.create!(user: owner, title: "Maya")
     link = Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
