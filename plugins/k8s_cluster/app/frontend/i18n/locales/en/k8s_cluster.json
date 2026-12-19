@@ -69,6 +69,7 @@
   "credential_health_expiring": "Expiring soon — paste a replacement",
   "credential_health_expired": "Expired — paste a replacement",
   "credential_health_failed": "Refresh failed — paste a replacement or retry",
+  "credential_health_operator_action_required": "Refresh token may be invalid — paste a replacement",
   "credential_health_unknown": "Expiry unknown",
   "credential_health_legacy": "Legacy credential",
   "credential_expires": "Expires {{date}}",
