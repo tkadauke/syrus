@@ -67,6 +67,17 @@ RSpec.describe HandleRegistry do
     expect(second.handle).to eq("same-2")
   end
 
+  it "reports exhaustion instead of constructing a suffix longer than a handle" do
+    stub_const("HandleRegistry::MAX_GENERATED_SUFFIX", 2)
+    Handle.find_or_create_by!(handle: "taken")
+    Handle.find_or_create_by!(handle: "taken-2")
+    owner = Factories.user
+    described_class.release!(owner: owner)
+
+    expect { described_class.claim_generated!(owner: owner, source: "taken") }
+      .to raise_error(HandleRegistry::GenerationExhausted, "generated handle namespace exhausted")
+  end
+
   it "recovers when another claim wins after validation" do
     owner = Factories.user
     described_class.release!(owner: owner)
