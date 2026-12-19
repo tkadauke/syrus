@@ -276,7 +276,8 @@ module App
         workflow_id = event.payload["workflow_id"].to_i
         job_id = event.payload["job_id"].presence
         path = job_id ? "/jobs/#{job_id}?tab=workflows#workflow-#{workflow_id}" : "/admin/workflows/#{workflow_id}"
-        { kind: "workflow", id: workflow_id, label: "WF-#{workflow_id}", path: path }
+        workflow_label = "WF-#{workflow_id}"
+        { kind: "workflow", id: workflow_id, label: workflow_label, path: path }
       end
       {
         id: event.id,
