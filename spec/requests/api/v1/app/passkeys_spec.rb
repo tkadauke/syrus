@@ -59,6 +59,17 @@ RSpec.describe "API: /api/v1/app/passkeys", type: :request do
     context "when authenticated" do
       before { sign_in_as(user) }
 
+      it "requires a fresh identity confirmation" do
+        travel 11.minutes
+
+        expect {
+          delete "/api/v1/app/passkeys/#{passkey.id}"
+        }.not_to change { user.passkeys.count }
+
+        expect(response).to have_http_status(:forbidden)
+        expect(parse_body.dig("error", "code")).to eq("sudo_required")
+      end
+
       it "destroys the passkey and returns 204" do
         expect {
           delete "/api/v1/app/passkeys/#{passkey.id}"
@@ -100,6 +111,16 @@ RSpec.describe "API: /api/v1/app/passkeys", type: :request do
       expect(body).to have_key("challenge")
       expect(body).to have_key("user")
       expect(body["user"]["id"]).to eq(user.webauthn_id)
+    end
+
+    it "requires a fresh identity confirmation" do
+      sign_in_as(user)
+      travel 11.minutes
+
+      get "/api/v1/app/passkeys/registration_options"
+
+      expect(response).to have_http_status(:forbidden)
+      expect(parse_body.dig("error", "code")).to eq("sudo_required")
     end
 
     it "requires user verification during registration" do
@@ -177,6 +198,18 @@ RSpec.describe "API: /api/v1/app/passkeys", type: :request do
       before do
         sign_in_as(user)
         pending_challenge
+      end
+
+      it "does not register a passkey after the identity confirmation window expires" do
+        travel 11.minutes
+
+        expect {
+          post "/api/v1/app/passkeys/register",
+               params: { credential: { id: external_id, type: "public-key" } }
+        }.not_to change { user.passkeys.count }
+
+        expect(response).to have_http_status(:forbidden)
+        expect(parse_body.dig("error", "code")).to eq("sudo_required")
       end
 
       it "returns 201 and creates a Passkey with a valid credential" do

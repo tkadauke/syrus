@@ -3,10 +3,15 @@ class SignInProvidersController < ApplicationController
 
   def start
     provider = available_provider!
+    resume_session if params[:sudo] == "1"
     verifier = SecureRandom.urlsafe_base64(64, false)
     state = SecureRandom.urlsafe_base64(32, false)
     nonce = SecureRandom.urlsafe_base64(32, false)
-    session[:sign_in_provider] = { "key" => provider.provider_key, "state" => state, "nonce" => nonce, "verifier" => verifier }
+    sudo_mode = params[:sudo] == "1" && Current.user.present?
+    session[:sign_in_provider] = {
+      "key" => provider.provider_key, "state" => state, "nonce" => nonce, "verifier" => verifier,
+      "sudo_user_id" => (Current.user.id if sudo_mode)
+    }
     location = SignInProviders.invoke(provider, :authorization_url, nil) {
       provider.authorization_url(redirect_uri: callback_url(provider.provider_key), state:, nonce:, code_challenge: pkce_challenge(verifier))
     }
@@ -28,6 +33,14 @@ class SignInProvidersController < ApplicationController
 
     result = SignInIdentityResolver.resolve(identity)
     return redirect_failure(result.error) unless result.user
+
+    if attempt["sudo_user_id"]
+      resume_session
+      return redirect_failure(:identity_mismatch) unless Current.user&.id == attempt["sudo_user_id"] && result.user.id == attempt["sudo_user_id"]
+
+      confirm_identity
+      return redirect_to(account_profile_path, status: :see_other)
+    end
 
     start_new_session_for(result.user)
     redirect_to after_authentication_url
