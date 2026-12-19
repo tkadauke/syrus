@@ -16,6 +16,62 @@ models:
     owner: RuntimeSessionToolSupport
     method: runtime_sessions_for
     sha: 6616a5f86461960c
+- model: ExecutionOwnership.lean
+  mirrors:
+  - path: app/services/job_execution_ownership.rb
+    owner: JobExecutionOwnership
+    method: self.claim!
+    sha: d79c8e2bdb3ca81b
+  - path: app/services/job_execution_ownership.rb
+    owner: JobExecutionOwnership
+    method: self.assign_owner!
+    sha: eb95551120a36f50
+  - path: app/services/job_execution_ownership.rb
+    owner: JobExecutionOwnership
+    method: self.apply_pending_claim!
+    sha: e5cbaca935cff75e
+  - path: app/services/job_execution_ownership.rb
+    owner: JobExecutionOwnership
+    method: self.release_claim!
+    sha: 1c9a724d3502a8da
+  - path: app/services/job_execution_ownership.rb
+    owner: JobExecutionOwnership
+    method: claim!
+    sha: 751e5a8885da8014
+  - path: app/services/job_execution_ownership.rb
+    owner: JobExecutionOwnership
+    method: assign_owner!
+    sha: 39c9ef0a82c10bbb
+  - path: app/services/job_execution_ownership.rb
+    owner: JobExecutionOwnership
+    method: change_ownership!
+    sha: 8889056f4bba6a29
+  - path: app/services/job_execution_ownership.rb
+    owner: JobExecutionOwnership
+    method: active_workflow
+    sha: 28c7473fa835fb9d
+  - path: app/services/job_execution_ownership.rb
+    owner: JobExecutionOwnership
+    method: rebind_workflow!
+    sha: 385a7f1014ff2bdf
+  - path: app/services/work_units/launcher.rb
+    owner: Launcher
+    method: instantiate
+    sha: e8a236c516a85371
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: execution_owner_consistent?
+    sha: 161f3bd2212df76a
+  conformance:
+    mode: fixture
+    oracle: execution_ownership
+    spec: spec/formal/execution_ownership_conformance_spec.rb
+    domain: The fixture exhausts the 16 combinations of Run/Workflow equality,
+      Workflow/creator equality, owner presence, and Workflow/owner equality used
+      by RunJob's pure check. The stateful claim, release, reassignment, launch,
+      retry and resume transitions are covered by JobExecutionOwnership's service
+      specs; their database locks, provider/account rebinding and wake/broadcast
+      effects are outside the pure fixture.
 - model: CascadeReplay.lean
   mirrors:
   - path: app/services/work_engine/repair_executor.rb
