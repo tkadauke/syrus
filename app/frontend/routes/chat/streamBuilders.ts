@@ -308,7 +308,7 @@ export function collapseDismissedScopedEventTurns(messages: ChatMessageItem[], i
       Boolean(message.pending_action) ||
       message.role === "assistant" ||
       (message.role === "system" && index > 0) ||
-      (message.role === "tool_result" && contentRecord(message.content)?.is_error === true)
+      messageRequiresOperatorAttention(message)
     )
     if (!hasAttentionArtifact) collapsible.set(eventId, event)
   }
@@ -328,6 +328,38 @@ export function collapseDismissedScopedEventTurns(messages: ChatMessageItem[], i
     collapsed.push({ type: "scoped_event_audit", event, items: items.filter((candidate) => itemEventId(candidate) === event.id) })
   }
   return collapsed
+}
+
+function messageRequiresOperatorAttention(message: ChatMessageItem) {
+  if (message.role === "system") {
+    const tone = contentRecord(message.content)?.system_tone
+    return tone === "warning" || tone === "error"
+  }
+  if (message.role === "tool_use") return message.tool_name === "ask_user_question" || message.tool_name === "ask_operator_question"
+  if (message.role !== "tool_result") return false
+
+  const content = contentRecord(message.content)
+  return content?.is_error === true || structuredAttentionArtifact(content?.content ?? content?.result)
+}
+
+function structuredAttentionArtifact(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(structuredAttentionArtifact)
+  if (typeof value === "string") {
+    const trimmed = value.trim()
+    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return false
+    try {
+      return structuredAttentionArtifact(JSON.parse(trimmed))
+    } catch {
+      // handled-error-expected: tool results may be ordinary prose beginning with punctuation that resembles JSON.
+      return false
+    }
+  }
+  if (!isPlainObject(value)) return false
+
+  if (value.needs_attention === true || value.requires_attention === true || value.operator_action_required === true) return true
+  if (typeof value.warning === "string" && value.warning.trim() !== "") return true
+  if ((typeof value.warnings === "string" && value.warnings.trim() !== "") || (Array.isArray(value.warnings) && value.warnings.length > 0)) return true
+  return Object.values(value).some(structuredAttentionArtifact)
 }
 
 function earliestChangedMessage(previous: Array<{ id: number; revision: string }>, next: Array<{ id: number; revision: string }>) {
@@ -574,13 +606,18 @@ export function injectTemporalMarkers(items: ChatStreamItem[], timeZone = Intl.D
   let lastMessageDate: Date | null = null
 
   for (const item of items) {
-    if (item.type === "message" && temporalAnchorRole(item.role) && item.created_at) {
-      const messageDate = new Date(item.created_at)
+    const anchorCreatedAt = item.type === "scoped_event_audit"
+      ? item.event.created_at
+      : item.type === "message" && temporalAnchorRole(item.role)
+        ? item.created_at
+        : null
+    if (anchorCreatedAt) {
+      const messageDate = new Date(anchorCreatedAt)
       if (!Number.isNaN(messageDate.getTime())) {
         if (lastMessageDate === null || !sameLocalDay(messageDate, lastMessageDate, timeZone)) {
           result.push({
             type: "day_divider",
-            date: item.created_at,
+            date: anchorCreatedAt,
             label: dayDividerLabel(messageDate, timeZone)
           })
         }
