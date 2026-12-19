@@ -1,6 +1,7 @@
 module MaintenanceTasks
   class Runner
     TARGET_BATCH_SECONDS = 15.0
+    CHECKPOINT_CLAIM_KEY = "_syrus_batch_claim".freeze
 
     def initialize(task, chain_token: task.chain_token)
       @task = task
@@ -9,8 +10,8 @@ module MaintenanceTasks
     end
 
     def call
-      claimed_after_id = claim_checkpoint
-      return if claimed_after_id.nil?
+      claim = claim_checkpoint
+      return unless claim
 
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       result = @definition.perform_batch(@task)
@@ -20,10 +21,18 @@ module MaintenanceTasks
       checkpoint = @task.checkpoint
 
       task = MaintenanceTask.find(@task.id)
+      replacement_chain_token = nil
       task.with_lock do
         task.reload(lock: true)
-        return unless current_chain?(task)
-        return unless checkpoint_after_id(task) == claimed_after_id
+        return unless owns_claim?(task, claim)
+
+        unless current_chain?(task)
+          task.checkpoint_will_change!
+          task.checkpoint.delete(CHECKPOINT_CLAIM_KEY)
+          task.save!
+          replacement_chain_token = task.chain_token if task.state == "running"
+          next
+        end
 
         completed = task.completed_units.to_i + result.processed.to_i
         failed =
@@ -40,7 +49,7 @@ module MaintenanceTasks
           total_units: total,
           current_step_key: current_step_key,
           current_step_title: current_step_title,
-          checkpoint: checkpoint.deep_dup,
+          checkpoint: checkpoint.deep_dup.except(CHECKPOINT_CLAIM_KEY),
           eta_seconds: eta_seconds(completed, total, elapsed, result.processed.to_i),
           last_error: nil
         )
@@ -66,26 +75,39 @@ module MaintenanceTasks
         )
       end
 
+      if replacement_chain_token
+        MaintenanceTaskRunJob.perform_later(@task.id, replacement_chain_token)
+        return
+      end
+
       @task.reload
       if current_chain?(@task)
         MaintenanceTaskRunJob.set(wait: next_batch_delay).perform_later(@task.id, @chain_token)
       end
     rescue StandardError => e
-      fail_current_chain!(e) if @task.persisted?
+      fail_current_chain!(e, claim) if @task.persisted?
       raise
     end
 
     private
 
     def claim_checkpoint
-      claimed_after_id = nil
+      claim = nil
       @task.with_lock do
         @task.reload(lock: true)
         return unless current_chain?(@task)
+        return if @task.checkpoint.to_h[CHECKPOINT_CLAIM_KEY].present?
 
-        claimed_after_id = checkpoint_after_id(@task)
+        claim = {
+          "id" => SecureRandom.uuid,
+          "after_id" => checkpoint_after_id(@task),
+          "chain_token" => @chain_token
+        }
+        @task.checkpoint_will_change!
+        @task.checkpoint[CHECKPOINT_CLAIM_KEY] = claim
+        @task.save!
       end
-      claimed_after_id
+      claim
     end
 
     def checkpoint_after_id(task)
@@ -96,10 +118,21 @@ module MaintenanceTasks
       task.state == "running" && task.chain_token == @chain_token
     end
 
-    def fail_current_chain!(error)
+    def owns_claim?(task, claim)
+      stored = task.checkpoint.to_h[CHECKPOINT_CLAIM_KEY].to_h
+      stored["id"] == claim["id"] &&
+        stored["chain_token"] == @chain_token &&
+        checkpoint_after_id(task) == claim["after_id"]
+    end
+
+    def fail_current_chain!(error, claim)
       @task.with_lock do
         @task.reload(lock: true)
-        return unless current_chain?(@task)
+        return if claim && !owns_claim?(@task, claim)
+
+        @task.checkpoint_will_change!
+        @task.checkpoint.delete(CHECKPOINT_CLAIM_KEY)
+        return @task.save! unless current_chain?(@task)
 
         @task.update!(state: "failed", last_error: "#{error.class}: #{error.message}")
         @task.log!("#{error.class}: #{error.message}", level: "error")

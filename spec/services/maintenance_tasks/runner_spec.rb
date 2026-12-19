@@ -97,6 +97,7 @@ RSpec.describe MaintenanceTasks::Runner do
     required_role "admin"
 
     attr_reader :after_ids
+    attr_accessor :before_process
 
     def initialize
       @after_ids = []
@@ -106,10 +107,33 @@ RSpec.describe MaintenanceTasks::Runner do
 
     def perform_batch(task)
       after_id = task.checkpoint.to_h["after_id"].to_i
+      before_process&.call(task)
       @after_ids << after_id
       task.checkpoint = task.checkpoint.to_h.merge("after_id" => after_id + 1)
       Result.new(done: false, processed: 1, failed: 0, message: "Processed one.", level: "progress")
     end
+  end
+
+  it "claims a checkpoint window before running side effects" do
+    definition = SpecChainMaintenanceDefinition.new
+    task = MaintenanceTask.create!(
+      definition_key: "spec_chain", task_key: "spec:claimed-chain", state: "running", recurrence: "one_off",
+      category: "cleanup", title: "Spec chain", summary: "Exercises window claims.",
+      trigger_kind: "spec", trigger_key: "claimed-chain", required_role: "admin", total_units: 3,
+      batch_size: 1, max_parallelism: 1, chain_token: 1
+    )
+    allow(MaintenanceTasks::Registry).to receive(:fetch).with("spec_chain").and_return(definition)
+    allow_any_instance_of(described_class).to receive(:database_busy?).and_return(false)
+
+    definition.before_process = ->(running_task) do
+      definition.before_process = nil
+      described_class.new(MaintenanceTask.find(running_task.id), chain_token: 1).call
+    end
+
+    described_class.new(task, chain_token: 1).call
+
+    expect(definition.after_ids).to eq([ 0 ])
+    expect(task.reload).to have_attributes(completed_units: 1, checkpoint: { "after_id" => 1 })
   end
 
   it "lets only the resumed chain process the next checkpoint window" do

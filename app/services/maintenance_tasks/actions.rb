@@ -75,7 +75,8 @@ module MaintenanceTasks
           finished_at: nil,
           cancelled_at: nil,
           last_error: nil,
-          chain_token: @task.chain_token + 1
+          chain_token: @task.chain_token + 1,
+          checkpoint: @task.checkpoint.to_h.except(Runner::CHECKPOINT_CLAIM_KEY)
         )
         chain_token = @task.chain_token
         @task.log!("#{verb} by #{@user.display_name}.")
