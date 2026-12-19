@@ -6,7 +6,8 @@ models:
 - model: MainBranchHealthModel/OneRecord.lean
   conformance:
     mode: none
-    reason: The model proves the lock protocol over all writer interleavings; the model spec exercises the concurrent Ruby protocol directly.
+    reason: concurrency
+    note: The model proves the lock protocol over all writer interleavings; the model spec exercises the concurrent Ruby protocol directly.
   mirrors:
   - path: app/models/main_branch_health/health_check.rb
     owner: HealthCheck
