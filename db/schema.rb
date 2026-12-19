@@ -699,6 +699,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_210137) do
     t.bigint "entity_revision", default: 0, null: false
     t.json "mentions"
     t.string "client_idempotency_key"
+    t.integer "chat_scoped_event_id"
+    t.index ["chat_scoped_event_id"], name: "index_chat_messages_on_chat_scoped_event_id"
     t.index ["chat_session_id", "created_at", "id"], name: "idx_chat_messages_session_created_id"
     t.index ["chat_session_id", "created_at"], name: "index_chat_messages_on_chat_session_id_and_created_at"
     t.index ["chat_session_id", "deleted_at", "id"], name: "idx_chat_messages_active_tail"
