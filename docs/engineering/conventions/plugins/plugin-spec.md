@@ -354,7 +354,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::GraderStep` (since 0.1.16) — Describes one grader step an ecosystem grader-type provider returns; configuration parsing and plan expansion are not promised. Only the listed members are supported. Supported members: `base_retry`, `capabilities`, `ci`, `deps`, `description`, `display_name`, `failures`, `junit_output`, `metadata`, `name`, `new`, `phases`, `required`, `resources`, `run`, `timeout_minutes`, `when_files_changed`.
 - `Syrus::Host::Handle` (since 0.1.16) — Reserves and checks the unique @handle namespace shared by users, teams and coworkers; FORMAT is the validation pattern. Supported members: `FORMAT`, `create!`, `exists?`, `find_or_create_by!`.
 - `Syrus::Host::HandleRegistry` (since 0.1.16) — Claims, renames and releases the unique handles that address users and coworkers; handle storage is not promised. Only the listed members are supported. Supported members: `claim!`, `normalize`, `release!`, `rename!`.
-- `Syrus::Host::Handles` (since 0.1.16) — Normalizes, claims, renames, and releases unique owner handles; handle generation is not promised. Supported members: `FORMAT`, `claim!`, `normalize`, `release!`, `rename!`, `taken?`.
+- `Syrus::Host::Handles` (since 0.1.16) — Normalizes, claims, renames, releases, and permanently retires unique owner handles; handle generation is not promised. Supported members: `FORMAT`, `claim!`, `normalize`, `release!`, `rename!`, `retire!`, `taken?`.
 - `Syrus::Host::HasConfigurableRetention` (since 0.1.16) — Model concern giving a plugin-owned record a configurable retention window; retention execution is not promised. Only the listed members are supported.
 - `Syrus::Host::ImmutableReviewHeadBarrier` (since 0.1.16) — Checks whether required review evidence approves the current implementation HEAD. Only the listed members are supported. Supported members: `required_reviews_satisfied?`, `reviewed_head_sha`.
 - `Syrus::Host::InboundMessageRouter` (since 0.1.16) — Routes an inbound platform message to the chat or job it belongs to; routing rules and the returned result members are not promised beyond new. Only the listed members are supported. Supported members: `new`.
@@ -577,6 +577,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::StepFailed` (since 0.1.16) — Signals a deliberate, retry-classified step failure from a plugin-owned step. Only the listed members are supported. Supported members: `message`, `new`.
 - `Syrus::Host::StepHandlerBase` (since 0.1.16) — Base class for plugin-contributed step handlers; the dispatcher contract is not promised beyond subclassing. Supported members: `new`.
 - `Syrus::Host::StepWorkspace` (since 0.1.16) — Resolves the workspace of a workflow step; directory layout beyond the returned paths is not promised. Only the listed members are supported. Supported members: `for`.
+- `Syrus::Host::Steps` (since 0.1.16) — Queries steps; dispatch, lifecycle transitions, and persistence are not promised. Supported members: `joins`, `where`.
 - `Syrus::Host::StepsGraderFanoutTargetSelectionsArtifactKey` (since 0.1.16) — Core constant used by the main-branch health plugin; the value itself is the supported contract. Only the listed members are supported.
 - `Syrus::Host::SyrusVersion` (since 0.1.16) — Reads the running Syrus version, role, hostname and process kind (current, description, hostname, role, server_process?); formats are not promised. Only the listed members are supported. Supported members: `current`, `description`, `hostname`, `role`, `server_process?`.
 - `Syrus::Host::SyrusYml` (since 0.1.16) — Parses repository .syrus.yml text and raises ParseError; configuration keys beyond those documented are not promised. Only the listed members are supported. Supported members: `ParseError`, `load_repo`.
@@ -672,4 +673,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 154486 bytes (UTF-8, including this line).
+Size: 154679 bytes (UTF-8, including this line).
