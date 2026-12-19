@@ -105,4 +105,68 @@ RSpec.describe ProviderRouting::HoldReevaluator do
 
     expect(WorkflowPhaseAdmissionJob).to have_received(:enqueue_once).with(workflow.id, nil, force: true).twice
   end
+
+  it "allows a workflow to be held again after its previous hold was released" do
+    rule = ProviderRoutingRule.create!(
+      scope_type: "repository", scope_id: job.repository_id, task_key: "initial", candidates: [],
+      action: { type: "hold", resumption: { mode: "manual" } }
+    )
+    admitted_decision = nil
+    allow(ProviderRouting::HoldAdmission).to receive(:apply!).and_wrap_original do |method, **arguments|
+      admitted_decision ||= arguments.fetch(:decision)
+      method.call(**arguments)
+    end
+    workflow = Workflows::Initial.instantiate(job: job)
+    original_hold = workflow.provider_routing_holds.active.sole
+    ProviderRouting::HoldRelease.call(hold: original_hold, user: job.user, reason: "Try another provider")
+
+    ProviderRouting::HoldAdmission.apply!(workflow: workflow, decision: admitted_decision)
+
+    expect(original_hold.reload).to have_attributes(status: "released", active_workflow_id: nil)
+    expect(workflow.provider_routing_holds.active.sole).to have_attributes(
+      provider_routing_rule: rule,
+      active_workflow_id: workflow.id
+    )
+    expect(workflow.provider_routing_holds.count).to eq(2)
+  end
+
+  it "raises after retrying an admission conflict once" do
+    rule = ProviderRoutingRule.create!(
+      scope_type: "repository", scope_id: job.repository_id, task_key: "initial", candidates: [],
+      action: { type: "hold", resumption: { mode: "manual" } }
+    )
+    admitted_decision = nil
+    allow(ProviderRouting::HoldAdmission).to receive(:apply!).and_wrap_original do |method, **arguments|
+      admitted_decision ||= arguments.fetch(:decision)
+      method.call(**arguments)
+    end
+    workflow = Workflows::Initial.instantiate(job: job)
+    allow_any_instance_of(ProviderRoutingHold).to receive(:save!).and_raise(ActiveRecord::RecordNotUnique)
+
+    expect {
+      ProviderRouting::HoldAdmission.apply!(workflow: workflow, decision: admitted_decision)
+    }.to raise_error(ActiveRecord::RecordNotUnique)
+  end
+
+  it "does not reactivate a hold released while its reevaluation is selecting a provider" do
+    availability = { usage: { remaining_percent: 5.0, observed_at: Time.current.iso8601 } }
+    allow(App::ProviderAvailability).to receive(:for_user).and_return(availability)
+    rule = ProviderRoutingRule.create!(
+      scope_type: "repository", scope_id: job.repository_id, task_key: "initial", candidates: [],
+      conditions: { usage: { provider: "claude", remaining_percent_less_than: 10 } },
+      action: { type: "hold", resumption: { mode: "when_conditions_clear" } }
+    )
+    workflow = Workflows::Initial.instantiate(job: job)
+    hold = workflow.provider_routing_holds.active.sole
+    allow(ProviderRouting::AvailabilitySelector).to receive(:call).and_wrap_original do |method, **arguments|
+      ProviderRouting::HoldRelease.call(hold: hold, user: job.user, reason: "Continue now")
+      method.call(**arguments)
+    end
+
+    expect(described_class.call(workflow: workflow, step: workflow.first_step)).to be(true)
+
+    expect(hold.reload).to have_attributes(status: "released", release_reason: "Continue now")
+    expect(workflow.provider_routing_holds.active).to be_empty
+    expect(workflow.reload.artifact("released_provider_routing_hold_rule_ids")).to include(rule.id)
+  end
 end
