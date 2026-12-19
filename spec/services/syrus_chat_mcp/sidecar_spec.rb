@@ -142,6 +142,7 @@ RSpec.describe Mcp::Sidecar do
         unpin_chat
         suggest_next_step
         ask_user_question
+        dismiss_chat_event
         mark_goal_completed
         mark_goal_blocked
         start_loop
@@ -151,7 +152,7 @@ RSpec.describe Mcp::Sidecar do
         list_loops
         hold_job
       ])
-      expect(tool_names.size).to eq(39)
+      expect(tool_names.size).to eq(40)
       expect(tool_names).not_to include("complete_implement_step")
     end
 
