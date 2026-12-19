@@ -330,6 +330,35 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
     )
   end
 
+  it "reschedules a timeout job that runs before the conflict deadline" do
+    session = chat
+    conflict = Coworkers::WorkspaceConflict.create!(chat_session: session, repository:,
+      source_branch: "coworkers/run/#{coworker.id}-99", files: [ "SOUL.md" ],
+      versions: { "SOUL.md" => "both sides" }, expires_at: 10.minutes.from_now)
+
+    expect do
+      expect(lifecycle(session).expire_conflict!(conflict)).to eq(:pending_resolution)
+    end.to have_enqueued_job(Coworkers::WorkspaceConflictTimeoutJob).with(conflict.id).at(conflict.expires_at)
+
+    expect(conflict.reload.state).to eq("pending")
+  end
+
+  it "replaces a lost timeout when a pending conflict is recorded again" do
+    session = chat
+    conflict = Coworkers::WorkspaceConflict.create!(chat_session: session, repository:,
+      source_branch: "coworkers/run/#{coworker.id}-99", files: [ "SOUL.md" ],
+      versions: { "SOUL.md" => "both sides" }, expires_at: 10.minutes.from_now)
+    original_expiry = conflict.expires_at
+
+    expect do
+      lifecycle(session).send(:record_conflict!, files: [ "SOUL.md" ],
+        versions: { "SOUL.md" => "updated sides" }, detail: "still conflicted",
+        source_branch: conflict.source_branch)
+    end.to have_enqueued_job(Coworkers::WorkspaceConflictTimeoutJob).with(conflict.id).at(original_expiry)
+
+    expect(conflict.reload).to have_attributes(state: "pending", expires_at: original_expiry)
+  end
+
   it "commits every uncommitted background change with the coworker identity before merging" do
     session = chat
     background_path = @root.join("uncommitted-background")

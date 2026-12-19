@@ -105,9 +105,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "expire_conflict! moves an expired pending conflict to failed under its row lock; whether every pending conflict is eventually expired is not yet shown."
+      "status": "done",
+      "done_by": "CoworkersModel/ConflictResolutionTermination.lean",
+      "notes": "pending_terminates_when_job_runs proves over every natural-number time that a pending conflict becomes failed when a scheduled timeout eventually runs at or after its preserved deadline. early_timeout_reschedules and rerecord_replaces_lost_job prove that an early run and re-recording after job loss both restore the scheduled timeout; before_early_timeout_strands_pending retains the pre-fix counterexample. Resolution and failure are terminal. The proof assumes queue fairness for a job that remains scheduled; permanent loss with no later action cannot provide liveness."
     }
   ],
   "needs_you": []
