@@ -2,7 +2,7 @@ class Coworkers::Chat < Syrus::Host::Record
   self.table_name = "coworker_chats"
   ROLES = %w[main side mention].freeze
 
-  belongs_to :coworker, inverse_of: :coworker_chats
+  belongs_to :coworker, inverse_of: :coworker_chats, optional: true
   belongs_to :chat_session
   belongs_to :source_chat_session, class_name: "ChatSession", optional: true
   validates :chat_session_id, uniqueness: true
@@ -16,6 +16,7 @@ class Coworkers::Chat < Syrus::Host::Record
   def main? = role == "main"
   def mention? = role == "mention"
   def unsaved_workspace? = unsaved_workspace_branch.present?
+  def archived_identity? = coworker_id.nil? && archived_coworker_handle.present?
 
   def unsaved_workspace_json
     return unless unsaved_workspace?

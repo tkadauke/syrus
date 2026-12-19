@@ -11,6 +11,7 @@ de:
       memory_unavailable: "Der Speicher des Coworkers ist gerade nicht erreichbar."
       review_memory_persistence_failed: "Der Coworker-Speicher konnte nicht dauerhaft gespeichert werden."
       chat_group: "Mitarbeiter"
+      delete_forbidden: "Du darfst diesen Coworker nicht löschen."
       invalid_workspace_remote: "Die Workspace-Remote-URL muss auf ein GitHub-Repository verweisen."
       push_access_verified: "Push-Zugriff bestätigt."
       workspace_conflict: |-

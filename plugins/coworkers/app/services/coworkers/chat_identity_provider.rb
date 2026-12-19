@@ -6,6 +6,7 @@ module Coworkers
       def chat_identities(chat_session:, user:)
         identities = Coworkers::Chat.where(chat_session_id: chat_session.id)
           .includes(coworker: { avatar_attachment: :blob }).filter_map do |link|
+          next archived_identity(link) if link.archived_identity?
           next unless link.coworker.owner_user_id == user.id
 
           identity(link.coworker, role: link.role)
@@ -45,15 +46,18 @@ module Coworkers
 
       def chat_group_ownership(user:)
         links = Coworkers::Chat.includes(coworker: { avatar_attachment: :blob })
-          .joins(:coworker).where(coworkers: { owner_user_id: user.id })
+          .where(coworker_id: Coworkers::Coworker.where(owner_user_id: user.id)).or(
+            Coworkers::Chat.where(coworker_id: nil, chat_session_id: Syrus::Host::ChatSessions.where(user_id: user.id))
+          )
         metadata = links.index_with do |link|
-          { agent_appearance: appearance(link.coworker).merge(
+          { agent_appearance: appearance_for(link).merge(
             coworker_id: link.coworker_id, coworker_chat_role: link.role,
-            side_chat_action_path: "/api/v1/app/coworkers/#{link.coworker_id}/chats"
-          ) }
+            side_chat_action_path: link.coworker_id ? "/api/v1/app/coworkers/#{link.coworker_id}/chats" : nil,
+            archived: link.archived_identity?
+          ).compact }
         end.transform_keys(&:chat_session_id)
-        named_scopes = links.reject(&:mention?).group_by(&:coworker).map do |coworker, coworker_links|
-          { name: coworker.name, chat_session_ids: coworker_links.map(&:chat_session_id) }
+        named_scopes = links.reject(&:mention?).group_by { |link| link.coworker&.name || link.archived_coworker_name }.map do |name, coworker_links|
+          { name:, chat_session_ids: coworker_links.map(&:chat_session_id) }
         end
         {
           key: "coworkers",
@@ -73,6 +77,10 @@ module Coworkers
           .includes(coworker: { avatar_attachment: :blob })
         links.to_h do |link|
           coworker = link.coworker
+          if coworker.nil?
+            archived = archived_identity(link)
+            next [ link.chat_session_id, { identity: archived, badges: [ { kind: "coworker", name: link.archived_coworker_name, archived: true } ] } ]
+          end
           [ link.chat_session_id, {
             identity: identity(coworker, role: link.role),
             badges: [ { kind: "coworker", id: coworker.id, name: coworker.name } ]
@@ -92,6 +100,21 @@ module Coworkers
           role: role,
           snapshot: appearance(coworker).merge(label: coworker.name)
         }.compact
+      end
+
+      def archived_identity(link)
+        {
+          provider: "coworkers", kind: "coworker", role: link.role, archived: true,
+          snapshot: appearance_for(link).merge(label: link.archived_coworker_name)
+        }
+      end
+
+      def appearance_for(link)
+        return appearance(link.coworker) if link.coworker
+
+        { name: link.archived_coworker_name, handle: link.archived_coworker_handle,
+          accent_hex: link.archived_coworker_accent_hex, avatar_key: link.archived_coworker_avatar_key,
+          avatar_url: nil }
       end
 
       def appearance(coworker)

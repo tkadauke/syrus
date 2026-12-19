@@ -20,6 +20,16 @@ RSpec.describe HandleRegistry do
     }.to raise_error(ActiveRecord::RecordInvalid, /Handle has already been taken/)
   end
 
+  it "retires an owner's handle so neither users nor coworkers can claim it" do
+    former_owner = Factories.user
+    retired = former_owner.handle
+    described_class.retire!(owner: former_owner)
+
+    expect(Handle.find_by!(handle: retired)).to be_reserved
+    expect { described_class.claim!(handle: retired, owner: Factories.user) }
+      .to raise_error(ActiveRecord::RecordInvalid, /Handle has already been taken/)
+  end
+
   it "adds a numeric suffix when the generated handle is already claimed" do
     first = Factories.user(email_address: "same@example.com")
     second = Factories.user(email_address: "same@elsewhere.example")

@@ -1,5 +1,12 @@
 class Coworkers::OperationLock
-  Busy = Class.new(StandardError)
+  class Busy < StandardError
+    attr_reader :blockers
+
+    def initialize(message = "coworker is busy", blockers: [])
+      @blockers = blockers
+      super(message)
+    end
+  end
   WAIT_SECONDS = 0
 
   class << self

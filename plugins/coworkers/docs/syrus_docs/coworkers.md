@@ -1,5 +1,12 @@
 # Coworkers
 
+Owners can delete an idle coworker from the coworker's Danger zone. Deletion
+archives every main, side, and mention chat while keeping it readable and
+identified by the former coworker's name and handle. The handle is permanently
+reserved, schedules are removed, and the home workspace branch is retained as
+`coworkers/archived/<handle>-<date>`. Active chat turns, queued messages,
+pending deliveries, and background runs block deletion until they finish.
+
 ## Mentions in ordinary chats
 
 Adding a coworker to an ordinary chat makes that coworker addressable without
