@@ -11,6 +11,10 @@ routed before confirmation. Backlogged Jobs may be released, reprioritized,
 assigned, tagged, claimed, or returned to triage through their available
 actions.
 
+Claims and explicit owner assignments never change the execution identity of
+an attempt that has already started. The active Workflow remains pinned to its
+current owner; the requested owner takes over when the next attempt launches.
+
 Queued cards show why execution has not started, including unfinished or
 failed dependencies, main-branch health, active higher-priority work, linear
 Epic sibling execution, provider availability, placement, and workflow

@@ -67,8 +67,13 @@ class JobExecutionOwnership
       end
 
       attributes = {}
-      attributes.merge!(claimed_by_user: execution_user, claimed_at: Time.current) if claim
-      unless claim && unchanged_reason.present?
+      # A started attempt must retain both its Workflow user and the matching
+      # effective Job owner. Record even an explicit reassignment as pending;
+      # the launcher applies it after this attempt becomes terminal.
+      if claim || unchanged_reason.present?
+        attributes.merge!(claimed_by_user: execution_user, claimed_at: Time.current)
+      end
+      unless unchanged_reason.present?
         attributes[:owner_user] = execution_user
         attributes[:agent_provider] = resolved_provider if job.job_provider_setting_default?
       end

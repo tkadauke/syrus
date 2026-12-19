@@ -32,7 +32,7 @@ models:
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: change_ownership!
-    sha: 8889056f4bba6a29
+    sha: 842215ea24ae8c17
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: active_workflow
