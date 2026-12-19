@@ -111,6 +111,25 @@ RSpec.describe App::ChatMessagePayload do
     expect(payload.fetch(:entity_revision)).to be > 0
   end
 
+  it "batch-serializes authoritative scoped-event turn presentation metadata" do
+    job = Factories.job_record(user: user, repository: repository)
+    event = ChatScopedEvent.create!(chat_session: chat, job: job, source_kind: "job_implemented",
+      payload: { "job_id" => job.id }, delivery_state: "dismissed", dismissal_reason: "Nothing changed.", dismissed_at: Time.current)
+    messages = [
+      chat.messages.create!(role: "system", content: { "text" => "Outcome" }, chat_scoped_event: event),
+      chat.messages.create!(role: "tool_use", tool_name: "read_job", content: { "type" => "tool_use", "id" => "t1" }, chat_scoped_event: event)
+    ]
+
+    payloads = described_class.messages(messages, repository: repository)
+
+    expect(payloads.map { |payload| payload.fetch(:scoped_event_turn) }).to all(include(
+      id: event.id,
+      disposition: "dismissed",
+      dismissal_reason: "Nothing changed.",
+      subject: include(kind: "job", id: job.id, label: job.slug, path: "/jobs/#{job.id}")
+    ))
+  end
+
   it "extracts text from canonical content-blocks assistant messages for the text field" do
     message = chat.messages.create!(role: "assistant", content: [
       { "type" => "thinking", "thinking" => "Let me think...", "signature" => "sig" },

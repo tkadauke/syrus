@@ -71,6 +71,7 @@ class ChatTurnJob < ApplicationJob
     @chat = chat
     @user_message = user_message
     @scoped_event = scoped_event_for(user_message)
+    @user_message.update!(chat_scoped_event: @scoped_event) if @scoped_event && @user_message.chat_scoped_event_id != @scoped_event.id
     @turn_lifecycle = lifecycle
     @agent_chat = lifecycle.context
     @turn_started_at = Time.current
@@ -542,6 +543,7 @@ class ChatTurnJob < ApplicationJob
     tool_use_id = "skill-resolve-#{SecureRandom.uuid}"
     @chat.messages.create!(
       role: "tool_use",
+      chat_scoped_event: @scoped_event,
       tool_name: "resolve_skill",
       tool_use_id: tool_use_id,
       content: {
@@ -553,6 +555,7 @@ class ChatTurnJob < ApplicationJob
     )
     @chat.messages.create!(
       role: "tool_result",
+      chat_scoped_event: @scoped_event,
       tool_name: "resolve_skill",
       tool_use_id: tool_use_id,
       content: {
@@ -950,6 +953,7 @@ class ChatTurnJob < ApplicationJob
       record_transcript_mcp_tool_call(tool_name: tool_name, tool_use_id: tool_use_id, tool_input: tool_input)
       @chat.messages.create!(
         role: "tool_use",
+        chat_scoped_event: @scoped_event,
         tool_name: tool_name,
         tool_use_id: tool_use_id,
         content: {
@@ -970,6 +974,7 @@ class ChatTurnJob < ApplicationJob
       anchor_pending_action_to_tool_call!(tool_use_id, tool_result_content) unless tool_result_error == true
       @chat.messages.create!(
         role: "tool_result",
+        chat_scoped_event: @scoped_event,
         tool_name: tool_name,
         tool_use_id: tool_use_id,
         content: {
@@ -1235,7 +1240,7 @@ class ChatTurnJob < ApplicationJob
   def create_message!(role, content)
     return if @chat.reload.deleted?
 
-    @chat.messages.create!(role: role, content: content.stringify_keys)
+    @chat.messages.create!(role: role, content: content.stringify_keys, chat_scoped_event: @scoped_event)
   end
 
   def scoped_event_for(message)
