@@ -25,13 +25,14 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
       expect(SyrusBrowser::DropTool.requires_input_lease?).to be true
       expect(SyrusBrowser::FileUploadTool.requires_input_lease?).to be true
       expect(SyrusBrowser::EvaluateTool.requires_input_lease?).to be true
+      expect(SyrusBrowser::ResizeTool.requires_input_lease?).to be true
+      expect(SyrusBrowser::EmulateTool.requires_input_lease?).to be true
     end
 
     it "leaves navigation, observation, and lifecycle tools ungated" do
       expect(SyrusBrowser::NavigateTool.requires_input_lease?).to be false
       expect(SyrusBrowser::SnapshotTool.requires_input_lease?).to be false
       expect(SyrusBrowser::ScreenshotTool.requires_input_lease?).to be false
-      expect(SyrusBrowser::ResizeTool.requires_input_lease?).to be false
       expect(SyrusBrowser::WaitForTool.requires_input_lease?).to be false
       expect(SyrusBrowser::CloseTool.requires_input_lease?).to be false
     end
@@ -77,6 +78,17 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
       expect(session).not_to have_received(:call_tool)
     end
 
+    it "rejects viewport mutations without an active agent input lease" do
+      resize = SyrusBrowser::ResizeTool.call(width: 390, height: 844, server_context: { runtime_session: runtime_session })
+      emulate = SyrusBrowser::EmulateTool.call(preset: "iphone-15-pro", server_context: { runtime_session: runtime_session })
+
+      expect(resize).to be_error
+      expect(resize.content.first[:text]).to include("lease_required")
+      expect(emulate).to be_error
+      expect(emulate.content.first[:text]).to include("lease_required")
+      expect(session).not_to have_received(:call_tool)
+    end
+
     it "rejects browser_drop without an active agent input lease" do
       response = SyrusBrowser::DropTool.call(
         target: "e1", paths: [ "/tmp/screenshot.png" ], server_context: { runtime_session: runtime_session }
@@ -104,6 +116,52 @@ RSpec.describe "SyrusBrowser input-lease enforcement (DOC-17)" do
 
       expect(response).not_to be_error
       expect(session).to have_received(:call_tool).with(name: "browser_click", arguments: { "target" => "e1" })
+    end
+
+    it "records and serializes a granular viewport mutation with operator abort" do
+      mutation_started = Queue.new
+      finish_mutation = Queue.new
+      abort_finished = Queue.new
+      allow(session).to receive(:call_tool) do
+        mutation_started << true
+        finish_mutation.pop
+        { "result" => { "content" => [] } }
+      end
+      lease = RuntimeControlLease.acquire!(
+        runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check responsive layout"
+      )
+      expect_any_instance_of(RuntimeControlLease).to receive(:record_input!).with(
+        hash_including(width: 390, height: 844, tool: "browser_resize"), sensitive: false
+      ) do |record|
+        expect(record.id).to eq(lease.id)
+      end
+
+      mutation = Thread.new do
+        SyrusBrowser::ResizeTool.call(width: 390, height: 844, server_context: { runtime_session: runtime_session })
+      end
+      mutation_started.pop
+      abort = Thread.new do
+        RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session, reason: "operator takeover")
+        abort_finished << true
+      end
+
+      expect { Timeout.timeout(0.05) { abort_finished.pop } }.to raise_error(Timeout::Error)
+      finish_mutation << true
+      expect(mutation.value).not_to be_error
+      abort.value
+      expect(abort_finished.pop).to be(true)
+      expect(runtime_session.active_agent_input_lease).to be_nil
+
+      rejected = SyrusBrowser::ResizeTool.call(
+        width: 1440, height: 900, server_context: { runtime_session: runtime_session }
+      )
+      expect(rejected).to be_error
+      expect(rejected.content.first[:text]).to include("lease_required")
+      expect(session).to have_received(:call_tool).once
+    ensure
+      finish_mutation << true if finish_mutation && finish_mutation.empty?
+      mutation&.join
+      abort&.join
     end
 
     describe "recorded fill text" do

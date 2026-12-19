@@ -49,8 +49,10 @@ module SyrusBrowser
       # (RuntimeSessionProvider#input itself still answers
       # "not_yet_supported"), so without this check an agent could bypass the
       # runtime_acquire_control lease entirely by calling these tools
-      # directly instead of going through runtime_input. Navigate/resize/
-      # close/snapshot/screenshot/wait_for stay ungated: navigation is also
+      # directly instead of going through runtime_input. Viewport mutations
+      # are gated for the same reason: they change shared browser state and
+      # must serialize with operator takeover. Navigate/close/snapshot/
+      # screenshot/wait_for stay ungated: navigation is also
       # how runtime_launch drives the initial page load (which must not
       # itself require a pre-acquired lease), and the rest are observational
       # or session-lifecycle actions, not "input" in DOC-17's capability
@@ -73,14 +75,10 @@ module SyrusBrowser
         missing = missing_required_arguments(params)
         return error(missing_arguments_message(missing)) if missing.any?
 
-        context = SessionContext.resolve(server_context)
-        lease, lease_error = enforce_input_lease(context, owner: server_context[:runtime_control_owner])
-        return lease_error if lease_error
-
-        session = SessionRegistry.fetch(context.session_key)
-        lease&.record_input!(params.merge(tool: tool_name), sensitive: sensitive_input?(session, params))
-        response = session.call_tool(name: upstream_tool_name, arguments: upstream_arguments(params))
-        translate(response, artifact_sink: context.artifact_sink, metadata: capture_metadata(session, params))
+        with_browser_session(server_context, params) do |context, session|
+          response = session.call_tool(name: upstream_tool_name, arguments: upstream_arguments(params))
+          translate(response, artifact_sink: context.artifact_sink, metadata: capture_metadata(session, params))
+        end
       rescue SessionContext::NoActiveSessionError => e
         error(e.message)
       rescue MCP::Client::ServerError => e
@@ -99,31 +97,38 @@ module SyrusBrowser
 
       private
 
-      # Returns [lease, nil] when this tool requires an input lease and the
-      # caller holds one (the caller records the input once the browser
-      # session is available), [nil, error Response] when it does not, and
-      # [nil, nil] for any call that needs no lease, including every call
-      # that does not target a RuntimeSession at all (the workflow Run path).
-      def enforce_input_lease(context, owner: nil)
-        return [ nil, nil ] unless requires_input_lease?
-
-        runtime_session = context.owner
-        return [ nil, nil ] unless runtime_session.is_a?(Syrus::Host::RuntimeSessionRecord)
-        owner = owner.to_s == "user" ? "user" : "agent"
-        lease = if owner == "user"
-          runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first
-        elsif context.run
-          Syrus::Host::RuntimeControlLease.ensure_run_input_control!(runtime_session: runtime_session, run: context.run)
-        else
-          runtime_session.active_agent_input_lease
+      def with_browser_session(server_context, params)
+        context = SessionContext.resolve(server_context)
+        runtime_session = context.owner if context.owner.is_a?(Syrus::Host::RuntimeSessionRecord)
+        unless requires_input_lease? && runtime_session
+          return yield(context, SessionRegistry.fetch(context.session_key))
         end
-        return [ lease, nil ] if lease
+
+        owner = server_context[:runtime_control_owner].to_s == "user" ? "user" : "agent"
+        if owner == "agent"
+          Syrus::Host::RuntimeControlLease.ensure_run_input_control!(runtime_session: runtime_session, run: context.run) if context.run
+          response = Syrus::Host::RuntimeControlLease.with_agent_input_control(runtime_session) do |lease|
+            session = SessionRegistry.fetch(context.session_key)
+            audit_event = server_context[:runtime_input_event] || params.merge(tool: tool_name)
+            lease.record_input!(audit_event, sensitive: sensitive_input?(session, params))
+            yield(context, session)
+          end
+          return response if response
+        else
+          lease = runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first
+          if lease
+            session = SessionRegistry.fetch(context.session_key)
+            audit_event = server_context[:runtime_input_event] || params.merge(tool: tool_name)
+            lease.record_input!(audit_event, sensitive: sensitive_input?(session, params))
+            return yield(context, session)
+          end
+        end
 
         Syrus::Host::RuntimeControlLease.audit_input_rejected!(runtime_session: runtime_session, event: { tool: tool_name })
-        [ nil, error(
+        error(
           "lease_required: the #{owner} must hold an active runtime_acquire_control(mode: \"input\") " \
           "lease on this Runtime Session before calling #{tool_name}."
-        ) ]
+        )
       end
 
       # Whether the recorded copy of this input must hide its typed text even

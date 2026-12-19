@@ -129,8 +129,13 @@ module SyrusBrowser
 
     class ViewportMutation < RuntimeInputEvent
       def deliver(runtime_session, owner: "agent", lease: nil)
-        lease&.record_input!(event)
-        super
+        tool.call(
+          server_context: {
+            runtime_session: runtime_session, runtime_control_owner: owner,
+            runtime_input_event: event
+          },
+          **arguments.symbolize_keys
+        )
       end
     end
 
