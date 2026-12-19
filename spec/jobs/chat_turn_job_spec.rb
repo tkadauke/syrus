@@ -10,6 +10,39 @@ RSpec.describe ChatTurnJob, :ci_only do
   let(:workspace_path) { workspace_root.join("chat") }
   let(:user_message) { chat.messages.create!(role: "user", content: { text: "What is the plan?" }) }
 
+  describe "failed scoped-event delivery" do
+    it "removes partial assistant output before making the event retryable" do
+      message = user_message
+      partial = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "partial" } ])
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, message)
+      turn.instance_variable_set(:@scoped_event, event)
+
+      turn.send(:fail_scoped_event_delivery!, "agent crashed")
+
+      expect(event.reload).to have_attributes(delivery_state: "failed", delivery_error: "agent crashed")
+      expect(partial.reload).to be_deleted
+      expect(chat.messages.active.where(role: "assistant")).to be_empty
+    end
+
+    it "removes partial assistant output when a dismissed turn is interrupted" do
+      message = user_message
+      partial = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "partial" } ])
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 7 }, delivery_state: "dismissed")
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, message)
+      turn.instance_variable_set(:@scoped_event, event)
+
+      turn.send(:finalize_interrupted_scoped_event!)
+
+      expect(event.reload.delivery_state).to eq("dismissed")
+      expect(partial.reload).to be_deleted
+    end
+  end
+
   it "enqueues chat turns on the chat queue" do
     expect {
       described_class.perform_later(chat.id, user_message.id)
