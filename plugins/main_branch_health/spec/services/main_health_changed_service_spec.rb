@@ -2356,3 +2356,68 @@ RSpec.describe MainHealthChangedService, :ci_only do
     end
   end
 end
+
+RSpec.describe "main branch repair creation concurrency", :ci_only do
+  self.use_transactional_tests = false
+
+  after do
+    @repository&.destroy!
+    complete_memory_offboarding!(@user) if @user
+    ActiveRecord::Base.connection_handler.clear_all_connections!
+  end
+
+  it "returns one live repair Job to concurrent callers for the same repository" do
+    @user = Factories.user
+    @repository = Factories.repository(
+      user: @user,
+      main_branch_health_enabled: true,
+      main_branch_repair_enabled: true,
+      main_branch_repair_blocks_work: true
+    )
+    @repository.update!(
+      last_health_checked_sha: "concurrent123",
+      ci_health: "broken",
+      grader_health: "healthy"
+    )
+
+    arrivals = 0
+    barrier_mutex = Mutex.new
+    barrier = ConditionVariable.new
+    services = 2.times.map { MainHealthChangedService.new(Repository.find(@repository.id)) }
+    services.each do |service|
+      allow(service).to receive(:blocking_fix_job).and_wrap_original do |original|
+        barrier_mutex.synchronize do
+          arrivals += 1
+          barrier.broadcast
+          barrier.wait(barrier_mutex, 0.2) if arrivals < services.size
+        end
+        original.call
+      end
+    end
+
+    ready = Queue.new
+    start = Queue.new
+    errors = Queue.new
+    results = Queue.new
+    callers = services.map do |service|
+      Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          ready << true
+          start.pop
+          results << service.ensure_repair_job!(force: true)
+        rescue StandardError => error
+          errors << error
+        end
+      end
+    end
+    callers.size.times { ready.pop }
+    callers.size.times { start << true }
+    callers.each(&:join)
+    raise errors.pop unless errors.empty?
+
+    repair_jobs = @repository.jobs.where(system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR)
+    returned_jobs = callers.size.times.map { results.pop }
+    expect(repair_jobs.count).to eq(1)
+    expect(returned_jobs.map(&:id).uniq).to eq([ repair_jobs.pick(:id) ])
+  end
+end
