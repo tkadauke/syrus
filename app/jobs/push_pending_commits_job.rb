@@ -32,10 +32,9 @@ class PushPendingCommitsJob < ApplicationJob
               chdir: path.to_s, env: commit_env)
     end
 
-    branch_name = git.run("rev-parse", "--abbrev-ref", "HEAD", chdir: path.to_s).strip
+    branch_name = job.branch_name
     GithubAuthenticatedGit.run(repository: job.repository, user: job.user, git: git, operation_type: "git_pending_commits_push") do |push_url|
-      git.run("push", push_url, "HEAD:refs/heads/#{branch_name}",
-              chdir: path.to_s, env: push_env)
+      git.push_owned_branch(push_url, branch: branch_name, chdir: path.to_s, env: push_env)
     end
 
     workflow.set_artifact!("commits_pushed_at",     Time.current.iso8601)

@@ -1444,6 +1444,41 @@ RSpec.describe ChatWorkspace, :ci_only do
       expect(coding_path.join("feature.rb")).to exist
     end
 
+    it "refuses to push a Job branch unless this chat holds its Coding Mode claim" do
+      described_class.ensure_coding_checkout!(chat_session, repository)
+      other_branch = "syrus/issue-99-other"
+      sh("git -C #{coding_path} checkout -q -b #{other_branch}")
+      chat_session.update_columns(coding_checkout_branch: other_branch)
+      Factories.job(repository: repository, issue_number: 99, branch_name: other_branch)
+      File.write(coding_path.join("other-job.rb"), "puts 99\n")
+      sh("git -C #{coding_path} add other-job.rb")
+      sh("git -C #{coding_path} commit -q -m 'wrong owner'")
+
+      expect { described_class.reclaim_coding_checkout!(chat_session) }
+        .to raise_error(GitRunner::BranchOwnershipError, /does not hold that Job's Coding Mode claim/)
+
+      expect(remote_has_ref?("refs/heads/#{other_branch}")).to be(false)
+      expect(coding_path.join(".git")).to exist
+    end
+
+    it "pushes a Job branch while this chat holds its Coding Mode claim" do
+      described_class.ensure_coding_checkout!(chat_session, repository)
+      claimed_branch = "syrus/issue-100-claimed"
+      sh("git -C #{coding_path} checkout -q -b #{claimed_branch}")
+      chat_session.update_columns(coding_checkout_branch: claimed_branch)
+      claimed_job = Factories.job(repository: repository, issue_number: 100, branch_name: claimed_branch)
+      claimed_job.update_columns(state: "coding", linked_chat_id: chat_session.id)
+      File.write(coding_path.join("claimed.rb"), "puts 100\n")
+      sh("git -C #{coding_path} add claimed.rb")
+      sh("git -C #{coding_path} commit -q -m 'claimed work'")
+      expected_sha = sh("git -C #{coding_path} rev-parse HEAD").strip
+
+      described_class.reclaim_coding_checkout!(chat_session)
+
+      expect(remote_ref_sha("refs/heads/#{claimed_branch}")).to eq(expected_sha)
+      expect(coding_path.join(".git")).not_to exist
+    end
+
     it "keeps a failed WIP snapshot off the real branch before retrying" do
       described_class.ensure_coding_checkout!(chat_session, repository)
       sh("git -C #{coding_path} checkout -q -b feature")
