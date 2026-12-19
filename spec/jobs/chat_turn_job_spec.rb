@@ -76,6 +76,25 @@ RSpec.describe ChatTurnJob, :ci_only do
       expect(loser.reload).to be_deleted
     end
 
+    it "keeps only the final assistant message when one turn flushes output more than once" do
+      message = user_message
+      preamble = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "Checking." } ])
+      response = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "The Job landed." } ])
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, message)
+      turn.instance_variable_set(:@scoped_event, event)
+      turn.instance_variable_set(:@scoped_event_assistant_message_ids, [ preamble.id, response.id ])
+
+      turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+
+      expect(event.reload).to have_attributes(delivery_state: "delivered", chat_message_id: response.id)
+      expect(preamble.reload).to be_deleted
+      expect(response.reload).not_to be_deleted
+      expect(turn.send(:scoped_event_assistant_messages).pluck(:id)).to eq([ response.id ])
+    end
+
     it "removes its own draft when dismissal wins delivery finalization" do
       message = user_message
       draft = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "draft" } ])
