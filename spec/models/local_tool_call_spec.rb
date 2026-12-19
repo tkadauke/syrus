@@ -124,6 +124,19 @@ RSpec.describe LocalToolCall, type: :model do
       expect {
         call.wait_for_result(timeout: 0.15.seconds)
       }.to raise_error(LocalToolCall::TimedOut)
+
+      expect(call.reload.state).to eq("timed_out")
+      expect(call.completed_at).not_to be_nil
+    end
+
+    it "does not let a late result reopen a timed out call" do
+      call = tool_call(deadline_at: 1.second.ago)
+
+      expect { call.wait_for_result }.to raise_error(LocalToolCall::TimedOut)
+      call.complete!(result: [{ "type" => "text", "text" => "late" }])
+
+      expect(call.reload.state).to eq("timed_out")
+      expect(call.result).to be_nil
     end
   end
 end
