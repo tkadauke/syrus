@@ -545,25 +545,29 @@ class Github < Syrus::Host::InputSourceBase
     candidate = Syrus::Host::Epic.find_by(user: repository.user, github_issue_url: epic_url) || Syrus::Host::Epic.find_by(github_issue_url: epic_url)
     rejection = candidate&.epic_marker_rejection(marker_origin: "github_issue", marker_user: repository.user)
     epic = rejection ? nil : candidate
-    job = nil
-    Syrus::Host::JobRecord.transaction do
-      job = Syrus::Host::JobRecord.create!(
-        user: repository.user,
-        repository: repository,
-        issue_number: issue.number,
-        issue_title: issue_title(issue),
-        issue_body: issue_body(issue),
-        input_source: self,
-        external_ref: dedup_key(issue),
-        epic: epic,
-        state: initial_state_for_issue(issue),
-        triaging_reason: epic || rejection ? "classifier_pending" : "pending_epic_ref",
-        pending_epic_reference: epic || rejection ? {} : pending_epic_reference(marker, epic_url),
-        **Syrus::Host::GithubIssueJobAttributes.for_creation(issue).merge(investigation: false)
-      )
-      validate_github_epic_child_chain!(job) if job.epic
-      job.advance_after_triage! if job.may_advance_after_triage?
+    job = create_issue_job_once(repository, issue) do
+      Syrus::Host::JobRecord.transaction do
+        created = Syrus::Host::JobRecord.create!(
+          user: repository.user,
+          repository: repository,
+          issue_number: issue.number,
+          issue_title: issue_title(issue),
+          issue_body: issue_body(issue),
+          input_source: self,
+          external_ref: dedup_key(issue),
+          epic: epic,
+          state: initial_state_for_issue(issue),
+          triaging_reason: epic || rejection ? "classifier_pending" : "pending_epic_ref",
+          pending_epic_reference: epic || rejection ? {} : pending_epic_reference(marker, epic_url),
+          **Syrus::Host::GithubIssueJobAttributes.for_creation(issue).merge(investigation: false)
+        )
+        validate_github_epic_child_chain!(created) if created.epic
+        created.advance_after_triage! if created.may_advance_after_triage?
+        created
+      end
     end
+    return :deduped unless job
+
     job.record_ignored_epic_marker!(rejection) if rejection
     classify_if_available(job) if rejection
     enqueue_issue_image_ingest(job)

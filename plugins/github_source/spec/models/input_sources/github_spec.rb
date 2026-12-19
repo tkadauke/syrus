@@ -141,6 +141,36 @@ RSpec.describe InputSources::Github do
       expect(Job.where(repository: repository, issue_number: 42).count).to eq(1)
     end
 
+    it "creates exactly one Epic-child Job when two plugin polls overlap" do
+      Epic.create!(
+        user: user,
+        repository: repository,
+        github_issue_url: "https://github.com/acme/widgets/issues/77",
+        origin: "github_issue",
+        title: "Batch epic",
+        description: "Existing epic"
+      )
+      allow_any_instance_of(GithubClient).to receive(:issues_with_label)
+        .and_return([ issue(body: epic_marker("#77")) ])
+      allow_any_instance_of(described_class).to receive(:latest_jobs_by_issue_number).and_wrap_original do |original, *args|
+        snapshot = original.call(*args)
+        Fiber.yield(:poll_snapshot)
+        snapshot
+      end
+      allow_any_instance_of(described_class).to receive(:latest_job_for_issue).and_wrap_original do |original, *args|
+        snapshot = original.call(*args)
+        Fiber.yield(:epic_child_snapshot)
+        snapshot
+      end
+      polls = 2.times.map { Fiber.new { source.poll!(force: true) } }
+
+      expect(polls.map(&:resume)).to eq([ :poll_snapshot, :poll_snapshot ])
+      expect(polls.map(&:resume)).to eq([ :epic_child_snapshot, :epic_child_snapshot ])
+      polls.each(&:resume)
+
+      expect(Job.where(repository: repository, issue_number: 42).count).to eq(1)
+    end
+
     it "closes open Jobs when their source issue is reported closed" do
       job = Factories.job(user: user, repository: repository, issue_number: 42)
       closed = issue(number: 42, state: "closed")
