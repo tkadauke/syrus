@@ -32,9 +32,18 @@ RSpec.describe "remote branch deletion" do
   PATTERNS = [
     /\.delete_branch\(/,
     /\.delete_ref\([^,]+,\s*["']heads\//,
+    /["']--delete["']\s*,(?!\s*["']refs\/tags\/)/,
     /["']:refs\/heads\//,
     /authenticated_url,\s*":#\{ref\}"/
   ].freeze
+
+  it "recognizes push --delete branch arguments without inventorying tag cleanup" do
+    branch_delete = '@git.run("push", url, "--delete", branch, chdir: path)'
+    tag_delete = '@git.run("push", url, "--delete", "refs/tags/#{wip_tag}", chdir: path)'
+
+    expect(PATTERNS).to include(satisfy { |pattern| branch_delete.match?(pattern) })
+    expect(PATTERNS).not_to include(satisfy { |pattern| tag_delete.match?(pattern) })
+  end
 
   it "keeps every core and plugin remote branch delete in the explicit inventory" do
     actual = Dir.glob(Rails.root.join("{app,plugins/*/{app,lib}}/**/*.rb")).each_with_object({}) do |file, sites|
