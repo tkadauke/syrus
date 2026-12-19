@@ -20,6 +20,7 @@ class Coworkers::BranchLifecycle
     destination_guard = Coworkers::PushGuard.new(coworker: @coworker.dup.tap { |copy| copy.handle = normalized })
 
     Coworkers::OperationLock.with(@coworker) do
+      @coworker.reload
       ensure_idle!
       @remote.copy!(source: old_branch, destination: new_branch, guard: RenameGuard.new(guard, destination_guard))
       begin
