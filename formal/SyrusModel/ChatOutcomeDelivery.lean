@@ -13,17 +13,20 @@ dismissed event never changes; after competing finalizers complete there is
 exactly one visible winning response; a finalizer that loses to dismissal
 removes its draft; any positive number of assistant-message flushes from the
 winning turn is reduced to its final response; failure/cancellation/crash
-removes partial assistant output; and a fair recovery step takes every
-nonterminal event out of `enqueued`, either to a terminal state or to `failed`
-with a visible error. The fairness premise is exactly that the
-reconciler/retry and the next admitted turn eventually run; provider and
-operator failures may remain visibly `failed`.
+removes partial assistant output; durable event ownership lets a retry remove
+output after a process crash; and a fair recovery step takes every nonterminal
+event out of `enqueued`, either to a terminal state or to `failed` with a
+visible error. The fairness premise is exactly that the reconciler/retry and
+the next admitted turn eventually run; provider and operator failures may
+remain visibly `failed`.
 
 Counterexamples retain the bugs the Ruby had or deliberately still has:
 `before_terminal_changes` shows an unguarded late failure overwriting delivery;
 `before_crash_duplicates` shows partial output surviving a crash and a retry;
 `before_multiple_flushes_remain_visible` shows one tool-using turn leaving
 multiple assistant messages;
+`before_crash_loses_ephemeral_ownership` shows why in-memory output ownership
+cannot let a new retry instance remove the crashed turn's partial response;
 and `publication_failure_drops_outcome` records the still-open best-effort
 publication question -- the callback rescues an exception, leaving no event
 for any reconciler to find.
@@ -113,6 +116,38 @@ theorem before_multiple_flushes_remain_visible :
 theorem multiple_flushes_deliver_at_most_once (visible : Nat) :
     finalizeFlushes visible ≤ 1 := by
   by_cases empty : visible = 0 <;> simp [finalizeFlushes, empty]
+
+/-- `owned` is the number of visible messages a later instance can identify
+    as belonging to this event. -/
+structure CrashOutput where
+  visible : Nat
+  owned : Nat
+  deriving DecidableEq, Repr
+
+/-- In-memory ownership disappears with the crashed process. -/
+def crashBefore (output : CrashOutput) : CrashOutput := { output with owned := 0 }
+
+/-- A durable event id on each message survives the process crash. -/
+def crashAfter (output : CrashOutput) : CrashOutput := output
+
+/-- The retry contributes one final response with the same event ownership. -/
+def retryOutput (output : CrashOutput) : CrashOutput :=
+  ⟨output.visible + 1, output.owned + 1⟩
+
+/-- Finalization removes every identifiable response but the last one. -/
+def finalizeOwned (output : CrashOutput) : Nat :=
+  if output.owned = 0 then output.visible
+  else output.visible - output.owned + 1
+
+theorem before_crash_loses_ephemeral_ownership :
+    finalizeOwned (retryOutput (crashBefore ⟨1, 1⟩)) = 2 := by
+  decide
+
+/-- For every number of pre-crash flushes, durable ownership lets the retry
+    remove them and leave exactly its final response. -/
+theorem durable_ownership_recovers_crash (visible : Nat) :
+    finalizeOwned (retryOutput (crashAfter ⟨visible, visible⟩)) = 1 := by
+  simp [finalizeOwned, retryOutput, crashAfter]
 
 theorem before_terminal_changes :
     let delivered : Event := ⟨.delivered, 1, false⟩

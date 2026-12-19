@@ -85,7 +85,7 @@ models:
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: flush_current_assistant_content!
-    sha: c4538ed6ec2f9e72
+    sha: 61a2f3e8503f1a3f
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: finalize_scoped_event_delivery!
@@ -105,7 +105,7 @@ models:
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: scoped_event_assistant_messages
-    sha: ba600bfab429c566
+    sha: a61002de2cfe1620
   - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
     owner: ChatScopedEventDeliveryReconcilerJob
     method: perform
