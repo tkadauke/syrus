@@ -27,18 +27,23 @@ class HandleRegistry
 
     def rename!(owner:, handle:)
       record = Handle.find_by!(owner: owner)
-      record.with_lock { record.update!(handle: normalize(handle)) }
+      record.with_lock do
+        raise ActiveRecord::RecordNotFound unless owned_by?(record, owner)
+
+        record.update!(handle: normalize(handle))
+      end
       record
     end
 
     def release!(owner:)
-      Handle.find_by(owner: owner)&.destroy!
+      record = Handle.find_by(owner: owner)
+      record&.with_lock { record.destroy! if owned_by?(record, owner) }
       owner.association(:handle_record).reset
     end
 
     def retire!(owner:)
       record = Handle.find_by(owner: owner)
-      record&.update!(owner: nil)
+      record&.with_lock { record.update!(owner: nil) if owned_by?(record, owner) }
       owner.association(:handle_record).reset
       record
     end
@@ -49,6 +54,10 @@ class HandleRegistry
 
     def claimed_handle(owner)
       Handle.find_by!(owner: owner).tap { owner.association(:handle_record).reset }
+    end
+
+    def owned_by?(record, owner)
+      record.owner_type == owner.class.polymorphic_name && record.owner_id == owner.id
     end
 
     def source_for(owner)
