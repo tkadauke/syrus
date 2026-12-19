@@ -2711,6 +2711,23 @@
       "notes": "Chat events reach participants and share viewers, recomputed per broadcast (F68, ChatDelivery.lean). Job events are rechecked against Job.visible_to on delivery, so a revoked subscriber stops within 10 s (F70, ScopedDelivery.lean)."
     },
     {
+      "id": "chat-job-outcome-delivery",
+      "area": "frontend",
+      "title": "Meaningful Job outcomes reach their proposal chat exactly once",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "liveness",
+      "producer": "Job deterministic chat outcome publication and scoped-event delivery",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "ChatOutcomeDelivery.lean",
+      "notes": "Proves transition-key dedupe, terminal-state immutability, at-most-once visible assistant output, dismissal cleanup, and convergence out of enqueued under the fairness assumption that reconciliation/retry and an admitted turn eventually run. A provider or turn failure may remain failed only with its error visible. The model found and the Ruby fixes terminal-writer races and partial assistant output surviving a crashed turn. Publication itself remains best effort: Job#publish_deterministic_chat_outcome rescues publication errors, which can drop a meaningful outcome before an event exists; the model retains this counterexample because acceptability is an open operator question."
+    },
+    {
       "id": "frontend-entity-merge",
       "area": "frontend",
       "title": "Entity revisions never decrease and an older snapshot never overwrites a newer patch",

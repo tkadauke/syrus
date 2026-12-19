@@ -42,6 +42,7 @@ import SyrusModel.LifecycleOrder
 import SyrusModel.EventSequence
 import SyrusModel.EntityMerge
 import SyrusModel.ChatDelivery
+import SyrusModel.ChatOutcomeDelivery
 import SyrusModel.EnablementRead
 import SyrusModel.ScopedDelivery
 import SyrusModel.GapRecovery
