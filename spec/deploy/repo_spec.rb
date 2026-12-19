@@ -5,6 +5,22 @@ require "open3"
 require "tmpdir"
 
 RSpec.describe Deploy::Repo do
+  it "moves a release tag with a lease on the observed remote tag" do
+    shell = instance_double(Deploy::Shell)
+    reporter = Deploy::Reporter.new(out: StringIO.new, err: StringIO.new)
+    repo = described_class.new(shell: shell, reporter: reporter)
+    allow(repo).to receive(:sha).and_return("new-sha")
+    allow(shell).to receive(:write)
+    allow(shell).to receive(:read)
+      .with([ "git", "ls-remote", "--tags", "origin", "refs/tags/production" ], label: "git")
+      .and_return(Deploy::Shell::Result.new(argv: [], stdout: "old-sha\trefs/tags/production\n", stderr: "", status: 0))
+
+    repo.move_release_tag("production")
+
+    expect(shell).to have_received(:write)
+      .with([ "git", "push", "--force-with-lease=refs/tags/production:old-sha", "origin", "production" ])
+  end
+
   # Regression: Repo#release_version called ActiveSupport's `presence`. In this
   # suite something else usually has ActiveSupport loaded, so the specs passed,
   # while the real bin/deploy -- which loads no Rails -- crashed with
