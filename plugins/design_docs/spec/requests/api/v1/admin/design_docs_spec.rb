@@ -143,7 +143,7 @@ RSpec.describe "API: /api/v1/admin/design_docs", type: :request do
 
       expect {
         patch "/api/v1/admin/design_docs/#{doc.id}",
-              params: { design_doc: { title: "Renamed", markdown: "# Renamed body", state: "accepted" } },
+              params: { design_doc: { title: "Renamed", markdown: "# Renamed body", state: "accepted", base_revision: doc.canonical_revision } },
               headers: auth
       }.to change { doc.versions.count }.by(1)
 
@@ -161,7 +161,7 @@ RSpec.describe "API: /api/v1/admin/design_docs", type: :request do
       doc = create_design_doc
 
       patch "/api/v1/admin/design_docs/#{doc.id}",
-            params: { design_doc: { state: "bogus" } },
+            params: { design_doc: { state: "bogus", base_revision: doc.canonical_revision } },
             headers: auth
 
       expect(response).to have_http_status(:unprocessable_content)
@@ -173,7 +173,7 @@ RSpec.describe "API: /api/v1/admin/design_docs", type: :request do
     it "returns version history" do
       doc = create_design_doc
       patch "/api/v1/admin/design_docs/#{doc.id}",
-            params: { design_doc: { markdown: "# Second" } },
+            params: { design_doc: { markdown: "# Second", base_revision: doc.canonical_revision } },
             headers: auth
 
       get "/api/v1/admin/design_docs/#{doc.id}/versions", headers: auth

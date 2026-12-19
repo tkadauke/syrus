@@ -78,3 +78,30 @@ models:
     owner: CreateSuggestion
     method: provenance
     sha: 0b3815f644116dbf
+- model: DesignDocsModel/CanonicalUpdateRevision.lean
+  conformance:
+    mode: fixture
+    oracle: design_doc_canonical_update_revision
+    spec: spec/formal/design_doc_canonical_update_revision_conformance_spec.rb
+    domain: 'The fixture checks all four modeled writer labels, current revisions
+      zero through two, and absent, matching, and stale base revisions. Ruby uses
+      SHA-256 fingerprints rather than natural-number revisions; the spec maps a
+      successful canonical change to the next abstract revision. The proof is
+      universal over revisions, requests, writer kinds, and serialized schedules.'
+  mirrors:
+  - path: app/services/design_docs/update.rb
+    owner: Update
+    method: call
+    sha: f3bb180c0117f3e8
+  - path: app/services/design_docs/update.rb
+    owner: Update
+    method: apply_canonical_update
+    sha: 6459b4a7429948de
+  - path: app/services/design_docs/update.rb
+    owner: Update
+    method: verify_base_revision!
+    sha: 185ccd93dd903f07
+  - path: app/models/design_docs/design_doc.rb
+    owner: DesignDoc
+    method: canonical_revision
+    sha: 34a4e0a009879697
