@@ -30,6 +30,18 @@ module SyrusBrowser
       CloseTool
     ].freeze
 
+    # Every registered tool must either pass through input-lease enforcement or
+    # be explicitly listed here. Keeping the exceptions closed makes a newly
+    # registered session-mutating tool fail the tool-set contract until its
+    # lease behavior is deliberately chosen.
+    INPUT_LEASE_EXEMPT_TOOL_CLASSES = [
+      NavigateTool, # runtime_launch must be able to perform the initial load
+      SnapshotTool,
+      ScreenshotTool,
+      WaitForTool,
+      CloseTool
+    ].freeze
+
     def self.available_for?(_repository)
       true
     end

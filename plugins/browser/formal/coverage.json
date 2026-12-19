@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "browser-runtime",
+      "title": "Browser runtime sessions",
+      "summary": "Viewport and input mutations on a live browser session stay serialized under input control."
+    }
+  ],
+  "items": [
+    {
+      "id": "browser-viewport-lease",
+      "area": "browser-runtime",
+      "title": "Viewport and input mutations run only under the caller's current input lease",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "a viewport tool reached the live session outside the input-lease critical section",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "ViewportLease",
+      "notes": "mutation_has_current_lease and mutations_do_not_interleave cover viewport and input mutations for two callers across acquisition, renewal, expiry and takeover; unserialized_counterexample preserves the prior race."
+    }
+  ],
+  "needs_you": []
+}
