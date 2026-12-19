@@ -342,13 +342,16 @@ instance : ToJson RuntimeResultFence.SessionState := ⟨enumToJson runtimeStateT
 instance : FromJson RuntimeResultFence.SessionState := ⟨enumFromJson "runtime state" runtimeStateTable⟩
 
 def runtimeReasonTable : List (RuntimeResultFence.Reason × String) :=
-  [(.sessionTerminal, "session_terminal"), (.operationGenerationChanged, "operation_generation_changed")]
+  [(.sessionTerminal, "session_terminal"), (.operationGenerationChanged, "operation_generation_changed"),
+   (.controlLeaseChanged, "control_lease_changed")]
 instance : ToJson RuntimeResultFence.Reason := ⟨enumToJson runtimeReasonTable⟩
 instance : FromJson RuntimeResultFence.Reason := ⟨enumFromJson "fence reason" runtimeReasonTable⟩
 
 structure RuntimeResultFenceInput where
   opened_operation : Option Nat
   current_operation : Option Nat
+  opened_lease : Option Nat
+  current_lease : Option Nat
   state : RuntimeResultFence.SessionState
   deriving ToJson, FromJson
 
@@ -363,10 +366,11 @@ def runtimeResultFence : Model :=
   let operations : List (Option Nat) := [none, some 0, some 1]
   Model.ofFn "runtime_result_fence" .fixture
     (fun (i : RuntimeResultFenceInput) =>
-      let v := RuntimeResultFence.settle i.opened_operation i.current_operation i.state
+      let v := RuntimeResultFence.settle i.opened_operation i.current_operation i.opened_lease i.current_lease i.state
       ({ usable := v.usable, reason := v.reason, diagnostic := v.diagnostic, logged := v.logged } : RuntimeResultFenceOutput))
-    (operations.flatMap fun opened => operations.flatMap fun current =>
-      runtimeStateTable.map fun (state, _) => ⟨opened, current, state⟩)
+    (operations.flatMap fun openedOperation => operations.flatMap fun currentOperation =>
+      operations.flatMap fun openedLease => operations.flatMap fun currentLease =>
+        runtimeStateTable.map fun (state, _) => ⟨openedOperation, currentOperation, openedLease, currentLease, state⟩)
 
 /-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
 
@@ -398,7 +402,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 624, 64, 32, 4000, 1024, 192, 24, 45]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel

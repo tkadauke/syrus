@@ -1353,11 +1353,12 @@ models:
     oracle: runtime_result_fence
     spec: spec/formal/runtime_result_fence_conformance_spec.rb
     domain: >
-      Every combination of the five RuntimeSession states and an opened/current
-      operation id chosen from none, 0 and 1 (45 cases). The operation id is the
-      durable generation and binds the operation's lease; a newer operation or
-      lease takeover therefore has another id. The spec opens and settles the
-      real ResultFence and checks both its verdict and durable diagnostic log.
+      Every combination of the five RuntimeSession states and opened/current
+      operation and input-lease ids chosen from none, 0 and 1 (405 cases). The
+      operation id is the durable generation; the separately captured lease id
+      is the exact agent input lease that authorized a leased call. The spec
+      opens and settles the real ResultFence, creates/releases real
+      RuntimeControlLease rows, and checks the verdict and durable diagnostic log.
       The provider payload is deliberately absent: stale logging never records
       it. Database reload/row-lock serialization and a lifecycle transition
       strictly after settle's reload are outside the pure decision; settle is
@@ -1366,8 +1367,24 @@ models:
   mirrors:
   - path: app/services/runtime_sessions/result_fence.rb
     owner: ResultFence
+    method: initialize
+    sha: 3c17499cd0bda714
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
     method: settle
-    sha: 5d9af5527d6b6331
+    sha: 9a46781545083883
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: usable_verdict
+    sha: 14a8f97a09fd148a
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: current_lease_id
+    sha: 916a70a65cc88f20
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: verdict
+    sha: da2be95ae232bfdf
   - path: app/services/runtime_sessions/result_fence.rb
     owner: ResultFence
     method: record_stale!
@@ -1375,7 +1392,7 @@ models:
   - path: app/services/mcp/tools/runtime_session_tool_support.rb
     owner: RuntimeSessionToolSupport
     method: with_provider_call
-    sha: a62034659fb17638
+    sha: 301faae78ec9957c
   - path: app/services/mcp/tools/runtime_launch_tool.rb
     owner: RuntimeLaunchTool
     method: call
@@ -1391,7 +1408,7 @@ models:
   - path: app/services/mcp/tools/runtime_input_tool.rb
     owner: RuntimeInputTool
     method: call
-    sha: 15b9f742c821c939
+    sha: aae0f92008e36004
   - path: app/services/mcp/tools/runtime_wait_tool.rb
     owner: RuntimeWaitTool
     method: call
