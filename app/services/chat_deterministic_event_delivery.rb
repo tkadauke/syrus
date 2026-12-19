@@ -42,7 +42,7 @@ class ChatDeterministicEventDelivery
     end
     wakeup
   rescue StandardError => error
-    @event.mark_delivery_failed!(error) if @event.persisted? && @event.has_attribute?(:delivery_error)
+    record_delivery_failure!(error)
     raise
   end
 
@@ -54,6 +54,24 @@ class ChatDeterministicEventDelivery
 
     record = association.target
     record if record&.id == expected_id
+  end
+
+  def record_delivery_failure!(error)
+    return unless @event.persisted? && @event.has_attribute?(:delivery_error)
+
+    ChatScopedEvent.transaction(requires_new: true) do
+      event = ChatScopedEvent.lock.find_by(id: @event.id)
+      next unless event
+      next unless event.delivery_state.in?(%w[pending failed])
+      next if event.has_attribute?(:chat_wakeup_id) && event.chat_wakeup_id.present?
+
+      event.mark_delivery_failed!(error)
+    end
+  rescue StandardError => recording_error
+    Rails.logger.error(
+      "[ChatDeterministicEventDelivery] could not record failure for event #{@event.id}: " \
+      "#{recording_error.class}: #{recording_error.message}"
+    )
   end
 
   def prompt_for(event)
