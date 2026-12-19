@@ -53,6 +53,21 @@ RSpec.describe Prompts::PrFeedback do
     expect(out).to include("[NEW] [Inline comment from @reviewer (Unverified GitHub user) on lib/greet.rb:5]")
   end
 
+  it "uses comment identities instead of timestamps when they are supplied" do
+    identified_comment = Struct.new(:id, :user, :body, :created_at, :path).new(
+      42, user_login, "Late feedback", conversation.created_at, nil
+    )
+    out = described_class.new(
+      issue: issue,
+      comments: [ identified_comment ],
+      cutoff: identified_comment.created_at + 1.hour,
+      new_comment_keys: [ [ "issue", 42 ] ]
+    ).to_s
+
+    expect(out).to include("[NEW] [Conversation comment from @reviewer")
+    expect(out).to include("Late feedback")
+  end
+
   it "renders prior agent summaries when supplied" do
     out = described_class.new(
       issue: issue,
