@@ -38,6 +38,13 @@ module Coworkers
     private
 
     def create_job(coworker:, prompt:, target_date: nil, catch_up_remaining: nil)
+      Coworkers::OperationLock.with(coworker, wait: 30) do
+        coworker.reload
+        launch_job(coworker:, prompt:, target_date:, catch_up_remaining:)
+      end
+    end
+
+    def launch_job(coworker:, prompt:, target_date:, catch_up_remaining:)
       job = Syrus::Host::Jobs.create!(
         user: task.user,
         repository: task.repository,
