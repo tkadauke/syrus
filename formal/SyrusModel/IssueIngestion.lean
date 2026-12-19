@@ -1,7 +1,7 @@
 /-!
 # One Job per labelled issue, even when polls overlap (F224)
 
-`PollRepositoryJob` reads the repository's existing Jobs once
+`InputSources::Github` reads the repository's existing Jobs once
 (`latest_jobs_by_issue_number`), then `ingest`s each issue: an issue with a
 prior Job is deduped, a new one gets `Job.create!`. Polls of one repository
 are kept apart only by `limits_concurrency`, whose semaphore expires (Solid

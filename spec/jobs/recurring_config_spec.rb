@@ -1,14 +1,17 @@
 require "rails_helper"
 
 RSpec.describe "recurring job configuration" do
-  it "polls repositories every five minutes" do
+  it "schedules only the input-source fan-out for GitHub issue polling" do
     config = YAML.load_file(Rails.root.join("config/recurring.yml"), aliases: true)
+    tasks = config.fetch("default")
 
-    expect(config.fetch("default").fetch("poll_repositories")).to include(
-      "class" => "PollAllRepositoriesJob",
+    expect(tasks.fetch("poll_input_sources")).to include(
+      "class" => "PollAllInputSourcesJob",
       "queue" => "polling",
       "schedule" => "every 5 minutes"
     )
+    expect(tasks).not_to have_key("poll_repositories")
+    expect(tasks.values.filter_map { |entry| entry["class"] }).not_to include("PollAllRepositoriesJob")
   end
 
   it "runs the unified merge-state poller every five minutes" do

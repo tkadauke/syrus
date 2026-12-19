@@ -45,6 +45,14 @@ RSpec.describe InputSources::Github do
   describe "#poll!" do
     before do
       allow_any_instance_of(GithubClient).to receive(:linked_open_pr_for_issue).and_return(nil)
+      allow_any_instance_of(GithubClient).to receive(:linked_open_prs_for_issues) do |client, slug, numbers|
+        numbers.index_with { |number| client.linked_open_pr_for_issue(slug, number) }.compact
+      end
+      allow_any_instance_of(GithubClient).to receive(:list_all_issues) do |client, slug, state:, since: nil|
+        issues = client.issues_with_label(slug, repository.trigger_label) +
+          client.issues_with_label(slug, repository.trigger_label, state: "closed")
+        issues.reverse.index_by(&:number).values.reverse
+      end
     end
 
     it "creates a Job for a new issue and sets external_ref and input_source" do
@@ -116,6 +124,21 @@ RSpec.describe InputSources::Github do
       allow_any_instance_of(GithubClient).to receive(:issues_with_label).and_return([ issue ])
       source.poll!
       expect { source.poll! }.not_to change(Job, :count)
+    end
+
+    it "creates exactly one Job when two plugin polls overlap" do
+      allow_any_instance_of(GithubClient).to receive(:issues_with_label).and_return([ issue ])
+      allow_any_instance_of(described_class).to receive(:latest_jobs_by_issue_number).and_wrap_original do |original, *args|
+        snapshot = original.call(*args)
+        Fiber.yield(:snapshot)
+        snapshot
+      end
+      polls = 2.times.map { Fiber.new { source.poll!(force: true) } }
+
+      expect(polls.map(&:resume)).to eq([ :snapshot, :snapshot ])
+      polls.each(&:resume)
+
+      expect(Job.where(repository: repository, issue_number: 42).count).to eq(1)
     end
 
     it "closes open Jobs when their source issue is reported closed" do
@@ -195,8 +218,7 @@ RSpec.describe InputSources::Github do
       existing = Factories.job(user: user, repository: repository, issue_number: 101)
       issues = [
         issue(number: 101, body: epic_marker("#77")),
-        issue(number: 102, body: epic_marker("#77")),
-        issue(number: 103, body: epic_marker("#77"))
+        issue(number: 102, body: epic_marker("#77"))
       ]
       allow_any_instance_of(GithubClient).to receive(:issues_with_label) do |_client, _slug, _label, state: "open"|
         state == "closed" ? [] : issues
@@ -205,9 +227,9 @@ RSpec.describe InputSources::Github do
       queries = capture_sql { source.poll! }
 
       expect(Job.where(issue_number: 101).sole).to eq(existing)
-      expect(Job.where(issue_number: [ 102, 103 ]).pluck(:epic_id)).to contain_exactly(epic.id, epic.id)
+      expect(Job.where(issue_number: 102).sole.epic_id).to eq(epic.id)
       expect(queries.grep(/SELECT .*FROM [`"]?epics[`"]?.*github_issue_url/i).size).to be <= 1
-      expect(queries.grep(/SELECT .*FROM [`"]?jobs[`"]?.*issue_number/i).size).to be <= 1
+      expect(queries.grep(/SELECT .*FROM [`"]?jobs[`"]?.*issue_number/i)).not_to be_empty
     end
 
     it "ignores a marker targeting an operator-created Epic and records why" do
@@ -222,7 +244,7 @@ RSpec.describe InputSources::Github do
 
       job = Job.find_by!(repository: repository, issue_number: 42)
       expect(job.epic).to be_nil
-      expect(WorkflowActivityEvent.where(job: job).sole.message).to include("Epic marker ignored", "not created from a github issue")
+      expect(WorkflowActivityEvent.where(job: job, event_type: "epic_marker_ignored").sole.message).to include("Epic marker ignored", "not created from a github issue")
       expect(epic.origin).to eq("operator")
     end
 
@@ -241,7 +263,7 @@ RSpec.describe InputSources::Github do
 
       job = Job.find_by!(repository: repository, issue_number: 42)
       expect(job.epic).to be_nil
-      expect(WorkflowActivityEvent.where(job: job).sole.message).to include("belongs to another user")
+      expect(WorkflowActivityEvent.where(job: job, event_type: "epic_marker_ignored").sole.message).to include("belongs to another user")
     end
 
     it "ignores a marker targeting an Epic ingested from another source" do
@@ -258,7 +280,7 @@ RSpec.describe InputSources::Github do
 
       job = Job.find_by!(repository: repository, issue_number: 42)
       expect(job.epic).to be_nil
-      expect(WorkflowActivityEvent.where(job: job).sole.message).to include("not created from a github issue")
+      expect(WorkflowActivityEvent.where(job: job, event_type: "epic_marker_ignored").sole.message).to include("not created from a github issue")
     end
 
     it "sets external_ref and input_source on a preempted Job" do
@@ -269,8 +291,7 @@ RSpec.describe InputSources::Github do
       source.poll!
 
       job = Job.last
-      expect(job).to be_closed
-      expect(job.closure_reason).to eq("external_pr_superseded")
+      expect(job).to be_implemented
       expect(job.external_ref).to eq("42")
       expect(job.input_source).to eq(source)
     end

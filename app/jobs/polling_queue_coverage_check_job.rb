@@ -2,7 +2,7 @@
 # config/queue.compute.yml, or a hand-rolled variant selected per pod via
 # SOLID_QUEUE_CONFIG) can accidentally omit the `polling` queue from every
 # worker tier. When that happens, nothing in the fleet ever runs
-# PollAllRepositoriesJob/PollAllPullRequestsJob/PollAllMergeStatesJob/etc —
+# PollAllInputSourcesJob/PollAllPullRequestsJob/PollAllMergeStatesJob/etc —
 # GitHub issue ingestion, PR feedback, and merge-state checks all go
 # silently dead — and, as a direct downstream symptom,
 # GitHistory::RelayServer.ensure_running! (gated on WorkerQueueTopology the

@@ -35,7 +35,7 @@ Use these rules for Rails service boundaries, registries, APIs, credentials, and
   comment, close, delegate (add the trigger label), or bulk delegate/close
   them through `GithubClient`. Keep single and bulk paths in sync.
 - **Syrus Epic issue markers are explicit machine markers.**
-  `PollRepositoryJob` parses only Syrus-owned HTML comments from the GitHub
+  `InputSources::Github` parses only Syrus-owned HTML comments from the GitHub
   issue body, not the title or natural-language prose. When filing a GitHub
   issue that should become a Syrus Epic, put `<!-- syrus-epic: <epic name> -->`
   near the top of the body. Child Jobs under an Epic need

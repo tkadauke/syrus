@@ -7,13 +7,15 @@ declared in `config/recurring.yml`; queue ownership is documented in
 
 ## Issue ingestion
 
-`PollAllRepositoriesJob` fans out one `PollRepositoryJob` per active
-repository. The poller lists issues carrying the configured trigger label,
+`PollAllInputSourcesJob` fans out one `PollInputSourceJob` per active input
+source. The GitHub source plugin lists issues carrying the configured trigger label,
 ignores already-ingested issue identities, and creates a `Job` using the
 repository's credential mode. Model callbacks create the initial Workflow and
 first Run; pollers do not invoke agents directly. Syrus-owned HTML markers are
 parsed conservatively so arbitrary issue prose cannot impersonate internal
-state. See `spec/jobs/poll_repository_job_spec.rb`.
+state. It polls incrementally between periodic full scans, quarantines per-issue
+failures, backs off transient GitHub failures, and creates each issue Job once
+under the repository row lock. See the github_source plugin specs.
 
 ## Pull-request and chat feedback
 

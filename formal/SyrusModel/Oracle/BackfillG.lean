@@ -103,7 +103,7 @@ def retryEnqueue : Model :=
 #guard !(retryEnqueueAnswer ⟨false⟩).pending
 #guard (retryEnqueueAnswer ⟨true⟩).driven
 
-/-! ## `issue_ingestion`: `PollRepositoryJob#perform` (`ingest`, `create_issue_job_once`) -/
+/-! ## `issue_ingestion`: `InputSources::Github#poll!` (`ingest`, `create_issue_job_once`) -/
 
 structure IngestionEvent where
   /-- Which of the two polls, 0 or 1. -/

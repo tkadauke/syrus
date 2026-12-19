@@ -997,6 +997,7 @@ en:
       developer_required: "Developer or admin access required."
       not_triage: "Job is not waiting for triage release."
       polling: "Polling %{slug} now."
+      github_source_missing: "GitHub polling is not configured for %{slug}."
       released_triage: "Released %{slug} for triage."
       repository_landing_resumed: "Work resumed for %{slug}."
       no_github_token: "No GitHub token configured — add one in Settings."

@@ -1,7 +1,19 @@
 require "rails_helper"
 require "ostruct"
 
-RSpec.describe PollRepositoryJob, :ci_only do
+RSpec.describe InputSources::Github, :ci_only do
+  before(:context) do
+    described_class.define_singleton_method(:perform_now) do |repository_id, force: false, transient_retry_attempt: 0|
+      Repository.find(repository_id).github_input_source.poll!(
+        force: force,
+        transient_retry_attempt: transient_retry_attempt
+      )
+    end
+  end
+
+  after(:context) do
+    described_class.singleton_class.send(:remove_method, :perform_now)
+  end
   let(:user) { Factories.user(github_token: "ghp_test_token") }
   let(:repository) do
     Factories.repository(user: user, owner: "acme", name: "widgets", trigger_label: "syrus", polling_enabled: true)
@@ -784,7 +796,7 @@ RSpec.describe PollRepositoryJob, :ci_only do
 
       expect {
         described_class.perform_now(repository.id)
-      }.to have_enqueued_job(described_class).with(repository.id, force: false, transient_retry_attempt: 1)
+      }.to have_enqueued_job(PollInputSourceJob).with(repository.github_input_source.id, force: false, transient_retry_attempt: 1)
 
       repository.reload
       expect(repository.last_poll_status).to eq("failed")
@@ -1391,7 +1403,7 @@ RSpec.describe PollRepositoryJob, :ci_only do
 
       expect {
         described_class.perform_now(repository.id)
-      }.to have_enqueued_job(described_class).with(repository.id, force: false, transient_retry_attempt: 1)
+      }.to have_enqueued_job(PollInputSourceJob).with(repository.github_input_source.id, force: false, transient_retry_attempt: 1)
 
       repository.reload
       expect(repository.last_poll_status).to eq("failed")
@@ -1405,7 +1417,7 @@ RSpec.describe PollRepositoryJob, :ci_only do
 
       expect {
         described_class.perform_now(repository.id, transient_retry_attempt: described_class::MAX_TRANSIENT_GITHUB_RETRIES)
-      }.not_to have_enqueued_job(described_class)
+      }.not_to have_enqueued_job(PollInputSourceJob)
 
       repository.reload
       expect(repository.last_poll_status).to eq("failed")
@@ -1418,7 +1430,7 @@ RSpec.describe PollRepositoryJob, :ci_only do
 
       expect {
         described_class.perform_now(repository.id)
-      }.to have_enqueued_job(described_class).with(repository.id, force: false, transient_retry_attempt: 1)
+      }.to have_enqueued_job(PollInputSourceJob).with(repository.github_input_source.id, force: false, transient_retry_attempt: 1)
 
       repository.reload
       expect(repository.last_poll_status).to eq("failed")
@@ -1461,12 +1473,12 @@ RSpec.describe PollRepositoryJob, :ci_only do
 
       expect {
         described_class.perform_now(repository.id)
-      }.to have_enqueued_job(described_class).with(repository.id, force: false, transient_retry_attempt: 1)
+      }.to have_enqueued_job(PollInputSourceJob).with(repository.github_input_source.id, force: false, transient_retry_attempt: 1)
       expect(repository.reload.last_poll_status).to eq("failed")
 
       expect {
         described_class.perform_now(repository.id, transient_retry_attempt: 1)
-      }.to have_enqueued_job(described_class).with(repository.id, force: false, transient_retry_attempt: 2)
+      }.to have_enqueued_job(PollInputSourceJob).with(repository.github_input_source.id, force: false, transient_retry_attempt: 2)
       expect(repository.reload.last_poll_status).to eq("failed")
 
       described_class.perform_now(repository.id, transient_retry_attempt: 2)

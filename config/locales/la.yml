@@ -937,6 +937,7 @@ la:
       developer_required: "Accessus programmatoris vel administratoris necessarius est."
       not_triage: "Opus non expectat liberationem ad trianam."
       polling: "Repositorium %{slug} nunc indagatur."
+      github_source_missing: "Indagatio GitHub pro %{slug} configurata non est."
       released_triage: "%{slug} ad trianam liberatum est."
       repository_landing_resumed: "Opera pro %{slug} resumpta sunt."
       no_github_token: "Nullum signum GitHub configuratum — adde unum in rebus compositis."

@@ -33,17 +33,15 @@ special-cased core check for this plugin.
 
 ## Input source (`InputSources::Github`)
 
-`poll!` is the entry point `PollRepositoryJob` calls per active,
-non-archived repository. Each poll:
+`poll!` is the sole GitHub issue-ingestion entry point. `PollInputSourceJob`
+calls it for each active, non-archived GitHub source. Each poll:
 
-1. Lists open issues carrying the configured `trigger_label` (default
+1. Lists changed issues carrying the configured `trigger_label` (default
    `"syrus"`, configurable per-repository via `config_schema`'s
    `trigger_label` key) via `GithubClient.for(repository:, user:)`, plus
-   closed issues with the same label (to close their Jobs — see below).
-2. Preloads two caches for the whole batch before ingesting any single issue
-   (`preload_ingest_caches`): the latest `Job` per issue number, and each
-   issue body's parsed `syrus-epic` marker (`EpicMarkerParser`) — avoiding one
-   query/parse per issue in a repo with many open issues.
+   closed issues with the same label. Incremental polls use the previous poll
+   start time; periodic and forced polls perform a full scan.
+2. Batches prior-Job and linked-PR lookups and synchronizes the issue cache.
 3. Ingests each issue (`ingest`), gated by `IngestPolicy.evaluate` (an issue
    can be skipped — logged, not raised — for reasons unrelated to this
    plugin, e.g. duplicate/stale state).
@@ -55,8 +53,10 @@ non-archived repository. Each poll:
    blocked on new input can proceed immediately rather than waiting for the
    next poll tick.
 
-Poll failures call `repository.mark_poll_failure!(e.message)` and re-raise;
-success calls `repository.mark_poll_success!`. `dedup_key(issue)` is the
+Per-issue failures are quarantined and retried without blocking healthy issues.
+Rate limits and transient GitHub failures use bounded backoff. Poll failures
+call `repository.mark_poll_failure!(e.message)`; success calls
+`repository.mark_poll_success!`. `dedup_key(issue)` is the
 issue number as a string — the durable `external_ref` Jobs are matched
 against on subsequent polls.
 

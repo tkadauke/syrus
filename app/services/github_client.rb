@@ -705,7 +705,7 @@ class GithubClient
   # Returns { number:, url: } of the first OPEN PR that claims to close
   # this issue ("Closes #N" / "Fixes #N" / "Resolves #N" in the body, or
   # the manual GitHub "Linked issues" UI), or nil if there isn't one.
-  # Used by PollRepositoryJob to detect the case where a human (or a
+  # Used by InputSources::Github to detect the case where a human (or a
   # prior Syrus run we lost track of) already opened a PR for the
   # issue — so we don't pile a duplicate Syrus PR on top of it.
   #
