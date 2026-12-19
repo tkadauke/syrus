@@ -14,11 +14,12 @@ exactly one visible winning response; a finalizer that loses to dismissal
 removes its draft; any positive number of assistant-message flushes from the
 winning turn is reduced to its final response; failure/cancellation/crash
 removes partial assistant output; durable event ownership lets a retry remove
-output after a process crash; and a fair recovery step takes every nonterminal
-event out of `enqueued`, either to a terminal state or to `failed` with a
-visible error. The fairness premise is exactly that the reconciler/retry and
-the next admitted turn eventually run; provider and operator failures may
-remain visibly `failed`.
+output after a process crash; durable turn ownership prevents a finalizer from
+selecting another live turn's newer partial response; and a fair recovery step
+takes every nonterminal event out of `enqueued`, either to a terminal state or
+to `failed` with a visible error. The fairness premise is exactly that the
+reconciler/retry and the next admitted turn eventually run; provider and
+operator failures may remain visibly `failed`.
 
 Counterexamples retain the bugs the Ruby had or deliberately still has:
 `before_terminal_changes` shows an unguarded late failure overwriting delivery;
@@ -27,6 +28,8 @@ Counterexamples retain the bugs the Ruby had or deliberately still has:
 multiple assistant messages;
 `before_crash_loses_ephemeral_ownership` shows why in-memory output ownership
 cannot let a new retry instance remove the crashed turn's partial response;
+`before_event_wide_latest_selects_other_turn` shows why event ownership alone
+cannot select the completed response when another turn wrote a newer partial;
 and `publication_failure_drops_outcome` records the still-open best-effort
 publication question -- the callback rescues an exception, leaving no event
 for any reconciler to find.
@@ -148,6 +151,33 @@ theorem before_crash_loses_ephemeral_ownership :
 theorem durable_ownership_recovers_crash (visible : Nat) :
     finalizeOwned (retryOutput (crashAfter ⟨visible, visible⟩)) = 1 := by
   simp [finalizeOwned, retryOutput, crashAfter]
+
+/-- Event-wide latest-message selection ignores which turn completed. The
+    Boolean identifies a turn (`false` first, `true` second). -/
+def selectEventWideLatest (_finalizingTurn latestTurn : Bool) : Bool := latestTurn
+
+/-- Durable triggering-message ownership restricts selection to the turn that
+    is actually finalizing. -/
+def selectTurnOwned (finalizingTurn _latestTurn : Bool) : Bool := finalizingTurn
+
+theorem before_event_wide_latest_selects_other_turn :
+    selectEventWideLatest false true = true := by
+  decide
+
+/-- Exhaustive over both finalizers and both possible globally latest turns:
+    candidate selection always returns the finalizing turn. -/
+theorem turn_owned_candidate_is_finalizer (finalizingTurn latestTurn : Bool) :
+    selectTurnOwned finalizingTurn latestTurn = finalizingTurn := by
+  cases finalizingTurn <;> cases latestTurn <;> decide
+
+/-- A scoped flush and terminal finalization share the event lock. Once the
+    terminal writer wins, a later flush cannot create another visible row. -/
+def flushAfterTerminal (state : DeliveryState) (visible : Nat) : Nat :=
+  if terminal state then visible else visible + 1
+
+theorem terminal_event_rejects_late_flush (state : DeliveryState) (visible : Nat)
+    (h : terminal state = true) : flushAfterTerminal state visible = visible := by
+  simp [flushAfterTerminal, h]
 
 theorem before_terminal_changes :
     let delivered : Event := ⟨.delivered, 1, false⟩
