@@ -115,7 +115,10 @@ class Coworkers::ChatWorkspaceLifecycle
   def expire_conflict!(conflict)
     conflict.with_lock do
       return :resolved unless conflict.state == "pending"
-      return :pending_resolution if conflict.expires_at.future?
+      if conflict.expires_at.future?
+        Coworkers::WorkspaceConflictTimeoutJob.set(wait_until: conflict.expires_at).perform_later(conflict.id)
+        return :pending_resolution
+      end
 
       conflict.update!(state: "failed", detail: "Automatic workspace conflict resolution timed out.")
       post_conflict!(files: Array(conflict.files), detail: conflict.detail,
@@ -363,7 +366,7 @@ class Coworkers::ChatWorkspaceLifecycle
       attempt_count: conflict.persisted? ? conflict.attempt_count : 0, state: "pending",
       notified_at: fresh ? nil : conflict.notified_at, resolved_at: nil,
       expires_at: fresh ? RESOLUTION_TIMEOUT.from_now : conflict.expires_at)
-    Coworkers::WorkspaceConflictTimeoutJob.set(wait_until: conflict.expires_at).perform_later(conflict.id) if fresh
+    Coworkers::WorkspaceConflictTimeoutJob.set(wait_until: conflict.expires_at).perform_later(conflict.id)
     conflict
   end
 
