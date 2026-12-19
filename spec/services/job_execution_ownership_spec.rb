@@ -203,6 +203,31 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
   end
 
+  # Regression: explicit reassignment used to move the Job owner immediately
+  # while leaving a started Workflow pinned to the previous owner. A later Run
+  # then failed RunJob's execution-owner consistency check.
+  it "defers explicit reassignment until the started attempt has ended" do
+    previous_owner = Factories.user(agent_provider: "claude")
+    previous_account = provider_account(previous_owner, "claude", "previous-owner-claude")
+    RepositoryMembership.create!(repository: repository, user: previous_owner, role: "read")
+    job.update!(owner_user: previous_owner)
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
+    workflow.update!(state: "running", provider_account: previous_account)
+
+    result = described_class.assign_owner!(job: job, user: claimant)
+
+    expect(result.execution_unchanged_reason).to eq("execution_already_started")
+    expect(job.reload).to have_attributes(owner_user: previous_owner, claimed_by_user: claimant)
+    expect(workflow.reload.user).to eq(previous_owner)
+
+    workflow.update!(state: "failed")
+    workflow.work_unit.mark_terminal!("failed")
+    retry_workflow = WorkUnits::Launcher.instantiate(kind: "retry", job: job)
+
+    expect(job.reload.owner_user).to eq(claimant)
+    expect(retry_workflow.user).to eq(claimant)
+  end
+
   it "releases a claim without reverting execution ownership or provider admission" do
     workflow = blocked_workflow
     described_class.claim!(job: job, user: claimant)
