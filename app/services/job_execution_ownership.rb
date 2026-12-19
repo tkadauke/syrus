@@ -15,12 +15,12 @@ class JobExecutionOwnership
   # A claim taken while an attempt had already started leaves that attempt
   # pinned to its owner (see change_ownership!), but it is still a claim:
   # the next attempt belongs to the claimant. WorkUnits::Launcher calls this
-  # before it creates one. With another attempt still active nothing moves --
-  # it keeps its pin, and re-claiming is how a not-yet-started one rebinds.
+  # before it creates one. Applying the claim uses the same ownership-change
+  # path as claiming directly: an unstarted attempt is rebound, while an
+  # attempt with a started Run keeps its pin.
   def self.apply_pending_claim!(job:)
     return if job.claimed_by_user_id.blank?
     return if (job.owner_user_id || job.user_id) == job.claimed_by_user_id
-    return if job.workflows.where(state: %w[queued running blocked]).exists?
 
     new(job: job, execution_user: job.claimed_by_user).claim!
   end
@@ -63,7 +63,7 @@ class JobExecutionOwnership
         work_intent&.lock!
         work_unit&.lock!
         workflow.lock!
-        unchanged_reason = "execution_already_started" if workflow.running? || workflow.runs.exists?
+        unchanged_reason = "execution_already_started" if workflow.runs.where.not(started_at: nil).exists?
       end
 
       attributes = {}

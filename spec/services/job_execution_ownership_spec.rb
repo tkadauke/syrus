@@ -35,6 +35,19 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     end
   end
 
+  def start_run(workflow, user: creator, account: creator_account)
+    workflow.runs.create!(
+      job: job,
+      step: workflow.steps.first,
+      user: user,
+      trigger_kind: workflow.trigger_kind,
+      agent_provider: "claude",
+      provider_account: account,
+      state: "running",
+      started_at: Time.current
+    )
+  end
+
   before do
     RepositoryMembership.create!(repository: repository, user: claimant, role: "read")
     allow(WorkUnits::Launcher).to receive(:start!)
@@ -113,7 +126,9 @@ RSpec.describe JobExecutionOwnership, :ci_only do
       user: creator,
       trigger_kind: workflow.trigger_kind,
       agent_provider: "claude",
-      provider_account: creator_account
+      provider_account: creator_account,
+      state: "running",
+      started_at: Time.current
     )
 
     result = described_class.claim!(job: job, user: claimant)
@@ -132,31 +147,36 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     expect(WorkUnits::Launcher).not_to have_received(:start!)
   end
 
-  it "does not rebind a running zero-Run workflow" do
+  it "rebinds a running zero-Run workflow" do
     workflow = blocked_workflow
     workflow.update!(state: "running")
 
     result = described_class.claim!(job: job, user: claimant)
 
-    expect(result.execution_unchanged_reason).to eq("execution_already_started")
+    expect(result).to be_execution_rebound
     expect(job.reload).to have_attributes(
       claimed_by_user: claimant,
-      owner_user: creator,
-      agent_provider: "claude"
+      owner_user: claimant,
+      agent_provider: "codex"
     )
     expect(workflow.reload).to have_attributes(
-      user: creator,
-      agent_provider: "claude",
-      provider_account: creator_account
+      user: claimant,
+      agent_provider: "codex",
+      provider_account: claimant_codex_account
     )
-    expect(WorkUnits::Launcher).not_to have_received(:start!)
+    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
   end
 
   # Regression: a claim taken mid-attempt was recorded and then never applied,
   # so every later attempt -- retries included -- still ran as the creator, on
   # the creator's provider account.
   describe "a claim taken while an attempt was running" do
-    let!(:started) { blocked_workflow.tap { |workflow| workflow.update!(state: "running") } }
+    let!(:started) do
+      blocked_workflow.tap do |workflow|
+        workflow.update!(state: "running")
+        start_run(workflow)
+      end
+    end
 
     before { described_class.claim!(job: job, user: claimant) }
 
@@ -173,9 +193,28 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     end
 
     it "leaves ownership alone while the started attempt is still active" do
-      expect(described_class.apply_pending_claim!(job: job)).to be_nil
+      result = described_class.apply_pending_claim!(job: job)
+
+      expect(result.execution_unchanged_reason).to eq("execution_already_started")
       expect(job.reload.owner_user).to eq(creator)
     end
+  end
+
+  it "applies a pending claim to an attempt blocked before its first Run starts" do
+    workflow = blocked_workflow
+    job.update!(claimed_by_user: claimant, claimed_at: Time.current)
+
+    result = described_class.apply_pending_claim!(job: job)
+
+    expect(result).to be_execution_rebound
+    expect(job.reload).to have_attributes(owner_user: claimant, agent_provider: "codex")
+    expect(workflow.reload).to have_attributes(
+      state: "queued",
+      user: claimant,
+      agent_provider: "codex",
+      provider_account: claimant_codex_account
+    )
+    expect(WorkUnits::Launcher).to have_received(:start!).with(workflow)
   end
 
   it "locks the workflow before deciding whether execution has started" do
@@ -213,6 +252,7 @@ RSpec.describe JobExecutionOwnership, :ci_only do
     job.update!(owner_user: previous_owner)
     workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
     workflow.update!(state: "running", provider_account: previous_account)
+    start_run(workflow, user: previous_owner, account: previous_account)
 
     result = described_class.assign_owner!(job: job, user: claimant)
 
@@ -231,6 +271,7 @@ RSpec.describe JobExecutionOwnership, :ci_only do
   it "preserves a pending claimant when assigning the current owner again" do
     workflow = blocked_workflow
     workflow.update!(state: "running")
+    start_run(workflow)
     described_class.claim!(job: job, user: claimant)
 
     result = described_class.assign_owner!(job: job, user: creator)
