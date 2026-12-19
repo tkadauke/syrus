@@ -3502,6 +3502,23 @@
       "notes": "RuntimeJobCleanup.terminal_job_leaves_nothing_running: over every interleaving of one runtime_start with the Job turning terminal and RuntimeSessions::JobCleanup, no provider resource runs and the session is not running once both finish. The post-start terminal check (before_no_recheck_leaks) and Operation#finish's current-operation check (before_no_current_check_reports_running) are each necessary. The visual-review start path (VisualReviewRuntimeSession#start! via mark_running!) is covered too: visual_review_start_leaves_nothing_running (F248). Conformance over 126 runtime_start interleavings (F247 found by it)."
     },
     {
+      "id": "runtime-result-fence",
+      "area": "concurrency",
+      "title": "A Runtime tool never returns an obsolete or terminal-session provider result",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "RuntimeResultFence.lean",
+      "notes": "usable_iff_current_and_live, every_rejection_is_diagnostic and no_stale_result_is_returned prove over all states and optional operation identities that only a result whose generation/lease remains current on a nonterminal session is usable; every rejection has a reason and durable diagnostic log. before_generation_check_returns_obsolete shows the generation check is load-bearing. settle is the linearization point; a stop after its authoritative reload is a later event, while every stop ordered before the check is rejected."
+    },
+    {
       "id": "isolated-repro-dismissal",
       "area": "concurrency",
       "title": "An agent cannot get a reproducing test failure dismissed by retrying its isolated repro",
