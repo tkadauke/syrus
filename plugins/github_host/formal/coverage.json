@@ -37,9 +37,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "tree and children raise ContentTruncated (an Unsupported, so it falls through and carries only a partial for display); callers that decide must not rescue it. Not yet checked across callers."
+      "status": "done",
+      "done_by": "TruncatedDecision.lean",
+      "notes": "after_chain_never_accepts_partial proves, for provider lists of arbitrary length, that the decision boundary accepts only a complete chain value and rejects every raised result, including a retained truncated fragment. before_chain_accepts_partial exhibits the former rescue bug. The proof assumes non-display Ruby callers implement that boundary; the architecture spec inventories partial reads, explicitly allowlists display callers, and focused regression specs cover each corrected decision path."
     }
   ],
   "needs_you": []

@@ -118,6 +118,14 @@ RSpec.describe RepositoryReadiness do
     expect(result.checks).to include(include(key: "configuration", level: "warning"))
   end
 
+  it "does not infer readiness from a truncated repository tree" do
+    stub_repository_content(repository, files: { ".syrus.yml" => "prepare: []\n" }, truncated_tree: true)
+
+    result = described_class.call(repository:, user:)
+
+    expect(result.status).to eq("needs_configuration")
+    expect(result.checks).to include(include(key: "access", level: "block", message: /truncated/i))
+  end
 
   def create_worker(hostname, queues, capabilities)
     SolidQueue::Process.create!(

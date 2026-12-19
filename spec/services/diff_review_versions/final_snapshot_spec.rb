@@ -72,4 +72,22 @@ RSpec.describe DiffReviewVersions::FinalSnapshot do
     expect(result.version).to eq(existing)
     expect(job.diff_review_versions.count).to eq(1)
   end
+
+  it "falls back to the stored complete diff instead of persisting a truncated live diff" do
+    stored_diff = "diff --git a/app/models/widget.rb b/app/models/widget.rb\n" \
+      "--- a/app/models/widget.rb\n+++ b/app/models/widget.rb\n@@ -1 +1 @@\n-old\n+new\n"
+    job = closed_job_with_run(diff: stored_diff)
+    stub_repository_history(repo, base: "main", head: "syrus/issue-42",
+      commits: [ { sha: "branch-head", message: "Implement", date: "2026-05-01T12:00:00Z" } ],
+      merge_base_sha: "branch-base")
+    stub_repository_diff(repo, base: "branch-base", head: "branch-head", truncated: true, files: [
+      { path: "partial.rb", status: "modified", additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+partial" }
+    ])
+
+    result = described_class.materialize(job: job, user: user)
+
+    expect(result).to have_attributes(status: :created, reason: "run_diff")
+    expect(result.version).to have_attributes(truncated: false)
+    expect(result.version.files_snapshot.pluck("path")).to eq([ "app/models/widget.rb" ])
+  end
 end
