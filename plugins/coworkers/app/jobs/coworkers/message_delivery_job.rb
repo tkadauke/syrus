@@ -15,7 +15,6 @@ module Coworkers
     end
 
     def deliver(sender, receiver, text, delivery_context)
-
       sender_chat = main_chat(sender)
       receiver_chat = main_chat(receiver)
 
