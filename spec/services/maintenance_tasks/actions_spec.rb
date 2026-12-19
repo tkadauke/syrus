@@ -33,7 +33,7 @@ RSpec.describe MaintenanceTasks::Actions do
 
   it "starts a pending task and records an audit event" do
     expect { described_class.start!(task, user: admin) }
-      .to have_enqueued_job(MaintenanceTaskRunJob).with(task.id)
+      .to have_enqueued_job(MaintenanceTaskRunJob).with(task.id, 1)
 
     expect(task.reload.state).to eq("running")
     expect(task.started_at).to be_present
@@ -49,7 +49,7 @@ RSpec.describe MaintenanceTasks::Actions do
     expect(task.reload.state).to eq("dismissed")
 
     expect { described_class.start!(task, user: admin) }
-      .to have_enqueued_job(MaintenanceTaskRunJob).with(task.id)
+      .to have_enqueued_job(MaintenanceTaskRunJob).with(task.id, 1)
 
     expect(task.reload.state).to eq("running")
     expect(task.dismissed_at).to be_nil
@@ -67,7 +67,7 @@ RSpec.describe MaintenanceTasks::Actions do
     allow(definition).to receive(:estimate_total_units).and_return(0)
 
     expect { described_class.start!(task, user: admin) }
-      .to have_enqueued_job(MaintenanceTaskRunJob).with(task.id)
+      .to have_enqueued_job(MaintenanceTaskRunJob).with(task.id, 1)
 
     expect(task.reload).to have_attributes(
       state: "running",
@@ -90,7 +90,7 @@ RSpec.describe MaintenanceTasks::Actions do
     expect(task.paused_at).to be_present
 
     expect { described_class.resume!(task, user: admin) }
-      .to have_enqueued_job(MaintenanceTaskRunJob).with(task.id)
+      .to have_enqueued_job(MaintenanceTaskRunJob).with(task.id, 2)
 
     expect(task.reload.state).to eq("running")
   end
