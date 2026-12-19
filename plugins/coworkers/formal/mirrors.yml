@@ -3,6 +3,27 @@
 # model names to this directory. When a hash goes stale, review the model, then
 # run `bin/formal-mirrors --update`.
 models:
+- model: CoworkersModel/ConflictResolutionTermination.lean
+  conformance:
+    mode: none
+    reason: The property combines ActiveRecord row locking, transactional state changes, wall-clock deadlines, and durable Active Job scheduling, so it is not a pure decision suitable for a fixture. Focused lifecycle specs cover early execution, re-recording after job loss, preserved expiry, terminal expiry, and duplicate idempotence.
+  mirrors:
+  - path: app/services/coworkers/chat_workspace_lifecycle.rb
+    owner: ChatWorkspaceLifecycle
+    method: record_conflict!
+    sha: 75b260828f9c05c2
+  - path: app/services/coworkers/chat_workspace_lifecycle.rb
+    owner: ChatWorkspaceLifecycle
+    method: resolve_pending_conflict!
+    sha: 381aa24ed5760a25
+  - path: app/services/coworkers/chat_workspace_lifecycle.rb
+    owner: ChatWorkspaceLifecycle
+    method: expire_conflict!
+    sha: 15fb21c1ccf99ff4
+  - path: app/jobs/coworkers/workspace_conflict_timeout_job.rb
+    owner: WorkspaceConflictTimeoutJob
+    method: perform
+    sha: 74fa1f238e4b2484
 - model: CoworkersModel/ReviewMemoryLifecycle.lean
   conformance:
     mode: none
