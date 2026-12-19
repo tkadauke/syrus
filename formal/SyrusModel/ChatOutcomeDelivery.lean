@@ -30,6 +30,8 @@ multiple assistant messages;
 cannot let a new retry instance remove the crashed turn's partial response;
 `before_event_wide_latest_selects_other_turn` shows why event ownership alone
 cannot select the completed response when another turn wrote a newer partial;
+`before_candidate_deleted_between_selection_and_delivery` shows why selecting
+a response before taking the event lock can deliver a deleted row;
 and `publication_failure_drops_outcome` records the still-open best-effort
 publication question -- the callback rescues an exception, leaving no event
 for any reconciler to find.
@@ -178,6 +180,51 @@ def flushAfterTerminal (state : DeliveryState) (visible : Nat) : Nat :=
 theorem terminal_event_rejects_late_flush (state : DeliveryState) (visible : Nat)
     (h : terminal state = true) : flushAfterTerminal state visible = visible := by
   simp [flushAfterTerminal, h]
+
+/-- State needed to model a success finalizer racing event-wide failure
+    cleanup. `referencedVisible` records whether a delivered event points to a
+    response that remains visible. -/
+structure CandidateRace where
+  state : DeliveryState
+  candidateVisible : Bool
+  referencedVisible : Bool
+  errorVisible : Bool
+  deriving DecidableEq, Repr
+
+def failCandidateLocked (race : CandidateRace) : CandidateRace :=
+  if terminal race.state then race else ⟨.failed, false, false, true⟩
+
+/-- Before the fix, success used a candidate selected outside the lock. -/
+def deliverStaleCandidate (selected : Bool) (race : CandidateRace) : CandidateRace :=
+  if terminal race.state then race
+  else if selected then ⟨.delivered, race.candidateVisible, race.candidateVisible, false⟩
+  else ⟨.failed, false, false, true⟩
+
+/-- The fixed success finalizer selects and validates the candidate while
+    holding the same event lock used by failure cleanup. -/
+def deliverCandidateLocked (race : CandidateRace) : CandidateRace :=
+  if terminal race.state then race
+  else if race.candidateVisible then ⟨.delivered, true, true, false⟩
+  else ⟨.failed, false, false, true⟩
+
+def candidateRace : CandidateRace := ⟨.enqueued, true, false, false⟩
+
+theorem before_candidate_deleted_between_selection_and_delivery :
+    let afterFailure := failCandidateLocked candidateRace
+    let afterSuccess := deliverStaleCandidate true afterFailure
+    afterSuccess.state = .delivered ∧ afterSuccess.referencedVisible = false := by
+  decide
+
+theorem failure_then_success_stays_visible_failure :
+    let result := deliverCandidateLocked (failCandidateLocked candidateRace)
+    result.state = .failed ∧ result.errorVisible = true ∧
+      result.referencedVisible = false := by
+  decide
+
+theorem success_then_failure_preserves_visible_delivery :
+    let result := failCandidateLocked (deliverCandidateLocked candidateRace)
+    result.state = .delivered ∧ result.referencedVisible = true := by
+  decide
 
 theorem before_terminal_changes :
     let delivered : Event := ⟨.delivered, 1, false⟩
