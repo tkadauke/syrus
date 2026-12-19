@@ -353,7 +353,7 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
       SyrusBrowser::SessionRegistry.session_factory = ->(_key) { browser_session }
       lease = RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "check mobile emulation")
       expect_any_instance_of(RuntimeControlLease).to receive(:record_input!).with(
-        hash_including("type" => "emulate", "preset" => "iphone-15-pro")
+        hash_including("type" => "emulate", "preset" => "iphone-15-pro"), sensitive: false
       ) do |record|
         expect(record.id).to eq(lease.id)
       end
