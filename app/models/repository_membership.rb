@@ -1,4 +1,6 @@
 class RepositoryMembership < ApplicationRecord
+  class LastAdminError < StandardError; end
+
   after_commit -> { App::DashboardChromeCache.invalidate_user!(user_id) }
   include ValidatesAgentProvider
 
@@ -19,5 +21,23 @@ class RepositoryMembership < ApplicationRecord
 
   def at_least?(tier)
     ROLE_RANK.fetch(role, -1) >= ROLE_RANK.fetch(tier.to_s, 0)
+  end
+
+  def update_role!(new_role)
+    repository.with_lock do
+      reload
+      raise LastAdminError if role == "admin" && new_role != "admin" && repository.repository_memberships.at_least("admin").count <= 1
+
+      update!(role: new_role)
+    end
+  end
+
+  def destroy_preserving_admin!
+    repository.with_lock do
+      reload
+      raise LastAdminError if role == "admin" && repository.repository_memberships.at_least("admin").count <= 1
+
+      destroy!
+    end
   end
 end

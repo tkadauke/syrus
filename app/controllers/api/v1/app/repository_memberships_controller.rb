@@ -47,12 +47,13 @@ module Api
             return
           end
 
-          if role != "admin" && last_admin?(repository, membership)
+          begin
+            membership.update_role!(role)
+          rescue RepositoryMembership::LastAdminError
             render_error("validation_failed", I18n.t("api.repository_memberships.change_last_admin"), status: :unprocessable_content)
             return
           end
 
-          membership.update!(role: role)
           render json: { membership: repository_membership_json(membership), message: I18n.t("api.repository_memberships.role_updated", role: role) }
         end
 
@@ -60,12 +61,13 @@ module Api
           repository = find_repository
           membership = repository.repository_memberships.find(params[:id])
 
-          if last_admin?(repository, membership)
+          begin
+            membership.destroy_preserving_admin!
+          rescue RepositoryMembership::LastAdminError
             render_error("validation_failed", I18n.t("api.repository_memberships.remove_last_admin"), status: :unprocessable_content)
             return
           end
 
-          membership.destroy!
           render json: { id: membership.id, message: I18n.t("api.repository_memberships.removed") }
         end
 
@@ -73,10 +75,6 @@ module Api
 
         def find_repository
           policy_scope(Repository).find(params[:repository_id])
-        end
-
-        def last_admin?(repository, membership)
-          membership.role == "admin" && repository.repository_memberships.at_least("admin").count <= 1
         end
 
         def target_user_from_params
