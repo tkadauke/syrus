@@ -48,7 +48,12 @@ module K8sCluster
       response = post_refresh(token_endpoint, oidc)
       raise RefreshError, "identity provider rejected the credential refresh" unless response.is_a?(Net::HTTPSuccess)
 
-      tokens = JSON.parse(response.body)
+      tokens = begin
+        JSON.parse(response.body)
+      rescue JSON::ParserError => e
+        raise TokenResponseUnknown,
+          "The identity provider may have rotated this credential but returned an unreadable response; paste a replacement kubeconfig (#{e.message})"
+      end
       persist_rotated_refresh_token!(credential, config, oidc, tokens["refresh_token"])
       oidc["id-token"] = tokens.fetch("id_token")
       rotated = YAML.dump(config)
