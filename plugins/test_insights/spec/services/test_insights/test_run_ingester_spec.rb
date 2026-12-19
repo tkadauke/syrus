@@ -100,7 +100,7 @@ RSpec.describe TestInsights::Ingester do
     # compute tier, which has no access to the search database.
     perform_enqueued_jobs(only: [ RefreshTestIdentitiesJob, IndexTestIdentitiesJob ]) { ingester.ingest! }
 
-    expect(TestInsights::SearchIndex.search("fail_0", user_id: repo.user_id).map { |row| row[:test_identity_id] }).to eq([ TestInsights::TestIdentity.find_by!(name: "fail_0").id ])
+    expect(TestInsights::SearchIndex.search("fail_0", user: repo.user).map { |row| row[:test_identity_id] }).to eq([ TestInsights::TestIdentity.find_by!(name: "fail_0").id ])
   end
 
   it "enqueues search indexing onto the indexing queue rather than writing inline" do

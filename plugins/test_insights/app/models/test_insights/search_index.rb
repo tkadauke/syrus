@@ -51,13 +51,16 @@ module TestInsights
         end
       end
 
-      def search(query, user_id:, limit: 20, snippet_start: "<mark>", snippet_end: "</mark>", snippet_tokens: 16)
+      def search(query, user:, limit: 20, snippet_start: "<mark>", snippet_end: "</mark>", snippet_tokens: 16)
+        repository_ids = Syrus::Host::RepositoryRecord.accessible_repository_ids_for(user).ids
+        return [] if repository_ids.empty?
+
+        repository_id_list = repository_ids.map(&:to_i).join(", ")
         binds = [
           bind(snippet_start.to_s),
           bind(snippet_end.to_s),
           bind(snippet_tokens.to_i),
-          bind(parse_fts_query(query)),
-          bind(user_id)
+          bind(parse_fts_query(query))
         ]
 
         limit_sql = ""
@@ -73,7 +76,7 @@ module TestInsights
               bm25(test_identity_fts) AS rank,
               snippet(test_identity_fts, -1, ?, ?, '...', ?) AS snippet
             FROM test_identity_fts
-            WHERE test_identity_fts MATCH ? AND user_id = ?
+            WHERE test_identity_fts MATCH ? AND repository_id IN (#{repository_id_list})
             ORDER BY rank ASC, last_seen_at DESC, test_identity_id DESC
             #{limit_sql}
           SQL
