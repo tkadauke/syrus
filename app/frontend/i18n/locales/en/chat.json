@@ -3429,5 +3429,13 @@
   "workspace_new_activity": "Workspace has new activity",
   "insertion_label": "Insertion",
   "insertion_position": "Inserted after {{after}}, before {{before}}",
-  "insertion_position_tail": "Inserted after {{after}} (end of chain)"
+  "insertion_position_tail": "Inserted after {{after}} (end of chain)",
+  "scoped_event_audit": {
+    "automation": "Automation",
+    "subject_checked": "{{subject}} checked",
+    "generic_checked": "Checked an update",
+    "no_update_needed": "No update needed",
+    "dismissal_reason": "Reason:",
+    "no_reason": "No reason recorded."
+  }
 }

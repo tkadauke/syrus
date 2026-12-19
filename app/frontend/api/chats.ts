@@ -516,6 +516,16 @@ export type ChatMessageItem = {
   cross_chat_bridge?: ChatCrossChatBridge | null
   client_idempotency_key?: string
   plugin_message?: { component: string; data?: unknown } | null
+  scoped_event_turn?: ChatScopedEventTurn | null
+}
+
+export type ChatScopedEventTurn = {
+  id: number
+  disposition: "active" | "delivered" | "dismissed" | "failed"
+  dismissal_reason: string | null
+  subject: { kind: "job" | "epic" | "workflow"; id: number; label: string; path: string } | null
+  created_at: string | null
+  dismissed_at: string | null
 }
 
 export type TruncatedChatMessageContent = {
@@ -612,6 +622,7 @@ export type ChatToolGroupCall = {
   // Nested subagent tool-call groups spawned by this call (e.g. an Agent/Task
   // invocation whose own Read/Bash/Grep calls interleave with its result).
   nested?: ChatToolGroupItem[]
+  scoped_event_turn?: ChatScopedEventTurn | null
 }
 
 export type ChatToolContextCall = { tool_name: string; input: unknown; result: unknown }
@@ -624,6 +635,13 @@ export type ChatToolGroupItem = {
   outcome_label?: string
   prominent?: boolean
   collapsed_by_default?: boolean
+  scoped_event_turn?: ChatScopedEventTurn | null
+}
+
+export type ChatScopedEventAuditItem = {
+  type: "scoped_event_audit"
+  event: ChatScopedEventTurn
+  items: Array<ChatRenderMessageItem | ChatToolGroupItem>
 }
 
 export type ChatRenderItem = ChatRenderMessageItem | ChatToolGroupItem

@@ -3429,5 +3429,13 @@
   "workspace_new_activity": "Spatium laboris novam actionem habet",
   "insertion_label": "Insertio",
   "insertion_position": "Insertum post {{after}}, ante {{before}}",
-  "insertion_position_tail": "Insertum post {{after}} (finis catenae)"
+  "insertion_position_tail": "Insertum post {{after}} (finis catenae)",
+  "scoped_event_audit": {
+    "automation": "Automatio",
+    "subject_checked": "{{subject}} inspectum",
+    "generic_checked": "Novitas inspecta",
+    "no_update_needed": "Nulla renovatio necessaria",
+    "dismissal_reason": "Causa:",
+    "no_reason": "Causa non relata."
+  }
 }
