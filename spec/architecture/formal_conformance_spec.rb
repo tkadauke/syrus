@@ -77,6 +77,18 @@ RSpec.describe "Formal conformance declarations" do
     expect(bad).to be_empty, bad.join("\n")
   end
 
+  it "points every interleaving model at an existing spec that uses the shared helper" do
+    bad = declared.select { |entry| entry.conformance.mode == "interleaving" }.flat_map do |entry|
+      spec = entry.spec_path && root.join(entry.spec_path)
+      problems = []
+      problems << "spec #{entry.spec_path.inspect} does not exist" unless spec&.file?
+      problems << "#{entry.spec_path} does not use run_concurrent_writers" if spec&.file? && !spec.read.include?("run_concurrent_writers")
+      problems << "has no `domain:` note describing the forced interleaving" if entry.conformance.domain.to_s.strip.empty?
+      problems.map { |problem| "#{label(entry)}: #{problem}" }
+    end
+    expect(bad).to be_empty, bad.join("\n")
+  end
+
   # A simulator model's input is exported from records, so how each field is
   # derived is as much part of the check as the comparison.
   it "names every simulator model's oracle model and how its input is exported" do
@@ -143,6 +155,13 @@ RSpec.describe "Formal conformance declarations" do
 
       expect(entry).to eq(Syrus::FormalMirrors::Conformance.pending)
       expect(entry.declared).to be(false)
+    end
+
+    it "reads interleaving as a known conformance mode" do
+      write_manifest("mode" => "interleaving", "spec" => "spec/models/thing_spec.rb", "domain" => "Two writers meet before lookup.")
+
+      expect(entry.mode).to eq("interleaving")
+      expect(Syrus::FormalMirrors::MODES).to include(entry.mode)
     end
 
     it "keeps the block when bin/formal-mirrors --update rewrites the hashes" do
