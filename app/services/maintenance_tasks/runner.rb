@@ -80,7 +80,7 @@ module MaintenanceTasks
         MaintenanceTaskRunJob.set(wait: next_batch_delay).perform_later(@task.id, @chain_token)
       end
     rescue StandardError => e
-      replacement_chain_token = fail_current_chain!(e, claim) if @task.persisted?
+      replacement_chain_token = fail_current_chain!(e, claim) if claim && @task.persisted?
       MaintenanceTaskRunJob.perform_later(@task.id, replacement_chain_token) if replacement_chain_token
       raise
     end
@@ -95,7 +95,7 @@ module MaintenanceTasks
         existing_claim = @task.checkpoint.to_h[CHECKPOINT_CLAIM_KEY].to_h
         if existing_claim.present?
           claim = existing_claim if existing_claim["owner"] == @claim_owner && existing_claim["chain_token"] == @chain_token
-          next
+          next if claim || existing_claim["chain_token"] == @chain_token || claim_owner_live?(existing_claim["owner"])
         end
 
         claim = {
@@ -124,6 +124,17 @@ module MaintenanceTasks
       stored["id"] == claim["id"] &&
         stored["chain_token"] == @chain_token &&
         checkpoint_after_id(task) == claim["after_id"]
+    end
+
+    def claim_owner_live?(owner)
+      SolidQueue::ClaimedExecution
+        .joins(:job, :process)
+        .where(solid_queue_jobs: { active_job_id: owner, finished_at: nil })
+        .exists?
+    rescue ActiveRecord::ActiveRecordError
+      # Queue state is a safety check. If it cannot be read, keep the existing
+      # claim rather than risk overlapping a batch that may still be running.
+      true
     end
 
     def fail_current_chain!(error, claim)
