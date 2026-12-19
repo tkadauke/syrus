@@ -101,6 +101,25 @@ RSpec.describe ResetJobs::Operation do
     expect(RunCheckpoint.where(job:)).to be_empty
   end
 
+  it "refuses a reset that becomes ineligible before destructive work begins" do
+    job = Factories.job_record(user:, repository:, state: "implemented", branch_name: "syrus/landing", pr_number: 13)
+    operation = described_class.new(job:, user:, reason: "Start clean", pending_action: action)
+
+    expect(described_class.preflight(job)).to be_nil
+    allow(job).to receive(:lock!).and_wrap_original do |original|
+      original.call
+      job.state = "landing"
+      job.clear_changes_information
+    end
+
+    expect { operation.call }.to raise_error(ArgumentError, /landing/i)
+    expect(client).not_to have_received(:close_pull_request)
+    expect(client).not_to have_received(:delete_branch)
+    expect(client).not_to have_received(:delete_ref)
+    expect(WorkflowWorkspace).not_to have_received(:cleanup_for)
+    expect(job.reload).to have_attributes(state: "implemented", pr_number: 13, branch_name: "syrus/landing")
+  end
+
   it "returns a Job with an unsatisfied dependency to blocked without starting work" do
     prerequisite = Factories.job_record(user:, repository:, state: "failed", issue_number: 42)
     job = Factories.job_record(user:, repository:, state: "failed", issue_number: 43)

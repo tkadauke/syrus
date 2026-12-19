@@ -37,17 +37,33 @@ module ResetJobs
     end
 
     def call
-      raise ArgumentError, self.class.preflight(job) if self.class.preflight(job)
+      refuse_if_ineligible!
       cancel_and_supersede!
-      remove_remote_state!
-      remove_local_state!
-      restart!
+
+      Job.transaction do
+        # LandingQueueProcessor serializes its final admission decision on
+        # this row. Hold the same fence through every irreversible remote
+        # write so landing cannot begin after this eligibility check. Lock an
+        # Epic parent first because the reset transition refreshes its rollup.
+        job.epic&.lock!
+        job.lock!
+        refuse_if_ineligible!
+
+        remove_remote_state!
+        remove_local_state!
+        restart!
+      end
       job.reload
     end
 
     private
 
     attr_reader :job, :user, :reason, :pending_action
+
+    def refuse_if_ineligible!
+      refusal = self.class.preflight(job)
+      raise ArgumentError, refusal if refusal
+    end
 
     def cancel_and_supersede!
       active_units = WorkUnits::Ownership.active_units_for_job(job)
@@ -84,15 +100,9 @@ module ResetJobs
     end
 
     def restart!
-      # Epic before Job (NY40): resetting the Job refreshes its Epic. Then
-      # reloaded as with_lock would.
-      Job.transaction do
-        Lineage.lock!(job)
-        job.reload(lock: true)
-        job.update!(pr_number: nil, branch_name: nil, branch_deleted_at: Time.current,
-          closure_reason: nil, landed_sha: nil)
-        job.reset_from_scratch!
-      end
+      job.update!(pr_number: nil, branch_name: nil, branch_deleted_at: Time.current,
+        closure_reason: nil, landed_sha: nil)
+      job.reset_from_scratch!
     end
 
     def reset_artifacts
