@@ -32,7 +32,11 @@ RSpec.describe Syrus::Plugin::TestKit do
   it "supports explicit inclusion without registering shared examples twice" do
     host = Class.new { include Syrus::Plugin::TestKit }
 
-    expect(host.ancestors).to include(Syrus::Plugin::TestKit::Helpers, Syrus::Plugin::TestKit::Matchers)
+    expect(host.ancestors).to include(
+      Syrus::Plugin::TestKit::Helpers,
+      Syrus::Plugin::TestKit::Matchers,
+      ConcurrentWriterHelper
+    )
   end
 
   it "loads a plugin directory into an isolated registry and restores the host registry" do
