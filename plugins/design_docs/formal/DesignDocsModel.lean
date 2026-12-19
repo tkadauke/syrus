@@ -1,3 +1,4 @@
 import DesignDocsModel.SuggestionAccept
 import DesignDocsModel.AcceptOriginal
+import DesignDocsModel.CanonicalUpdateRevision
 import DesignDocsModel.Conformance
