@@ -35,9 +35,10 @@ describe("RecoveryCard", () => {
       />
     )
     expect(screen.getByText("None of the previously failing test identities passed after repair.")).toBeVisible()
+    fireEvent.click(screen.getByText("Execution details"))
     expect(screen.getByText("frontend — renders recovery")).toBeVisible()
     expect(screen.getByText("worker timeout")).toBeVisible()
-    expect(screen.getByText("Workflow 9")).not.toBeVisible()
+    expect(screen.getByText("Workflow WF-9")).toBeVisible()
   })
 
   it("labels an unnamed excluded infrastructure failure through i18n", () => {
@@ -57,6 +58,7 @@ describe("RecoveryCard", () => {
         })}
       />
     )
+    fireEvent.click(screen.getByText("Execution details"))
     expect(screen.getByText("Infrastructure execution failure")).toBeVisible()
   })
 
@@ -169,7 +171,7 @@ describe("RecoveryCard", () => {
     expect(screen.getByRole("button", { name: "Retry in a fresh session" })).toBeEnabled()
   })
 
-  it("shows provenance and disables actions without permission", () => {
+  it("shows recovery history and disables actions without permission", () => {
     render(
       <RecoveryCard
         command={command()}
@@ -186,12 +188,98 @@ describe("RecoveryCard", () => {
         })}
       />
     )
+    expect(screen.getByRole("heading", { name: "Recovery history" })).toBeVisible()
     expect(screen.getByText(/Operator · job page/)).toBeVisible()
     expect(screen.getByRole("button", { name: "Repair with guidance" })).toBeDisabled()
     expect(screen.getByText(/do not have permission/)).toBeVisible()
   })
 
-  it("presents operator-only recovery as status without opening a retry dialog", () => {
+  it("presents operator-directed recovery with an eligible implementation retry", () => {
+    const recoveryCommand = command()
+    render(
+      <RecoveryCard
+        command={recoveryCommand}
+        payload={payload({
+          recovery_decision: {
+            kind: "undeclared",
+            headline: "Operator decision needed",
+            recommended_action: "operator_only",
+            mode: "operator_only",
+            explanation: "No recovery is declared for this failure.",
+            guidance: "required",
+            evidence: { source_workflow_id: 68251, failure_classification: "undeclared" }
+          },
+          recovery_action: null,
+          retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/restart" }
+        })}
+      />
+    )
+
+    expect(screen.getByRole("heading", { name: "Automatic recovery stopped" })).toBeVisible()
+    expect(screen.getByText(/Syrus will not retry it automatically/)).toBeVisible()
+    expect(screen.getByText("Affected workflow: WF-68251")).toBeVisible()
+    expect(screen.getByText("Available options")).toBeVisible()
+    expect(screen.queryByText(/Recommended next step/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Operator decision needed" })).not.toBeInTheDocument()
+    expect(screen.queryByText("This recovery action is not currently available.")).not.toBeInTheDocument()
+    expect(screen.queryByText(/Decision: Operator decision needed/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Recovery history" })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry with ..." }))
+    fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Try a fresh implementation." } })
+    fireEvent.click(screen.getAllByRole("button", { name: "Retry with ..." }).at(-1)!)
+    expect(recoveryCommand.mutate).toHaveBeenCalledWith(
+      { method: "post", path: "/restart", body: { retry_context: "Try a fresh implementation." } },
+      expect.any(Object)
+    )
+  })
+
+  it("explains when operator-directed recovery has no available action", () => {
+    render(
+      <RecoveryCard
+        command={command()}
+        payload={payload({
+          recovery_decision: {
+            kind: "undeclared",
+            recommended_action: "operator_only",
+            mode: "operator_only",
+            explanation: "No recovery is declared for this failure.",
+            evidence: {}
+          },
+          recovery_action: null,
+          retry_implementation_action: null
+        })}
+      />
+    )
+
+    expect(screen.getByText("No recovery option is available for this failure.")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Retry with ..." })).not.toBeInTheDocument()
+  })
+
+  it("explains permission-disabled operator-directed recovery", () => {
+    render(
+      <RecoveryCard
+        command={command()}
+        payload={payload({
+          can_write: false,
+          recovery_decision: {
+            kind: "undeclared",
+            recommended_action: "operator_only",
+            mode: "operator_only",
+            explanation: "No automatic recovery is declared.",
+            evidence: {}
+          },
+          retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/restart" }
+        })}
+      />
+    )
+
+    expect(screen.getByText(/do not have permission/)).toBeVisible()
+    expect(screen.getByRole("button", { name: "Retry with ..." })).toBeDisabled()
+    expect(screen.queryByText("No recovery option is available for this failure.")).not.toBeInTheDocument()
+  })
+
+  it("renders only recorded interventions as recovery history", () => {
     render(
       <RecoveryCard
         command={command()}
@@ -201,20 +289,18 @@ describe("RecoveryCard", () => {
             headline: "Operator decision needed",
             recommended_action: "operator_only",
             mode: "operator_only",
-            explanation: "No recovery is declared for this failure.",
-            guidance: "required",
-            evidence: {}
+            explanation: "No automatic recovery is declared.",
+            evidence: { source_workflow_id: 12 }
           },
-          recovery_action: null,
-          retry_implementation_action: { key: "retry_implementation", label: "Retry", path: "/restart" }
+          recovery_timeline: [{ id: 2, action: "retry_implementation", actor: "Operator", actor_type: "operator", origin: "job_page" }]
         })}
       />
     )
 
-    expect(screen.getByText("No recovery is declared for this failure.")).toBeVisible()
-    expect(screen.queryByRole("button", { name: "Operator decision needed" })).not.toBeInTheDocument()
-    expect(screen.getByText("Operator decision needed", { selector: "span" })).toBeVisible()
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Recovery history" })).toBeVisible()
+    expect(screen.getByText("retry implementation")).toBeVisible()
+    expect(screen.queryByText(/Original execution/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Decision: Operator decision needed/)).not.toBeInTheDocument()
   })
 
   it("keeps recovery evidence visible and explains a temporary work blocker", () => {
@@ -243,6 +329,7 @@ describe("RecoveryCard", () => {
     )
 
     expect(screen.getByText("A required check still fails.")).toBeVisible()
+    fireEvent.click(screen.getByText("Execution details"))
     expect(screen.getByText("spec/services/retry_spec.rb")).toBeVisible()
     expect(screen.getByRole("button", { name: "Repair with guidance" })).toBeDisabled()
     expect(screen.getByText("Available after WF-987 finishes.")).toBeVisible()

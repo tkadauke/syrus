@@ -24,9 +24,12 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   const [dialogOpen, setDialogOpen] = useState(false)
   const decision = payload.actions.recovery_decision
   if (!decision || !["failed", "blocked", "cancelled"].includes(payload.job.state)) return null
+  const operatorDirected = decision.recommended_action === "operator_only"
   const action =
     payload.actions.recovery_action ||
-    (decision.mode === "failed_step"
+    (operatorDirected
+      ? payload.actions.retry_implementation_action
+      : decision.mode === "failed_step"
       ? payload.actions.retry_failed_step_action
       : decision.mode === "implementation"
         ? payload.actions.retry_implementation_action
@@ -37,7 +40,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   )
   const timeline = payload.actions.recovery_timeline ?? []
   const resumesCapturedSession = ["resume", "answer_question"].includes(decision.recommended_action)
-  const nonActionable = ["operator_only", "wait"].includes(decision.recommended_action)
+  const nonActionable = decision.recommended_action === "wait"
   const required = decision.guidance === "required"
   const prefill = [
     decision.guidance && decision.guidance !== "required" && decision.guidance !== "optional" ? decision.guidance : null,
@@ -45,60 +48,66 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   ]
     .filter(Boolean)
     .join("\n\n")
-  const actionLabel = t(ACTION_KEYS[decision.recommended_action])
+  const actionLabel = operatorDirected && action ? t("retry_with") : t(ACTION_KEYS[decision.recommended_action])
   const blocker = decision.mode === "failed_step" ? payload.actions.retry_failed_step_blocker : null
+  const workflowLabel = decision.evidence.source_workflow_id ? `WF-${decision.evidence.source_workflow_id}` : null
 
   return (
     <Section.Root className="border-l-4 border-l-warning-border" data-testid="job-recovery-card">
       <div className="flex flex-col gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-warning-text">{t("recovery_eyebrow")}</p>
-          <h2 className="mt-1 text-lg font-semibold text-text-primary">{decision.headline || t(`recovery_title_${decision.kind}`)}</h2>
-          <p className="mt-2 text-sm text-text-secondary">{decision.explanation}</p>
+          <h2 className="mt-1 text-lg font-semibold text-text-primary">
+            {operatorDirected ? t("recovery_operator_title") : decision.headline || t(`recovery_title_${decision.kind}`)}
+          </h2>
+          <p className="mt-2 text-sm text-text-secondary">{operatorDirected ? t("recovery_operator_explanation") : decision.explanation}</p>
+          {operatorDirected && workflowLabel ? <p className="mt-3 text-sm font-medium text-text-secondary">{t("recovery_affected_workflow", { workflow: workflowLabel })}</p> : null}
         </div>
-        {failures.length ? <EvidenceList label={t("recovery_measured_failures")} values={failures} /> : null}
-        {inconclusive.length ? <EvidenceList label={t("recovery_excluded_failures")} values={inconclusive} /> : null}
-        <div>
-          <h3 className="text-sm font-semibold text-text-primary">{t("recovery_attempt_timeline")}</h3>
-          <ol className="mt-2 space-y-2 border-l border-border pl-4 text-sm">
-            <li className="text-text-secondary">{t("recovery_original_execution", { workflow: decision.evidence.source_workflow_id ?? "—" })}</li>
-            {timeline.map((item) => (
-              <li key={item.id}>
-                <span className="font-medium text-text-primary">{item.action.replaceAll("_", " ")}</span>
-                <span className="text-text-secondary">
-                  {" "}
-                  · {item.actor} · {item.origin.replaceAll("_", " ")}
-                </span>
-                {item.resulting_revision ? <code className="ml-2 text-xs">{item.resulting_revision.slice(0, 8)}</code> : null}
-                {item.reason || item.guidance ? <p className="mt-0.5 text-xs text-text-muted">{item.reason || item.guidance}</p> : null}
-              </li>
-            ))}
-            <li className="font-medium text-text-primary">
-              {t("recovery_terminal_decision", { decision: decision.headline || t(`recovery_title_${decision.kind}`) })}
-            </li>
-          </ol>
-        </div>
+        {timeline.length ? (
+          <div>
+            <h3 className="text-sm font-semibold text-text-primary">{t("recovery_history")}</h3>
+            <ol className="mt-2 space-y-2 border-l border-border pl-4 text-sm">
+              {timeline.map((item) => (
+                <li key={item.id}>
+                  <span className="font-medium text-text-primary">{item.action.replaceAll("_", " ")}</span>
+                  <span className="text-text-secondary">
+                    {" "}
+                    · {item.actor} · {item.origin.replaceAll("_", " ")}
+                  </span>
+                  {item.resulting_revision ? <code className="ml-2 text-xs">{item.resulting_revision.slice(0, 8)}</code> : null}
+                  {item.reason || item.guidance ? <p className="mt-0.5 text-xs text-text-muted">{item.reason || item.guidance}</p> : null}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
         <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm font-medium text-text-primary">{t("recovery_next_step", { action: actionLabel })}</p>
+          <p className="text-sm font-medium text-text-primary">
+            {operatorDirected ? t("recovery_available_options") : t("recovery_next_step", { action: actionLabel })}
+          </p>
           {nonActionable ? (
             <span className="text-sm font-medium text-text-secondary">{actionLabel}</span>
           ) : (
-            <Button disabled={!action || command.isPending} onClick={() => setDialogOpen(true)} variant="primary">
+            <Button disabled={!payload.actions.can_write || !action || command.isPending} onClick={() => setDialogOpen(true)} variant="primary">
               {actionLabel}
             </Button>
           )}
         </div>
         {blocker && payload.actions.can_write ? (
           <p className="text-xs text-text-muted">{blocker.message}</p>
+        ) : !payload.actions.can_write ? (
+          <p className="text-xs text-text-muted">{t("recovery_action_permission_disabled")}</p>
         ) : !action ? (
-          <p className="text-xs text-text-muted">{t(payload.actions.can_write ? "recovery_action_unavailable" : "recovery_action_permission_disabled")}</p>
+          <p className="text-xs text-text-muted">{t(operatorDirected ? "recovery_operator_no_action" : "recovery_action_unavailable")}</p>
         ) : null}
         <details className="text-xs text-text-muted">
           <summary className="cursor-pointer">{t("recovery_execution_details")}</summary>
-          <div className="mt-2 space-y-1">
-            {decision.evidence.source_workflow_id ? <p>{t("recovery_workflow", { workflow: decision.evidence.source_workflow_id })}</p> : null}
+          <div className="mt-2 space-y-2">
+            {workflowLabel ? <p>{t("recovery_workflow", { workflow: workflowLabel })}</p> : null}
             {decision.evidence.source_revision ? <p>{t("recovery_revision", { revision: decision.evidence.source_revision })}</p> : null}
             {decision.evidence.failure_classification ? <p>{decision.evidence.failure_classification}</p> : null}
+            {failures.length ? <EvidenceList label={t("recovery_measured_failures")} values={failures} /> : null}
+            {inconclusive.length ? <EvidenceList label={t("recovery_excluded_failures")} values={inconclusive} /> : null}
           </div>
         </details>
       </div>
