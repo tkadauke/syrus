@@ -137,6 +137,7 @@ RSpec.describe "API: /api/v1/app/notifications", type: :request do
     expect(AppUserChannel).to have_received(:broadcast_to).with(
       user,
       hash_including(
+        "v" => ApiVersion::CURRENT,
         "type" => "notification_read",
         "unread_count" => 0,
         "payload" => hash_including(
@@ -163,6 +164,7 @@ RSpec.describe "API: /api/v1/app/notifications", type: :request do
     expect(AppUserChannel).to have_received(:broadcast_to).with(
       user,
       hash_including(
+        "v" => ApiVersion::CURRENT,
         "type" => "notification_read",
         "unread_count" => 0,
         "payload" => hash_including(
