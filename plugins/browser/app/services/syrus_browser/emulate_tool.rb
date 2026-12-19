@@ -18,6 +18,7 @@ module SyrusBrowser
   # reach the same upstream tool, so they behave identically.
   class EmulateTool < BrowserTool
     tool_name "browser_emulate"
+    requires_input_lease!
 
     UPSTREAM_TOOL = "browser_run_code_unsafe".freeze
     STATE_MARKER = "SYRUS_EMULATION_B64:".freeze
@@ -104,16 +105,16 @@ module SyrusBrowser
     class << self
       def call(server_context:, **params)
         patch = build_patch(params)
-        context = SessionContext.resolve(server_context)
-        session = SessionRegistry.fetch(context.session_key)
-        response = session.call_tool(name: UPSTREAM_TOOL, arguments: { "code" => script_for(patch) })
-        result = translate(response)
-        return result if result.error?
+        with_browser_session(server_context, params) do |_context, session|
+          response = session.call_tool(name: UPSTREAM_TOOL, arguments: { "code" => script_for(patch) })
+          result = translate(response)
+          next result if result.error?
 
-        state = extract_state(result)
-        return error("browser_emulate could not confirm the emulation state; the browser did not run it") unless state
+          state = extract_state(result)
+          next error("browser_emulate could not confirm the emulation state; the browser did not run it") unless state
 
-        MCP::Tool::Response.new([ { type: "text", text: summarize(state) } ])
+          MCP::Tool::Response.new([ { type: "text", text: summarize(state) } ])
+        end
       rescue InvalidArguments => e
         error(e.message)
       rescue SessionContext::NoActiveSessionError => e

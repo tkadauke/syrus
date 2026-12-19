@@ -3,6 +3,7 @@ require "mcp"
 module SyrusBrowser
   class ResizeTool < BrowserTool
     tool_name "browser_resize"
+    requires_input_lease!
 
     MAX_DIMENSION = EmulateTool::MAX_DIMENSION
 
