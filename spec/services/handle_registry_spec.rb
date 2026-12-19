@@ -30,6 +30,35 @@ RSpec.describe HandleRegistry do
       .to raise_error(ActiveRecord::RecordInvalid, /Handle has already been taken/)
   end
 
+  it "does not release a handle that was retired while release waited for its row lock" do
+    owner = Factories.user
+    record = owner.handle_record
+    allow(record).to receive(:with_lock) do |&block|
+      record.update_columns(owner_type: nil, owner_id: nil)
+      block.call
+    end
+    allow(Handle).to receive(:find_by).with(owner: owner).and_return(record)
+
+    described_class.release!(owner: owner)
+
+    expect(Handle.find(record.id)).to be_reserved
+  end
+
+  it "does not rename a handle that was retired while rename waited for its row lock" do
+    owner = Factories.user
+    record = owner.handle_record
+    retired_handle = record.handle
+    allow(record).to receive(:with_lock) do |&block|
+      record.update_columns(owner_type: nil, owner_id: nil)
+      block.call
+    end
+    allow(Handle).to receive(:find_by!).with(owner: owner).and_return(record)
+
+    expect { described_class.rename!(owner: owner, handle: "reissued") }
+      .to raise_error(ActiveRecord::RecordNotFound)
+    expect(Handle.find(record.id)).to have_attributes(handle: retired_handle, owner: nil)
+  end
+
   it "adds a numeric suffix when the generated handle is already claimed" do
     first = Factories.user(email_address: "same@example.com")
     second = Factories.user(email_address: "same@elsewhere.example")
