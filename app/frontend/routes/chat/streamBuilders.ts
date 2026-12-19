@@ -6,7 +6,7 @@
 // systemMessages parsers), and the small grouping/anchor predicates. Pure over
 // the shared utils, systemMessages, and chat types; imported back by the
 // MessageStream components.
-import type { ChatMessageItem, ChatRenderItem, ChatToolGroupCall, ChatToolGroupItem } from "../../api/chats"
+import type { ChatMessageItem, ChatRenderItem, ChatScopedEventAuditItem, ChatToolGroupCall, ChatToolGroupItem } from "../../api/chats"
 import type { ChatStreamItem } from "./streamTypes"
 import { contentInput, contentRecord, dayDividerLabel, sameLocalDay } from "./utils"
 import { structuredTool, systemMessage } from "./systemMessages"
@@ -131,6 +131,9 @@ function renderChatMessagesUnmeasured(messages: ChatMessageItem[], cache?: ChatR
     const message = messages[messageIndex]
     const messageRevision = sequence[messageIndex].revision
     messageRevisions.set(message.id, messageRevision)
+    if (messageIndex > startIndex && messages[messageIndex - 1]?.scoped_event_turn?.id !== message.scoped_event_turn?.id) {
+      lastGroupByParentKey.set(ROOT_KEY, null)
+    }
     if (
       (message.pending_action_retired && message.pending_action_retirement_hides_message) ||
       (message.role === "tool_result" && retiredToolUseIds.has(toolResultRefIdFor(message) || ""))
@@ -166,7 +169,8 @@ function renderChatMessagesUnmeasured(messages: ChatMessageItem[], cache?: ChatR
         // tool_result message that never carries pending_action doesn't
         // clobber it back to null.
         pending_action: message.pending_action ?? null,
-        nested: []
+        nested: [],
+        scoped_event_turn: message.scoped_event_turn ?? null
       }
       callRevisionParts.set(message.id, [messageRevision])
 
@@ -176,7 +180,7 @@ function renderChatMessagesUnmeasured(messages: ChatMessageItem[], cache?: ChatR
         lastGroup.calls.push(call)
         group = lastGroup
       } else {
-        group = { type: "tool_group", tool, calls: [call] }
+        group = { type: "tool_group", tool, calls: [call], scoped_event_turn: message.scoped_event_turn ?? null }
         container.push(group)
         lastGroupByParentKey.set(parentKey, group)
       }
@@ -286,6 +290,44 @@ function renderChatMessagesUnmeasured(messages: ChatMessageItem[], cache?: ChatR
     fullRebuild: startIndex === 0
   }
   return reconciled
+}
+
+export function collapseDismissedScopedEventTurns(messages: ChatMessageItem[], items: ChatRenderItem[]): Array<ChatRenderItem | ChatScopedEventAuditItem> {
+  const messagesByEvent = new Map<number, ChatMessageItem[]>()
+  for (const message of messages) {
+    const event = message.scoped_event_turn
+    if (!event) continue
+    messagesByEvent.set(event.id, [...(messagesByEvent.get(event.id) ?? []), message])
+  }
+
+  const collapsible = new Map<number, NonNullable<ChatMessageItem["scoped_event_turn"]>>()
+  for (const [eventId, eventMessages] of messagesByEvent) {
+    const event = eventMessages[0]?.scoped_event_turn
+    if (!event || event.disposition !== "dismissed") continue
+    const hasAttentionArtifact = eventMessages.some((message, index) =>
+      Boolean(message.pending_action) ||
+      message.role === "assistant" ||
+      (message.role === "system" && index > 0) ||
+      (message.role === "tool_result" && contentRecord(message.content)?.is_error === true)
+    )
+    if (!hasAttentionArtifact) collapsible.set(eventId, event)
+  }
+
+  const itemEventId = (item: ChatRenderItem) => item.scoped_event_turn?.id
+  const emitted = new Set<number>()
+  const collapsed: Array<ChatRenderItem | ChatScopedEventAuditItem> = []
+  for (const item of items) {
+    const eventId = itemEventId(item)
+    const event = eventId ? collapsible.get(eventId) : undefined
+    if (!event) {
+      collapsed.push(item)
+      continue
+    }
+    if (emitted.has(event.id)) continue
+    emitted.add(event.id)
+    collapsed.push({ type: "scoped_event_audit", event, items: items.filter((candidate) => itemEventId(candidate) === event.id) })
+  }
+  return collapsed
 }
 
 function earliestChangedMessage(previous: Array<{ id: number; revision: string }>, next: Array<{ id: number; revision: string }>) {
