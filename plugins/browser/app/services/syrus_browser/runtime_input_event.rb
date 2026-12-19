@@ -21,7 +21,8 @@ module SyrusBrowser
         { "click" => Click, "pointer" => Pointer, "touch" => Pointer,
           "fill" => Fill, "text" => Fill, "type" => Fill,
           "hover" => Hover, "keyboard" => Keyboard, "key" => Keyboard,
-          "drag" => Drag, "drop" => Drop, "upload" => Upload }
+          "drag" => Drag, "drop" => Drop, "upload" => Upload,
+          "resize" => Resize, "emulate" => Emulate }
       end
     end
 
@@ -124,6 +125,16 @@ module SyrusBrowser
     class Upload < RuntimeInputEvent
       def tool = FileUploadTool
       def arguments = { paths: event["paths"] }.compact
+    end
+
+    class Resize < RuntimeInputEvent
+      def tool = ResizeTool
+      def arguments = { width: event["width"], height: event["height"] }
+    end
+
+    class Emulate < RuntimeInputEvent
+      def tool = EmulateTool
+      def arguments = event.except("type").symbolize_keys
     end
 
     class Unknown < RuntimeInputEvent

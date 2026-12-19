@@ -28,7 +28,7 @@ its own `Session`, wrapping one `MCP::Client` connection reused across every
 tool call so a multi-step flow sees the same page Playwright left it in
 (`SessionRegistry`, keyed by `SessionContext#session_key`).
 
-`runtime_input` is a deprecated compatibility adapter, not a second browser
+`runtime_input` is a compatibility adapter, not a second browser
 input engine. It delegates target-based click, fill, hover, keyboard, drag,
 drop, and upload events to these same Playwright-backed tools and recognizes
 the same Runtime Control Lease. Stable refs come from semantic inspection.
@@ -42,6 +42,16 @@ Shift, and Meta pressed around it, and a target-less paste is inserted into
 the focused element through Playwright's keyboard. Keyboard events carry held
 modifiers as a Playwright chord such as `Control+Shift+S`. These paths check
 and record the same input lease as the target-based tools.
+
+The adapter is also the provider-neutral mutation path for Browser's advertised
+viewport capabilities. With an active input lease, send
+`{"type":"resize","width":390,"height":844}` for an exact CSS-pixel viewport,
+or `{"type":"emulate",...}` with the same fields documented by
+`browser_emulate`. Resize dimensions must be integers from 1 through 10,000;
+missing, fractional, non-positive, and larger values are rejected without
+changing the browser. Repeating a valid request is an idempotent success. Use
+`runtime_inspect` and `runtime_snapshot` afterward for structural and visual
+read-back.
 
 **Protocol: streamable HTTP MCP, spoken by the same binary.** `@playwright/mcp`
 already ships two transports for the identical tool surface: stdio (the
