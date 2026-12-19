@@ -2,15 +2,14 @@ require "rails_helper"
 
 # An "approve once" authority (an invocation-duration lease) is bound to the
 # capability, operation, effects and the argument fingerprint of the call the
-# owner saw. The fingerprint does not name the tool, so a second tool sharing
-# the operation is admitted by the same lease when its arguments normalize the
-# same way.
+# owner saw. Each tool on a surface has its own operation, so a second tool
+# cannot spend the lease even when its arguments normalize the same way.
 RSpec.describe "Invocation authority binding" do
   def coworker_descriptor(tool_name)
     McpToolRegistry.entries(surface: :coworker).find { |entry| entry.tool_name == tool_name }.descriptor
   end
 
-  it "admits a sibling tool of the same operation under a lease approved for another tool" do
+  it "does not admit a sibling tool under a lease approved for another tool" do
     owner = Factories.user
     role = AgentRole::COWORKER_CHAT
     context = { subject_selector_type: "agent", subject_selector_id: "42", agent_id: 42, role: }
@@ -26,7 +25,8 @@ RSpec.describe "Invocation authority binding" do
       descriptor: sibling, owner:, role:, resource_scope: {}, context:, arguments:
     )
 
-    expect(result).to be_authorized
-    expect(result.lease).to eq(lease)
+    expect(result).not_to be_authorized
+    expect(result.lease).to be_nil
+    expect(lease.reload.used_count).to eq(0)
   end
 end

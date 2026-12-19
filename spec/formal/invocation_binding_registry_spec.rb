@@ -8,18 +8,12 @@ require "rails_helper"
 #   the owner did not see. `audit_only` lists the reviewed exceptions.
 # * Separated: no two tools of one surface share a capability operation, so a
 #   lease approved for one tool cannot admit another on equal arguments.
-#   `shared_operations` lists the reviewed exceptions.
+#   This assertion is strict: there are no reviewed exceptions.
 RSpec.describe "InvocationBinding registry premises" do
   # Arguments that only travel to the owner's own confirmation card as audit
   # text: the card shows what the agent sent, and the operator confirms that.
   let(:audit_only) do
     { "request_workflow_outcome_override" => %w[diagnosis reason remediation_attempted] }
-  end
-
-  # NY61: the coworker surface's list_chats and read_chat_messages share
-  # chats.read_shared/access_scoped_chats@v1 (InvocationBinding.before_shared_operation).
-  let(:shared_operations) do
-    { [ :coworker, "chats.read_shared/access_scoped_chats@v1" ] => %w[list_chats read_chat_messages] }
   end
 
   def sample(schema, depth = 0)
@@ -74,6 +68,6 @@ RSpec.describe "InvocationBinding registry premises" do
       .transform_values { |entries| entries.map(&:tool_name).uniq.sort }
       .select { |_key, tools| tools.size > 1 }
 
-    expect(shared).to eq(shared_operations)
+    expect(shared).to be_empty
   end
 end
