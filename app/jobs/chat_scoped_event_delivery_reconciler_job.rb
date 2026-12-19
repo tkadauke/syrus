@@ -26,9 +26,12 @@ class ChatScopedEventDeliveryReconcilerJob < ApplicationJob
     recovered = 0
     recent_job_transitions.find_each(batch_size: RECOVERY_BATCH_SIZE) do |transition|
       job = transition.subject
-      next unless ChatJobOutcome.for(job:, transition:)
-
       recovered += 1 if ChatJobOutcome.publish!(job:, transition:).any?
+    rescue StandardError => error
+      Rails.logger.error(
+        "[ChatScopedEventDeliveryReconcilerJob] job outcome recovery failed " \
+          "job_id=#{job.id} transition_id=#{transition.id}: #{error.class}: #{error.message}"
+      )
     end
 
     Syrus::Metrics.counter(:syrus_chat_job_outcomes_recovered_total).increment(by: recovered) if recovered.positive?
@@ -38,7 +41,7 @@ class ChatScopedEventDeliveryReconcilerJob < ApplicationJob
   def recent_job_transitions
     StateTransition
       .where(subject_type: Job.polymorphic_name, created_at: RECOVERY_WINDOW.ago..)
-      .includes(:subject)
+      .includes(subject: :repository)
       .order(:id)
   end
 end
