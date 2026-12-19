@@ -87,4 +87,20 @@ RSpec.describe "deterministic Job outcome chat delivery" do
     expect(ChatScopedEvent.count).to eq(1)
     expect(ChatWakeup.count).to eq(1)
   end
+
+  it "deduplicates the transition notification and after-commit outcome publication" do
+    chat = ChatSession.create!(user: user, repository: repository)
+    associate(chat, "notification-dedupe")
+    job.notify_job_implemented_on_transition = true
+
+    job.mark_implemented!
+
+    expect(chat.scoped_events.where(job: job).count).to eq(1)
+    expect(chat.scoped_events.sole).to have_attributes(
+      source_kind: "job_implemented",
+      delivery_kind: "deterministic",
+      delivery_state: "enqueued"
+    )
+    expect(ChatWakeup.where(chat_session: chat).count).to eq(1)
+  end
 end
