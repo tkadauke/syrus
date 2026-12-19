@@ -17,7 +17,7 @@ class Coworkers::ReviewContext < Syrus::Host::Record
   scope :retention_candidates, -> {
     joins(:run)
       .where.not(persistence_state: "tombstoned")
-      .where(runs: { state: Run::TERMINAL_STATES })
+      .where.not(runs: { state: Syrus::Host::RunRecord::ACTIVE_STATES })
   }
 
   before_destroy :remove_live_workspace

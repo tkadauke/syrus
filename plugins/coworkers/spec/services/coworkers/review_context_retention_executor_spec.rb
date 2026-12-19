@@ -59,14 +59,16 @@ RSpec.describe Coworkers::ReviewContextRetentionExecutor do
     expect { described_class.new(definition).call }.to change { context.reload.persistence_state }.to("tombstoned")
   end
 
-  it "does not tombstone a context while its review Run is active" do
-    run.update!(state: "running")
+  it "does not tombstone a context while its review Run is queued or running" do
     context = create_context(Coworkers::ReviewWorkspace.path_for(run))
 
-    result = described_class.new(definition).call
+    %w[queued running].each do |state|
+      run.update!(state:)
+      result = described_class.new(definition).call
 
-    expect(result.deleted_count).to eq(0)
-    expect(context.reload.persistence_state).to eq("prepared")
+      expect(result.deleted_count).to eq(0)
+      expect(context.reload.persistence_state).to eq("prepared")
+    end
   end
 
   it "refuses to delete an unrelated directory and preserves its recovery pointer" do
