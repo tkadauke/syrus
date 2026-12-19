@@ -3114,7 +3114,18 @@ describe("dismissed scoped event audit rows", () => {
     event.disposition = "dismissed"
     event.dismissal_reason = "Nothing changed."
     event.dismissed_at = "2026-12-19T12:01:00Z"
-    currentPayload = chatPayload({ messages: eventMessages() })
+    currentPayload = chatPayload({
+      messages: eventMessages(),
+      agent_questions: [
+        {
+          id: 5,
+          chat_scoped_event_id: event.id,
+          questions: [{ question: "Should the operator intervene?", options: null, multiple: false }],
+          asked_at: "2026-12-19T12:00:30Z",
+          app_answer_path: "/api/v1/app/chats/8/agent_questions/5/answer"
+        }
+      ]
+    })
     act(() => {
       actionCableSubscriptions
         .find((subscription) => subscription.params.channel === "ChatChannel")
@@ -3123,6 +3134,22 @@ describe("dismissed scoped event audit rows", () => {
           resource: "chat",
           id: 8,
           changed: ["messages", "scoped_event_turn"],
+          payload: { action: "invalidate" }
+        })
+    })
+
+    expect(await screen.findByText("Automation prompt")).toBeInTheDocument()
+    expect(screen.queryByTestId("scoped-event-audit-41")).not.toBeInTheDocument()
+
+    currentPayload = chatPayload({ messages: eventMessages(), agent_questions: [] })
+    act(() => {
+      actionCableSubscriptions
+        .find((subscription) => subscription.params.channel === "ChatChannel")
+        ?.mixin.received({
+          type: "updated",
+          resource: "chat",
+          id: 8,
+          changed: ["agent_questions"],
           payload: { action: "invalidate" }
         })
     })
