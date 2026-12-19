@@ -16,6 +16,7 @@ RSpec.describe ChatTurnAutoRetryReconciler do
       sender_user_id: user.id,
       created_at: message_created_at
     )
+    chat.begin_turn_for!(message)
     [ chat, message ]
   end
 
@@ -113,14 +114,16 @@ RSpec.describe ChatTurnAutoRetryReconciler do
   end
 
   it "does not schedule a retry while the original agent process is still live" do
-    chat, _message = create_stuck_chat
+    chat, message = create_stuck_chat
     SpawnedProcess.create!(
+      chat_session: chat,
       kind: "agent",
       command: "claude --print",
       workdir: chat.workspace_root.to_s,
       hostname: "worker-1",
       started_at: 90.seconds.ago,
-      pid: 1234
+      pid: 1234,
+      resource_attribution: { "chat_turn_message_id" => message.id }
     )
 
     expect {
@@ -128,6 +131,39 @@ RSpec.describe ChatTurnAutoRetryReconciler do
     }.not_to change(ChatTurnAutoRetryAttempt, :count)
 
     expect(chat.reload).to be_turn_in_flight
+  end
+
+  it "does not fail or retry a quiet wakeup turn while its attributed agent is live" do
+    chat = ChatSession.create!(
+      user: user,
+      workspace_path: "/tmp/chat-turn-wakeup",
+      last_message_at: 2.minutes.ago
+    )
+    chat.messages.create!(role: "user", content: { "text" => "Earlier user turn" }, created_at: 1.hour.ago)
+    wakeup = chat.messages.create!(
+      role: "system",
+      content: { "text" => "Continue scheduled work", "requested_by" => "wakeup" },
+      created_at: 2.minutes.ago
+    )
+    chat.begin_turn_for!(wakeup)
+    SpawnedProcess.create!(
+      chat_session: chat,
+      kind: "agent",
+      command: "codex exec",
+      workdir: "/worker/runtime/chat-#{chat.id}",
+      hostname: "worker-1",
+      started_at: 90.seconds.ago,
+      pid: 1234,
+      resource_attribution: { "chat_turn_message_id" => wakeup.id }
+    )
+
+    expect {
+      described_class.sweep!
+    }.not_to change(ChatTurnAutoRetryAttempt, :count)
+
+    expect(chat.reload).to be_turn_in_flight
+    expect(chat.current_turn_message_id).to eq(wakeup.id)
+    expect(chat.messages.where(role: "system", content: { "text" => "Agent turn failed." })).to be_empty
   end
 
   it "does not schedule a retry while the original ChatTurnJob is still pending" do
@@ -261,12 +297,6 @@ RSpec.describe ChatTurnAutoRetryReconciler do
         performed_at: (18 - index).minutes.ago
       )
     end
-    turn_message = chat.messages.create!(
-      role: "system",
-      content: { "text" => "Confirmed.", "source" => "pending_action_outcome" },
-      created_at: 3.minutes.ago
-    )
-    chat.begin_turn_for!(turn_message)
     chat.update!(last_message_at: 2.minutes.ago, turn_in_flight: true)
 
     expect {

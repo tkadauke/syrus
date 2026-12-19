@@ -170,6 +170,7 @@ RSpec.describe ReapOrphanedSpawnedProcessesJob do
     user = Factories.user(claude_oauth_token: "oat-test")
     chat = ChatSession.create!(user: user, workspace_path: "/tmp/chat-reaper-failed")
     message = chat.messages.create!(role: "user", content: { "text" => "This turn crashed" }, created_at: 20.seconds.ago)
+    chat.begin_turn_for!(message)
     fixture(hostname: "dead-pod-xyz", workdir: chat.workspace_root.to_s, started_at: 15.seconds.ago)
     stub_live_hosts("live-pod")
 
@@ -193,11 +194,12 @@ RSpec.describe ReapOrphanedSpawnedProcessesJob do
   it "marks stale unanswered chat turns as failed when no spawned process exists" do
     user = Factories.user(claude_oauth_token: "oat-test")
     chat = ChatSession.create!(user: user, workspace_path: "/tmp/chat-reaper-stale")
-    chat.messages.create!(
+    message = chat.messages.create!(
       role: "user",
       content: { "text" => "This turn vanished before starting an agent process" },
       created_at: 3.hours.ago
     )
+    chat.begin_turn_for!(message)
     stub_live_hosts("live-pod")
 
     described_class.perform_now
