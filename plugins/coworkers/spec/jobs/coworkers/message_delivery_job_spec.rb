@@ -32,6 +32,18 @@ RSpec.describe Coworkers::MessageDeliveryJob do
     expect(sender_chat.reload).not_to be_turn_in_flight
   end
 
+  it "holds both coworker locks while revalidating and posting a claimed delivery" do
+    sender, = create_coworker(name: "Maya", handle: "maya-locked-delivery")
+    receiver, = create_coworker(name: "Rin", handle: "rin-locked-delivery")
+    expect(Coworkers::OperationLock).to receive(:with_many)
+      .with(match_array([ sender, receiver ]), wait: 30).and_yield
+
+    described_class.perform_now(
+      sender.id, receiver.id, "Do not race deletion.",
+      { "origin_turn_id" => 42, "hop_count" => 1 }
+    )
+  end
+
   it "queues delivery behind a receiver turn already in flight" do
     sender, = create_coworker(name: "Maya", handle: "maya")
     receiver, receiver_chat = create_coworker(name: "Rin", handle: "rin")

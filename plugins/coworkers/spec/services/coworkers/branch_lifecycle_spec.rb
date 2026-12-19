@@ -102,6 +102,15 @@ RSpec.describe Coworkers::BranchLifecycle do
     }.to raise_error(ActiveRecord::RecordInvalid)
   end
 
+  it "does not mutate the archived workspace when deletion is repeated with a stale record" do
+    chat = ChatSession.create!(user: owner, title: "Maya")
+    Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
+    archived = lifecycle.archive!
+
+    expect { lifecycle.archive! }.to raise_error(ActiveRecord::RecordNotFound)
+    expect(remote.branches).to contain_exactly(archived)
+  end
+
   it "reports every active chat blocker without changing identity or refs" do
     active = ChatSession.create!(user: owner, title: "Active", turn_in_flight: true)
     queued = ChatSession.create!(user: owner, title: "Queued")
