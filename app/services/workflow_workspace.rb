@@ -252,16 +252,18 @@ class WorkflowWorkspace
       return false
     end
 
-    undurable_run = new(workflow).send(:undurable_successful_mutation_run)
-    if undurable_run
-      Rails.logger.warn("[WorkflowWorkspace] cleanup deferred for Workflow ##{workflow.id}: successful mutation Run ##{undurable_run.id} has no verified durable checkpoint, published branch, or descendant source snapshot")
-      return false
-    end
-
     p = path_for(workflow)
     scratch = scratch_path_for(workflow)
     agent_home = data_root.join("agent_homes", "jobs", workflow.job_id.to_s)
     lock_file = nil
+
+    # The durability gate keeps a workspace whose commits exist nowhere else.
+    # Only the workspace can hold such commits: with none on this data root
+    # there is nothing here to lose (and the check itself would run git in a
+    # directory that does not exist). The scratch tree is derived data, so it
+    # goes even when the workspace has to stay -- a deferred workspace used to
+    # keep tens of gigabytes of grader checkouts beside it for good.
+    undurable_run = new(workflow).send(:undurable_successful_mutation_run) if p.exist?
 
     if p.exist? || scratch.exist?
       lock_file = acquire_exclusive_lock(workflow)
@@ -271,6 +273,12 @@ class WorkflowWorkspace
       end
     end
 
+    if undurable_run
+      remove_scratch!(scratch)
+      Rails.logger.warn("[WorkflowWorkspace] cleanup deferred for Workflow ##{workflow.id}: successful mutation Run ##{undurable_run.id} has no verified durable checkpoint, published branch, or descendant source snapshot")
+      return false
+    end
+
     Rails.logger.info("[WorkflowWorkspace] cleanup start for Workflow ##{workflow.id} at #{p}")
 
     # rm_rf unlinks the lock file's path along with the rest of the
@@ -278,10 +286,7 @@ class WorkflowWorkspace
     # close it below — POSIX keeps an unlinked-but-open inode alive.
     ImmutableSourceCheckoutOverlay.unmounts_under(p, log: ->(message) { Rails.logger.info(message) }) if p.exist?
     FileUtils.rm_rf(p.to_s) if p.exist?
-    if scratch.exist?
-      ImmutableSourceCheckoutOverlay.unmounts_under(scratch, log: ->(message) { Rails.logger.info(message) })
-      FileUtils.rm_rf(scratch.to_s)
-    end
+    remove_scratch!(scratch)
     FileUtils.rm_rf(agent_home.to_s) if agent_home.exist?
     # The lock lives beside the workspace now, so removing the workspace no
     # longer removes it. Unlink the path while still holding the fd -- POSIX
@@ -307,6 +312,14 @@ class WorkflowWorkspace
       lock_file.close
     end
   end
+
+  def self.remove_scratch!(scratch)
+    return unless scratch.exist?
+
+    ImmutableSourceCheckoutOverlay.unmounts_under(scratch, log: ->(message) { Rails.logger.info(message) })
+    FileUtils.rm_rf(scratch.to_s)
+  end
+  private_class_method :remove_scratch!
 
   # Non-blocking acquire, held by the caller across the actual rm_rf: if
   # a ProcessRunner-held shared flock is present, LOCK_EX|LOCK_NB fails
