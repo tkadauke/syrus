@@ -7,6 +7,10 @@ answer wins. `NotFound` is final: it stops the chain. `Unavailable`,
 `Unsupported` and `UnknownRevision` fall through to the next provider, as
 does any other error. If nobody answers, the last error stands.
 
+That core behavior is proved for arbitrary provider lists by
+`SyrusModel.RepositoryContentChain`; this plugin model relies on that theorem
+and models the mirror-specific premise that its own `NotFound` is truthful.
+
 So a replica's `NotFound` must mean the commit is known and really lacks the
 path. The mirror service (Go, `plugins/git_mirror/container`) checks the
 commit first (`revisionRepo`, `unknown_revision` when it is not fetched), and

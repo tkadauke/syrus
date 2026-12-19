@@ -36,7 +36,8 @@ models:
 - model: S3BackupDestinationModel/Replication.lean
   conformance:
     mode: none
-    reason: >
+    reason: side_effect
+    note: >
       This is a stateful protocol over S3 multipart side effects, a streamed
       remote read-back, exception handling, and a lease-token compare-and-set
       supplied by local_backups. There is no pure decision function to fixture.
