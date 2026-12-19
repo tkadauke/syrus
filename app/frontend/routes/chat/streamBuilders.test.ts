@@ -66,26 +66,51 @@ describe("renderChatMessages tool grouping", () => {
     ["visible response", { disposition: "dismissed", role: "assistant" }],
     ["pending action", { disposition: "dismissed", pending_action: { id: 2 } }],
     ["tool failure", { disposition: "dismissed", toolError: true }]
-  ] as Array<[string, { disposition?: string; role?: ChatMessageItem["role"]; pending_action?: { id: number }; toolError?: boolean }]>)
-  ("keeps %s scoped-event work expanded", (_label, condition) => {
-    const event = { ...dismissedEvent, disposition: (condition.disposition || _label) as typeof dismissedEvent.disposition }
-    const role = condition.role || "system"
-    const message = { type: "message", id: 1, role, content: { text: "Outcome" }, text: "Outcome", bookmarkable: false, scoped_event_turn: event,
-      pending_action: condition.pending_action as ChatMessageItem["pending_action"] } as ChatMessageItem
-    const messages = condition.toolError
-      ? [message, toolUse(2, { toolUseId: "bad", toolName: "read_job", scoped_event_turn: event }), toolResult(3, { toolUseId: "bad", isError: true, scoped_event_turn: event })]
-      : [message]
+  ] as Array<[string, { disposition?: string; role?: ChatMessageItem["role"]; pending_action?: { id: number }; toolError?: boolean }]>)(
+    "keeps %s scoped-event work expanded",
+    (_label, condition) => {
+      const event = { ...dismissedEvent, disposition: (condition.disposition || _label) as typeof dismissedEvent.disposition }
+      const role = condition.role || "system"
+      const message = {
+        type: "message",
+        id: 1,
+        role,
+        content: { text: "Outcome" },
+        text: "Outcome",
+        bookmarkable: false,
+        scoped_event_turn: event,
+        pending_action: condition.pending_action as ChatMessageItem["pending_action"]
+      } as ChatMessageItem
+      const messages = condition.toolError
+        ? [
+            message,
+            toolUse(2, { toolUseId: "bad", toolName: "read_job", scoped_event_turn: event }),
+            toolResult(3, { toolUseId: "bad", isError: true, scoped_event_turn: event })
+          ]
+        : [message]
 
-    expect(collapseDismissedScopedEventTurns(messages, renderChatMessages(messages)).some((item) => item.type === "scoped_event_audit")).toBe(false)
-  })
+      expect(collapseDismissedScopedEventTurns(messages, renderChatMessages(messages)).some((item) => item.type === "scoped_event_audit")).toBe(false)
+    }
+  )
 
   it.each([
     ["agent question", toolUse(2, { toolUseId: "question", toolName: "ask_user_question", scoped_event_turn: dismissedEvent })],
     ["structured warning", toolResult(2, { toolUseId: "warning", content: { warning: "Operator review required" }, scoped_event_turn: dismissedEvent })],
-    ["JSON-encoded warning", toolResult(2, { toolUseId: "json-warning", content: JSON.stringify({ warnings: ["Check this result"] }), scoped_event_turn: dismissedEvent })],
+    [
+      "JSON-encoded warning",
+      toolResult(2, { toolUseId: "json-warning", content: JSON.stringify({ warnings: ["Check this result"] }), scoped_event_turn: dismissedEvent })
+    ],
     ["attention flag", toolResult(2, { toolUseId: "attention", content: { needs_attention: true }, scoped_event_turn: dismissedEvent })]
   ])("keeps dismissed scoped-event work expanded for a %s", (_label, attentionMessage) => {
-    const prompt = { type: "message", id: 1, role: "system", content: { text: "Outcome" }, text: "Outcome", bookmarkable: false, scoped_event_turn: dismissedEvent } satisfies ChatMessageItem
+    const prompt = {
+      type: "message",
+      id: 1,
+      role: "system",
+      content: { text: "Outcome" },
+      text: "Outcome",
+      bookmarkable: false,
+      scoped_event_turn: dismissedEvent
+    } satisfies ChatMessageItem
     const messages = [prompt, attentionMessage]
 
     expect(collapseDismissedScopedEventTurns(messages, renderChatMessages(messages)).some((item) => item.type === "scoped_event_audit")).toBe(false)
