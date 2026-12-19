@@ -39,7 +39,7 @@
       "simulator": [],
       "status": "done",
       "done_by": "OneRecord",
-      "notes": "before_two_records exhibits the unserialized lookup/create race; after_every_interleaving proves every completed serialized writer schedule leaves at most one non-quorum record carrying both signals."
+      "notes": "before_two_records exhibits the unserialized lookup/create race; at_most_one_after_every_interleaving and after_every_interleaving prove for arbitrary serialized schedules that there is never more than one non-quorum record and that it carries both signals once both writers finish."
     }
   ],
   "needs_you": []
