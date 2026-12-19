@@ -5,9 +5,9 @@
 models:
 - model: MainBranchHealthModel/OneRecord.lean
   conformance:
-    mode: none
-    reason: concurrency
-    note: The model proves the lock protocol over all writer interleavings; the model spec exercises the concurrent Ruby protocol directly.
+    mode: interleaving
+    spec: spec/models/main_branch_health/health_check_spec.rb
+    domain: The spec forces both Ruby writers to pause before their lookup and verifies that the lock preserves one merged record.
   mirrors:
   - path: app/models/main_branch_health/health_check.rb
     owner: HealthCheck
