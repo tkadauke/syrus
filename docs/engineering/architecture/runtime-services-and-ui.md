@@ -33,6 +33,15 @@ or patch TanStack Query data and remains correct after reload if an event was
 missed. Solid Cache accelerates reads but is not workflow truth. Channel code
 lives in `app/channels/` and `app/frontend/lib/cable.ts`.
 
+Application events delivered to the web or desktop API consumers carry the
+same top-level `v` as JSON API responses. This includes global user events and
+the resource-scoped Job and Chat streams, so a client never applies an event
+from an incompatible server contract. Internal Action Cable protocols, such as
+local-daemon dispatch and runtime-control leases, are not JSON API envelopes;
+they are versioned with their owning protocol when compatibility requires it.
+An architecture spec keeps the server, web, desktop, and CLI JSON API constants
+equal.
+
 ## Browser surfaces
 
 Routes under `app/frontend/routes/` expose Dashboard and Job detail, Epics,

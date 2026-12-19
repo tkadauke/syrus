@@ -138,6 +138,7 @@ module Api
           AppUserChannel.broadcast_to(
             Current.user,
             {
+              v: ApiVersion::CURRENT,
               type: "notification_read",
               unread_count: unread_count,
               payload: {
