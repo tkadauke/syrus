@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/app/admin/runs/:run_id/transcript", type: :request do
-  let(:admin) { Factories.user }
+  let(:admin) { Factories.user(admin: true) }
   let(:non_admin) do
     admin
-    Factories.user
+    Factories.user(admin: false)
   end
   let(:job) { Factories.job(user: admin) }
   let(:run) { job.initial_run }
@@ -49,6 +49,20 @@ RSpec.describe "API: /api/v1/app/admin/runs/:run_id/transcript", type: :request 
 
     expect(response).to have_http_status(:forbidden)
     expect(parse_body.dig("error", "code")).to eq("forbidden")
+  end
+
+  it "403s invocation tokens even when their owner is an admin", :skip_sign_in do
+    chat = ChatSession.create!(user: admin)
+
+    [
+      McpInvocationContext.issue_for_app_run(run),
+      McpInvocationContext.issue_for_app_chat(chat)
+    ].each do |token|
+      get "/api/v1/app/admin/runs/#{run.id}/transcript", headers: { "Authorization" => "Bearer #{token}" }
+
+      expect(response).to have_http_status(:forbidden)
+      expect(parse_body.dig("error", "code")).to eq("forbidden")
+    end
   end
 
   it "returns summary and paginated events for admin users" do

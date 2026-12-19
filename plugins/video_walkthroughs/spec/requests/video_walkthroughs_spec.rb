@@ -55,6 +55,18 @@ RSpec.describe "API: /api/v1/app video walkthroughs", type: :request do
   end
 
   describe "POST /api/v1/app/chats/:chat_id/video_walkthroughs" do
+    it "does not let a chat invocation token upload to another accessible chat", :skip_sign_in do
+      other_chat = ChatSession.create!(user: user)
+      token = McpInvocationContext.issue_for_app_chat(chat)
+
+      post "/api/v1/app/chats/#{other_chat.id}/video_walkthroughs",
+           params: { file: upload_file },
+           headers: { "Authorization" => "Bearer #{token}" }
+
+      expect(response).to have_http_status(:forbidden)
+      expect(VideoWalkthroughs::Walkthrough.count).to eq(0)
+    end
+
     it "creates the walkthrough, persists the note on the row, and enqueues analysis with just the id" do
       sign_in_as(user)
 

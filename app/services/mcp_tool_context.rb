@@ -86,6 +86,9 @@ class McpToolContext
       run:                    run,
       allowed_memory_scopes:  [ "repository" ],
       allowed_repository_ids: [ run.job.repository_id ].compact,
+      allowed_job_ids:        [ run.job_id ],
+      allowed_workflow_ids:   [ run.workflow_id ],
+      allowed_run_ids:        [ run.id ],
       interactive: false,
       **contributed
     )
