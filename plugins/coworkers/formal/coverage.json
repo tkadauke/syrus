@@ -8,6 +8,23 @@
   ],
   "items": [
     {
+      "id": "coworker-deletion-safe",
+      "area": "coworkers",
+      "title": "Deleted coworkers never act again and archived chats keep their identity",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "a claimed delivery using a coworker record loaded before deletion",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "CoworkersModel/DeletionSafety.lean",
+      "notes": "all_interleavings_safe proves over every finite interleaving of an enqueued delivery, background run, branch operation, and two deletions that no work starts after deletion; work already running blocks deletion and a claimed delivery reloads and stops. delete_idempotent proves repeated deletion is a no-op, and archived_identity_is_original proves history retains the deleted coworker's snapshot. before_claimed_delivery_posts_after_delete is the stale-object counterexample. Assumes database/advisory-lock exclusion, durable queue inspection, atomic branch/database transitions, and HandleRegistry retirement; focused Ruby specs cover those effects."
+    },
+    {
       "id": "coworker-retry-finalizes-own-output",
       "area": "coworkers",
       "title": "Every attempt that reaches persistence finalizes its own output",
