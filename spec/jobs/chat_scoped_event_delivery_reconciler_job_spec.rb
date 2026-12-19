@@ -63,6 +63,34 @@ RSpec.describe ChatScopedEventDeliveryReconcilerJob do
     expect(ChatScopedEvent.where(dedupe_key: "job-transition:#{transition.id}")).to be_empty
   end
 
+  it "continues recovering and delivering events after one outcome recovery fails" do
+    repository = Factories.repository(user: user)
+    failed_job = Factories.job_record(user: user, repository: repository, state: "implemented")
+    recovered_job = Factories.job_record(user: user, repository: repository, state: "implemented")
+    associate(failed_job, repository, "failed-recovery")
+    associate(recovered_job, repository, "continued-recovery")
+    failed_transition = StateTransition.create!(subject: failed_job, from_state: "running", to_state: "implemented",
+      source: "aasm", event_name: "mark_implemented")
+    recovered_transition = StateTransition.create!(subject: recovered_job, from_state: "running", to_state: "implemented",
+      source: "aasm", event_name: "mark_implemented")
+    pending_event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 13 },
+      delivery_kind: "deterministic", delivery_state: "pending", evaluator_state: "completed")
+    allow(ChatJobOutcome).to receive(:publish!).and_wrap_original do |method, **args|
+      raise ActiveRecord::ConnectionFailed, "publication failed" if args.fetch(:transition) == failed_transition
+
+      method.call(**args)
+    end
+
+    expect(Rails.logger).to receive(:error).with(
+      /job outcome recovery failed job_id=#{failed_job.id} transition_id=#{failed_transition.id}/
+    )
+
+    described_class.perform_now
+
+    expect(ChatScopedEvent.where(dedupe_key: "job-transition:#{recovered_transition.id}").count).to eq(1)
+    expect(pending_event.reload.delivery_state).to eq("enqueued")
+  end
+
   it "recreates one missing deterministic wakeup and remains idempotent" do
     event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 9 },
       delivery_kind: "deterministic", delivery_state: "pending", evaluator_state: "completed")
