@@ -167,7 +167,9 @@ class ChatScopedEvent < ApplicationRecord
 
   def mark_delivery_failed!(error)
     attributes = { delivery_state: "failed" }
-    attributes[:delivery_error] = error.to_s.safe_byteslice(0, 2_000) if has_attribute?(:delivery_error)
+    if has_attribute?(:delivery_error)
+      attributes[:delivery_error] = ToolPayloadRedactor.redact_text(error.to_s).safe_byteslice(0, 2_000)
+    end
     update!(attributes)
   end
 
