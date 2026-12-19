@@ -2358,13 +2358,15 @@ Telegram via **Settings → Connected Platforms**. Each linked identity stores
 the platform name, the platform's stable user identifier, and an optional
 display handle.
 
-The linking flow uses a short-lived signed token (valid 15 minutes). When the
-operator clicks **Connect** for a configured platform, Syrus generates a token
-and shows instructions — for Telegram, this means messaging the configured bot
-with `/start <token>`. Once the platform polling handler verifies and consumes
-the token, the UI updates automatically via an ActionCable event without
-requiring a page refresh. Operators can **Disconnect** any linked account at
-any time.
+The linking flow uses a platform-specific signed token that is valid for 15
+minutes and can be used only once. When the operator clicks **Connect** for a
+configured platform, Syrus generates a token and shows instructions — for
+Telegram, this means messaging the configured bot with `/start <token>`. A
+token cannot be used with a different platform. Once the platform polling
+handler verifies and consumes it, the UI updates automatically via an
+ActionCable event without requiring a page refresh. A platform identity already
+linked to another Syrus user cannot be moved; its current user must
+**Disconnect** it before it can be linked elsewhere with a fresh token.
 
 Platform buttons show as **Not yet available** when the instance administrator
 has not yet configured that platform integration. Administrators set each
