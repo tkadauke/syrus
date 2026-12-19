@@ -1100,8 +1100,10 @@ class ChatWorkspace
       return current
     end
 
+    assert_chat_owns_branch!(repository, current, branch)
+
     # Preserve any unpushed real commits on the active non-default branch.
-    @git.run("push", url, "#{current}:refs/heads/#{current}", chdir: path.to_s, env: @env)
+    @git.push_owned_branch(url, branch: current, chdir: path.to_s, env: @env)
 
     # Snapshot uncommitted work (git status --porcelain includes untracked;
     #    .gitignored files like node_modules are excluded, so deps aren't backed
@@ -1113,6 +1115,20 @@ class ChatWorkspace
 
     push_wip_snapshot!(url, path)
     current
+  end
+
+  def assert_chat_owns_branch!(repository, current, recorded)
+    unless current == recorded
+      raise GitRunner::BranchOwnershipError,
+            "refusing to push #{current}: this chat owns only #{recorded}"
+    end
+
+    branch_job = Job.find_by(repository_id: repository.id, branch_name: current)
+    return unless branch_job
+    return if branch_job.linked_chat_id == @chat_session.id && branch_job.coding?
+
+    raise GitRunner::BranchOwnershipError,
+          "refusing to push #{current}: this chat does not hold that Job's Coding Mode claim"
   end
 
   # For default-branch chat work, never push `HEAD:refs/heads/<default>`.
