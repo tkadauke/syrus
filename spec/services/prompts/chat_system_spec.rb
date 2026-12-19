@@ -776,6 +776,18 @@ RSpec.describe Prompts::ChatSystem do
       described_class.new(repository: repo, chat_session: chat, current_message: message).to_s
     end
 
+    it "collects an optional plugin suffix separately from system sections" do
+      provider = injector("standing context")
+      provider.define_singleton_method(:chat_prompt_suffix) do |chat_session:, repository:, message: nil|
+        "FINAL TURN CHECKLIST"
+      end
+      register(provider)
+
+      prompt = described_class.new(repository: repo, chat_session: chat)
+      expect(prompt.to_s).to include("standing context")
+      expect(prompt.plugin_prompt_suffix).to eq("FINAL TURN CHECKLIST")
+    end
+
     # A plugin whose tools this chat cannot call should not spend prompt budget
     # describing them.
     it "skips a provider that returns nothing for this chat" do

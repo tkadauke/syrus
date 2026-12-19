@@ -118,7 +118,7 @@ module Coworkers
     end
 
     def prompt
-      <<~TEXT.strip
+      Coworkers::PromptProtocol.wrap(<<~TEXT)
         You are running an unattended background task as a persistent coworker.
 
         #{job.issue_body.presence || job.issue_title}

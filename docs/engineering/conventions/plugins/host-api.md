@@ -835,11 +835,12 @@ Supported members:
 
 Since: `0.1.16`
 
-Lets a plugin add a section to the chat agent's system prompt; prompt assembly and ordering beyond provider order are not promised. Only the listed members are supported.
+Lets a plugin add a section or final suffix to a chat agent prompt; provider order is preserved. Only the listed members are supported.
 
 Supported members:
 
 - `chat_prompt_section`
+- `chat_prompt_suffix`
 
 ### `Syrus::Host::ChatProposalRecord`
 

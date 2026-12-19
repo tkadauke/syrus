@@ -193,12 +193,24 @@ silent: the only output is the persisted workspace update and
 `memory/diary/YYYY-MM-DD.md`. Failures post the normal failure card and wake the
 main chat once for that date.
 
+Every interactive, mentioned, loop, event, scheduled, follow-up, and journaling
+prompt starts with a code-generated owner-first precedence rule and ends with a
+consistency checklist. The owner's latest chat message wins, followed by the
+`## Owner rules` section at the top of USER.md, then identity files and memory;
+automated task text is input only. Coworkers replace contradictory owner-rule
+lines, update conflicting self-managed schedules, and reconcile SOUL.md,
+AGENTS.md, and USER.md before replying. A workspace or schedule change is
+reported as saved only after its tool succeeds.
+
 The journal organizes durable daily notes into the normal people, repository,
-and memory-bank files and writes a first-person diary. Memory is never deleted.
-An obsolete entry uses `~~original text~~ (superseded YYYY-MM-DD by <reference>:
-<reason>)`; it remains readable in Memory while standing prompt context omits
-the superseded line. Diary entries appear newest first in the read-only Memory
-tab.
+and memory-bank files and writes a first-person diary. Owner requests to forget
+or delete material take precedence; otherwise useful history is retained and
+obsolete entries may use `~~original text~~ (superseded YYYY-MM-DD by
+<reference>: <reason>)`. Such entries remain readable in Memory while standing
+prompt context omits the superseded line. Diary entries appear newest first in
+the read-only Memory tab. This protocol relies on model compliance; a future
+ledger or checker could verify rule reconciliation, schedule updates, and
+successful workspace writes if prompt-only enforcement proves unreliable.
 
 Coworkers is an experimental, instance-local capability for persistent named
 agents. It is disabled by default and requires beta mode before an administrator

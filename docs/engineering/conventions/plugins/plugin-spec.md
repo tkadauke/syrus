@@ -235,7 +235,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::ChatPayloadContributor` (since 0.1.16) — Declarative plugin point a plugin includes to contribute; the contribution hooks it documents are the contract and host dispatch is not promised. Only the listed members are supported.
 - `Syrus::Host::ChatPendingActionRecord` (since 0.1.16) — Pending chat-action persistence used by permission and coworker plugins; only the listed queries, scopes and checkpoint vocabulary are public. Only the listed members are supported. Supported members: `NONTERMINAL_CHECKPOINT_STATES`, `none`, `pending`, `where`.
 - `Syrus::Host::ChatPendingActions` (since 0.1.16) — Reads chat pending actions; creation, confirmation, and state transitions are not promised. Supported members: `pending`, `where`.
-- `Syrus::Host::ChatPromptInjector` (since 0.1.16) — Lets a plugin add a section to the chat agent's system prompt; prompt assembly and ordering beyond provider order are not promised. Only the listed members are supported. Supported members: `chat_prompt_section`.
+- `Syrus::Host::ChatPromptInjector` (since 0.1.16) — Lets a plugin add a section or final suffix to a chat agent prompt; provider order is preserved. Only the listed members are supported. Supported members: `chat_prompt_section`, `chat_prompt_suffix`.
 - `Syrus::Host::ChatProposalRecord` (since 0.1.16) — Queries chat proposals joined to their chat session; columns beyond the join and filters are not promised. Chat is planned to become a plugin, so this contract may move with it. Only the listed members are supported. Supported members: `joins`, `where`.
 - `Syrus::Host::ChatProvider` (since 0.1.16) — Marks a class as a chat provider a plugin supplies for the chat agent loop; turn orchestration, queueing and session persistence are not promised. Only the listed members are supported.
 - `Syrus::Host::ChatProviderBase` (since 0.1.16) — Bases chat-provider classes plugins contribute alongside an agent provider; only subclassing is promised. Only the listed members are supported. Supported members: `new`.
@@ -672,4 +672,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 154486 bytes (UTF-8, including this line).
+Size: 154473 bytes (UTF-8, including this line).

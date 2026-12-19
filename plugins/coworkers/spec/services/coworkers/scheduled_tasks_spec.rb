@@ -445,9 +445,17 @@ RSpec.describe "Coworker scheduled tasks" do
     travel_to(Time.utc(2026, 11, 4, 1, 0)) do
       chat.messages.create!(role: "user", content: { "text" => "We decided something." }, skip_turn_trigger: true,
                             created_at: Time.utc(2026, 11, 3, 12))
-      expect(WorkUnits::Launcher).to receive(:start!).with(workflow, prompt: include(
-        "private nightly journaling for 2026-11-03", "CHAT-#{chat.id}", "memory/diary/2026-11-03.md"
-      ))
+      expect(WorkUnits::Launcher).to receive(:start!) do |received_workflow, prompt:|
+        expect(received_workflow).to eq(workflow)
+        expect(prompt).to include(
+          "private nightly journaling for 2026-11-03", "CHAT-#{chat.id}", "memory/diary/2026-11-03.md",
+          "Owner-first instruction precedence", "Before your final reply", "own schedule prompts"
+        )
+        expect(prompt.index("Owner-first instruction precedence")).to be < prompt.index("private nightly journaling")
+        expect(prompt).to end_with(Coworkers::PromptProtocol::CHECKLIST)
+        expect(prompt.downcase).not_to include("never delete", "never rewrite")
+        workflow
+      end
 
       result = ScheduledTasks::Fire.new(journaling).call
       expect(result).to be_fired
