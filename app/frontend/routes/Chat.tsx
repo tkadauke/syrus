@@ -180,7 +180,14 @@ import { collapseDismissedScopedEventTurns, createChatRenderCache, injectTempora
 import { useMarkedRender } from "../lib/performanceMarkers"
 import type { MobileChatTab, WorkspaceTab } from "./chat/workspaceTabs"
 import { hasTabAttention, useWorkspaceTabAttention, workspaceTabBadge, type TabAttentionMap } from "./chat/workspaceTabAttention"
-import { countIncomingVisibleMessages, formatMessageTimestamp, formatMessageTimestampExact, isAgentActive, isLowPrioritySystemMessage, retryTextByMessageId } from "./chat/messageDisplay"
+import {
+  countIncomingVisibleMessages,
+  formatMessageTimestamp,
+  formatMessageTimestampExact,
+  isAgentActive,
+  isLowPrioritySystemMessage,
+  retryTextByMessageId
+} from "./chat/messageDisplay"
 import {
   availableWorkspaceTabs,
   clampWorkspaceWidth,
@@ -712,7 +719,10 @@ function ScopedEventAuditRow({ event, prefix, children }: { event: NonNullable<C
   const timestamp = event.created_at ? formatMessageTimestamp(event.created_at, timeZone) : null
 
   return (
-    <section className="min-w-0 rounded-lg border border-gray-200 bg-gray-50/70 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-300" data-testid={`scoped-event-audit-${event.id}`}>
+    <section
+      className="min-w-0 rounded-lg border border-gray-200 bg-gray-50/70 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-300"
+      data-testid={`scoped-event-audit-${event.id}`}
+    >
       <button
         aria-controls={`scoped-event-details-${event.id}`}
         aria-expanded={expanded}
@@ -722,23 +732,37 @@ function ScopedEventAuditRow({ event, prefix, children }: { event: NonNullable<C
       >
         <ChevronIcon className={`h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`} />
         <span className="shrink-0 font-medium">{t("scoped_event_audit.automation")}</span>
-        <span aria-hidden="true" className="shrink-0">·</span>
+        <span aria-hidden="true" className="shrink-0">
+          ·
+        </span>
         <span className="min-w-0 truncate">
           {subject ? (
             <Link className="font-medium text-brand hover:underline" onClick={(event) => event.stopPropagation()} to={`${prefix}${subject.path}`}>
               {t("scoped_event_audit.subject_checked", { subject: subject.label })}
             </Link>
-          ) : t("scoped_event_audit.generic_checked")}
+          ) : (
+            t("scoped_event_audit.generic_checked")
+          )}
         </span>
-        <span aria-hidden="true" className="shrink-0">·</span>
+        <span aria-hidden="true" className="shrink-0">
+          ·
+        </span>
         <span className="shrink-0">{t("scoped_event_audit.no_update_needed")}</span>
-        {timestamp ? <time className="ml-auto shrink-0 text-xs text-gray-400 dark:text-gray-500" dateTime={event.created_at ?? undefined} title={formatMessageTimestampExact(event.created_at!, timeZone)}>{timestamp}</time> : null}
+        {timestamp ? (
+          <time
+            className="ml-auto shrink-0 text-xs text-gray-400 dark:text-gray-500"
+            dateTime={event.created_at ?? undefined}
+            title={formatMessageTimestampExact(event.created_at!, timeZone)}
+          >
+            {timestamp}
+          </time>
+        ) : null}
       </button>
       {expanded ? (
         <div className="space-y-4 border-t border-gray-200 p-3 dark:border-gray-700" id={`scoped-event-details-${event.id}`}>
           {children}
           <div className="rounded-md bg-gray-100 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-            <span className="font-medium">{t("scoped_event_audit.dismissal_reason")}</span>{" "}{event.dismissal_reason || t("scoped_event_audit.no_reason")}
+            <span className="font-medium">{t("scoped_event_audit.dismissal_reason")}</span> {event.dismissal_reason || t("scoped_event_audit.no_reason")}
           </div>
         </div>
       ) : null}
