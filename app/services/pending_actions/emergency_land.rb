@@ -22,6 +22,7 @@ module PendingActions
       errors.add(:payload, "repository_id is required for direct submission") if payload["job_id"].blank? && payload["repository_id"].blank?
       branch_name = GitBranchName.normalize(payload["branch_name"])
       errors.add(:payload, "branch_name is not a valid branch name") if branch_name.present? && !GitBranchName.valid?(branch_name)
+      errors.add(:payload, "head_sha is required") if payload["head_sha"].blank?
     end
 
     def action_detail
@@ -36,6 +37,7 @@ module PendingActions
     def presentation_detail
       [
         payload["branch_name"].presence&.then { |branch| "Branch: #{branch}" },
+        payload["head_sha"].presence&.then { |sha| "Confirmed head: #{sha}" },
         PRESENTATION_SKIPS_NOTICE
       ].compact.join("\n")
     end

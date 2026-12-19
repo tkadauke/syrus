@@ -60,6 +60,7 @@ module Mcp::Tools
           "job_id" => job&.id,
           "repository_id" => repository.id,
           "branch_name" => normalized_branch.presence || job&.branch_name || current_checkout_branch(chat_session, repository),
+          "head_sha" => confirmed_head_sha(chat_session, repository, job),
           "title" => title.to_s.strip.presence,
           "description" => description.to_s.strip.presence
         }
@@ -109,6 +110,15 @@ module Mcp::Tools
         ChatWorkspace.coding_checkout_snapshot(chat_session, repository)[:current_branch].presence
       rescue StandardError
         nil
+      end
+
+      def confirmed_head_sha(chat_session, repository, job)
+        if job
+          RepositoryContent.for(repository, user: job.user)
+            .resolve(job.branch_name, max_age: 0).id
+        else
+          ChatWorkspace.coding_checkout_snapshot(chat_session, repository)[:full_head_sha].presence
+        end
       end
 
       def pending_landing_action_for(chat_session, job, payload)

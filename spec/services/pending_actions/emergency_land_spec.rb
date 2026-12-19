@@ -14,18 +14,19 @@ RSpec.describe PendingActions::EmergencyLand do
   it "queues confirmed landing on the chat worker" do
     job = Factories.job_record(user: owner, repository: repository, state: "implemented", branch_name: "syrus/incident")
     action = chat_session.pending_actions.create!(action: "emergency_land", payload: {
-      "job_id" => job.id, "repository_id" => repository.id, "branch_name" => job.branch_name
+      "job_id" => job.id, "repository_id" => repository.id, "branch_name" => job.branch_name, "head_sha" => "a" * 40
     }, requested_by: "agent")
 
     expect { action.confirm!(user: owner) }.to have_enqueued_job(EmergencyLandConfirmJob).with(action.id)
     expect(action.reload).to be_confirming
     expect(action.execution_status).to eq("running")
+    expect(PendingActions::EmergencyLand.new(action).presentation_detail).to include("Confirmed head: #{"a" * 40}")
   end
 
   it "requires repository context for a direct checkout submission" do
     expect {
       chat_session.pending_actions.create!(action: "emergency_land",
-        payload: { "title" => "Incident fix", "description" => "Restore service" }, requested_by: "agent")
+        payload: { "title" => "Incident fix", "description" => "Restore service", "head_sha" => "a" * 40 }, requested_by: "agent")
     }.to raise_error(ActiveRecord::RecordInvalid, /repository_id is required for direct submission/)
   end
 end

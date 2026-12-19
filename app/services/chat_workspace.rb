@@ -192,6 +192,7 @@ class ChatWorkspace
       configured_branch: chat_session.coding_checkout_branch,
       current_branch: git_value(path, "branch", "--show-current"),
       head_sha: git_value(path, "rev-parse", "--short=12", "HEAD"),
+      full_head_sha: git_value(path, "rev-parse", "HEAD"),
       default_branch: repository.default_branch,
       prepare_status: chat_session.coding_checkout_prepare_status,
       prepare_started_at: chat_session.coding_checkout_prepare_started_at,
