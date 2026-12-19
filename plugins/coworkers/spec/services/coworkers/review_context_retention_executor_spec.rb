@@ -38,6 +38,7 @@ RSpec.describe Coworkers::ReviewContextRetentionExecutor do
   end
 
   it "deletes the run-owned checkout before tombstoning restricted evidence" do
+    run.update!(state: "succeeded")
     workspace = Coworkers::ReviewWorkspace.path_for(run)
     FileUtils.mkdir_p(workspace)
     workspace.join("memory.md").write("private memory")
@@ -52,12 +53,24 @@ RSpec.describe Coworkers::ReviewContextRetentionExecutor do
   end
 
   it "tombstones safely when the run-owned checkout is already missing" do
+    run.update!(state: "succeeded")
     context = create_context(Coworkers::ReviewWorkspace.path_for(run))
 
     expect { described_class.new(definition).call }.to change { context.reload.persistence_state }.to("tombstoned")
   end
 
+  it "does not tombstone a context while its review Run is active" do
+    run.update!(state: "running")
+    context = create_context(Coworkers::ReviewWorkspace.path_for(run))
+
+    result = described_class.new(definition).call
+
+    expect(result.deleted_count).to eq(0)
+    expect(context.reload.persistence_state).to eq("prepared")
+  end
+
   it "refuses to delete an unrelated directory and preserves its recovery pointer" do
+    run.update!(state: "succeeded")
     unrelated = @root.join("unrelated")
     FileUtils.mkdir_p(unrelated)
     unrelated.join("keep.txt").write("keep")
@@ -70,6 +83,7 @@ RSpec.describe Coworkers::ReviewContextRetentionExecutor do
   end
 
   it "refuses a symlinked run-owned path without touching its target" do
+    run.update!(state: "succeeded")
     workspace = Coworkers::ReviewWorkspace.path_for(run)
     outside = @root.join("outside")
     FileUtils.mkdir_p([ workspace.parent, outside ])
