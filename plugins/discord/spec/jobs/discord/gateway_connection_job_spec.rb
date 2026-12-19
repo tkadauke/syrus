@@ -195,8 +195,7 @@ RSpec.describe Discord::GatewayConnectionJob do
     end
 
     context "with a /link linking message" do
-      let(:verifier) { Rails.application.message_verifier(:platform_linking) }
-      let(:link_token) { verifier.generate({ "user_id" => user.id, "platform" => "discord" }, expires_in: 15.minutes) }
+      let(:link_token) { PlatformIdentityLinking.generate(user: user, platform: "discord") }
 
       it "creates a PlatformIdentity and broadcasts the linked event" do
         stub_gateway_client(events: [ message_create(content: "/link #{link_token}", author_id: 555, username: "linker") ])
@@ -230,7 +229,41 @@ RSpec.describe Discord::GatewayConnectionJob do
 
         described_class.new.perform
 
-        expect(discord).to have_received(:send_dm).with(user_id: 666, text: include("expired or is invalid"))
+        expect(discord).to have_received(:send_dm).with(user_id: 666, text: include("expired, is invalid, or was already used"))
+      end
+
+      it "refuses a token issued for Telegram" do
+        telegram_token = PlatformIdentityLinking.generate(user: user, platform: "telegram")
+        stub_gateway_client(events: [ message_create(content: "/link #{telegram_token}", author_id: 555) ])
+
+        described_class.new.perform
+
+        expect(PlatformIdentity.find_by(platform: "discord", external_id: "555")).to be_nil
+      end
+
+      it "accepts a token only once" do
+        stub_gateway_client(events: [
+          message_create(content: "/link #{link_token}", author_id: 555),
+          message_create(content: "/link #{link_token}", author_id: 556, message_id: 124)
+        ])
+
+        described_class.new.perform
+
+        expect(PlatformIdentity.find_by(platform: "discord", external_id: "555")).to be_present
+        expect(PlatformIdentity.find_by(platform: "discord", external_id: "556")).to be_nil
+      end
+
+      it "refuses to move an identity linked to another user" do
+        owner = Factories.user
+        PlatformIdentity.create!(user: owner, platform: "discord", external_id: "555", linked_at: Time.current)
+        stub_gateway_client(events: [ message_create(content: "/link #{link_token}", author_id: 555) ])
+        discord = instance_double(Discord::Client, send_dm: nil)
+        allow(Discord::Client).to receive(:new).and_return(discord)
+
+        described_class.new.perform
+
+        expect(PlatformIdentity.find_by!(platform: "discord", external_id: "555").user).to eq(owner)
+        expect(discord).to have_received(:send_dm).with(user_id: 555, text: include("Unlink it there"))
       end
     end
 
