@@ -69,6 +69,7 @@ module Permissions
         operation = OPERATIONS.fetch(tool_name.to_s)
         descriptor(tool_name: tool_name, operation_name: shared_operation_name(tool_name), family: operation.family, effects: operation.effects, risk: operation.risk,
           default: operation.default, benign_internal: operation.benign_internal, roles: required_roles,
+          operation_aliases: operation_aliases(tool_name),
           resource_scope: chat_access_tool?(tool_name) ? chat_access_scope : nil,
           resource_scope_resolver: (->(arguments) { { "scope" => arguments.fetch(:chat_scope) } } if chat_access_tool?(tool_name)),
           fingerprint_normalizer: (->(arguments) { deep_normalize(arguments.except(:chat_scope, "chat_scope")) } if chat_access_tool?(tool_name)))
@@ -85,6 +86,7 @@ module Permissions
       # shared safety rule, so a new tool cannot silently inherit +allow+.
       def descriptor(tool_name:, family:, effects:, risk:, default:, roles: Syrus::Host::PermissionCoworkerDefaultPolicy::ROLES,
         operation_name: tool_name,
+        operation_aliases: [],
         benign_internal: nil, maximum_autonomy: nil, durations: nil, essential: false, deniable_reason: nil,
         resource_scope: nil, resource_scope_resolver: nil, fingerprint_normalizer: nil)
         family = family.to_s
@@ -97,6 +99,7 @@ module Permissions
         Syrus::Host::PermissionCoworkerDefaultPolicy.validate!(Syrus::Host::PermissionCapabilityDescriptor.new(
           capability: "#{family}@v1",
           operation: operation,
+          operation_aliases: operation_aliases,
           presentation: Syrus::Host::PermissionCapabilityPresentation.for(capability: "#{family}@v1", operation: operation),
           effects: effects,
           risk: risk,
@@ -128,7 +131,13 @@ module Permissions
       end
 
       def shared_operation_name(tool_name)
-        chat_access_tool?(tool_name) ? "access_scoped_chats" : tool_name
+        tool_name.to_s == "list_chats" ? "access_scoped_chats" : tool_name
+      end
+
+      def operation_aliases(tool_name)
+        return [] unless tool_name.to_s == "read_chat_messages"
+
+        [ "chats.read_shared/access_scoped_chats@v1" ]
       end
 
       def deep_normalize(value) = Syrus::Host::PermissionCapabilityAdapter.normalize_arguments(value)
