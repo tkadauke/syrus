@@ -4,7 +4,7 @@ Muse Agent connects Syrus workflow and chat execution to Muse Code.
 
 Muse is intentionally shipped as an installed but disabled plugin until an
 operator enables it for an instance. Turn it on from **Admin -> Plugins ->
-Muse Agent** after the worker/backend image has the `muse` CLI on `PATH` and
+Muse Agent** after both the web and worker images have the `muse` CLI on `PATH` and
 the pilot users have saved Muse API keys. Turning the plugin off removes Muse
 from agent/chat provider selection and disables its credential probe for new
 requests without deleting saved encrypted keys.

@@ -86,6 +86,8 @@ RSpec.describe Deploy::DockerfileStages do
     real = described_class.from_file(File.join(DeploySpec::ROOT, "Dockerfile"))
 
     expect(real.closure("worker-deps").map(&:name)).not_to include("build", "cli-build", "app")
+    expect(real.closure("worker-deps").map(&:name)).to include("muse-runtime")
+    expect(real.closure("app").map(&:name)).to include("muse-runtime")
   end
 
   it "refuses an unknown stage" do
