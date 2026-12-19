@@ -881,9 +881,10 @@ class ChatWorkspace
     path
   end
 
-  # Resets the coding checkout: switches to the default branch, deletes any
-  # non-default recorded branch locally/remotely, and clears the coding checkout
-  # state on the session.
+  # Resets the coding checkout: switches to the default branch, releases any
+  # non-default recorded branch locally, asks the shared ownership gate to
+  # retire a safe scratch branch remotely, and clears the coding checkout state
+  # on the session.
   def cancel_coding_checkout!(repository)
     branch = @chat_session.coding_checkout_branch
     return unless branch.present?
@@ -896,15 +897,11 @@ class ChatWorkspace
 
       unless branch == default_branch
         @git.run("branch", "-D", "--", branch, chdir: path.to_s, env: @env) rescue nil
-        # Try to delete the remote branch (best-effort; may not have been pushed)
-        begin
-          @git.run(
-            "push", authenticated_url(repository), "--delete", branch,
-            chdir: path.to_s, env: @env
-          )
-        rescue StandardError
-          # Remote branch may not exist; silently continue
-        end
+        BranchCleanup::Reconciler.new(
+          repository: repository,
+          user: @chat_session.user,
+          branch_name: branch
+        ).call
       end
 
       # Drop any WIP backup tag left by a prior reclaim (best-effort).
