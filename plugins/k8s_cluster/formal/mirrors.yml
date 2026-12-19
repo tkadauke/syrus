@@ -54,7 +54,7 @@ models:
   - path: app/services/k8s_cluster/credential_refresher.rb
     owner: CredentialRefresher
     method: refresh_locked!
-    sha: 495af809ab5055aa
+    sha: ced27861a00134e0
   - path: app/services/k8s_cluster/credential_refresher.rb
     owner: CredentialRefresher
     method: persist_rotated_refresh_token!
