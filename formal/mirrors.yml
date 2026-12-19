@@ -84,8 +84,12 @@ models:
     sha: d27e2d2069722ade
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
+    method: flush_current_assistant_content!
+    sha: c4538ed6ec2f9e72
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
     method: finalize_scoped_event_delivery!
-    sha: 3e28c4109f645e91
+    sha: 78cec009a3ee026f
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: finalize_interrupted_scoped_event!
@@ -93,11 +97,15 @@ models:
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: fail_scoped_event_delivery!
-    sha: 4b6ad93b67a079dd
+    sha: 51d28e3b9d173ffb
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: discard_scoped_event_assistant_messages!
-    sha: 25af13fe592bb533
+    sha: e61e5faac653a9bb
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
+    method: scoped_event_assistant_messages
+    sha: ba600bfab429c566
   - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
     owner: ChatScopedEventDeliveryReconcilerJob
     method: perform
