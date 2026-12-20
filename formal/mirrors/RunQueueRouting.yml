@@ -34,7 +34,7 @@ models:
   - path: app/services/run_queue_resolver.rb
     owner: RunQueueResolver
     method: legacy_instance_worker_payloads
-    sha: a7ada276a2b99ae9
+    sha: 1a6d2b0c4ecf4288
   - path: app/services/run_queue_resolver.rb
     owner: Candidate
     method: resume_worker_queue
