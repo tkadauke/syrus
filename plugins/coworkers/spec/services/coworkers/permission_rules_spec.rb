@@ -75,4 +75,32 @@ RSpec.describe Coworkers::PermissionRules do
     )
     expect(described_class.new(coworker).rules.map { |rule| rule.provenance["coworker_scope"] }).to all(eq(scope))
   end
+
+  # A rule an ordinary approval wrote carries only its type tag as its
+  # resource scope. That used to project as the scope "connection", which
+  # matched no connection, so the approved coworker still saw none.
+  def approved_rule(resource_scope)
+    PermissionRule.create!(
+      owner_user: owner, created_by_user: owner, updated_by_user: owner,
+      subject_selector_type: "agent", subject_selector_id: coworker.id.to_s, subject_role_keys: [],
+      capability: "mysql.read@v1", operation: "read", resource_type: "connection", resource_scope: resource_scope,
+      constraints: {}, policy: "allow", policy_layer: "agent", source: "permission_request",
+      provenance: { authority_duration: "permanent" }
+    )
+  end
+
+  it "projects an approved rule without a target as covering every target" do
+    approved_rule({ "kind" => "connection" })
+
+    entry = described_class.new(coworker).entry_for("mysql.read")
+    expect(entry).to include(approval_policy: "auto")
+    expect(entry[:scope]).to be_nil
+  end
+
+  it "projects approved rules that name targets as those targets" do
+    approved_rule({ "kind" => "connection", "mysql_connection_id" => 4 })
+    approved_rule({ "kind" => "connection", "mysql_connection_id" => 9 })
+
+    expect(described_class.new(coworker).entry_for("mysql.read")[:scope]).to contain_exactly(4, 9)
+  end
 end

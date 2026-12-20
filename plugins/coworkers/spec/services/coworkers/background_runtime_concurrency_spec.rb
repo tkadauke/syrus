@@ -44,6 +44,10 @@ RSpec.describe "Coworker one-off background runtime concurrency", :ci_only do
     @main_chat&.destroy! if @main_chat&.persisted?
     @side_chat&.destroy! if @side_chat&.persisted?
     @coworker&.destroy! if @coworker&.persisted?
+    # Destroying a coworker retires its handle rather than freeing it, and
+    # this spec runs outside a transaction: without this the next run cannot
+    # claim the handle again.
+    Handle.where(handle: "maya-runtime-race").delete_all
     @product_repository&.destroy! if @product_repository&.persisted?
     @home_repository&.destroy! if @home_repository&.persisted?
     complete_memory_offboarding!(@owner) if @owner&.persisted?

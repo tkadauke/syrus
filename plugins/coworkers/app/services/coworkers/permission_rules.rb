@@ -184,7 +184,34 @@ module Coworkers
       return configured.first if configured.one?
       return configured if configured.many?
 
+      targeted = targeted_scope(matching)
+      return targeted unless targeted.equal?(UNTARGETED)
+
       legacy_scope(matching.map(&:resource_scope), descriptor:)
+    end
+
+    UNTARGETED = Object.new.freeze
+    private_constant :UNTARGETED
+
+    # A rule an ordinary approval wrote -- not through the grant editor --
+    # carries its target only in its resource scope, next to the type tag its
+    # provider's normalizer adds (`"kind" => "connection"` for MySQL). Read
+    # with the tag still in it, the approval `{"kind" => "connection"}` --
+    # "every MySQL connection" -- projected as the scope "connection", which
+    # matched no connection, so a coworker whose request was approved still
+    # saw none. Without the tag, a rule with nothing left covers every target,
+    # and one with a single key left names its target.
+    def targeted_scope(matching)
+      scopes = matching.map { |rule| rule.resource_scope.to_h.stringify_keys }
+      tagged = matching.zip(scopes).all? { |rule, scope| scope["kind"].present? && scope["kind"] == rule.resource_type.to_s }
+      return UNTARGETED unless matching.any? && tagged
+
+      untagged = scopes.map { |scope| scope.except("kind") }
+      return nil if untagged.any?(&:empty?)
+      return UNTARGETED unless untagged.all?(&:one?) && untagged.map(&:keys).uniq.one?
+
+      targets = untagged.map { |scope| scope.values.first }.uniq
+      targets.one? ? targets.first : targets
     end
 
     def unversioned(value) = value.to_s.sub(/@v\d+\z/, "")

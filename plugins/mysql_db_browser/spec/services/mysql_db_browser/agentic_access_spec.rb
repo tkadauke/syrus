@@ -39,6 +39,18 @@ RSpec.describe MysqlDbBrowser::AgenticAccess do
       end
     end
 
+    it "gives a coworker with an untargeted mysql.read grant every credentialed connection, and none without it" do
+      connections = Array.new(2) { scoped_connection(scope_type: "user", scope_id: owner.id) }
+      granted = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: owner,
+        granted_capabilities: [ "mysql.read" ], capability_scopes: { "mysql.read" => nil })
+      ungranted = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: owner,
+        granted_capabilities: [], capability_scopes: {})
+
+      expect(described_class.safe_connection_metadata(context: granted).pluck(:id)).to match_array(connections.map(&:id))
+      expect(described_class.connection!(connections.last.id, context: granted)).to eq(connections.last)
+      expect(described_class.safe_connection_metadata(context: ungranted)).to be_empty
+    end
+
     it "never exposes legacy in-record credentials to a coworker" do
       connection = Factories.mysql_connection(agentic_access_enabled: true, password: "legacy-secret")
       coworker_context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: owner,

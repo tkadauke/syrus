@@ -2779,8 +2779,10 @@ description, current policy and scope, and the tools it unlocks. Owners can
 change policy or scope there; changes that widen access require a separate
 confirmation.
 When MySQL DB Browser is enabled, its `mysql.read` grant lets an owner select
-one agentic-access connection for a coworker. The coworker receives only that
-connection's discovery, schema, and query tools; queries stay read-only even
+one agentic-access connection for a coworker, or all of them; approving the
+coworker's request without choosing a connection grants every connection whose
+password is in the Credential Store. The coworker receives only the granted
+connections' discovery, schema, and query tools; queries stay read-only even
 if operators enabled writes on the connection. MySQL audit records retain the
 coworker's identity as well as the owning user.
 

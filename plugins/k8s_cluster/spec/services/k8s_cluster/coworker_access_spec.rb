@@ -26,6 +26,26 @@ RSpec.describe K8sCluster::AgenticAccess do
     end
   end
 
+  it "gives a coworker with an untargeted k8s.read grant every credentialed cluster, and none without the grant" do
+    owner = Factories.user(admin: true)
+    clusters = Array.new(2) do
+      Factories.kubernetes_cluster(agentic_access_enabled: true).tap do |cluster|
+        kubeconfig = K8sCluster::ClusterCredential.build_kubeconfig(
+          api_server_url: cluster.api_server_url, credentials: { "token" => "broker-only-token" }
+        )
+        K8sCluster::ClusterCredential.upsert!(cluster: cluster, kubeconfig: kubeconfig, user: owner)
+        cluster.save!
+      end
+    end
+    granted = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: owner,
+      granted_capabilities: [ "k8s.read" ], capability_scopes: { "k8s.read" => nil })
+    ungranted = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: owner,
+      granted_capabilities: [], capability_scopes: {})
+
+    expect(described_class.safe_cluster_metadata(context: granted).pluck(:id)).to match_array(clusters.map(&:id))
+    expect(described_class.safe_cluster_metadata(context: ungranted)).to be_empty
+  end
+
   it "never exposes legacy in-record credentials to a coworker" do
     owner = Factories.user(admin: true)
     cluster = Factories.kubernetes_cluster(agentic_access_enabled: true, credentials: { "token" => "legacy-secret" })

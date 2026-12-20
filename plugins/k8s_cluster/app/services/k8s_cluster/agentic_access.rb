@@ -82,7 +82,12 @@ module K8sCluster
       return true unless context&.role.in?([ Syrus::Host::AgentRole::COWORKER_CHAT, Syrus::Host::AgentRole::COWORKER ])
       return false if cluster.credential_store_credential_id.blank?
 
-      context.capability_scopes["k8s.read"].to_s == cluster.id.to_s
+      # A grant with no target scope covers every cluster; a targeted one
+      # covers the clusters it names.
+      return false unless context.capability_scopes.key?("k8s.read")
+
+      scope = context.capability_scopes["k8s.read"]
+      scope.nil? || Array(scope).map(&:to_s).include?(cluster.id.to_s)
     end
   end
 end

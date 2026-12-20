@@ -362,9 +362,13 @@ coworker's own chats and chats explicitly shared with that coworker, even
 when its owner is an administrator.
 
 The MySQL DB Browser plugin declares the scoped `mysql.read` capability. An
-owner can grant one agentic-access-enabled MySQL connection; the coworker then
-receives connection discovery, schema inspection, and query tools for only
-that connection. Queries are always read-only for coworkers, including on a
+owner can grant it for one agentic-access-enabled MySQL connection, or for all
+of them. Approving a coworker's request for MySQL access without choosing a
+connection grants every agentic-access-enabled connection whose password is in
+the Credential Store; the coworker then receives connection discovery, schema
+inspection, and query tools for the connections it was granted. Connections
+whose password is still stored on the connection itself stay admin-only until
+the password is saved again. Queries are always read-only for coworkers, including on a
 connection whose operator UI allows writes. For production investigations,
 `browser_error_events` answers browser-failure questions,
 `backend_exception_events` records backend exceptions, and

@@ -90,7 +90,12 @@ module MysqlDbBrowser
       return true unless context&.role.in?([ Syrus::Host::AgentRole::COWORKER_CHAT, Syrus::Host::AgentRole::COWORKER ])
       return false if connection.credential_store_credential_id.blank?
 
-      context.capability_scopes["mysql.read"].to_s == connection.id.to_s
+      # A grant with no target scope covers every connection; a targeted one
+      # covers the connections it names.
+      return false unless context.capability_scopes.key?("mysql.read")
+
+      scope = context.capability_scopes["mysql.read"]
+      scope.nil? || Array(scope).map(&:to_s).include?(connection.id.to_s)
     end
 
     def self.audit_coworker_tool_call!(context:, tool_name:, success:, error_message: nil)

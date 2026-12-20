@@ -441,9 +441,11 @@ non-delegable ceilings, so enabling a connection never creates permission.
 
 Coworkers are deny-by-default. The plugin declares a scoped `k8s.read` grant
 with a default `confirm` approval policy. An owner may select one
-agentic-access-enabled cluster for the grant. The coworker then receives only
-the read-only cluster catalog, resource browsing, pod-log, and metrics tools
-listed below, and every lookup is restricted to that cluster. Secret browsing,
+agentic-access-enabled cluster for the grant; approving the coworker's request
+without choosing a cluster grants every agentic-access-enabled cluster with a
+stored credential. The coworker then receives only the read-only cluster
+catalog, resource browsing, pod-log, and metrics tools listed below, and every
+lookup is restricted to the granted clusters. Secret browsing,
 raw `kubectl`, pod deletion, rollout restart, deployment scaling, and node
 cordon changes are permanently excluded from the coworker surface regardless
 of grants. Coworker pod logs retain the normal 1,000-line and 64 KiB limits and
