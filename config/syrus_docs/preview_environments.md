@@ -3,7 +3,9 @@
 Preview environments run a live copy of a Job branch for review, or a
 repository's default branch through **Preview main**. Start and stop them from
 the Job or repository preview panel. Workflow agents can use `start_preview`
-and inspect configured application logs with `read_preview_log`.
+and inspect configured application logs with `read_preview_log`. When a Runtime
+Session of the same Run already serves the app from the same checkout,
+`start_preview` returns that app's URL rather than starting a second copy.
 
 Configure a preview in the owning `.syrus.yml`:
 

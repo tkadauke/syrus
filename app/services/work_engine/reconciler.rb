@@ -3263,10 +3263,19 @@ module WorkEngine
         .group(:job_id)
         .maximum(:started_at)
 
+      # When the Job last entered triaging, not its updated_at: rebases,
+      # merge-state polls and other unrelated writes touch the row every few
+      # minutes, so a reopened Job with an open PR never aged past the
+      # threshold and sat in triaging indefinitely.
+      entered_triaging_at_by_job_id = StateTransition
+        .where(subject_type: Job.polymorphic_name, subject_id: candidates.map(&:id), to_state: "triaging")
+        .group(:subject_id)
+        .maximum(:created_at)
+
       stalled = candidates.select do |job|
         last_classification_activity_at = [
           latest_attempt_at_by_job_id[job.id],
-          job.updated_at,
+          entered_triaging_at_by_job_id[job.id],
           job.created_at
         ].compact.max
         next false unless last_classification_activity_at.present?

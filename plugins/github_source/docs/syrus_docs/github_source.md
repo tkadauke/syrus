@@ -79,10 +79,9 @@ marker creates an ordinary unattached Job and records an
 GitHub origin and are checked again when resolved.
 
 **Plain issue ingestion.** For a genuinely new issue with no prior Job: if
-the issue already has a linked open PR (`linked_open_pr_for_issue`), the Job
-is created pre-closed with `closure_reason: "external_pr_superseded"` and
-`external_pr_number` set — Syrus never opens a second, competing PR for work
-someone already did by hand. Otherwise a normal Job is created
+the issue already has a linked open PR, the Job is created `implemented`
+with `external_pr_number` set and no agent Run — Syrus never opens a second,
+competing PR for work someone already did by hand. Otherwise a normal Job is created
 (`initial_state_for_issue`, which special-cases a Syrus-recognized GitHub
 `login` on the issue author via `Job.initial_state_for_creator`),
 `skip_prepare` is set from the `syrus-skip-prepare` label, and — if the
@@ -90,8 +89,10 @@ issue body references image URLs — `IngestIssueImagesJob` is enqueued
 (`enqueue_issue_image_ingest`). If a Job for this issue number **already
 exists**, `ingest` only syncs the `skip_prepare` label state onto it
 (`sync_issue_label_state!`) and, if a newly-observed linked external PR
-number differs from what's stored, preempt-attaches to it — cancelling and
-closing the prior Job if it's still open with no PR and no active Run.
+number differs from what's stored, preempt-attaches to it — cancelling the
+prior Job's active Runs and marking it `implemented` for review. A linked PR
+that is the Job's own Syrus PR is never treated as external, including one
+the Job published while the poll was running.
 
 ## Source-control provider (`SourceControl::GithubOperations`)
 

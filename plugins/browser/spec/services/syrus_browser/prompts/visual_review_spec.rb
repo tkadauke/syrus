@@ -54,6 +54,25 @@ RSpec.describe SyrusBrowser::Prompts::VisualReview do
     end
   end
 
+  # Regression: the review's Browser Runtime Session already runs the app, but
+  # the prompt still told the reviewer to boot it, and the second copy it
+  # started in the same checkout broke the first.
+  context "with a browser runtime target" do
+    let(:runtime_targets) do
+      [ { "session_id" => 7, "provider" => "browser", "name" => "Browser UI", "launch" => { "path" => "/" } } ]
+    end
+
+    it "tells the reviewer the app is already running instead of to boot it" do
+      expect(prompt).to include("Browser Runtime Session already started", "returns the running app rather than starting another")
+      expect(prompt).to include("Never start the app again")
+      expect(prompt).not_to include("call `start_preview` to boot the affected project preview")
+    end
+  end
+
+  it "tells the reviewer to boot the preview when no runtime session runs it" do
+    expect(prompt).to include("call `start_preview` to boot the affected project preview")
+  end
+
   it "includes independence instruction" do
     expect(prompt).to include("independent visual QA reviewer")
   end

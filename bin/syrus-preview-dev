@@ -2,7 +2,22 @@
 set -euo pipefail
 
 mkdir -p app/assets/builds log tmp/pids
-rm -f app/assets/builds/.vite/manifest.json app/assets/builds/tailwind.css
+
+# One preview per checkout. A second start in a checkout whose server is still
+# running cannot work -- Rails refuses a second server on the same pid file --
+# and it used to delete the built manifest first, which left the running
+# server on its loading screen for good. Stop before touching anything.
+if [ -f tmp/pids/server.pid ]; then
+  running_pid="$(cat tmp/pids/server.pid 2>/dev/null || true)"
+  if [ -n "$running_pid" ] && kill -0 "$running_pid" 2>/dev/null; then
+    echo "a preview server (pid $running_pid) is already running in this checkout; use it instead of starting another" >&2
+    exit 1
+  fi
+fi
+
+# The builds below run to completion before anything waits on their output,
+# so the assets already on disk are never deleted up front: a running preview
+# keeps serving them until the rebuild replaces them.
 
 pids=()
 rails_pid=""

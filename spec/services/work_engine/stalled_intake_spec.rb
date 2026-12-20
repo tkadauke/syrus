@@ -83,6 +83,27 @@ RSpec.describe "Stalled intake reconciliation" do
     expect(issue(reconcile)).to be_nil
   end
 
+  # Regression: the clock used to be the Job's updated_at, which rebases,
+  # merge-state polls and every other unrelated write refresh. A reopened Job
+  # with an open PR is touched every few minutes, so it never looked stalled
+  # and sat in triaging indefinitely.
+  it "detects a stalled Job whose row keeps being touched by unrelated work" do
+    stall!
+    StateTransition.create!(subject: job, from_state: "closed", to_state: "triaging",
+                            event_name: "reopen", source: "aasm", created_at: 30.minutes.ago)
+    job.update_columns(updated_at: 1.minute.ago)
+
+    expect(issue(reconcile)&.affected_ids&.dig(:job_ids)).to include(job.id)
+  end
+
+  it "leaves a Job that re-entered triaging moments ago alone" do
+    stall!
+    StateTransition.create!(subject: job, from_state: "closed", to_state: "triaging",
+                            event_name: "reopen", source: "aasm", created_at: 1.minute.ago)
+
+    expect(issue(reconcile)).to be_nil
+  end
+
   it "leaves a Job that is no longer waiting on classification alone" do
     stall!
     job.update_columns(triaging_reason: "needs_more_detail")
@@ -214,9 +235,10 @@ RSpec.describe "Stalled intake reconciliation" do
       }.not_to change { job.reload.classifier_attempts }
     end
 
-    it "measures staleness from the latest Job activity rather than creation" do
+    it "measures staleness from when the Job last entered triaging rather than creation" do
       stall!
-      job.update_columns(updated_at: 1.minute.ago)
+      StateTransition.create!(subject: job, from_state: "triaging", to_state: "triaging",
+                              event_name: "retry_classification", source: "aasm", created_at: 1.minute.ago)
 
       expect(issue(reconcile)).to be_nil
     end
@@ -228,10 +250,11 @@ RSpec.describe "Stalled intake reconciliation" do
       expect(issue(reconcile)).to be_nil
     end
 
-    it "uses recent Job activity when the latest classifier attempt is older" do
+    it "uses a recent re-entry into triaging when the latest classifier attempt is older" do
       stall!
       job.classification_attempts.create!(started_at: 20.minutes.ago, agent_provider: job.agent_provider)
-      job.update_columns(updated_at: 1.minute.ago)
+      StateTransition.create!(subject: job, from_state: "triaging", to_state: "triaging",
+                              event_name: "retry_classification", source: "aasm", created_at: 1.minute.ago)
 
       expect(issue(reconcile)).to be_nil
     end

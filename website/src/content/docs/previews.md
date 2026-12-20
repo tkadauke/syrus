@@ -72,7 +72,9 @@ path, and owning `.syrus.yml`. With one affected preview, the reviewer can call
 affected previews, the reviewer must pass the relevant `project_id` and may
 start more than one project preview when the diff crosses products. A bare
 `start_preview` is ambiguous in that case; reviewers should not test an
-unrelated root app just because it can boot.
+unrelated root app just because it can boot. When the review's browser Runtime
+Session already runs the app from the repository root, `start_preview` hands
+back that running app instead of starting another copy beside it.
 
 ## Preview Logs
 
