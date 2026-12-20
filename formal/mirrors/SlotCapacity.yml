@@ -1,0 +1,46 @@
+models:
+- model: SlotCapacity.lean
+  conformance:
+    mode: sampled
+    oracle: rebase_slots
+    spec: spec/formal/rebase_slots_conformance_spec.rb
+    domain: 'The fixture covers the rebase slots: active_in_repository''s count and
+      both pollers'' repo_rebase_concurrency_reached?. The landing-lane half (block!,
+      mark_terminal!, free_landing_lane_for) and paused_for_jobs are proved but not
+      yet checked here. The model assumes one unit per Workflow, as Ruby counts distinct
+      Workflows; two units of one Workflow would count once in Ruby and twice in the
+      model, and the spec gives each unit its own Workflow. A unit''s kind is either
+      a rebase kind (rebase or stack_rebase) or not; the spec uses rebase and ci_failure.'
+  mirrors:
+  - path: app/services/rebase_workflow_selector.rb
+    owner: RebaseWorkflowSelector
+    method: self.paused_for_jobs
+    sha: 17b70ae58a6b15d7
+  - path: app/services/rebase_workflow_selector.rb
+    owner: RebaseWorkflowSelector
+    method: self.active_in_repository
+    sha: 123dc9558761a0a0
+  - path: app/jobs/poll_rebase_job.rb
+    owner: PollRebaseJob
+    method: repo_rebase_concurrency_reached?
+    sha: 4daac8925339bf36
+  - path: app/jobs/poll_merge_state_job.rb
+    owner: PollMergeStateJob
+    method: repo_rebase_concurrency_reached?
+    sha: 76b88e974369fc71
+  - path: app/services/work_definitions.rb
+    owner: WorkDefinitions
+    method: landing_capacity_full?
+    sha: 142347e8f526094d
+  - path: app/services/work_definitions.rb
+    owner: WorkDefinitions
+    method: free_landing_lane_for
+    sha: 660b2e0ef8f05317
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: block!
+    sha: 12f10761baa431a5
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_terminal!
+    sha: 7fb5acbfcc215144

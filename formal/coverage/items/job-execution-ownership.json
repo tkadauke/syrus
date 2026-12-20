@@ -1,0 +1,9 @@
+{
+  "id": "job-execution-ownership",
+  "area": "ownership",
+  "title": "A Job attempt and every Run have exactly one execution owner",
+  "safety_or_liveness": "both",
+  "status": "proved",
+  "done_by": "ExecutionOwnership.lean",
+  "notes": "Induction over arbitrary finite interleavings of claim, release, reassignment, launch, Run start, finish, retry and resume proves that the active attempt belongs to the creator or effective owner, every Run has its Workflow user, and an attempt with a started Run is pinned across a claim. Applying a pending claim rebinds an unstarted queued, running, or blocked attempt to the claimant, while explicit reassignment may change the social owner immediately when a pinned attempt runs as the creator and is deferred for a pinned non-creator execution owner. RunJob refusal is derived from the reachable-state invariant, and its pure owner check is exhaustively compared over all 16 Boolean input combinations. Ruby transaction/locking, provider admission effects, and authorization are assumed and covered by service specs."
+}

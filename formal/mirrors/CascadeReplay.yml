@@ -1,0 +1,36 @@
+models:
+- model: CascadeReplay.lean
+  mirrors:
+  - path: app/services/work_engine/repair_executor.rb
+    owner: FailWorkflowFromFailedStep
+    method: perform
+    sha: c69892f4891e8d52
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: fail!
+    sha: f0de3e6ef83f03b8
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: retry_step_after_infrastructure_failure!
+    sha: 0e20017deb15bd15
+  - path: app/services/runs/repeated_failure.rb
+    owner: RepeatedFailure
+    method: stop_in_place?
+    sha: 5128092c8708814e
+  conformance:
+    mode: simulator
+    oracle: cascade_replay
+    spec: spec/formal/simulator_conformance_spec.rb
+    domain: 'Exported in spec/support/formal_simulators.rb at every StepDispatcher#fail!
+      over a failed Step in a live Workflow (the cascade''s own entry; a terminal
+      Workflow returns at once and the in-place retry needs a failed Step, so other
+      calls are outside the model). remediation is Step::Kind.remediation_for''s action,
+      any other or none being none; retryable is the latest Run''s run_failure_classification.retryable;
+      runs is the Step''s Run count; repeated is Runs::RepeatedFailure.stop_in_place?
+      on the latest Run; try_branch is try_node_for plus a non-empty on_failure branch
+      for the Step''s failure_code, so an already expanded Try (which returns true
+      without enqueuing) counts as a try branch. The Ruby''s outcome is the first
+      of #fail!''s branches that acted. The provider backoff is not modelled: a backed-off
+      retry is still infra_retry. The scenarios reach every outcome, both sides of
+      the Run limit and the repeated-failure stop; they never combine a retryable
+      failure with a try branch.'

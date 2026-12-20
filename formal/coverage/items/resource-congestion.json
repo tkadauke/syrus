@@ -1,0 +1,21 @@
+{
+  "id": "resource-congestion",
+  "area": "start-blocks",
+  "title": "Agent capacity is saturated while Runs are queued",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "resource_congestion"
+  ],
+  "classifiers": [
+    "classify_resource_congestion"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "running agent Runs at the configured maximum, or a worker data-root alert",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "by-design",
+  "done_by": null,
+  "notes": "Observation only; the provable part is the capacity invariant running <= max."
+}

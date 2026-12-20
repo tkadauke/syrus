@@ -1,0 +1,27 @@
+{
+  "id": "intentional-start-blocks",
+  "area": "start-blocks",
+  "title": "A queued Workflow is intentionally waiting for its turn or for main to be healthy",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "serialized_start_block",
+    "main_health_start_block",
+    "main_branch_broken"
+  ],
+  "classifiers": [
+    "classify_start_blocks",
+    "classify_main_broken_workflows"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "Epic-turn serialization; main-health gate",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "linear_epic_siblings_implement_in_turn",
+    "main_branch_break_then_heal"
+  ],
+  "status": "by-design",
+  "done_by": null,
+  "notes": "Info-only waiting states; only their eventual clearing is a (liveness) obligation."
+}

@@ -1,0 +1,24 @@
+models:
+- model: LandingOrder.lean
+  conformance:
+    mode: sampled
+    oracle: landing_order
+    spec: spec/formal/landing_order_conformance_spec.rb
+    domain: 'The model takes the prerequisite edges as given. Ruby derives them in
+      landing_queue_prerequisite_ids from parent_job_id and resolved JobDependency
+      rows, ignoring the rows (not the parent) once dependencies_overridden_at is
+      set; the spec answers that lookup with the case''s edges. Units in the spec
+      hold one Job each; an Epic unit''s edges are the union of its Jobs'' prerequisites
+      outside it. ordered_landing_units drops an edge inside one unit, so a self-loop
+      never reaches its Kahn pass: for units the order is the model''s for the graph
+      without self-loops, which the spec checks. dependency_order keeps self-loops
+      and matches the model on every case.'
+  mirrors:
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: ordered_landing_units
+    sha: 324e376f67ba8a80
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: dependency_order
+    sha: 3061da36b0650ee4

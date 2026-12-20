@@ -1,0 +1,44 @@
+models:
+- model: LandingOverride.lean
+  mirrors:
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: landing_blocker_override_matches?
+    sha: ee9aa9d23032c10d
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: override_or_block
+    sha: 5578235c84689427
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: consume_landing_blocker_override
+    sha: 1d1915f455d78889
+  - path: app/services/landing_blocker_override.rb
+    owner: LandingBlockerOverride
+    constant: NON_OVERRIDABLE_KEYS
+    sha: 7205fbc2a7339489
+  - path: app/services/landing_blocker_override.rb
+    owner: LandingBlockerOverride
+    method: self.overridable?
+    sha: a3d7ecd659a331e7
+  - path: app/services/landing_blocker_override.rb
+    owner: LandingBlockerOverride
+    method: self.params_for
+    sha: 9dc65f103489e852
+  - path: app/services/landing_blocker_override.rb
+    owner: LandingBlockerOverride
+    method: self.normalize_params
+    sha: 9b7451564f7e0200
+  - path: app/services/pending_actions/override_landing_blocker_once.rb
+    owner: OverrideLandingBlockerOnce
+    method: perform
+    sha: 073b7c4fd32d4f78
+  - path: app/controllers/api/v1/app/jobs_controller.rb
+    owner: JobsController
+    method: override_landing_blocker
+    sha: 3c2d55df25e84752
+  conformance:
+    mode: pending
+    note: A pure match over (stored override, current blocker); a fixture of granted
+      overrides against blockers with equal and different keys and params, used and
+      unused, would compare landing_blocker_override_matches? with matchesAfter.

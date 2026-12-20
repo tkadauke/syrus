@@ -1,0 +1,23 @@
+{
+  "id": "implemented-or-approved-without-pr",
+  "area": "job-state",
+  "title": "A Job is implemented or approved but has no pull request",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "approved_job_missing_pr",
+    "implemented_job_missing_pr"
+  ],
+  "classifiers": [
+    "classify_approved_jobs_missing_pr",
+    "classify_implemented_jobs_missing_pr"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Job approve guard strict_epic_dependencies_satisfied_for_approval? is literally true (job.rb ~1229) and mark_implemented has no PR guard (job.rb ~755); AutoApprovalRule#approve_after_grader_success! (auto_approval_rule.rb:68-81) fires on grader_collect success before summarize -> pr_open",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "F9",
+  "notes": "Auto-approval ran on grader_collect success, and the initial Workflow grades before pr_open, so the Job was marked implemented and approved with no PR. When pr_open then failed, Workflow failure propagation skipped the approved Job: approved, no PR, no work, blocked in the landing queue as missing_pull_request forever. Fixed: the rule declines without a PR and is re-evaluated when the Workflow succeeds. AutoApproval.lean: old_strands counterexample; new_approved_has_pr over all operation sequences up to 6; new_still_approves. The plain approve guard (no PR check) is unchanged — operators approve from the PR page."
+}

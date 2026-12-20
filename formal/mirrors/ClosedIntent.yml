@@ -1,0 +1,19 @@
+models:
+- model: ClosedIntent.lean
+  conformance:
+    mode: fixture
+    oracle: closed_intent
+    spec: spec/formal/closed_intent_conformance_spec.rb
+    domain: Each fixture case is one finish step from a requested intent whose unit
+      is active. Ruby's cancel reason is any string; the model splits it on membership
+      of SUPERSEDING_CANCEL_REASONS, and the spec drives one reason from each side.
+      A waiting intent is treated like a requested one, as in the model, and an intent
+      in any other state is left alone before the decision. job_closed is false for
+      an intent that is not Job-scoped, since the closed-Job check reads only Job
+      scope. WorkUnit terminal states are exactly succeeded, failed and cancelled,
+      so the four outcomes cover every unit that can end.
+  mirrors:
+  - path: app/services/work_intents/terminal_unit_sync.rb
+    owner: TerminalUnitSync
+    method: cancelled_after_job_closed?
+    sha: 7eb6c53636f1e43a

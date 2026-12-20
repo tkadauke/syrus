@@ -1,0 +1,27 @@
+{
+  "id": "retry-planned-for-active-workflow",
+  "area": "retries",
+  "title": "A retry is planned for a failed Run whose Workflow is still running, and every pass refuses it",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "retryable_run_failure"
+  ],
+  "classifiers": [
+    "classify_retryable_failures"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "classify_retryable_failures flagged any failed Run controlling its Step; RetryFailedStepEnqueuer / ResumeWorkflowEnqueuer / merge-train rebuild all refuse an active Workflow",
+  "prod_applied": 3,
+  "prod_skipped": 199,
+  "simulator": [
+    "retryable_merge_train_build_rebuilds",
+    "terminal_bundle_train_final_fix_rebuilds",
+    "repeated_pr_open_failure_retry_recovers",
+    "codex_overload_initial_retries",
+    "terminal_cleanup_cancelled_retry_recovers"
+  ],
+  "status": "done",
+  "done_by": "F4",
+  "notes": "168 skipped rebuild_merge_train, 27 retry_failed_step and 4 retry_workflow skips in ~9h; fixed by skipping while the Workflow is queued or running (Agreement.retry_after_actionable)."
+}

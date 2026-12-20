@@ -1,0 +1,17 @@
+models:
+- model: LandingBase.lean
+  mirrors:
+  - path: app/services/steps/auto_merge_control.rb
+    owner: AutoMergeControl
+    method: defer_if_base_moved_since_validation!
+    sha: 0f37e9b31ed1c94e
+  - path: app/services/steps/auto_merge_control.rb
+    owner: AutoMergeControl
+    method: defer_unverified_base!
+    sha: 45c93444c0e5e5c6
+  conformance:
+    mode: pending
+    note: afterNY10 is a pure decision over (validated base, observed base read);
+      a fixture with a stubbed branch_head_sha (SHA equal, SHA different, blank, raising)
+      and a present or missing mergeability_base_sha would cover it, mapping "returns
+      false" to merge and any deferral or rebase to defer.

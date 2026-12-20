@@ -1,0 +1,37 @@
+models:
+- model: LockSafety.lean
+  mirrors:
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_running!
+    sha: 657f7de5731ac472
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: ensure_active_locks!
+    sha: 2bf8169f56675ad7
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: same_runtime_lock_owner?
+    sha: f8157cd69f9e823f
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: block!
+    sha: 12f10761baa431a5
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: unblock!
+    sha: 6087bc3806922e02
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_terminal!
+    sha: 7fb5acbfcc215144
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: preempt!
+    sha: 99cfcba1e6073a94
+  conformance:
+    mode: pending
+    note: A stateful invariant over WorkUnit lifecycle steps; simulator scenarios
+      that check after every mark_running!/block!/unblock!/mark_terminal!/preempt!
+      that each running, lock-enforcing unit is the active holder of every key it
+      needs would compare with HoldsOwnLocks.

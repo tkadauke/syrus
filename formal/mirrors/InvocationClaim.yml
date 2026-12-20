@@ -1,0 +1,30 @@
+models:
+- model: InvocationClaim.lean
+  mirrors:
+  - path: app/models/authorized_invocation.rb
+    owner: AuthorizedInvocation
+    method: claim!
+    sha: ef35842c4549738b
+  - path: app/models/authorized_invocation.rb
+    owner: AuthorizedInvocation
+    method: claim_under_lock!
+    sha: 2cd9ef4f4eebf537
+  - path: app/models/authorized_invocation.rb
+    owner: AuthorizedInvocation
+    method: fingerprint_matches?
+    sha: e805e170a7f6d94a
+  - path: app/services/pending_actions/authorized_tool_call.rb
+    owner: AuthorizedToolCall
+    method: origin_resumable?
+    sha: 5e37e19da8fa000d
+  - path: app/services/pending_actions/authorized_tool_call.rb
+    owner: AuthorizedToolCall
+    method: revalidate_authority
+    sha: 89bc13f72ebfc2a5
+  conformance:
+    mode: pending
+    note: claim is a pure transition over (state, fingerprint match, origin resumable,
+      authority holds); a fixture driving claim_under_lock! from each state with stubbed
+      callbacks would compare the resulting state and success flag. The Ruby writes
+      non_resumable (not invalidated) when the origin is no longer resumable, so the
+      fixture must map both to the model's invalidated.

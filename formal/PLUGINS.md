@@ -27,7 +27,7 @@ plugins/<name>/formal/
   lean-toolchain       the same pin as formal/lean-toolchain
   <Name>Model.lean     the package root, importing its modules
   <Name>Model/*.lean   the models
-  mirrors.yml          the Ruby methods those models mirror
+  mirrors/*.yml        one manifest per model for the code it mirrors
   coverage.json        this plugin's area on the coverage page
   fixtures/            conformance fixtures, if the plugin has any
 ```
@@ -48,9 +48,9 @@ What makes this deletable:
   CI job, `bin/formal-mirrors`, the drift spec and the coverage page builder
   read `formal/` plus `plugins/*/formal/`. A deleted plugin is simply not
   found.
-- **Mirror paths stay inside the owner.** A plugin's `mirrors.yml` lists
+- **Mirror paths stay inside the owner.** A plugin's `mirrors/*.yml` files list
   paths relative to the plugin root and may not leave it. Core
-  `formal/mirrors.yml` may not name anything under `plugins/`. A plugin model
+  core `formal/mirrors/*.yml` may not name anything under `plugins/`. A plugin model
   that depends on a core method states the assumption in prose and relies on
   the core model that mirrors it.
 - **An architecture spec enforces all of this**
