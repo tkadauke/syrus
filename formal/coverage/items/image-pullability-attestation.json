@@ -1,0 +1,17 @@
+{
+  "id": "image-pullability-attestation",
+  "area": "runtime-images",
+  "title": "An image is pullable only under a live, complete, unexpired attestation",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RuntimeImages::Verifications::Orchestrator#finish; RuntimeImage.pullable? and .pullable; RuntimeImages::Verifications::Reevaluator#call; RuntimeImages::WorkerCache#acquire_image",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ImagePullability.lean",
+  "notes": "pullable_only_with_live_complete_attestation and worker_admission_only_with_live_complete_attestation cover every finite ordering of the model's atomic finish, expiry, invalidation and reevaluation events from any producer-valid initial state. before_expired_attestation_is_pullable retains the pre-fix counterexample: expiry left the candidate flag set and the old predicates admitted the image. Fixture conformance covers the real Ruby gates; the model excludes database corruption and forged accepted attestations whose required checks did not complete."
+}

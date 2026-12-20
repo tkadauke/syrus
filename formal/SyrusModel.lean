@@ -53,6 +53,7 @@ import SyrusModel.GithubStandingApprovals
 import SyrusModel.GraderCollectEvidence
 import SyrusModel.GraderFailureAcceptance
 import SyrusModel.HandleRetirement
+import SyrusModel.ImagePullability
 import SyrusModel.InlineHandoff
 import SyrusModel.InstallCancel
 import SyrusModel.IntentWaitExclusive
@@ -105,6 +106,7 @@ import SyrusModel.Oracle.Examples
 import SyrusModel.Oracle.Gates
 import SyrusModel.Oracle.GithubCredentialIdentity
 import SyrusModel.Oracle.JobStateReapproval
+import SyrusModel.Oracle.ImagePullability
 import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled

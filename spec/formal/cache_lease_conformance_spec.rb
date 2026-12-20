@@ -39,8 +39,8 @@ RSpec.describe "CacheLease model conformance" do
   let(:namespace) { RuntimeImageNamespace.create!(name: "acme/widgets", owner_kind: "k", owner_ref: "1", provider_key: provider.key) }
   let(:service) { RuntimeImages::Service.new(provider: provider) }
   let(:image) do
-    service.publish(namespace: namespace, source_kind: "dockerfile", source_ref: "r-a", platform: "linux/amd64", payload: "a",
-                    verification_state: "candidate")
+    attest_runtime_image(service.publish(namespace: namespace, source_kind: "dockerfile", source_ref: "r-a", platform: "linux/amd64", payload: "a",
+                                        verification_state: "candidate"))
   end
 
   it "covers every sequence of up to five events" do

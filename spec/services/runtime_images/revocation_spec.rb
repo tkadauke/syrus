@@ -6,6 +6,7 @@ RSpec.describe RuntimeImages::Revocation do
     image = RuntimeImage.create!(runtime_image_namespace: namespace, digest: "sha256:#{'a' * 64}",
       platform: "linux/amd64", source_kind: "test", source_ref: "race", availability: "available",
       verification_state: "candidate", published_at: Time.current)
+    attest_runtime_image(image)
 
     expect { described_class.assert_launchable!(image.digest) }.not_to raise_error
     image.mark_revoked!(reason: "compromised")
@@ -18,9 +19,10 @@ RSpec.describe RuntimeImages::Revocation do
     digest = "sha256:#{'b' * 64}"
     available_namespace = RuntimeImageNamespace.create!(name: "available-copy", owner_kind: "test", owner_ref: "available", provider_key: "test")
     revoked_namespace = RuntimeImageNamespace.create!(name: "revoked-copy", owner_kind: "test", owner_ref: "revoked", provider_key: "test")
-    RuntimeImage.create!(runtime_image_namespace: available_namespace, digest:, platform: "linux/amd64",
+    available = RuntimeImage.create!(runtime_image_namespace: available_namespace, digest:, platform: "linux/amd64",
       source_kind: "test", source_ref: "available", availability: "available",
       verification_state: "candidate", published_at: Time.current)
+    attest_runtime_image(available)
     revoked = RuntimeImage.create!(runtime_image_namespace: revoked_namespace, digest:, platform: "linux/amd64",
       source_kind: "test", source_ref: "revoked", availability: "available",
       verification_state: "candidate", published_at: Time.current)

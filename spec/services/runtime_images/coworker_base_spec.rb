@@ -157,6 +157,7 @@ RSpec.describe RuntimeImages::CoworkerBase do
           RuntimeImages::RuntimeAbi.attest(source_digest: source_digest, recipe_digest: recipe_digest) },
         verification_state: "candidate"
       )
+      attest_runtime_image(image)
       releases = RuntimeImages::BaseReleases.new(service: service)
       expect(described_class.current_image(releases: releases)).to be_nil
 
