@@ -3,7 +3,7 @@ require "rails_helper"
 # Conformance for the pure detection facts in JobStateReapproval.lean. Each
 # fixture row drives the real three Ruby methods. Rails associations and the
 # immutable-review service are kept at their public boundaries so the fixture
-# varies the model's facts without creating 128 workflow graphs.
+# varies the model's facts without creating 256 workflow graphs.
 RSpec.describe "Job-state reapproval model conformance" do
   cases = FormalConformance.cases("job_state_reapproval")
 
@@ -15,9 +15,9 @@ RSpec.describe "Job-state reapproval model conformance" do
     relation
   end
 
-  it "covers every combination of the seven modeled facts" do
-    expect(cases.size).to eq(128)
-    expect(cases.map { |row| row.slice("failedPair", "landingStartBlocker", "approvalRecorded", "readyPr", "currentHeadKnown", "publishedCurrentHead", "immutableReviewsSatisfied") }.uniq.size).to eq(128)
+  it "covers every combination of the eight modeled facts" do
+    expect(cases.size).to eq(256)
+    expect(cases.map { |row| row.slice("failedPair", "landingStartBlocker", "approvalRecorded", "readyPr", "currentHeadKnown", "publishedCurrentHead", "immutableReviewsSatisfied", "evidenceValidAtApply") }.uniq.size).to eq(256)
   end
 
   cases.each_with_index do |example, index|
@@ -29,6 +29,7 @@ RSpec.describe "Job-state reapproval model conformance" do
       head_known = example.fetch("currentHeadKnown")
       published = example.fetch("publishedCurrentHead")
       reviews = example.fetch("immutableReviewsSatisfied")
+      valid_at_apply = example.fetch("evidenceValidAtApply")
 
       publication = double("publication workflow", id: 1)
       allow(publication).to receive(:artifact).with("publication_branch").and_return(published ? "feature" : "other")
@@ -69,7 +70,9 @@ RSpec.describe "Job-state reapproval model conformance" do
       allow(ReconcileJobStatesJob::Plan).to receive(:recovered_branch_divergence_ready_pr?).with(plan_job, latest).and_return(false)
 
       plan = ReconcileJobStatesJob::Plan.for(plan_job)
-      expect(plan&.target_state == "approved").to eq(example.fetch("restores_approved"))
+      planned = plan&.target_state == "approved"
+      expect(planned).to eq(example.fetch("plans_approved"))
+      expect(planned && valid_at_apply).to eq(example.fetch("restores_approved"))
     end
   end
 end

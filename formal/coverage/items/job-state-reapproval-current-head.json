@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "JobStateReapproval.lean",
-  "notes": "restore_implies_current_head_reviewed proves for every input in the stated Boolean domain that restoring approved requires an older successful publication whose implementation HEAD is the currently observed PR HEAD and whose required immutable-HEAD reviews are satisfied. before_restore_without_current_head_review preserves the reachable counterexample to the former branch-only test. Fixture conformance exercises the three real Ruby methods over all 128 inputs."
+  "notes": "restore_implies_current_head_reviewed proves for every input in the stated Boolean domain and either lock-time schedule that restoring approved requires an older successful publication whose implementation HEAD is the currently observed PR HEAD, whose required immutable-HEAD reviews are satisfied, and whose evidence remains valid when the locked transition applies. The two before_ theorems preserve the branch-only and concurrent-head-move counterexamples. Fixture conformance exercises the three real Ruby detection methods over all 256 inputs; the Job spec forces the concurrent change between Plan.for and Plan#apply!."
 }
