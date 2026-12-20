@@ -1,0 +1,16 @@
+models:
+- model: DiscordModel/Linking.lean
+  conformance:
+    mode: fixture
+    oracle: discord_linking
+    spec: spec/formal/discord_linking_conformance_spec.rb
+    domain: 'The handler has no platform input: every call forwards the literal discord
+      platform, the supplied token, Discord author id and username to the core consumer.
+      The fixture invokes the real private handler and observes the arguments at the host
+      boundary; the core fixture separately covers freshness, replay, platform mismatch,
+      and existing owners.'
+  mirrors:
+  - path: app/jobs/discord/gateway_connection_job.rb
+    owner: GatewayConnectionJob
+    method: handle_linking
+    sha: c8f927206585cfa7
