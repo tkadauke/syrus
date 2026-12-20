@@ -4,8 +4,9 @@ require "rails_helper"
 # (EvidenceHold as shipped, every trace of four events plus the
 # leftover-override traces) replayed
 # with this plugin's rule-approval path: MainBranchRepairAutoApprover.call on a
-# main branch repair Job whose repository auto-approves repairs. The rest of
-# the replay is core's shared "evidence hold conformance" examples.
+# main branch repair Job whose repository auto-approves repairs. Core replays
+# the complete fixture; this plugin replays the traces that exercise its
+# rule-approval path through the shared "evidence hold conformance" examples.
 RSpec.describe "EvidenceHold model conformance: main branch repair auto-approval", type: :request do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user, auto_merge_enabled: true, main_branch_repair_auto_approve: true) }
@@ -24,5 +25,9 @@ RSpec.describe "EvidenceHold model conformance: main branch repair auto-approval
     result.approved? ? "approved" : result.reason
   end
 
-  include_examples "evidence hold conformance", FormalConformance.cases("evidence_hold")
+  cases = FormalConformance.cases("evidence_hold").select do |example|
+    example.fetch("events").include?("rule_approve")
+  end
+
+  include_examples "evidence hold conformance", cases, full_fixture: false
 end

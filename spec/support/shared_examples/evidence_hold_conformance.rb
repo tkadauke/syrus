@@ -26,19 +26,21 @@
 # The including spec is a request spec and defines `user` and
 # `approvable_job` (an implemented Job with a PR and clean mergeability on a
 # repository with auto-merge, which nothing but the hold blocks from landing).
-RSpec.shared_examples "evidence hold conformance" do |cases|
+RSpec.shared_examples "evidence hold conformance" do |cases, full_fixture: true|
   before do
     allow(LandingQueueProcessor).to receive(:try_land!)
     allow(Job::ApprovalPropagator).to receive(:approve).and_return(Struct.new(:message).new(nil))
     sign_in_as(user)
   end
 
-  it "covers every trace of four events and the leftover-override traces" do
-    events = cases.map { |c| c.fetch("events") }
-    expect(events.count { |e| e.size == 4 }).to eq(7**4)
-    expect(events.count { |e| e.size == 8 }).to eq(7**2)
-    expect(events.flatten.uniq)
-      .to match_array(%w[raise dismiss rule_approve person_approve override land fail_landing])
+  if full_fixture
+    it "covers every trace of four events and the leftover-override traces" do
+      events = cases.map { |c| c.fetch("events") }
+      expect(events.count { |e| e.size == 4 }).to eq(7**4)
+      expect(events.count { |e| e.size == 8 }).to eq(7**2)
+      expect(events.flatten.uniq)
+        .to match_array(%w[raise dismiss rule_approve person_approve override land fail_landing])
+    end
   end
 
   # A graded, finished Workflow on the Job: what the grader-success rule
