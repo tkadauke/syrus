@@ -54,9 +54,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
-      "done_by": "",
-      "notes": "RepositoryContent::Reader#through_chain is core; its contract is modelled here from the plugin's side only. A core model would let NY53 (A) plugin models rely on it."
+      "status": "done",
+      "done_by": "formal/SyrusModel/RepositoryContentChain.lean",
+      "notes": "The core model proves over arbitrary provider lists that the first value or NotFound is final, fall-through errors cannot hide a later value, an all-fall-through chain raises the last error, and the first Truncated partial is preserved. The git_mirror ContentChain model assumes this core ordering contract and proves the mirror-specific truthfulness premise."
     }
   ],
   "needs_you": []
