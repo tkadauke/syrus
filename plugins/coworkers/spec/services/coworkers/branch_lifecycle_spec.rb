@@ -47,6 +47,15 @@ RSpec.describe Coworkers::BranchLifecycle do
     expect(Handle.find_by!(owner: coworker).handle).to eq("maya-renamed")
   end
 
+  it "does not query Solid Queue when its tables are unavailable" do
+    allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
+    expect(SolidQueue::Job).not_to receive(:where)
+
+    lifecycle.rename!(handle: "maya-renamed")
+
+    expect(remote.branches).to contain_exactly("coworkers/maya-renamed")
+  end
+
   it "keeps the old branch and handle when copying fails" do
     remote.fail_on = :copy
     expect { lifecycle.rename!(handle: "maya-renamed") }.to raise_error("copy failed")
