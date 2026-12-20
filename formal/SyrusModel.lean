@@ -46,6 +46,7 @@ import SyrusModel.ForcePushLease
 import SyrusModel.GapRecovery
 import SyrusModel.GithubFileAnswer
 import SyrusModel.GraderFailureAcceptance
+import SyrusModel.GraderCollectEvidence
 import SyrusModel.HandleRetirement
 import SyrusModel.InlineHandoff
 import SyrusModel.InstallCancel

@@ -10,6 +10,7 @@ import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
 import SyrusModel.GraderFailureAcceptance
+import SyrusModel.GraderCollectEvidence
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -398,6 +399,14 @@ def runtimeReasonTable : List (RuntimeResultFence.Reason × String) :=
 instance : ToJson RuntimeResultFence.Reason := ⟨enumToJson runtimeReasonTable⟩
 instance : FromJson RuntimeResultFence.Reason := ⟨enumFromJson "fence reason" runtimeReasonTable⟩
 
+def graderEvidenceTable : List (GraderCollectEvidence.Evidence × String) :=
+  [(.passed, "passed"), (.carriedForward, "carried_forward"), (.deduplicated, "deduplicated"),
+   (.targetHealth, "target_health"), (.overrideAvailable, "override_available"),
+   (.overridden, "overridden"), (.dismissed, "dismissed"), (.failed, "failed"),
+   (.infrastructureFailed, "infrastructure_failed")]
+instance : ToJson GraderCollectEvidence.Evidence := ⟨enumToJson graderEvidenceTable⟩
+instance : FromJson GraderCollectEvidence.Evidence := ⟨enumFromJson "grader evidence" graderEvidenceTable⟩
+
 structure RuntimeResultFenceInput where
   opened_operation : Option Nat
   current_operation : Option Nat
@@ -422,6 +431,31 @@ def runtimeResultFence : Model :=
     (operations.flatMap fun openedOperation => operations.flatMap fun currentOperation =>
       operations.flatMap fun openedLease => operations.flatMap fun currentLease =>
         runtimeStateTable.map fun (state, _) => ⟨openedOperation, currentOperation, openedLease, currentLease, state⟩)
+
+/-! ## `grader_collect_evidence`: `Steps::GraderCollect` pass decision -/
+
+structure GraderCollectInput where
+  evidence : List GraderCollectEvidence.Evidence
+  ci_covered : Bool
+  deriving ToJson, FromJson
+
+structure GraderCollectOutput where
+  passes : Bool
+  writes_manifest : Bool
+  overrides_consumed : Nat
+  deriving ToJson, FromJson
+
+/-- As the collector's evidence decision, for plans of one and two required
+graders, every evidence category, with and without mapped CI coverage. -/
+def graderCollectEvidence : Model :=
+  let evidence := graderEvidenceTable.map (·.1)
+  let plans := evidence.map (fun a => [a]) ++ evidence.flatMap fun a => evidence.map fun b => [a, b]
+  Model.ofFn "grader_collect_evidence" .fixture
+    (fun (i : GraderCollectInput) =>
+      let v := GraderCollectEvidence.collect i.ci_covered i.evidence
+      ({ passes := v.passes, writes_manifest := v.writesManifest,
+         overrides_consumed := v.overridesConsumed } : GraderCollectOutput))
+    (plans.flatMap fun plan => [false, true].map fun ci => ⟨plan, ci⟩)
 
 /-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
 
@@ -448,12 +482,12 @@ def pluginRemoval : Model :=
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence]
+   runtimeResultFence, graderCollectEvidence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 180]
 
 end Oracle
 end SyrusModel
