@@ -96,6 +96,25 @@ RSpec.describe RunQueueResolver, :ci_only do
     expect(decision.details.fetch("live_workers")).to be_empty
   end
 
+  it "uses one Solid Queue process snapshot when filtering legacy heartbeat payloads" do
+    ensure_solid_queue_test_tables!
+    solid_queue_worker("legacy-worker", queues: "resume-legacy-worker")
+    3.times do |index|
+      instance_version(hostname: "legacy-worker-#{index}", capabilities: { "os" => [ "linux" ] })
+    end
+    run = mutable_run_with_storage(nil)
+    process_queries = []
+    subscriber = lambda do |*, payload|
+      process_queries << payload[:sql] if payload[:sql].match?(/FROM .*solid_queue_processes/i)
+    end
+
+    ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+      described_class.resolve(run: run)
+    end
+
+    expect(process_queries.size).to eq(1)
+  end
+
   # Regression: a fresh InstanceVersion heartbeat survives while its Solid
   # Queue process drains, but that process will never claim its private queue.
   it "does not preserve hostname affinity to a draining worker" do
