@@ -63,6 +63,15 @@ RSpec.describe Coworkers::BranchLifecycle do
     expect(coworker.reload.handle).to eq("maya")
   end
 
+  it "does not query Solid Queue when its tables are unavailable" do
+    allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
+    expect(SolidQueue::Job).not_to receive(:where)
+
+    lifecycle.rename!(handle: "maya-renamed")
+
+    expect(remote.branches).to contain_exactly("coworkers/maya-renamed")
+  end
+
   it "rolls the database and new ref back when deleting the old ref fails" do
     remote.fail_on = :delete
     expect { lifecycle.rename!(handle: "maya-renamed") }.to raise_error("delete failed")
