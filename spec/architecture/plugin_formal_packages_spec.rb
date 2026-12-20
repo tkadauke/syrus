@@ -4,7 +4,7 @@ require Rails.root.join("lib/syrus/formal_coverage")
 
 # A plugin's Lean models leave with the plugin (formal/PLUGINS.md). Each
 # plugin keeps them in its own Lake package under plugins/<name>/formal/, with
-# its own mirror manifests and coverage inventory. Deleting the plugin directory must
+# its own per-model mirrors and coverage inventory. Deleting the plugin directory must
 # leave every core formal check green, so core formal/ never names a plugin,
 # and a plugin's models reach only core and the plugins it hard-depends on
 # (deleting one of those deletes the dependent too).
@@ -112,19 +112,12 @@ RSpec.describe "Plugin formal packages" do
     seen_areas = core["areas"].map { |area| area["id"] }
     seen_items = core["items"].map { |item| item["id"] }
     problems = []
-    coverage_sources = Dir.glob(root.join("plugins/*/formal/coverage.json")) +
-      Dir.glob(root.join("plugins/*/formal/coverage/index.json")).map { |index| File.dirname(index) }
-    coverage_sources.sort.each do |source|
-      plugin = Syrus::FormalCoverage.load(source)
-      name = Pathname.new(source).parent.parent.basename.to_s
-      if File.file?(source)
-        item_files = Dir.glob(Pathname.new(source).parent.join("coverage/items/*.json")).sort
-        split_items = item_files.map { |path| JSON.parse(File.read(path)) }
-        item_files.zip(split_items).each do |path, item|
-          problems << "#{name}: item file #{path} does not match its id" unless item["id"] == File.basename(path, ".json")
-        end
-        plugin["items"] = plugin.fetch("items", []) + split_items
-      end
+    packages.each do |package|
+      coverage_path = package.join("coverage").directory? ? package.join("coverage") : package.join("coverage.json")
+      next unless coverage_path.exist?
+
+      plugin = Syrus::FormalCoverage.load(coverage_path)
+      name = plugin_dir_name(package)
       own_areas = plugin.fetch("areas", []).map { |area| area["id"] }
       problems += (own_areas & seen_areas).map { |id| "#{name}: area #{id} already exists" }
       plugin.fetch("items", []).each do |item|
@@ -138,11 +131,12 @@ RSpec.describe "Plugin formal packages" do
     expect(problems).to be_empty, problems.join("\n")
   end
 
-  it "keeps each split plugin coverage item's id aligned with its file name" do
-    item_files = Dir.glob(root.join("plugins/*/formal/coverage/items/*.json"))
+  it "keeps split plugin coverage items in independent files" do
+    coverage = root.join("plugins/main_branch_health/formal/coverage")
+    item_files = Dir.glob(coverage.join("items/*.json"))
 
-    expect(item_files).to all(satisfy do |file|
-      JSON.parse(File.read(file)).fetch("id") == File.basename(file, ".json")
-    end)
+    expect(coverage.join("../coverage.json")).not_to exist
+    expect(item_files.map { |path| File.basename(path, ".json") }).to include("main-health-one-live-repair-job")
+    expect(item_files).to all(satisfy { |path| JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json") })
   end
 end

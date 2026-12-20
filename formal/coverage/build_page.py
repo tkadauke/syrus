@@ -7,19 +7,20 @@ src = args[0]
 out = args[1]
 d = load_coverage(src)
 
-# Each plugin keeps its own coverage inventory in plugins/<name>/formal/. New
-# packages use the split coverage/ layout; legacy packages remain readable
-# while new independent items may live under coverage/items/. Found by
-# globbing, so deletion is enough.
+# Plugin packages may use the split coverage directory or the legacy aggregate
+# file while they migrate. Found by globbing, so a deleted plugin is absent.
 repo = os.path.dirname(os.path.dirname(os.path.abspath(src))) if os.path.isdir(src) else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(src))))
-plugin_sources = glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage.json"))
-plugin_sources += [os.path.dirname(index) for index in glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage", "index.json"))]
-for plugin_src in sorted(plugin_sources):
-    plugin = load_coverage(plugin_src)
-    name = plugin_src.split(os.sep)[-3]
-    if os.path.isfile(plugin_src):
-        for item_path in sorted(glob.glob(os.path.join(os.path.dirname(plugin_src), "coverage", "items", "*.json"))):
-            plugin.setdefault("items", []).append(json.load(open(item_path)))
+plugin_formal_dirs = sorted(glob.glob(os.path.join(repo, "plugins", "*", "formal")))
+for plugin_formal_dir in plugin_formal_dirs:
+    split_src = os.path.join(plugin_formal_dir, "coverage")
+    legacy_src = os.path.join(plugin_formal_dir, "coverage.json")
+    if os.path.isdir(split_src):
+        plugin = load_coverage(split_src)
+    elif os.path.isfile(legacy_src):
+        plugin = load_coverage(legacy_src)
+    else:
+        continue
+    name = plugin_formal_dir.split(os.sep)[-2]
     for area in plugin.get("areas", []):
         area.setdefault("plugin", name)
     for item in plugin.get("items", []):
