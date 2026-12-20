@@ -16,12 +16,19 @@ models:
       create a new row but forbids reactivating the released row. Provider
       selection details, enqueue delivery, timestamps, evidence payloads, and
       routing-rule ordering do not affect these three properties and are outside
-      the domain.
+      the domain. ProviderRoutingHold's ActiveRecord `active` scope is the
+      unmirrorable macro premise that status `active` selects exactly the live
+      rows; the mirrored `active?` predicate pins the same status definition for
+      the locked recheck.
   mirrors:
   - path: app/services/provider_routing/hold_admission.rb
     owner: HoldAdmission
     method: apply!
     sha: 1cec29ae495a646a
+  - path: app/services/provider_routing/hold_admission.rb
+    owner: HoldAdmission
+    method: clear!
+    sha: 2045a0f07ee24a48
   - path: app/services/provider_routing/hold_reevaluator.rb
     owner: HoldReevaluator
     method: call
@@ -30,6 +37,10 @@ models:
     owner: HoldRelease
     method: self.call
     sha: 3e7041e90a846818
+  - path: app/models/provider_routing_hold.rb
+    owner: ProviderRoutingHold
+    method: active?
+    sha: d6ee38f4b363568d
   - path: db/migrate/20261219210007_make_provider_routing_hold_active_workflow_unique.rb
     owner: MakeProviderRoutingHoldActiveWorkflowUnique
     method: up
