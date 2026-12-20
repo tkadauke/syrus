@@ -13,8 +13,9 @@ name matching, and the contents of the landing manifest. Those operations do
 not add an accepting category. Infrastructure classification is retained as a
 distinct non-evidence category because it gates override consumption. The CI
 repair predicate includes the repaired-HEAD and check-mapping conditions in
-one `ciCovered` Boolean; the fixed Ruby additionally requires every required
-grader Step to have succeeded.
+one `ciCovered` Boolean; it records metadata only when every required result
+is a direct pass, carry-forward, canonical deduplication, or target-health
+skip, and is not an alternate accepting path.
 
 The theorems quantify over lists of any length. The conformance fixture uses
 plans of at most two required graders and enumerates every evidence category,
@@ -45,19 +46,31 @@ def infrastructureFailed : Evidence → Bool
   | .infrastructureFailed => true
   | _ => false
 
+/-- Evidence already available before rung-zero adjudication. Dismissal is
+decided only after the atomic override attempt, so it cannot make a partial
+override set consumable. -/
+def acceptedBeforeAdjudication : Evidence → Bool
+  | .passed | .carriedForward | .deduplicated | .targetHealth | .overridden => true
+  | _ => false
+
 /-- `apply_outcome_overrides!` is called only when no infrastructure result
 blocks the gate. It consumes each matching exact-evidence override then. -/
 def applyOverrides (plan : List Evidence) : List Evidence × Nat :=
-  if plan.all (fun e => accepted e || e == .overrideAvailable) then
+  if plan.all (fun e => acceptedBeforeAdjudication e || e == .overrideAvailable) then
     (plan.map fun e => if e == .overrideAvailable then .overridden else e,
      (plan.filter (· == .overrideAvailable)).length)
   else
-    (plan, 0)
+    -- A previously consumed exact override is reusable only when this whole
+    -- failed set is again applicable atomically. Otherwise it remains a red
+    -- grader for this collect attempt.
+    (plan.map fun e => if e == .overridden then .failed else e, 0)
 
 /-- The fixed `ci_repair_target_fixed?`: coverage of the original CI failure
-does not excuse any red required grader. -/
+is metadata on an already clean plan and does not excuse a red, overridden, or
+dismissed required grader. -/
 def ciRepairTargetFixed (ciCovered : Bool) (plan : List Evidence) : Bool :=
-  ciCovered && plan.all (· == .passed)
+  ciCovered && plan.all fun e =>
+    e == .passed || e == .carriedForward || e == .deduplicated || e == .targetHealth
 
 structure Verdict where
   passes : Bool
@@ -65,23 +78,16 @@ structure Verdict where
   overridesConsumed : Nat
   deriving DecidableEq, Repr
 
-def collect (ciCovered : Bool) (input : List Evidence) : Verdict :=
+def collect (_ciCovered : Bool) (input : List Evidence) : Verdict :=
   let (plan, consumed) := applyOverrides input
-  let passes := plan.all accepted || ciRepairTargetFixed ciCovered plan
+  let passes := plan.all accepted
   { passes := passes, writesManifest := passes, overridesConsumed := consumed }
 
 theorem pass_only_on_evidence {ci : Bool} {input : List Evidence}
     (h : (collect ci input).passes = true) :
     ∀ e ∈ (applyOverrides input).1, accepted e = true := by
   intro e he
-  simp only [collect, Bool.or_eq_true] at h
-  rcases h with h | h
-  · exact List.all_eq_true.mp h e he
-  · simp only [ciRepairTargetFixed, Bool.and_eq_true, List.all_eq_true] at h
-    have hp := h.2 e he
-    have : e = .passed := by simpa using hp
-    subst e
-    rfl
+  exact List.all_eq_true.mp h e he
 
 theorem manifest_iff_passes (ci : Bool) (input : List Evidence) :
     (collect ci input).writesManifest = (collect ci input).passes := by
@@ -90,7 +96,7 @@ theorem manifest_iff_passes (ci : Bool) (input : List Evidence) :
 theorem override_consumed_only_when_gate_can_advance {input : List Evidence}
     (h : (collect false input).overridesConsumed > 0) :
     (applyOverrides input).1.all accepted = true := by
-  by_cases canAdvance : input.all (fun e => accepted e || e == .overrideAvailable) = true
+  by_cases canAdvance : input.all (fun e => acceptedBeforeAdjudication e || e == .overrideAvailable) = true
   · simp only [applyOverrides, canAdvance, ↓reduceIte]
     rw [List.all_eq_true]
     intro e he
@@ -99,15 +105,21 @@ theorem override_consumed_only_when_gate_can_advance {input : List Evidence}
     split
     · simp [accepted]
     · have good := List.all_eq_true.mp canAdvance before hbefore
-      cases before <;> simp_all [accepted]
+      cases before <;> simp_all [accepted, acceptedBeforeAdjudication]
   · simp [collect, applyOverrides, canAdvance] at h
 
-/-- Before the required-all-green guard, mapped CI repair coverage could pass
-with another required grader red and write a landing manifest. -/
+/-- The former alternate CI-advisory return accepted mapped CI coverage
+without requiring the rest of the required plan to be evidence-backed. -/
+def collectBeforeCiGuard (ciCovered : Bool) (input : List Evidence) : Verdict :=
+  let (plan, consumed) := applyOverrides input
+  let passes := plan.all accepted || ciCovered
+  { passes := passes, writesManifest := plan.all accepted,
+    overridesConsumed := consumed }
+
 theorem before_ci_advisory_counterexample :
     let plan := [Evidence.passed, Evidence.infrastructureFailed]
-    let beforePasses := true -- old `ci_repair_target_fixed?` saw only mapped checks
-    beforePasses = true ∧ plan.any (fun e => accepted e == false) = true := by
+    (collectBeforeCiGuard true plan).passes = true ∧
+      plan.any (fun e => accepted e == false) = true := by
   decide
 
 theorem fixed_ci_advisory_rejected :
