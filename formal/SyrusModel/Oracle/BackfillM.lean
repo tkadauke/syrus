@@ -89,7 +89,10 @@ def model : Model := Model.ofPartial "password_reset" .fixture answer cases
 end PasswordResetOracle
 
 /-- The models of this module. -/
-def backfillMModels : List Model := [PasswordResetOracle.model]
+-- PasswordReset now has interleaving conformance against the real routes, so
+-- it is no longer emitted as a fixture model. The oracle definitions remain
+-- useful executable documentation for its read-only validation schedules.
+def backfillMModels : List Model := []
 
 #guard backfillMModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 
