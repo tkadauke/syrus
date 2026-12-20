@@ -7,8 +7,10 @@ module PendingActions
       raise ArgumentError, "Job isn't closed." unless job.may_reopen?
 
       progress!("Reopening #{job.slug}...")
+      failed = !Job::SUCCESSFUL_CLOSURE_REASONS.include?(job.closure_reason)
       job.reopen!
       job.save!
+      Syrus::Events.publish("job.reopened", job_id: job.id, user_id: user.id, failed: failed)
       job
     end
 

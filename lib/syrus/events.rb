@@ -29,12 +29,18 @@ module Syrus
       # keeps a failure budget would never hear about it on job.closed.
       "job.runaway_stopped"   => :async,
       "job.approved"          => :async,
+      "job.feedback_created"  => :async,
+      "job.retry_requested"   => :async,
+      "job.reopened"          => :async,
       "workflow.started"      => :async,
       "workflow.finished"     => :async,
       "run.finished"          => :async,
       "step.grader.completed" => :inline,
       "step.command.completed" => :inline,
       "epic.upserted"         => :async,
+      "epic.created"          => :async,
+      "plugin.enabled"        => :async,
+      "scheduled_task.created" => :async,
       # Lets a plugin seed defaults for the installation's bootstrap admin
       # without core knowing what it is seeding.
       "user.created"          => :async,

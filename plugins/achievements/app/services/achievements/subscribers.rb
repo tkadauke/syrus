@@ -14,6 +14,7 @@ module Achievements
     def self.on_event(event)
       return unless Achievements.enabled?
 
+      Achievements::EventTracking.record(event)
       Achievements::Evaluation.call(event)
     rescue StandardError => error
       # Core logs and swallows subscriber failures, which would lose the unlock

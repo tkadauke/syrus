@@ -1213,7 +1213,10 @@ class Job < ApplicationRecord
       origin_id: origin_id,
       epic_id: epic_id,
       issue_number: issue_number,
-      pr_number: pr_number
+      pr_number: pr_number,
+      external_pr_number: external_pr_number,
+      approved_by_user_id: approved_by_user_id,
+      scheduled_task_id: (respond_to?(:scheduled_task_id) ? scheduled_task_id : nil)
     }
   end
 
