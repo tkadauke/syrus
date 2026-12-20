@@ -401,6 +401,28 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     expect(remote_connection).to have_received(:disconnect).with(reconnect: false)
   end
 
+  it "succeeds and fences old realtime credentials when eager disconnect fails" do
+    user = Factories.user(password: "oldsecret")
+    token = user.password_reset_token
+    cable_connection = ApplicationCable::Connection.allocate
+    cable_connection.current_user = user
+    cable_connection.instance_variable_set(:@credential_password_digest, user.password_digest)
+    remote_connections = instance_double(ActionCable::RemoteConnections)
+    remote_connection = instance_double(ActionCable::RemoteConnections::RemoteConnection)
+    allow(ActionCable.server).to receive(:remote_connections).and_return(remote_connections)
+    allow(remote_connections).to receive(:where).with(current_user: user).and_return(remote_connection)
+    allow(remote_connection).to receive(:disconnect).and_raise("remote disconnect unavailable")
+
+    patch "/api/v1/app/auth/passwords/#{token}", params: {
+      password: "newsecret",
+      password_confirmation: "newsecret"
+    }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(cable_connection.credentials_current?).to be(false)
+    expect(User.authenticate_by(email_address: user.email_address, password: "newsecret")).to eq(user)
+  end
+
   it "lets only the lock winner use a concurrently presented token" do
     user = Factories.user(password: "oldsecret")
     token = user.password_reset_token
