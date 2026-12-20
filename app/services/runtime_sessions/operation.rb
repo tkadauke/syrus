@@ -218,7 +218,7 @@ module RuntimeSessions
     # the caller that won startup serialization.
     def record_stale!(error)
       message = "#{error.class}: #{error.message}"
-      operation = self.class.current(@session.reload)
+      operation = self.class.current(session_record)
       return false unless operation
 
       persist(
@@ -231,7 +231,7 @@ module RuntimeSessions
     end
 
     def record_cleanup!(message)
-      operation = self.class.current(@session.reload)
+      operation = self.class.current(session_record)
       return false unless operation
 
       append_log(operation.fetch("id"), message)
@@ -308,7 +308,7 @@ module RuntimeSessions
     end
 
     def finish(operation, status, value, late:, on_superseded:)
-      current_operation = self.class.current(@session.reload)
+      current_operation = self.class.current(session_record)
       current_id = current_operation&.fetch("id", nil)
       if current_id != operation.fetch("id")
         record_superseded_completion(operation, status, value, on_superseded)
@@ -400,9 +400,10 @@ module RuntimeSessions
     end
 
     def acknowledge_superseded_completion(operation_id, cleanup_error:)
-      @session.with_lock do
-        @session.reload(lock: true)
-        metadata = @session.metadata.deep_dup
+      session = session_record
+      session.with_lock do
+        session.reload(lock: true)
+        metadata = session.metadata.deep_dup
         current = metadata["runtime_operation"]
         waiting = Array(current&.fetch("superseded_operation_ids", nil))
         next false unless current&.fetch("state", nil) == "active" && waiting.include?(operation_id)
@@ -414,7 +415,7 @@ module RuntimeSessions
         end
         unless waiting.empty? && current["provider_completed_at"].present?
           metadata["runtime_operation"] = current
-          @session.update!(metadata: metadata)
+          session.update!(metadata: metadata)
           next true
         end
 
@@ -438,12 +439,12 @@ module RuntimeSessions
         }
         metadata["runtime_operation"] = current
         metadata["runtime_operation_logs"] = logs
-        @session.update!(
+        session.update!(
           metadata: metadata,
           state: succeeded ? current.fetch("success_state", "running") : "failed",
           last_error: succeeded ? nil : (current["superseded_cleanup_error"] || current["error"])
         )
-        RuntimeControlLease.revoke_for_stop!(runtime_session: @session) if succeeded && current.fetch("success_state", "running") == "stopped"
+        RuntimeControlLease.revoke_for_stop!(runtime_session: session) if succeeded && current.fetch("success_state", "running") == "stopped"
         true
       end
     rescue ActiveRecord::RecordNotFound
@@ -471,9 +472,10 @@ module RuntimeSessions
     end
 
     def touch_heartbeat(operation_id)
-      @session.with_lock do
-        @session.reload(lock: true)
-        metadata = @session.metadata.deep_dup
+      session = session_record
+      session.with_lock do
+        session.reload(lock: true)
+        metadata = session.metadata.deep_dup
         operation = metadata["runtime_operation"]
         next false unless operation&.fetch("state", nil) == "active"
 
@@ -482,7 +484,7 @@ module RuntimeSessions
         next false unless current_id == operation_id || superseded_ids.include?(operation_id)
 
         metadata["runtime_operation"] = operation.merge("heartbeat_at" => Time.current.iso8601)
-        @session.update!(metadata: metadata)
+        session.update!(metadata: metadata)
         renew_lease
         true
       end
@@ -505,22 +507,24 @@ module RuntimeSessions
     end
 
     def append_log(operation_id, message)
-      @session.with_lock do
-        @session.reload(lock: true)
-        metadata = @session.metadata.deep_dup
+      session = session_record
+      session.with_lock do
+        session.reload(lock: true)
+        metadata = session.metadata.deep_dup
         logs = Array(metadata["runtime_operation_logs"]).last(LOG_LIMIT - 1)
         logs << { "at" => Time.current.iso8601, "operation_id" => operation_id, "message" => message }
         metadata["runtime_operation_logs"] = logs
-        @session.update!(metadata: metadata)
+        session.update!(metadata: metadata)
       end
     end
 
     def persist(operation, log_message, state: nil, error: :unchanged, result: nil, require_current: false, require_idle: false,
                 supersede: false, validate_lease: false)
-      @session.with_lock do
-        @session.reload(lock: true)
+      session = session_record
+      session.with_lock do
+        session.reload(lock: true)
         RuntimeControlLease.require_active_operation_control!(@lease) if validate_lease && @lease
-        metadata = @session.metadata.deep_dup
+        metadata = session.metadata.deep_dup
         next false if require_current && metadata.dig("runtime_operation", "id") != operation.fetch("id")
         if require_idle
           existing = metadata["runtime_operation"]
@@ -551,10 +555,17 @@ module RuntimeSessions
         attributes = { metadata: metadata }
         attributes[:state] = state if state
         attributes[:last_error] = error unless error == :unchanged
-        @session.update!(attributes)
-        RuntimeControlLease.revoke_for_stop!(runtime_session: @session) if state == "stopped"
+        session.update!(attributes)
+        RuntimeControlLease.revoke_for_stop!(runtime_session: session) if state == "stopped"
         true
       end
+    end
+
+    # Provider, heartbeat, and late-finisher threads must not share one mutable
+    # Active Record instance. A concurrent attribute assignment can otherwise
+    # make `with_lock` reject the record before its transaction even begins.
+    def session_record
+      @session.class.find(@session.id)
     end
 
     def timeout_message
