@@ -4,11 +4,13 @@ models:
     mode: interleaving
     spec: spec/formal/review_panel_aggregation_spec.rb
     domain: >-
-      Arbitrary finite schedules of atomic updates to one review-artifact key.
-      Panel dependencies place submitted member votes before collection; applied
-      overrides are those consumed inside that locked collection (later recorded
-      overrides belong to a later collector run). Payload fields, consensus
-      arithmetic, and database failures are outside the preservation property.
+      Arbitrary finite schedules of atomic updates to one review-artifact key,
+      followed by an explicit collection transition that snapshots votes and
+      applied overrides into aggregate state. Panel dependencies place relevant
+      member votes before collection; applied overrides are those consumed by
+      that locked collection (later recorded overrides belong to a later collector
+      run). Payload fields, consensus arithmetic, and database failures are
+      outside the aggregate-membership property.
   mirrors:
   - path: app/services/review_evidence/verdict_submission.rb
     owner: VerdictSubmission
