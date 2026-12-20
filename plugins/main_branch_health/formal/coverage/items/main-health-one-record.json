@@ -1,0 +1,17 @@
+{
+  "id": "main-health-one-record",
+  "area": "main-branch-health",
+  "title": "One health record per main commit",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "OneRecord",
+  "notes": "before_two_records exhibits the unserialized lookup/create race; at_most_one_after_every_interleaving and after_every_interleaving prove for arbitrary serialized schedules that there is never more than one non-quorum record and that it carries both signals once both writers finish."
+}
