@@ -1,3 +1,5 @@
+import SyrusModel.EpicTurn
+
 /-!
 # Epic lifecycle transitions
 
@@ -12,9 +14,9 @@ of an already-closed child are outside the property; both are represented by
 the child remaining closed. `actorAllowed` models `actor_can_advance?`.
 
 Theorems are over arbitrary finite child collections. `parent` is the
-within-Epic dependency relation. A valid linear chain has no self-reference,
-fork, or cycle, matching `JobDependency` validation. The transitions never
-change that relation, so every finite schedule preserves a valid chain.
+within-Epic dependency relation. Chain validity reuses `EpicTurn.validChain`;
+this model assumes the initial relation satisfies that shared abstraction and
+proves the transitions preserve it through every finite schedule.
 -/
 
 namespace SyrusModel
@@ -100,21 +102,9 @@ theorem unstart_restores_every_eligible_child (s : World n) (h : s.epic = .inPro
   intro i hi
   simp [unstart, h, hi, Child.restoreBlock]
 
-def hasCycleFrom (parent : Fin n → Option (Fin n)) : Nat → Fin n → List (Fin n) → Bool
-  | 0, _, _ => false
-  | fuel + 1, i, seen =>
-    if seen.contains i then true
-    else match parent i with
-      | none => false
-      | some j => hasCycleFrom parent fuel j (i :: seen)
-
-/-- The constraints enforced for dependencies within a linear Epic: no child
-waits on itself, no two children wait on the same child, and no dependency
-path is cyclic. Each child has at most one parent by construction. -/
+/-- The shared no-self-reference, no-fork, no-cycle chain abstraction. -/
 def IsLinearChain (parent : Fin n → Option (Fin n)) : Prop :=
-  (∀ i, parent i ≠ some i) ∧
-  (∀ i j k, parent i = some k → parent j = some k → i = j) ∧
-  (∀ i, hasCycleFrom parent (n + 1) i [] = false)
+  EpicTurn.validChain parent = true
 
 theorem autoComplete_preserves_chain (actorAllowed : Bool) (s : World n)
     (h : IsLinearChain s.parent) : IsLinearChain (autoComplete actorAllowed s).parent := by
