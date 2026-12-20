@@ -1,0 +1,17 @@
+models:
+- model: TrainEvidence.lean
+  conformance:
+    mode: fixture
+    oracle: train_evidence
+    spec: spec/formal/train_evidence_conformance_spec.rb
+    domain: "`recorded` is whether the member's last implementation LandedCommit row
+      exists; with none, Ruby returns false before any git query, as the model does.
+      `ancestry` is the three symbols `ancestor_of_integration` returns. The other
+      three inputs are the Booleans of their git predicates. The leaves are git queries
+      the spec stubs, so this checks how they combine, not the git queries themselves.
+      No Ruby input falls outside the model."
+  mirrors:
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: member_landed?
+    sha: 000f2bbfe666a040

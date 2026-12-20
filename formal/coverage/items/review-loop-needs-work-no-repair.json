@@ -1,0 +1,23 @@
+{
+  "id": "review-loop-needs-work-no-repair",
+  "area": "steps-workflows",
+  "title": "A review said 'needs work' but no repair iteration was created",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "succeeded_review_loop_needs_work_without_repair"
+  ],
+  "classifiers": [
+    "classify_succeeded_review_steps_without_required_repair"
+  ],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "Step#advance_next_step! after_update_commit lost; StepDispatcher#handle_successful_review_loop_iteration deferring on phase admission or lock conflict (step_dispatcher.rb ~1478)",
+  "prod_applied": 0,
+  "prod_skipped": 14,
+  "simulator": [
+    "review_loop_repair_step_without_run"
+  ],
+  "status": "done",
+  "done_by": "F23",
+  "notes": "Production: 334 executions, all skipped. The sampled ones targeted review-panel fanout Steps: a fanout succeeds once it has spawned its members, while the latest verdict is still the previous iteration's needs_work; the dispatcher leaves the decision to review_panel_collect, the classifier did not. Fixed F23: Step#review_panel_participant? shared by both (Agreement.review_after_actionable). Still to check after deploy: whether any skips remain on non-panel review Steps (a genuinely deferred repair). Verified after deploy (2026-11-30): no succeeded_review_loop_needs_work_without_repair in 2,000 production events (about 16 hours), so no skips remain on non-panel review Steps."
+}

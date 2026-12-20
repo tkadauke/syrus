@@ -1,0 +1,45 @@
+models:
+- model: AskNeverApproves.lean
+  mirrors:
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: authorization_gate
+    sha: ce071b3b74ef4415
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: pending_scheduled_authorization
+    sha: 92490ad8ca07ff32
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: pending_actor_approval
+    sha: 916d63a6335c0961
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: pending_coworker_approval
+    sha: 924664c5cb8b27c0
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: approval_effect_backed?
+    sha: 710f6633f4e10944
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: pending_action_tool?
+    sha: 6213de7999624814
+  - path: app/services/permissions/authorization_request.rb
+    owner: AuthorizationRequest
+    method: call
+    sha: 2a40600975da399e
+  - path: app/services/permissions/scheduled_authorization.rb
+    owner: ScheduledAuthorization
+    method: route
+    sha: aa742bc9444aaf20
+  - path: app/services/permissions/policy_evaluator.rb
+    owner: PolicyEvaluator
+    method: call
+    sha: 8168f42afb5de711
+  conformance:
+    mode: pending
+    note: A pure decision over (path, policy) -> does the tool body run; a fixture
+      driving authorization_gate with a stubbed evaluator decision on each of the
+      scheduled, operator/coworker chat and confirmation-tool paths would compare
+      it with runs.

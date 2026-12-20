@@ -1,0 +1,23 @@
+{
+  "id": "closed-job-active-unit",
+  "area": "job-state",
+  "title": "A closed Job still has an active job-scoped WorkUnit without a Workflow",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "closed_job_active_work_unit"
+  ],
+  "classifiers": [
+    "classify_closed_jobs_with_active_work_units"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Job#finish_stale_work_units_after_close (job.rb ~1661) is after_update_commit and lost on crash; WorkUnits::Launcher racing the close creates a unit after the callback ran",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "closed_job_active_work_unit"
+  ],
+  "status": "done",
+  "done_by": "F6 · M38",
+  "notes": "F6 models Workflows on closed Jobs, not bare units; launch must check job.open? under the same lock as the close. M38: no open-check at instantiate, but start and every step boundary cancel work on a closed Job, the reconciler auto-cancels leftovers, and the job_closed preemption reason retires the intent."
+}

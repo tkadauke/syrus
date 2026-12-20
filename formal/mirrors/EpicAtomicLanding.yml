@@ -1,0 +1,32 @@
+models:
+- model: EpicAtomicLanding.lean
+  mirrors:
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: try_land!
+    sha: 5ddbe82a2ce2a41e
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: call
+    sha: aef307762d36e613
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: merge_train_unit?
+    sha: 10399656aacf1f94
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: merge_train_for_epic_child?
+    sha: 95461b46800e2346
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: bundle_eligible_epicless_job?
+    sha: b65345af7506a5c8
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: landing_unit_key
+    sha: e84985d2ec3a1228
+  conformance:
+    mode: pending
+    note: The routing is a pure decision over (epic, bundle eligibility, blockage);
+      simulator scenarios with approved Epic children, blocked and overridden, would
+      record which dispatch each door took and compare with tryLand/callUnit.

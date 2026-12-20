@@ -1,0 +1,33 @@
+models:
+- model: DispatchOrder.lean
+  mirrors:
+  - path: app/services/persistent_mcp_daemon/chat_tool_dispatch.rb
+    owner: ChatToolDispatch
+    method: wrap
+    sha: 433ae0d13fe04020
+  - path: app/services/persistent_mcp_daemon/chat_tool_dispatch.rb
+    owner: Dispatch
+    method: call
+    sha: 8d24799f7d56a59f
+  - path: app/services/persistent_mcp_daemon/workflow_tool_dispatch.rb
+    owner: WorkflowToolDispatch
+    method: wrap
+    sha: 433ae0d13fe04020
+  - path: app/services/persistent_mcp_daemon/workflow_tool_dispatch.rb
+    owner: Dispatch
+    method: call
+    sha: 85318b5f17b609c8
+  - path: app/services/mcp/sidecar.rb
+    owner: Sidecar
+    method: self.authorize_tool
+    sha: ed68d1a761b8daa4
+  - path: app/services/mcp_tool_registry.rb
+    owner: McpToolRegistry
+    method: entry
+    sha: ce3a01a307a4deb3
+  conformance:
+    mode: pending
+    note: A pure function of (route, wrap order); a fixture calling a tool wrapped
+      by both dispatchers in each order with a chat-route and a workflow-route daemon
+      context would compare served/refused, and that every registry entry carries
+      the authorization layer.

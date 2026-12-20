@@ -1,0 +1,23 @@
+{
+  "id": "completed-infrastructure-job",
+  "area": "infrastructure-jobs",
+  "title": "An infrastructure or main-branch-repair Job finished its work but stays open",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "completed_infrastructure_job"
+  ],
+  "classifiers": [
+    "classify_completed_infrastructure_jobs"
+  ],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "workflow-terminal hook skipped or raised; main_branch_repair has no close-on-success hook (mark_implemented closes infra jobs, job.rb ~756)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "agent_insight_sweep_does_not_block_job_bundle"
+  ],
+  "status": "done",
+  "done_by": "M28",
+  "notes": "Invariant: infra Job with a terminal latest workflow is closed; F6's apply-on-finish closure path is the natural place to make it atomic. Production (read-only): 2 executions, both skipped 'Job is already closed' (the Job closed itself before the repair ran) -- no stuck infra Jobs. M28: hooks close on success/failure; no after_cancel, but the classifier covers any terminal latest workflow for infra kinds and auto-closes; a cancelled main_branch_repair is operator-reviewed by design."
+}

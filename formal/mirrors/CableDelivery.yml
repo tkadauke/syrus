@@ -1,0 +1,21 @@
+models:
+- model: CableDelivery.lean
+  mirrors:
+  - path: desktop/electron/appUserCable.ts
+    function: CHANNEL_IDENTIFIER
+    sha: d5d5c153cc56b452
+  - path: desktop/electron/appUserCable.ts
+    function: AppUserCableClient.connect
+    sha: 9f0f04bd573424d7
+  - path: desktop/electron/appUserCable.ts
+    function: AppUserCableClient.start
+    sha: 764d750a1b314dbe
+  - path: desktop/electron/appUserCable.ts
+    function: AppUserCableClient.stop
+    sha: 737109ed7aa17509
+  conformance:
+    mode: pending
+    note: The per-socket subscribed flag and the frame filter live in AppUserCableClient.connect's
+      onmessage handler; start/stop bump the generation that drops stale sockets.
+      A desktop test replaying frame sequences through AppUserCableClient would compare
+      delivered frames with deliverAfter.

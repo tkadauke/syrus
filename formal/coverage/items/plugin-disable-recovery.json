@@ -1,0 +1,17 @@
+{
+  "id": "plugin-disable-recovery",
+  "area": "plugin-host",
+  "title": "Disabling or degrading a plugin never leaves its work unable to finish or be cancelled",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "kind inclusion validated on every save; disable guard without a work-of-own-kinds blocker; health degradation withdrawing kinds",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "F61, F73, F74 · M129",
+  "notes": "Kinds are validated on create or change only, and the disable guard blocks while the plugin's work is active (F61). An unknown kind's Step fails cleanly (F73). An existing Workflow resolves its definition whatever its plugin's state, so in-flight work can always be cancelled, while launches still need a healthy owner (F74, ExistingKindDefinition.lean). M129 (PluginDisableRecovery.lean): the guard ignored blocked Workflows and plugin Job kinds, so a Workflow parked on a question resumed with its handler gone; it now blocks on both, and active_kinds_installed holds with resumes."
+}

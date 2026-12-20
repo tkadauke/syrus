@@ -1,0 +1,30 @@
+models:
+- model: LockAcquire.lean
+  mirrors:
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: ensure_active_locks!
+    sha: 2bf8169f56675ad7
+  - path: app/services/work_units/launcher.rb
+    owner: Launcher
+    method: create_lock!
+    sha: 03d5a3ed11c15976
+  - path: app/services/work_units/launcher.rb
+    owner: Launcher
+    method: materialize_behind_active_lock?
+    sha: '095e7afa476541b3'
+  - path: app/services/work_units/launcher.rb
+    owner: Launcher
+    method: enforce_lock_conflict?
+    sha: 63a76f86899ac0e0
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: same_runtime_lock_owner?
+    sha: f8157cd69f9e823f
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The modelled case is a release landing between a failed insert and the owner
+      lookup, an interleaving of two database sessions; it can only be staged by stubbing
+      the lookup, which is a unit spec rather than a conformance check against the
+      model.

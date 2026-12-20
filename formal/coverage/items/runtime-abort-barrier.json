@@ -1,0 +1,17 @@
+{
+  "id": "runtime-abort-barrier",
+  "area": "concurrency",
+  "title": "No runtime provider mutation starts after an operator abort returns",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RuntimeAbortBarrier",
+  "notes": "no_dispatch_after_abort, abort_revokes_or_reports_busy, dispatch_had_a_lease over every interleaving of a mutation and an abort, with the barrier held past the abort's one-second wait or not; before_dispatch_after_abort shows the barrier is load-bearing. A busy abort answers 503 and changes nothing (main e1240c2118)."
+}

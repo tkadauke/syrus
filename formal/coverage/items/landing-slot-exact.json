@@ -1,0 +1,21 @@
+{
+  "id": "landing-slot-exact",
+  "area": "landing",
+  "title": "A landing Workflow runs if and only if it holds the repository landing slot",
+  "kind": "history",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "before F7: StepDispatcher.capability_worker_deferred? -> WorkflowBlockProjection.record! -> WorkUnit#block!(no_capable_worker) released the landing lock mid-run",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "blocked_no_capable_worker_does_not_hold_landing_slot",
+    "landing_queue_serializes_contention",
+    "happy_path_single_job_lands"
+  ],
+  "status": "done",
+  "done_by": "F7",
+  "notes": "LandingSlot.SlotExact proved for launch, cannotPlace and finish; parkSurrendering_breaks shows the old behaviour. A true pre-launch capability check is still a follow-up."
+}

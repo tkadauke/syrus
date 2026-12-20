@@ -1,0 +1,17 @@
+{
+  "id": "desktop-reboot-resume",
+  "area": "desktop",
+  "title": "Reboot recovery resumes only the interrupted channel and phase",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "windowsResume RunOnce value, onboardingResumeLocal",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M24",
+  "notes": "Per-channel RunOnce value name and settings store; audited, no bug."
+}

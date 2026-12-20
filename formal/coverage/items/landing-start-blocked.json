@@ -1,0 +1,27 @@
+{
+  "id": "landing-start-blocked",
+  "area": "landing",
+  "title": "A landing Workflow is blocked before start (main repair, transient gate)",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "landing_start_blocked",
+    "approved_job_landing_start_blocked"
+  ],
+  "classifiers": [
+    "classify_workflows",
+    "classify_approved_jobs_with_landing_start_blockers"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "intentional landing start blocks; landing_failure_kind marker left after the gate cleared",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "transient_landing_failure_defers",
+    "stale_pr_check_base",
+    "main_branch_break_then_heal"
+  ],
+  "status": "done",
+  "done_by": "M30",
+  "notes": "Liveness: the block is eventually rechecked and the marker is a cache of the gate. Low priority. M30: each landing start-block either fails the Workflow explicitly or schedules a phase-admission recheck; the marker is cleared when its gate passes."
+}

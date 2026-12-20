@@ -1,0 +1,17 @@
+{
+  "id": "essential-wakeups-bounded",
+  "area": "permissions",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "title": "Approval-free self-scheduled work is bounded",
+  "producer": "Mcp::Tools::ScheduleWakeupTool#chain_refusal; ChatWakeup (chain_depth, source_wakeup_id); AppSetting#wakeup_chain_limit",
+  "done_by": "F122 (NY34)",
+  "notes": "WakeupChain.lean: depth_bounded, one_child, chain_length_bounded. A cross-chat message starts a new chain (not bounded here)."
+}

@@ -1,0 +1,23 @@
+{
+  "id": "queued-run-orphaned-queue-job",
+  "area": "runs-queue",
+  "title": "A queued Run's SolidQueue job has no execution row, so nothing will ever pick it up",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "queued_run_with_orphaned_queue_job"
+  ],
+  "classifiers": [
+    "classify_queued_runs"
+  ],
+  "class": "c",
+  "safety_or_liveness": "liveness",
+  "producer": "true orphans from Syrus's non-transactional deletes (solid_queue_cleanup_job.rb, solid_queue_run_job_pruner.rb:25-28); before F3, also every job waiting on the per-Job concurrency semaphore",
+  "prod_applied": 78,
+  "prod_skipped": 0,
+  "simulator": [
+    "orphaned_queue_job_reenqueues_elsewhere"
+  ],
+  "status": "done",
+  "done_by": "F3",
+  "notes": "Was the most frequent applied Run repair (78 in ~9h), mostly misclassified blocked executions; QueueExecution.after_exact proves orphaned iff no execution row. The remaining true-orphan producer (non-atomic pruner deletes) is still open."
+}

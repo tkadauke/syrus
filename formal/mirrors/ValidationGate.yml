@@ -1,0 +1,33 @@
+models:
+- model: ValidationGate.lean
+  mirrors:
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: verify
+    sha: 21d457ee4ba56b2c
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: evidence_for
+    sha: 9d6f9a0e9fede651
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: gate
+    sha: 82dda9f5660f3d97
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: target_blockers
+    sha: 5a27772880068bec
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: manifests_for
+    sha: 4aa13500e92bf9cc
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: reused_entry
+    sha: d6e018f8d20adf0e
+  conformance:
+    mode: pending
+    note: A pure decision over manifest hashes; a fixture of generated manifests (binding,
+      head, snapshot, targets with outcome/required/source_sha/has_evidence/accepted)
+      would compare verify(...).ok? and evidence_for with the model's verify/evidenceFor
+      (CI-phase blockers held empty).

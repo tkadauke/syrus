@@ -1,0 +1,32 @@
+models:
+- model: JobClosure.lean
+  mirrors:
+  - path: app/services/job_closure.rb
+    owner: JobClosure
+    method: request!
+    sha: 4a3581b885c9e738
+  - path: app/services/job_closure.rb
+    owner: JobClosure
+    method: close_now!
+    sha: fe1155811e2df8af
+  - path: app/services/job_closure.rb
+    owner: JobClosure
+    method: self.apply_pending!
+    sha: 8a2cb10cfae4c263
+  - path: app/services/job_closure.rb
+    owner: JobClosure
+    method: other_active_workflows
+    sha: 8e897153cfaee5e0
+  - path: app/services/job_closure.rb
+    owner: JobClosure
+    method: active_landing_owner
+    sha: a360795701e9280f
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: request_job_closure!
+    sha: cdb72dbd1bcd9d90
+  conformance:
+    mode: pending
+    note: A stateful protocol; simulator scenarios that close Jobs externally (with
+      and without an active landing owner) and finish Workflows holding pending closures
+      would check ClosedQuiet over the exported world after each step.

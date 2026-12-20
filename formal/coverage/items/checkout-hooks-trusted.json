@@ -1,0 +1,17 @@
+{
+  "id": "checkout-hooks-trusted",
+  "area": "cli",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "title": "A post-checkout hook runs unasked only for a known Job kind and a command already on the base branch",
+  "producer": "cli/cmd/checkout.go (postCheckoutHooksAllowed, runPostCheckoutHooks, withPostCheckoutHookPolicy)",
+  "done_by": "F113 (NY23)",
+  "notes": "CheckoutHooks.lean: an agent-added hook needs consent, and unknown kinds never run hooks."
+}

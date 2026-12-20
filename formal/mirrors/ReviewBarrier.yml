@@ -1,0 +1,18 @@
+models:
+- model: ReviewBarrier.lean
+  conformance:
+    mode: fixture
+    oracle: review_barrier
+    spec: spec/formal/review_barrier_conformance_spec.rb
+    domain: The model is one required review. Ruby requires every required review
+      snapshot to pass (`all?`), which is the model applied per review. It returns
+      true before the rule when there are no required reviews, when the Step is itself
+      review work, or when the Workflow has no reviewed HEAD. The last is the model's
+      `tracked_head = false`, which passes. Missing terminal evidence reads as not
+      succeeded. The evidence lookups are stubbed, so this checks how they combine.
+      No Ruby input falls outside the model.
+  mirrors:
+  - path: app/services/workflows/immutable_review_head_barrier.rb
+    owner: ImmutableReviewHeadBarrier
+    method: self.satisfied_for?
+    sha: bb1bc62b67670339

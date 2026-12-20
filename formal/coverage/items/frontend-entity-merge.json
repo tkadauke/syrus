@@ -1,0 +1,17 @@
+{
+  "id": "frontend-entity-merge",
+  "area": "frontend",
+  "title": "Entity revisions never decrease and an older snapshot never overwrites a newer patch",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "upsertEntity revision merge",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M18",
+  "notes": "Proved in EntityMerge.lean; partial patches and equal revisions converge through the refetch every job event triggers."
+}

@@ -1,0 +1,12 @@
+models:
+- model: MainBranchHealthModel/RepairLift.lean
+  mirrors:
+  - path: app/services/main_health_changed_service.rb
+    owner: MainHealthChangedService
+    method: repair_landed!
+    sha: baaa7f6e8cfd4e7a
+  conformance:
+    mode: pending
+    note: A pure decision over (landed SHA, live head, fallback SHA). A fixture could
+      stub the default-branch read and compare after with whether repair_landed! records
+      that SHA as healthy or enqueues PollMainBranchHealthJob.
