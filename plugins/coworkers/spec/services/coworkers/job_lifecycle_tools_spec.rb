@@ -177,6 +177,23 @@ RSpec.describe "coworker Job lifecycle tools" do
     )
   end
 
+  it "refuses an autonomous approval when the reviewed HEAD changed before the command" do
+    job = Factories.job_record(user: owner, repository:, state: "implemented", filed_by_coworker_id: coworker.id)
+    workflow = Workflow.create!(job:, trigger_kind: "initial")
+    allow(Syrus::Host::ImmutableReviewHeadBarrier).to receive(:required_reviews_satisfied?).with(workflow).and_return(true)
+    allow(Syrus::Host::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).with(workflow)
+      .and_return("reviewed-head", "current-head")
+    coworker.permission_rules.update!(capability: "coworker.jobs.approve", approval_policy: "auto",
+      scope: repository.id, actor: owner, constraints: { "mode" => "enabled" })
+
+    response = Mcp::Tools::ApproveJobTool.call(job_id: job.id, server_context:)
+
+    expect(response).to be_error
+    expect(response.content.first.fetch(:text)).to include("reviewed implementation HEAD is stale")
+    expect(job.reload).to be_implemented
+    expect(job.job_approvals).to be_empty
+  end
+
   it "falls back to operator confirmation with the guardrail reason when self-approval is refused" do
     job = Factories.job_record(user: owner, repository:, state: "implemented", filed_by_coworker_id: coworker.id)
     workflow = Workflow.create!(job:, trigger_kind: "initial")
