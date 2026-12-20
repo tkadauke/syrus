@@ -1,0 +1,50 @@
+models:
+- model: CiRepairAdmission.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/ci_repair_admission_conformance_spec.rb
+    domain: Two autonomous polls for different Jobs in one repository have distinct
+      head SHAs and the same nonblank base SHA. Every guard before admission has
+      passed, and the conformance spec forces both callers to the repository-wide
+      active-repair lookup. Queued and running CI-failure WorkUnits reserve the base;
+      blocked and terminal units do not. Manual and main-branch repairs, blank bases,
+      different repositories or bases, an initially reserving repair, more than two
+      polls, and changes to a PR head or base during one call are outside the model.
+      The finite theorem covers all 20 order-preserving schedules of lookup,
+      materialization, and gate evaluation for the two polls. The spec forces both
+      poll-level lookups before either launch and exercises the real Ruby methods;
+      it serializes SQLite writes after that forced race, as the safety result
+      depends on the launch gate rather than simultaneous database writes.
+  mirrors:
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: react_to_ci_failures
+    sha: e0f5fb8497cb3779
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: enqueue_ci_failure_run
+    sha: ba701923c31cc309
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: active_ci_repair_for_same_base?
+    sha: 08fb98188b092b7c
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: active_ci_failure_workflows_for_repository
+    sha: 3de0ee85de6d6717
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: ci_failure_base_sha_for
+    sha: 01db0e93e134ab9e
+  - path: app/services/work_units/gates/ci_repair_safety.rb
+    owner: CiRepairSafety
+    method: call
+    sha: 60734c24e927bbc2
+  - path: app/services/work_units/gates/ci_repair_safety.rb
+    owner: CiRepairSafety
+    method: active_duplicate_for_base
+    sha: 794e31a152906534
+  - path: app/services/work_units/gates/ci_repair_safety.rb
+    owner: CiRepairSafety
+    method: active_ci_repair_workflows
+    sha: 47bff2cac7464f37

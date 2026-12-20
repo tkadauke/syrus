@@ -1,0 +1,17 @@
+{
+  "id": "ci-repair-admission-one-per-base",
+  "area": "concurrency",
+  "title": "At most one autonomous CI repair reserves a repository base",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "concurrent pull-request polls for different Jobs on one base",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "CiRepairAdmission",
+  "notes": "at_most_one_repair proves the bound for all 20 order-preserving interleavings of two autonomous polls for one fixed repository/base pair. both_materialize_before_gate shows the cross-Job poll check can race and materialize two queued units, while the oldest-queued/running launch gate still admits only one. The interleaving conformance spec exercises the real poll guard chain, active-repair lookup, WorkUnit launch, and CI-repair safety gate. The coverage is done for this two-trigger concurrency domain; more than two polls and changing revisions are outside it, as recorded in formal/mirrors/CiRepairAdmission.yml."
+}
