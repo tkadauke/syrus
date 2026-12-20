@@ -1,0 +1,38 @@
+models:
+- model: LocalBackupsModel/RestoreRollback.lean
+  conformance:
+    mode: fixture
+    oracle: restore_rollback
+    spec: spec/formal/restore_rollback_conformance_spec.rb
+    domain: 'The proof covers any finite ordered list of promotions and any
+      failure point at a promotion or in the combined post-promotion phase.
+      The fixture drives the real two Ruby promotions across all eight
+      combinations of database success, object success, and post-promotion
+      success; a failed earlier promotion prevents later calls. Validation,
+      token, maintenance-entry, drain, safety-backup, and staging failures are
+      abstracted as failure with an empty journal because they precede every
+      promotion and `maintenance.leave!`. The post-promotion Boolean combines
+      migrations, rebuild, reconciliation, health check, and resume: Ruby
+      reaches resume only after the preceding four succeed, and a failing
+      resume still reports failure without having removed the marker. Local
+      filesystem rollback instructions are exercised through real
+      PromotionJournal#replace and #instructions. External rollback commands
+      have the same prepend ordering but whether their later execution
+      succeeds is outside the model.'
+  mirrors:
+  - path: lib/local_backups/recovery.rb
+    owner: PromotionJournal
+    method: replace
+    sha: d8bdc1a91157028d
+  - path: lib/local_backups/recovery.rb
+    owner: PromotionJournal
+    method: external_rollback
+    sha: 9443e846eec7dc70
+  - path: lib/local_backups/recovery.rb
+    owner: PromotionJournal
+    method: instructions
+    sha: 1f58e69b805a6c45
+  - path: lib/local_backups/recovery.rb
+    owner: Restore
+    method: call
+    sha: 17a7fea0c3c1b3aa

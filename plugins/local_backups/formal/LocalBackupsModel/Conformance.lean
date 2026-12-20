@@ -1,5 +1,6 @@
 import LocalBackupsModel.AbandonedReplication
 import LocalBackupsModel.RecoveryPreflight
+import LocalBackupsModel.RestoreRollback
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -83,11 +84,41 @@ def recoveryPreflight : Model :=
   Model.ofPartial "recovery_preflight" .fixture recoveryPreflightAnswer
     (codeSubsets.flatMap fun missing => codeSubsets.map fun accepted => ⟨missing, accepted⟩)
 
+/-! ## `restore_rollback`: `Restore#call` and `PromotionJournal` -/
+
+structure RestoreRollbackInput where
+  database_succeeds : Bool
+  objects_succeed : Bool
+  post_succeeds : Bool
+  deriving ToJson, FromJson
+
+structure RestoreRollbackOutput where
+  failed : Bool
+  resumed : Bool
+  rollback : List String
+  deriving ToJson, FromJson
+
+def restoreRollbackInputs : List RestoreRollbackInput :=
+  [false, true].flatMap fun database_succeeds =>
+    [false, true].flatMap fun objects_succeed =>
+      [false, true].map fun post_succeeds =>
+        ⟨database_succeeds, objects_succeed, post_succeeds⟩
+
+def restoreRollback : Model :=
+  Model.ofFn "restore_rollback" .fixture
+    (fun i =>
+      let result := RestoreRollback.restore
+        [⟨"database", i.database_succeeds⟩, ⟨"objects", i.objects_succeed⟩]
+        i.post_succeeds
+      ({ failed := result.failed, resumed := result.resumed,
+         rollback := if result.failed then result.rollback else [] } : RestoreRollbackOutput))
+    restoreRollbackInputs
+
 /-- The local_backups models, in fixture order. -/
-def models : List Model := [abandonedReplication, recoveryPreflight]
+def models : List Model := [abandonedReplication, recoveryPreflight, restoreRollback]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard models.map (·.fixtureInputs.length) == [8, 1024]
+#guard models.map (·.fixtureInputs.length) == [8, 1024, 8]
 -- Missing everything and accepting nothing blocks on all five.
 #guard (recoveryPreflight.answer (toJson ({ missing := unknownTable.map (·.2), accepted := [] } : RecoveryPreflightInput))).toOption ==
   some (toJson ({ ready := false, blocking := unknownTable.map (·.2) } : RecoveryPreflightOutput))
