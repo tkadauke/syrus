@@ -454,6 +454,39 @@ RSpec.describe ChatSession do
     expect(session.reload).not_to be_turn_in_flight
   end
 
+  it "does not replace a live turn claim" do
+    session = described_class.create!(repository: repo, user: repo.user)
+    current_message = session.messages.create!(role: "user", content: { "text" => "Ave" })
+    next_message = session.messages.create!(role: "user", content: { "text" => "Salve" })
+    session.begin_turn_for!(current_message)
+    SpawnedProcess.create!(
+      kind: "agent",
+      command: "codex exec",
+      workdir: session.workspace_root.to_s,
+      hostname: "worker-1",
+      pid: 123,
+      started_at: Time.current,
+      chat_session: session,
+      resource_attribution: { "chat_turn_message_id" => current_message.id }
+    )
+
+    expect(session.begin_turn_for!(next_message)).to be(false)
+    expect(session.reload).to be_turn_in_flight
+    expect(session.current_turn_message_id).to eq(current_message.id)
+  end
+
+  it "does not replace a turn claim while its queue job is still active" do
+    session = described_class.create!(repository: repo, user: repo.user)
+    current_message = session.messages.create!(role: "user", content: { "text" => "Ave" })
+    next_message = session.messages.create!(role: "user", content: { "text" => "Salve" })
+    session.begin_turn_for!(current_message)
+    liveness = instance_double(ChatTurnLiveness, live_agent_process?: false, pending_chat_turn_job?: true)
+    allow(ChatTurnLiveness).to receive(:new).with(session).and_return(liveness)
+
+    expect(session.begin_turn_for!(next_message)).to be(false)
+    expect(session.reload.current_turn_message_id).to eq(current_message.id)
+  end
+
   it "does not let an older turn clear a newer turn claim" do
     session = described_class.create!(repository: repo, user: repo.user)
     older = session.messages.create!(role: "user", content: { "text" => "Ave" })

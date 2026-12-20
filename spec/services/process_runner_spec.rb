@@ -1151,6 +1151,8 @@ RSpec.describe ProcessRunner, :ci_only do
 
   it "attributes the spawned process row to a chat session when given one" do
     chat_session = ChatSession.create!(user: Factories.user)
+    turn_message = chat_session.messages.create!(role: "system", content: { "text" => "Wake up" })
+    chat_session.begin_turn_for!(turn_message)
 
     result = described_class.new(
       env: {},
@@ -1165,6 +1167,7 @@ RSpec.describe ProcessRunner, :ci_only do
     expect(result).to be_success
     spawned_process = SpawnedProcess.order(:id).last
     expect(spawned_process.chat_session).to eq(chat_session)
+    expect(spawned_process.resource_attribution).to include("chat_turn_message_id" => turn_message.id)
   end
 
   it "reports a chat_startup.process_spawn phase when a chat session is attributed and performance logging is enabled" do
