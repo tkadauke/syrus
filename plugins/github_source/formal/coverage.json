@@ -1,0 +1,29 @@
+{
+  "areas": [
+    {
+      "id": "github-source",
+      "title": "GitHub source",
+      "summary": "GitHub issue ingestion creates one Job per labeled issue across overlapping polls."
+    }
+  ],
+  "items": [
+    {
+      "id": "github-source-one-job-per-issue",
+      "area": "github-source",
+      "title": "One Job per labeled GitHub issue",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "overlapping polls that snapshot the issue before either creates its Job",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "GithubSourceModel/IssueIngestion.lean",
+      "notes": "The repository row lock and live re-check serialize creation. The model proves all two-poll interleavings and retains the unlocked duplicate counterexample."
+    }
+  ],
+  "needs_you": []
+}
