@@ -7,11 +7,14 @@ src = args[0]
 out = args[1]
 d = load_coverage(src)
 
-# Each plugin keeps its own coverage area in plugins/<name>/formal/coverage.json
-# (formal/PLUGINS.md). Found by globbing, so a deleted plugin is simply absent.
+# Each plugin keeps its own coverage inventory in plugins/<name>/formal/. New
+# packages use the split coverage/ layout; legacy packages remain readable
+# until their next coverage change. Found by globbing, so deletion is enough.
 repo = os.path.dirname(os.path.dirname(os.path.abspath(src))) if os.path.isdir(src) else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(src))))
-for plugin_src in sorted(glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage.json"))):
-    plugin = json.load(open(plugin_src))
+plugin_sources = glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage.json"))
+plugin_sources += glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage"))
+for plugin_src in sorted(plugin_sources):
+    plugin = load_coverage(plugin_src)
     name = plugin_src.split(os.sep)[-3]
     for area in plugin.get("areas", []):
         area.setdefault("plugin", name)
@@ -42,9 +45,9 @@ for it in d["items"]:
         it["tier"] = "design"
     elif it["id"] in rank:
         it["tier"] = rank[it["id"]][0]
-    elif it["class"] == "a":
+    elif it.get("class") == "a":
         it["tier"] = "p3"
-    elif it["class"] == "b":
+    elif it.get("class") == "b":
         it["tier"] = "p4"
     else:
         it["tier"] = "p5"
