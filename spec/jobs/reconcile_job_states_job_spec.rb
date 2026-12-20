@@ -60,6 +60,27 @@ RSpec.describe ReconcileJobStatesJob do
     end
   end
 
+  describe "a failed landing-start attempt after the approved HEAD changed" do
+    it "does not restore approval from a publication for the previous HEAD" do
+      published = build_workflow(state: "succeeded", trigger_kind: "initial", finished_at: 2.minutes.ago)
+      published.set_artifact!("publication_branch", "feature")
+      implement = published.steps.create!(kind: "implement", position: 0, state: "succeeded", finished_at: 3.minutes.ago)
+      Run.create!(job: job, step: implement, trigger_kind: "initial", state: "succeeded", head_sha: "old-head", finished_at: 3.minutes.ago)
+      latest = build_workflow(state: "failed", trigger_kind: "auto_merge")
+      job.update!(
+        state: "failed", approved_at: 10.minutes.ago, approved_via: "operator",
+        pr_number: 7, branch_name: "feature", commits_behind_base: 0,
+        github_mergeable_state: "clean", pr_checks_state: "passing",
+        mergeability_head_sha: "new-head", landing_failure_code: "another_job_landing"
+      )
+      allow(latest).to receive(:landing_workflow?).and_return(true)
+      allow(LandingQueueReentry).to receive(:landing_start_blocker?).and_return(true)
+      allow(job).to receive(:landing_failure_kind).and_return(double(landing_start_blocker?: true))
+
+      expect(ReconcileJobStatesJob::Plan.failed_landing_start_blocker_with_ready_pr?(job, latest)).to be(false)
+    end
+  end
+
   # Regression: a direct Job read :running for weeks while its only Workflow
   # sat blocked on an agent cannot-proceed report nobody answered. The blocked
   # Workflow's WorkUnit holds the Job on purpose, so nothing reconciled it.
