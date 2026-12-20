@@ -357,11 +357,18 @@ RSpec.describe McpToolPolicy do
     end
 
 
-    it "excludes coding tools" do
+    # Tools granted to coding chats only. Some are deliberately shared with
+    # planning chats (Runtime Session tools), so the coding role's whole list
+    # is not the set a planner must lack.
+    it "excludes coding-only tools" do
+      coding_only = McpToolRegistry.entries(surface: :chat)
+        .select { |entry| entry.required_roles.include?(AgentRole::CHAT_CODING) && entry.required_roles.exclude?(AgentRole::CHAT_PLANNER) }
+        .map(&:tool)
       context = context_for(chat_session)
       tools = described_class.for(context)
 
-      expect(tools & Mcp::Sidecar::CHAT_CODING_TOOLS).to be_empty
+      expect(coding_only).not_to be_empty
+      expect(tools & coding_only).to be_empty
     end
 
     it "excludes local mode tools" do
