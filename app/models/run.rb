@@ -421,9 +421,9 @@ class Run < ApplicationRecord
 
     host = workflow&.worker_hostname
     return nil if host.blank?
-    return nil unless InstanceVersion.worker_live?(host)
 
-    Workflow.resume_queue_name(host)
+    queue = Workflow.resume_queue_name(host)
+    InstanceVersion.worker_queue_live?(queue) ? queue : nil
   end
 
   def solid_queue_priority
