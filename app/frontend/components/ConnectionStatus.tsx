@@ -138,7 +138,13 @@ function eventDotClass(kind: ConnectionEvent["kind"]) {
 function ConnectionIcon() {
   return (
     <svg aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24">
-      <path d="M7.25 14.25a6.75 6.75 0 0 1 9.5 0M4.75 11.25a10.25 10.25 0 0 1 14.5 0M10.25 17.25a2.5 2.5 0 0 1 3.5 0M12 20h.01" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
+      <path
+        d="M7.25 14.25a6.75 6.75 0 0 1 9.5 0M4.75 11.25a10.25 10.25 0 0 1 14.5 0M10.25 17.25a2.5 2.5 0 0 1 3.5 0M12 20h.01"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
     </svg>
   )
 }
