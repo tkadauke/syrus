@@ -1192,6 +1192,27 @@ RSpec.describe InputSources::Github, :ci_only do
         described_class.perform_now(repository.id)
         expect(prior.reload.external_pr_number).to be_nil   # still nil — it's our own PR
       end
+
+      # Regression: the poll reads its Jobs once, at the start. When the
+      # Job's pr_open step publishes its PR while the poll is running, GitHub
+      # already lists that PR as closing the issue, but the snapshot still
+      # has no pr_number. Syrus took its own PR for an external one, which
+      # (in the poller this replaced) closed an implemented Job as superseded
+      # and stranded every Job that depended on it.
+      it "does NOT record Syrus's own PR as external when the PR opened during the poll" do
+        prior = Job.create!(user: user, repository: repository, issue_number: 42, branch_name: "syrus/issue-42-1")
+        allow_any_instance_of(GithubClient).to receive(:linked_open_prs_for_issues) do
+          Job.where(id: prior.id).update_all(pr_number: 7)
+          { 42 => { number: 7, url: "https://github.com/acme/widgets/pull/7" } }
+        end
+
+        expect {
+          described_class.perform_now(repository.id)
+        }.not_to change { prior.reload.state }
+
+        expect(prior.external_pr_number).to be_nil
+        expect(prior.closure_reason).to be_nil
+      end
     end
 
     it "batches linked-PR checks once per poll, caps the issue count, and leaves overflow for a later poll" do
