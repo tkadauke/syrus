@@ -2331,12 +2331,19 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
 
   it("adapts the expanded header in both resize directions without duplicating actions", async () => {
     let resize: ResizeObserverCallback | undefined
-    vi.stubGlobal("ResizeObserver", class {
-      callback: ResizeObserverCallback
-      constructor(callback: ResizeObserverCallback) { this.callback = callback }
-      observe(node: Element) { if (node.hasAttribute("data-sidebar-header-mode")) resize = this.callback }
-      disconnect() {}
-    })
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        callback: ResizeObserverCallback
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback
+        }
+        observe(node: Element) {
+          if (node.hasAttribute("data-sidebar-header-mode")) resize = this.callback
+        }
+        disconnect() {}
+      }
+    )
 
     renderAppChrome(undefined, { bootstrap: bootstrapPayload({ unread_notifications_count: 3 }) })
     const sidebar = screen.getByTestId("desktop-sidebar")
@@ -2375,18 +2382,30 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
 
   it("invokes every overflow action through the existing action controls", async () => {
     let resize: ResizeObserverCallback | undefined
-    vi.stubGlobal("ResizeObserver", class {
-      callback: ResizeObserverCallback
-      constructor(callback: ResizeObserverCallback) { this.callback = callback }
-      observe(node: Element) { if (node.hasAttribute("data-sidebar-header-mode")) resize = this.callback }
-      disconnect() {}
-    })
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        callback: ResizeObserverCallback
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback
+        }
+        observe(node: Element) {
+          if (node.hasAttribute("data-sidebar-header-mode")) resize = this.callback
+        }
+        disconnect() {}
+      }
+    )
     renderAppChrome()
     const header = screen.getByTestId("desktop-sidebar").querySelector<HTMLElement>("[data-sidebar-header-mode]")!
     act(() => resize?.([{ contentRect: { width: 240 } } as ResizeObserverEntry], {} as ResizeObserver))
     const delegates = within(header).getByTestId("sidebar-overflow-action-delegates").querySelectorAll<HTMLElement>("button, a")
 
-    for (const [label, index] of [["Live update status", 1], ["Approvals", 2], ["Questions", 3], ["Notifications", 4]] as const) {
+    for (const [label, index] of [
+      ["Live update status", 1],
+      ["Approvals", 2],
+      ["Questions", 3],
+      ["Notifications", 4]
+    ] as const) {
       fireEvent.click(within(header).getByRole("button", { name: /More actions/ }))
       fireEvent.click(within(header).getByRole("menuitem", { name: label }))
       expect(delegates[index]).toHaveAttribute("aria-expanded", "true")
