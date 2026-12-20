@@ -6,13 +6,8 @@ models:
 - model: ScheduledTasksModel/PileupOwnership.lean
   conformance:
     mode: none
-    reason: >
-      The decision is an ActiveRecord relational selection across Jobs and
-      occurrences, including SQL scopes and timestamp ordering, rather than a
-      pure function with a small serialized input. The paired regression
-      examples in scheduled_task_fire_spec exercise owned, unlinked, adopted
-      and re-pointed Jobs through the real query. The Lean theorem is over an
-      arbitrary Job, so it covers collections of every size without a bound.
+    reason: side_effect
+    note: The decision is an ActiveRecord relational selection across Jobs and occurrences, including SQL scopes and timestamp ordering, rather than a pure function with a small serialized input. The paired regression examples in scheduled_task_fire_spec exercise owned, unlinked, adopted and re-pointed Jobs through the real query. The Lean theorem is over an arbitrary Job, so it covers collections of every size without a bound.
   mirrors:
   - path: app/models/scheduled_tasks/task.rb
     owner: Task
