@@ -181,7 +181,13 @@ RSpec.describe Mcp::Tools::ReadLiveStateTool do
       response = call(context: { run_id: 0 })
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("ActiveRecord::RecordNotFound")
+      expect(payload_from(response)).to eq(
+        "error" => {
+          "code" => "permission_rules_unavailable",
+          "message" => "Permission rules could not be read. Retry the tool call.",
+          "retryable" => true
+        }
+      )
     end
   end
 

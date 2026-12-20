@@ -31,6 +31,28 @@ class SolidQueueRunJobPruner
     deleted
   end
 
+  # Scheduled jobs have not reached the ready queue yet, but they are still
+  # pending work that must be removed when a Run is deliberately re-enqueued.
+  # Lock the scheduled row and recheck for a claim before deleting the Job so
+  # the same claim-safety guarantee applies to both pending execution states.
+  def self.delete_scheduled_job_if!(job_id)
+    deleted = false
+    SolidQueue::Job.transaction do
+      job = SolidQueue::Job.lock.find_by(id: job_id, finished_at: nil)
+      scheduled = SolidQueue::ScheduledExecution.lock.find_by(job_id:) if job
+      next unless job && scheduled
+      next unless yield(job)
+      next if SolidQueue::ClaimedExecution.where(job_id:).exists?
+
+      next unless SolidQueue::ScheduledExecution.where(id: scheduled.id).delete_all == 1
+      raise ActiveRecord::Rollback if SolidQueue::ClaimedExecution.where(job_id:).exists?
+
+      deleted = SolidQueue::Job.where(id: job_id, finished_at: nil).delete_all == 1
+      raise ActiveRecord::Rollback unless deleted
+    end
+    deleted
+  end
+
   def initialize(run_id:, include_claimed: false)
     @run_id = run_id.to_i
     @include_claimed = include_claimed
@@ -44,7 +66,10 @@ class SolidQueueRunJobPruner
 
     return self.class.delete_job_ids!(ids) if include_claimed
 
-    ids.count { |job_id| self.class.delete_ready_job_if!(job_id) { true } }
+    ids.count do |job_id|
+      self.class.delete_ready_job_if!(job_id) { true } ||
+        self.class.delete_scheduled_job_if!(job_id) { true }
+    end
   rescue NameError, ActiveRecord::StatementInvalid, ActiveRecord::NoDatabaseError => e
     Rails.logger.warn("[SolidQueueRunJobPruner] failed to prune pending RunJob rows for Run ##{run_id}: #{e.class}: #{e.message}")
     0

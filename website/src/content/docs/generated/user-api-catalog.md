@@ -492,6 +492,8 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | POST | `/api/v1/app/tours/dismiss` | `api/v1/app/tours#dismiss` |
 | core | DELETE | `/api/v1/app/tours/reset` | `api/v1/app/tours#reset` |
 | core | POST | `/api/v1/app/ui_engagement_samples` | `api/v1/app/ui_engagement_samples#create` |
+| core | GET | `/api/v1/app/ui_slots/instance` | `api/v1/app/ui_slots#instance` |
+| core | GET | `/api/v1/app/ui_slots/profile/:id` | `api/v1/app/ui_slots#profile` |
 | core | PATCH | `/api/v1/app/user_time_zone` | `api/v1/app/user_time_zones#update` |
 | core | GET | `/api/v1/app/users/invitable` | `api/v1/app/users#invitable` |
 | core | GET | `/api/v1/app/widget_snapshot` | `api/v1/app/widget_snapshots#show` |
