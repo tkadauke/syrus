@@ -1,0 +1,16 @@
+{
+  "id": "maintenance-batch-chain",
+  "area": "maintenance",
+  "title": "A maintenance task has one live batch chain and processes every checkpoint window once",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "MaintenanceBatchChain.lean",
+  "notes": "Proves by induction over every finite interleaving of pause, resume, cancel, claim, finish, failure, owner-stop, and delayed runner events that the durable claim admits at most one live chain head, checkpoint windows are unique, and only a successful owned finish advances completed_units. The Ruby conformance spec forces the dangerous in-flight handoff against real Runner and Actions methods. Assumptions: positive batch sizes; queue liveness is accurate; perform_batch either reaches its guarded commit once or has no externally visible effect. A process crash after non-transactional side effects but before commit is outside the property. The unfixed resume handoff's duplicate-window counterexample is retained as before_resume_duplicates_window."
+}
