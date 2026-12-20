@@ -320,7 +320,12 @@ class RunQueueResolver
   end
 
   def live_worker_payloads
-    @live_worker_payloads ||= solid_queue_worker_payloads + legacy_instance_worker_payloads
+    @live_worker_payloads ||= begin
+      solid_queue_payloads = solid_queue_worker_payloads
+      live_queue_names = solid_queue_payloads.flat_map { |payload| payload.fetch(:queues) }.to_set
+
+      solid_queue_payloads + legacy_instance_worker_payloads(live_queue_names)
+    end
   end
 
   def solid_queue_worker_payloads
@@ -342,10 +347,10 @@ class RunQueueResolver
     []
   end
 
-  def legacy_instance_worker_payloads
+  def legacy_instance_worker_payloads(live_queue_names)
     fresh_worker_instances_by_hostname.each_value.filter_map do |instance|
       queue = Workflow.resume_queue_name(instance.hostname)
-      next unless InstanceVersion.worker_queue_live?(queue)
+      next unless live_queue_names.include?(queue)
 
       capabilities = WorkerCapabilities.normalize(instance.capabilities)
       {
