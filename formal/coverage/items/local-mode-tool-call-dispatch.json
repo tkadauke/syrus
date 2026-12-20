@@ -1,0 +1,17 @@
+{
+  "id": "local-mode-tool-call-dispatch",
+  "area": "concurrency",
+  "title": "A Local Mode tool call is dispatched at most once and never after its requester gives up",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "LocalToolCall; LocalTunnelChannel",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "LocalMode.lean",
+  "notes": "all_schedules_safe proves the property for every finite schedule of dispatch, completion, failure, and timeout operations on one durable call, with row locking as the linearization assumption. Reconnect and competing broadcast/poll dispatchers are repeated dispatch operations. Wall-clock expiry is abstracted to the dispatch deadline input. Transport loss after transmit returns, daemon execution, cancellation, deletion, and interactions between distinct calls are outside the domain. before_split_claim_send_counterexample retains the violation from the unfixed split claim/send implementation. The interleaving conformance spec exercises the real Ruby row locks and connect dispatch."
+}
