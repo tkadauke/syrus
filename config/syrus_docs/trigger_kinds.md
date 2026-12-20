@@ -95,11 +95,14 @@ with `ci_repair_disabled`. An operator-initiated manual poll or repair overrides
 the setting.
 
 The failed GitHub checks are mapped to their covering graders by explicit
-`ci_checks` metadata, target label, or matching grader/check names. Once every
-covering grader passes and the branch contains commits after the PR head that
-started the workflow, Syrus continues to `summarize_amend`/`push`. Other red
-required CI-phase graders are recorded as advisory evidence, including their
-base-retry result when available, rather than discarding the focused fix.
+`ci_checks` metadata, target label, or matching grader/check names. The mapping
+is recorded as CI-repair coverage metadata only on the ordinary all-green path;
+it is not an alternate way through the required-grader gate. Syrus continues
+to `summarize_amend`/`push` only when the branch contains commits after the PR
+head that started the workflow and every required CI-phase grader has acceptable
+evidence: a pass, a carried-forward pass, a deduplicated succeeded canonical
+grader, a target-health skip, an exact-evidence override, or an authorized
+dismissal. Any other red required grader keeps the repair in the grading loop.
 
 A later `analyze_and_fix` iteration that makes no new diff also preserves an
 earlier committed fix for grading and push. A no-diff iteration still fails
