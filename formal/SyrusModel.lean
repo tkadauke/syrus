@@ -141,3 +141,5 @@ import SyrusModel.RuntimeSessionUniqueness
 import SyrusModel.IsolatedRepro
 import SyrusModel.PasswordReset
 import SyrusModel.RuntimeAbortBarrier
+import SyrusModel.RepositoryContentChain
+import SyrusModel.Oracle.BackfillR

@@ -422,6 +422,51 @@ RSpec.describe WorkflowWorkspacePruneJob do
     expect(scratch_path).not_to exist
   end
 
+  # Regression: a successful mutation Run whose commits are not provably
+  # durable defers workspace cleanup. That gate also kept every scratch tree
+  # -- grader checkouts of tens of gigabytes each -- including on workers with
+  # no workspace at all, where the check ran git in a missing directory and
+  # failed with ENOENT on every pass, filling a worker's disk.
+  describe "scratch beside a workspace that cleanup must keep" do
+    before { allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original }
+
+    def undurable_workflow(**attrs)
+      make_workflow(state: "succeeded", finished_at: 3.hours.ago, **attrs).tap do |wf|
+        step = Step.create!(workflow: wf, kind: "implement", position: 0, state: "succeeded")
+        step.runs.create!(job: wf.job, trigger_kind: wf.trigger_kind, state: "succeeded", head_sha: "a" * 40)
+      end
+    end
+
+    def scratch_for(wf)
+      Pathname.new(data_root).join(WorkflowWorkspace::SCRATCH_DIR, wf.id.to_s).tap do |scratch|
+        FileUtils.mkdir_p(scratch.join("immutable-checkouts", "steps", "1"))
+      end
+    end
+
+    it "removes the scratch of a cleaned-up workflow with no workspace on this worker" do
+      wf = undurable_workflow(cleaned_up_at: 2.hours.ago)
+      scratch = scratch_for(wf)
+
+      described_class.new.perform("filesystem")
+
+      expect(scratch).not_to exist
+    end
+
+    it "removes the scratch but keeps a workspace whose commits are not durable" do
+      wf = undurable_workflow
+      workspace = Pathname.new(data_root).join("workflows", wf.id.to_s)
+      FileUtils.mkdir_p(workspace.join(".git"))
+      scratch = scratch_for(wf)
+      allow_any_instance_of(WorkflowWorkspace).to receive(:undurable_successful_mutation_run).and_return(wf.runs.sole)
+
+      described_class.new.perform("filesystem")
+
+      expect(scratch).not_to exist
+      expect(workspace).to exist
+      expect(wf.reload.cleaned_up_at).to be_nil
+    end
+  end
+
   it "filesystem_sweep keeps retryable failed workflow dirs on this worker inside the retry window" do
     allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
     allow(WorkerStorageIdentity).to receive(:queue_key).and_return("local-storage")

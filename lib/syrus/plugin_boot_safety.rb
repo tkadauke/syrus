@@ -65,6 +65,7 @@ module Syrus
         end
         state["last_good_at"] = now.iso8601
         state["last_good_plugins"] = plugins.to_h { |plugin| [ plugin.name, fingerprint(plugin.directory) ] }
+        sweep_stale_leases!(Array(state["attempts"]).map { |attempt| attempt["id"] } + [ attempt_id ].compact)
       end
     ensure
       release_attempt_lease(attempt_id) if attempt_id
@@ -153,12 +154,32 @@ module Syrus
       FileUtils.rm_f(attempt_lease_path(id))
     end
 
+    # A live attempt holds its lease file open and locked from before it is
+    # recorded until it is released, so a missing file means the attempt is
+    # over. Probing must not create the file: it did, and every boot then
+    # re-created the leases of attempts that had died, which nothing removed,
+    # leaving one empty file per crashed or killed boot on the data root.
     def attempt_active?(id)
-      File.open(attempt_lease_path(id), File::RDWR | File::CREAT, 0o600) do |lease|
+      File.open(attempt_lease_path(id), File::RDWR) do |lease|
         acquired = lease.flock(File::LOCK_EX | File::LOCK_NB)
         lease.flock(File::LOCK_UN) if acquired
         !acquired
       end
+    rescue Errno::ENOENT
+      false
+    end
+
+    # Removes lease files no live attempt holds and the ledger no longer
+    # records -- left by boots that were killed before releasing theirs.
+    def sweep_stale_leases!(recorded_ids)
+      Dir.glob("#{path}.attempt-*.lock").each do |file|
+        id = File.basename(file).delete_prefix("#{path.basename}.attempt-").delete_suffix(".lock")
+        next if recorded_ids.include?(id) || attempt_active?(id)
+
+        FileUtils.rm_f(file)
+      end
+    rescue SystemCallError
+      nil
     end
 
     def prune_attempts!(value)
