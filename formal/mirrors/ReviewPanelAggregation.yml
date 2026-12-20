@@ -1,0 +1,40 @@
+models:
+- model: ReviewPanelAggregation.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/review_panel_aggregation_spec.rb
+    domain: >-
+      Arbitrary finite schedules of atomic updates to one review-artifact key.
+      Panel dependencies place submitted member votes before collection; applied
+      overrides are those consumed inside that locked collection (later recorded
+      overrides belong to a later collector run). Payload fields, consensus
+      arithmetic, and database failures are outside the preservation property.
+  mirrors:
+  - path: app/services/review_evidence/verdict_submission.rb
+    owner: VerdictSubmission
+    method: call!
+    sha: e104a1bc3e7ae17d
+  - path: app/services/review_evidence/artifact_update.rb
+    owner: ArtifactUpdate
+    method: call!
+    sha: 2b5351012f5c15bc
+  - path: app/services/steps/adversarial_review.rb
+    owner: AdversarialReview
+    method: skip_review!
+    sha: da08268b479ce170
+  - path: app/services/steps/review_panel_collect.rb
+    owner: ReviewPanelCollect
+    method: call
+    sha: 7162e90354cb30d0
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: stamp_review_artifact!
+    sha: dec67c24ba570d8f
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: apply_review_outcome_override!
+    sha: 302a825207d96ba5
+  - path: app/services/provider_routing/panel_consensus.rb
+    owner: PanelConsensus
+    method: call
+    sha: 6f981bedbc1969f2

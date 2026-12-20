@@ -1,0 +1,17 @@
+{
+  "id": "review-panel-aggregation",
+  "area": "review-barrier",
+  "title": "Every submitted review-panel vote and applied override reaches its aggregate",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "concurrent read/modify/write updates of one Workflow review-artifact key",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ReviewPanelAggregation.lean · review_panel_aggregation_spec",
+  "notes": "For arbitrary finite schedules, submitted_reaches_aggregate proves that atomic submission, skip, stamp, override, and collection writers never remove a submitted vote; applied_override_reaches_aggregate proves an applied exact-head override remains attached. The panel dependency chain is assumed to complete submissions before collection. An override recorded after an aggregation is handled by a later collector run. Payload construction, consensus arithmetic, and database failures are outside the model because they do not remove entries. before_lock_loses_vote retains the stale read/modify/write counterexample fixed by the Workflow row lock."
+}
