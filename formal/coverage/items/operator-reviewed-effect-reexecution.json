@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "RecoveryEffectSafety.operator_review_never_reexecutes",
-  "notes": "Proved for every declaration action and policy answer in the model domain; registry conformance covers every live step kind, canonical problem and distinct retry policy. The model retains before_undeclared_dispatch_reexecutes as the counterexample for the fixed legacy dispatch fallback."
+  "notes": "Proved for every declaration action, policy answer and ordinary or preserved-merge-train retry kind in the model domain; registry conformance covers every live step kind, canonical problem and distinct retry policy. The model retains before_undeclared_dispatch_reexecutes and before_preserved_merge_train_dispatch_reexecutes as counterexamples for the fixed legacy dispatch fallbacks."
 }

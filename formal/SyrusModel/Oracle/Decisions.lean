@@ -51,7 +51,7 @@ instance : FromJson RecoveryEffectSafety.PlannerAction := ⟨enumFromJson "plann
 
 def dispatchActionTable : List (RecoveryEffectSafety.DispatchAction × String) :=
   [(.none, "none"), (.retryWorkflow, "retry_workflow"), (.resumeFailedStep, "resume_failed_step"),
-   (.retryFailedStep, "retry_failed_step")]
+   (.retryFailedStep, "retry_failed_step"), (.relaunchPreservedMergeTrain, "relaunch_preserved_merge_train")]
 instance : ToJson RecoveryEffectSafety.DispatchAction := ⟨enumToJson dispatchActionTable⟩
 instance : FromJson RecoveryEffectSafety.DispatchAction := ⟨enumFromJson "dispatch action" dispatchActionTable⟩
 
@@ -64,6 +64,7 @@ structure RecoveryEffectInput where
   action : RecoveryEffectSafety.Action
   retryable : Bool
   kind_allows_in_place : Bool
+  preserved_merge_train : Bool
   deriving ToJson, FromJson
 
 structure RecoveryEffectOutput where
@@ -84,12 +85,14 @@ def recoveryEffectSafety : Model :=
       ({ permitted := RecoveryEffectSafety.permitted i,
          plan_automatic := RecoveryEffectSafety.planAutomatic i,
          planner_action := RecoveryEffectSafety.plannerAction i,
-         dispatch_action := RecoveryEffectSafety.dispatchAction i false false,
+         dispatch_action := RecoveryEffectSafety.dispatchAction i false false x.preserved_merge_train,
          lifecycle_scheduled := RecoveryEffectSafety.lifecycleSchedules i } : RecoveryEffectOutput))
     (recoverySemanticsTable.flatMap fun (semantics, _) => bools.flatMap fun automatic =>
       bools.flatMap fun inPlace => bools.flatMap fun policyInPlace => bools.flatMap fun policyRecovery =>
-      recoveryActionTable.flatMap fun (action, _) => bools.flatMap fun retryable => bools.map fun kindAllowsInPlace =>
-        ⟨semantics, automatic, inPlace, policyInPlace, policyRecovery, action, retryable, kindAllowsInPlace⟩)
+      recoveryActionTable.flatMap fun (action, _) => bools.flatMap fun retryable => bools.flatMap fun kindAllowsInPlace =>
+      bools.map fun preservedMergeTrain =>
+        ⟨semantics, automatic, inPlace, policyInPlace, policyRecovery, action, retryable, kindAllowsInPlace,
+          preservedMergeTrain⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -489,7 +492,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [1152, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [2304, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel
