@@ -5,6 +5,7 @@ project:
 
 grade:
   - type: rspec
+    timeout_minutes: 20
     deps:
       - "//:plugin-api"
   - type: vitest
