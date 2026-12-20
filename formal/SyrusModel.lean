@@ -120,6 +120,7 @@ import SyrusModel.QueueOrder
 import SyrusModel.ReadySet
 import SyrusModel.RebasedMembers
 import SyrusModel.Reconciler
+import SyrusModel.RecoveryEffectSafety
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.RepairReuse
 import SyrusModel.RepositoryContentChain

@@ -13,6 +13,7 @@ import SyrusModel.ExecutionOwnership
 import SyrusModel.GraderFailureAcceptance
 import SyrusModel.GraderCollectEvidence
 import SyrusModel.GithubStandingApprovals
+import SyrusModel.RecoveryEffectSafety
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -102,6 +103,69 @@ def branchTruthPublication : Model :=
     (branchTruthRelationTable.flatMap fun (relation, _) =>
       freshnessTable.flatMap fun (localFresh, _) => freshnessTable.flatMap fun (remoteFresh, _) =>
          pushFormTable.map fun (form, _) => ⟨relation, localFresh, remoteFresh, form⟩)
+/-! ## `recovery_effect_safety`: automatic recovery decision chain -/
+
+def recoverySemanticsTable : List (RecoveryEffectSafety.Semantics × String) :=
+  [(.operatorReview, "operator_review"), (.deterministicIdempotent, "deterministic_idempotent"),
+   (.other, "other")]
+instance : ToJson RecoveryEffectSafety.Semantics := ⟨enumToJson recoverySemanticsTable⟩
+instance : FromJson RecoveryEffectSafety.Semantics := ⟨enumFromJson "repair semantics" recoverySemanticsTable⟩
+
+def recoveryActionTable : List (RecoveryEffectSafety.Action × String) :=
+  [(.operatorOnly, "operator_only"), (.rebuildUnit, "rebuild_unit"), (.wait, "wait"),
+   (.freshImplementation, "fresh_implementation"), (.resume, "resume"), (.failedStep, "failed_step")]
+instance : ToJson RecoveryEffectSafety.Action := ⟨enumToJson recoveryActionTable⟩
+instance : FromJson RecoveryEffectSafety.Action := ⟨enumFromJson "recovery action" recoveryActionTable⟩
+
+def plannerActionTable : List (RecoveryEffectSafety.PlannerAction × String) :=
+  [(.operatorReview, "operator_review_retryable_failure"), (.rebuildUnit, "rebuild_work_unit"),
+   (.retryBudgetExhausted, "retry_budget_exhausted_plan"), (.delayedProviderRetry, "schedule_delayed_provider_retry"),
+   (.retryWorkflow, "retry_workflow"), (.resumeFailedStep, "resume_failed_step"),
+   (.retryFailedStep, "retry_failed_step")]
+instance : ToJson RecoveryEffectSafety.PlannerAction := ⟨enumToJson plannerActionTable⟩
+instance : FromJson RecoveryEffectSafety.PlannerAction := ⟨enumFromJson "planner action" plannerActionTable⟩
+
+def dispatchActionTable : List (RecoveryEffectSafety.DispatchAction × String) :=
+  [(.none, "none"), (.retryWorkflow, "retry_workflow"), (.resumeFailedStep, "resume_failed_step"),
+   (.retryFailedStep, "retry_failed_step")]
+instance : ToJson RecoveryEffectSafety.DispatchAction := ⟨enumToJson dispatchActionTable⟩
+instance : FromJson RecoveryEffectSafety.DispatchAction := ⟨enumFromJson "dispatch action" dispatchActionTable⟩
+
+structure RecoveryEffectInput where
+  semantics : RecoveryEffectSafety.Semantics
+  declaration_automatic : Bool
+  declaration_in_place : Bool
+  policy_allows_in_place : Bool
+  policy_allows_recovery : Bool
+  action : RecoveryEffectSafety.Action
+  retryable : Bool
+  kind_allows_in_place : Bool
+  deriving ToJson, FromJson
+
+structure RecoveryEffectOutput where
+  permitted : Bool
+  plan_automatic : Bool
+  planner_action : RecoveryEffectSafety.PlannerAction
+  dispatch_action : RecoveryEffectSafety.DispatchAction
+  lifecycle_scheduled : Bool
+  deriving ToJson, FromJson
+
+def recoveryEffectSafety : Model :=
+  let bools := [true, false]
+  Model.ofFn "recovery_effect_safety" .fixture
+    (fun (x : RecoveryEffectInput) =>
+      let i : RecoveryEffectSafety.Input :=
+        ⟨x.semantics, x.declaration_automatic, x.declaration_in_place, x.policy_allows_in_place,
+          x.policy_allows_recovery, x.action, x.retryable, x.kind_allows_in_place⟩
+      ({ permitted := RecoveryEffectSafety.permitted i,
+         plan_automatic := RecoveryEffectSafety.planAutomatic i,
+         planner_action := RecoveryEffectSafety.plannerAction i,
+         dispatch_action := RecoveryEffectSafety.dispatchAction i false false,
+         lifecycle_scheduled := RecoveryEffectSafety.lifecycleSchedules i } : RecoveryEffectOutput))
+    (recoverySemanticsTable.flatMap fun (semantics, _) => bools.flatMap fun automatic =>
+      bools.flatMap fun inPlace => bools.flatMap fun policyInPlace => bools.flatMap fun policyRecovery =>
+      recoveryActionTable.flatMap fun (action, _) => bools.flatMap fun retryable => bools.map fun kindAllowsInPlace =>
+        ⟨semantics, automatic, inPlace, policyInPlace, policyRecovery, action, retryable, kindAllowsInPlace⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -559,13 +623,13 @@ def githubStandingApprovals : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [180, 8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 180, 211]
+#guard decisionModels.map (·.fixtureInputs.length) == [1152, 180, 8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 180, 211]
 
 end Oracle
 end SyrusModel
