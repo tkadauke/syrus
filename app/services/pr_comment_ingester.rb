@@ -52,7 +52,9 @@ class PrCommentIngester
     # Persistence and consumption are separate. A prior poll may have stored
     # the comment and then lost the WorkUnit lock before it could create the
     # feedback workflow. Return such a row again until a workflow owns it.
-    return existing if existing&.qualified_for_workflow? && existing.handling_workflow_id.nil?
+    if existing&.qualified_for_workflow? && existing.handling_workflow_id.nil? && !existing.handled? && !existing.ignored?
+      return existing
+    end
     return nil if existing
 
     github_handle = comment.user&.login.to_s.presence

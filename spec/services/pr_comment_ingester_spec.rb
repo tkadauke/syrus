@@ -133,6 +133,19 @@ RSpec.describe PrCommentIngester do
     expect(call([ comment ]).qualifying_records).to be_empty
   end
 
+  it "does not return a previously recorded qualifying comment that was already handled" do
+    comment = make_comment(id: 113, login: "alice", body: "Fix the typo")
+    record = PrReviewComment.create!(
+      job: job, pr_type: "direct", comment_kind: "issue",
+      github_comment_id: 113, github_handle: "alice",
+      attributed_to: "job_owner", actionable: true, body: "Fix the typo",
+      qualified_for_workflow: true, qualification_gate: "qualified"
+    )
+    record.mark_handled!(by: "workflow")
+
+    expect(call([ comment ]).qualifying_records).to be_empty
+  end
+
   it "returns qualifying records for actionable job_owner comments" do
     comment = make_comment(id: 102, login: "alice", body: "Add tests")
     result = call([ comment ])

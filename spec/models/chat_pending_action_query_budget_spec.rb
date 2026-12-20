@@ -3,10 +3,10 @@ require "rails_helper"
 # Regression guard for query amplification in the pending-action confirmation
 # job (a single coworker tool-call confirmation once issued ~100 statements).
 RSpec.describe ChatPendingActionConfirmationJob, "query budget" do
-  # The original acceptance bar was strictly below 50 statements. One more
-  # statement is the main_branch_health plugin's repository-state preload,
-  # which replaced columns that used to live on repositories.
-  SQL_BUDGET = 50
+  # The original acceptance bar was strictly below 50 statements. Two required
+  # reads now sit above that baseline: the main-branch-health repository-state
+  # preload and the final row lock that makes confirmation outcomes atomic.
+  SQL_BUDGET = 51
 
   include ActiveJob::TestHelper
 
