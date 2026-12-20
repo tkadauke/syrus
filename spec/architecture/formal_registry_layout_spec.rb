@@ -1,4 +1,5 @@
 require "rails_helper"
+require "open3"
 require "yaml"
 require Rails.root.join("lib/syrus/formal_coverage")
 
@@ -29,5 +30,29 @@ RSpec.describe "Formal registry layout" do
 
     expect(legacy).to be_empty
     expect(manifests).to all(satisfy { |path| YAML.safe_load_file(path).fetch("models").one? })
+  end
+
+  it "keeps the container execution coverage item in its own file" do
+    coverage = Rails.root.join("plugins/container_execution/formal/coverage")
+    item = coverage.join("items/container-execution-workload-policy.json")
+
+    expect(coverage.parent.join("coverage.json")).not_to exist
+    expect(JSON.parse(item.read).fetch("id")).to eq(item.basename(".json").to_s)
+    expect(Syrus::FormalCoverage.load(coverage).fetch("items").size).to eq(1)
+  end
+
+  it "includes split plugin coverage in the generated page" do
+    Dir.mktmpdir do |dir|
+      output = Pathname.new(dir).join("coverage.html")
+      stdout, stderr, status = Open3.capture3(
+        { "PYTHONDONTWRITEBYTECODE" => "1" },
+        "python3", Rails.root.join("formal/coverage/build_page.py").to_s,
+        Rails.root.join("formal/coverage").to_s, output.to_s,
+        Rails.root.join("formal/coverage/template.html").to_s
+      )
+
+      expect(status).to be_success, [ stdout, stderr ].join("\n")
+      expect(output.read).to include("container-execution-workload-policy")
+    end
   end
 end
