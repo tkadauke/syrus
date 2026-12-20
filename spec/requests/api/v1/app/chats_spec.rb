@@ -33,6 +33,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       sender_user_id: user.id,
       created_at: 2.minutes.ago
     )
+    chat.begin_turn_for!(message)
     attempt = ChatTurnAutoRetryAttempt.create!(
       chat_session: chat,
       root_user_message: message,
@@ -2802,7 +2803,9 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
         workdir: chat.workspace_root.to_s,
         hostname: "worker-1",
         started_at: 1.minute.ago,
-        pid: 1234
+        pid: 1234,
+        chat_session: chat,
+        resource_attribution: { "chat_turn_message_id" => chat.current_turn_message_id }
       )
 
       expect {
@@ -6384,13 +6387,17 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
   it "requests a kill for a running agent process when stopping a chat" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, title: "Active turn", last_message_at: Time.current)
+    message = chat.messages.create!(role: "user", content: { "text" => "Keep working." })
+    chat.begin_turn_for!(message)
     process = SpawnedProcess.create!(
       kind: "agent",
       command: "claude --print",
       workdir: chat.workspace_root.to_s,
       hostname: "worker-1",
       started_at: Time.current,
-      pid: 1234
+      pid: 1234,
+      chat_session: chat,
+      resource_attribution: { "chat_turn_message_id" => message.id }
     )
 
     post "/api/v1/app/chats/#{chat.id}/stop"
