@@ -1,6 +1,9 @@
 module ApplicationCable
   class Connection < ActionCable::Connection::Base
     identified_by :current_user
+    attr_reader :credential_password_digest
+
+    before_command :require_current_credentials
 
     # Per-process live connection counts, so "five tabs from one user" is
     # visible on the dashboard instead of inferred from request-rate spikes
@@ -48,6 +51,12 @@ module ApplicationCable
       track_disconnected!
     end
 
+    def credentials_current?
+      current_user && User.where(id: current_user.id, password_digest: credential_password_digest).exists?
+    rescue ActiveRecord::ActiveRecordError
+      false
+    end
+
     private
       def set_current_user
         if session = Session.find_by(id: cookies.signed[:session_id])
@@ -57,6 +66,16 @@ module ApplicationCable
         elsif token = bearer_token || request.params[:api_token].presence
           self.current_user = User.find_by(api_token: token)
         end
+
+        @credential_password_digest = current_user&.password_digest
+        current_user
+      end
+
+      def require_current_credentials
+        return if credentials_current?
+
+        close(reason: "unauthorized", reconnect: false)
+        throw :abort
       end
 
       def bearer_token
