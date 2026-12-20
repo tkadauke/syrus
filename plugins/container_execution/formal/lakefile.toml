@@ -1,0 +1,14 @@
+name = "container_execution_model"
+version = "0.1.0"
+defaultTargets = ["ContainerExecutionModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "ContainerExecutionModel"
+
+[[lean_exe]]
+name = "container_execution_oracle"
+root = "ContainerExecutionModel.Oracle"
