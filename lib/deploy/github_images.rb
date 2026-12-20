@@ -30,7 +30,8 @@ module Deploy
   #      require exactly the digest GitHub recorded. The pins that follow name
   #      those tags, so this is the check that what rolls out is what GitHub
   #      built for this commit.
-  #   5. Point `:latest` at those digests, as a local build's push does. That
+  #   5. Point the channel tag (Images::CHANNEL_TAG, never `:latest`) at those
+  #      digests, as a local build's push does. That
   #      is a registry-side retag of manifests already there: no layer moves.
   class GithubImages
     # The workflow names every run after the full commit it builds (run-name),
@@ -64,7 +65,7 @@ module Deploy
       return if manifest.nil?
 
       verify_digests!(manifest)
-      move_latest!(manifest)
+      move_channel_tag!(manifest)
       reporter.ok("images for #{sha} come from GitHub run #{manifest.fetch("run_url", "?")}; nothing built or pushed here")
     end
 
@@ -262,14 +263,15 @@ module Deploy
       reporter.ok("#{images.all_registries.size} image digests for #{sha} match GitHub's build")
     end
 
-    def move_latest!(manifest)
+    def move_channel_tag!(manifest)
+      tag = Images::CHANNEL_TAG
       images.all_registries.each do |registry|
         digest = manifest.dig("images", registry, "digest")
-        reporter.step("#{registry}:latest → #{sha} (#{digest})")
+        reporter.step("#{registry}:#{tag} → #{sha} (#{digest})")
         result = shell.stream_write([
-          "docker", "buildx", "imagetools", "create", "--tag", "#{registry}:latest", "#{registry}@#{digest}"
+          "docker", "buildx", "imagetools", "create", "--tag", "#{registry}:#{tag}", "#{registry}@#{digest}"
         ])
-        raise Failure.new("#{registry}:latest could not be moved to #{sha}") unless result.success?
+        raise Failure.new("#{registry}:#{tag} could not be moved to #{sha}") unless result.success?
       end
     end
   end

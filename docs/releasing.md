@@ -1,7 +1,7 @@
 # Releasing Syrus
 
 A release ships everything Syrus distributes, as one tested set, from a single
-manual workflow run:
+workflow run — nightly on a schedule, or by hand:
 
 - **CLI** — `syrus_vX.Y.Z_linux_{amd64,arm64}.tar.gz` + checksums. **Linux only**:
   it's the sole platform with no desktop app, so the tarballs are the only way
@@ -27,7 +27,19 @@ Backend upgrades ride app auto-update: a new app version carries a new image
 pin (`SYRUS_RELEASE_BUILD=1` writes it into the app's `manifest.json`), and on
 the next launch the app offers to update the local backend.
 
-## How to cut a release
+## Nightly releases
+
+`release.yml` runs every night at 06:00 UTC and cuts a **patch** release of
+the newest `main` commit whose CI (`ci.yml`) passed. It skips the night — no
+build, no tag — when that commit is already in the latest stable release, or
+when no recent `main` commit has a passing CI run. A nightly release is a
+normal stable release: it is published without a notes review and moves
+`:latest`. Everything below about the pipeline applies to it unchanged.
+
+Because every night with a change produces a release, the patch number moves
+quickly; cut a `minor` or `major` by hand when the change deserves it.
+
+## How to cut a release by hand
 
 **Actions → "Release" → Run workflow.** Pick the **bump** and run. That's it —
 the pipeline computes the version, builds and signs everything, and publishes

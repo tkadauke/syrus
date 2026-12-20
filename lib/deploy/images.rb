@@ -9,6 +9,14 @@ module Deploy
   # changes. Container-backed plugins (plugins/*/container) add one service
   # image each, pinned to the same revision as the backend.
   class Images
+    # The tag a deploy moves alongside `<registry>:<sha>`: "what was last
+    # deployed", and the build cache the next deploy starts from. Not `:latest`.
+    # The plugin repositories are shared with public releases, and
+    # docker-compose.yml and install.sh pull their `:latest`, so a deploy that
+    # moved it handed public users whatever was last deployed at home.
+    # `:latest` belongs to release.yml alone.
+    CHANNEL_TAG = "deployed"
+
     attr_reader :config, :repo, :shell, :reporter
 
     def initialize(config:, repo:, shell:, reporter:)
@@ -101,7 +109,7 @@ module Deploy
     # image is ~16GB, so two failed deploys fill a 100GB Colima volume and the
     # next deploy fails on ENOSPC deep inside a layer extraction -- a ratchet
     # where running out of disk is what prevents the cleanup that would have
-    # freed it. The helper never touches `:latest` or the tag being built, only
+    # freed it. The helper never touches the channel tag or the tag being built, only
     # other revisions, which are already in the registry and re-pullable.
     def reclaim_disk!
       prune_old_tags!
@@ -115,7 +123,7 @@ module Deploy
     end
 
     def build_backend!
-      pull_build_cache("#{config.registry}:latest")
+      pull_build_cache("#{config.registry}:#{CHANNEL_TAG}")
       reporter.step("#{config.registry}:#{sha} build (linux/amd64, target=app)")
       build!("app", config.registry)
       push!(config.registry)
@@ -123,7 +131,7 @@ module Deploy
 
     def build_worker_dev!
       deps = ensure_worker_deps!
-      pull_build_cache("#{config.worker_dev_registry}:latest")
+      pull_build_cache("#{config.worker_dev_registry}:#{CHANNEL_TAG}")
       reporter.step("#{config.worker_dev_registry}:#{sha} build (linux/amd64, target=worker-dev)")
       build!("worker-dev", config.worker_dev_registry,
         extra: deps ? [ "--build-arg", "WORKER_DEPS_IMAGE=#{deps}" ] : [])
@@ -150,12 +158,12 @@ module Deploy
         return
       end
 
-      pull_build_cache("#{registry}:latest")
+      pull_build_cache("#{registry}:#{CHANNEL_TAG}")
       reporter.step("#{registry}:#{sha} build (linux/amd64)")
       run_docker!([
         "docker", "build", "--platform", "linux/amd64", "--provenance=false", "--sbom=false",
-        *inline_cache_args("#{registry}:latest"),
-        "-t", "#{registry}:#{sha}", "-t", "#{registry}:latest", dir
+        *inline_cache_args("#{registry}:#{CHANNEL_TAG}"),
+        "-t", "#{registry}:#{sha}", "-t", "#{registry}:#{CHANNEL_TAG}", dir
       ])
       push!(registry)
     end
@@ -166,13 +174,13 @@ module Deploy
       reporter.step("#{registry}:#{sha} unchanged since #{base}; reusing registry image")
       result = shell.stream_write([
         "docker", "buildx", "imagetools", "create",
-        "--tag", "#{registry}:#{sha}", "--tag", "#{registry}:latest",
+        "--tag", "#{registry}:#{sha}", "--tag", "#{registry}:#{CHANNEL_TAG}",
         "#{registry}:#{base}"
       ])
       return false unless result.success?
 
       verify_pushed!(registry, sha)
-      verify_pushed!(registry, "latest")
+      verify_pushed!(registry, CHANNEL_TAG)
       true
     end
 
@@ -190,8 +198,8 @@ module Deploy
         "syrus_docker_build_image", target, sha,
         "--version=#{repo.release_version}", "--version-description=#{repo.version_description}",
         "--platform", "linux/amd64", "--provenance=false", "--sbom=false",
-        *inline_cache_args("#{registry}:latest"), *extra,
-        "-t", "#{registry}:#{sha}", "-t", "#{registry}:latest", "."
+        *inline_cache_args("#{registry}:#{CHANNEL_TAG}"), *extra,
+        "-t", "#{registry}:#{sha}", "-t", "#{registry}:#{CHANNEL_TAG}", "."
       )
       raise Failure.new("#{registry}:#{sha} build failed") unless result.success?
     end
@@ -246,7 +254,7 @@ module Deploy
 
     def push!(registry)
       reporter.step("#{registry}:#{sha} push")
-      [ sha, "latest" ].each do |tag|
+      [ sha, CHANNEL_TAG ].each do |tag|
         run_docker!([ "docker", "push", "#{registry}:#{tag}" ])
         verify_pushed!(registry, tag)
       end
@@ -260,7 +268,7 @@ module Deploy
     # A registry exporter has been seen to hang, or to return without having
     # produced a manifest at the tag. The only reliable signal is asking the
     # registry. Without this the deploy reports success and the rollout either
-    # reuses the previous `:latest` digest -- a silent regression -- or
+    # reuses the previous `:deployed` digest -- a silent regression -- or
     # ImagePullBackOffs on a tag that was never written.
     def verify_pushed!(registry, tag)
       return if pushed?(registry, tag)

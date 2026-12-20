@@ -302,17 +302,18 @@ RSpec.describe Deploy::GithubImages do
       tag_everything!
     end
 
-    it "is exactly the digest GitHub recorded, and :latest is retagged to it without moving a layer" do
+    it "is exactly the digest GitHub recorded, and :deployed (never the public :latest) is retagged to it without moving a layer" do
       github_images.ensure_available!
 
       registries.each do |registry|
         expect(shell.commands).to include("docker buildx imagetools inspect #{registry}:#{sha} --format {{json .Manifest}}")
-        expect(shell.commands).to include("docker buildx imagetools create --tag #{registry}:latest #{registry}@#{digests[registry]}")
+        expect(shell.commands).to include("docker buildx imagetools create --tag #{registry}:deployed #{registry}@#{digests[registry]}")
       end
+      expect(shell.commands.grep(/:latest/)).to be_empty
       no_image_built_or_pushed!
     end
 
-    it "fails, before :latest moves, when a tag no longer resolves to what GitHub built" do
+    it "fails, before :deployed moves, when a tag no longer resolves to what GitHub built" do
       # Re-tagged after the run, by anyone: the bytes behind the tag are not
       # the ones GitHub built for this commit.
       shell.tags["ghcr.io/tkadauke/syrus:#{sha}"] = "sha256:#{"f" * 64}"
@@ -359,14 +360,14 @@ RSpec.describe Deploy::GithubImages do
       expect { github_images.ensure_available! }.to raise_error(Deploy::Failure, /failed: #{Regexp.escape(run_url)}/)
     end
 
-    it "verifies and records the :latest retags when the build is done" do
+    it "verifies and records the :deployed retags when the build is done" do
       shell.runs = [ [ run_record(status: "completed", conclusion: "success") ] ]
       shell.manifest = built_manifest
       tag_everything!
 
       github_images.ensure_available!
 
-      expect(shell.commands.grep(/imagetools create --tag .*:latest/).size).to eq(registries.size)
+      expect(shell.commands.grep(/imagetools create --tag .*:deployed/).size).to eq(registries.size)
     end
   end
 end

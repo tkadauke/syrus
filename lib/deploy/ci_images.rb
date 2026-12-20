@@ -17,9 +17,9 @@ module Deploy
   #
   # Every image is pushed by digest first and tagged `<registry>:<sha>` only
   # once all of them built and the worker image passed its native-build smoke
-  # check, so a tag existing means the whole set is good. `:latest` is not
-  # touched: it keeps meaning "what was last deployed", and --from-github moves
-  # it when it deploys (Deploy::GithubImages).
+  # check, so a tag existing means the whole set is good. No channel tag is
+  # touched: `:deployed` means "what was last deployed", and --from-github moves
+  # it when it deploys (Deploy::GithubImages). `:latest` is release.yml's.
   class CiImages
     attr_reader :config, :repo, :shell, :reporter, :arch, :release_cache_prefix, :keep_build_cache
 

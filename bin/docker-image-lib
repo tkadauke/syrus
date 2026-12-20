@@ -432,7 +432,7 @@ syrus_docker_prune_old_repo_tags() {
   for repo in "$@"; do
     while IFS= read -r tag; do
       case "$tag" in
-        ""|*":<none>"|"$repo:$current_tag"|"$repo:latest") ;;
+        ""|*":<none>"|"$repo:$current_tag"|"$repo:latest"|"$repo:deployed") ;;
         "$repo:"*) stale_tags+=("$tag") ;;
       esac
     done < <(docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' 2>/dev/null || true)

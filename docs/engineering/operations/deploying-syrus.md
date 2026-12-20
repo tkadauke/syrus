@@ -135,7 +135,7 @@ release registry cache (`syrus-backend:buildcache-amd64`) and writes its own
 `<registry>:buildcache-deploy-amd64` refs, so it never evicts a release's
 cache. Every image is pushed by digest and tagged only after the whole set
 built and the worker image passed its native-build smoke check, so a tag
-existing means the set is complete. It never moves `:latest`. The digest each
+existing means the set is complete. It moves no channel tag. The digest each
 tag resolves to is recorded in the `deploy-images` run artifact
 (`deploy-images.json`), the `deploy_manifest` workflow output, and the run
 summary. The release path builds with `--provenance=false` and attests
@@ -191,8 +191,10 @@ registered on `tkadauke/syrus` only. Its one-time setup is below.
    linux/amd64 and exactly the image set this checkout deploys;
 4. asks the registry what every `<registry>:<sha>` resolves to and requires
    the digest GitHub recorded — the pins that follow name those tags;
-5. retags `:latest` to those digests in the registry (a manifest write; no
-   layer is uploaded), as a local build's push does;
+5. retags `:deployed` to those digests in the registry (a manifest write; no
+   layer is uploaded), as a local build's push does. A deploy never moves
+   `:latest`: the plugin repositories are shared with public releases, and
+   docker-compose.yml and install.sh pull their `:latest`;
 6. runs every cluster step unchanged: the Mac worker release, pre-pull,
    migrations, Flux and live pins, rollout waits, verifications, release
    tags, and the Mac worker wait. `SYRUS_APP_HOST` is still required for the
@@ -204,7 +206,7 @@ it is safe from the dedicated deploy worktree. The eager-load probe still
 runs when the deployed commit is the checkout's HEAD and is skipped when an
 explicit SHA names another commit. `--dry-run` with `--from-github` asks
 GitHub and the registry once, does not wait, and records the dispatch (when
-the commit has no run) and the `:latest` retags in the command stream.
+the commit has no run) and the `:deployed` retags in the command stream.
 `--from-github` cannot be combined with `--skip-build`, `--build-only` or
 `--build-locally`.
 
@@ -271,7 +273,7 @@ with permission to run workflows (`gh auth login`'s default `repo` scope
 covers it; a fine-grained token needs *Actions: Read and write*) — the deploy
 dispatches the build. The GHCR token `bin/deploy` already reads
 (`~/.config/syrus/ghcr-token`) is still used to read digests and move
-`:latest`.
+`:deployed`.
 
 ## macOS workers
 

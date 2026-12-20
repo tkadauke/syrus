@@ -4,9 +4,14 @@
 #
 # The shape (and the why behind it):
 #
-# - MANUALLY triggered (workflow_dispatch). You pick the bump — the pipeline
-#   computes the version, so there is no "tag first, hope it matches" dance.
-#   `major` requires choosing it explicitly; `minor` is the default.
+# - NIGHTLY, and on demand. The schedule cuts a patch release every night from
+#   the newest main commit whose CI passed, and only when that commit is not
+#   already released; a quiet night (or a red main) ends in `prepare` and
+#   builds nothing. Every job builds and tags that commit (`ref`), not
+#   whatever main points at when the run starts. A manual run
+#   (workflow_dispatch) picks the bump — the pipeline computes the version, so
+#   there is no "tag first, hope it matches" dance. `major` requires choosing
+#   it explicitly; `minor` is the default for a manual run.
 #
 # - ATOMIC. Nothing is user-visible until the very end. The shared build spine
 #   (image, cli, mac — the reusable `_build-app.yml` module) produces
@@ -39,6 +44,10 @@
 name: Release
 
 on:
+  # 06:00 UTC, an hour before test-build.yml's nightly rehearsal. Scheduled
+  # runs exist only on the default branch, which `prepare` requires anyway.
+  schedule:
+    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       bump:
@@ -83,7 +92,12 @@ jobs:
     # source before computing or handing work to the release graph.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the nightly reads ci.yml's runs to find the newest green commit
     outputs:
+      skip: ${{ steps.changes.outputs.skip }} # true: a nightly run with nothing new
+      ref: ${{ steps.changes.outputs.ref }} # the commit every job builds and tags
       version: ${{ steps.compute.outputs.version }} # X.Y.Z (no leading v)
       tag: ${{ steps.compute.outputs.tag }} # vX.Y.Z
       prerelease: ${{ steps.compute.outputs.prerelease }}
@@ -94,14 +108,51 @@ jobs:
         with:
           fetch-depth: 0 # need the full tag history to compute the next version
 
+      # A manual run releases the commit it was dispatched on, as always:
+      # someone asked for it. A nightly run picks the newest main commit whose
+      # CI (ci.yml) passed — main's head is often mid-CI, cancelled by the next
+      # push, or red — and releases it only if the latest stable tag does not
+      # already contain it.
+      - name: Pick the commit to release
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --quiet || true
+          if [ "$EVENT" != "schedule" ]; then
+            { echo "skip=false"; echo "ref=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ref="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            -q '.workflow_runs[0].head_sha // empty')"
+          if [ -z "$ref" ] || ! git merge-base --is-ancestor "$ref" HEAD; then
+            echo "::warning::no main commit with a passing CI run; nothing released tonight"
+            { echo "skip=true"; echo "ref="; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          latest_tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)"
+          if [ -n "$latest_tag" ] && git merge-base --is-ancestor "$ref" "$latest_tag"; then
+            echo "### Nothing to release: $latest_tag already contains ${ref:0:10}, the newest main commit with passing CI" >> "$GITHUB_STEP_SUMMARY"
+            { echo "skip=true"; echo "ref=$ref"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          behind="$(git rev-list --count "$ref..HEAD")"
+          echo "### Nightly release of ${ref:0:10} ($behind commit(s) behind main's head, whose CI has not passed)" >> "$GITHUB_STEP_SUMMARY"
+          { echo "skip=false"; echo "ref=$ref"; } >> "$GITHUB_OUTPUT"
+
       - name: Compute the release version
+        if: steps.changes.outputs.skip != 'true'
         id: compute
         env:
-          BUMP: ${{ inputs.bump }}
-          OVERRIDE: ${{ inputs.version }}
-          FORCE_LOWER: ${{ inputs.force_lower }}
-          DRY: ${{ inputs.dry_run }}
-          REVIEW: ${{ inputs.review_notes }}
+          # A scheduled run has no inputs: a patch release, published
+          # without a notes review.
+          BUMP: ${{ inputs.bump || 'patch' }}
+          OVERRIDE: ${{ inputs.version || '' }}
+          FORCE_LOWER: ${{ inputs.force_lower || false }}
+          DRY: ${{ inputs.dry_run || false }}
+          REVIEW: ${{ inputs.review_notes || false }}
         run: |
           set -euo pipefail
           git fetch --tags --quiet || true
@@ -156,7 +207,7 @@ jobs:
           echo "### Release v$ver  (bump=${OVERRIDE:+explicit }$BUMP · prerelease=$prerelease · dry_run=$DRY)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: "Guard: tag and release are not already taken"
-        if: inputs.dry_run == false
+        if: steps.changes.outputs.skip != 'true' && steps.compute.outputs.dry_run == 'false'
         env:
           TAG: ${{ steps.compute.outputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -185,6 +236,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build:
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
     uses: ./.github/workflows/_build-app.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
@@ -192,6 +244,7 @@ jobs:
       image_extra_tag: ""
       backend_image_pin: ghcr.io/tkadauke/syrus-backend:${{ needs.prepare.outputs.version }}
       cache_ref_prefix: ghcr.io/tkadauke/syrus-backend:buildcache
+      ref: ${{ needs.prepare.outputs.ref }}
       push_image: ${{ needs.prepare.outputs.dry_run == 'false' }}
       stage_update_feed: true
       artifact_prefix: staged
@@ -219,9 +272,12 @@ jobs:
   # ---------------------------------------------------------------------------
   plugin-images:
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - name: Log in to GHCR
@@ -259,6 +315,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.prepare.outputs.ref }}
           fetch-depth: 0
 
       - name: Download staged artifacts
@@ -304,7 +361,7 @@ jobs:
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
-          TARGET: ${{ github.sha }}
+          TARGET: ${{ needs.prepare.outputs.ref }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -389,7 +446,7 @@ jobs:
           done < <(syrus_plugin_images ghcr.io/tkadauke)
 
       - name: Advance 'release' deployment tag
-        if: ${{ !inputs.dry_run }}
+        if: needs.prepare.outputs.dry_run == 'false'
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
