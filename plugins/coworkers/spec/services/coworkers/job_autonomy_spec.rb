@@ -104,6 +104,34 @@ RSpec.describe Coworkers::JobAutonomy do
     expect(decision.reason).to include("Daily self-approval budget reached")
   end
 
+  it "atomically reserves no more than the daily self-approval budget" do
+    grant!("approve_job", constraints: { "max_self_approvals_per_day" => 1, "mode" => "enabled" })
+    workflow = Workflow.create!(job: own_job, trigger_kind: "initial")
+    allow(Syrus::Host::ImmutableReviewHeadBarrier).to receive(:required_reviews_satisfied?).with(workflow).and_return(true)
+    ready = Queue.new
+    start = Queue.new
+
+    decisions = 2.times.map do
+      Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          ready << true
+          start.pop
+          described_class.new(Coworkers::Coworker.find(coworker.id)).authorize(
+            tool_name: "approve_job", repository: Repository.find(repository.id), job: Job.find(own_job.id)
+          )
+        end
+      end
+    end
+    2.times { ready.pop }
+    2.times { start << true }
+    decisions.map!(&:value)
+
+    expect(decisions.count(&:allowed?)).to eq(1)
+    expect(decisions.count { |decision| decision.reason&.include?("Daily self-approval budget reached") }).to eq(1)
+    reservations = Permissions::CoworkerAudit.events_for(coworker).select { |event| event.action == "coworker_job_autonomy_reserved" }
+    expect(reservations.size).to eq(1)
+  end
+
   it "refuses approval when required reviews are stale" do
     grant!("approve_job")
     workflow = Workflow.create!(job: own_job, trigger_kind: "initial")
