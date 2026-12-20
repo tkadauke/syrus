@@ -1,0 +1,80 @@
+require "rails_helper"
+
+# Interleaving conformance for RuntimeLivenessVerdict. The first example runs
+# the real liveness reconciler beside a real RuntimeSessions::Operation, with
+# only the provider calls paused. The second runs JobCleanup's real
+# Timeout.timeout and finalize path. Together they exercise the two model
+# transitions whose guards carry the proved properties.
+RSpec.describe "RuntimeLivenessVerdict model conformance", :ci_only do
+  let(:user) { Factories.user }
+  let(:repository) { Factories.repository(user:) }
+  let(:job) { Factories.job(user:, repository:) }
+  let(:run) { job.initial_run }
+  let(:session) do
+    RuntimeSession.create!(
+      repository:, job:, workflow: run.workflow, run:, workspace_ref: "runtime",
+      provider_key: "stub", display_name: "Runtime", state: "running"
+    )
+  end
+
+  before { register_stub_runtime_provider! }
+  after { Syrus::PluginRegistry.reset! }
+
+  {
+    live: true,
+    dead: false,
+    inconclusive: RuntimeError.new("probe unavailable")
+  }.each do |verdict, provider_result|
+    it "does not apply a #{verdict} probe after a real newer operation begins" do
+      probe_finished = Queue.new
+      allow_any_instance_of(stub_runtime_provider_class).to receive(:session_live?) do
+        @barrier.wait(:provider_calls)
+        raise provider_result if provider_result.is_a?(StandardError)
+
+        provider_result
+      end
+
+      result = nil
+      callers = [
+        lambda do |barrier|
+          @barrier = barrier
+          result = RuntimeSessions::LivenessReconciler.reconcile!(session, use_cache: false)
+        ensure
+          probe_finished << true
+        end,
+        lambda do |barrier|
+          @barrier = barrier
+          RuntimeSessions::Operation.new(session:, kind: :build, timeout: 1.minute).call do
+            barrier.wait(:provider_calls)
+            probe_finished.pop
+            :built
+          end
+        end
+      ]
+
+      run_concurrent_writers(callers) do
+        expect(result).to have_attributes(status: :superseded, error: nil)
+        expect(session.reload).to have_attributes(state: "running", last_error: nil)
+        expect(session.metadata).not_to have_key("runtime_liveness")
+      end
+    end
+  end
+
+  it "finalizes a real provider stop timeout as failed rather than stopping" do
+    stub_const("RuntimeSessions::JobCleanup::STOP_TIMEOUT", 0.01.seconds)
+    session
+    provider = instance_double(stub_runtime_provider_class)
+    allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+    allow(provider).to receive(:stop_session) { sleep 0.1 }
+
+    run_concurrent_writers([
+      lambda do |_barrier|
+        expect { RuntimeSessions::JobCleanup.new(job, trigger: "terminal").call }
+          .to raise_error(RuntimeSessions::JobCleanup::Failed, /Timeout::Error/)
+      end
+    ]) do
+      expect(session.reload).to have_attributes(state: "failed", last_error: a_string_including("Timeout::Error"))
+      expect(session.current_runtime_operation).to include("state" => "completed", "outcome" => "stop_failed")
+    end
+  end
+end

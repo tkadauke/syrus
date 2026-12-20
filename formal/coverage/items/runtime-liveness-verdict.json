@@ -1,0 +1,17 @@
+{
+  "id": "runtime-liveness-verdict",
+  "area": "concurrency",
+  "title": "A Runtime liveness verdict cannot fail a newer operation, and a timed-out stop is terminal",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RuntimeLivenessVerdict.lean",
+  "notes": "verdict_never_applies_to_newer_operation covers every ordering of the modeled probe/persist and stop protocols for all verdicts and stop outcomes. completed_stop_is_terminal and timed_out_stop_is_failed prove stop completion cannot leave the row stopping. before_generation_check_fails_newer_operation retains the reachable violation from the unfixed generation-blind persist. The interleaving conformance spec forces the real Ruby race and cleanup timeout path."
+}
