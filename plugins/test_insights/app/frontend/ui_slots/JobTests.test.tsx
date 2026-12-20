@@ -37,10 +37,10 @@ function payload(overrides: Record<string, unknown> = {}) {
           failure_message: null,
           failure_backtrace: null,
           output: null,
-          flakiness_score: null,
-          flakiness_failed_count: null,
-          flakiness_total_count: null,
-          flakiness_run_statuses: null
+          flakiness_score: index === 0 ? 0.2 : null,
+          flakiness_failed_count: index === 0 ? 1 : null,
+          flakiness_total_count: index === 0 ? 5 : null,
+          flakiness_run_statuses: index === 0 ? ["passed", "failed", "passed", "passed", "passed"] : null
         }))
       }
     ],
@@ -72,6 +72,9 @@ describe("JobTests", () => {
     expect(screen.getByText("50 on this page · 75 matching")).toBeInTheDocument()
     expect(screen.getByText("Partial page")).toBeInTheDocument()
     expect(screen.getAllByText(/^case /)).toHaveLength(50)
+    const flakyBadge = screen.getByText("Flaky").closest("span")
+    expect(flakyBadge).toHaveTextContent("Flaky1/5")
+    expect(flakyBadge?.querySelectorAll(".h-2.w-2")).toHaveLength(5)
     expect(screen.getByRole("link", { name: "Next" })).toBeInTheDocument()
     expect(screen.getByText("Previous").tagName).toBe("SPAN")
   })

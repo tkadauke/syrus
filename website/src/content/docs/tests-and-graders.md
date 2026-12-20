@@ -197,6 +197,16 @@ so operators can find:
 - tests with changing outcomes,
 - test history with links back to specific runs.
 
+The Tests tab on a Job shows the complete aggregate totals for each grader and
+a paginated browser for the individual cases from the latest Workflow with
+test data. Each page contains at most 50 cases, grouped by suite, and states
+both the visible range and the total number matching the current filters.
+Suite groups disclose when only part of a matching suite is present on the
+current page. Search matches test names, suite names, and file paths; status
+and suite filters can narrow the results. The page, search, and filters stay in
+the URL, so a filtered result can be linked directly and browser Back and
+Forward navigation restore it.
+
 Prefer stable test names and suites. If a test runner changes names on every
 run, Syrus cannot build a useful history.
 
