@@ -75,6 +75,7 @@ const RuntimeImageOperations = lazyRoute(routeChunks.runtimeImageOperations, "Ru
 const EpicDetailRoute = lazyRoute(routeChunks.epicDetail, "EpicDetailRoute")
 const EpicFormRoute = lazyRoute(routeChunks.epicForm, "EpicFormRoute")
 const JobDetailRoute = lazyRoute(routeChunks.jobDetail, "JobDetailRoute")
+const InstanceRoute = lazyRoute(routeChunks.instance, "default")
 const LandingLanesRoute = lazyRoute(routeChunks.landingLanes, "LandingLanesRoute")
 const NotificationsSettingsRoute = lazyRoute(routeChunks.notificationsSettings, "NotificationsSettingsRoute")
 const OnboardingRoute = lazyRoute(routeChunks.onboarding, "OnboardingRoute")
@@ -112,6 +113,7 @@ const appRouteDefinitions: AppRouteDefinition[] = [
   { path: "/notifications", element: <NotificationsRoute /> },
   { path: "/permissions/inbox", element: <PermissionInboxRoute /> },
   { path: "/connection", element: <ConnectionStatusRoute /> },
+  { path: "/instance", element: <InstanceRoute /> },
   { path: "/setup", element: <SetupRedirect /> },
   { path: "/admin", element: <AdminOverview /> },
   { path: "/admin/resource_admission", element: <AdminResourceAdmission /> },

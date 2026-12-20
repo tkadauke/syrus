@@ -1,5 +1,14 @@
 {
   "app_name": "Syrus",
+  "instance": {
+    "title": "About this Syrus",
+    "description": "Identity and release information for this installation.",
+    "version": "Version",
+    "revision": "Revision",
+    "built_at": "Built",
+    "development": "Development build",
+    "identity_note": "This page describes the Syrus installation you are currently using."
+  },
   "test_channel_dot": {
     "tooltip": "This is a side-by-side test build, isolated from your production Syrus."
   },

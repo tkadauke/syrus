@@ -77,6 +77,8 @@ Rails.application.routes.draw do
         get "workflows/:workflow_id/preview", to: "workflows#preview"
         get "workflows/:workflow_id/detail", to: "workflows#detail", constraints: { workflow_id: /\d+/ }
         get "sidebar_pages", to: "sidebar_pages#index"
+        get "ui_slots/profile/:id", to: "ui_slots#profile", constraints: { id: /\d+/ }
+        get "ui_slots/instance", to: "ui_slots#instance"
         patch "sidebar_nav_order", to: "sidebar_nav_order#update"
         post "filters/usage", to: "filters#usage"
         resources :tags, only: %i[ index create update destroy ]
@@ -785,6 +787,8 @@ Rails.application.routes.draw do
   # makes the React route work, this is only the URL helper. The bare
   # `/profiles` index has no such caller and is covered by the blanket route.
   get "profiles/:id", to: "spa#show", as: :profile, constraints: { id: /\d+/ }
+  get "instance", to: "spa#show", as: :instance
+  get "achievements", to: "legacy_profile_redirects#show"
   get "onboarding", to: "spa#show", as: :onboarding
   get "app-shell", to: "spa#show", as: :app_shell
   get "dashboard", to: "spa#show", as: :dashboard

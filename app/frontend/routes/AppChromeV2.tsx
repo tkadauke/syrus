@@ -2196,6 +2196,9 @@ function SettingsPopup({
           <Link className={popupLinkClass()} onClick={onCloseDrawer} to={`${prefix}/profile`}>
             {t("nav:settings")}
           </Link>
+          <Link className={popupLinkClass()} onClick={onCloseDrawer} to={`${prefix}/instance`}>
+            {t("nav:about_syrus")}
+          </Link>
           {appSettingsBridge ? (
             <button
               className={popupButtonClass()}

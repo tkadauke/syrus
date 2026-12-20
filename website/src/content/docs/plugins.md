@@ -425,11 +425,13 @@ confirmation. Resets never delete unlocks or change their timestamps. Enabling
 the plugin does not backfill history: only events after enablement are
 evaluated, and any future backfill will be a separate explicit operation.
 
-The plugin adds an **Achievements** page to the sidebar that shows instance
-milestones and your personal accomplishments separately, including locked ones
-(hidden achievements show only a placeholder), when each was earned, and a link
-to the Job or Epic that triggered it when you can open it. From there you can
-acknowledge or replay a reveal. A milestone tied to a Job is revealed the first
+The plugin adds **Honors** to member profiles and **Annals** to the core **About
+this Syrus** page. Profiles show only that member's unlocked personal Honors;
+only the profile owner sees acknowledgment and replay controls. The Annals show
+instance milestones, including locked ones (hidden achievements show only a
+placeholder), when each was earned, and a link to the Job or Epic that triggered
+it only when the viewer can open it. The plugin adds no permanent sidebar item;
+old `/achievements` bookmarks redirect to the viewer's profile. A milestone tied to a Job is revealed the first
 time you open that Job and is acknowledged only once the reveal has actually
 been shown. Reveals respect reduced-motion settings, work with a keyboard and
 screen reader, and never play sound. The artwork is a neutral placeholder.
