@@ -9,6 +9,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.GithubStandingApprovals
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -72,6 +73,10 @@ instance : FromJson PluginDeletion.Owner where
     else match (name.drop 1).toNat? with
       | some p => if name.startsWith "p" then pure (.plugin p) else throw s!"unknown owner {name.quote}"
       | none => throw s!"unknown owner {name.quote}"
+
+def githubReviewStateTable : List (GithubStandingApprovals.State × String) :=
+  [(.approved, "approved"), (.changesRequested, "changes_requested"),
+   (.dismissed, "dismissed"), (.commented, "commented")]
 
 /-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
 
@@ -416,15 +421,42 @@ def pluginRemoval : Model :=
         : PluginRemovalOutput))
     ((PluginRemoval.allRows 3).flatMap fun rows => (List.range 3).map fun target => ⟨rows, target⟩)
 
+/-! ## `github_standing_approvals`: `GithubReviewApprovals.standing_approvals` -/
+
+structure GithubStandingApprovalsInput where
+  reviews : List GithubStandingApprovals.Review
+  deriving ToJson, FromJson
+
+structure GithubStandingApprovalsOutput where
+  standing_reviewers : List Nat
+  deriving ToJson, FromJson
+
+def githubStandingApprovals : Model :=
+  let reviews := (List.range 2).flatMap fun reviewer =>
+    let approvals := [false, true].flatMap fun current =>
+      [false, true].map fun human =>
+        ({ reviewer, state := .approved, currentHead := current, human } : GithubStandingApprovals.Review)
+    let otherVerdicts := [.changesRequested, .dismissed, .commented].map fun state =>
+      ({ reviewer, state, currentHead := true, human := true } : GithubStandingApprovals.Review)
+    approvals ++ otherVerdicts
+  let schedules := [[]] ++ reviews.map (fun a => [a]) ++
+    reviews.flatMap fun a => reviews.map fun b => [a, b]
+  Model.ofFn "github_standing_approvals" .fixture
+    (fun (i : GithubStandingApprovalsInput) =>
+      ({ standing_reviewers :=
+          (GithubStandingApprovals.standingApprovals i.reviews).map (·.reviewer) }
+        : GithubStandingApprovalsOutput))
+    (schedules.map fun reviews => ⟨reviews⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence]
+   runtimeResultFence, githubStandingApprovals]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 211]
 
 end Oracle
 end SyrusModel
