@@ -767,6 +767,12 @@ RSpec.describe "Syrus grader configuration" do
     )
   end
 
+  it "gives the main branch health suite enough time to finish" do
+    grader = root_graph.target("//plugins/main_branch_health:grade/rspec")
+
+    expect(grader.timeout_minutes).to eq(20)
+  end
+
   # A plugin grader's only other edges are its sibling plugins and `//:repo`,
   # whose empty source scope TargetGraph#affected ignores on purpose. So
   # without this one, editing the very extension point a plugin implements
