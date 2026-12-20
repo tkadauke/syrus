@@ -2,6 +2,7 @@ import { RelativeTimestamp } from "./RelativeTimestamp"
 import { withRoutePrefix } from "../lib/routing"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type MouseEvent, type ReactNode, useState } from "react"
+import { createPortal } from "react-dom"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { fetchNotifications, markAllNotificationsRead, markNotificationRead, type NotificationRecord, type NotificationsPayload } from "../api/notifications"
 import { useDismissiblePopup } from "../lib/useDismissiblePopup"
@@ -16,7 +17,7 @@ import { AttentionBadge } from "./AttentionBadge"
 
 export const notificationsQueryKey = ["notifications"] as const
 
-export function NotificationsBell({ initialUnreadCount, prefix, onNavigate }: { initialUnreadCount?: number; prefix: string; onNavigate?: () => void }) {
+export function NotificationsBell({ initialUnreadCount, prefix, onNavigate, portalPopover = false }: { initialUnreadCount?: number; prefix: string; onNavigate?: () => void; portalPopover?: boolean }) {
   const { t } = useT("nav")
   const [open, setOpen] = useState(false)
   const activity = useActivity()
@@ -63,8 +64,23 @@ export function NotificationsBell({ initialUnreadCount, prefix, onNavigate }: { 
     )
   }
 
+  const popover = open ? (
+    <div className={noticePopoverSurfaceClass(portalPopover ? "fixed left-auto right-4 top-16" : "")} ref={portalPopover ? panelRef : undefined}>
+      <NotificationsPanel
+        loading={notifications.isPending}
+        notifications={notifications.data?.notifications ?? []}
+        onNavigate={() => {
+          setOpen(false)
+          onNavigate?.()
+        }}
+        prefix={prefix}
+        title={t("notifications.title")}
+      />
+    </div>
+  ) : null
+
   return (
-    <div className="relative" ref={panelRef}>
+    <div className="relative" ref={portalPopover ? undefined : panelRef}>
       <button
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -79,20 +95,7 @@ export function NotificationsBell({ initialUnreadCount, prefix, onNavigate }: { 
         <BellIcon />
         {unreadCount > 0 ? <NotificationBadge>{badge}</NotificationBadge> : null}
       </button>
-      {open ? (
-        <div className={noticePopoverSurfaceClass()}>
-          <NotificationsPanel
-            loading={notifications.isPending}
-            notifications={notifications.data?.notifications ?? []}
-            onNavigate={() => {
-              setOpen(false)
-              onNavigate?.()
-            }}
-            prefix={prefix}
-            title={t("notifications.title")}
-          />
-        </div>
-      ) : null}
+      {portalPopover && popover ? createPortal(popover, document.body) : popover}
     </div>
   )
 }

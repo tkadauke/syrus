@@ -2390,6 +2390,11 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
       fireEvent.click(within(header).getByRole("button", { name: /More actions/ }))
       fireEvent.click(within(header).getByRole("menuitem", { name: label }))
       expect(delegates[index]).toHaveAttribute("aria-expanded", "true")
+      if (label === "Live update status") {
+        expect(screen.getByText("No recent connection events")).toBeVisible()
+        fireEvent.keyDown(window, { key: "Escape" })
+      }
+      if (label === "Notifications") expect(screen.getByRole("heading", { name: "Notifications" })).toBeVisible()
     }
 
     fireEvent.click(within(header).getByRole("button", { name: /More actions/ }))
