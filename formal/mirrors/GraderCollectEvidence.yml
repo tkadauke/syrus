@@ -8,15 +8,15 @@ models:
       category, and both values of mapped CI repair coverage. The Lean proof is
       unbounded in plan length. Ruby conformance drives GraderCollect#call for
       pass, failure, carried-forward, deduplicated, target-health, override and
-      infrastructure cases; directly exercises the private CI-repair and
-      rung-zero decisions for their bounded inputs. Logging, metrics, caches,
+      infrastructure cases, including the private override, CI-repair,
+      rung-zero and infrastructure decisions. Logging, metrics, caches,
       timeout escalation, CI check-name normalization and manifest payload
       fields are outside the decision model.
   mirrors:
   - path: app/services/steps/grader_collect.rb
     owner: GraderCollect
     method: call
-    sha: 278d281113097050
+    sha: b4479b0605baffcc
   - path: app/services/steps/grader_collect.rb
     owner: GraderCollect
     method: apply_outcome_overrides!

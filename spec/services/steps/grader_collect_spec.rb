@@ -312,6 +312,27 @@ RSpec.describe Steps::GraderCollect do
     expect(workflow.artifact("ci_repair_advisory_grader_failures")).to be_nil
   end
 
+  it "records CI-repair coverage only on the ordinary all-green path" do
+    workflow.update_columns(trigger_kind: "ci_failure")
+    workflow.set_artifact!("head_sha", "original123")
+    workflow.set_artifact!("failed_checks", [ { "name" => "react" } ])
+    workflow.steps.find_by!(kind: "grader").update!(
+      details: workflow.steps.find_by!(kind: "grader").details.merge(
+        "name" => "frontend-tests", "ci_checks" => [ "react" ], "required" => true
+      )
+    )
+    allow(handler).to receive(:commits_ahead_of_original_ci_head?).and_return(true)
+
+    expect { handler.call }.not_to raise_error
+
+    expect(workflow.reload.artifact("ci_repair_covered_checks")).to include(
+      "original_head_sha" => "original123",
+      "repaired_head_sha" => "abc123",
+      "mappings" => [ include("check_name" => "react", "grader_names" => [ "frontend-tests" ], "passed" => true) ]
+    )
+    expect(workflow.artifact("ci_repair_advisory_grader_failures")).to be_nil
+  end
+
   # A grader run that died before producing any result -- a database lock
   # wait while dispatching after it, say -- carries only the run-level
   # "timeout" classification. Reading it as a test failure sent a merge train
