@@ -14,7 +14,9 @@ RSpec.describe RefreshTestRuntimeSummariesJob do
   it "refreshes in bounded batches and reports batch workload telemetry" do
     ids = (1..(described_class::BATCH_SIZE + 2)).to_a
     phases = []
-    allow(TestInsights::RuntimeSummary).to receive(:identity_ids_due_for_refresh).and_return(ids)
+    allow(TestInsights::RuntimeSummary).to receive(:identity_ids_due_for_refresh) do |candidate_ids|
+      candidate_ids
+    end
     allow(TestInsights::RuntimeSummary).to receive(:refresh_many!) do |batch|
       TestInsights::RuntimeSummary::RefreshResult.new(
         identity_count: batch.size,
@@ -47,6 +49,27 @@ RSpec.describe RefreshTestRuntimeSummariesJob do
       include(batch_number: 1, batch_size: described_class::BATCH_SIZE, processed_sample_count: described_class::BATCH_SIZE * 10),
       include(batch_number: 2, batch_size: 2, processed_sample_count: 20)
     )
+  end
+
+  it "rechecks each batch so work refreshed by another job is not repeated" do
+    ids = (1..(described_class::BATCH_SIZE + 1)).to_a
+    calls = 0
+    allow(TestInsights::RuntimeSummary).to receive(:identity_ids_due_for_refresh) do |candidate_ids|
+      calls += 1
+      calls == 3 ? [] : candidate_ids
+    end
+    result = TestInsights::RuntimeSummary::RefreshResult.new(
+      identity_count: described_class::BATCH_SIZE,
+      sample_count: 0,
+      summary_count: 0
+    )
+    allow(TestInsights::RuntimeSummary).to receive(:refresh_many!).and_return(result)
+
+    described_class.perform_now(ids, "rspec")
+
+    expect(TestInsights::RuntimeSummary).to have_received(:identity_ids_due_for_refresh).exactly(3).times
+    expect(TestInsights::RuntimeSummary).to have_received(:refresh_many!).once
+      .with(ids.first(described_class::BATCH_SIZE), grader_names: [ "rspec" ])
   end
 
   it "does nothing without identities" do
