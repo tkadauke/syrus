@@ -1,0 +1,17 @@
+{
+  "id": "run-queue-live-consumer",
+  "area": "execution",
+  "title": "Run queue routing selects only live, capable, non-draining consumers",
+  "kind": "decision",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "c",
+  "safety_or_liveness": "safety",
+  "producer": "RunQueueResolver resolves a capability-constrained Run against worker process and legacy heartbeat observations",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RunQueueRouting.lean",
+  "notes": "For every finite atomic worker snapshot, routed_only_to_eligible proves that either selected queue has a live capable non-draining consumer, and blocked_iff_no_live_capable proves exact blocking. The fixture exhausts 392 two-worker source/status/affinity inputs against Ruby. The model excludes default shared-queue routing, environment and release checks, and changes between database queries, as recorded in the mirror domain. before_legacy_payload_routes_draining preserves the reachable pre-fix counterexample."
+}
