@@ -11,8 +11,8 @@ RSpec.describe Achievements::DataCleanup do
   it "removes a destroyed user's unlocks and acknowledgments but keeps instance unlocks" do
     user = Factories.user
     other = Factories.user
-    user_unlock, = Achievements::Unlock.record!("example.first_job_landed", user_id: user.id)
-    instance_unlock, = Achievements::Unlock.record!("example.first_epic_landed")
+    user_unlock, = Achievements::Unlock.record!("honor.initium", user_id: user.id)
+    instance_unlock, = Achievements::Unlock.record!("honor.sine_macula")
     instance_unlock.acknowledge!(user.id)
     instance_unlock.acknowledge!(other.id)
 
@@ -25,7 +25,7 @@ RSpec.describe Achievements::DataCleanup do
 
   it "keeps an unlock and its evidence when the job subject is destroyed" do
     job = Factories.job
-    unlock, = Achievements::Unlock.record!("example.first_job_landed", user_id: Factories.user.id, subject: job, evidence: { "k" => 1 })
+    unlock, = Achievements::Unlock.record!("honor.initium", user_id: Factories.user.id, subject: job, evidence: { "k" => 1 })
 
     job.destroy!
 
@@ -36,7 +36,7 @@ RSpec.describe Achievements::DataCleanup do
     PluginRecord.find_by!(name: "achievements").update!(enabled: false)
     Syrus::Installer.sync!
     user = Factories.user
-    unlock, = Achievements::Unlock.record!("example.first_job_landed", user_id: user.id)
+    unlock, = Achievements::Unlock.record!("honor.initium", user_id: user.id)
 
     complete_memory_offboarding!(user)
 

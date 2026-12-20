@@ -25,7 +25,7 @@ vi.mock("html2canvas-pro", () => ({ default: mocks.html2canvas }))
 
 function definition(overrides: Partial<WorkbenchDefinition>): WorkbenchDefinition {
   return {
-    key: "example.first_job_landed",
+    key: "honor.initium",
     version: 1,
     scope: "user",
     trigger: "job.closed",
@@ -33,11 +33,11 @@ function definition(overrides: Partial<WorkbenchDefinition>): WorkbenchDefinitio
     subject_kinds: ["job"],
     visibility: "visible",
     category: "landing",
-    rarity: "common",
+    rarity: "bronze",
     presentation: {
-      title_key: "achievements:example.first_job_landed.title",
-      description_key: "achievements:example.first_job_landed.description",
-      inscription_key: "achievements:example.first_job_landed.inscription",
+      title_key: "achievements:honor.initium.title",
+      description_key: "achievements:honor.initium.description",
+      inscription_key: "achievements:honor.initium.inscription",
       glyph: "torch"
     },
     implementation_status: "implemented",
@@ -49,19 +49,19 @@ const catalog: WorkbenchCatalog = {
   definitions: [
     definition({}),
     definition({
-      key: "example.first_epic_landed",
+      key: "honor.sine_macula",
       scope: "instance",
       trigger: "epic.upserted",
       category: "milestone",
-      rarity: "rare",
-      presentation: { title_key: "achievements:example.first_epic_landed.title" }
+      rarity: "gold",
+      presentation: { title_key: "achievements:honor.sine_macula.title" }
     }),
     definition({
       key: "example.secret_milestone",
       scope: "instance",
       visibility: "hidden",
       category: "milestone",
-      rarity: "legendary",
+      rarity: "imperial",
       implementation_status: "planned",
       presentation: { title_key: "achievements:example.secret_milestone.title" }
     })
@@ -70,7 +70,7 @@ const catalog: WorkbenchCatalog = {
   vocabulary: {
     scope: ["instance", "user"],
     category: ["landing", "milestone"],
-    rarity: ["common", "rare", "legendary"],
+    rarity: ["bronze", "gold", "imperial"],
     visibility: ["visible", "hidden"],
     implementation_status: ["implemented", "partial", "planned"],
     trigger: ["epic.upserted", "job.closed"]
@@ -105,8 +105,8 @@ describe("AchievementsWorkbench", () => {
         .getAllByRole("link")
         .map((link) => link.textContent)
     ).toEqual([
-      expect.stringContaining("example.first_job_landed"),
-      expect.stringContaining("example.first_epic_landed"),
+      expect.stringContaining("honor.initium"),
+      expect.stringContaining("honor.sine_macula"),
       expect.stringContaining("example.secret_milestone")
     ])
     expect(screen.getByText("Showing 3 of 3 definitions")).toBeInTheDocument()
@@ -116,7 +116,7 @@ describe("AchievementsWorkbench", () => {
   it.each([
     ["scope=instance", 2],
     ["category=landing", 1],
-    ["rarity=legendary", 1],
+    ["rarity=imperial", 1],
     ["trigger=epic.upserted", 1],
     ["visibility=hidden", 1],
     ["implementation_status=planned", 1]
@@ -127,7 +127,7 @@ describe("AchievementsWorkbench", () => {
   })
 
   it("explains an empty filter result", async () => {
-    renderPage("/admin/achievements_workbench?scope=user&rarity=legendary")
+    renderPage("/admin/achievements_workbench?scope=user&rarity=imperial")
     expect(await screen.findByText("No definitions match these filters.")).toBeInTheDocument()
   })
 
@@ -135,10 +135,10 @@ describe("AchievementsWorkbench", () => {
     renderPage()
     const preview = await screen.findByTestId("workbench-preview")
     expect(within(preview).getAllByTestId("achievement-badge").length).toBeGreaterThanOrEqual(4)
-    expect(within(preview).getByTestId("achievement-card")).toHaveTextContent("First Job landed")
+    expect(within(preview).getByTestId("achievement-card")).toHaveTextContent("Initium")
     expect(within(preview).getByTestId("achievement-reveal")).toBeInTheDocument()
-    expect(within(preview).getByRole("heading", { name: "First Job landed", level: 2 })).toBeInTheDocument()
-    expect(within(preview).getAllByText("The first work completed")).toHaveLength(2)
+    expect(within(preview).getByRole("heading", { name: "Initium", level: 2 })).toBeInTheDocument()
+    expect(within(preview).getAllByText("Primum opus perfectum")).toHaveLength(2)
   })
 
   it("renders every emblem, metal, scope, and badge state combination", async () => {
@@ -155,8 +155,8 @@ describe("AchievementsWorkbench", () => {
   })
 
   it("uses the same components production does (no parallel imitation)", () => {
-    const { container } = render(<AchievementBadge rarity="rare" size="lg" />)
-    expect(container.querySelector('[data-testid="achievement-badge"]')).toHaveAttribute("data-rarity", "rare")
+    const { container } = render(<AchievementBadge rarity="gold" size="lg" />)
+    expect(container.querySelector('[data-testid="achievement-badge"]')).toHaveAttribute("data-rarity", "gold")
     // The production reveal dialog and the workbench share one content component.
     expect(AchievementReveal).toBeTypeOf("function")
     expect(AchievementRevealContent).toBeTypeOf("function")
@@ -235,7 +235,7 @@ describe("AchievementsWorkbench", () => {
     expect(screen.getByRole("navigation", { name: "Fixture state" })).toBeInTheDocument()
     expect(screen.getByRole("navigation", { name: "Viewport" })).toBeInTheDocument()
     expect(screen.getByRole("navigation", { name: "Motion" })).toBeInTheDocument()
-    expect(screen.getByRole("region", { name: "Details for example.first_job_landed" })).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Details for honor.initium" })).toBeInTheDocument()
     expect(preview).toHaveAccessibleName("Preview at 1280 pixels wide")
   })
 
@@ -273,7 +273,7 @@ describe("AchievementsWorkbench", () => {
       )
 
       const dialog = await openDialog()
-      expect(await within(dialog).findByAltText("Screenshot of the example.first_job_landed preview")).toBeInTheDocument()
+      expect(await within(dialog).findByAltText("Screenshot of the honor.initium preview")).toBeInTheDocument()
       fireEvent.change(within(dialog).getByLabelText("What should the agent look at?"), { target: { value: "Tune the glow" } })
       fireEvent.click(within(dialog).getByRole("button", { name: "Start chat" }))
 
@@ -284,7 +284,7 @@ describe("AchievementsWorkbench", () => {
       expect(text).toContain("Tune the glow")
       const context = JSON.parse(text.split("```json\n")[1].split("\n```")[0])
       expect(context).toMatchObject({
-        definition: { key: "example.first_job_landed" },
+        definition: { key: "honor.initium" },
         fixture_state: "reset",
         viewport: { id: "tablet", width: 768 },
         motion: "reduced",

@@ -434,11 +434,12 @@ it only when the viewer can open it. The plugin adds no permanent sidebar item;
 old `/achievements` bookmarks redirect to the viewer's profile. A milestone tied to a Job is revealed the first
 time you open that Job and is acknowledged only once the reveal has actually
 been shown. Reveals respect reduced-motion settings, work with a keyboard and
-screen reader, and never play sound. The artwork is a neutral placeholder.
+screen reader, and never play sound. Honors use bronze, silver, gold, or
+imperial struck-metal emblems selected by catalog metadata.
 
 When the Syrus Dev plugin is also enabled, an admin-only **Achievements
 Workbench** appears under Admin. It lists every registered achievement
-definition, hidden ones included, and can be filtered by scope, category,
+definition and can be filtered by scope, category,
 rarity, trigger, hidden status, and implementation status. It previews synthetic
 fixtures (locked, unlocked, acknowledged, and reset) with the same badge,
 collection card, and reveal components the rest of the product uses, and can

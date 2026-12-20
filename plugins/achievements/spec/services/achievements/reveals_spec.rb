@@ -3,9 +3,9 @@ require "rails_helper"
 RSpec.describe Achievements::Reveals do
   let(:user) { Factories.user }
   let(:other_user) { Factories.user }
-  let!(:instance_unlock) { Achievements::Unlock.record!("example.first_epic_landed", subject: Factories.epic).first }
-  let!(:own_unlock) { Achievements::Unlock.record!("example.first_job_landed", user_id: user.id, subject: Factories.job).first }
-  let!(:other_unlock) { Achievements::Unlock.record!("example.first_job_landed", user_id: other_user.id, subject: Factories.job).first }
+  let!(:instance_unlock) { Achievements::Unlock.record!("honor.sine_macula", subject: Factories.epic).first }
+  let!(:own_unlock) { Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: Factories.job).first }
+  let!(:other_unlock) { Achievements::Unlock.record!("honor.initium", user_id: other_user.id, subject: Factories.job).first }
 
   subject(:reveals) { described_class.new(user) }
 
