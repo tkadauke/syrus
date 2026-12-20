@@ -13,14 +13,16 @@ models:
       existential search over older succeeded Workflows for the same branch
       whose implementation Run HEAD equals mergeability_head_sha (falling back
       to pr_checks_sha). immutable_reviews_satisfied is the real barrier's
-      required_reviews_satisfied? result for that same Workflow. Database
-      ordering, concurrent mutation after Plan.for returns, and Plan#apply!'s
-      row-lock recheck are outside this pure detection model.
+      required_reviews_satisfied? result for that same Workflow.
+      evidence_valid_at_apply represents the lock-time rerun of the full
+      predicate after arbitrary concurrent changes between Plan.for and
+      Plan#apply!. Database query ordering within either locked observation is
+      outside this Boolean model.
   mirrors:
   - path: app/jobs/reconcile_job_states_job.rb
     owner: Plan
     method: self.for
-    sha: c1a0e732ceb517df
+    sha: be4d4ad571f9acb7
   - path: app/jobs/reconcile_job_states_job.rb
     owner: Plan
     method: self.failed_landing_start_blocker_with_ready_pr?
@@ -29,3 +31,7 @@ models:
     owner: Plan
     method: self.successful_publication_for_branch?
     sha: a4f2a8720fa6c2c1
+  - path: app/jobs/reconcile_job_states_job.rb
+    owner: Plan
+    method: apply!
+    sha: 6322d5b75a2c0692
