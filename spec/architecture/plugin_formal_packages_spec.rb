@@ -112,9 +112,11 @@ RSpec.describe "Plugin formal packages" do
     seen_areas = core["areas"].map { |area| area["id"] }
     seen_items = core["items"].map { |item| item["id"] }
     problems = []
-    Dir.glob(root.join("plugins/*/formal/coverage.json")).sort.each do |file|
-      plugin = Syrus::FormalCoverage.load(file)
-      name = Pathname.new(file).parent.parent.basename.to_s
+    coverage_sources = Dir.glob(root.join("plugins/*/formal/coverage.json")) +
+      Dir.glob(root.join("plugins/*/formal/coverage"))
+    coverage_sources.sort.each do |source|
+      plugin = Syrus::FormalCoverage.load(source)
+      name = Pathname.new(source).parent.parent.basename.to_s
       own_areas = plugin.fetch("areas", []).map { |area| area["id"] }
       problems += (own_areas & seen_areas).map { |id| "#{name}: area #{id} already exists" }
       plugin.fetch("items", []).each do |item|
