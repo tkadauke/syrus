@@ -50,6 +50,7 @@ RSpec.describe PollMergeStateJob, :ci_only do
     allow_any_instance_of(GithubClient).to receive(:pr_issue_comments).and_return([])
     allow_any_instance_of(GithubClient).to receive(:pr_commits).and_return([])
     allow_any_instance_of(GithubClient).to receive(:branch_head_sha).and_return("base")
+    allow_any_instance_of(GithubClient).to receive(:list_open_pull_requests).and_return([])
   end
 
   it "marks clean approved PRs approved for the landing queue" do
