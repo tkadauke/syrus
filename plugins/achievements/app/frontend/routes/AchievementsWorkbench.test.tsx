@@ -104,11 +104,7 @@ describe("AchievementsWorkbench", () => {
       within(list)
         .getAllByRole("link")
         .map((link) => link.textContent)
-    ).toEqual([
-      expect.stringContaining("honor.initium"),
-      expect.stringContaining("honor.sine_macula"),
-      expect.stringContaining("example.secret_milestone")
-    ])
+    ).toEqual([expect.stringContaining("honor.initium"), expect.stringContaining("honor.sine_macula"), expect.stringContaining("example.secret_milestone")])
     expect(screen.getByText("Showing 3 of 3 definitions")).toBeInTheDocument()
     expect(within(list).getByText("Planned")).toBeInTheDocument()
   })
