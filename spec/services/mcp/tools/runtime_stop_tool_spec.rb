@@ -197,7 +197,9 @@ RSpec.describe Mcp::Tools::RuntimeStopTool, full_chat_access: :all do
   end
 
   it "keeps a superseding stop durably heartbeating until the older provider call exits" do
-    stub_const("RuntimeSessions::Operation::HEARTBEAT_INTERVAL", 0.01.seconds)
+    # Keep the test fast without letting the heartbeat thread continuously
+    # reacquire SQLite's shared connection lock under parallel shard load.
+    stub_const("RuntimeSessions::Operation::HEARTBEAT_INTERVAL", 0.1.seconds)
     release = Queue.new
     provider = instance_double(stub_runtime_provider_class, stop_session: true)
     allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
