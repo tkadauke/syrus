@@ -1,0 +1,61 @@
+models:
+- model: PendingActionOnce.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/pending_action_once_conformance_spec.rb
+    domain: >-
+      One pending legacy action, two workers competing to execute it, cancellation
+      before confirmation, and the stale-confirmation reaper racing outcome
+      persistence. The spec uses real ChatPendingAction transitions and separate
+      database connections through run_concurrent_writers. A completed effect is
+      command.execute returning followed by complete_confirmation!; authorization,
+      validation and audit failures before the effect, deferred confirmations,
+      process death between the effect return and its outcome write, and checkpoint
+      authorization requests are outside the model. The database's conditional
+      update and row-lock serialization are assumed; the spec observes their results
+      on SQLite while production MySQL supplies the same guarantees.
+  mirrors:
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: confirm!
+    sha: 3b3e79cb72f6e961
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: start_confirmation!
+    sha: c0297b101367caf9
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: execute_confirmation!
+    sha: 3074d735fef21142
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: claim_confirmation_execution!
+    sha: 0a14f6be5cdc1dad
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: complete_confirmation!
+    sha: 41aa00716d64fcde
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: cancel!
+    sha: 02dc901e2e149e93
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: stalled_confirmation?
+    sha: ad5fe8c282004b4e
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: fail_stalled_confirmation!
+    sha: 494e25697bf52060
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: stalled_confirmation_failure?
+    sha: 3a99aff467d8c278
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: record_late_confirmation!
+    sha: f3da18b0a7d134cb
+  - path: app/jobs/reap_stalled_pending_actions_job.rb
+    owner: ReapStalledPendingActionsJob
+    method: perform
+    sha: 625b75c78e3449f2
