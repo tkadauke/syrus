@@ -32,7 +32,7 @@ RSpec.describe RuntimeImages::Service do
   end
 
   it "resolves, inspects, and pulls an available image" do
-    image = publish(verification_state: "candidate")
+    image = attest_runtime_image(publish(verification_state: "candidate"))
     expect(service.resolve(namespace: namespace, reference: "rev-1", platform: "linux/amd64")).to eq(image)
     expect(service.inspect_image(image).present).to be(true)
     expect(service.pull(image).digest).to eq(image.digest)
@@ -180,7 +180,8 @@ RSpec.describe RuntimeImages::Service do
   end
 
   it "reports a missing provider registration" do
-    expect { described_class.new.pull(RuntimeImage.new(runtime_image_namespace: namespace, availability: "available", verification_state: "candidate")) }
+    image = attest_runtime_image(publish(verification_state: "candidate"))
+    expect { described_class.new.pull(image) }
       .to raise_error(RuntimeImages::NotFound, /no runtime image provider/)
   end
 end

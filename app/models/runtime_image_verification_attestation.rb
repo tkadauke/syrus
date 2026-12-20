@@ -10,7 +10,9 @@ class RuntimeImageVerificationAttestation < ApplicationRecord
   validates :issued_at, :expires_at, presence: true
   validate :bindings_match
   scope :accepted, -> { where(outcome: "accepted") }
-  scope :valid_at, ->(now = Time.current) { accepted.where(invalidated_at: nil).where("expires_at > ?", now) }
+  def self.valid_at(now = Time.current)
+    accepted.where(invalidated_at: nil).where("expires_at > ?", now)
+  end
   scope :reevaluation_candidates, -> { accepted.where(invalidated_at: nil) }
   scope :exact_evidence_retention_candidates, -> { where(exact_evidence_purged_at: nil) }
   def valid_at?(now = Time.current) = outcome == "accepted" && invalidated_at.nil? && expires_at > now
