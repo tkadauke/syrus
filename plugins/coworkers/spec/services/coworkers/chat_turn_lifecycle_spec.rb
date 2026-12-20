@@ -25,6 +25,18 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
 
   after { scope.dispose }
 
+  it "rejects a turn after archival wins the operation lock" do
+    coworker.update!(state: "archived")
+    lifecycle = described_class.new(chat_session: chat, user_message: message)
+    expect(Coworkers::PrivilegedGrantGate).not_to receive(:turn_admission)
+    expect(Coworkers::TurnEnvironmentSelection).not_to receive(:new)
+
+    expect(lifecycle.admission).to eq(
+      outcome: "coworker_inactive",
+      message: I18n.t("api.coworkers.chat_inactive", locale: user.locale)
+    )
+  end
+
   it "owns the coworker turn context, admission, workspace isolation, and lock" do
     admission = { queue: :chat }
     allow(Coworkers::PrivilegedGrantGate).to receive(:turn_admission).with(coworker).and_return(admission)

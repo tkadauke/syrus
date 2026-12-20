@@ -54,6 +54,15 @@ RSpec.describe Coworkers::SpawnChatTool do
     expect(ChatSessions::Creator).to have_received(:enqueue_turn).with(spawned, spawned.messages.first)
   end
 
+  it "does not spawn a side chat after the coworker is archived" do
+    coworker.update!(state: "archived")
+
+    expect {
+      Coworkers::SpawnChat.call(coworker:, prompt: "Investigate", server_context: context)
+    }.to raise_error(ArgumentError, "coworker is not active")
+    expect(coworker.coworker_chats.where(role: "side")).to be_empty
+  end
+
   it "queues normal title generation when the coworker does not provide a title" do
     allow(Syrus::Host::ChatTitles).to receive(:enqueue)
     response = described_class.call(prompt: "Investigate the flaky test", server_context: context)
