@@ -1,0 +1,36 @@
+models:
+- model: ProviderRoutingHolds.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/provider_routing_holds_conformance_spec.rb
+    domain: >-
+      One Workflow, any finite schedule, and any number of admission or
+      reevaluation actors. The model treats each database transaction as atomic
+      and separately interleaves reevaluation's provider selection before its
+      locked status recheck. The generated unique active_workflow_id index is
+      the database premise behind active : Option; the spec exercises it with
+      two real HoldAdmission callers on separate connections. Admission models
+      RecordNotUnique as an adversarial outcome on either write and proves the
+      second conflict terminates; the spec forces that exception twice. Hold
+      identity is modeled, so release monotonicity permits a later admission to
+      create a new row but forbids reactivating the released row. Provider
+      selection details, enqueue delivery, timestamps, evidence payloads, and
+      routing-rule ordering do not affect these three properties and are outside
+      the domain.
+  mirrors:
+  - path: app/services/provider_routing/hold_admission.rb
+    owner: HoldAdmission
+    method: apply!
+    sha: 1cec29ae495a646a
+  - path: app/services/provider_routing/hold_reevaluator.rb
+    owner: HoldReevaluator
+    method: call
+    sha: 13df47a68502d1fb
+  - path: app/services/provider_routing/hold_release.rb
+    owner: HoldRelease
+    method: self.call
+    sha: 3e7041e90a846818
+  - path: db/migrate/20261219210007_make_provider_routing_hold_active_workflow_unique.rb
+    owner: MakeProviderRoutingHoldActiveWorkflowUnique
+    method: up
+    sha: 7f108e938838b360
