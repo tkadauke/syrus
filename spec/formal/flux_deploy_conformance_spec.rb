@@ -37,11 +37,12 @@ RSpec.describe "Flux deploy formal conformance", :ci_only do
       lambda do |barrier|
         first.suspend!
         first.pin_desired_images!(registries)
-        stale_watchdog_patch = first.send(:guarded_patch, "/spec/suspend", false)
+        stale_watchdog_patch = first.send(:watchdog_patch)
         barrier.wait(:first_claimed)
 
-        # The process crashed. Its server-side watchdog resumes Flux, whose
-        # reconciliation converges the pinned revision before the retry ends.
+        # The process crashed before its desired revision converged. Its
+        # server-side watchdog atomically restores the known converged images
+        # and resumes, so a retry cannot mistake the pin for live state.
         fake.patch("kustomization", "apps", patch: stale_watchdog_patch, type: "json")
         barrier.wait(:first_watchdog_finished)
         barrier.wait(:second_claimed)
@@ -66,6 +67,6 @@ RSpec.describe "Flux deploy formal conformance", :ci_only do
     second_controls.unwind
     ended = fake.get_json("kustomization", "apps")
     expect(ended.dig("spec", "suspend")).to be(false)
-    expect(ended.dig("spec", "images", 0, "newTag")).to eq("first")
+    expect(ended.dig("spec", "images", 0, "newTag")).to eq("previous")
   end
 end
