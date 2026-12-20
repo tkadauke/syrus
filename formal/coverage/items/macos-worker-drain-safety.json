@@ -1,0 +1,17 @@
+{
+  "id": "macos-worker-drain-safety",
+  "area": "worker-rollout",
+  "title": "A macOS worker updates only while no Run executes on it unless forced",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety-and-liveness",
+  "producer": "MacosWorkerRollout and RunJob claim admission",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "MacosWorkerDrain.safe_after_every_schedule and failed_drain_does_not_block_next",
+  "notes": "The proof covers every schedule of one rollout and one queued Run for one worker, with active_run_count abstracted to zero/positive. Forced rollout is the stated safety exception. Liveness is the local progress step that an idle failed vanished-worker drain does not block selection of one other outdated worker; it does not assume that another worker remains live or eventually heartbeats. The interleaving spec checks both lock-serialized orders against the real Ruby. The pre-fix unchecked-claim violation remains as before_claim_can_race_update."
+}
