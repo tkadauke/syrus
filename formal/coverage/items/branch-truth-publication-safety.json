@@ -1,0 +1,17 @@
+{
+  "id": "branch-truth-publication-safety",
+  "area": "engine",
+  "title": "Branch publication preserves remote patch content",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "BranchTruth.outcome_for and GitRunner publication recording",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "BranchTruthPublication.publish_preserves_remote and all_successful_pushes_recorded",
+  "notes": "A publish outcome contains every remote patch or replaces a head Syrus published, and every successful Syrus branch push is recorded. The decision proof is unbounded. The recording theorem covers arbitrary lists of direct and leading -c configured pushes, hence every schedule in the model. The fixture exhausts 180 decision/command-form cases. Assumptions: BranchTruth relation classification faithfully represents patch containment; rewrite classifications carry patch-preservation or prior-publication evidence; GitRunner observes a successful process result before publication recording. Git topology classification, process execution, deletions, and non-branch refspecs are outside the domain."
+}

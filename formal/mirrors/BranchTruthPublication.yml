@@ -1,0 +1,33 @@
+models:
+- model: BranchTruthPublication.lean
+  conformance:
+    mode: fixture
+    oracle: branch_truth_publication
+    spec: spec/formal/branch_truth_publication_conformance_spec.rb
+    domain: >-
+      All ten BranchTruth relations, all three-valued local and remote freshness
+      combinations, and successful branch pushes both directly and preceded by
+      `-c core.hooksPath=...` (180 cases). Git topology classification is
+      abstracted to its relation plus the soundness premise stated in the model;
+      failed processes and deletion/tag refspecs do not publish a branch.
+  mirrors:
+  - path: app/services/branch_truth.rb
+    owner: BranchTruth
+    method: self.outcome_for
+    sha: b0071f7bbde09c76
+  - path: app/services/git_runner.rb
+    owner: GitRunner
+    method: run
+    sha: 295ea30dd3e818df
+  - path: app/services/git_runner.rb
+    owner: GitRunner
+    method: record_branch_publication
+    sha: 91c728fc7f96f5cd
+  - path: app/models/branch_publication.rb
+    owner: BranchPublication
+    method: self.record_push!
+    sha: 258766522d665dea
+  - path: app/models/branch_publication.rb
+    owner: BranchPublication
+    method: self.push_arguments
+    sha: 2f156fed5acdea57

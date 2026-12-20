@@ -13,6 +13,7 @@ import SyrusModel.AutoApproval
 import SyrusModel.BaseSupersession
 import SyrusModel.BlockedFeedback
 import SyrusModel.BranchBound
+import SyrusModel.BranchTruthPublication
 import SyrusModel.BuildAdmission
 import SyrusModel.BundleSelection
 import SyrusModel.CableDelivery

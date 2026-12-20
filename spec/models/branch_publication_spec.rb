@@ -16,6 +16,15 @@ RSpec.describe BranchPublication do
       expect(described_class.published?(branch_name: "syrus/b", sha: sha)).to be(true)
     end
 
+    it "records a push preceded by a hooks-path configuration" do
+      described_class.record_push!(
+        [ "-c", "core.hooksPath=/dev/null", "push", "https://x@github.com/o/r.git", "#{sha}:refs/heads/syrus/a" ],
+        chdir: "/tmp"
+      )
+
+      expect(described_class.published?(branch_name: "syrus/a", sha: sha)).to be(true)
+    end
+
     it "ignores deletions, tags, and non-push commands" do
       described_class.record_push!([ "push", "url", ":refs/heads/syrus/gone" ], chdir: "/tmp")
       described_class.record_push!([ "push", "url", "--delete", "refs/heads/syrus/gone" ], chdir: "/tmp")
@@ -47,6 +56,21 @@ RSpec.describe BranchPublication do
       GitRunner.new.run("push", remote, "HEAD:refs/heads/syrus/direct-1", chdir: work)
 
       expect(described_class.published?(branch_name: "syrus/direct-1", sha: head)).to be(true)
+    end
+  end
+
+  it "is recorded by GitRunner when the push bypasses hooks" do
+    Dir.mktmpdir do |dir|
+      remote = File.join(dir, "remote.git")
+      work = File.join(dir, "work")
+      system("git", "init", "--bare", "-q", remote, exception: true)
+      system("git", "init", "-q", work, exception: true)
+      system("git", "-C", work, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "x", exception: true)
+      head = `git -C #{work} rev-parse HEAD`.strip
+
+      GitRunner.new.run("-c", "core.hooksPath=/dev/null", "push", remote, "HEAD:refs/heads/syrus/direct-2", chdir: work)
+
+      expect(described_class.published?(branch_name: "syrus/direct-2", sha: head)).to be(true)
     end
   end
 end
