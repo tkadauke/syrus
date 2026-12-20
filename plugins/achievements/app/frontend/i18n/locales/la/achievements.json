@@ -70,7 +70,11 @@
     "architectus": { "title": "Architectus", "inscription": "Ordo ex consilio", "description": "Epicum decem operibus perfice." },
     "post_fata_resurgo": { "title": "Post Fata Resurgo", "inscription": "Iterum ad victoriam", "description": "Opus frustratum renova et perfice." },
     "ianitor": { "title": "Ianitor", "inscription": "Cento iudicia", "description": "Centum opera approba quae deinde perficiuntur." },
-    "imperium_automatum": { "title": "Imperium Automatum", "inscription": "Machina fidelis", "description": "Munera recurrentia tua centum opera prospera pepererunt." }
+    "imperium_automatum": {
+      "title": "Imperium Automatum",
+      "inscription": "Machina fidelis",
+      "description": "Munera recurrentia tua centum opera prospera pepererunt."
+    }
   },
   "workbench": {
     "title": "Officina honorum",
