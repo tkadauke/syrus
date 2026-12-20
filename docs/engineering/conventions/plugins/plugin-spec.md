@@ -87,6 +87,7 @@ Every manifest must explicitly declare `default_enabled`, `disableable`, `experi
 - `chat_payload_contributor` — Adds bounded plugin-owned fields to chat bootstrap and update payloads. Implement `Syrus::Plugin::ChatPayloadContributor`; interface contract: `lib/syrus/plugin/chat_payload_contributor.rb`.
 - `chat_prompt_injector` — Contributes bounded instructions or context specifically to interactive chat prompts. Implement `Syrus::Plugin::ChatPromptInjector`; interface contract: `lib/syrus/plugin/chat_prompt_injector.rb`.
 - `chat_provider` — Runs interactive chat turns and reports their text, usage, session, and process outcomes. Implement `Syrus::Plugin::ChatProvider`; interface contract: `lib/syrus/plugin/chat_provider.rb`.
+- `chat_queue_promotion_gate` — May prevent a queued chat message from being promoted while plugin-owned state makes the chat inactive. Implement `Syrus::Plugin::ChatQueuePromotionGate`; interface contract: `lib/syrus/plugin/chat_queue_promotion_gate.rb`.
 - `chat_turn_finalizer` — Performs plugin-owned finalization after a chat turn has produced its result. Implement `Syrus::Plugin::ChatTurnFinalizer`; interface contract: `lib/syrus/plugin/chat_turn_finalizer.rb`.
 - `chat_turn_lifecycle` — Observes or augments documented lifecycle stages around each interactive chat turn. Implement `Syrus::Plugin::ChatTurnLifecycle`; interface contract: `lib/syrus/plugin/chat_turn_lifecycle.rb`.
 - `chat_turn_orientation` — Supplies the initial orientation material used to frame an interactive chat turn. Implement `Syrus::Plugin::ChatTurnOrientation`; interface contract: `lib/syrus/plugin/chat_turn_orientation.rb`.
@@ -675,4 +676,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 155150 bytes (UTF-8, including this line).
+Size: 155408 bytes (UTF-8, including this line).
