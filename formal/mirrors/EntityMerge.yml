@@ -16,7 +16,8 @@ models:
   conformance:
     mode: fixture
     oracle: entity_merge
-    spec: spec/frontend/formalConformance.test.ts
+    spec: app/frontend/lib/formalConformance.test.ts
+    fixture: formal/fixtures/entity_merge.json
     domain: The fixture covers revisioned writes with integer fields. Production callers
       may supply additional JSON-compatible fields and string revisions, but field merging
       is uniform by key and compareRevision separately mirrors revision ordering.
