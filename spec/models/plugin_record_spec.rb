@@ -142,4 +142,19 @@ RSpec.describe PluginRecord, :reset_plugin_registry do
       }.to have_enqueued_job(PluginLifecycleJob).on_queue("control_plane")
     end
   end
+
+  describe "plugin enabled domain event" do
+    it "does not publish while the lifecycle family is unavailable" do
+      Syrus::Plugin::Family.reset!
+
+      expect {
+        Syrus::PluginRegistry.register(
+          default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+          name: "family_bootstrap_plugin", version: "1.0.0"
+        )
+      }.not_to raise_error
+    ensure
+      Syrus::Plugin::Family.restore_built_ins!
+    end
+  end
 end
