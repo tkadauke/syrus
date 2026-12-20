@@ -38,6 +38,8 @@ class RepositoryPolicy < ApplicationPolicy
 
   class Scope < ApplicationPolicy::Scope
     def resolve
+      return scope.all if user&.admin?
+
       direct_ids = RepositoryMembership.at_least("admin").where(user: user).select(:repository_id)
       team_ids = TeamMembership.where(user: user).select(:team_id)
       team_repo_ids = TeamRepository.at_least("admin").where(team_id: team_ids).select(:repository_id)

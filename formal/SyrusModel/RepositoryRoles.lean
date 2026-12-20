@@ -35,23 +35,22 @@ def effective (globalAdmin : Bool) (direct team : Option Role) : Option Role :=
 def atLeast (role : Option Role) (tier : Role) : Bool :=
   role.any fun value => rank value >= rank tier
 
-def accessibleSql (_globalAdmin : Bool) (direct team : Option Role) : Bool :=
-  direct.isSome || team.isSome
+def accessibleSql (globalAdmin : Bool) (direct team : Option Role) : Bool :=
+  globalAdmin || direct.isSome || team.isSome
 
 def writableSql (globalAdmin : Bool) (direct team : Option Role) : Bool :=
   globalAdmin || atLeast direct .write || atLeast team .write
 
-def policyScopeSql (_globalAdmin : Bool) (direct team : Option Role) : Bool :=
-  atLeast direct .admin || atLeast team .admin
+def policyScopeSql (globalAdmin : Bool) (direct team : Option Role) : Bool :=
+  globalAdmin || atLeast direct .admin || atLeast team .admin
 
-/-- Membership-backed listing scopes agree with their declared tiers. Global
-admin bypass remains a per-record authorization concern and intentionally does
-not widen repository listings. -/
-theorem sql_scopes_agree :
+/-- All corrected SQL scopes agree with the corresponding Ruby effective-role
+predicate for every combination in the model domain. -/
+theorem ruby_sql_agree :
     [false, true].all (fun globalAdmin => allRoles.all fun direct => allRoles.all fun team =>
-      accessibleSql globalAdmin direct team == (direct.isSome || team.isSome) &&
-      writableSql globalAdmin direct team == (globalAdmin || atLeast direct .write || atLeast team .write) &&
-      policyScopeSql globalAdmin direct team == (atLeast direct .admin || atLeast team .admin)) = true := by decide
+      accessibleSql globalAdmin direct team == (effective globalAdmin direct team).isSome &&
+      writableSql globalAdmin direct team == atLeast (effective globalAdmin direct team) .write &&
+      policyScopeSql globalAdmin direct team == atLeast (effective globalAdmin direct team) .admin) = true := by decide
 
 def raises (before after : Option Role) : Bool :=
   match before, after with
@@ -74,27 +73,18 @@ def decisionsMonotone (globalAdmin : Bool) (beforeDirect beforeTeam afterDirect 
       policyScopeSql globalAdmin afterDirect afterTeam)
 
 /-- Raising a direct membership cannot lower the resolved optional role or any
-of the accessible, writable, and policy-scope decisions. The finite `decide`
-search exhausts 128 inputs: two global-admin states, four before roles, four
-after roles, and four fixed best-team roles. -/
+of the accessible, writable, and policy-scope decisions. -/
 theorem raising_direct_is_monotone :
     [false, true].all (fun globalAdmin => allRoles.all fun before => allRoles.all fun after =>
       allRoles.all fun team => !raises before after ||
         decisionsMonotone globalAdmin before team after team) = true := by decide
 
 /-- Raising the best applicable team grant cannot lower the resolved optional
-role or any of the accessible, writable, and policy-scope decisions. The finite
-`decide` search exhausts 128 inputs: two global-admin states, four fixed direct
-roles, four before roles, and four after roles. -/
+role or any of the accessible, writable, and policy-scope decisions. -/
 theorem raising_team_is_monotone :
     [false, true].all (fun globalAdmin => allRoles.all fun direct => allRoles.all fun before =>
       allRoles.all fun after => !raises before after ||
         decisionsMonotone globalAdmin direct before direct after) = true := by decide
-
-/-- Global admin illustrates the intentional distinction between per-record
-authorization and membership-backed listing scopes. -/
-example : (effective true none none).isSome = true ∧
-    accessibleSql true none none = false ∧ policyScopeSql true none none = false := by decide
 
 end RepositoryRoles
 end SyrusModel
