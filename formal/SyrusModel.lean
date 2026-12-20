@@ -133,6 +133,7 @@ import SyrusModel.RecoveryEffectSafety
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.RepairReuse
 import SyrusModel.RepositoryContentChain
+import SyrusModel.RepositoryRoles
 import SyrusModel.RetryBudget
 import SyrusModel.RetryTermination
 import SyrusModel.ReviewBarrier
