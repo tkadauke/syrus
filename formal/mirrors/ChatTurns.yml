@@ -1,0 +1,48 @@
+models:
+- model: ChatTurns.lean
+  conformance:
+    mode: fixture
+    oracle: chat_turns
+    spec: spec/formal/chat_turns_conformance_spec.rb
+    domain: >-
+      One chat with one recorded current turn and one candidate turn; the
+      current turn is triggered by a user message, wakeup, pending action,
+      system message, or coworker message. Its exact ChatTurnJob and attributed
+      live agent are each present or absent. The proof covers arbitrary finite
+      schedules of turn starts, job and agent starts/ends, and stale checks.
+      Timestamps, queue failure classification, retry budgets, dangling tool
+      calls, process cleanup, and database transaction isolation are outside
+      the model. Ruby specs cover the row lock and conditional turn clearing.
+  mirrors:
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: begin_turn_for!
+    sha: 77d292bf07152576
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: end_turn_for!
+    sha: a332869ab6f6e37e
+  - path: app/services/chat_turn_liveness.rb
+    owner: ChatTurnLiveness
+    method: turn_message
+    sha: d514f587d322980c
+  - path: app/services/chat_turn_liveness.rb
+    owner: ChatTurnLiveness
+    method: live_agent_process?
+    sha: 9ff0baed8b77382f
+  - path: app/services/chat_turn_liveness.rb
+    owner: ChatTurnLiveness
+    method: pending_chat_turn_job?
+    sha: 5e5452eae3d3e47e
+  - path: app/services/chat_turn_liveness.rb
+    owner: ChatTurnLiveness
+    method: process_for_turn?
+    sha: 3a84dab7c897cdb0
+  - path: app/services/chat_turn_liveness.rb
+    owner: ChatTurnLiveness
+    method: chat_turn_job_for_message?
+    sha: 49c3270cb7c4bec4
+  - path: app/services/chat_turn_auto_retry_reconciler.rb
+    owner: ChatTurnAutoRetryReconciler
+    method: confirmed_dead_turn
+    sha: 94c9e31ae877d4b0
