@@ -24,6 +24,10 @@ RSpec.describe Deploy::Flux do
     [ described_class.new(context), fake ]
   end
 
+  def patched_value(write, path)
+    write.fetch(:patch).find { |operation| operation["path"] == path }.fetch("value")
+  end
+
   describe "when there is no Flux in the cluster" do
     it "proceeds without suspending anything" do
       flux, fake = build({})
@@ -66,7 +70,7 @@ RSpec.describe Deploy::Flux do
       budget = Deploy::Config.new(env: {}).flux_suspend_budget_seconds(4)
       expect(watchdog.dig("spec", "activeDeadlineSeconds")).to be > budget
       expect(watchdog.dig("spec", "template", "spec", "containers", 0, "args", 0))
-        .to include("sleep #{budget}", "suspend\":false")
+        .to include("sleep #{budget}", '"path":"/spec/suspend","value":false')
     end
 
     it "warns when the operator's TTL is shorter than the deploy needs" do
@@ -99,9 +103,10 @@ RSpec.describe Deploy::Flux do
                    { "name" => "ghcr.io/other/thing", "newTag" => "v1" } ]
       flux, fake = build({ "kustomization apps" => kustomization(images: existing) })
 
+      flux.suspend!
       flux.pin_desired_images!(registries)
 
-      images = fake.writes.last[:patch].dig("spec", "images")
+      images = patched_value(fake.writes.select { |write| write[:type] == "json" }.last, "/spec/images")
       expect(images).to include({ "name" => "ghcr.io/other/thing", "newTag" => "v1" })
       expect(images).to include({ "name" => "ghcr.io/tkadauke/syrus", "newTag" => "abc1234" })
       expect(images).to include({ "name" => "ghcr.io/tkadauke/syrus-plugin-git-mirror", "newTag" => "abc1234" })
@@ -111,9 +116,10 @@ RSpec.describe Deploy::Flux do
     it "uses the field manager Flux's own client-side apply uses" do
       flux, fake = build({ "kustomization apps" => kustomization })
 
+      flux.suspend!
       flux.pin_desired_images!(registries)
 
-      expect(fake.writes.last[:field_manager]).to eq("flux-client-side-apply")
+      expect(fake.writes.select { |write| write[:type] == "json" }.last[:field_manager]).to eq("flux-client-side-apply")
     end
 
     # A failed deploy must leave the desired state naming the revision that is
@@ -122,10 +128,14 @@ RSpec.describe Deploy::Flux do
       existing = [ { "name" => "ghcr.io/tkadauke/syrus", "newTag" => "previous" } ]
       flux, fake = build({ "kustomization apps" => kustomization(images: existing) })
 
+      flux.suspend!
       flux.pin_desired_images!(registries)
       controls.unwind
 
-      expect(fake.writes.last[:patch].dig("spec", "images")).to eq(existing)
+      image_write = fake.writes.reverse.find do |write|
+        write[:patch].is_a?(Array) && write[:patch].any? { |operation| operation["path"] == "/spec/images" }
+      end
+      expect(patched_value(image_write, "/spec/images")).to eq(existing)
     end
 
     # On the happy path the pin is the state we want to keep, so the restore
@@ -133,12 +143,18 @@ RSpec.describe Deploy::Flux do
     it "keeps the new overrides once the rollout is verified" do
       flux, fake = build({ "kustomization apps" => kustomization })
 
+      flux.suspend!
       flux.pin_desired_images!(registries)
       flux.accept_desired_images!
-      writes_before = fake.writes.length
+      image_writes_before = fake.writes.count do |write|
+        write[:patch].is_a?(Array) && write[:patch].any? { |operation| operation["path"] == "/spec/images" }
+      end
       controls.unwind
 
-      expect(fake.writes.length).to eq(writes_before)
+      image_writes_after = fake.writes.count do |write|
+        write[:patch].is_a?(Array) && write[:patch].any? { |operation| operation["path"] == "/spec/images" }
+      end
+      expect(image_writes_after).to eq(image_writes_before)
     end
   end
 
@@ -166,6 +182,45 @@ RSpec.describe Deploy::Flux do
 
       expect(watchdog).to start_with("syrus-flux-resume-")
       expect(fake.actions.last).to eq("delete job #{watchdog}")
+    end
+
+
+    it "does not let a stale watchdog resume a later deploy" do
+      resource = kustomization
+      first, fake = build({ "kustomization apps" => resource })
+      first.configure_ttl!(1)
+      first.suspend!
+      stale_patch = first.send(:guarded_patch, "/spec/suspend", false)
+
+      # The first watchdog completed, then its Job deletion was delayed while
+      # another deploy claimed the Kustomization.
+      expect(fake.patch("kustomization", "apps", patch: stale_patch, type: "json")).to be_success
+      second = described_class.new(first.context)
+      second.configure_ttl!(1)
+      second.suspend!
+
+      expect(fake.patch("kustomization", "apps", patch: stale_patch, type: "json")).not_to be_success
+      expect(fake.get_json("kustomization", "apps").dig("spec", "suspend")).to be(true)
+    end
+
+    it "prevents a superseded deploy from restoring images over the current owner" do
+      previous = [ { "name" => registries.first, "newTag" => "previous" } ]
+      resource = kustomization(images: previous)
+      first, fake = build({ "kustomization apps" => resource })
+      first.suspend!
+      first.pin_desired_images!(registries)
+
+      # Model a later deploy claim; the old process then enters its ensure
+      # cleanup and must decline rather than restore its snapshot.
+      fake.patch(
+        "kustomization", "apps",
+        patch: { "metadata" => { "annotations" => { described_class::OWNER_ANNOTATION => "later-deploy" } } }
+      )
+      controls.unwind
+
+      expect(patched_value(fake.writes.select { |write| write[:type] == "json" }.last, "/spec/images"))
+        .not_to eq(previous)
+      expect(err.string).to include("another deploy owns the Flux rollout")
     end
   end
 

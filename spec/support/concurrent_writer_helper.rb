@@ -30,23 +30,29 @@ module ConcurrentWriterHelper
     end
   end
 
-  # Runs each callable on its own thread and checked-out database connection.
+  # Runs each callable on its own thread and, by default, a checked-out database connection.
   # Callables receive a Barrier and can call `wait(:name)` at the lookup or
   # mutation that must be forced into a dangerous interleaving.
-  def run_concurrent_writers(callers, timeout: 5, barrier_timeout: 0.2, cleanup: nil)
+  def run_concurrent_writers(callers, timeout: 5, barrier_timeout: 0.2, cleanup: nil,
+                             checkout_connections: true)
     barrier = Barrier.new(callers: callers.size, timeout: barrier_timeout)
     ready = Queue.new
     start = Queue.new
     errors = Queue.new
     threads = callers.map do |caller|
       Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
+        invoke = lambda do
           ready << true
           start.pop
           caller.call(barrier)
-        rescue StandardError => error
-          errors << error
         end
+        if checkout_connections
+          ActiveRecord::Base.connection_pool.with_connection { invoke.call }
+        else
+          invoke.call
+        end
+      rescue StandardError => error
+        errors << error
       end
     end
 
@@ -62,7 +68,7 @@ module ConcurrentWriterHelper
   ensure
     threads&.each { |thread| thread.kill.join if thread.alive? }
     cleanup&.call
-    ActiveRecord::Base.connection_handler.clear_all_connections!
+    ActiveRecord::Base.connection_handler.clear_all_connections! if checkout_connections
   end
 end
 

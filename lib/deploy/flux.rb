@@ -22,6 +22,8 @@ module Deploy
   # paths where this script is no longer running.
   class Flux
     WATCHDOG_SERVICE_ACCOUNT = "syrus-deploy-watchdog"
+    OWNER_ANNOTATION = "deploy.syrus.dev/flux-owner"
+    CONVERGED_IMAGES_ANNOTATION = "deploy.syrus.dev/flux-converged-images"
 
     attr_reader :context
 
@@ -30,6 +32,7 @@ module Deploy
       @suspended_by_deploy = false
       @image_snapshot = nil
       @ttl = nil
+      @owner_token = "#{Time.now.to_i}-#{Process.pid}-#{object_id}"
     end
 
     def present?
@@ -76,7 +79,13 @@ module Deploy
 
       ensure_watchdog_rbac!
       reporter.step("#{label}: suspending flux kustomization/#{config.flux_kustomization} (auto-resume in #{Duration.humanize(ttl)} if I crash)")
-      patch_suspend(true)
+      claim = kubectl.patch(
+        "kustomization", config.flux_kustomization,
+        patch: { "metadata" => { "annotations" => { OWNER_ANNOTATION => @owner_token } },
+                 "spec" => { "suspend" => true } }
+      )
+      raise "flux rejected the deploy claim: #{claim.stderr.strip}" unless claim.success?
+
       @suspended_by_deploy = true
       controls.push("flux kustomization/#{config.flux_kustomization} suspension") { resume! }
       schedule_watchdog!
@@ -89,17 +98,20 @@ module Deploy
     def pin_desired_images!(registries)
       return unless present?
 
-      @image_snapshot = { "spec" => { "images" => current_images } }
+      @image_snapshot = { "spec" => { "images" => last_converged_images } }
       controls.push("flux image overrides") { restore_desired_images! }
 
       reporter.step("#{label}: pinning flux image overrides to #{sha}")
-      patch_images(desired_images(registries))
+      result = patch_images(desired_images(registries))
+      raise "another deploy superseded this Flux rollout" unless result.success?
     end
 
     def resume!
       if @suspended_by_deploy && present?
         reporter.step("#{label}: resuming flux kustomization/#{config.flux_kustomization}")
-        patch_suspend(false)
+        result = patch_suspend(false)
+        raise "another deploy superseded this Flux rollout" unless result.success?
+
         request_reconcile!
         cancel_watchdog!
       end
@@ -125,6 +137,9 @@ module Deploy
     # The happy path's successful pin is the state we want to keep, so retire
     # the restore entry rather than let the stack undo a good deploy.
     def accept_desired_images!
+      result = guarded_annotation(CONVERGED_IMAGES_ANNOTATION, JSON.generate(current_images))
+      raise "another deploy superseded this Flux rollout" unless result.success?
+
       @image_snapshot = nil
       controls.discharge("flux image overrides")
     end
@@ -142,6 +157,8 @@ module Deploy
 
       reporter.step("#{label}: restoring previous Flux image overrides")
       result = patch_images(Array(snapshot.dig("spec", "images")))
+      raise ControlStack::Decline, "another deploy owns the Flux rollout" unless result.success?
+
       raise "flux rejected the restore patch: #{result.stderr.strip}" unless result.success?
 
       @image_snapshot = nil
@@ -153,6 +170,16 @@ module Deploy
 
     def current_images
       Array(kubectl.get_json("kustomization", config.flux_kustomization)&.dig("spec", "images"))
+    end
+
+    def last_converged_images
+      encoded = kubectl.get_json("kustomization", config.flux_kustomization)
+        &.dig("metadata", "annotations", CONVERGED_IMAGES_ANNOTATION)
+      return current_images if encoded.nil? || encoded.empty?
+
+      Array(JSON.parse(encoded))
+    rescue JSON::ParserError
+      current_images
     end
 
     # Plugin images are overridden too, or Flux would put a pinned plugin
@@ -168,13 +195,32 @@ module Deploy
     def patch_images(images)
       kubectl.patch(
         "kustomization", config.flux_kustomization,
-        patch: { "spec" => { "images" => images } },
+        patch: guarded_patch("/spec/images", images), type: "json",
         field_manager: config.flux_image_field_manager
       )
     end
 
     def patch_suspend(value)
-      kubectl.patch("kustomization", config.flux_kustomization, patch: { "spec" => { "suspend" => value } })
+      kubectl.patch(
+        "kustomization", config.flux_kustomization,
+        patch: guarded_patch("/spec/suspend", value), type: "json"
+      )
+    end
+
+    def guarded_annotation(name, value)
+      path = "/metadata/annotations/#{name.gsub("~", "~0").gsub("/", "~1")}"
+      kubectl.patch(
+        "kustomization", config.flux_kustomization,
+        patch: guarded_patch(path, value, operation: "add"), type: "json"
+      )
+    end
+
+    def guarded_patch(path, value, operation: "replace")
+      owner_path = "/metadata/annotations/#{OWNER_ANNOTATION.gsub("/", "~1")}"
+      [
+        { "op" => "test", "path" => owner_path, "value" => @owner_token },
+        { "op" => operation, "path" => path, "value" => value }
+      ]
     end
 
     def request_reconcile!
@@ -281,10 +327,14 @@ module Deploy
     end
 
     def watchdog_script
+      patch = JSON.generate(guarded_patch("/spec/suspend", false))
       <<~SH
         sleep #{ttl}
-        kubectl -n #{config.flux_namespace} patch kustomization #{config.flux_kustomization} --type merge -p '{"spec":{"suspend":false}}'
-        echo "watchdog resumed kustomization/#{config.flux_kustomization}"
+        if kubectl -n #{config.flux_namespace} patch kustomization #{config.flux_kustomization} --type json -p '#{patch}'; then
+          echo "watchdog resumed kustomization/#{config.flux_kustomization}"
+        else
+          echo "watchdog ownership is stale; leaving kustomization/#{config.flux_kustomization} to its current deploy"
+        fi
       SH
     end
 
