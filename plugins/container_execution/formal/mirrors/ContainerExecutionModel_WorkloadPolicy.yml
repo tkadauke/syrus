@@ -1,0 +1,100 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: ContainerExecutionModel/WorkloadPolicy.lean
+  conformance:
+    mode: fixture
+    oracle: container_execution_workload_policy
+    spec: spec/formal/workload_policy_conformance_spec.rb
+    domain: 'The model covers the two policies the backend resolves and all 32 combinations
+      of a caller read-only mount, artifact mount, configured grader tool path, and
+      configured MCP socket. Every request has one workspace mount; chat requests
+      have exactly one distinct provider-home mount. Paths are abstracted to those
+      roles: host path normalization, symlink/root enforcement by the broker, duplicate
+      targets, tmpfs, environment, resource limits, images, and workdir translation
+      are outside this property. The model''s chat acceptance is the mount-related
+      portion of ChatAgent#available?; kind, egress/profile configuration, and workdir
+      containment only refuse launches and cannot add mounts, networks, or capabilities.
+      The fixture drives the real Ruby policy, RunSpec, and DockerCli for every case.
+      Broker createRequest is hash-pinned and its native Go test checks the same fixed
+      CapDrop and no-new-privileges fields; it is not callable from the Ruby fixture.
+      The proofs are structural for arbitrary inputs in this domain, not bounded to
+      the fixture enumeration.'
+  mirrors:
+  - path: app/services/container_execution/workload_policy/base.rb
+    owner: Base
+    method: self.resolve
+    sha: a5ad728161316443
+  - path: app/services/container_execution/workload_policy/base.rb
+    owner: Base
+    method: network
+    sha: 9cafe2ec5961570e
+  - path: app/services/container_execution/workload_policy/base.rb
+    owner: Base
+    method: mount_mcp_socket?
+    sha: '0429defe2267e48f'
+  - path: app/services/container_execution/workload_policy/base.rb
+    owner: Base
+    method: mount_path_for
+    sha: 4baeff74f739aaf8
+  - path: app/services/container_execution/workload_policy/base.rb
+    owner: Base
+    method: tool_paths
+    sha: 2b5f9fbb0b2fde0a
+  - path: app/services/container_execution/workload_policy/grader.rb
+    owner: Grader
+    method: self.applies_to?
+    sha: 5b9607ccf95c0929
+  - path: app/services/container_execution/workload_policy/grader.rb
+    owner: Grader
+    method: mount_mcp_socket?
+    sha: 3fc016a47c56a8a8
+  - path: app/services/container_execution/workload_policy/grader.rb
+    owner: Grader
+    method: tool_paths
+    sha: c373c655b4071965
+  - path: app/services/container_execution/workload_policy/chat_agent.rb
+    owner: ChatAgent
+    method: self.applies_to?
+    sha: 65a430d98d27b09a
+  - path: app/services/container_execution/workload_policy/chat_agent.rb
+    owner: ChatAgent
+    method: available?
+    sha: 3238aba17e1b976d
+  - path: app/services/container_execution/workload_policy/chat_agent.rb
+    owner: ChatAgent
+    method: network
+    sha: b2d9451340054ad1
+  - path: app/services/container_execution/workload_policy/chat_agent.rb
+    owner: ChatAgent
+    method: mount_mcp_socket?
+    sha: 3fc016a47c56a8a8
+  - path: app/services/container_execution/workload_policy/chat_agent.rb
+    owner: ChatAgent
+    method: run_options
+    sha: cc38b9df85cad343
+  - path: app/services/container_execution/workload_policy/chat_agent.rb
+    owner: ChatAgent
+    method: mount_path_for
+    sha: 889737fbf62b72b2
+  - path: app/services/container_execution/workload_policy/chat_agent.rb
+    owner: ChatAgent
+    method: authorized_read_write_mounts?
+    sha: 21888814ff9a7ae4
+  - path: app/services/container_execution/run_spec.rb
+    owner: RunSpec
+    method: to_h
+    sha: e20509512574ab4c
+  - path: app/services/container_execution/run_spec.rb
+    owner: RunSpec
+    method: mounts
+    sha: 05317e1ac3a69bec
+  - path: app/services/container_execution/docker_cli.rb
+    owner: DockerCli
+    method: run_command
+    sha: d5abdff8fa6fdfea
+  - path: container/internal/broker/broker.go
+    function: createRequest
+    sha: 1ad28cb4bbf24505
