@@ -30,7 +30,12 @@ module Achievements
     end
 
     def self.owner_for(key:, event_key:)
-      Observation.find_by(key:, event_key: event_key.to_s)&.owner_key
+      owners = Observation.where(key:, event_key: event_key.to_s).distinct.limit(2).pluck(:owner_key)
+      owners.one? ? owners.first : nil
+    end
+
+    def self.observed?(key:, event_key:)
+      Observation.exists?(key:, event_key: event_key.to_s)
     end
   end
 end

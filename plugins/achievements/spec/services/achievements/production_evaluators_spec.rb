@@ -39,10 +39,23 @@ RSpec.describe "production achievement evaluators" do
     job_id = 812
     Achievements::EventTracking.record(event("job.feedback_created", job_id:, workflow_id: 7, user_id: author.id))
     closed = event("job.closed", job_id:, user_id: user.id, kind: "issue", origin: "github_source",
-      closure_reason: "pr_merged", pr_number: 4)
+      closure_reason: "pr_merged", pr_number: 4, workflow_id: 7)
 
     Achievements::Evaluation.call(closed)
     expect(Achievements::Unlock.find_by!(definition_key: "honor.caveat_inventum").user_id).to eq(author.id)
+  end
+
+  it "binds feedback credit to the exact follow-up Workflow when multiple users act on a Job" do
+    first_author = Factories.user
+    landing_author = Factories.user
+    job_id = 818
+    Achievements::EventTracking.record(event("job.feedback_created", job_id:, workflow_id: 71, user_id: first_author.id))
+    Achievements::EventTracking.record(event("job.feedback_created", job_id:, workflow_id: 72, user_id: landing_author.id))
+
+    Achievements::Evaluation.call(event("job.closed", job_id:, workflow_id: 72, user_id: nil, kind: "issue",
+      origin: "github_source", closure_reason: "pr_merged", pr_number: 12))
+
+    expect(Achievements::Unlock.find_by!(definition_key: "honor.caveat_inventum").user_id).to eq(landing_author.id)
   end
 
   it "does not credit an incidental Job creator for feedback or retry honors" do
@@ -72,21 +85,48 @@ RSpec.describe "production achievement evaluators" do
   end
 
   it "records retry provenance only when the explicit action revives failed work" do
-    Achievements::EventTracking.record(event("job.retry_requested", job_id: 45, user_id: user.id, failed: false))
-    Achievements::EventTracking.record(event("job.retry_requested", job_id: 46, user_id: user.id, failed: true))
+    Achievements::EventTracking.record(event("job.retry_requested", job_id: 45, workflow_id: 145, user_id: user.id, failed: false))
+    Achievements::EventTracking.record(event("job.retry_requested", job_id: 46, workflow_id: 146, user_id: user.id, failed: true))
 
-    expect(Achievements::Progress.owner_for(key: "retry", event_key: 45)).to be_nil
-    expect(Achievements::Progress.owner_for(key: "retry", event_key: 46)).to eq("user:#{user.id}")
+    expect(Achievements::Progress.owner_for(key: "retry_workflow", event_key: 145)).to be_nil
+    expect(Achievements::Progress.owner_for(key: "retry_workflow", event_key: 146)).to eq("user:#{user.id}")
   end
 
   it "awards a successful retried Job to the operator who explicitly retried it" do
     job_id = 47
-    Achievements::EventTracking.record(event("job.retry_requested", job_id:, user_id: user.id, failed: true))
+    Achievements::EventTracking.record(event("job.retry_requested", job_id:, workflow_id: 147, user_id: user.id, failed: true))
 
-    Achievements::Evaluation.call(event("job.closed", job_id:, user_id: nil, kind: "issue", origin: "github_source",
+    Achievements::Evaluation.call(event("job.closed", job_id:, workflow_id: 147, user_id: nil, kind: "issue", origin: "github_source",
       closure_reason: "pr_merged", pr_number: 9))
 
     expect(Achievements::Unlock.find_by!(definition_key: "honor.post_fata_resurgo").user_id).to eq(user.id)
+  end
+
+  it "does not fall back to a reopener when retry provenance for the landing Workflow is ambiguous" do
+    reopener = Factories.user
+    other_user = Factories.user
+    job_id = 49
+    workflow_id = 149
+    Achievements::EventTracking.record(event("job.reopened", job_id:, user_id: reopener.id, failed: true))
+    Achievements::EventTracking.record(event("job.retry_requested", job_id:, workflow_id:, user_id: user.id, failed: true))
+    Achievements::EventTracking.record(event("job.retry_requested", job_id:, workflow_id:, user_id: other_user.id, failed: true))
+
+    Achievements::Evaluation.call(event("job.closed", job_id:, workflow_id:, user_id: nil, kind: "issue",
+      origin: "github_source", closure_reason: "pr_merged", pr_number: 11))
+
+    expect(Achievements::Unlock.where(definition_key: "honor.post_fata_resurgo")).to be_empty
+  end
+
+  it "does not choose an arbitrary user when different operators reopen the same failed Job" do
+    other_user = Factories.user
+    job_id = 48
+    Achievements::EventTracking.record(event("job.reopened", job_id:, user_id: user.id, failed: true))
+    Achievements::EventTracking.record(event("job.reopened", job_id:, user_id: other_user.id, failed: true))
+
+    Achievements::Evaluation.call(event("job.closed", job_id:, workflow_id: 148, user_id: nil, kind: "issue",
+      origin: "github_source", closure_reason: "pr_merged", pr_number: 10))
+
+    expect(Achievements::Unlock.where(definition_key: "honor.post_fata_resurgo")).to be_empty
   end
 
   it "awards the first successfully completed scheduled Job" do
