@@ -1,0 +1,67 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: RecoveryEffectSafety.lean
+  conformance:
+    mode: fixture
+    oracle: recovery_effect_safety
+    spec: spec/formal/recovery_effect_safety_conformance_spec.rb
+    domain: One failed Step whose kind is in the live Step::Kind registry, one canonical
+      Problem::Kind, and each distinct retry policy exposed by the live WorkDefinitions
+      registry. The fixture covers every combination of repair semantic category,
+      declaration automatic/in-place flags, policy answers, recovery action and retryability.
+      Conformance uses the healthy permissive downstream context; missing workspaces,
+      exhausted budgets, rewritten branches, provider circuits, retry limits and special
+      collector exclusions only remove re-executions. Undeclared problems are covered
+      by the Ruby regression because their absence has no declaration value to encode.
+  mirrors:
+  - path: app/services/recovery/plan.rb
+    owner: Plan
+    method: permitted?
+    sha: 0bc9417aa0d00a96
+  - path: app/services/recovery/plan.rb
+    owner: Plan
+    method: automatic_reexecution_permitted?
+    sha: 23de833a848a8498
+  - path: app/services/recovery/plan.rb
+    owner: Plan
+    method: in_place_rerun_permitted?
+    sha: e51da523c169e97b
+  - path: app/services/recovery/plan.rb
+    owner: Result
+    method: automatic?
+    sha: bd93d4a3d25c60ca
+  - path: app/services/recovery/plan.rb
+    owner: Result
+    method: operator_review_step?
+    sha: 94d38b1e2c4bce83
+  - path: app/services/work_engine/repair_planner.rb
+    owner: RetryableRunFailure
+    method: self.action_for_plan
+    sha: e8d60b7234b6c1f0
+  - path: app/services/work_engine/repair_planner.rb
+    owner: RetryableRunFailure
+    method: retry_failed_step
+    sha: 845ddc0d90f6f384
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: self.dispatch_action
+    sha: 9631076a8cda4705
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: scheduled_in_place_step_retry?
+    sha: 237d3e65cb6adef9
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: self.in_place_retry_classification?
+    sha: 9f5e710b0932753e
+  - path: app/models/step/kind.rb
+    owner: Entry
+    method: deterministic_idempotent_repair?
+    sha: 5b5bbd13e5a6376e
+  - path: app/models/run.rb
+    owner: Run
+    constant: NON_IDEMPOTENT_IN_PLACE_RETRY_STEP_KINDS
+    sha: f07885eaf028889c
