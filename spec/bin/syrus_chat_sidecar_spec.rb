@@ -100,6 +100,12 @@ RSpec.describe "bin/syrus-chat-sidecar", :ci_only do
     args = Array(server_config["args"])
     stderr_text = +""
 
+    # This acceptance runs after a memory-heavy CI shard and boots another
+    # full Rails process. Return unreachable objects before briefly carrying
+    # both application heaps so the child is not killed under runner pressure.
+    GC.start(full_mark: true, immediate_sweep: true)
+    GC.compact if GC.respond_to?(:compact)
+
     Open3.popen3(env, server_config.fetch("command"), *args, chdir: root, unsetenv_others: true) do |stdin, stdout, stderr, wait_thread|
       stderr_reader = Thread.new do
         stderr.read.to_s
@@ -114,16 +120,29 @@ RSpec.describe "bin/syrus-chat-sidecar", :ci_only do
         stderr_text = stderr_reader.value.to_s
         expect(status).to be_success, stderr_text
         result
-      rescue Exception
+      rescue Exception => error
         kill_process(wait_thread)
         stderr_text = stderr_reader.value.to_s
-        raise
+        diagnostics = [ stderr_text, sidecar_log_text(env) ].reject(&:empty?).join("\n")
+        raise error if diagnostics.empty?
+
+        raise error, "#{error.message}\n#{diagnostics}", error.backtrace
       ensure
         stdin.close unless stdin.closed?
         stdout.close unless stdout.closed?
         stderr.close unless stderr.closed?
       end
     end
+  end
+
+  def sidecar_log_text(env)
+    session_id = env.fetch("SYRUS_CHAT_SESSION_ID")
+    message_id = env.fetch("SYRUS_CHAT_CURRENT_MESSAGE_ID")
+    server_name = env.fetch("SYRUS_CHAT_MCP_SERVER_NAME").gsub(/[^A-Za-z0-9_.-]/, "_")
+    path = File.join(data_root, "mcp-sidecar-logs", "chat-#{session_id}-message-#{message_id}-#{server_name}.stderr.log")
+    File.exist?(path) ? File.read(path) : ""
+  rescue SystemCallError
+    ""
   end
 
   def send_jsonrpc(stdin, stdout, method, id:, params: {})
