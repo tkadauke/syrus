@@ -3,8 +3,12 @@
 
 This models `StepDispatcher#finish_workflow!` and the three Workflow decisions
 it calls. A Step is reduced to the facts those methods read: its terminal
-state, whether a retry superseded it, whether its kind is a retry barrier, and
-whether that kind's failure policy permits the dispatcher to continue.
+state, whether retry handling superseded its terminal outcome, whether the
+retry-until marker superseded it as a barrier, whether its kind is a retry
+barrier, and whether that kind's failure policy permits the dispatcher to
+continue. Ruby deliberately has two supersession predicates: a manual grade
+loop restart supersedes terminal outcome selection but does not clear a retry
+barrier.
 
 The theorem is over lists of every length, not a bounded search. Publication
 and live-descendant checks are facts because they do not inspect Step outcome
@@ -20,15 +24,16 @@ inductive State | succeeded | failed | cancelled | other
 
 structure Step where
   state : State
-  superseded : Bool
+  terminalSuperseded : Bool
+  barrierSuperseded : Bool
   barrier : Bool
   advancesOnFailure : Bool
   deriving DecidableEq, Repr
 
-def latestRelevant? (s : Step) : Bool := !s.superseded
+def latestRelevant? (s : Step) : Bool := !s.terminalSuperseded
 
 def unclearedBarrier (steps : List Step) : Bool :=
-  steps.any fun s => latestRelevant? s && s.barrier && s.state != .succeeded
+  steps.any fun s => !s.barrierSuperseded && s.barrier && s.state != .succeeded
 
 def disallowedFailure (steps : List Step) : Bool :=
   steps.any fun s => latestRelevant? s && s.state == .failed && !s.advancesOnFailure
@@ -66,7 +71,7 @@ def finish (liveDescendants publicationMissing maySucceed : Bool) (steps : List 
   else .unchanged
 
 def beforeCounterexample : List Step :=
-  [⟨.failed, false, false, false⟩, ⟨.succeeded, false, false, false⟩]
+  [⟨.failed, false, false, false, false⟩, ⟨.succeeded, false, false, false, false⟩]
 
 theorem before_default_failure_succeeds :
     terminalOutcomeBefore beforeCounterexample = .succeeded := by decide
