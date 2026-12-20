@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_19_223327) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_015731) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -23,6 +23,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_223327) do
     t.datetime "updated_at", null: false
     t.index ["unlock_id", "user_id"], name: "idx_achievements_acks_unlock_user", unique: true
     t.index ["user_id"], name: "index_achievements_acknowledgments_on_user_id"
+  end
+
+  create_table "achievements_observations", force: :cascade do |t|
+    t.string "key", null: false
+    t.string "owner_key", null: false
+    t.string "event_key", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["key", "owner_key", "event_key"], name: "idx_achievements_observation_identity", unique: true
+  end
+
+  create_table "achievements_progresses", force: :cascade do |t|
+    t.string "key", null: false
+    t.string "owner_key", null: false
+    t.integer "value", default: 0, null: false
+    t.json "data"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["key", "owner_key"], name: "idx_achievements_progress_key_owner", unique: true
   end
 
   create_table "achievements_unlocks", force: :cascade do |t|
