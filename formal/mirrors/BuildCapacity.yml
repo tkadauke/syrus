@@ -1,5 +1,5 @@
 models:
-- model: BuildAdmission.lean
+- model: BuildCapacity.lean
   conformance:
     mode: fixture
     oracle: build_admission
