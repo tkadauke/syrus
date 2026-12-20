@@ -37,7 +37,7 @@ inductive PlannerAction where
   deriving DecidableEq, Repr
 
 inductive DispatchAction where
-  | none | retryWorkflow | resumeFailedStep | retryFailedStep
+  | none | retryWorkflow | resumeFailedStep | retryFailedStep | relaunchPreservedMergeTrain
   deriving DecidableEq, Repr
 
 structure Input where
@@ -80,8 +80,10 @@ def plannerAction (i : Input) : PlannerAction :=
 
 /-- `AutoRetryJob.dispatch_action`, with a declaration present. `freshRequired`
 and the stored retry kind are arbitrary downstream preferences. -/
-def dispatchAction (i : Input) (freshRequired retryKindWorkflow : Bool) : DispatchAction :=
-  if !planAutomatic i then .none
+def dispatchAction (i : Input) (freshRequired retryKindWorkflow preservedMergeTrain : Bool) : DispatchAction :=
+  if i.semantics == .operatorReview then .none
+  else if preservedMergeTrain then .relaunchPreservedMergeTrain
+  else if !planAutomatic i then .none
   else if freshRequired then .retryWorkflow
   else match i.action with
     | .freshImplementation => .retryWorkflow
@@ -96,11 +98,24 @@ an unknown problem could be re-executed even though its plan was not automatic. 
 def beforeDispatchAction (i : Input) (declared retryKindWorkflow : Bool) : DispatchAction :=
   if !declared then
     if retryKindWorkflow then .retryWorkflow else .retryFailedStep
-  else dispatchAction i false retryKindWorkflow
+  else dispatchAction i false retryKindWorkflow false
 
 theorem before_undeclared_dispatch_reexecutes :
     let i : Input := ⟨.operatorReview, false, false, false, false, .operatorOnly, false, true⟩
     beforeDispatchAction i false false = .retryFailedStep := by
+  decide
+
+/-- Before the preserved-merge-train dispatch fix, that retry kind was selected
+before the operator-review guard and could therefore relaunch an operator-reviewed
+effect step. -/
+def beforePreservedDispatchAction
+    (i : Input) (freshRequired retryKindWorkflow preservedMergeTrain : Bool) : DispatchAction :=
+  if preservedMergeTrain then .relaunchPreservedMergeTrain
+  else dispatchAction i freshRequired retryKindWorkflow false
+
+theorem before_preserved_merge_train_dispatch_reexecutes :
+    let i : Input := ⟨.operatorReview, false, false, false, false, .operatorOnly, false, true⟩
+    beforePreservedDispatchAction i false false true = .relaunchPreservedMergeTrain := by
   decide
 
 /-- The retry classification predicate plus the repair-semantics guard in
@@ -110,9 +125,9 @@ def lifecycleSchedules (i : Input) : Bool :=
 
 theorem operator_review_never_reexecutes
     (i : Input) (h : i.semantics = .operatorReview)
-    (freshRequired retryKindWorkflow : Bool) :
+    (freshRequired retryKindWorkflow preservedMergeTrain : Bool) :
     plannerAction i = .operatorReview ∧
-      dispatchAction i freshRequired retryKindWorkflow = .none ∧
+      dispatchAction i freshRequired retryKindWorkflow preservedMergeTrain = .none ∧
       lifecycleSchedules i = false := by
   cases i with
   | mk semantics automatic inPlace policyInPlace policyRecovery action retryable kindAllowsInPlace =>

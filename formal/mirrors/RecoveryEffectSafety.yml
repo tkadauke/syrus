@@ -12,6 +12,7 @@ models:
       Problem::Kind, and each distinct retry policy exposed by the live WorkDefinitions
       registry. The fixture covers every combination of repair semantic category,
       declaration automatic/in-place flags, policy answers, recovery action and retryability.
+      The stored retry kind includes both ordinary failed-step and preserved-merge-train dispatch.
       Conformance uses the healthy permissive downstream context; missing workspaces,
       exhausted budgets, rewritten branches, provider circuits, retry limits and special
       collector exclusions only remove re-executions. Undeclared problems are covered
@@ -48,7 +49,7 @@ models:
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: self.dispatch_action
-    sha: 9631076a8cda4705
+    sha: acb2ee5864169661
   - path: app/services/runs/lifecycle_propagation.rb
     owner: LifecyclePropagation
     method: scheduled_in_place_step_retry?
