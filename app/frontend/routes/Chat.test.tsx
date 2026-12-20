@@ -3081,10 +3081,10 @@ describe("dismissed scoped event audit rows", () => {
     const event = {
       id: 41,
       disposition: "active",
-      dismissal_reason: null,
+      dismissal_reason: null as string | null,
       subject: { kind: "job", id: 7, label: "JOB-7", path: "/jobs/7" },
       created_at: "2026-12-19T12:00:00Z",
-      dismissed_at: null
+      dismissed_at: null as string | null
     }
     const eventMessages = () => [
       { ...chatMessage(9, "system", "Automation prompt", new Date(event.created_at)), bookmarkable: false, scoped_event_turn: { ...event } },
