@@ -1,84 +1,160 @@
+namespace SyrusModel
+namespace BuildPublication
+
 /-!
-# Runtime image build admission respects the global cap (F134)
+`RuntimeImages::Builds::Runner#call` first moves its attempt from building to
+verifying and then asks `Orchestrator#succeed` to publish and finish it. Lease
+heartbeats and the reaper may run between any two runner actions. The fixed
+`succeed` performs publication inside the request row lock after re-reading the
+attempt; `publish` and the successful state transition are therefore one model
+step. Database locking is represented by that atomic step.
 
-`RuntimeImages::Builds::Orchestrator#claim` admits a queued build request if
-fewer than `max_concurrent_builds` are in flight (and fewer than the namespace
-cap in its namespace). It is check-then-act: read the in-flight count, then
-create the attempt that adds one. The recurring `RuntimeImageBuildDispatchJob`
-only skips while another run is *pending*, so two dispatch runs can be claiming
-at the same time.
-
-Each claimer runs `acquire`, `check`, admission (`admits`), `release`. A claimer may only
-hold a lock no one else holds. Before the fix each claim held only its own
-namespace's lock; after it, every claim first takes one instance-wide lock
-(the AppSetting row).
-
-This file enumerates every interleaving of two claimers in different
-namespaces with a global cap of one:
-
-* `per_namespace_lock_oversubscribes`: with namespace locks only, both check
-  the count at zero and both are admitted, so two builds run under a cap of one;
-* `global_lock_respects_cap`: with the instance-wide lock, no interleaving
-  ever admits more than the cap.
+The domain has one request and two arbitrary attempt identities. That is
+enough for the unbounded real attempt set: a violation either names one reaped
+publisher or a pair of distinct publishers and projects onto these identities;
+the transitions do not inspect attempt numbers. Schedules have
+arbitrary length and contain arbitrary expiry, heartbeat, verification, reap,
+retry, and success actions. Builder work, candidate verification internals,
+cancellation, publication failure, and the hard runtime deadline are abstracted:
+they cannot publish, while deadline reaping has the same transition as lease
+reaping. The Ruby interleaving spec checks the lock abstraction against the
+real methods.
 -/
 
-namespace SyrusModel
-namespace BuildAdmission
-
-/-- How far a claimer has got. -/
-inductive Pc
-  | start | locked | checked (ok : Bool) | done
+inductive Phase
+  | unused | building | verifying | reaped | succeeded
   deriving DecidableEq, Repr
 
 structure State where
-  pcs : List Pc       -- one per claimer
-  inFlight : Nat
-  holder : List (Option Nat)  -- per lock key, who holds it
-  deriving DecidableEq, Repr
+  attempts : Fin 2 → Phase
+  expired : Fin 2 → Bool
+  requestSucceeded : Bool
+  published : Fin 2 → Bool
 
-/-- The lock key claimer `i` takes: its namespace's, or the one global key. -/
-def keyOf (global : Bool) (i : Nat) : Nat := if global then 0 else i
+inductive Action
+  | beginVerifying (attempt : Fin 2)
+  | heartbeat (attempt : Fin 2)
+  | expire (attempt : Fin 2)
+  | reapExpired (attempt : Fin 2)
+  | startRetry (attempt : Fin 2)
+  | succeedAndPublish (attempt : Fin 2)
+  deriving Repr
 
-def cap : Nat := 1
+def initial : State where
+  attempts := fun i => if i = 0 then .building else .unused
+  expired := fun _ => false
+  requestSucceeded := false
+  published := fun _ => false
 
-def setAt {α} : List α → Nat → α → List α
-  | [], _, _ => []
-  | _ :: t, 0, v => v :: t
-  | h :: t, n + 1, v => h :: setAt t n v
+def active : Phase → Bool
+  | .building | .verifying => true
+  | _ => false
 
-/-- Claimer `i` takes one step, if it can. -/
-def step (global : Bool) (s : State) (i : Nat) : Option State :=
-  let k := keyOf global i
-  match s.pcs.getD i .done with
-  | .start =>
-    if s.holder.getD k none == none then
-      some { s with pcs := setAt s.pcs i .locked, holder := setAt s.holder k (some i) }
-    else none
-  | .locked => some { s with pcs := setAt s.pcs i (.checked (decide (s.inFlight < cap))) }
-  | .checked ok =>
-    some { s with pcs := setAt s.pcs i .done, inFlight := if ok then s.inFlight + 1 else s.inFlight,
-                  holder := setAt s.holder k none }
-  | .done => none
+def queued (s : State) : Bool :=
+  !s.requestSucceeded && (List.ofFn s.attempts).all (fun phase => !active phase)
 
-def init : State := { pcs := [.start, .start], inFlight := 0, holder := [none, none] }
+def setFn {α : Type} [DecidableEq (Fin 2)] (f : Fin 2 → α) (i : Fin 2) (value : α) : Fin 2 → α :=
+  fun j => if j = i then value else f j
 
-/-- Every state reachable in at most `n` steps. -/
-def reach (global : Bool) : Nat → List State
-  | 0 => [init]
-  | n + 1 =>
-    let prev := reach global n
-    prev ++ prev.flatMap (fun s => [0, 1].filterMap (step global s))
+theorem fin2_cases (i : Fin 2) : i = 0 ∨ i = 1 := by
+  exact Fin.cases (Or.inl rfl) (fun j => Fin.cases (Or.inr rfl) (fun k => Fin.elim0 k) j) i
 
-theorem per_namespace_lock_oversubscribes :
-    (reach false 6).any (fun s => s.inFlight > cap) = true := by native_decide
+def step (s : State) : Action → State
+  | .beginVerifying i =>
+      if s.attempts i = .building && !s.requestSucceeded then
+        { s with attempts := setFn s.attempts i .verifying,
+                 expired := setFn s.expired i false }
+      else s
+  | .heartbeat i =>
+      if active (s.attempts i) then
+        { s with expired := setFn s.expired i false }
+      else s
+  | .expire i =>
+      if active (s.attempts i) then
+        { s with expired := setFn s.expired i true }
+      else s
+  | .reapExpired i =>
+      if active (s.attempts i) && s.expired i then
+        { s with attempts := setFn s.attempts i .reaped }
+      else s
+  | .startRetry i =>
+      if queued s && s.attempts i = .unused then
+        { s with attempts := setFn s.attempts i .building,
+                 expired := setFn s.expired i false }
+      else s
+  | .succeedAndPublish i =>
+      if s.attempts i = .verifying && !s.requestSucceeded then
+        { s with attempts := setFn s.attempts i .succeeded,
+                 requestSucceeded := true,
+                 published := setFn s.published i true }
+      else s
 
-theorem global_lock_respects_cap :
-    (reach true 6).all (fun s => s.inFlight ≤ cap) = true := by native_decide
+def run : State → List Action → State
+  | s, [] => s
+  | s, action :: rest => run (step s action) rest
 
-/-- Six steps finish both claimers (three steps each), so the bound covers
-every complete run. -/
-theorem six_steps_finish :
-    (reach true 6).any (fun s => s.pcs = [.done, .done]) = true := by native_decide
+def Safe (s : State) : Prop :=
+  (∀ i, s.attempts i = .reaped → s.published i = false) ∧
+  (∀ i j, s.published i = true → s.published j = true → i = j) ∧
+  (s.requestSucceeded = false → ∀ i, s.published i = false) ∧
+  (∀ i, active (s.attempts i) = true → s.published i = false)
 
-end BuildAdmission
+theorem initial_safe : Safe initial := by
+  simp [Safe, initial]
+
+theorem step_safe (s : State) (action : Action) (h : Safe s) : Safe (step s action) := by
+  rcases h with ⟨hreaped, hone, hnone, hactive⟩
+  cases action with
+  | beginVerifying i =>
+      simp only [step]
+      split <;> simp_all [Safe, setFn]
+  | heartbeat i =>
+      simp only [step]
+      split <;> simp_all [Safe]
+  | expire i =>
+      simp only [step]
+      split <;> simp_all [Safe]
+  | reapExpired i =>
+      simp only [step]
+      split
+      · rcases fin2_cases i with hi | hi <;> simp_all [Safe, setFn, active]
+      · simp_all [Safe]
+  | startRetry i =>
+      simp only [step]
+      split
+      · rcases fin2_cases i with hi | hi <;> simp_all [Safe, setFn, queued]
+      · simp_all [Safe]
+  | succeedAndPublish i =>
+      simp only [step]
+      split
+      · rcases fin2_cases i with hi | hi <;> simp_all [Safe, setFn, active]
+      · simp_all [Safe]
+
+/-- For every finite interleaving in the model's domain, no reaped attempt
+publishes and at most one attempt publishes for the request. -/
+theorem every_schedule_safe (schedule : List Action) : Safe (run initial schedule) := by
+  have run_safe (s : State) (actions : List Action) (h : Safe s) : Safe (run s actions) := by
+    induction actions generalizing s with
+    | nil => exact h
+    | cons action rest ih =>
+        exact ih (step s action) (step_safe s action h)
+  exact run_safe initial schedule initial_safe
+
+/-- Before publication moved inside `succeed`'s lock, a reaper could retire
+attempt zero after verification, that attempt could still publish, and its
+retry could publish too. -/
+def beforeSchedule : List Action :=
+  [ .beginVerifying 0, .expire 0, .reapExpired 0,
+    .startRetry 1, .beginVerifying 1 ]
+
+def oldPublish (s : State) (i : Fin 2) : State :=
+  { s with published := setFn s.published i true }
+
+theorem before_reaped_attempt_and_retry_both_publish :
+    let before := run initial beforeSchedule
+    let after := oldPublish (oldPublish before 0) 1
+    after.attempts 0 = .reaped ∧ after.published 0 = true ∧ after.published 1 = true := by
+  native_decide
+
+end BuildPublication
 end SyrusModel
