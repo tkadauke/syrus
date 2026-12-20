@@ -223,6 +223,15 @@ RSpec.describe "Lifecycle and DataPolicy hook families", :reset_plugin_registry 
       expect { Syrus::Events.publish("job.closed", job_id: 1) }.not_to raise_error
       expect(received).to eq([ "job.closed" ])
     end
+
+    it "isolates unavailable lifecycle-family resolution from an async publisher" do
+      family_snapshot = Syrus::Plugin::Family.snapshot
+      Syrus::Plugin::Family.reset!
+
+      expect { Syrus::Events.publish("plugin.enabled", plugin_name: "example", external: true) }.not_to raise_error
+    ensure
+      Syrus::Plugin::Family.restore_snapshot!(family_snapshot) if family_snapshot
+    end
   end
 
   describe "installation effects" do

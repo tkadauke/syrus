@@ -111,7 +111,8 @@ module Syrus
     end
 
     def deliver_async(event)
-      subscribers_for(event.name).each do |provider, _method_name|
+      subscribers = subscribers_for(event.name)
+      subscribers.each do |provider, _method_name|
         DomainEventJob.set(queue: queue_for(provider)).perform_later(event.name, event.payload.deep_stringify_keys, provider.to_s)
       rescue StandardError => e
         # Enqueue can fail when the queue backend is unavailable (asset
@@ -119,6 +120,10 @@ module Syrus
         # event must not take down the thing being observed.
         Rails.logger.error("[Syrus::Events] could not enqueue #{event.name} for #{provider}: #{e.class}: #{e.message}")
       end
+    rescue StandardError => e
+      # Family registries may be temporarily unavailable while plugin state is
+      # being rebuilt. Observational delivery must never fail the publisher.
+      Rails.logger.error("[Syrus::Events] could not resolve subscribers for #{event.name}: #{e.class}: #{e.message}")
     end
 
     def queue_for(provider)
