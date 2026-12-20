@@ -1,0 +1,17 @@
+{
+  "id": "answer-resume-live-attempt",
+  "area": "workflow",
+  "title": "An answer resumes only a live attempt and cancellation settles parked questions",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "AgentQuestions::Resume#transition!; WorkUnits::WorkflowCancellation#cancel!; Workflow#cancel_active_descendants!",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "AnswerResume.lean",
+  "notes": "For one Workflow with one parked Step, Run and active question, AnswerResume.every_schedule proves every finite ordering of locked answer and cancellation operations preserves: resumed implies the Workflow is live, and cancelled implies the Run and Step are settled and the question is closed. The interleaving spec runs both real Ruby callers. Prompt/session data, WorkUnit propagation, cancellation attribution and multiple descendants are outside the model; cancellation iterates all descendants through the same per-record transitions. before_cancel_leaves_parked retains the counterexample for the unfixed behavior."
+}
