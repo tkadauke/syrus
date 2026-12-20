@@ -1548,10 +1548,10 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     patch "/api/v1/app/jobs/#{job.id}/owner", params: { owner_user_id: teammate.id }, as: :json
 
     expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Job owner assigned. Execution ownership and credentials were not changed because work has already started.")
+    expect(parse_body).to include("message" => "Job owner assigned.")
     expect(parse_body.dig("job", "execution_takeover")).to include(
-      "rebound" => false,
-      "unchanged_reason" => "execution_already_started"
+      "rebound" => true,
+      "workflow_id" => job.latest_workflow.id
     )
     expect(parse_body.dig("job", "owner_user_id")).to eq(teammate.id)
     expect(parse_body.dig("job", "owner_user")).to include("id" => teammate.id, "email_address" => "teammate@example.com")

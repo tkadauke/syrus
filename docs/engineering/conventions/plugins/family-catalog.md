@@ -36,6 +36,7 @@ Shape: `facet`. Required core: `key`, `display_name`.
 | `mentionables` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::ChatIntegrationContext` | `Module, Array<Module>, or nil` |
 | `payload_contributors` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::ChatIntegrationContext` | `Module, Array<Module>, or nil` |
 | `prompt_injectors` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::ChatIntegrationContext` | `Module, Array<Module>, or nil` |
+| `queue_promotion_gates` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::ChatIntegrationContext` | `Module, Array<Module>, or nil` |
 | `turn_finalizers` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::ChatIntegrationContext` | `Module, Array<Module>, or nil` |
 | `turn_lifecycles` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::ChatIntegrationContext` | `Module, Array<Module>, or nil` |
 | `turn_orientations` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::ChatIntegrationContext` | `Module, Array<Module>, or nil` |
@@ -45,7 +46,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 
 | Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
 |---|---|---|---|---|
-| `coworkers` | `Coworkers::ChatIntegration` | - | - | `mentionables`, `identity_providers`, `prompt_injectors`, `turn_orientations`, `workspace_lifecycles`, `turn_lifecycles`, `payload_contributors`, `turn_finalizers` |
+| `coworkers` | `Coworkers::ChatIntegration` | - | - | `mentionables`, `identity_providers`, `prompt_injectors`, `queue_promotion_gates`, `turn_orientations`, `workspace_lifecycles`, `turn_lifecycles`, `payload_contributors`, `turn_finalizers` |
 | `mockups` | `Mockups::ChatIntegration` | - | - | `media_sources`, `payload_contributors`, `prompt_injectors` |
 | `sdlc_pipeline` | `SdlcPipeline::ChatIntegration` | - | - | `job_status_extensions` |
 | `video_walkthroughs` | `VideoWalkthroughs::ChatIntegration` | - | - | `payload_contributors`, `turn_orientations` |

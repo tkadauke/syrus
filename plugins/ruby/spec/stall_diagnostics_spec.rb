@@ -38,7 +38,8 @@ RSpec.describe Ruby::StallDiagnostics do
     it "registers the process and answers SIGURG with every thread's backtrace" do
       script = <<~RUBY
         def spin_forever = loop { sleep 0.01 }
-        Thread.new { Thread.current.name = "helper"; sleep }
+        helper = Thread.new { Thread.current.name = "helper"; sleep }
+        Thread.pass until helper.name == "helper" && helper.status == "sleep"
         spin_forever
       RUBY
       pid = Process.spawn({ "SYRUS_STALL_DIAGNOSTICS_DIR" => @dir, "RUBYOPT" => "-r#{hook}" }, RbConfig.ruby, "-e", script)
