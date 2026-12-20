@@ -68,7 +68,9 @@ models:
       core's EvidenceHold check covers. The inline landing after an approval is
       stubbed. How this approval then interacts with dismissal, overrides and
       landing is checked by spec/formal/repair_evidence_hold_conformance_spec.rb,
-      which replays core's evidence_hold traces with this approver as the rule.
+      which replays every core evidence_hold trace containing rule_approve with
+      this approver as the rule. Core's conformance spec replays the complete
+      fixture, including traces that do not exercise this plugin.
   mirrors:
   - path: app/services/main_branch_repair_auto_approver.rb
     owner: MainBranchRepairAutoApprover
