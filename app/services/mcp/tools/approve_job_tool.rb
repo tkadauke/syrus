@@ -44,20 +44,28 @@ module Mcp::Tools
           job = jobs.first
           previous_state = job.state
           autonomy = server_context[:coworker_job_autonomy]
-          expected_head = autonomy&.dig("evidence", "implementation_head")
-          current_head = Syrus::Host::ImmutableReviewHeadBarrier.reviewed_head_sha(job.latest_workflow) if expected_head
-          return Mcp::Tools.invalid("reviewed implementation HEAD is stale; review the current HEAD before approving") if
-            expected_head && current_head != expected_head
-
-          result = Jobs::ApprovalCommand.call(job:, user: chat_session.user,
-            expected_revision: autonomy&.dig("evidence", "job_revision"))
-          return Mcp::Tools.invalid("approval is temporarily blocked by database contention; retry") if result.retryable?
-          return Mcp::Tools.invalid("reviewed implementation revision is stale; review the current HEAD before approving") if result.stale?
           actor = McpToolContext.from_server_context(server_context).agent_actor
-          actor.record_job_autonomy!(authorization: autonomy, job:) if autonomy && actor&.respond_to?(:record_job_autonomy!)
+          approval_performed = false
+          expected_head = autonomy&.dig("evidence", "implementation_head")
+          begin
+            current_head = Syrus::Host::ImmutableReviewHeadBarrier.reviewed_head_sha(job.latest_workflow) if expected_head
+            return Mcp::Tools.invalid("reviewed implementation HEAD is stale; review the current HEAD before approving") if
+              expected_head && current_head != expected_head
 
-          return Mcp::Tools.success(job_id: job.id, previous_state: previous_state, new_state: result.job.state,
-            receipt: result.status.to_s)
+            result = Jobs::ApprovalCommand.call(job:, user: chat_session.user,
+              expected_revision: autonomy&.dig("evidence", "job_revision"))
+            return Mcp::Tools.invalid("approval is temporarily blocked by database contention; retry") if result.retryable?
+            return Mcp::Tools.invalid("reviewed implementation revision is stale; review the current HEAD before approving") if result.stale?
+            approval_performed = result.success?
+            actor.record_job_autonomy!(authorization: autonomy, job:) if autonomy && actor&.respond_to?(:record_job_autonomy!)
+
+            return Mcp::Tools.success(job_id: job.id, previous_state: previous_state, new_state: result.job.state,
+              receipt: result.status.to_s)
+          ensure
+            if autonomy && !approval_performed && actor&.respond_to?(:release_job_autonomy_reservation!)
+              actor.release_job_autonomy_reservation!(authorization: autonomy)
+            end
+          end
         end
 
         not_implemented = jobs.reject(&:implemented?)
