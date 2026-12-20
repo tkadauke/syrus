@@ -118,6 +118,19 @@ RSpec.describe "Coworker background runs" do
     expect(Coworkers::TurnAvailabilityGate.call(unit, step: step)).to be_pass
   end
 
+  it "blocks the agent phase while the coworker is inactive" do
+    workflow = Coworkers::Workflow.instantiate(job: job)
+    unit = instance_double(WorkUnit, workflow: workflow, member_jobs: [ job ])
+    step = workflow.steps.find_by!(kind: "coworker_run")
+    coworker.update!(state: "archived")
+
+    blocked = Coworkers::TurnAvailabilityGate.call(unit, step: step)
+
+    expect(blocked).to be_blocked
+    expect(blocked.reason).to eq("coworker_inactive")
+    expect(blocked.details).to eq("coworker_id" => coworker.id, "state" => "archived")
+  end
+
   it "defers a one-off run against its recorded side chat, not the main chat" do
     side_chat = ChatSession.create!(user: owner, repository:, title: "Maya side")
     Coworkers::Chat.create!(coworker:, chat_session: side_chat, role: "side")
@@ -730,6 +743,21 @@ RSpec.describe "Coworker background runs" do
     expect(handler).to have_received(:run_agent).with(prompt: run.prompt, workload_policy: nil)
     expect(lifecycle).to have_received(:finalize_background!).with(path: workspace.path, workflow: workflow)
     expect(workflow.reload.artifact(Coworkers::PostToChat::MERGE_ARTIFACT)).to eq("merged")
+  end
+
+  it "rechecks coworker state under the operation lock before invoking a background agent" do
+    workflow = Coworkers::Workflow.instantiate(job: job)
+    step = workflow.steps.find_by!(kind: "coworker_run")
+    run = Run.create!(job: job, user: owner, step:, trigger_kind: "coworker_run", agent_provider: "codex")
+    handler = Coworkers::RunStep.new(run)
+    allow(Coworkers::OperationLock).to receive(:with).with(coworker, wait: 30.minutes.to_i) do |_record, wait:, &block|
+      coworker.update!(state: "archived")
+      block.call
+    end
+    expect(handler).not_to receive(:run_agent)
+
+    expect { handler.call }
+      .to raise_error(Steps::Base::StepSkipped, "coworker is archived") { |error| expect(error.reason).to eq("coworker_inactive") }
   end
 
   it "writes coworker file-tool changes into the same checkout that the run persists" do
