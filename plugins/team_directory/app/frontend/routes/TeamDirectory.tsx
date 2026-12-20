@@ -6,6 +6,8 @@ import type { FormEvent, ReactNode } from "react"
 import { useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { ApiError } from "@app/api/client"
+import { fetchProfileUiSlots } from "@app/api/uiSlots"
+import { PluginUiSlot } from "@app/pluginUiSlots"
 import {
   fetchProfile,
   fetchProfiles,
@@ -103,6 +105,11 @@ export function TeamProfileRoute() {
     queryFn: () => fetchProfile(id || ""),
     enabled: Boolean(id)
   })
+  const slots = useQuery({
+    queryKey: ["ui-slots", "profile.detail", id],
+    queryFn: () => fetchProfileUiSlots(id || ""),
+    enabled: Boolean(id)
+  })
 
   return (
     <Page.Root aria-label={t("profiles.aria_profile")} gutter="responsive" size="wide">
@@ -114,7 +121,12 @@ export function TeamProfileRoute() {
 
       {profile.isPending ? <PanelMessage>{t("profiles.loading_profile")}</PanelMessage> : null}
       {profile.isError ? <ProfilesError error={profile.error} /> : null}
-      {profile.isSuccess ? <ProfileDetail prefix={prefix} profile={profile.data.profile} /> : null}
+      {profile.isSuccess ? (
+        <>
+          <ProfileDetail prefix={prefix} profile={profile.data.profile} />
+          <PluginUiSlot panels={slots.data?.panels} />
+        </>
+      ) : null}
     </Page.Root>
   )
 }

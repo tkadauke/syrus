@@ -28,6 +28,29 @@ module Api
           render json: { achievements: unlocks.map { |unlock| unlock_json(unlock, nil) } }
         end
 
+        def profile
+          profile_user = User.find(params[:profile_user_id])
+          listing = reveals.personal_listing(profile_user.id)
+          links = reveals.evidence_links(listing.map(&:first))
+          owner = profile_user.id == Current.user.id
+          render json: {
+            owner: owner,
+            achievements: listing.map do |unlock, acked_at|
+              row = unlock_json(unlock, acked_at, links[unlock.id])
+              owner ? row : row.except(:acknowledged, :acknowledged_at)
+            end
+          }
+        end
+
+        def annals
+          listing = reveals.instance_listing
+          links = reveals.evidence_links(listing.map(&:first))
+          render json: {
+            achievements: listing.map { |unlock, acked_at| unlock_json(unlock, acked_at, links[unlock.id]) },
+            locked: reveals.instance_locked.map { |definition| locked_json(definition) }
+          }
+        end
+
         def acknowledge
           unlock = reveals.acknowledge!(params[:id])
           render json: { achievement: unlock_json(unlock, unlock.acknowledgments.find_by(user_id: Current.user.id)&.acknowledged_at, reveals.evidence_links([ unlock ])[unlock.id]) }

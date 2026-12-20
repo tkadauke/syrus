@@ -74,9 +74,26 @@ RSpec.describe Achievements::Reveals do
     expect { empty.acknowledge!(own_unlock.id) }.to raise_error(described_class::NotFound)
   end
 
+  it "keeps profile and Annals listings to bounded bulk queries" do
+    profile_queries = sql_queries { reveals.personal_listing(user.id) }
+    annals_queries = sql_queries { reveals.instance_listing }
+
+    expect(profile_queries.size).to be <= 2
+    expect(annals_queries.size).to be <= 2
+  end
+
   it "keeps a single acknowledgment when the same unlock is acknowledged repeatedly" do
     2.times { reveals.acknowledge!(own_unlock.id) }
 
     expect(Achievements::Acknowledgment.where(unlock_id: own_unlock.id, user_id: user.id).count).to eq(1)
+  end
+
+  def sql_queries
+    statements = []
+    callback = lambda do |*, payload|
+      statements << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached]
+    end
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
+    statements
   end
 end

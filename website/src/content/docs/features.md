@@ -2492,7 +2492,9 @@ would also be disabled, before cascading the disable through all of them.
 ### Achievements
 
 The optional Achievements plugin records instance milestones and personal
-accomplishments without changing workflow execution. Its collection uses Syrus
+accomplishments without changing workflow execution. Personal Honors appear on
+the owner's public profile, while shared Honors appear in the Annals on the
+instance's **About this Syrus** page. These collections use Syrus
 Honors medallions with sixteen metadata-selected emblems and bronze, silver,
 gold, or imperial treatments. Names, descriptions, inscriptions, tier, and
 scope text are localized. Locked and hidden treatments remain distinguishable
@@ -2501,8 +2503,9 @@ without color, and hidden honors do not expose their emblem artwork.
 New honors are presented in an accessible, silent ceremony that preserves
 deterministic ordering and acknowledges an honor only after it was actually
 shown. Full motion stages the medallion, title, inscription, and seal; reduced
-motion displays the stable final composition immediately. Collection controls
-retain evidence links and allow each user to acknowledge or replay reveals.
+motion displays the stable final composition immediately. Evidence links are
+shown only when the viewer can open the linked work. Owners can acknowledge or
+replay personal Honors; instance acknowledgment and replay remain per viewer.
 
 ### Coworkers (experimental)
 

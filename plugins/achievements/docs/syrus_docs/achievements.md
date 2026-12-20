@@ -91,12 +91,14 @@ is reduced to its scope; nothing else about it is exposed. An unlock carries an
 `evidence_link` (`kind`, `id`, `slug`) only when its subject is a Job or Epic the
 caller can access, so an instance achievement never discloses a private record.
 
-## Collection page and reveals
+## Honors, Annals, and reveals
 
-The **Achievements** sidebar page (`/achievements`) lists instance milestones and
-the user's own accomplishments in separate sections, with earned times, evidence
-links, locked and hidden placeholders, and per-unlock acknowledge and replay
-controls plus a reset of the user's own acknowledgments. On the Job detail page
+Personal Honors appear on each member's profile. Only unlocked Honors belonging
+to that profile are shown; acknowledgment and replay controls appear only on the
+viewer's own profile. Instance Honors appear in the Annals on **About this
+Syrus** (`/instance`), including the existing locked and hidden treatments.
+`/achievements` redirects to the viewer's profile for old bookmarks, and the
+profile links onward to the Annals. On the Job detail page
 the plugin contributes a reveal host only while the user has an unacknowledged
 reveal about that Job. Reveals appear oldest first, one at a time, and are
 acknowledged only after being presented (visible tab). If saving fails, a retry

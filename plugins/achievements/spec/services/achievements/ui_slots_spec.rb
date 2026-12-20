@@ -27,4 +27,13 @@ RSpec.describe Achievements::UiSlots do
     allow(Achievements).to receive(:enabled?).and_return(false)
     expect(slots).to eq([])
   end
+
+  it "contributes generic profile and instance panels with only host identifiers" do
+    other = Factories.user
+
+    profile = slots(slot: "profile.detail", context: { profile_user: other, user: user }).sole
+    expect(profile).to include(component: "achievements/ProfileHonors", props: { profile_user_id: other.id, owner: false })
+    expect(slots(slot: "instance.detail", context: { instance: { name: "Syrus" }, user: user }).sole)
+      .to include(component: "achievements/InstanceAnnals")
+  end
 end

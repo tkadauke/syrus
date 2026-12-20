@@ -89,4 +89,9 @@ RSpec.describe App::UiSlotsPayload do
     expect { described_class.panels_for(slot: "nope.detail") }
       .to raise_error(ArgumentError, /Unknown UI slot/)
   end
+
+  it "validates the generic profile and instance slots" do
+    expect(described_class.panels_for(slot: "profile.detail", context: { profile_user: user, user: user })).to be_an(Array)
+    expect(described_class.panels_for(slot: "instance.detail", context: { instance: { name: "Syrus" }, user: user })).to be_an(Array)
+  end
 end

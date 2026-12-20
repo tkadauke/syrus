@@ -26,8 +26,8 @@ export type AchievementUnlock = {
   visibility: "visible" | "hidden"
   presentation: AchievementPresentation
   unlocked_at: string
-  acknowledged: boolean
-  acknowledged_at: string | null
+  acknowledged?: boolean
+  acknowledged_at?: string | null
   evidence_link?: AchievementEvidenceLink | null
 }
 
@@ -46,6 +46,14 @@ export const achievementsQueryKey = ["achievements"] as const
 
 export function fetchAchievements() {
   return getJson<AchievementsPayload>(BASE)
+}
+
+export function fetchProfileHonors(profileUserId: number) {
+  return getJson<AchievementsPayload & { owner: boolean }>(`${BASE}/profiles/${profileUserId}`)
+}
+
+export function fetchInstanceAnnals() {
+  return getJson<AchievementsPayload>(`${BASE}/annals`)
 }
 
 export function fetchPendingAchievements(subject?: { type: string; id: number }) {
