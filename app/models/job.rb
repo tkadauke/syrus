@@ -1250,7 +1250,7 @@ class Job < ApplicationRecord
   end
 
   def publish_job_closed_event
-    Syrus::Events.publish("job.closed", **domain_event_payload)
+    Syrus::Events.publish("job.closed", **domain_event_payload, workflow_id: latest_workflow_id)
   end
 
   def publish_job_approved_event
