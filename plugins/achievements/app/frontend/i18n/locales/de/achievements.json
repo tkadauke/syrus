@@ -43,22 +43,6 @@
   "reveal_next": "Nächster",
   "reveal_retry": "Erneut versuchen",
   "reveal_ack_failed": "Konnte nicht speichern, dass du das gesehen hast.",
-  "example": {
-    "first_job_landed": {
-      "title": "Erster Job gelandet",
-      "inscription": "Das erste Werk vollendet",
-      "description": "Einer deiner Jobs wurde geschlossen."
-    },
-    "first_epic_landed": {
-      "title": "Erstes Epic gelandet",
-      "inscription": "Ordnung aus Planung",
-      "description": "Das erste Epic dieser Installation hat einen Meilenstein erreicht."
-    },
-    "secret_milestone": {
-      "title": "Geheimer Meilenstein",
-      "inscription": "Vereinte Kraft"
-    }
-  },
   "honor": {
     "genesis": { "title": "Genesis", "inscription": "Ab initio", "description": "Der erste Job wurde in die Chronik aufgenommen." },
     "centuria": { "title": "Centuria", "inscription": "Centum acta", "description": "Die Instanz hat ihren 100. Job erstellt." },

@@ -4,7 +4,7 @@ RSpec.describe Achievements::Registry do
   def definition(**overrides)
     Achievements::Definition.build(**{
       key: "t.one", scope: :user, trigger: "job.landed", evaluator: "T::Eval",
-      subject_kinds: %i[job], category: :work, rarity: :common
+      subject_kinds: %i[job], category: :work, rarity: :bronze
     }.merge(overrides))
   end
 

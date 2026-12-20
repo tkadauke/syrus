@@ -2,8 +2,8 @@
 
 The `achievements` plugin owns achievement definitions, canonical unlocks, and
 per-user acknowledgments. It is disabled by default, experimental, and can be
-toggled in **Admin → Plugins**. The bundled registry currently keeps the neutral
-`example.*` fixtures alongside the sixteen founding Syrus Honors.
+toggled in **Admin → Plugins**. The bundled registry contains exactly the
+sixteen founding Syrus Honors.
 
 ## Definitions
 
@@ -16,7 +16,7 @@ integer `version`, and:
 | `trigger` / `evaluator` | Identities of the domain event and evaluator class that will award it |
 | `subject_kinds` | What the unlock may point at: `job`, `epic`, `repository`, `workflow`, `user`, `installation` |
 | `visibility` | `visible` or `hidden` |
-| `category`, `rarity` | Closed vocabularies for grouping and presentation tiers |
+| `category`, `rarity` | Grouping category and the presentation metal: `bronze`, `silver`, `gold`, or `imperial` |
 | `presentation` | Fixture metadata only: `title_key`, `description_key`, `inscription_key`, `glyph`, `teaser_key` (strings up to 200 characters) |
 
 The registry validates the whole set: duplicate keys, unknown vocabulary,
@@ -148,7 +148,7 @@ the collection page, and evaluation are unaffected. It is admin only. Syrus Dev
 contains nothing about achievements: the page, its API, its discussion flow, and
 its tests all live in this plugin.
 
-The workbench lists every registered definition (hidden ones included) with
+The workbench lists every registered definition with
 filters for scope, category, rarity, trigger, visibility, and implementation
 status. An implementation status is `implemented` when the trigger has an event
 adapter and the evaluator class exists, `partial` when only one of those is true,
@@ -161,7 +161,7 @@ and desktop widths, system, reduced, or full motion, and an opt-in sound toggle
 that is disabled until reveals have sound. The whole view (filters, definition,
 state, viewport, motion, audio) is in the URL for sharing.
 An emblem matrix renders every glyph in every metal, scope, and badge state so
-visual review does not depend on whichever example definitions are registered.
+visual review does not depend on the metals assigned to individual definitions.
 
 **Discuss with an agent** captures a screenshot of the preview (which can be
 annotated; if capture fails the discussion still starts, noting that no
@@ -182,8 +182,8 @@ Honors design review works through the workbench:
 3. Review each definition in every fixture state, at phone, tablet and desktop
    widths, with reduced motion on (the reveal must still convey the unlock
    without movement) and off, using **Replay animation** and the start/end phase
-   buttons. Check a stacked reveal and the hidden definition's locked state,
-   which must reveal nothing.
+   buttons. Check a stacked reveal and a synthetic hidden fixture's locked
+   state, which must reveal nothing.
 4. If sound is added, export the player from `workbench/soundSupport.ts` so the
    sound toggle and discussion payload pick it up.
 5. Use **Discuss with an agent** on each definition to record the reviewed

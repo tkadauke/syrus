@@ -6,8 +6,8 @@ require "rails_helper"
 # `achievements_oracle fixture unlock_once` (formal/regenerate-fixtures).
 #
 # Each delivery here is a real Achievements::Evaluation.call of the same
-# `epic.upserted` event (the only trigger of the instance-scoped
-# example.first_epic_landed), run in its own Fiber. A delivery pauses before
+# `job.created` event (the trigger of the instance-scoped honor.genesis), run
+# in its own Fiber. A delivery pauses before
 # each of the model's events: `lookup` is Unlock.record!'s find_by, `validate`
 # is save!'s validations (the uniqueness check among them), `insert` is the
 # INSERT. Fibers give every interleaving deterministically in one thread.
@@ -23,8 +23,8 @@ RSpec.describe "UnlockOnce model conformance" do
   cases = FormalConformance.cases("unlock_once")
 
   let(:event) do
-    Syrus::DomainEvent.new(name: "epic.upserted",
-      payload: { epic_id: 7, user_id: Factories.user.id, state: "done", origin: "operator" })
+    Syrus::DomainEvent.new(name: "job.created",
+      payload: { job_id: 1, user_id: Factories.user.id, kind: "direct", origin: "operator" })
   end
   let(:invalid_logs) { [] }
   let(:looked_up) { Set.new }
@@ -81,11 +81,11 @@ RSpec.describe "UnlockOnce model conformance" do
       end
       expect(deliveries).to all(satisfy { |fiber| !fiber.alive? })
 
-      expect(Achievements::Unlock.where(definition_key: "example.first_epic_landed", owner_key: "instance").count).to eq(rows)
+      expect(Achievements::Unlock.where(definition_key: "honor.genesis", owner_key: "instance").count).to eq(rows)
       outcomes.each_with_index do |outcome, delivery|
         logged = invalid_logs.any? { |fiber, _| fiber == deliveries[delivery] }
         observed =
-          if results.fetch(delivery).map(&:definition_key) == [ "example.first_epic_landed" ] then "created"
+          if results.fetch(delivery).map(&:definition_key) == [ "honor.genesis" ] then "created"
           elsif results.fetch(delivery).empty? then logged ? "invalid" : "existing"
           end
         expect(observed).to eq(outcome), "delivery #{delivery}"
