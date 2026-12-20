@@ -61,12 +61,113 @@ RSpec.describe "production achievement evaluators" do
     expect(Achievements::Progress.marked?(key: "approval", owner_key: "user:#{user.id}", event_key: 44)).to be(false)
   end
 
+  it "exposes the approver as the actor of an approval event" do
+    approver = Factories.user
+    adapter = Achievements::EventAdapters.for(
+      event("job.approved", job_id: 44, user_id: user.id, approved_by_user_id: approver.id)
+    )
+
+    expect(adapter).to be_completed
+    expect(adapter.attributed_user_id).to eq(approver.id)
+  end
+
   it "records retry provenance only when the explicit action revives failed work" do
     Achievements::EventTracking.record(event("job.retry_requested", job_id: 45, user_id: user.id, failed: false))
     Achievements::EventTracking.record(event("job.retry_requested", job_id: 46, user_id: user.id, failed: true))
 
     expect(Achievements::Progress.owner_for(key: "retry", event_key: 45)).to be_nil
     expect(Achievements::Progress.owner_for(key: "retry", event_key: 46)).to eq("user:#{user.id}")
+  end
+
+  it "awards a successful retried Job to the operator who explicitly retried it" do
+    job_id = 47
+    Achievements::EventTracking.record(event("job.retry_requested", job_id:, user_id: user.id, failed: true))
+
+    Achievements::Evaluation.call(event("job.closed", job_id:, user_id: nil, kind: "issue", origin: "github_source",
+      closure_reason: "pr_merged", pr_number: 9))
+
+    expect(Achievements::Unlock.find_by!(definition_key: "honor.post_fata_resurgo").user_id).to eq(user.id)
+  end
+
+  it "awards the first successfully completed scheduled Job" do
+    Achievements::Evaluation.call(event("job.closed", job_id: 815, user_id: user.id, kind: "cron",
+      origin: "scheduled_tasks", closure_reason: "not_needed"))
+
+    expect(Achievements::Unlock.find_by!(definition_key: "honor.sine_manu").subject_id).to eq(815)
+  end
+
+  it "awards the first external plugin enabled to the installation" do
+    Achievements::Evaluation.call(event("plugin.enabled", plugin_name: "external_example", external: true))
+
+    expect(Achievements::Unlock.find_by!(definition_key: "honor.socii_admissi")).to have_attributes(
+      owner_key: "instance", subject_type: "installation", subject_id: 1
+    )
+  end
+
+  it "awards completed ten-Job Epics and credits Architectus only to the Epic creator" do
+    creator = Factories.user
+    epic = Factories.epic(user: creator, origin: "operator")
+    10.times do |index|
+      Factories.job_record(user: creator, repository: epic.repository, epic:, issue_number: 900 + index,
+        state: "closed", closure_reason: "pr_merged")
+    end
+
+    Achievements::Evaluation.call(event("epic.upserted", epic_id: epic.id, user_id: creator.id,
+      state: "done", origin: "operator"))
+
+    expect(Achievements::Unlock.find_by!(definition_key: "honor.sine_macula").subject_id).to eq(epic.id)
+    expect(Achievements::Unlock.find_by!(definition_key: "honor.architectus").user_id).to eq(creator.id)
+  end
+
+  it "credits Initium only for the operator's direct core Job" do
+    Achievements::Evaluation.call(event("job.closed", job_id: 816, user_id: user.id, kind: "issue",
+      origin: "github_source", closure_reason: "pr_merged", pr_number: 10))
+    expect(Achievements::Unlock.where(definition_key: "honor.initium")).to be_empty
+
+    Achievements::Evaluation.call(event("job.closed", job_id: 817, user_id: user.id, kind: "direct",
+      origin: "core", closure_reason: "pr_merged", pr_number: 11))
+    expect(Achievements::Unlock.find_by!(definition_key: "honor.initium")).to have_attributes(
+      user_id: user.id, subject_id: 817
+    )
+  end
+
+  it "awards Ianitor on the approver's 100th distinct landed Job and ignores replay" do
+    approver = Factories.user
+    99.times do |index|
+      job_id = 3_000 + index
+      Achievements::EventTracking.record(event("job.approved", job_id:, user_id: user.id,
+        approved_by_user_id: approver.id))
+      Achievements::Evaluation.call(event("job.closed", job_id:, user_id: user.id, kind: "issue",
+        origin: "github_source", closure_reason: "pr_merged", pr_number: index + 1))
+    end
+    expect(Achievements::Unlock.where(definition_key: "honor.ianitor")).to be_empty
+
+    final = event("job.closed", job_id: 3_099, user_id: user.id, kind: "issue",
+      origin: "github_source", closure_reason: "pr_merged", pr_number: 100)
+    Achievements::EventTracking.record(event("job.approved", job_id: 3_099, user_id: user.id,
+      approved_by_user_id: approver.id))
+    2.times { Achievements::Evaluation.call(final) }
+
+    expect(Achievements::Progress.find_by!(key: "approved_landings", owner_key: "user:#{approver.id}").value).to eq(100)
+    expect(Achievements::Unlock.where(definition_key: "honor.ianitor", user_id: approver.id).count).to eq(1)
+  end
+
+  it "awards Imperium Automatum on a user's 100th distinct successful recurring-task Job" do
+    task_id = 72
+    Achievements::EventTracking.record(event("scheduled_task.created", task_id:, user_id: user.id,
+      recurring: true, system: false))
+    99.times do |index|
+      Achievements::Evaluation.call(event("job.closed", job_id: 4_000 + index, user_id: user.id, kind: "cron",
+        origin: "scheduled_tasks", scheduled_task_id: task_id, closure_reason: "not_needed"))
+    end
+    expect(Achievements::Unlock.where(definition_key: "honor.imperium_automatum")).to be_empty
+
+    final = event("job.closed", job_id: 4_099, user_id: user.id, kind: "cron", origin: "scheduled_tasks",
+      scheduled_task_id: task_id, closure_reason: "not_needed")
+    2.times { Achievements::Evaluation.call(final) }
+
+    expect(Achievements::Progress.find_by!(key: "recurring_successes", owner_key: "user:#{user.id}").value).to eq(100)
+    expect(Achievements::Unlock.where(definition_key: "honor.imperium_automatum", user_id: user.id).count).to eq(1)
   end
 
   it "does not treat an external PR delivery as non-PR" do
