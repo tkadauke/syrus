@@ -7,6 +7,8 @@ import SyrusModel.ReadySet
 import SyrusModel.PluginDeletion
 import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
+import SyrusModel.RuntimeResultFence
+import SyrusModel.ExecutionOwnership
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -72,6 +74,27 @@ instance : FromJson PluginDeletion.Owner where
       | none => throw s!"unknown owner {name.quote}"
 
 /-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
+
+/-! ## `execution_ownership`: `RunJob#execution_owner_consistent?` -/
+
+structure ExecutionOwnershipInput where
+  run_matches_workflow : Bool
+  workflow_is_creator : Bool
+  owner_present : Bool
+  workflow_is_owner : Bool
+  deriving ToJson, FromJson
+
+structure ExecutionOwnershipOutput where
+  consistent : Bool
+  deriving ToJson, FromJson
+
+def executionOwnership : Model :=
+  Model.ofFn "execution_ownership" .fixture
+    (fun (i : ExecutionOwnershipInput) =>
+      ({ consistent := ExecutionOwnership.ownerConsistentFacts i.run_matches_workflow
+          i.workflow_is_creator i.owner_present i.workflow_is_owner } : ExecutionOwnershipOutput))
+    ([true, false].flatMap fun r => [true, false].flatMap fun c =>
+      [true, false].flatMap fun p => [true, false].map fun o => ⟨r, c, p, o⟩)
 
 structure AutoApprovalInput where
   job_state : AutoApproval.J
@@ -332,6 +355,45 @@ def signerPrefix : Model :=
     ([true, false].flatMap fun isLocal => (none :: prefixes.map some).flatMap fun signer =>
       prefixes.map fun name => ⟨isLocal, signer, name⟩)
 
+/-! ## `runtime_result_fence`: `RuntimeSessions::ResultFence#settle` -/
+
+def runtimeStateTable : List (RuntimeResultFence.SessionState × String) :=
+  [(.starting, "starting"), (.running, "running"), (.failed, "failed"),
+   (.stopping, "stopping"), (.stopped, "stopped")]
+instance : ToJson RuntimeResultFence.SessionState := ⟨enumToJson runtimeStateTable⟩
+instance : FromJson RuntimeResultFence.SessionState := ⟨enumFromJson "runtime state" runtimeStateTable⟩
+
+def runtimeReasonTable : List (RuntimeResultFence.Reason × String) :=
+  [(.sessionTerminal, "session_terminal"), (.operationGenerationChanged, "operation_generation_changed"),
+   (.controlLeaseChanged, "control_lease_changed")]
+instance : ToJson RuntimeResultFence.Reason := ⟨enumToJson runtimeReasonTable⟩
+instance : FromJson RuntimeResultFence.Reason := ⟨enumFromJson "fence reason" runtimeReasonTable⟩
+
+structure RuntimeResultFenceInput where
+  opened_operation : Option Nat
+  current_operation : Option Nat
+  opened_lease : Option Nat
+  current_lease : Option Nat
+  state : RuntimeResultFence.SessionState
+  deriving ToJson, FromJson
+
+structure RuntimeResultFenceOutput where
+  usable : Bool
+  reason : Option RuntimeResultFence.Reason
+  diagnostic : Bool
+  logged : Bool
+  deriving ToJson, FromJson
+
+def runtimeResultFence : Model :=
+  let operations : List (Option Nat) := [none, some 0, some 1]
+  Model.ofFn "runtime_result_fence" .fixture
+    (fun (i : RuntimeResultFenceInput) =>
+      let v := RuntimeResultFence.settle i.opened_operation i.current_operation i.opened_lease i.current_lease i.state
+      ({ usable := v.usable, reason := v.reason, diagnostic := v.diagnostic, logged := v.logged } : RuntimeResultFenceOutput))
+    (operations.flatMap fun openedOperation => operations.flatMap fun currentOperation =>
+      operations.flatMap fun openedLease => operations.flatMap fun currentLease =>
+        runtimeStateTable.map fun (state, _) => ⟨openedOperation, currentOperation, openedLease, currentLease, state⟩)
+
 /-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
 
 structure PluginRemovalInput where
@@ -356,12 +418,13 @@ def pluginRemoval : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix]
+  [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+   runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 48, 624, 64, 32, 4000, 1024, 192, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel

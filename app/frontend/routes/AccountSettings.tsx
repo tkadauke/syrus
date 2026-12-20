@@ -47,6 +47,14 @@ import { QuestionEagernessFields } from "../components/QuestionEagernessFields"
 import { useConfirm } from "../hooks/useConfirm"
 import { deletePasskey, fetchPasskeyRegistrationOptions, fetchPasskeys, registerPasskey, type PasskeyRecord } from "../api/passkeys"
 import { isPasskeySupported, registerNewPasskey } from "../lib/passkey"
+import { signInWithPasskey } from "../lib/passkey"
+import {
+  confirmAccountPasskey,
+  confirmAccountPassword,
+  fetchAccountSecurity,
+  fetchAccountSecurityPasskeyOptions,
+  updateAccountSecurity
+} from "../api/accountSecurity"
 import type { ProviderAvailability, ProviderUsageWindow } from "../api/providerAvailability"
 import { ProviderRoutingRulesEditor } from "../components/ProviderRoutingRulesEditor"
 import { McpBridgeTokensPanel } from "../components/McpBridgeTokensPanel"
@@ -169,8 +177,6 @@ function CredentialsView({
           rules={payload.provider_routing_rules}
           title={t("provider_routing.account_title")}
         />
-        <PasskeysPanel />
-        <SignInIdentitiesPanel identities={payload.sign_in_identities || []} />
         {payload.options.chat_providers.length > 0 ? <ChatProviderPanel onNotice={onNotice} payload={payload} prefix={prefix} /> : null}
         {payload.user.admin ? <ApiTokenPanel onNotice={onNotice} payload={payload} /> : null}
         <McpBridgeTokensPanel />
@@ -182,6 +188,9 @@ function CredentialsView({
     <>
       {section === "agent" ? <ProviderAccountsPanel onNotice={onNotice} payload={payload} /> : null}
       <CredentialsForm key={`${payload.user.id}:${section}`} onNotice={onNotice} payload={payload} prefix={prefix} section={section} />
+      {section === "profile" ? (
+        <AccountSecurityPanel emailAddress={payload.user.email_address} identities={payload.sign_in_identities || []} onNotice={onNotice} />
+      ) : null}
     </>
   )
 }
@@ -626,7 +635,7 @@ function motionPermissionStatusTone(status: string) {
 
 const passkeysQueryKey = ["passkeys"] as const
 
-function PasskeysPanel() {
+function PasskeysPanel({ ensureSudo }: { ensureSudo: (action: () => void | Promise<void>) => void }) {
   const { t } = useT("settings")
   const queryClient = useQueryClient()
   const { confirm, dialog } = useConfirm()
@@ -648,6 +657,10 @@ function PasskeysPanel() {
   })
 
   async function handleAdd() {
+    ensureSudo(addPasskey)
+  }
+
+  async function addPasskey() {
     setAddError(null)
     setAddPending(true)
     try {
@@ -668,7 +681,7 @@ function PasskeysPanel() {
 
   async function handleRemove(passkey: PasskeyRecord) {
     if (await confirm({ message: t("account_settings.passkeys_confirm_remove"), destructive: true })) {
-      remove.mutate(passkey.id)
+      ensureSudo(() => remove.mutateAsync(passkey.id))
     }
   }
 
@@ -751,6 +764,155 @@ function PasskeysPanel() {
       {addError ? <PanelMessage tone="error">{addError}</PanelMessage> : null}
       {dialog}
     </section>
+  )
+}
+
+function AccountSecurityPanel({
+  emailAddress,
+  identities,
+  onNotice
+}: {
+  emailAddress: string
+  identities: NonNullable<CredentialsPayload["sign_in_identities"]>
+  onNotice: (message: string | null) => void
+}) {
+  const { t } = useT("settings")
+  const queryClient = useQueryClient()
+  const security = useQuery({ queryKey: ["account-security"], queryFn: fetchAccountSecurity })
+  const [email, setEmail] = useState(emailAddress)
+  const [password, setPassword] = useState("")
+  const [passwordConfirmation, setPasswordConfirmation] = useState("")
+  const [confirmationPassword, setConfirmationPassword] = useState("")
+  const [pendingAction, setPendingAction] = useState<(() => void | Promise<void>) | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  function ensureSudo(action: () => void | Promise<void>) {
+    if (security.data?.sudo_mode) void action()
+    else setPendingAction(() => action)
+  }
+
+  async function finishConfirmation(confirm: () => Promise<unknown>) {
+    setError(null)
+    try {
+      await confirm()
+      await queryClient.invalidateQueries({ queryKey: ["account-security"] })
+      const action = pendingAction
+      setPendingAction(null)
+      setConfirmationPassword("")
+      if (action) await action()
+    } catch (err) {
+      // handled-error-expected: the confirmation panel renders the retryable authentication error.
+      setError(errorMessage(err, t("account_settings.sudo_error")))
+    }
+  }
+
+  async function saveEmail() {
+    try {
+      const result = await updateAccountSecurity({ email_address: email })
+      setEmail(result.user.email_address)
+      onNotice(t("account_settings.email_saved_notice"))
+      void queryClient.invalidateQueries({ queryKey: ["credentials"] })
+      void queryClient.invalidateQueries({ queryKey: ["bootstrap"] })
+    } catch (err) {
+      // handled-error-expected: the account form renders validation and authorization errors inline.
+      setError(errorMessage(err, t("account_settings.email_save_error")))
+    }
+  }
+
+  async function savePassword() {
+    try {
+      await updateAccountSecurity({ password, password_confirmation: passwordConfirmation })
+      setPassword("")
+      setPasswordConfirmation("")
+      onNotice(t("account_settings.password_saved_notice"))
+    } catch (err) {
+      // handled-error-expected: the account form renders validation and authorization errors inline.
+      setError(errorMessage(err, t("account_settings.password_save_error")))
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <Surface>
+        <SectionHeading>{t("account_settings.security_heading")}</SectionHeading>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("account_settings.security_desc")}</p>
+        {error ? <PanelMessage tone="error">{error}</PanelMessage> : null}
+        <div className="mt-4 space-y-4">
+          <Form.Field>
+            <Form.Label>{t("account_settings.email_address")}</Form.Label>
+            <Form.Input autoComplete="email" onChange={(event) => setEmail(event.target.value)} type="email" value={email} />
+          </Form.Field>
+          <Button onClick={() => ensureSudo(saveEmail)} variant="primary">
+            {t("account_settings.change_email")}
+          </Button>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Form.Field>
+              <Form.Label>{t("account_settings.new_password")}</Form.Label>
+              <Form.Input autoComplete="new-password" minLength={8} onChange={(event) => setPassword(event.target.value)} type="password" value={password} />
+            </Form.Field>
+            <Form.Field>
+              <Form.Label>{t("account_settings.confirm_new_password")}</Form.Label>
+              <Form.Input
+                autoComplete="new-password"
+                minLength={8}
+                onChange={(event) => setPasswordConfirmation(event.target.value)}
+                type="password"
+                value={passwordConfirmation}
+              />
+            </Form.Field>
+          </div>
+          <Button disabled={!password || !passwordConfirmation} onClick={() => ensureSudo(savePassword)} variant="primary">
+            {t("account_settings.change_password")}
+          </Button>
+        </div>
+      </Surface>
+
+      {pendingAction ? (
+        <section aria-label={t("account_settings.sudo_heading")} className="rounded border border-brand bg-brand-subtle p-5">
+          <SectionHeading>{t("account_settings.sudo_heading")}</SectionHeading>
+          <p className="mt-1 text-sm text-muted">{t("account_settings.sudo_desc")}</p>
+          {security.data?.password ? (
+            <div className="mt-3 flex gap-2">
+              <Input
+                aria-label={t("account_settings.current_password")}
+                autoComplete="current-password"
+                onChange={(event) => setConfirmationPassword(event.target.value)}
+                type="password"
+                value={confirmationPassword}
+              />
+              <Button onClick={() => finishConfirmation(() => confirmAccountPassword(confirmationPassword))} variant="primary">
+                {t("account_settings.confirm_identity")}
+              </Button>
+            </div>
+          ) : null}
+          {security.data?.passkey && isPasskeySupported() ? (
+            <Button
+              className="mt-3"
+              onClick={() =>
+                finishConfirmation(() =>
+                  signInWithPasskey(fetchAccountSecurityPasskeyOptions, (credential, challenge) =>
+                    confirmAccountPasskey(credential, challenge).then(() => ({ redirect_to: "" }))
+                  )
+                )
+              }
+            >
+              {t("account_settings.confirm_with_passkey")}
+            </Button>
+          ) : null}
+          {security.data?.sign_in_providers.map((provider) => (
+            <a className="mt-3 block text-sm text-brand underline" href={provider.href} key={provider.key}>
+              {t("account_settings.confirm_with_provider", { provider: provider.display_name })}
+            </a>
+          ))}
+          <Button className="mt-3" onClick={() => setPendingAction(null)}>
+            {t("account_settings.passkeys_cancel")}
+          </Button>
+        </section>
+      ) : null}
+
+      <PasskeysPanel ensureSudo={ensureSudo} />
+      <SignInIdentitiesPanel identities={identities} />
+    </div>
   )
 }
 

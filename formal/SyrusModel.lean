@@ -63,6 +63,7 @@ import SyrusModel.ReadySet
 import SyrusModel.EpicTurn
 import SyrusModel.AutoApproval
 import SyrusModel.JobAttempt
+import SyrusModel.ExecutionOwnership
 import SyrusModel.TrainEvidence
 import SyrusModel.MergeFence
 import SyrusModel.LockAcquire
@@ -143,3 +144,4 @@ import SyrusModel.PasswordReset
 import SyrusModel.RuntimeAbortBarrier
 import SyrusModel.RepositoryContentChain
 import SyrusModel.Oracle.BackfillR
+import SyrusModel.RuntimeResultFence

@@ -85,6 +85,20 @@ RSpec.describe Coworkers::ReviewMemoryLifecycle do
       manifest: { "protected_prompt" => { "sha256" => "safe" } }, run_id: run.id)
   end
 
+  it "never moves a tombstoned context back into the live lifecycle" do
+    record = context
+    record.tombstone!
+
+    expect do
+      described_class.update!(coworker:, run:, path: "memory/preferences.md", content: "revive")
+    end.to raise_error(described_class::PersistenceError, /tombstoned/)
+    expect do
+      described_class.persist!(coworker:, run:, key_learning: "revive", verdict: "approved")
+    end.to raise_error(described_class::PersistenceError, /persistence failed/)
+
+    expect(record.reload).to have_attributes(persistence_state: "tombstoned", exact_context: "[tombstoned]")
+  end
+
   it "purges plugin-owned context and its isolated workspace without deleting generic evidence" do
     record = context
     allow(Coworkers::ReviewWorkspace).to receive(:remove!).with(record)

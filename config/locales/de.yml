@@ -7,8 +7,8 @@ de:
       reconciliation_released_fence: "%{message}; der dauerhafte Heartbeat ist abgelaufen, daher hat die Abstimmung die Sperre aufgehoben"
       reconciliation_provider_gone: "%{message}; die Provider-Ressource existiert nicht mehr, daher hat die Abstimmung die Sperre aufgehoben"
       stale_provider_result: "%{kind}-Provider-Ergebnis traf ein, nachdem die Sitzung %{state} wurde (%{reason}); unter Quarantäne gestellt, Aufruf gestartet %{started_at}"
-      session_not_usable: "Runtime-Sitzung ist %{state} (%{reason}, Operation %{operation_id}); Ursache: %{cause}; runtime_start aufrufen, um sie wiederherzustellen"
-      result_discarded: "Runtime-Sitzung wurde %{state}, während der Provider antwortete (%{reason}, Operation %{operation_id}); das späte Ergebnis wurde verworfen; Ursache: %{cause}"
+      session_not_usable: "Runtime-Sitzung ist %{state} (%{reason}, Operation %{operation_id}, Kontroll-Lease %{lease_id}); Ursache: %{cause}; runtime_start aufrufen, um sie wiederherzustellen"
+      result_discarded: "Runtime-Sitzung wurde %{state}, während der Provider antwortete (%{reason}, Operation %{operation_id}, Kontroll-Lease %{lease_id}); das späte Ergebnis wurde verworfen; Ursache: %{cause}"
       completed_after_cleanup: "%{kind}-Provider-Vorgang %{outcome}, nachdem die Bereinigung des abgelösten Vorgangs abgeschlossen wurde"
       superseded: "%{previous_kind}-Provider-Vorgang wurde durch %{kind} abgelöst"
     runtime_stop:
@@ -417,6 +417,13 @@ de:
       stacked_children: "Aktive gestapelte Kind-Jobs hängen von diesem Branch ab: %{slugs}; setze sie zurück oder lande sie zuerst."
       state: "%{slug} kann im Status %{state} nicht zurückgesetzt werden; wiederhole oder öffne ihn zuerst erneut."
   api:
+    account_security:
+      sudo_required: "Bestätige deine Identität, bevor du diese Änderung vornimmst."
+      rate_limited: "Versuche es später erneut."
+      invalid_password: "Das Passwort ist falsch."
+      passkey_unavailable: "Für dieses Konto ist kein Passkey verfügbar."
+      invalid_passkey: "Der Passkey konnte nicht bestätigt werden."
+      updated: "Kontosicherheitseinstellungen aktualisiert."
     runtime_sessions:
       control_busy: "Ein Provider-Vorgang läuft gerade. Versuche gleich noch einmal, die Kontrolle zu übernehmen."
     runtime_terminal:

@@ -67,8 +67,15 @@ class JobExecutionOwnership
       end
 
       attributes = {}
-      attributes.merge!(claimed_by_user: execution_user, claimed_at: Time.current) if claim
-      unless claim && unchanged_reason.present?
+      defer_owner_change = unchanged_reason.present? && (claim || workflow.user_id != job.user_id)
+      # A started attempt must retain both its Workflow user and the matching
+      # effective Job owner unless it still runs as the creator, whom RunJob
+      # accepts independently. Defer a claim or a reassignment away from a
+      # non-creator owner until the attempt becomes terminal.
+      if claim || defer_owner_change
+        attributes.merge!(claimed_by_user: execution_user, claimed_at: Time.current)
+      end
+      unless defer_owner_change
         attributes[:owner_user] = execution_user
         attributes[:agent_provider] = resolved_provider if job.job_provider_setting_default?
       end

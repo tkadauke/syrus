@@ -1,0 +1,18 @@
+{"model": "execution_ownership", "mode": "fixture", "cases": [
+  {"input":{"owner_present":true,"run_matches_workflow":true,"workflow_is_creator":true,"workflow_is_owner":true},"output":{"consistent":true}},
+  {"input":{"owner_present":true,"run_matches_workflow":true,"workflow_is_creator":true,"workflow_is_owner":false},"output":{"consistent":true}},
+  {"input":{"owner_present":false,"run_matches_workflow":true,"workflow_is_creator":true,"workflow_is_owner":true},"output":{"consistent":true}},
+  {"input":{"owner_present":false,"run_matches_workflow":true,"workflow_is_creator":true,"workflow_is_owner":false},"output":{"consistent":true}},
+  {"input":{"owner_present":true,"run_matches_workflow":true,"workflow_is_creator":false,"workflow_is_owner":true},"output":{"consistent":true}},
+  {"input":{"owner_present":true,"run_matches_workflow":true,"workflow_is_creator":false,"workflow_is_owner":false},"output":{"consistent":false}},
+  {"input":{"owner_present":false,"run_matches_workflow":true,"workflow_is_creator":false,"workflow_is_owner":true},"output":{"consistent":false}},
+  {"input":{"owner_present":false,"run_matches_workflow":true,"workflow_is_creator":false,"workflow_is_owner":false},"output":{"consistent":false}},
+  {"input":{"owner_present":true,"run_matches_workflow":false,"workflow_is_creator":true,"workflow_is_owner":true},"output":{"consistent":false}},
+  {"input":{"owner_present":true,"run_matches_workflow":false,"workflow_is_creator":true,"workflow_is_owner":false},"output":{"consistent":false}},
+  {"input":{"owner_present":false,"run_matches_workflow":false,"workflow_is_creator":true,"workflow_is_owner":true},"output":{"consistent":false}},
+  {"input":{"owner_present":false,"run_matches_workflow":false,"workflow_is_creator":true,"workflow_is_owner":false},"output":{"consistent":false}},
+  {"input":{"owner_present":true,"run_matches_workflow":false,"workflow_is_creator":false,"workflow_is_owner":true},"output":{"consistent":false}},
+  {"input":{"owner_present":true,"run_matches_workflow":false,"workflow_is_creator":false,"workflow_is_owner":false},"output":{"consistent":false}},
+  {"input":{"owner_present":false,"run_matches_workflow":false,"workflow_is_creator":false,"workflow_is_owner":true},"output":{"consistent":false}},
+  {"input":{"owner_present":false,"run_matches_workflow":false,"workflow_is_creator":false,"workflow_is_owner":false},"output":{"consistent":false}}
+]}

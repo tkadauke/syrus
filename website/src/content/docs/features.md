@@ -216,6 +216,9 @@ The Jobs list supports bulk lifecycle and ownership actions. During a bulk
 operation its selection toolbar becomes a progress indicator with completed
 and total Job counts and a cancel control, preventing another bulk action from
 starting against the same selection until the operation finishes or stops.
+Changing ownership does not rebind an attempt that has already started. That
+Workflow remains with its current execution owner, and the newly assigned user
+takes over when the next attempt launches.
 For landed Jobs, Syrus can also record configured deployment stage progress
 from repository tags, such as staging, production, or public release. The
 Jobs dashboard has an optional Deployment column, hidden by default, that
@@ -520,6 +523,8 @@ Runtime Session (`runtime_input`, and the equivalent direct
 first request a short-lived `input` control lease with `runtime_acquire_control` and
 release it with `runtime_release_control` when finished, so agent-driven
 interaction never races an operator who is looking at the same session;
+if that exact lease expires, is released, or is taken over while the provider
+is answering, Syrus quarantines the late result and does not expose its payload;
 browser sessions use the semantic `browser_click`, `browser_fill`,
 `browser_hover`, `browser_press_key`, `browser_drag`, `browser_drop`, and
 `browser_file_upload` tools with stable references returned by
@@ -2284,7 +2289,7 @@ a `/skill-name key=value ...` slash command, instead of launching a Job.
 
 Each user owns their own profile, credentials, defaults, and preferences:
 
-- **Profile** stores display name, role, GitHub handle, avatar, bio, and public team profile fields.
+- **Profile** stores display name, role, GitHub handle, avatar, bio, public team profile fields, and personal sign-in security. Users can change their email or password and manage passkeys there. Email, password, and passkey changes require a recent password, passkey, or linked external-provider confirmation; one confirmation opens a ten-minute window for further sensitive changes.
 - **Identity accents** use a shared library of 72 named colors arranged as five
   tone rows across twelve aligned hues, plus a separate Naturals row. Syrus
   stores one solid accent per agent and derives contrast-safe avatar text,
@@ -2293,7 +2298,7 @@ Each user owns their own profile, credentials, defaults, and preferences:
   combines tone and hue controls with five lightness adjustments and a live
   avatar, message, mention, and presence preview. A non-persisted preview is
   available under Agent Settings until coworker profile editing is available.
-- **Credentials** stores GitHub PAT fallback, Claude credentials, Codex credentials, and the admin API token panel for admins.
+- **Credentials** stores integration credentials only: GitHub PAT fallback, Claude credentials, Codex credentials, and the admin API token panel for admins.
 - **Credential Store** is the management surface for generic scoped credentials
   owned by the bundled `credential_store` plugin. It stores payload material as
   encrypted write-only blobs, exposes only safe metadata and last-used audit

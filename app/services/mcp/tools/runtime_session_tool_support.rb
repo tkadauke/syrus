@@ -147,8 +147,8 @@ module Mcp::Tools
     # Dispatches a plain provider call (no RuntimeSession state transition)
     # and normalizes both configuration and runtime errors into an `invalid`
     # tool response instead of raising out of the sidecar.
-    def with_provider_call(runtime_session, kind: "provider_call", commit: nil)
-      fence = RuntimeSessions::ResultFence.open(runtime_session)
+    def with_provider_call(runtime_session, kind: "provider_call", commit: nil, lease_mode: nil)
+      fence = RuntimeSessions::ResultFence.open(runtime_session, lease_mode: lease_mode)
       admitted = fence.admit
       return stale_session_error(admitted) unless admitted.usable?
 
@@ -178,6 +178,7 @@ module Mcp::Tools
         discarded ? "mcp.runtime_operation.result_discarded" : "mcp.runtime_operation.session_not_usable",
         state: verdict.state, reason: verdict.reason,
         operation_id: verdict.operation_id || "none",
+        lease_id: verdict.lease_id || "none",
         cause: verdict.last_error.presence || "none recorded"
       )
       Mcp::Tools.invalid(message)

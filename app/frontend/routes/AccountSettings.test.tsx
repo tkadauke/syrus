@@ -1,6 +1,6 @@
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactElement } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest"
@@ -196,6 +196,19 @@ describe("AccountSettings form primitives", () => {
     const bio = screen.getByLabelText("Profile bio")
     expect(bio.tagName).toBe("TEXTAREA")
     expect(screen.getByText("Profile bio")).toHaveAttribute("for", bio.id)
+  })
+
+  it("keeps sign-in security and passkeys on Profile instead of Credentials", async () => {
+    renderRoute(credentialsPayload(), <AccountProfileRoute />)
+
+    expect(await screen.findByText("Sign-in & security")).toBeInTheDocument()
+    expect(screen.getByText("Passkeys")).toBeInTheDocument()
+    cleanup()
+
+    renderRoute(credentialsPayload(), <CredentialsRoute />)
+    await screen.findByText("Credentials")
+    expect(screen.queryByText("Passkeys")).not.toBeInTheDocument()
+    expect(screen.queryByText("Linked sign-in identities")).not.toBeInTheDocument()
   })
 
   it("submits the same profile payload fields through the migrated form primitives", async () => {
