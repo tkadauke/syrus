@@ -1,0 +1,46 @@
+models:
+- model: CoworkersModel/ReviewMemoryLifecycle.lean
+  conformance:
+    mode: none
+    reason: side_effect
+    note: The lifecycle combines encrypted ActiveRecord state, filesystem writes,
+      authenticated git persistence, row locks, retention, and the host review gate,
+      so it is not a pure decision suitable for a fixture. Plugin specs exercise persistence
+      failure, tombstone absorption, active-Run retention exclusion, and the review
+      success gate. The retention_candidates ActiveRecord scope is a declaration block
+      and cannot be method-mirrored; ReviewContextRetentionExecutor#call is mirrored
+      as its consumer. The inherited host success gate cannot be named from a deletable
+      plugin manifest and is an explicit model assumption.
+  mirrors:
+  - path: app/services/coworkers/review_memory_lifecycle.rb
+    owner: ReviewMemoryLifecycle
+    method: prepare!
+    sha: 32670464d2af6df4
+  - path: app/services/coworkers/review_memory_lifecycle.rb
+    owner: ReviewMemoryLifecycle
+    method: update!
+    sha: f4214881f749f1ae
+  - path: app/services/coworkers/review_memory_lifecycle.rb
+    owner: ReviewMemoryLifecycle
+    method: persist!
+    sha: 5670051617b8b485
+  - path: app/models/coworkers/review_context.rb
+    owner: ReviewContext
+    method: tombstone!
+    sha: 368ddebb9e9bfc08
+  - path: app/models/coworkers/coworker.rb
+    owner: Coworker
+    method: finalize_review_memory!
+    sha: 25defa789938278a
+  - path: app/services/coworkers/review_context_contributor.rb
+    owner: ReviewContextContributor
+    method: self.persist
+    sha: e975650d3d8f1299
+  - path: app/services/coworkers/review_context_contributor.rb
+    owner: ReviewContextContributor
+    method: self.tombstone
+    sha: 794194010bb6f6a4
+  - path: app/services/coworkers/review_context_retention_executor.rb
+    owner: ReviewContextRetentionExecutor
+    method: call
+    sha: 358f6d05a6162602
