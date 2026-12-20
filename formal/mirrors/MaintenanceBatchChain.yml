@@ -1,0 +1,52 @@
+models:
+- model: MaintenanceBatchChain.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/maintenance_batch_chain_conformance_spec.rb
+    domain: The spec holds a real Runner after its durable claim while duplicate and
+      delayed runners plus pause, resume, and cancel interleave through the shared
+      concurrent-writer helper. The model covers arbitrary finite schedules beginning
+      from a resumable task, with positive batch sizes, accurate claim-owner liveness,
+      and no process crash after externally visible perform_batch effects but before
+      the guarded commit; start/dismiss/not-needed transitions are outside this model.
+  mirrors:
+  - path: app/services/maintenance_tasks/runner.rb
+    owner: Runner
+    method: call
+    sha: 496bc0ed80dfeacc
+  - path: app/services/maintenance_tasks/runner.rb
+    owner: Runner
+    method: claim_checkpoint
+    sha: 873590681a16c1ff
+  - path: app/services/maintenance_tasks/runner.rb
+    owner: Runner
+    method: current_chain?
+    sha: 1bdaf06d090a67a7
+  - path: app/services/maintenance_tasks/runner.rb
+    owner: Runner
+    method: owns_claim?
+    sha: 6fc8c8a4a8694571
+  - path: app/services/maintenance_tasks/runner.rb
+    owner: Runner
+    method: claim_owner_live?
+    sha: e513e64c19b86995
+  - path: app/services/maintenance_tasks/runner.rb
+    owner: Runner
+    method: fail_current_chain!
+    sha: 8ebd8216dcdac1a7
+  - path: app/services/maintenance_tasks/actions.rb
+    owner: Actions
+    method: resume!
+    sha: c4731a71fe9fd8af
+  - path: app/services/maintenance_tasks/actions.rb
+    owner: Actions
+    method: pause!
+    sha: f9772e4ecb87dba1
+  - path: app/services/maintenance_tasks/actions.rb
+    owner: Actions
+    method: cancel!
+    sha: 29fab4d870bb87e5
+  - path: app/services/maintenance_tasks/actions.rb
+    owner: Actions
+    method: transition_to_running!
+    sha: 2c30eeca2e1297d8
