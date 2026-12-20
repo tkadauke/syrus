@@ -219,35 +219,28 @@ RSpec.describe "MergeExclusion model conformance" do
     expect(cases).to all(include("valid" => true, "intruded" => false))
   end
 
-  it "takes the model's turns for every writer combination under every schedule" do
-    mismatches = []
-
-    cases.group_by { |c| c["writers"] }.each do |writers, examples|
-      # Keep each writer combination isolated while avoiding seven repetitions
-      # of the identical global plugin/event setup in this spec's before hook.
-      ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
-        built = writers.each_with_index.map do |kind, index|
-          case kind
-          when "lane" then lane!(index)
-          when "emergency_land" then emergency!(index)
-          else publish!(index, kind)
-          end
+  cases.group_by { |c| c["writers"] }.each do |writers, examples|
+    it "takes the model's turns for #{writers.join(', ')} under every schedule" do
+      built = writers.each_with_index.map do |kind, index|
+        case kind
+        when "lane" then lane!(index)
+        when "emergency_land" then emergency!(index)
+        else publish!(index, kind)
         end
-
-        examples.each do |example|
-          observed = nil
-          ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
-            observed = replay(built, example["schedule"])
-            raise ActiveRecord::Rollback
-          end
-          expected = example["events"].zip(example["holders"])
-          mismatches << { writers:, schedule: example["schedule"], expected:, observed: } unless observed == expected
-        end
-
-        raise ActiveRecord::Rollback
       end
-    end
 
-    expect(mismatches.first(3)).to eq([])
+      mismatches = []
+      examples.each do |example|
+        observed = nil
+        ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
+          observed = replay(built, example["schedule"])
+          raise ActiveRecord::Rollback
+        end
+        expected = example["events"].zip(example["holders"])
+        mismatches << { schedule: example["schedule"], expected:, observed: } unless observed == expected
+      end
+
+      expect(mismatches.first(3)).to eq([])
+    end
   end
 end
