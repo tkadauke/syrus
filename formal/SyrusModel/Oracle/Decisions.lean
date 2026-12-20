@@ -11,6 +11,7 @@ import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
 import SyrusModel.RecoveryEffectSafety
+import SyrusModel.RepositoryRoles
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -523,15 +524,57 @@ def pluginRemoval : Model :=
         : PluginRemovalOutput))
     ((PluginRemoval.allRows 3).flatMap fun rows => (List.range 3).map fun target => ⟨rows, target⟩)
 
+/-! ## `repository_roles`: Repository role predicates and SQL scopes -/
+
+def repositoryRoleTable : List (Option RepositoryRoles.Role × String) :=
+  [(none, "none"), (some .read, "read"), (some .write, "write"), (some .admin, "admin")]
+
+structure RepositoryRolesInput where
+  global_admin : Bool
+  direct_role : String
+  team_role : String
+  deriving ToJson, FromJson
+
+structure RepositoryRolesOutput where
+  effective_role : String
+  member_read : Bool
+  member_write : Bool
+  member_admin : Bool
+  accessible : Bool
+  writable : Bool
+  policy_scope : Bool
+  deriving ToJson, FromJson
+
+def repositoryRolesAnswer (i : RepositoryRolesInput) : Except String RepositoryRolesOutput := do
+  let decode (name : String) := enumFromJson "repository role" repositoryRoleTable (toJson name)
+  let direct ← decode i.direct_role
+  let team ← decode i.team_role
+  let effective := RepositoryRoles.effective i.global_admin direct team
+  pure {
+    effective_role := (repositoryRoleTable.find? (fun pair => pair.1 == effective)).map (fun pair => pair.2) |>.getD "none"
+    member_read := RepositoryRoles.atLeast effective .read
+    member_write := RepositoryRoles.atLeast effective .write
+    member_admin := RepositoryRoles.atLeast effective .admin
+    accessible := RepositoryRoles.accessibleSql i.global_admin direct team
+    writable := RepositoryRoles.writableSql i.global_admin direct team
+    policy_scope := RepositoryRoles.policyScopeSql i.global_admin direct team
+  }
+
+def repositoryRoles : Model :=
+  let roles := repositoryRoleTable.map (fun pair => pair.2)
+  Model.ofPartial "repository_roles" .fixture repositoryRolesAnswer
+    ([false, true].flatMap fun globalAdmin => roles.flatMap fun direct =>
+      roles.map fun team => ⟨globalAdmin, direct, team⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [recoveryEffectSafety, chatTurns, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence]
+   runtimeResultFence, repositoryRoles]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [2304, 20, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [2304, 20, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 32]
 
 end Oracle
 end SyrusModel

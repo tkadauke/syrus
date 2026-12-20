@@ -121,13 +121,13 @@ RSpec.describe RepositoryPolicy do
       expect(described_class::Scope.new(writer, Repository).resolve).to be_empty
     end
 
-    it "does not bypass for a global admin (only the per-record predicates do)" do
-      repository
+    it "includes every repository for a global admin" do
+      owned = repository
       foreign = Factories.repository(user: other_user)
 
       resolved = described_class::Scope.new(admin, Repository).resolve
 
-      expect(resolved).not_to include(foreign)
+      expect(resolved).to contain_exactly(owned, foreign)
     end
 
     it "includes repositories granted admin-tier through a team, alongside direct admin-tier memberships" do
