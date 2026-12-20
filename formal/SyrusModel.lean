@@ -126,6 +126,7 @@ import SyrusModel.RuntimeResultFence
 import SyrusModel.RuntimeSessionUniqueness
 import SyrusModel.ScopeMatching
 import SyrusModel.ScopedDelivery
+import SyrusModel.SevereRevocation
 import SyrusModel.SignerPrefix
 import SyrusModel.SlotCapacity
 import SyrusModel.StackConflictRecovery
