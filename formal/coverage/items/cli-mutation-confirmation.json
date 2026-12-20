@@ -1,0 +1,17 @@
+{
+  "id": "cli-mutation-confirmation",
+  "area": "cli",
+  "title": "A confirmed CLI mutation is single and targets the repository shown",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "job/epic create prompts; RepositoryIDForSlug; api.Client.do",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M23",
+  "notes": "Default-no prompt, exact slug match, no client retries. Audited, no bug."
+}

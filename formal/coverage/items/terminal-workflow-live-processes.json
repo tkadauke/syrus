@@ -1,0 +1,23 @@
+{
+  "id": "terminal-workflow-live-processes",
+  "area": "steps-workflows",
+  "title": "A finished Workflow still has a running OS process or a step that only looks running",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "cleanup_blocked_by_active_descendants"
+  ],
+  "classifiers": [
+    "classify_cleanup_blockers"
+  ],
+  "class": "c",
+  "safety_or_liveness": "safety",
+  "producer": "orphaned SpawnedProcess / heartbeat whose worker died; projection-only running steps (workflow.rb:283-298)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "active_run_on_terminal_step"
+  ],
+  "status": "done",
+  "done_by": "M33",
+  "notes": "Operator-only variant of the same issue kind, reachable only when no persisted Step or Run is active; the external part is SpawnedProcess liveness. M33: every workspace deletion path checks live_descendants? (runs, projected running steps, spawned processes) and the workspace file lock; only DB-orphaned directories are removed directly."
+}

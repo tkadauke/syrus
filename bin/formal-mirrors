@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# Checks or updates formal/mirrors.yml and every plugins/*/formal/mirrors.yml,
+# Checks or updates formal/mirrors/*.yml and every plugin formal mirror file,
 # the record of which Ruby methods each Lean model mirrors
 # (Syrus::FormalMirrors).
 #
@@ -22,7 +22,7 @@ checks = Syrus::FormalMirrors.conformance_checks(root, stale)
 
 unless ARGV.include?("--update")
   if stale.empty?
-    puts "Every mirrored method matches its mirrors.yml."
+    puts "Every mirrored method matches its manifest file."
     exit 0
   end
   checks.each do |model, spec|
@@ -48,7 +48,7 @@ end
 
 changed = Syrus::FormalMirrors.update!(root)
 if changed.empty?
-  puts "Every mirrors.yml is current."
+  puts "Every mirror manifest is current."
 else
   changed.each { |mirror| puts "updated #{mirror.model}: #{mirror.label}" }
 end

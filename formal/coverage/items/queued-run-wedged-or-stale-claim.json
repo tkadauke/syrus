@@ -1,0 +1,24 @@
+{
+  "id": "queued-run-wedged-or-stale-claim",
+  "area": "runs-queue",
+  "title": "A queued Run's queue claim never progresses (wedged worker or stale process heartbeat)",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "queued_run_with_wedged_queue_claim",
+    "queued_run_stale_queue_claim"
+  ],
+  "classifiers": [
+    "classify_queued_runs"
+  ],
+  "class": "c",
+  "safety_or_liveness": "liveness",
+  "producer": "worker alive but stuck before run.start!, or a claim whose SolidQueue process heartbeat is stale",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "wedged_queue_claim_reenqueues_elsewhere"
+  ],
+  "status": "done",
+  "done_by": "M37",
+  "notes": "External fault; the stale-claim variant only waits for SolidQueue's own process pruning. M37: audited; recovery is a one-step repair with the cached-failure guard shared across queued-run repairs."
+}

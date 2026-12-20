@@ -1,0 +1,49 @@
+models:
+- model: Kernel/Basic.lean
+  mirrors:
+  - path: app/models/work_intent.rb
+    owner: WorkIntent
+    constant: STATES
+    sha: e82028c92cb9512e
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    constant: STATES
+    sha: 36fcee28b00d141a
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: active?
+    sha: eb2574eb77a8d47b
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: terminal?
+    sha: 8089ffa93d1c7708
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: stale_terminal_steps
+    sha: da672ff4d265b319
+  - path: app/models/step.rb
+    owner: Step
+    constant: ACTIVE_STATES
+    sha: e1f8483c84e97d40
+  - path: app/models/run.rb
+    owner: Run
+    constant: ACTIVE_STATES
+    sha: e1f8483c84e97d40
+  - path: app/models/step.rb
+    owner: Step
+    method: terminal?
+    sha: 66e8f8a819f1d021
+  - path: app/models/step.rb
+    owner: Step
+    constant: TERMINAL_STATES
+    sha: 50a54a4fcd6ca563
+  - path: app/models/run.rb
+    owner: Run
+    constant: TERMINAL_STATES
+    sha: 50a54a4fcd6ca563
+  conformance:
+    mode: pending
+    note: The state vocabularies and the active/terminal/stepStale predicates are
+      pure over a state (and a Step's Workflow state); a fixture over every state
+      pair could compare them with the Ruby predicates. The World itself is exercised
+      through the kernel.reconcile simulator oracle, not by a check of its own.

@@ -1,0 +1,92 @@
+[
+  {
+    "id": "ownership",
+    "title": "Ownership",
+    "summary": "WorkIntent / WorkUnit / WorkUnitLock agreement: who owns a piece of work and which locks it holds."
+  },
+  {
+    "id": "runs-queue",
+    "title": "Runs and the queue",
+    "summary": "Every queued Run has a live SolidQueue claim and every running Run a live worker."
+  },
+  {
+    "id": "steps-workflows",
+    "title": "Steps and Workflows",
+    "summary": "Step, Run and Workflow states agree: loops advance, terminal Workflows have no live descendants."
+  },
+  {
+    "id": "job-state",
+    "title": "Job state",
+    "summary": "A Job's state matches the work actually running on it, including closed Jobs and intake."
+  },
+  {
+    "id": "review-barrier",
+    "title": "Review barrier",
+    "summary": "Required reviews are evidence about one exact HEAD; nothing downstream runs on stale evidence."
+  },
+  {
+    "id": "retries",
+    "title": "Retries and recovery",
+    "summary": "Retry, resume, auto-retry, circuits and failure classification are bounded and never fight each other."
+  },
+  {
+    "id": "landing",
+    "title": "Landing",
+    "summary": "The repository landing slot, auto-merge and the landing queue."
+  },
+  {
+    "id": "merge-trains",
+    "title": "Merge trains",
+    "summary": "Merge trains are owned while active and only mark members merged with evidence."
+  },
+  {
+    "id": "epics",
+    "title": "Epics",
+    "summary": "Epic serialization, Epic-wide workflows and cross-Job / cross-Epic dependencies."
+  },
+  {
+    "id": "start-blocks",
+    "title": "Start blocks",
+    "summary": "Admission, capability placement, provider availability, rate limits and resource gates always clear or recheck."
+  },
+  {
+    "id": "workspaces",
+    "title": "Workspaces",
+    "summary": "Workflow workspaces: loss, reconstruction, pruning and cleanup."
+  },
+  {
+    "id": "concurrency",
+    "title": "Concurrency",
+    "summary": "Cross-cutting races: lost updates, lock acquisition, check-then-act, lock order, executor fencing."
+  },
+  {
+    "id": "infrastructure-jobs",
+    "title": "Infrastructure Jobs",
+    "summary": "Main grader, deploy and main-branch repair Jobs as the reconciler covers them."
+  },
+  {
+    "id": "reconciler",
+    "title": "Reconciler agreement",
+    "summary": "The reconciler only flags states it can repair, never undoes deliberate domain states, and converges."
+  },
+  {
+    "id": "plugin-host",
+    "title": "Plugin host",
+    "summary": "Plugin contributions are callable only while their plugin and its required closure are enabled and healthy; lifecycle, disable, purge and fleet changes never strand or broaden anything."
+  },
+  {
+    "id": "frontend",
+    "title": "Frontend realtime",
+    "summary": "The browser's event stream, entity store and query caches converge on committed server state, and scoped events reach exactly the authorized subscribers."
+  },
+  {
+    "id": "cli",
+    "title": "Syrus CLI",
+    "summary": "Credentials reach only the selected instance; mutations are confirmed, single and authorized server-side; checkout never destroys work."
+  },
+  {
+    "id": "desktop",
+    "title": "Desktop supervisor",
+    "summary": "Channels are isolated; destructive operations target only their own channel; installs, updates and sockets settle."
+  }
+]

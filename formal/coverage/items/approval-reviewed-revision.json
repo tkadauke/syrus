@@ -1,0 +1,17 @@
+{
+  "id": "approval-reviewed-revision",
+  "area": "permissions",
+  "title": "An operator approval acts only on the revision the operator reviewed",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Jobs::ApprovalCommand#persist (expected_revision under the row lock); JobLifecycleController#approve",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M129 (ReviewRevision.lean)",
+  "notes": "The revision was checked before the row lock and never again, so a save or an unapprove in that window put the approval on an unreviewed diff. It is now checked under the lock after the idempotent-replay check; approve_acts_on_reviewed_diff, approve_replay_noop."
+}

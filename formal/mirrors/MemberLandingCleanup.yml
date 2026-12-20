@@ -1,0 +1,38 @@
+models:
+- model: MemberLandingCleanup.lean
+  mirrors:
+  - path: app/services/merge_train_member_landed_cleanup.rb
+    owner: MergeTrainMemberLandedCleanup
+    method: call
+    sha: 9b8930bd0d08ed7c
+  - path: app/services/merge_train_member_landed_cleanup.rb
+    owner: MergeTrainMemberLandedCleanup
+    method: reconcile_pull_request
+    sha: 0caca8663e05afd9
+  - path: app/services/merge_train_member_landed_cleanup.rb
+    owner: MergeTrainMemberLandedCleanup
+    method: clean_up_branch
+    sha: 259089b799cee954
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: reconcile_members!
+    sha: 526cb4e37e50cc6e
+  - path: app/services/merge_train_failure_handler.rb
+    owner: MergeTrainFailureHandler
+    method: complete_landing!
+    sha: 556b94d5cb21f2f9
+  - path: app/services/merge_train_failure_handler.rb
+    owner: MergeTrainFailureHandler
+    method: clean_up_landed_member!
+    sha: 46daf3d3dc170778
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RepairMergeTrainMemberReconciliation
+    method: clean_up_landed_member!
+    sha: 03edc354c702157a
+  conformance:
+    mode: none
+    reason: external_service
+    note: The model's actions are GitHub calls (comment and close the PR, retarget
+      stacked child PRs, delete the branch); what a path does is observable only as
+      calls against GitHub, so there is no pure decision to compare beyond the recorded
+      call set.

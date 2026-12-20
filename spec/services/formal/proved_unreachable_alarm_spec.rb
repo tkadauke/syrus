@@ -1,10 +1,11 @@
 require "rails_helper"
 require "json"
 require "tmpdir"
+require Rails.root.join("lib/syrus/formal_coverage")
 
 # Proofs as production alarms (formal/INTEGRATION.md, layer 4): a reconciler
 # issue kind whose state the models prove unreachable is marked
-# `"expected": "never"` in formal/coverage/coverage.json. Any production event
+# `"expected": "never"` in formal/coverage/items/. Any production event
 # of that kind means an assumption is wrong or a model has drifted.
 RSpec.describe Formal::ProvedUnreachableAlarm do
   let(:now) { Time.zone.parse("2026-11-23 12:00:00") }
@@ -53,7 +54,7 @@ RSpec.describe Formal::ProvedUnreachableAlarm do
     watched = described_class.call(since: now).watched_kinds
 
     expect(watched).to include("terminal_work_unit_active_locks", "closed_job_requested_work_intent")
-    items = JSON.parse(Rails.root.join("formal/coverage/coverage.json").read).fetch("items").select { |item| item["expected"] == "never" }
+    items = Syrus::FormalCoverage.load(Rails.root.join("formal/coverage")).fetch("items").select { |item| item["expected"] == "never" }
     expect(items).to all(include("status" => "done"))
     expect(items.flat_map { |item| item.fetch("issue_kinds") }).to match_array(watched)
   end

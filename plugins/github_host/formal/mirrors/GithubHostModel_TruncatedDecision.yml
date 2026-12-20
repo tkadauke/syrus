@@ -1,0 +1,25 @@
+models:
+- model: GithubHostModel/TruncatedDecision.lean
+  conformance:
+    mode: none
+    reason: side_effect
+    note: The property spans heterogeneous callers rather than one pure Ruby decision.
+      The architecture spec inventories every production partial read, and focused
+      Ruby regression specs exercise each corrected decision path.
+  mirrors:
+  - path: app/services/github_host/content_provider.rb
+    owner: ContentProvider
+    method: tree
+    sha: a4046a5fb3c5d2ec
+  - path: app/services/github_host/content_provider.rb
+    owner: ContentProvider
+    method: children
+    sha: ed076005e47c1e5b
+  - path: app/services/github_host/content_provider.rb
+    owner: ContentProvider
+    method: changes
+    sha: ce27f34198b54564
+  - path: app/services/github_host/content_provider.rb
+    owner: ContentProvider
+    method: history
+    sha: 997a3a39722fac2c

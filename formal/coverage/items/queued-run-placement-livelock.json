@@ -1,0 +1,25 @@
+{
+  "id": "queued-run-placement-livelock",
+  "area": "runs-queue",
+  "title": "A Run pinned to one host keeps deferring or re-enqueueing itself and never starts",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "queued_run_host_admission_deferral_budget_exhausted",
+    "queued_run_in_healthy_reenqueue_loop"
+  ],
+  "classifiers": [
+    "classify_queued_runs"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "RunJob host-admission deferral and affinity re-enqueue loop for a workflow with worker_storage_key",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "pinned_host_admission_deferral_budget_reenqueues_elsewhere",
+    "healthy_reenqueue_loop_clears_affinity"
+  ],
+  "status": "done",
+  "done_by": "F91",
+  "notes": "A placement livelock bounded by a 40-deferral budget and a staleness window; a fairness/termination-measure argument, not a safety invariant. F91: sibling Runs reset the shared per-Workflow count, so the budget never ran out; per-Run counts now, termination proved in PinnedDeferralBudget.lean."
+}

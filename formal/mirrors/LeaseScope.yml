@@ -1,0 +1,32 @@
+models:
+- model: LeaseScope.lean
+  mirrors:
+  - path: app/models/permission_lease.rb
+    owner: PermissionLease
+    method: available?
+    sha: 48d4a570cbe656e2
+  - path: app/models/permission_lease.rb
+    owner: PermissionLease
+    method: consume!
+    sha: 90612a7b158c7c11
+  - path: app/models/permission_lease.rb
+    owner: PermissionLease
+    method: uses_remaining?
+    sha: 0b679c9befe0d351
+  - path: app/models/permission_lease/duration.rb
+    owner: Invocation
+    method: available?
+    sha: 8cee00f78d060ca3
+  - path: app/models/permission_lease/duration.rb
+    owner: ChatSessionScope
+    method: available?
+    sha: 1011fb120747efe5
+  - path: app/models/permission_lease/duration.rb
+    owner: JobScope
+    method: available?
+    sha: a5271858aaa0b998
+  conformance:
+    mode: pending
+    note: available is a pure predicate over (revoked, expiry, uses, effects, duration
+      instance, call); a fixture over small leases and calls comparing PermissionLease#available?
+      (constraints left empty, as the model omits them) and consume! would cover it.

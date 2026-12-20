@@ -1,0 +1,20 @@
+{
+  "id": "terminal-states-absorbing",
+  "area": "concurrency",
+  "title": "Finished Runs, Steps, Workflows and WorkUnits only reopen through sanctioned paths that restore their invariants",
+  "kind": "history",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "update_columns resurrection: DeferredPhaseResume#revive_cancelled_tail_after! (deferred_phase_resume.rb:61), #reactivate_terminal_unit_for_active_workflow! (54, no LockConflict rescue), RunCompletionReconciler#revive_terminal_cleanup_step! / force_success_after_terminal_race!, WorkflowWorkspaceRecovery#requeue!, RetryFailedStepEnqueuer (433-440), repair_executor.rb ~552/907; WorkUnit#mark_running!/block!/unblock! have no terminal guard",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "terminal_cleanup_cancelled_retry_recovers",
+    "zombie_terminal_unit_orphaned_run"
+  ],
+  "status": "done",
+  "done_by": "UnitReentry.lean · StepReopen.lean · terminal_reopen_writes_spec · work_unit_workflow_ownership_spec · F38 · F197",
+  "notes": "Theorem: terminal -> non-terminal only via a Reopen event that re-establishes lock and intent invariants. D1 makes unit re-entry intentional, but the other edges are unchecked. WorkUnit half done: block!/unblock! do re-enter a finished unit as blocked/queued without its locks (UnitReentry.lockless_reentry; AutoRetryBackoff takes its locks first, backoff_reentry_locked), but the only writer of a running unit is mark_running!, which acquires every key or raises, so RunningHoldsLocks survives re-entry from any state (step_preserves, reentry_runs_only_locked). The architecture spec now fails on any WorkUnit state write outside WorkUnit's own transitions. Step/Run/Workflow half (F197): a Prism scan of every column write of `state` whose value is not a literal terminal state (spec/architecture/terminal_reopen_writes_spec.rb) closes the list of reopen paths. Workflows reopen only through the AASM `reopen` event (guarded by latest_for_job?, re-entering the unit through mark_running!); Runs are only forced to succeeded. Steps reopen from cancelled to queued on exactly four paths (RunCompletionReconciler cleanup revival, ReviveCleanupCancelledStep, ReopenCancelledRetryUntilBarrier, DeferredPhaseResume tail walk). StepReopen.after_safe proves each reopens only a cancelled Step with no Run whose outcome counts, under a live Workflow, outside a grade loop a restart superseded. F197 was the counterexample: none checked supersession, so a restart's old collector could be revived beside the new loop."
+}

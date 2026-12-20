@@ -1,0 +1,18 @@
+models:
+- model: ValidationReuse.lean
+  mirrors:
+  - path: app/services/landing_validation_cache.rb
+    owner: LandingValidationCache
+    method: self.reusable_for?
+    sha: ce0e27bd6115bca9
+  - path: app/services/landing_validation_cache.rb
+    owner: LandingValidationCache
+    method: self.stale_reason
+    sha: d49146813d79939c
+  conformance:
+    mode: pending
+    note: okAfter is a pure per-identity decision over (cached, current, legacy allowed);
+      a fixture recording validation artifacts with present or missing base ref, base
+      SHA and fingerprints and calling reusable_for? with known or unknown current
+      values would cover it (base tree equality and MAX_AGE staleness outside the
+      model).

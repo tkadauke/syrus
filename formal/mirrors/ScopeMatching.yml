@@ -1,0 +1,24 @@
+models:
+- model: ScopeMatching.lean
+  mirrors:
+  - path: app/services/permissions/policy_rule.rb
+    owner: PolicyRule
+    method: match_status
+    sha: 1afad3d2dbd26d51
+  - path: app/services/permissions/policy_rule.rb
+    owner: PolicyRule
+    method: constraint_satisfied?
+    sha: 3768ff3e072d548f
+  - path: app/services/permissions/policy_rule.rb
+    owner: PolicyRule
+    method: token_prefix?
+    sha: bd431f4c58e1e31a
+  - path: app/services/permissions/resource_scope_schema.rb
+    owner: ResourceScopeSchema
+    method: compare
+    sha: 305f51787e8981f0
+  conformance:
+    mode: pending
+    note: Pure predicates; a fixture over token lists for token_prefix? and over small
+      set-valued scopes (with a set-inclusion compare callback) for match_status's
+      scope part would compare tokenPrefix and scopeMatches.

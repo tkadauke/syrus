@@ -30,7 +30,7 @@ deleted, is [formal/PLUGINS.md](../../../formal/PLUGINS.md).
   a named blocker under stated fairness assumptions (`ApprovedProgress.lean`),
   and that automatic retries under a fixed failure classification stop, with a
   ranking function (`RetryTermination.lean`).
-- **The coverage inventory**, `formal/coverage/coverage.json`: every reconciler
+- **The coverage inventory**, `formal/coverage/items/*.json`: every reconciler
   issue kind and engine property, with whether it is proved, partly proved, or
   by design.
 
@@ -39,12 +39,12 @@ deleted, is [formal/PLUGINS.md](../../../formal/PLUGINS.md).
 | Check | Where | Fails when |
 |---|---|---|
 | The proofs build | `bin/check-formal`, run by formal CI (`.github/workflows/formal-ci.yml`) and by the `formal` grader in `.syrus.yml` on any change under `formal/` or `plugins/*/formal/` | a proof or counterexample no longer holds, a proof uses `sorry` or `admit`, or a committed fixture is no longer what its model answers |
-| Drift detection | `spec/architecture/formal_mirrors_spec.rb`, `formal/mirrors.yml` and each plugin's `formal/mirrors.yml` | a method, constant, or Go/TypeScript function a model mirrors changed |
-| Inventory of models | `spec/architecture/formal_model_inventory_spec.rb` | a Lean file is in no `mirrors.yml` (as a model or as infrastructure), a model mirrors nothing, or more models are `pending` than before |
+| Drift detection | `spec/architecture/formal_mirrors_spec.rb`, `formal/mirrors/*.yml` and each plugin's equivalent directory | a method, constant, or Go/TypeScript function a model mirrors changed |
+| Inventory of models | `spec/architecture/formal_model_inventory_spec.rb` | a Lean file has no per-model manifest (or infrastructure declaration), a model mirrors nothing, or more models are `pending` than before |
 | Conformance | `spec/formal/`, `formal/fixtures/`, `spec/services/work_engine/lean_oracle_conformance_spec.rb` | the Ruby and the model answer differently on the same input |
 | Inventory completeness | `spec/architecture/formal_coverage_completeness_spec.rb` | the reconciler emits an issue kind the coverage inventory lacks, or the inventory names one it no longer emits |
 | Row-lock order | `spec/support/lock_order.rb`, `lib/syrus/lock_order.rb` | a transaction takes row locks out of `Syrus::LockOrder::MODELS` |
-| Production alarms | `Invariants::ProvedUnreachable` in the invariant monitor (every 15 minutes), `bin/rails formal:alarms` | an issue kind marked `"expected": "never"` in `coverage.json` occurred in production |
+| Production alarms | `Invariants::ProvedUnreachable` in the invariant monitor (every 15 minutes), `bin/rails formal:alarms` | an issue kind marked `"expected": "never"` in its coverage item occurred in production |
 
 A mirror names Ruby by file, innermost class or module (a `Name = Data.define
 do` block counts as `Name`), and method (`self.` for singleton methods) or
@@ -74,14 +74,14 @@ go down.
   code changed a decision the model relied on (fix the code, or decide the new
   behaviour is intended and update the model).
 - **A Lean file is not in the inventory:** add it to its package's
-  `mirrors.yml` with what it mirrors and a conformance block, or under
+  `mirrors/<Model>.yml` with what it mirrors and a conformance block, or under
   `infrastructure:` with a note if it mirrors no code.
 - **An issue kind has no inventory entry:** add an item naming it, and ask
   whether the state can be made unreachable instead of repaired.
 - **A proved-unreachable state occurred:** the invariant monitor opens a
   `proved_unreachable` episode. A proof's assumption is wrong or a model has
   drifted somewhere the checks above cannot see; find which, and record it in
-  `formal/FINDINGS.md`.
+  a new file under `formal/findings/`.
 
 Shell scripts (the desktop uninstaller, parts of the channel isolation) and
 ActiveRecord macros (validations, AASM declarations, callbacks given as

@@ -1,0 +1,17 @@
+models:
+- model: WorkerEvidence.lean
+  mirrors:
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: solid_queue_execution_live?
+    sha: bcac77151207aa37
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: solid_queue_jobs_for_run
+    sha: 6c4876843304b38c
+  conformance:
+    mode: pending
+    note: A pure decision over (queue claims with root Run and liveness, Run states,
+      workflow membership, distributed flag); a fixture over small claim sets with
+      a stubbed solid_queue snapshot would compare solid_queue_execution_live? with
+      the model's after.

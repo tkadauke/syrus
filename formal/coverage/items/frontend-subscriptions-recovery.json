@@ -1,0 +1,17 @@
+{
+  "id": "frontend-subscriptions-recovery",
+  "area": "frontend",
+  "title": "Route changes, optimistic acknowledgement, hidden tabs and reconnects converge",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "appEvents and inFlightComposerDraftStore",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M19",
+  "notes": "Events key on their own identifiers; acknowledgement matches chat and key; hidden-tab invalidations flush on visibility; reconnect staleness is bounded by staleTime."
+}

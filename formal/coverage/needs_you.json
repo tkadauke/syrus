@@ -1,0 +1,718 @@
+[
+  {
+    "id": "NY1",
+    "item": "review-evidence-matches-head",
+    "title": "Which commits may follow required reviews without a re-review?",
+    "context": "The barrier only tracks implement/respond. In the initial Workflow the grade loop (format, generate) runs after the review loops, so a formatter or generator commit is pushed without any review having seen it. Landing Workflows have no review gates at all, so landing_fix (an agent editing code after approval) and agent conflict resolution during rebases land without review.",
+    "options": [
+      "A. Mechanical commits (format, generate) are trusted; agent-authored commits after review (landing_fix, agent rebases) must be re-reviewed before landing.",
+      "B. Everything that moves HEAD after review requires re-review (strictest; formatter changes would trigger review rounds).",
+      "C. Today's behavior is intended: reviews cover the implementation, graders cover later fixes. Document it and record it as by design."
+    ],
+    "recommendation": "A. Mechanical steps are deterministic and already gated by graders; agent edits after approval are exactly what the barrier exists to catch. Lean then proves 'the last agent-authored commit was reviewed' for every push.",
+    "decision": "C (2026-11-20): agentic changes after approval are fine; they only happen as part of fixes and rebases. Recorded as by design."
+  },
+  {
+    "id": "NY2",
+    "item": "epic-wide-workflow-conflict",
+    "title": "Should Epic-wide work wait for running member work, or preempt it?",
+    "context": "Merge trains and stack rebases are Epic-wide. Today an Epic-wide Workflow starts as long as no other Epic-wide Workflow is active, even while a member Job's own Workflow is running; the reconciler then cancels the member's running work (6 times in the production sample). For a stack rebase that means rebasing branches an agent may be writing to, and the cancelled member is not automatically relaunched (see 'A Job cancelled to make room for an Epic-wide Workflow is never restarted').",
+    "options": [
+      "A. Epic-wide work waits: it gets a start block until no member Workflow in the Epic is active, like members already wait for it. No preemption, nothing to relaunch.",
+      "B. Epic-wide work preempts: keep cancelling member work, but cancel it before starting (not via the reconciler afterwards) and relaunch every victim when the Epic-wide Workflow finishes.",
+      "C. Keep today's behavior."
+    ],
+    "recommendation": "A. Waiting is the only option that never discards running agent work, it needs no relaunch bookkeeping, and EpicWide.lean shows it keeps the Epic exclusive under every interleaving. A stack rebase is rarely urgent enough to justify killing an implementation mid-run.",
+    "decision": "Both directions wait (2026-11-20): Epic-wide work waits until every member is idle, and member work waits until the Epic is idle. No preemption."
+  },
+  {
+    "id": "NY3",
+    "item": "single-live-executor",
+    "title": "Should Run execution be fenced by an attempt token?",
+    "context": "When a worker looks dead (stale heartbeat), recovery puts the same Run back to queued and another worker picks it up. If the original process was only stalled (long GC, network partition, laptop sleep), it can resume and continue: commit, push, call GitHub. Nothing tells it that it no longer owns the Run. The new pre-merge check (F12) only catches cancelled/finished Runs, not requeued ones.",
+    "options": [
+      "A. Add an attempt counter to Run, incremented on every requeue/claim; the executor records the value it claimed and ensure_run_still_active! (already called before agent work and merges) also fails when the counter moved. Cheap, closes the gap at existing checkpoints.",
+      "B. A full lease with expiry and renewal checked before every external side effect (push, GitHub API, workspace writes).",
+      "C. Accept the risk: rely on the heartbeat threshold and the merge call's expected_sha fence."
+    ],
+    "recommendation": "A. It reuses the checkpoints that already exist and turns a stalled executor's next side effect into a clean RunEndedExternally stop. Needs a migration (one integer column), hence the question.",
+    "decision": "A (2026-11-20): an attempt counter on Run, checked at the existing ensure_run_still_active! checkpoints."
+  },
+  {
+    "id": "NY4",
+    "item": "terminal-workflow-active-descendants",
+    "title": "What should happen to a failed Workflow's queued tail?",
+    "context": "Workflow#fail! deliberately keeps the downstream queued Steps (cancelling only orphan Runs) so 'Retry from failed step' can continue through them. The reconciler treats exactly that as abnormal and cancels the tail about a minute later (~127 repairs/week). Retry only revives cancelled Steps with no Runs, but fail! has already cancelled the queued Runs on parallel grader Steps, so a tail the reconciler cancelled is partly unrevivable. The two intents contradict each other; production recovered, with churn, through other retry paths.",
+    "options": [
+      "A. A failed Workflow keeps its queued tail: the reconciler stops cancelling queued Steps of failed Workflows (it still cancels active Runs, which fail! already does). Invariant: terminal ⇒ no active Runs; failed ⇒ only dormant queued Steps.",
+      "B. fail! cancels the tail itself, and Retry revives every cancelled downstream Step (including those with cancelled Runs). Invariant: terminal ⇒ no active descendants.",
+      "C. Keep both as they are."
+    ],
+    "recommendation": "A. It matches the documented intent of fail!, needs no change to Retry, removes ~127 repairs a week, and still gives a provable invariant (no live Runs under a terminal Workflow). B is cleaner on paper but makes Retry responsible for reconstructing state it currently simply keeps.",
+    "decision": "A (2026-11-20): a failed Workflow keeps its queued tail; the reconciler stops cancelling queued Steps of failed Workflows and still cancels active Runs."
+  },
+  {
+    "id": "NY5",
+    "item": "terminal-parent-active-children",
+    "title": "May a landing-validation prefetch outlive the landing that started it?",
+    "context": "LandingValidationPrefetcher starts a child validation WorkUnit for the next landing on top of the current landing's result, once the current landing's graders pass; when it finishes, LandingValidationCache lets the next landing reuse it. The reconciler treats any active child of a finished parent as abnormal and cancels it (reconciler_spec asserts this for a succeeded auto_merge parent). In production 6 of the 7 cancellations were prefetches whose parent had just landed successfully -- the case the prefetch exists for -- so the next landing re-validated from scratch.",
+    "options": [
+      "A. Yes, if the parent succeeded: the reconciler leaves a succeeded parent's LandingValidationChild children alone (it still cancels children of a failed or cancelled parent, whose base never landed). Invariant: a terminal parent's active children are exactly validation prefetches of a succeeded landing.",
+      "B. No: keep cancelling, and instead have the prefetcher re-parent the child to the next landing's unit (or to no parent) once the parent succeeds, so the state never arises.",
+      "C. Keep the current behaviour; prefetches only pay off when they finish before their parent."
+    ],
+    "recommendation": "A. It is the smallest change, keeps the prefetch's value in exactly the case it is built for, and still cancels prefetches whose base did not land. B is cleaner structurally but moves ownership logic into the prefetcher and the landing queue.",
+    "decision": "A (2026-11-20): a succeeded parent's landing-validation prefetch children may keep running; children of a failed or cancelled parent are still cancelled."
+  },
+  {
+    "id": "NY6",
+    "item": "queued-job-after-cancelled-workflow",
+    "title": "After the current attempt is cancelled, is the Job failed or queued?",
+    "context": "When a running Job's current Workflow is cancelled (operator stop, cancel_stale_work, a chain cascade), JobLifecyclePropagation.cancel! marks the Job failed: 'Retry or Close'. A minute later the reconciler's Job-state plan sees [failed, latest cancelled] and moves the Job to queued, so that a stale failed pill does not suggest a current failure. For a deliberate cancellation nothing relaunches the Job, so it ends up queued with no work behind it, and a queued Job reads as 'waiting to run'. Production: JOB-9436 after an operator's stale-work repair. The two rules cannot both stand (Agreement.cancel_rules_disagree).",
+    "options": [
+      "A. failed is right: the reconciler stops lifting [failed, cancelled] when the cancellation was deliberate (the existing DELIBERATE_CANCELLED_WORKFLOW_REASONS list), and keeps lifting it for cascade and conflict cancellations that are relaunched.",
+      "B. queued is right: cancel! itself returns a running Job to queued, and the Job page shows 'cancelled — nothing scheduled' for a queued Job with no work.",
+      "C. A new resting state (e.g. stopped) for an operator-stopped attempt."
+    ],
+    "recommendation": "A. failed already means 'needs an operator decision', which is exactly the situation after a deliberate stop, and the deliberate-reason list it reuses already exists for the relaunch repair. B makes queued ambiguous, and C is a new state for a rare case.",
+    "decision": "A: failed is right; the Job-state plan no longer lifts [failed, cancelled] when the cancellation was deliberate (DELIBERATE_CANCELLED_WORKFLOW_REASONS), and still lifts cascade and conflict cancellations that are relaunched."
+  },
+  {
+    "id": "NY7",
+    "item": "urgent-blocked-landing-slot",
+    "title": "Should a landing that is blocked before its first Run ever hold the repository landing slot?",
+    "context": "The repository landing slot is the mutex every landing path checks. A landing WorkUnit takes it at creation, before its gates run. WorkUnit#block! gives it back only for an allowlist (no_capable_worker, ci_repair_disabled, and urgent_job_active before the first Run). Any other pre-start block keeps it. A manual pause is the clear case: pausing a Job whose landing Workflow has not run yet holds the slot for the whole repository until someone unpauses it. The coverage history records three production starvations, each fixed by adding one more reason to the list. Resume already re-acquires a surrendered slot before the unit can start, so surrendering never breaks mutual exclusion; the cost is that the surrendering landing can be overtaken in the queue.",
+    "options": [
+      "A. Never: any block before the first Run surrenders the slot; resume re-acquires it (queue order then decides who lands first).",
+      "B. Keep the allowlist and add manual_pause and provider_availability (the indefinite ones).",
+      "C. Keep the current behaviour."
+    ],
+    "recommendation": "A. It replaces the allowlist that has starved production three times with a structural rule, and it costs nothing in mutual exclusion because resume already re-acquires; losing queue position while blocked matches how the queue already treats blocked Jobs (they do not hold it either).",
+    "decision": "A: any block before a landing's first Run surrenders the repository landing slot; the Workflow's start and resume_for_workflow! re-acquire it."
+  },
+  {
+    "id": "NY8",
+    "item": "dependencies-respected",
+    "title": "Should retrying a failed dependent re-check its dependencies first?",
+    "context": "A Job only starts when its dependencies are satisfied for execution: StepDispatcher.start_workflow start-blocks it with dependency_failed (or dependency_approval_withdrawn) otherwise. A retry of a failed step reopens the existing Workflow in place (RetryFailedStepEnqueuer, used by AutoRetryJob, the Retry button and the reconciler) and never passes through start_workflow. So if dependency A was approved when dependent D started, D then failed, and A's approval was withdrawn or A failed, D's retry runs on the base the start funnel would now refuse. Rare, and not observed in production.",
+    "options": [
+      "A. Re-check: RetryFailedStepEnqueuer refuses with the same dependency result the start funnel uses (reported as a wait, so auto-retry reschedules instead of giving up), and the operator's override still bypasses it.",
+      "B. Keep: a retry continues an attempt that already started legitimately; dependency regressions are handled when the dependent lands (the landing queue checks dependencies again).",
+      "C. Re-check only for automatic retries; an operator's explicit Retry proceeds."
+    ],
+    "recommendation": "B, narrowly. The landing queue re-checks dependencies before anything merges, so the worst case is wasted work on a base that may come back, not a wrong merge; A changes retry semantics for a case not seen in production. Revisit if it shows up.",
+    "decision": "B: keep. A retry continues an attempt that started legitimately; the landing queue re-checks dependencies before anything merges, so a regressed dependency costs wasted work, not a wrong merge."
+  },
+  {
+    "id": "NY9",
+    "item": "classifier-executor-agreement",
+    "title": "Should every registered MCP tool carry the authorization layer from registration, instead of from whichever path first serves it?",
+    "context": "Capability authorization (Mcp::Tools::AuthorizationSupport::ToolDispatch, which runs ScheduledAuthorization, coworker approval and actor approval) is prepended onto a tool class lazily by Mcp::Sidecar.authorize_tool, called separately by the stdio sidecar, the daemon's chat route and now (F47) the daemon's workflow route. F47 was a permission bypass because one of those paths forgot it: scheduled runs skipped the owner's rules for patch_workflow and read_artifact in persistent mode, the default. F46 was the same lazy-prepend design making wrapper order depend on process history. Any future path that serves a tool without one of the three wrappers reopens the hole silently.",
+    "options": [
+      "A. Install at registration: McpToolRegistry applies authorize_tool when a tool is registered (core and plugin providers), and an architecture spec asserts every registered tool class carries the layer; the per-path calls become no-ops.",
+      "B. Keep per-path installation and add an architecture spec that every serving path (stdio sidecar, daemon chat, daemon workflow, plugin tool sets) calls authorize_tool.",
+      "C. Keep as is after F47."
+    ],
+    "recommendation": "A. It makes the guarantee structural instead of a convention every new serving path must remember, which is exactly how F47 happened; the layer is already idempotent and context-driven, so tools that need no gating pass straight through.",
+    "decision": "A: every registered tool carries the authorization layer from registration (McpToolRegistry#entry), enforced by spec/architecture/mcp_tool_authorization_spec.rb; the layer fails closed with a tool error when it cannot build the call's context."
+  },
+  {
+    "id": "NY10",
+    "item": "landing-merges-onto-validated-base",
+    "title": "Should auto-merge refuse to merge when no validated base was recorded?",
+    "context": "Before calling GitHub's merge, auto-merge compares the live base head with job.mergeability_base_sha, the base the mergeability preflight recorded before the landing graders ran. F49 made an unreadable live base defer instead of merging. A blank recorded base still skips the check and merges. The preflight records the PR's base from GitHub's payload on every landing, so a blank value means GitHub sent no base SHA, or the Job reached auto_merge without a preflight. Not observed in production.",
+    "options": [
+      "A. Fail closed: a blank recorded base defers landing for a re-check, like an unreadable live base, so the next preflight records it.",
+      "B. Keep: a blank recorded base means there is nothing to compare, and the landing validation manifest still binds the head SHA.",
+      "C. Compare with the manifest's base_sha instead of the Job column, and fail closed when both are blank."
+    ],
+    "recommendation": "A. It closes the last path in the check that merges without knowing the base, at the cost of one deferral in a state that should not occur. C is better long-term but changes which record is authoritative.",
+    "decision": "A (2026-11-21): a blank recorded validated base defers landing for a re-check, like an unreadable live base."
+  },
+  {
+    "id": "NY11",
+    "item": "auto-retry-bounded",
+    "title": "Should the in-place step retry budget be per Step or per Job?",
+    "context": "worker_died and git_transport_transient failures on deterministic Steps (graders, mechanical steps) are retried in place by Runs::LifecyclePropagation. That path counts only attempts on the same Step's Runs, while the reconciler's retry repair counts every attempt of the Job with the same provider and classification. In-place attempts do count against the job-wide budget, so the reconciler cannot add more after a Step exhausts its own, but each Step gets a fresh in-place budget. A GitHub outage during a 100-grader landing fan-out can therefore schedule up to 3 delayed retries per grader (300 for one classification) instead of 3 for the Job. Bounded, and introduced three days ago without a stated rationale; not observed in production.",
+    "options": [
+      "A. Keep per Step: fan-out graders fail independently, and a per-Job budget would let one flaky grader exhaust retries for its siblings.",
+      "B. Per Job for git_transport_transient, per Step for worker_died: a transport outage affects every Step alike, so one job-wide budget is enough, while worker loss is per host.",
+      "C. Per Job for both, matching the reconciler."
+    ],
+    "recommendation": "B. A transport outage is one event, and the job-wide count already exists (budget_scope_for); worker_died keeps its higher per-Step limit, where independence is real.",
+    "decision": "A (2026-11-21): keep the per-Step in-place budget. Infrastructure failures should fail work as rarely as possible while runaway loops stay bounded; each Step's budget is bounded (step_bound) and in-place attempts still count against the job-wide reconciler budget."
+  },
+  {
+    "id": "NY12",
+    "item": "plugin-capabilities-pass-evaluator",
+    "title": "Should a plugin tool be able to declare approval_effect for itself?",
+    "context": "A tool marked approval_effect skips the generic 'ask' approval because its only mutation is creating the owner's real confirmation card (documented in the Coworkers docs); policy is still evaluated and a deny still refuses it. For core tools the flag is set in McpToolRegistry, or derived when the tool is a registered pending action. A plugin's tool-set definition can also set approval_effect: true (Mcp::CoworkerToolCatalog), and nothing checks that such a tool really creates a confirmation card, so a plugin tool could declare it and run on 'ask' with no confirmation. Today only the Coworkers plugin's own spawn-chat tools use it, and they do create cards. DOC-44: 'Plugin-contributed capabilities cannot bypass the evaluator.'",
+    "options": [
+      "A. Honour approval_effect only for core-registered tools and tools that are registered pending actions; a plugin definition's flag is ignored unless the plugin registers the pending action it creates.",
+      "B. Keep honouring plugin declarations, and add a contract spec that every tool declaring approval_effect returns a pending action when invoked.",
+      "C. Keep as is: plugins are trusted code reviewed like core."
+    ],
+    "recommendation": "A. It makes the exemption derived rather than declared, the same way pending-action tools already are, and costs nothing for today's tools (the spawn-chat tools can register their pending actions).",
+    "decision": "A, and check it (2026-11-21). Implementation detail pending: the only plugin tools that declare approval_effect (the Coworkers spawn tools) create their card themselves, through AuthorizationSupport.pending_coworker_plugin_approval, with normalized arguments. Requiring a registered pending action means giving those tools pending-action classes; letting the generic layer create the card instead risks a second card on the approved re-run, because the arguments differ. Needs a choice between the two. Follow-up answered A (2026-11-22, answered on the lean-plan site): give the Coworkers spawn tools pending-action classes, so approval_effect is derived from a registered pending action. Implemented as F108."
+  },
+  {
+    "id": "NY13",
+    "item": "plugin-contribution-callable",
+    "title": "Should a runtime database error make disabled plugins' providers callable?",
+    "context": "Syrus::PluginRegistry.providers_for reads plugin enablement from PluginRecord. On any ActiveRecord error it returns every registered plugin's providers, disabled and unhealthy ones included (pinned by 'returns all plugins when the database is unavailable'). That exists so asset precompile and boot work before the database does. At runtime the same rescue turns a transient error (a lock-wait timeout, a dropped connection) into every disabled plugin's contribution being callable for that call: an execution backend, an approval provider, a repository content provider. PluginRegistry.health falls back the same way.",
+    "options": [
+      "A. Fall back to the last enablement set this process read successfully; return every plugin only when none was ever read (precompile, first boot).",
+      "B. Fail closed at runtime: no plugin providers on a database error, keep the all-plugins fallback only when no database is configured.",
+      "C. Keep as is."
+    ],
+    "recommendation": "A. It keeps precompile and boot working, keeps a running instance's behaviour stable through a blip, and never activates a plugin the operator disabled. B is safer still but turns a transient error into every plugin vanishing for that call.",
+    "decision": "Retry until there is a definite answer (2026-11-21): never treat installed plugins as enabled. Implemented as F69: defaults for a missing database or table, every plugin only for an asset build, otherwise retried and then EnablementUnavailable; the Installer keeps its effects when enablement cannot be read."
+  },
+  {
+    "id": "NY14",
+    "item": "plugin-disable-recovery",
+    "title": "Should an enabled but unhealthy plugin keep its kinds installed for work already in flight?",
+    "context": "KindRegistry installs kinds from PluginRegistry.providers_for(:workflow_kinds), which keeps only enabled and healthy plugins. A plugin that turns degraded, failed or incompatible after boot (a broken dependency, which F60 now propagates; a failed load after an upgrade) loses its trigger and step kinds with no disable action to guard. Its queued or running workflows then raise WorkDefinitions::UnknownKind on cancellation cascades, and their step handlers no longer resolve. F61 only guards operator disables.",
+    "options": [
+      "A. Keep the kind metadata (entries and WorkDefinition) of every installed plugin resolvable for existing rows, and let only new work require an enabled and healthy owner. Unhealthy work then fails closed when it next tries to start a step, but can always be cancelled.",
+      "B. Have the reconciler cancel active work whose kind is no longer installed, with a clear 'plugin unavailable' reason.",
+      "C. Keep as is: an unhealthy plugin's in-flight work stays stuck until it is healthy again."
+    ],
+    "recommendation": "A. Cancellation and display need only metadata, not the plugin's code paths. It matches F61's create-only validation, and it keeps the 'withheld providers are never called' rule for anything that starts work. B loses work that a plugin fix would have resumed.",
+    "decision": "A (2026-11-21). Implemented as F74: existing rows resolve their definition from the installed plugin whatever its state (WorkDefinitions.for_existing), or the neutral Unavailable; launches still need an enabled and healthy owner."
+  },
+  {
+    "id": "NY15",
+    "item": "plugin-missing-contribution-defaults",
+    "title": "Should Coding Mode `!` shell commands be contained when contained chat execution is required?",
+    "context": "Under contained_chat_execution: required, ChatTurnJob runs the chat agent through a fail-closed ChatWorkloadPolicy, so no agent process runs on the worker. ChatShellCommandExecutor::Coding runs the operator's `!` commands through ProcessRunner with no workload policy, so they still run on the worker host, in the persistent ChatWorkspace checkout the contained agent writes to. An `!npm test` or `!bin/rspec` therefore executes code the contained agent wrote, outside the container.",
+    "options": [
+      "A. Attach ChatWorkloadPolicy to Coding Mode `!` commands too, so under required they run in the container or fail with 'no execution backend'.",
+      "B. Keep `!` commands on the worker (the operator typed them), and say so in the contained-chat setting's help text.",
+      "C. Keep as is."
+    ],
+    "recommendation": "A. The containment boundary is about where agent-influenced code executes, and the checkout is agent-written. Under 'preferred' nothing changes, because an unavailable backend still falls back to the worker.",
+    "decision": "New option (2026-11-21): when containment is required, Coding Mode ! commands are disabled with an explanation. Implemented: 403 containment_required with a translated explanation, refused again at run time, Local Mode unaffected."
+  },
+  {
+    "id": "NY16",
+    "item": "plugin-purge-ownership",
+    "title": "Drop the two orphaned operator briefing tables?",
+    "context": "db/schema.rb declares operator_briefing_review_findings and operator_briefing_workflow_notable_changes, but no migration creates them and no code uses them. The removed detector pipeline wrote them, and its removal edited the original migration instead of adding a drop. A later schema dump copied them back. Fresh installs build them from schema.rb, databases that ran the original migration still hold their rows, and PluginPurge can never remove them. A drop migration deletes whatever rows production still has.",
+    "options": [
+      "A. Add an idempotent operator_briefing migration that drops both tables (drop_table ..., if_exists: true) and remove them from schema.rb and the spec's pending list.",
+      "B. Only remove them from schema.rb, so fresh installs stop creating them, and leave existing databases alone.",
+      "C. Keep as is."
+    ],
+    "recommendation": "A. The rows came from a pipeline that no longer exists and nothing reads them. B alone comes back the next time someone dumps the schema from a database that still has the tables, which is how they came back the first time.",
+    "decision": "A (2026-11-21): delete the leftovers. Implemented: an idempotent drop migration in operator_briefing, both removed from schema.rb, and no pending list in the spec."
+  },
+  {
+    "id": "NY17",
+    "item": "plugin-fleet-admission",
+    "title": "How should a worker without a plugin handle a Run of that plugin's step kind?",
+    "context": "Workers heartbeat their plugin-set digest and plugin list, but routing (RunQueueResolver) ignores them, and no work records the plugin set it needs. During a fleet plugin rollout, or for a fleet installation limited to some roles, a worker that lacks the plugin can claim a Run of the plugin's step kind. RunJob then raises in Steps.handler_for, and the step fails terminally, even though a worker that has the plugin could run it. Bundled plugins are unaffected: they load everywhere and declare no roles.",
+    "options": [
+      "A. Treat the owning plugin as a placement requirement: RunQueueResolver asks for a live worker whose heartbeat lists the plugin that contributes the step kind, and otherwise blocks the start as no_capable_worker, the same way an OS or toolchain requirement does.",
+      "B. In RunJob, when the step kind is unknown on this process but known to the instance, release the Run back to the queue with a bounded deferral instead of failing it, and fail only once no live worker reports the plugin.",
+      "C. Keep as is: a fleet plugin rollout can fail in-flight steps of that plugin's kinds."
+    ],
+    "recommendation": "A. It reuses the existing capability-routing contract and the no_capable_worker diagnosis, so a blocked start explains itself. B is smaller, but it spins on a worker that will never have the plugin.",
+    "decision": "Prevent it (2026-11-21). Implemented as F73: a worker that does not provide a step's kind hands the Run back (30 s, up to 20 times) instead of failing it, and an unknown kind's Step can fail cleanly. Per-plugin queue routing, which would avoid the hand-backs, is a larger change and not done. Follow-up answered B (2026-11-22, answered on the lean-plan site): per-plugin queue routing is not needed now; the F73 hand-back is enough until plugins are installed on only part of the fleet."
+  },
+  {
+    "id": "NY18",
+    "item": "plugin-contribution-callable",
+    "title": "Should the Host API give plugins the enabled-and-healthy plugin set?",
+    "context": "Two bundled plugins resolve their own contributions by reading manifests: ConnectedAccounts::ProviderRegistry (OAuth provider declarations, which need the contributing plugin's name) and PluginRuntime::DesiredServiceCollection (supervised services). Both filter with manifest.enabled? only, so a degraded or failed contributor's OAuth provider or service stays active. That is the gap F62 and F66 closed in core. The declared Host API (lib/syrus/host/public_apis.rb) promises register, providers_for and extension_point? on PluginRegistry, and says health is not promised, so the plugins cannot apply the core rule themselves.",
+    "options": [
+      "A. Add a public PluginRegistry.active_plugins (manifests that are enabled and healthy, the providers_for set) to the Host API, and switch both registries to it.",
+      "B. Add a public providers_with_owner_for(point) that returns [plugin_name, provider] pairs from the health-aware hosted path, and have both registries use that instead of reading manifests.",
+      "C. Keep as is: plugin-side registries own their own filtering."
+    ],
+    "recommendation": "B. It keeps plugins out of manifest internals and makes the health rule impossible to forget, because there is no enabled-only path left to reach for. A adds a second public notion of 'enabled'.",
+    "decision": "B (2026-11-21): add one. Implemented as F72: public PluginRegistry.providers_with_owner_for on the health-aware hosted path; Connected Accounts and Plugin Runtime use it."
+  },
+  {
+    "id": "NY19",
+    "item": "frontend-sequence-gap",
+    "title": "What should the client guarantee when an app event is genuinely lost?",
+    "context": "When the client sees a sequence gap on the user channel (10, then 12), it refreshes only the queries of the event after the gap (recoverEventResourceContinuity). The lost event's resource is unknown, so it stays stale until an unrelated reconnect, focus refetch or later event. F67 now applies late deliveries, so a gap that closes on its own needs no recovery at all. Only a sequence that never arrives needs one.",
+    "options": [
+      "A. Wait a short grace period (about 2s) for the missing sequences to arrive late. Any still missing then triggers recoverAppEventContinuity, the reconnect sweep of active continuity queries, which defers for hidden tabs as it already does.",
+      "B. Keep a short replayable server-side event window per user and request the missing range on a gap.",
+      "C. Keep the targeted refresh, and state the weaker guarantee: the stale resource converges on the next reconnect or focus refetch."
+    ],
+    "recommendation": "A. It needs no server change and sweeps only on a genuine loss. revision_gap_recoveries already measures how often that happens, so the cost is visible before and after. B is the strongest option, but it adds server state and a new endpoint.",
+    "decision": "A (2026-11-21): wait about 2 s for late deliveries, then sweep. Implemented as F71."
+  },
+  {
+    "id": "NY20",
+    "item": "frontend-scoped-events",
+    "title": "Should an open Job subscription stop when the user loses access to the Job?",
+    "context": "JobChannel authorizes with Job.visible_to only when a client subscribes, and then streams from one shared job_resource:<id> stream. Removing a user's repository membership, or narrowing Job visibility, does not end open subscriptions. Until the tab reconnects, that user keeps receiving the Job's Workflow, Step and Run field patches (state, timestamps, PR title, summary, cost). ChatChannel does not have this problem after F68, because it uses per-user streams whose recipients are recomputed on each broadcast.",
+    "options": [
+      "A. Move JobChannel to per-user streams like ChatChannel, with recipients recomputed from Job.visible_to on each broadcast. This costs one visibility query per Job broadcast.",
+      "B. Keep the shared stream, but have every membership or visibility change disconnect that user's open JobChannel subscriptions (ActionCable remote_connections), so they must re-authorize.",
+      "C. Accept it: visibility revocation takes effect on the next reconnect, and the patches carry no secrets."
+    ],
+    "recommendation": "B. It keeps the shared stream, which matters because Job events are the high-churn ones, and makes revocation immediate at the single place access changes. A is simpler to reason about, but it multiplies the cost of every Job broadcast.",
+    "decision": "Prevent it (2026-11-21). Implemented as F70, by rechecking Job.visible_to on delivery (cached 10 s) rather than disconnect hooks, because visibility has more inputs than any hook list would cover."
+  },
+  {
+    "id": "NY23",
+    "item": "cli-checkout-safety",
+    "title": "Should syrus checkout run post-checkout hooks that the branch itself introduced or changed?",
+    "context": "After a Job or Epic checkout the CLI runs every hooks.post_checkout command from the checked-out branch's .syrus.yml files without prompting, unless --no-hooks is passed. The only gate is a deny-list: hooks are skipped for external_pr Jobs. Every other branch is written by an agent working from issue text, so on a repository that accepts outside issues the issue author can steer the agent into adding a hook, which then runs on the reviewer's machine before the diff has been read. Because the kind set is open to plugins, a new kind carrying outside content, or a response without a kind, also runs hooks.",
+    "options": [
+      "A. Run a hook without asking only if the same command is already in the .syrus.yml on the Job's base branch. Show any new or changed hook and ask before running it (refuse in non-interactive use unless --hooks is passed). Also gate on an allow-list of kinds (issue, direct, cron), so unknown kinds fail closed.",
+      "B. Keep the kind deny-list, but turn it into an allow-list so that unknown kinds and a missing kind fail closed.",
+      "C. Keep as is: hooks are a convenience for trusted repositories, and --no-hooks is the escape hatch."
+    ],
+    "recommendation": "A. It keeps the convenience for hooks the repository already trusts on its base branch, and stops the one path where text from outside becomes code running on the operator's machine without anyone reading it.",
+    "decision": "A (2026-11-22, answered on the lean-plan site): Run a hook without asking only if the same command is already in the .syrus.yml on the Job's base branch. Show any new or changed hook and ask before running it (refuse in non-interactive use unless --hooks is passed). Also gate on an allow-list of kinds (issue, direct, cron), so unknown kinds fail closed. Implemented as F113."
+  },
+  {
+    "id": "NY24",
+    "item": "desktop-image-cleanup",
+    "title": "Should a backend update keep the previous image for rollback?",
+    "context": "After a backend update passes its health gate, the desktop removes every same-channel image of the backend except the new pin, including the image that was running a minute earlier. If the new version misbehaves after the health gate (a migration or runtime problem), rolling back means re-pulling a multi-GB image, which may be impossible offline. Keeping it costs one image (about 7.6 GB).",
+    "options": [
+      "A. Keep exactly one previous same-channel image (the one the update replaced) and remove anything older.",
+      "B. Keep the previous image only until the next successful update or for a fixed period, such as 7 days.",
+      "C. Keep as is: reclaim all space immediately, and rely on re-pulling for rollback."
+    ],
+    "recommendation": "A. It bounds disk use at two images, and it keeps the one image that makes a local rollback possible.",
+    "decision": "B (2026-11-22, answered on the lean-plan site): Keep the previous image only until the next successful update or for a fixed period, such as 7 days. Implemented as F114."
+  },
+  {
+    "id": "NY25",
+    "item": "lock-order-acyclic",
+    "title": "Should the engine adopt one global row-lock order and fix the sites that invert it?",
+    "context": "An audit of every multi-lock transaction found lock-order cycles. The clearest: cancelling a landing Job locks the Job and then its Workflows, while the landing queue's slot release locks the queued landing Workflow and then its Job. Both can target the same records, so under InnoDB one of them is rolled back as a deadlock. Others: RunJob locks Run then Job, while a planned-execution override locks Job then Run; merge-train dispatch locks Epic then Job, while a merge-train step retry locks Job then Epic. Workflow#start's before { job.lock! } turns any held Workflow lock into Workflow then Job. No deadlocks were seen in production over 7 days, so these are latent.",
+    "options": [
+      "A. Adopt the order AppSetting → Epic → Run → Job → WorkIntent → Workflow → Step → WorkUnit → User. Fix the four inverted edge kinds (landing slot release and the Workflow#start-under-Workflow-lock paths lock the Job first; planned-execution overrides lock Runs before the Job; the merge-train rebuild locks the Epic before member Jobs). Add a test-mode lock-order checker that fails when a transaction takes locks out of order.",
+      "B. Fix only the Job ↔ Workflow landing inversion (the one with two automatic actors on the same records) and accept the rarer operator-path inversions, relying on InnoDB deadlock detection plus retries.",
+      "C. Keep as is: InnoDB detects deadlocks and aborts one side; the callers already tolerate failures."
+    ],
+    "recommendation": "A. The order matches what the hot paths already do, so the changes are confined to four rarer paths. The checker stops new sites from reintroducing a cycle, which an audit alone cannot.",
+    "decision": "A (2026-11-22, answered on the lean-plan site): Adopt the order AppSetting → Epic → Run → Job → WorkIntent → Workflow → Step → WorkUnit → User. Fix the four inverted edge kinds (landing slot release and the Workflow#start-under-Workflow-lock paths lock the Job first; planned-execution overrides lock Runs before the Job; the merge-train rebuild locks the Epic before member Jobs). Add a test-mode lock-order checker that fails when a transaction takes locks out of order. Implemented as F110; three inversions the suite found are filed as NY31-NY33."
+  },
+  {
+    "id": "NY26",
+    "item": "queued-workflow-with-failed-step",
+    "title": "Should recovering a lost Step-failure cascade replay the cascade instead of failing the Workflow?",
+    "context": "When a Step fails, StepDispatcher#fail! decides what happens: advance (for kinds that advance on failure), continue a retry loop, take a try branch, retry the Step in place if its run died of retryable infrastructure, or hard-fail the Workflow. If that cascade is lost, the reconciler repairs the Workflow with fail_workflow_from_failed_step, which calls Workflow#fail! directly unless a loop has budget left. So a lost cascade on a Step whose worker died fails the Workflow (and its Job) where the live cascade would have retried the Step in place. An existing spec deliberately pins the repair's behaviour for a retryable agent_resume_unavailable run: fail the Workflow and let the normal failed-step retry path take over. Update: main 98ee966907 made the reconciler skip advance-on-failure kinds (graders) when looking for an orphaned failed Step, so that outcome no longer diverges; the question remains for try branches and the in-place infrastructure retry.",
+    "options": [
+      "A. Replay the cascade: the repair calls StepDispatcher.fail_from(failed_step), so recovery reaches exactly the outcome the lost cascade would have (hard-failing only when nothing else applies). Update the pinned spec.",
+      "B. Keep failing the Workflow, but exclude runs classified as retryable infrastructure, retrying those in place, so worker loss never fails a Workflow through the repair path.",
+      "C. Keep as is: the repair always fails the Workflow, and retries happen through the Job-level failed-step retry."
+    ],
+    "recommendation": "A. One function deciding what a Step failure means, used by both the live path and its recovery, is the only way the two can never disagree; the pinned case then retries in place, bounded by the existing infrastructure retry limit.",
+    "decision": "A (2026-11-22, answered on the lean-plan site): Replay the cascade: the repair calls StepDispatcher.fail_from(failed_step), so recovery reaches exactly the outcome the lost cascade would have (hard-failing only when nothing else applies). Update the pinned spec. Implemented as F102."
+  },
+  {
+    "id": "NY27",
+    "item": "gates-starvation-free",
+    "title": "Should manually pausing a started landing give the repository landing slot back?",
+    "context": "Each repository has one landing slot. A landing gives it back when it is blocked on a reason only a person can clear (CI repair disabled, no capable worker, and since F92 the agent being unable to proceed), and NY7 made any block before the landing's first Run give it back too. A manual pause after the landing started still keeps it, so pausing one landing Job stops every other approved Job in that repository from landing until it is unpaused.",
+    "options": [
+      "A. Add manual_pause to the externally cleared reasons: a paused started landing gives the slot back; on unpause it re-acquires the slot, waiting its turn if another landing took it.",
+      "B. Keep the slot while paused, but surface a 'repository landings held by a paused Job' warning so the operator sees what the pause costs.",
+      "C. Keep as is: pausing a landing deliberately holds the repository queue."
+    ],
+    "recommendation": "A. It is the same rule NY7 chose before the first Run and the allowlist's own definition (a paused unit is not about to run); the only cost is that an unpaused landing may wait behind one that went ahead.",
+    "decision": "A (2026-11-22, answered on the lean-plan site): Add manual_pause to the externally cleared reasons: a paused started landing gives the slot back; on unpause it re-acquires the slot, waiting its turn if another landing took it. Implemented as F101."
+  },
+  {
+    "id": "NY28",
+    "item": "landing-queue-order",
+    "title": "Should Syrus refuse a dependency that makes an Epic depend on itself through an outside Job?",
+    "context": "An Epic lands as one unit (its merge train), and a unit waits until every prerequisite outside it has landed. JobDependency only rejects cycles between Jobs, so this is accepted: Epic child A <- outside Job B <- Epic child C (B needs A, C needs B). The Epic's train then waits for B, and B waits for A, which only lands with that train; neither ever lands, with no error, until an operator overrides the dependencies. LandingUnitCycle.lean proves this deadlock and that rejecting cycles in the Epic-contracted graph is exactly what guarantees progress. Production has never had the shape.",
+    "options": [
+      "A. Reject it when the dependency is created: extend JobDependency#no_cycle to treat each Epic as one node, with an error naming the Epic and the outside Job.",
+      "B. Allow it, and land the outside Job inside the Epic's merge train (pull it into the unit).",
+      "C. Leave it: rare, and the operator can override the dependencies."
+    ],
+    "recommendation": "A. It matches the existing rule (cycles are refused up front) on the graph landing actually uses, costs one more graph walk at creation, and the proposing agent gets an actionable error instead of a silent deadlock later. B changes what an Epic train contains, which other proofs (EpicAtomicLanding) rely on.",
+    "decision": "A (2026-11-22, answered on the lean-plan site): Reject it when the dependency is created: extend JobDependency#no_cycle to treat each Epic as one node, with an error naming the Epic and the outside Job. Implemented as F107."
+  },
+  {
+    "id": "NY29",
+    "item": "branch-diverged",
+    "title": "How should an unpublished stacked Job recover when its finished work conflicts with its parent's new base?",
+    "context": "Live in production now: JOB-9453 (Epic 553) finished three days of work, then pr_open's mechanical rebase onto its restacked parent conflicted in cli/cmd/plugin_local.go (the plugin capability-family Epic and 9453 both edit it). pr_open reports any freshness error as awaiting_stable_base, which is retryable, so the auto-retry replayed the same rebase and failed again; the agent-capable path (StackRebaseCoordinator -> Rebase Workflow) skips children without a PR, and 9453 never opened one. 9453 is failed and 9454-9456 wait behind it. Update (11-22): JOB-9453 recovered through a retry Workflow (66239, succeeded; one in-place pr_open attempt there failed post-rebase validation, also filed as retryable awaiting_stable_base) and is implemented, so Epic 553 is moving again. The gap remains for the next such conflict.",
+    "options": [
+      "A. On a rebase conflict, have pr_open (or the retry it schedules) run an agent conflict resolution in the same workspace -- the merge-train pattern (merge_train_agent_rebase) -- and only fail if the agent cannot resolve it.",
+      "B. Let StackRebaseCoordinator run its Rebase Workflow for an unpublished child too (rebase the local work, then let the original Workflow publish).",
+      "C. Classify a rebase conflict as non-retryable (not awaiting_stable_base) so it fails once with a clear 'needs manual rebase' reason instead of burning retries; operators resolve it."
+    ],
+    "recommendation": "A, with C's classification as the fallback when the agent fails. The workspace and completed work are right there, conflicts after a parent restack are expected in long Epic chains, and it reuses an existing pattern. For 9453 today: it needs a manual rebase onto syrus/direct-9452 (or a retry once one of A/B exists).",
+    "decision": "A (2026-11-22, answered on the lean-plan site): On a rebase conflict, have pr_open (or the retry it schedules) run an agent conflict resolution in the same workspace -- the merge-train pattern (merge_train_agent_rebase) -- and only fail if the agent cannot resolve it. Implemented as F106."
+  },
+  {
+    "id": "NY30",
+    "item": "stuck-main-branch-repair",
+    "title": "Should a reproducible main failure still be repaired when another preflight grader timed out?",
+    "context": "Live now: main is red on two React tests (app/frontend/pluginUiSlots.test.tsx, from the 'loading state for suspending plugin components' commit). The main-branch repair's preflight reproduced react-tests-ci as test_failed, but e2e timed out; a timeout is 'inconclusive' and never retried, and any inconclusive required grader makes the whole preflight inconclusive, so no coding repair ran, health became 'inconclusive' (landing not paused) and the repair Job closed. A slow e2e can keep re-masking real failures. Update (11-22): main's React failure was fixed by hand in c2e7a2f7cb; the masking rule is unchanged, so the question stands for the next reproducible failure that meets an inconclusive grader.",
+    "options": [
+      "A. Repair what is proven: if some required graders reproducibly failed, hand those to the repair agent even when others are inconclusive; keep main health unhealthy (not inconclusive) while a reproducible failure exists.",
+      "B. Retry a timed-out preflight grader once (as GraderCollect already treats timed_out as infrastructure) before declaring the preflight inconclusive.",
+      "C. Keep the rule, but surface 'inconclusive with a reproducible failure' to the operator as needing action (and pause landing).",
+      "D. Keep as is."
+    ],
+    "recommendation": "A plus B. The reproducible failure is evidence enough to start a repair, and its own grade loop re-runs every grader before landing, so 'partial evidence' cannot ship anything; retrying a single timeout removes most inconclusive verdicts. For today: main needs pluginUiSlots.test.tsx updated for the loading status (or a manual repair Job).",
+    "decision": "A, implemented on main in 5b86f0d8b7 (2026-11-22): a reproducible failure is repaired even when another required grader is unproven; unproven graders are recorded as preflight_unproven and re-run by the repair's grade loop."
+  },
+  {
+    "id": "NY31",
+    "item": "row-lock-order",
+    "title": "Where should the User row sit in the lock order, given provider-account reservation uses it as a mutex?",
+    "context": "NY25's checker, run over the whole suite, found the largest inversion group (158 hits) in provider routing: AvailabilitySelector#reserve_least_pressured_account locks the User row to stop two reservations racing, inside the transaction that then creates the Run and locks its Workflow and Step. The decided order puts User last. Nothing else locks User after other rows: the only other User lock (ChatAttachments::InlineBackfill) takes no other lock, and broadcasts bump the user's sequence only after commit (main's 9aadb46309 moved the rate-limit snapshot after commit too). No deadlocks seen in production.",
+    "options": [
+      "A. Move User to the front of the order (User -> AppSetting -> Epic -> ...). The reservation becomes in-order with no code change; the checker then guards that nothing locks User late again.",
+      "B. Keep User last and replace the User-row mutex with locks on the candidate ProviderAccount rows (in id order), adding ProviderAccount to the order before Epic.",
+      "C. Keep User last and reserve the provider account before the Run-creating transaction opens, in its own short transaction."
+    ],
+    "recommendation": "A. The evidence says the User row is now only ever a first-taken mutex, so placing it first matches what the code does; B and C change working reservation code to satisfy an order chosen before this evidence existed.",
+    "decision": "A (2026-11-23, answered on the lean-plan site): Move User to the front of the order (User -> AppSetting -> Epic -> ...). The reservation becomes in-order with no code change; the checker then guards that nothing locks User late again. Not implemented: the full suite showed its premise was wrong; reopened as NY35."
+  },
+  {
+    "id": "NY32",
+    "item": "row-lock-order",
+    "title": "How should a WorkUnit that goes terminal cancel its Workflow without inverting the lock order?",
+    "context": "WorkUnit#mark_terminal! and #preempt! hold the WorkUnit's row while TerminalUnitSync cancels its Workflow and Steps. That is F97 (this branch): it moved the sync inside the unit's transaction so a crash cannot leave the unit terminal with its Workflow still active. Elsewhere TerminalWorkflowSync holds the Workflow and marks its unit terminal, so the two take Workflow and WorkUnit in opposite orders: a real cycle, latent in production.",
+    "options": [
+      "A. In mark_terminal!/preempt!, lock the Workflow (and its active Steps) before the unit, keeping the order Workflow -> Step -> WorkUnit and F97's atomicity.",
+      "B. Move WorkUnit before Workflow in the order (... WorkIntent -> WorkUnit -> Workflow -> Step ...) and change the Workflow-then-unit sites (TerminalWorkflowSync and the launch paths) to lock the unit first.",
+      "C. Undo F97's atomicity: run TerminalUnitSync after the unit's transaction commits, and rely on the reconciler to repair a crash between the two."
+    ],
+    "recommendation": "A. It changes only the two entry points that cause the inversion and keeps the crash-safety F97 added; B reorders many more sites, and C reopens the window F97 closed.",
+    "decision": "A (2026-11-23, answered on the lean-plan site): In mark_terminal!/preempt!, lock the Workflow (and its active Steps) before the unit, keeping the order Workflow -> Step -> WorkUnit and F97's atomicity. Not needed as decided: TerminalUnitSync no longer cancels the unit's Workflow, and the one remaining hit locks a Workflow the same transaction created. That cannot deadlock, so the checker now exempts self-created rows and no WorkUnit change was made. Implemented as F117."
+  },
+  {
+    "id": "NY33",
+    "item": "row-lock-order",
+    "title": "Should cancelling a Workflow lock its descendants before its own Steps?",
+    "context": "The lock order ranks models, not rows. WorkflowCancellation locks a Workflow's Steps and then cascades to its descendant Workflows, so one transaction takes Workflow A, A's Steps, then Workflow B (4 hits in the suite, Step -> Workflow). Two transactions only deadlock here if they reach the same two Workflows in opposite orders; the cascade always goes parent before descendant, so the tree order already prevents that between cascades. What is unproven is a cascade racing a transaction that locks the child first.",
+    "options": [
+      "A. Lock the whole subtree's Workflows (parent first, then descendants by id) before any of their Steps, so the cascade is in model order.",
+      "B. Keep the cascade as is, and make the order a row order along the Workflow tree: the checker accepts a descendant Workflow after its ancestor's Steps, and a spec proves no path locks a child before its parent in the same transaction.",
+      "C. Accept it: rows of one model stay unordered, and InnoDB deadlock detection plus the callers' retries handle the rare collision."
+    ],
+    "recommendation": "A. It is local to WorkflowCancellation, keeps the checker's rule simple (model order), and costs only the extra up-front locks on rows the cascade will lock anyway.",
+    "decision": "A (2026-11-23, answered on the lean-plan site): Lock the whole subtree's Workflows (parent first, then descendants by id) before any of their Steps, so the cascade is in model order. Implemented as F121: the real path was a pending Job closure cancelling sibling Workflows, now locked first in id order. A hook-driven nested cancellation, which only a spec stub exercises, stays recorded."
+  },
+  {
+    "id": "NY34",
+    "item": "essential-operations",
+    "title": "Should approval-free chat wakeups be bounded, now that they no longer ask?",
+    "context": "Main's 11d8bc436c made schedule_wakeup, list_wakeups and cancel_wakeup essential for the chat's own wakeups, so they never ask. Before, schedule_wakeup carried the persistent_autonomy effect, which made each self-scheduled wakeup subject to approval: the brake on work that perpetuates itself. Nothing replaces it. ChatWakeup has no per-chat limit, and the tool only bounds each wakeup's delay (1 minute to 24 hours, or a time within a year). So a chat can hold any number of pending wakeups, and a woken turn can schedule the next one, once a minute, indefinitely; each wakeup is a full, paid agent turn, with no approval anywhere. Nothing like this has been seen in production.",
+    "options": [
+      "A. Keep wakeups essential within a budget: at most a few pending wakeups per chat (for example 5) and a daily cap on wakeups that fire per chat (for example 48). Scheduling past either asks, as persistent autonomy did.",
+      "B. Keep wakeups essential, but bound the chain: a turn started by a wakeup may schedule at most one follow-up, and a chain longer than N wakeups without a human message in between asks.",
+      "C. Keep as is: self-scheduling is owned, scoped and audited, and an operator can cancel a runaway chat."
+    ],
+    "recommendation": "A. Two counters on the chat keep every legitimate use (reminders, polling a slow job) free while a runaway loop hits approval within a day; B models chains, which is more precise but more machinery, and C leaves cost unbounded.",
+    "decision": "B (2026-11-23, answered on the lean-plan site): Keep wakeups essential, but bound the chain: a turn started by a wakeup may schedule at most one follow-up, and a chain longer than N wakeups without a human message in between asks. Operator note: N should be large but bounded. Let's make it 100 and let's make it configurable. Implemented as F122. Past the limit the tool refuses and tells the agent to ask the user in chat, whose reply starts a new chain; the limit is the wakeup_chain_limit setting."
+  },
+  {
+    "id": "NY35",
+    "item": "row-lock-order",
+    "title": "Provider-account reservation locks the User row both before and after other rows. Which fix?",
+    "context": "Implementing NY31 (User first) and running the full suite raised three violations that NY31's evidence had missed. AvailabilitySelector#reserve_least_pressured_account takes user.with_lock inside whatever transaction is open, and holds that lock until the transaction commits. In some paths this happens before the Workflow and Step locks (the 158 hits NY31 was based on). In others it happens after them: StepDispatcher.create_run_and_enqueue already holds the Workflow and Step, and RetryWorkflowEnqueuer already holds the Job. So the User row is locked on both sides of Workflow, Step and Job. That is a two-way cycle, and no position in the order removes it. The NY31 change is set aside, not merged. The order stays as F110 left it, with the reservation inversion still pending. A third reserving path surfaced after main's c7b2166fe8 let user-level provider availability reserve: BaseRefreshRetryEnqueuer#instantiate_retry! holds the Job, launches the retry (reserving, so locking the User row), then records the retry on its source Workflow with set_artifact!, which locks that Workflow. It is in PENDING_DECISION with the others. Option A would lock the owning User first in that transaction too, and option C would move the reservation out of it.",
+    "options": [
+      "A. Every transaction that can reserve locks the User row first. create_run_and_enqueue and RetryWorkflowEnqueuer lock the owning User before their Workflow/Job lock, which makes the re-lock inside the reservation free. Move User to the front of the order as NY31 decided; the checker then catches any reserving path that was missed.",
+      "B. Drop the reservation mutex. Two reservations for the same user that race may see the same counts and pick the same account, so balancing is occasionally uneven. User stays last and the cycle disappears.",
+      "C. Reserve outside any transaction. Account selection moves ahead of the callers' transactions and runs in its own short transaction. This gives the cleanest lock story, but it is the largest change, and the pin can be stale by the time the Run is created."
+    ],
+    "recommendation": "A. It keeps the balancing guarantee and NY31's order, and needs small changes at only the two outer sites; the suite-wide checker then proves that no other path reserves late. B is a fine fallback if more reserving paths turn up.",
+    "decision": "A (2026-11-23, answered on the lean-plan site): Every transaction that can reserve locks the User row first. create_run_and_enqueue and RetryWorkflowEnqueuer lock the owning User before their Workflow/Job lock, which makes the re-lock inside the reservation free. Move User to the front of the order as NY31 decided; the checker then catches any reserving path that was missed. Started, not merged: locking the User first at the three sites the survey named only moved the inversion outward to six more transaction entry points, some of which reserve for several Jobs at once. Reopened as NY36. Superseded by NY36 (D), implemented as F123."
+  },
+  {
+    "id": "NY36",
+    "item": "row-lock-order",
+    "title": "Option A for the User-row lock spreads to many transactions. Switch the reservation to a lock that never waits?",
+    "context": "Implementing NY35's A: create_run_and_enqueue, enqueue_next_loop_iteration! and RetryWorkflowEnqueuer now lock the owning User first. With those done, the suite in raise mode shows the reservation still runs after other locks in six more transaction entry points. They are MergeTrainDispatcher (12 hits), LandingQueueProcessor (6), JobBundleDispatcher (5), RetryFailedStepEnqueuer (1), GraderFanoutAdmission (holding the AppSetting row, 1) and another StepDispatcher path (1). The earlier record-mode survey hid them because it records only the highest-ranked held lock. Merge trains and bundles reserve for several member Jobs inside one Epic transaction, so A would have to lock every User those members might reserve for, in id order, before the Epic. A lock taken with FOR UPDATE NOWAIT never waits: if the row is busy it fails at once. It therefore adds no edge to the wait-for graph and cannot be part of a deadlock, whatever else the transaction holds. That makes it a fit for a mutex whose only job is to make concurrent load-balancing decisions see each other. Update after main's 3378299a82: base-refresh retries now lock their source Workflow first (in order), and pin_account! writes the pin with update_columns. An UPDATE still takes an InnoDB row lock, so that hides the User-then-Workflow inversion from the checker without removing it (Lead L14). D covers that case too: a NOWAIT User lock never waits, whatever the transaction locks or writes afterwards.",
+    "options": [
+      "A. Keep going with NY35's A: add the User-first lock at all nine entry points, locking every member Job's User in id order where a transaction reserves for several, and rely on the checker to find the rest.",
+      "B. Drop the reservation mutex (NY35's B). Two reservations racing may pick the same account, so balancing is occasionally uneven. The User row returns to last in the order.",
+      "D. Take the reservation's User lock with NOWAIT. Uncontended, behaviour is unchanged: the mutex serializes reservations. If another transaction holds the row, the reservation goes ahead without the mutex, uneven at worst as in B, and only under real contention. The checker treats a NOWAIT lock as outside the order, and LockOrder.lean proves a never-waiting lock adds no wait-for edge. The three User-first locks already added would be reverted."
+    ],
+    "recommendation": "D. It keeps the balancing guarantee in the common case, removes the cycle by construction instead of site by site, and touches one method. A is the most invasive and keeps finding sites. B is simplest but gives up the mutex everywhere.",
+    "decision": "D (2026-11-23, answered on the lean-plan site): Take the reservation's User lock with NOWAIT. Uncontended, behaviour is unchanged: the mutex serializes reservations. If another transaction holds the row, the reservation goes ahead without the mutex, uneven at worst as in B, and only under real contention. The checker treats a NOWAIT lock as outside the order, and LockOrder.lean proves a never-waiting lock adds no wait-for edge. The three User-first locks already added would be reverted. Implemented as F123."
+  },
+  {
+    "id": "NY37",
+    "item": "row-lock-order",
+    "title": "Writes take row locks too, and they do not follow the lock order. Bring writes under it, or scope the guarantee to explicit locks?",
+    "context": "Lead L14: an UPDATE or DELETE holds an InnoDB exclusive lock on its rows until commit, but the suite's checker only sees SELECT ... FOR UPDATE. Counting row-level writes (opt-in, SYRUS_LOCK_ORDER_WRITES=1), the parallel suite shows 73 site pairs that write a lower-ranked row after holding a higher-ranked one. About 900 hits come from one pattern: every Workflow terminal transition writes its WorkUnit first (sync_work_unit_terminal!) and then its Steps, Runs, Job and WorkIntent, while WorkUnit is last in the order. 131 more are Run#start locking the Job before saving the Run. 72 are the provider reservation (NY36). The rest are Step-then-Workflow and Job-then-Epic. InnoDB detects these deadlocks and rolls a transaction back, so the cost is a retried or failed transaction, not a hang.",
+    "options": [
+      "A. Bring writes under the order, pattern by pattern. Write the WorkUnit last in each terminal transition (the same transaction, so F97's atomicity holds), lock the Run before the Job in Run#start, trace the two small groups, then switch write tracking on in raise mode so new code is checked.",
+      "B. Scope the guarantee to explicit locks. Keep the checker as it is, document that writes are outside the proven order and rely on InnoDB's deadlock detection, and keep the survey flag for audits.",
+      "C. Reorder the ranks to fit the writes (move WorkUnit before Workflow) and change the launch paths, which lock the Workflow before the unit, instead."
+    ],
+    "recommendation": "A. The WorkUnit pattern is one call moved in four methods and covers about 900 of the hits, and Run#start is one lock. Once the groups are fixed, raise-mode write tracking keeps it from regressing. B leaves the proof covering only part of what the code locks, and C moves the inversion to the launch paths.",
+    "decision": "A (2026-11-23, answered on the lean-plan site): Bring writes under the order, pattern by pattern. Write the WorkUnit last in each terminal transition (the same transaction, so F97's atomicity holds), lock the Run before the Job in Run#start, trace the two small groups, then switch write tracking on in raise mode so new code is checked. To implement."
+  },
+  {
+    "id": "NY38",
+    "item": "row-lock-order",
+    "title": "To finish NY37's A, may WorkIntent move after Step in the lock order (Workflow -> Step -> WorkIntent -> WorkUnit)?",
+    "context": "Implementing NY37's A, writing the WorkUnit last in each Workflow transition clears about 900 of the write-order hits, but the WorkIntent cannot follow. Every terminal transition settles the intent after the Workflow and its Steps are locked and written (WorkflowCancellation locks the Workflow, the cascade writes the Steps, then the unit's sync writes the intent), while the order puts WorkIntent before Workflow. Moving that code earlier would mean locking each intent before its Workflow at every place a Workflow can finish. F110 put WorkIntent before Workflow because launch paths lock the intent and then the Workflow, but that Workflow is created in the same transaction, and since F117 a self-created row is outside the order. Test: with WorkIntent moved between Step and WorkUnit, the whole parallel suite runs in raise mode with 0 failures (25,912 examples); the CI-only phase also passes (5,287 examples; two simulator failures were a stale simulator database, green once rebuilt).",
+    "options": [
+      "A. Move WorkIntent after Step (AppSetting -> Epic -> Run -> Job -> Workflow -> Step -> WorkIntent -> WorkUnit -> User), update LockOrder.lean and the docs, then finish NY37's code changes in that order.",
+      "B. Keep the order and lock each Workflow's intent before the Workflow at every entry point that can finish one (cancellation, dispatcher finish, terminal sync, reconciler repairs).",
+      "C. Leave the intent's write out of the write-order work: settle it after commit instead. That gives up F97's atomicity, so a crash in between leaves a terminal unit with an open intent for the reconciler."
+    ],
+    "recommendation": "A. The evidence says the intent is only locked before the Workflow on paths that create that Workflow, so the position was never load-bearing. B repeats NY35's spreading pattern, and C undoes F97.",
+    "decision": "Superseded (2026-11-24, in chat): the operator asked for a lock order an agent would guess, parent before child. Folded into NY40, which asks it for the whole hierarchy."
+  },
+  {
+    "id": "NY39",
+    "item": "row-lock-order",
+    "title": "A Job's state change rewrites its Epic in the same transaction, against the lock order. Lock the Epic first, or roll up after commit?",
+    "context": "The last group from NY37's write survey (23 hits). Job#refresh_epic_auto_state is an after_save on every Job state, validity, epic or closure change, and it calls Epic#refresh_auto_state!, which can auto-ready, auto-complete or release the Epic's next children. That writes the Epic inside the Job's transaction, after the Job is locked and written. The order puts Epic before Job, because merge trains lock the Epic and then its members. InnoDB would detect a resulting deadlock and roll one side back; none has been seen.",
+    "options": [
+      "A. Lock the Epic before the Job at every Job transition that can change the rollup (a Job.lock_with_epic! helper used by the transition entry points). This keeps the rollup atomic, but the entry points are many: the same spreading as NY35's A.",
+      "B. Run the rollup after the Job's transaction commits (after_commit), and add a reconciler check that re-runs it for an Epic whose state disagrees with its children. The order holds by construction. A reader can briefly see an Epic behind its children, and a crash between commit and rollup leaves it stale until the next child change or the reconciler's next pass.",
+      "C. Keep the in-transaction rollup and scope the write-order guarantee to exclude it, relying on InnoDB's deadlock detection for this one pattern."
+    ],
+    "recommendation": "B. The rollup is derived state, recomputed from the children every time, so applying it after commit is safe to repeat, and any later child change re-derives it. Nothing repairs a stale Epic today (no reconciler check, no periodic refresh), so B includes adding that check for the crash window. A is invasive, and C leaves a known gap.",
+    "decision": "Superseded (2026-11-24, in chat): the operator asked for a lock order an agent would guess, parent before child. Folded into NY40, which asks it for the whole hierarchy."
+  },
+  {
+    "id": "NY40",
+    "item": "row-lock-order",
+    "title": "Make the row-lock order hierarchical (parents before children), with a Lineage.lock! helper at transaction entry points?",
+    "context": "NY38 and NY39 were two instances of one tension: outcomes roll up the tree (Step to Workflow to WorkUnit to WorkIntent to Job to Epic) inside one transaction, so any parent-first order is broken by the rollups. The operator prefers the order an agent would guess, parent before child. A survey with that order (AppSetting -> User -> Epic -> Job -> WorkIntent -> WorkUnit -> Workflow -> Step -> Run), writes counted, found 3,862 hits at 119 site pairs. About 2,380 are bottom-up locking from Runs (RunJob claims its Run, then climbs), a few local sites to flip; F124, which locks the Run first, would be reversed. About 1,370 are rollups from Workflow and WorkUnit through about 15 production funnels (after-commit state callbacks, TerminalWorkflowSync, the reconciler and repair executor, JobClosure, WorkflowCancellation, the dispatcher). 44 are Job to Epic. The fix is a Lineage.lock!(record) that locks the ancestry top-down at the start of each funnel's transaction, then write tracking in raise mode so new code is held to it.",
+    "options": [
+      "A. Go hierarchical: Lineage.lock! at the funnels, flip the bottom-up sites, write tracking raising. Rollups stay atomic (F97 holds). Cost: each Run claim and Workflow transition also locks its Job, Epic, intent and unit rows, so more queueing on hot Job rows (Lead L2), though no deadlocks. About 2–3 loop days.",
+      "B. Keep the current, write-path order: move WorkIntent after Step (the old NY38 A) and Epic after Job, finish NY37's patterns. Smaller change, but the rule is 'touch order', which an agent would not guess.",
+      "C. Parent-first order with rollups after commit: the intent sync (undoing F97) and the Epic rollup run after commit, repaired by reconciler checks for the crash window."
+    ],
+    "recommendation": "A. It gives the one-sentence rule the operator asked for, keeps rollups atomic, and the checker enforces it. Watch Job-row contention as it lands.",
+    "decision": "A (2026-11-24, answered on the lean-plan site): go hierarchical, with Lineage.lock! at the transaction entry points, the bottom-up sites flipped, and write tracking raising. Implemented on the branch (F130, parts 0 to 14, 2026-11-25): Syrus::LockOrder::MODELS is the hierarchy and the full suite raises on any violation, writes included."
+  },
+  {
+    "id": "NY41",
+    "item": "landing-queue-order",
+    "title": "Should emergency landing, hotfix sync and promotion take the per-branch merge lock for their own merge (Lead L15)?",
+    "context": "Main's parallel landing lanes serialize landing merges behind MergeLock: check the validated base is still the branch head, then merge. EmergencyLand::Lander, Steps::HotfixSyncPublish and Steps::PromotionPublish merge into a branch without it, and GitHub's expected_sha guards the PR head, not the base. One of them merging between a lane's head check and its merge call makes the lane merge onto a base it did not just check. The window is one API round-trip and predates the lanes; lanes make landing merges more frequent.",
+    "options": [
+      "A. All three take the same merge lock for their own merge call (milliseconds). Emergency landing would wait at most for an in-flight lane merge to finish.",
+      "B. Emergency landing stays an unconditional override; only hotfix sync and promotion take the lock.",
+      "C. Leave as is: the window is tiny, and main's own post-merge graders catch a broken combination."
+    ],
+    "recommendation": "A. The wait is at most one merge call, and it closes the gap for every writer to a landing branch.",
+    "decision": "A (2026-11-24, answered on the lean-plan site): emergency landing, hotfix sync and promotion take the per-branch merge lock for their own merge call. Hotfix sync and promotion implemented as F129; emergency landing waits on NY43."
+  },
+  {
+    "id": "NY42",
+    "item": "plugin-deletion",
+    "title": "Gate PRs on the 12-second plugin-deletion scan, and move the 20-minute removability graders to a nightly audit?",
+    "context": "The plugin-deletion pilot (F126): PluginDeletion.lean proves that checking the edges leaving kept code is enough for a deleted plugin to leave a closed system. Formal::PluginDeletion applies that to the boundary audit's edges, agrees with the model on all 1,024 small graphs, and decides all 65 plugins in about 12 seconds. Planting one dependency of each kind showed the scan missed two kinds the deletion run catches (a require of the plugin library, a raising constantize/const_get); both are flagged now. On every kind tried the scan is at least as strong as the deletion run. Neither catches a bare module-key string or a schema foreign key into a plugin table. Only one removability grader exists today (coworkers-removability, about 20 minutes).",
+    "options": [
+      "A. PRs gate on the scan (bin/plugin-deletion-check over all plugins); the removability graders run nightly, and a nightly failure where the scan said safe is a scan bug to fix.",
+      "B. Keep the removability graders on PRs and add the scan beside them as an early, fast signal.",
+      "C. Gate on the scan and drop the removability graders entirely."
+    ],
+    "recommendation": "A. The scan now covers every kind the deletion run catches, and the nightly run keeps checking that claim.",
+    "decision": "Decided in chat (2026-11-24): gate on the scan inside the plugin-boundaries grader, retire coworkers-removability, and run no nightly audit. Instead, a plant spec in normal CI asserts the scan's verdict for every known coupling kind; the two kinds neither check catches stay documented as known gaps. Implemented as F128."
+  },
+  {
+    "id": "NY43",
+    "item": "landing-queue-order",
+    "title": "How should emergency landing hold the merge lock, given it has no WorkUnit?",
+    "context": "NY41 decided that emergency landing takes the per-branch merge lock for its merge. The lock is a WorkUnitLock, and work_unit_locks.work_unit_id is required. Emergency landing is an operator action that first requires the Job to have no active runtime work, so there is no unit to hold it on, and no work definition exists to launch one under. Waiting until no lane holds the key is not enough: a lane could take the lock between that check and the emergency merge.",
+    "options": [
+      "A. Launch a short-lived WorkUnit for the emergency merge under a new emergency_land work definition, hold the lock on it, and finish the unit when the merge returns. It fits the existing lock, reconciler cleanup and waiter ordering, but adds a work definition and intent for a rare operator action.",
+      "B. Allow a lock without a WorkUnit: make work_unit_id nullable and add a holder label and an expiry, so a crash cannot leave it held forever. MergeLock and the reconciler learn to treat an expired holder-less lock as released. Smaller conceptually, but a migration and a second cleanup path.",
+      "C. Keep emergency landing as an override that does not take the lock, and document that it can race an in-flight lane merge (one API round-trip)."
+    ],
+    "recommendation": "A. It reuses every part of the lock that already works (release on terminal units, reconciler repair, first-come ordering), and an emergency land is rare enough that a short-lived unit costs nothing.",
+    "decision": "A (2026-11-24, answered on the lean-plan site): a short-lived WorkUnit under a new emergency_land work definition holds the merge lock for the emergency merge. Implemented on the branch (F133, 2026-11-25)."
+  },
+  {
+    "id": "NY44",
+    "item": "landing-queue-order",
+    "title": "Should an approval be cleared when a feedback Workflow advances HEAD after it?",
+    "context": "Approving an implemented Job during active work is now allowed by design (main's 103787e46f). A PR comment that arrives while, say, a rebase runs queues a pr_comment Workflow behind it without clearing an approval that does not exist yet. If the operator then approves (or a GitHub approval on the old HEAD is recorded), the Job stays approved while the feedback Workflow runs and pushes a new HEAD, and nothing un-approves it: the Job lands a response the approver never saw. Graders and required reviews still gate that exact SHA; only the human approval is stale. auto_merge copies the Syrus approval onto the new HEAD on GitHub.",
+    "options": [
+      "A. Clear the approval (and stop landing) when a feedback Workflow that started after the approval advances HEAD, as feedback creation already does; the operator re-approves the new HEAD.",
+      "B. Refuse an approval while a feedback Workflow is queued or running for the Job, so an approval always follows the last feedback round.",
+      "C. Keep it: an approval given with feedback pending means 'land whatever the agent does with it', and graders plus required reviews are the gate for the new HEAD."
+    ],
+    "recommendation": "A. It keeps approval-during-work (the point of 103787e46f) and restores the rule that an approval covers the HEAD the approver saw, using the path feedback creation already has (ApprovalUnapprover under the Job lock).",
+    "decision": "No (2026-11-28, operator): an approval given while a feedback Workflow is queued stands when that Workflow advances HEAD; graders and required reviews gate the new HEAD."
+  },
+  {
+    "id": "NY45",
+    "item": "terminal-states-absorbing",
+    "title": "Should Syrus's MySQL sessions run at READ COMMITTED?",
+    "context": "Under MySQL's default REPEATABLE READ every plain read in a transaction answers from the snapshot fixed by its first plain read. Lineage.lock! makes plain reads to collect a record's ancestry before it waits on the row locks, so anything read plainly after the lock can miss a transaction that committed meanwhile. That produced a production double execution of one Run (fixed on main in 0fe5a73b5b) and the same shape was in 39 places (F149, fixed by making the re-read right after a lock a locking read, with an architecture spec guarding it). Association loads and exists? checks after a lock are still stale under REPEATABLE READ.",
+    "options": [
+      "A. Run the application's sessions at READ COMMITTED (variables: { transaction_isolation: 'READ-COMMITTED' } in config/database.yml for production). Every statement then reads the latest committed rows, so a check after a lock sees the committed state, and InnoDB takes fewer gap locks (fewer deadlocks). Needs row-based binlogs, MySQL 8's default. One configuration change plus a deploy.",
+      "B. Stay on REPEATABLE READ and keep converting reads after locks to locking reads case by case, guarded by architecture specs. No configuration change, but every new check-after-lock must remember it.",
+      "C. Have Lineage.lock! collect the ancestry outside the transaction (or with locking reads only) so the snapshot is taken after the locks. Narrower than A, but any plain read before Lineage.lock! in the same transaction still fixes the snapshot early."
+    ],
+    "recommendation": "A, keeping F149's locking reads as belt and braces. READ COMMITTED is the usual setting for Rails on MySQL, and it removes the whole class instead of one site at a time.",
+    "decision": "Yes (2026-11-28, operator): the primary and cache MySQL connections run at READ COMMITTED, as queue and cable already did; F149's locking reads stay as belt and braces."
+  },
+  {
+    "id": "NY46",
+    "item": "runtime-image-verification",
+    "title": "Should runtime images published before verification existed stay pullable without being verified?",
+    "context": "The verification Epic's migration adds runtime_images.verification_state with default 'candidate', so every image that existed before it became pullable with no verification attempt and no attestation; with no attestation it is never picked for re-evaluation either. New images start 'unverified' and only become candidates after every required check passes. Pulls look only at verification_state, never at an attestation's expiry.",
+    "options": [
+      "A. Verify them: a one-off backfill marks pre-existing images 'unverified' and queues a verification attempt for each, so they become candidates only by passing the same checks as new images. In-use images may be briefly unpullable until their verification finishes.",
+      "B. Grandfather them deliberately: keep them candidates, record a synthetic 'legacy' attestation that expires on a fixed date, and let normal re-evaluation verify them before it expires. No interruption, and they enter the same lifecycle.",
+      "C. Keep them as they are (pullable, never re-evaluated) and document the exception."
+    ],
+    "recommendation": "B. It keeps running work unaffected while putting every image under the same verification lifecycle within a bounded time; A is the stricter choice if no image is in use.",
+    "decision": "Moot (2026-11-28, operator): no runtime image was published before verification existed, so none is grandfathered."
+  },
+  {
+    "id": "NY47",
+    "item": "runtime-image-verification",
+    "title": "What should a severe coworker base revocation stop?",
+    "context": "BaseReleases#revoke! records severity and documents that a severe revocation 'becomes a termination signal for running turns (see BaseRevocation)', but nothing consumes BaseRevocation: running turns on the revoked base are never stopped. Coworker environment images built from that base are not revoked either; environment selection, publish and rollback check only the derived image's own state and the active base's ABI, so turns on derived environments keep launching and rollback can activate an image built from the revoked base. A severe revocation of an environment image itself does stop new launches and terminate its turns (Epic #576).",
+    "options": [
+      "A. Full cascade: a severe base revocation severely revokes every environment image built from that base (by provenance base digest) and terminates running turns pinned to the base or to those images, through the same termination path environment revocation uses.",
+      "B. Terminate only: consume BaseRevocation in the turn runtimes so running turns on the revoked base stop, and block launch of derived environment images whose provenance names a severely revoked base, without revoking them (a later base fix can clear them).",
+      "C. Keep severity informational for bases and remove the termination promise from the code and docs."
+    ],
+    "recommendation": "A. A severe revocation means the bits are unsafe; an image built on top of them carries them, so it should be withdrawn the same way and its running turns stopped.",
+    "decision": "A (2026-11-28, operator): a severe base revocation severely revokes every coworker environment built on the base and terminates turns on the base and on those images. Implemented as F159."
+  },
+  {
+    "id": "NY48",
+    "item": "runtime-image-verification",
+    "title": "Deploy hazard: should coworker turns run while no coworker base is promoted?",
+    "context": "Since main's 3ae428d135 (Epic #577, not yet deployed) every coworker turn pins an execution image at admission (TurnEnvironmentSelection), and refuses the turn unless a coworker base is promoted and launch-ready for the platform, whatever the custom-environments flag says. Production (read-only check, 2026-11-28) has no coworker base promoted on linux/amd64 or linux/arm64 and no candidates. Deploying current main would therefore refuse every coworker chat turn with 'no coworker base has been promoted'. Main's own CI is red on chat_surface_spec for the same reason.",
+    "options": [
+      "A. Keep it fail-closed and promote a coworker base in production before the next deploy (build, verify and promote one per platform first).",
+      "B. Fall back to the pre-Epic execution path when no coworker base is promoted and custom environments are off: the turn runs as before, recorded as unpinned; once a base is promoted, pinning applies.",
+      "C. Gate the whole per-turn pinning behind the custom-environments flag until a base is promoted."
+    ],
+    "recommendation": "A if a base can be built and promoted before the deploy; otherwise B, so a deploy does not stop every coworker chat.",
+    "decision": "B (2026-11-28, operator): while no coworker base has ever been promoted and custom environments are off, coworker turns run unpinned as before; a revoked base still blocks. Implemented as F161."
+  },
+  {
+    "id": "NY49",
+    "item": "gates-starvation-free",
+    "title": "Should a started landing blocked on its agent provider give up the repository landing slot?",
+    "context": "A landing keeps the repository-wide landing slot through an in-flight block unless the reason is externally cleared (agent_cannot_proceed, ci_repair_disabled, manual_pause, no_capable_worker). Of the unit gates, only manual_pause and provider_availability can block without a retry time, and provider_availability is not on that list. So a started landing whose landing_fix agent's provider is out (an auth failure, or a usage limit with no reset time) keeps the slot for the whole outage, and every other landing in the repository waits behind it, including landings that need no agent at all. Provider recovery is an external event, like a capable worker returning, which already releases the slot.",
+    "options": [
+      "A. Add provider_availability to EXTERNALLY_CLEARED_BLOCKED_REASONS: the blocked landing gives up the slot and takes its turn again when the provider recovers.",
+      "B. Release the slot only when the block has no retry time (an open-ended outage), and keep it for a short, timed provider backoff.",
+      "C. Keep it as is: a landing that has started should finish before the next one begins, outage or not."
+    ],
+    "recommendation": "A. It follows NY7's rule (a block that only an outside event clears must not hold the slot), and the landing resumes its place once the provider is back.",
+    "decision": "A (2026-11-30, answered on the lean-plan site). Implemented as F192."
+  },
+  {
+    "id": "NY50",
+    "item": "workspace-missing",
+    "title": "Should a failed clone-checkout recovery block that Workflow's workspace for good?",
+    "context": "Main's clone-checkout recovery (ad10d2e4f5) tries one local repair when git clone succeeds but checkout fails. If that fails, or the failure looks permanent, it records clone_checkout_recovery: failed on the Workflow, and every later WorkflowWorkspace#setup for that Workflow refuses at once without cloning. 'Permanent' includes 'no space left on device', which usually clears once the prune job frees disk. After a disk-full clone, in-place retries (retry from the failed step, the reconciler's workspace recovery) can then never succeed for that Workflow; only a fresh Workflow can. Nothing clears the marker.",
+    "options": [
+      "A. Keep the refusal, but treat disk-full (and other capacity errors) as transient, so they get the one local recovery and are not marked failed for good.",
+      "B. Keep the refusal, but let it expire: a failed marker older than some window (say an hour) no longer blocks setup, so a retry after the disk was freed can clone again.",
+      "C. Keep it as is: a Workflow whose checkout failed is replaced by a fresh Workflow, never retried in place."
+    ],
+    "recommendation": "A. The refusal exists so a deterministic failure is not retried forever; disk-full is not deterministic, and the prune job is the thing that fixes it.",
+    "decision": "A (2026-12-01, answered on the lean-plan site). Implemented as F195."
+  },
+  {
+    "id": "NY51",
+    "item": "auto-retry-bounded",
+    "title": "Should an automatic retry run when the work definition says recovery needs an operator?",
+    "context": "After main's recovery-plan refactor, AutoRetryJob asks the recovery plan how to retry. When the plan has no answer (no declared recovery for the failure), it falls back to the attempt's old retry kind, which keeps the behaviour from before the refactor. But the plan also answers 'no' in a second case: the failure has a declared recovery, and the Workflow's work definition uses the Operator retry policy, which allows no automatic recovery (Landing Validation, Merge Train Validation, Emergency Land and others). That answer looks the same as 'undeclared', so the old retry kind runs anyway. A Landing Validation grader whose worker died is retried in place automatically, while the Job page shows 'Operator decision needed'. The retry is scheduled by Run failure propagation, which never asks the work definition.",
+    "options": [
+      "A. The policy wins: when the work definition requires an operator, no automatic retry runs (the attempt is skipped and the Workflow waits for an operator). Truly undeclared failures keep the old fallback.",
+      "B. Infrastructure retries win: a retry in place of the same Step after a worker death or timeout is not a recovery decision, so it still runs automatically under the Operator policy; the Job page should stop showing 'Operator decision needed' for it.",
+      "C. Keep it as is."
+    ],
+    "recommendation": "B. Landing and merge-train validation are exactly where a dead worker should not cost an operator round trip, and an in-place rerun of the same Step changes no decision the operator owns. The fix is then to make the plan say so (an in-place infrastructure rerun is permitted under the Operator policy) so what runs and what the page shows agree.",
+    "decision": "B (2026-12-04, answered on the lean-plan site). In-place infrastructure reruns stay automatic under the Operator retry policy; the plan and page are to say so."
+  },
+  {
+    "id": "NY52",
+    "item": "job-state-matches-latest-workflow",
+    "title": "When an abandoned Job is reopened, should it get a fresh PR and branch?",
+    "context": "Main now closes the PR and deletes the branch of a Job closed as cancelled, replaced, declined or given up (AbandonedJobCleanup, one minute after the close). Reopening such a Job keeps its pr_number. The PR poller then finds the PR closed without merge, flags the Job upstream_pr_closed, starts the repository's grace period, and closes the Job again when it expires. GitHub cannot reopen the PR because its branch is gone. So reopening an abandoned Job after the cleanup ran leads back to a close, unless the operator also reopens the PR by hand. Reopening within the first minute is safe: the cleanup rechecks that the Job is still closed and skips it.",
+    "options": [
+      "A. On reopen, when the cleanup closed this Job's PR, forget the PR and branch, so the next run publishes a fresh PR on a fresh branch.",
+      "B. On reopen, restore the branch from the final review snapshot and reopen the same PR on GitHub.",
+      "C. Keep it as is: a reopened abandoned Job is expected to be retried as new work, and the grace-period close is acceptable."
+    ],
+    "recommendation": "A. It is the smallest change and never touches GitHub on reopen; the old PR keeps its history and the closing comment says why it was closed. B keeps one PR thread but depends on the snapshot still being a pushable ref.",
+    "decision": "A (2026-12-04, answered on the lean-plan site). Implemented: a reopened Job whose PR the abandoned-work cleanup closed forgets that PR and branch."
+  },
+  {
+    "id": "NY53",
+    "item": "plugin-formal-deletable",
+    "title": "May a plugin's Lean model mirror core Ruby methods, or only rely on core models?",
+    "context": "Each plugin gets its own formal/ package that may import the core Lean models. A plugin model will sometimes depend on how a core method behaves. It can either list that core method in its own mirrors.yml (so a core change flags the plugin model as possibly stale), or rely on the core model that already mirrors it and state the assumption in prose.",
+    "options": [
+      "A. Only rely on core models; a plugin's mirrors.yml lists only paths inside the plugin.",
+      "B. Allow plugin mirrors of core methods, so a core refactor flags dependent plugin models too.",
+      "C. Allow it, but only for methods behind the declared Syrus::Host API."
+    ],
+    "recommendation": "A. It keeps the dependency one-way and a core refactor never makes a plugin's mirrors stale. If a plugin's proof depends on core behaviour that no core model covers, the core model is what is missing.",
+    "decision": "A (2026-12-05, answered on the lean-plan site): plugin models rely on core models; a plugin's mirrors.yml names only paths inside the plugin. plugin_formal_packages_spec enforces it."
+  },
+  {
+    "id": "NY54",
+    "item": "plugin-formal-deletable",
+    "title": "Should third-party (non-bundled) plugins get the same formal/ layout?",
+    "context": "The tools will find plugin models by globbing plugins/*/formal/, so a third-party plugin installed there would be built and checked the same way. Its Lean build would then run in formal CI and could fail it.",
+    "options": [
+      "A. Yes, same layout and same checks for every plugin under plugins/.",
+      "B. Bundled plugins only; third-party formal packages are built only on request.",
+      "C. Decide later; build for bundled plugins now."
+    ],
+    "recommendation": "C. Nothing third-party ships Lean today. The glob works for both, so the choice is only whether CI runs them, which can wait for the first one.",
+    "decision": "C (2026-12-05, answered on the lean-plan site): decide later. Bundled plugins only for now (FormalMirrors.plugin_directories reads the built-in plugin root)."
+  },
+  {
+    "id": "NY56",
+    "item": "visual-review-approval-evidence",
+    "title": "Should a visual review that approves without usable screenshots fail instead of warning?",
+    "context": "A visual review can approve with no screenshot, or with every screenshot showing a login, credentials or error wall. Both now record a workflow warning, and the workflow continues; the docs describe this as a soft policy. The visual-review step already refuses to fake an approval when the reviewer never submits, on the grounds that a silently approved but unreviewed UI change is the worst outcome, and an approval with no usable screenshot is close to that.",
+    "options": [
+      "A. Fail the step as a retryable evidence-capture failure (like a runtime that would not start), so the reviewer tries again; after the retries the Job shows as failed.",
+      "B. Keep the soft warning, but block auto-approval and auto-landing while the warning stands, so a person has to look.",
+      "C. Keep it as it is: a visible warning only."
+    ],
+    "recommendation": "B. It keeps reviews that genuinely have no visual surface flowing while making sure nothing lands on an approval nobody could see, without turning flaky preview environments into failed Jobs.",
+    "decision": "B (2026-12-06, answered on the lean-plan site): keep the soft warning; while it is pending no rule approves the Job and a rule-approved Job does not land (F244, EvidenceHold.lean)."
+  },
+  {
+    "id": "NY60",
+    "item": "isolated-repro-dismissal",
+    "title": "Should one passing isolated repro outweigh earlier ones that reproduced the failure?",
+    "context": "With isolated-repro dismissal enabled for a repository, a required-grader failure is dismissed when the failing test 'did not reproduce in isolation' at the graded SHA. Syrus runs the isolated command itself, so each attempt is honest, but the agent may record as many attempts as it likes and only the most recent counts. An agent can therefore re-run a test that does fail in isolation until one run passes, and the failure is dismissed even though Syrus saw it reproduce at that exact SHA. The setting is off by default.",
+    "options": [
+      "A. Any same-SHA attempt that reproduced blocks the dismissal; only a test that never reproduced in isolation is dismissed.",
+      "B. Keep it: the most recent attempt decides.",
+      "C. Require a fixed number of non-reproducing attempts (for example three) and no reproducing one."
+    ],
+    "recommendation": "A. A reproduction at the graded SHA is the strongest evidence the failure is real; letting a later pass override it turns repeated attempts into a way to wave off an intermittent regression the change introduced, which is the 'agent declares flaky' outcome the recorder was built to prevent.",
+    "decision": "A (2026-12-10, answered on the lean-plan site): any same-SHA attempt that reproduced blocks the dismissal (F249)."
+  },
+  {
+    "id": "NY61",
+    "item": "approve-once-binding",
+    "title": "Should an approve-once lease be usable only by the tool the owner approved?",
+    "context": "Approving a call once issues a one-use lease bound to the capability, operation, effects and an argument fingerprint, but not the tool. Two coworker tools, list_chats and read_chat_messages, share one operation and one effect, so a lease approved for one can be spent on the other with the same arguments before Syrus replays the approved call. It is the only shared operation today, and it needs an agent to ask for list_chats with an argument the tool does not declare.",
+    "options": [
+      "A. Give read_chat_messages its own operation (an alias keeps every stored rule deciding the same), and keep the registry check that no two tools of a surface share an operation, so this cannot come back.",
+      "B. Bind the lease to the tool: record the tool name in the approve-once fingerprint. Every unclaimed one-use approval is invalidated once and asked again.",
+      "C. By design: the operation is the unit an owner approves. Keep the registry check with this pair listed as reviewed."
+    ],
+    "recommendation": "A. Listing chats and reading a chat's messages are different things to approve, and a separate operation fixes it where the permission model already draws its lines, with no fingerprint change. The registry check keeps any future tool from sharing an operation unreviewed.",
+    "decision": null
+  }
+]
