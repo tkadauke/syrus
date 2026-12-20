@@ -29,7 +29,8 @@ module FormalConformance
 
   def fixture_path(name)
     paths = Syrus::FormalMirrors.manifests(Rails.root)
-      .map { |manifest| Rails.root.join(manifest.fixtures_dir, "#{name}.json") }.select(&:file?)
+      .map(&:fixtures_dir).uniq
+      .map { |fixtures_dir| Rails.root.join(fixtures_dir, "#{name}.json") }.select(&:file?)
     raise ArgumentError, "no committed fixture #{name}" if paths.empty?
     raise ArgumentError, "fixture #{name} is committed in several packages: #{paths.join(', ')}" if paths.size > 1
 
@@ -38,8 +39,8 @@ module FormalConformance
 
   # Every committed fixture in every formal package.
   def all_fixture_paths
-    Syrus::FormalMirrors.manifests(Rails.root).flat_map do |manifest|
-      Rails.root.glob("#{manifest.fixtures_dir}/*.json")
+    Syrus::FormalMirrors.manifests(Rails.root).map(&:fixtures_dir).uniq.flat_map do |fixtures_dir|
+      Rails.root.glob("#{fixtures_dir}/*.json")
     end
   end
 end

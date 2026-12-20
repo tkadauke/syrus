@@ -1,0 +1,100 @@
+models:
+- model: CoworkersModel/DeletionSafety.lean
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The property combines advisory locks, row locks, Active Job and Solid Queue
+      state, ActiveRecord transactions, queue promotion, background dispatch, and
+      chat presentation, so it is not a pure decision suitable for a fixture. Focused
+      operation-lock, delivery-job, branch-lifecycle, queue-promoter, request, and
+      identity-provider specs cover lock ordering, in-lock revalidation, durable blockers,
+      idempotent archive and restore, handle preservation, and archived identity.
+  mirrors:
+  - path: app/services/coworkers/operation_lock.rb
+    owner: OperationLock
+    method: self.with
+    sha: f22196c19b4c4edb
+  - path: app/services/coworkers/operation_lock.rb
+    owner: OperationLock
+    method: self.with_many
+    sha: dfbb5d014313208d
+  - path: app/services/coworkers/operation_lock.rb
+    owner: OperationLock
+    method: self.acquire_many
+    sha: b1f1e2d16af50986
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: rename!
+    sha: 70844389cd2bc8c7
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: archive!
+    sha: a19b8976f97ee7f3
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: ensure_idle!
+    sha: 2c7c18d60d5feb37
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: running_background_work
+    sha: a0da933d994959e8
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: archive_chats!
+    sha: ae48fd0720a08326
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: restore!
+    sha: fe61a7e9878ddce9
+  - path: app/services/coworkers/queue_promotion_gate.rb
+    owner: QueuePromotionGate
+    method: self.allow_chat_queue_promotion?
+    sha: b3262ccdfc35937c
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: cancel_queued_background_work!
+    sha: cefb8b0c57224b03
+  - path: app/services/coworkers/message_dispatcher.rb
+    owner: MessageDispatcher
+    method: call
+    sha: d431d3132bf0b8c0
+  - path: app/services/coworkers/message_dispatcher.rb
+    owner: MessageDispatcher
+    method: dispatch
+    sha: 1dd8433e361f71f3
+  - path: app/services/coworkers/mention_message_callback.rb
+    owner: MentionMessageCallback
+    method: delegate_coworker_mention
+    sha: e91e3856731a2f72
+  - path: app/jobs/coworkers/message_delivery_job.rb
+    owner: MessageDeliveryJob
+    method: perform
+    sha: 328ac723d58977e7
+  - path: app/jobs/coworkers/message_delivery_job.rb
+    owner: MessageDeliveryJob
+    method: deliver
+    sha: d1e7fa1a4d45ccd4
+  - path: app/jobs/coworkers/mention_delivery_job.rb
+    owner: MentionDeliveryJob
+    method: perform
+    sha: 93c49c20d24e0eb1
+  - path: app/jobs/coworkers/mention_delivery_job.rb
+    owner: MentionDeliveryJob
+    method: deliver
+    sha: 1f771404cf7ce797
+  - path: app/services/coworkers/scheduled_task_fire_handler.rb
+    owner: ScheduledTaskFireHandler
+    method: create_job
+    sha: ddc853ebb12a0469
+  - path: app/services/coworkers/scheduled_task_fire_handler.rb
+    owner: ScheduledTaskFireHandler
+    method: launch_job
+    sha: 8cc47fa738bbc698
+  - path: app/services/coworkers/turn_availability_gate.rb
+    owner: TurnAvailabilityGate
+    method: self.call
+    sha: 478086f781089deb
+  - path: app/models/coworkers/chat.rb
+    owner: Chat
+    method: archived_identity?
+    sha: 7a9bead33f911a19
