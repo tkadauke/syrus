@@ -125,7 +125,7 @@ const EVENT_RESOURCE_ENTITY_KIND: Partial<Record<string, EntityKind>> = {
   chat: "chat_sessions"
 }
 
-type AppEventSequenceOutcome = "ok" | "duplicate" | "gap" | "late"
+export type AppEventSequenceOutcome = "ok" | "duplicate" | "gap" | "late"
 
 // The highest sequence seen, and every sequence seen within the window below
 // it. Sequences are allocated and then published by whichever process
@@ -173,7 +173,7 @@ function scheduleGapCheck(queryClient: QueryClient, state: AppEventSequenceState
 // *something* was missed, not necessarily the resource this event is
 // about, so the caller recovers just the resource this event names --
 // bounded and targeted rather than a blanket refresh.
-function trackAppEventSequence(queryClient: QueryClient, event: AppEvent): AppEventSequenceOutcome {
+export function trackAppEventSequence(queryClient: QueryClient, event: AppEvent): AppEventSequenceOutcome {
   if (typeof event.sequence !== "number") return "ok"
 
   const sequence = event.sequence
