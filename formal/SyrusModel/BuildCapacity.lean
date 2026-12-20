@@ -49,12 +49,15 @@ def reach (global : Bool) : Nat → List State
     let prev := reach global n
     prev ++ prev.flatMap (fun s => [0, 1].filterMap (step global s))
 
+/-- A six-step bounded search finds the complete two-claimer counterexample. -/
 theorem per_namespace_lock_oversubscribes :
     (reach false 6).any (fun s => s.inFlight > cap) = true := by native_decide
 
+/-- A six-step bounded search covers every complete two-claimer schedule. -/
 theorem global_lock_respects_cap :
     (reach true 6).all (fun s => s.inFlight ≤ cap) = true := by native_decide
 
+/-- A six-step bounded search reaches a state where both claimers finish. -/
 theorem six_steps_finish :
     (reach true 6).any (fun s => s.pcs = [.done, .done]) = true := by native_decide
 
