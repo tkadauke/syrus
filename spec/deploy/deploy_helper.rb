@@ -91,7 +91,11 @@ module DeploySpec
     # sees its own write, as it would against a cluster.
     def patch(*target, patch:, type: "merge", field_manager: nil)
       key = @resources.key?(target.join(" ")) ? target.join(" ") : nil
-      @resources[key] = deep_merge(@resources[key], patch) if key && @resources[key].is_a?(Hash)
+      if type == "json" && key && @resources[key].is_a?(Hash)
+        return failed_result([ "patch", *target ]) unless json_patch!(@resources[key], patch)
+      elsif key && @resources[key].is_a?(Hash)
+        @resources[key] = deep_merge(@resources[key], patch)
+      end
       record([ "patch", *target ], patch: patch, type: type, field_manager: field_manager)
     end
 
@@ -137,6 +141,29 @@ module DeploySpec
       into.merge(from) do |_key, old, new|
         old.is_a?(Hash) && new.is_a?(Hash) ? deep_merge(old, new) : new
       end
+    end
+
+    def json_patch!(document, operations)
+      operations.each do |operation|
+        keys = operation.fetch("path").split("/").drop(1).map { |key| key.gsub("~1", "/").gsub("~0", "~") }
+        parent = keys[0...-1].reduce(document) { |value, key| value.is_a?(Hash) ? value[key] : nil }
+        return false unless parent.is_a?(Hash)
+
+        key = keys.last
+        case operation.fetch("op")
+        when "test"
+          return false unless parent[key] == operation["value"]
+        when "add", "replace"
+          parent[key] = operation["value"]
+        else
+          return false
+        end
+      end
+      true
+    end
+
+    def failed_result(action)
+      Deploy::Shell::Result.new(argv: action, stdout: "", stderr: "json patch test failed", status: 1)
     end
 
     def record(action, **payload)
