@@ -14,9 +14,6 @@ module Achievements
       def initialize(number) = @number = number
       private def earned?(_definition, adapter) = adapter.subject.id.to_i == @number
     end
-    class Genesis < ExactJobNumber
-      def initialize = super(1)
-    end
     class Centuria < ExactJobNumber
       def initialize = super(100)
     end
