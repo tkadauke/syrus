@@ -45,6 +45,7 @@ import SyrusModel.ExistingKindDefinition
 import SyrusModel.FollowUpFailure
 import SyrusModel.ForcePushLease
 import SyrusModel.GapRecovery
+import SyrusModel.GithubCredentialIdentity
 import SyrusModel.GithubFileAnswer
 import SyrusModel.GithubStandingApprovals
 import SyrusModel.GraderCollectEvidence
@@ -99,6 +100,7 @@ import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Examples
 import SyrusModel.Oracle.Gates
 import SyrusModel.Oracle.JobStateReapproval
+import SyrusModel.Oracle.GithubCredentialIdentity
 import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
