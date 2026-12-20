@@ -136,7 +136,7 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
     # Two dispatch runs can overlap (the recurring job only skips while one is
     # pending). Claims in different namespaces each hold only their own
     # namespace's lock, so the global cap must be checked under a lock every
-    # claim takes (formal/SyrusModel/BuildAdmission.lean).
+    # claim takes (formal/SyrusModel/BuildCapacity.lean).
     it "checks the global cap under the instance-wide admission lock" do
       submit
       held = nil
