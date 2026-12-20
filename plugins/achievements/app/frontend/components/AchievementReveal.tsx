@@ -17,17 +17,6 @@ const CEREMONY_RAYS_CLASSES =
 const CEREMONY_SEAL_CLASSES =
   "achievement-reveal__seal mx-auto mt-5 grid h-10 w-10 rotate-[-5deg] place-items-center rounded-[48%_52%_46%_54%] bg-brand font-serif text-[10px] font-bold text-on-brand shadow-md"
 const CEREMONY_PILL_CLASSES = "rounded-full border border-border bg-surface-raised px-2 py-1 text-[10px] font-bold uppercase tracking-wider"
-const METAL_KEYS: Record<string, string> = {
-  common: "bronze",
-  bronze: "bronze",
-  uncommon: "silver",
-  silver: "silver",
-  rare: "gold",
-  epic: "gold",
-  gold: "gold",
-  legendary: "imperial",
-  imperial: "imperial"
-}
 
 // Deterministic presentation order: oldest unlock first, id as the tie-break.
 export function sortReveals(reveals: AchievementUnlock[]): AchievementUnlock[] {
@@ -194,7 +183,7 @@ export function AchievementRevealContent({
         </p>
       ) : null}
       <div className="achievement-reveal__copy mt-4 flex justify-center gap-2">
-        <span className={CEREMONY_PILL_CLASSES}>{t(`tier_${METAL_KEYS[unlock.rarity] ?? "bronze"}`)}</span>
+        <span className={CEREMONY_PILL_CLASSES}>{t(`tier_${unlock.rarity}`)}</span>
         <span className={CEREMONY_PILL_CLASSES}>{t(unlock.scope === "instance" ? "scope_instance" : "scope_user")}</span>
       </div>
       <div className={CEREMONY_SEAL_CLASSES}>{t("reveal_seal")}</div>

@@ -43,22 +43,6 @@
   "reveal_next": "Proximum",
   "reveal_retry": "Itera",
   "reveal_ack_failed": "Servari non potuit te hoc vidisse.",
-  "example": {
-    "first_job_landed": {
-      "title": "Primum Job perfectum",
-      "inscription": "Primum opus perfectum",
-      "description": "Unum ex Jobs tuis clausum est."
-    },
-    "first_epic_landed": {
-      "title": "Primum Epic perfectum",
-      "inscription": "Ordo ex consilio",
-      "description": "Primum Epic huius instituti terminum attigit."
-    },
-    "secret_milestone": {
-      "title": "Terminus occultus",
-      "inscription": "Vires coniunctae"
-    }
-  },
   "honor": {
     "genesis": { "title": "Genesis", "inscription": "Ab initio", "description": "Primum opus in annales receptum est." },
     "centuria": { "title": "Centuria", "inscription": "Centum acta", "description": "Centum opera creata sunt." },

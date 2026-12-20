@@ -168,14 +168,9 @@ const EMBLEMS: Record<string, Emblem> = {
 }
 const SIZE_CLASSES: Record<AchievementBadgeSize, string> = { sm: "h-10 w-10", md: "h-14 w-14", lg: "h-20 w-20" }
 const METALS: Record<string, { base: string; light: string; shade: string }> = {
-  common: { base: "#a76c32", light: "#e4ae69", shade: "#573013" },
   bronze: { base: "#a76c32", light: "#e4ae69", shade: "#573013" },
-  uncommon: { base: "#8b8c87", light: "#ecece5", shade: "#484945" },
   silver: { base: "#8b8c87", light: "#ecece5", shade: "#484945" },
-  rare: { base: "#c58c1b", light: "#ffe08a", shade: "#6d4308" },
-  epic: { base: "#c58c1b", light: "#ffe08a", shade: "#6d4308" },
   gold: { base: "#c58c1b", light: "#ffe08a", shade: "#6d4308" },
-  legendary: { base: "#8f2639", light: "#e7a572", shade: "#48101e" },
   imperial: { base: "#8f2639", light: "#e7a572", shade: "#48101e" }
 }
 type Props = {
@@ -188,7 +183,7 @@ type Props = {
   className?: string
 }
 
-export function AchievementBadge({ size = "md", state = "unlocked", rarity = "common", glyph, category, scope, className = "" }: Props) {
+export function AchievementBadge({ size = "md", state = "unlocked", rarity = "bronze", glyph, category, scope, className = "" }: Props) {
   const rawId = useId().replace(/:/g, "")
   const ids = {
     face: `honor-face-${rawId}`,
@@ -197,7 +192,7 @@ export function AchievementBadge({ size = "md", state = "unlocked", rarity = "co
     clip: `honor-clip-${rawId}`,
     glare: `honor-glare-${rawId}`
   }
-  const metal = METALS[rarity] ?? METALS.common
+  const metal = METALS[rarity] ?? METALS.bronze
   const Emblem = glyph ? EMBLEMS[glyph] : undefined
   const concealed = state === "hidden"
   return (

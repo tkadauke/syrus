@@ -21,7 +21,7 @@ module Achievements
     SCOPE_FORBIDDEN_SUBJECTS = { instance: %i[user], user: %i[installation] }.freeze
     VISIBILITIES = %i[visible hidden].freeze
     CATEGORIES = %i[work review landing collaboration milestone].freeze
-    RARITIES = %i[common uncommon rare epic legendary].freeze
+    RARITIES = %i[bronze silver gold imperial].freeze
     KEY_FORMAT = /\A[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*\z/
     IDENTITY_FORMAT = /\A[A-Za-z][A-Za-z0-9_.:]*\z/
     PRESENTATION_KEYS = %w[title_key description_key inscription_key glyph teaser_key].freeze

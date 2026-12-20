@@ -6,7 +6,7 @@ import { buildFilterLink, matchesFilters, selectionFromSearch, selectionToSearch
 
 function definition(overrides: Partial<WorkbenchDefinition> = {}): WorkbenchDefinition {
   return {
-    key: "example.first_job_landed",
+    key: "honor.initium",
     version: 1,
     scope: "user",
     trigger: "job.closed",
@@ -14,8 +14,8 @@ function definition(overrides: Partial<WorkbenchDefinition> = {}): WorkbenchDefi
     subject_kinds: ["job"],
     visibility: "visible",
     category: "landing",
-    rarity: "common",
-    presentation: { title_key: "achievements:example.first_job_landed.title" },
+    rarity: "bronze",
+    presentation: { title_key: "achievements:honor.initium.title" },
     implementation_status: "implemented",
     ...overrides
   }
@@ -52,9 +52,9 @@ describe("fixtures", () => {
 
 describe("selection and filters", () => {
   it("round-trips every setting through the deep link", () => {
-    const selection = selectionFromSearch("?scope=user&rarity=rare&definition=a.b&state=reset&viewport=phone&motion=reduced&audio=1")
+    const selection = selectionFromSearch("?scope=user&rarity=gold&definition=a.b&state=reset&viewport=phone&motion=reduced&audio=1")
     expect(selection).toMatchObject({
-      filters: { scope: "user", rarity: "rare" },
+      filters: { scope: "user", rarity: "gold" },
       definition: "a.b",
       state: "reset",
       viewport: "phone",
@@ -80,7 +80,7 @@ describe("selection and filters", () => {
       matchesFilters(d, {
         scope: "user",
         category: "landing",
-        rarity: "common",
+        rarity: "bronze",
         trigger: "job.closed",
         visibility: "visible",
         implementation_status: "implemented"
@@ -89,7 +89,7 @@ describe("selection and filters", () => {
     for (const filters of [
       { scope: "instance" },
       { category: "work" },
-      { rarity: "rare" },
+      { rarity: "gold" },
       { trigger: "epic.upserted" },
       { visibility: "hidden" },
       { implementation_status: "planned" }
@@ -99,9 +99,9 @@ describe("selection and filters", () => {
   })
 
   it("translates FilterBar's encoded tree into flat params", () => {
-    const encoded = btoa(JSON.stringify({ and: [{ field: "rarity", op: "is", value: "rare" }] }))
+    const encoded = btoa(JSON.stringify({ and: [{ field: "rarity", op: "is", value: "gold" }] }))
     expect(buildFilterLink("/admin/achievements_workbench", "?viewport=phone&scope=user", { q: encoded })).toBe(
-      "/admin/achievements_workbench?viewport=phone&rarity=rare"
+      "/admin/achievements_workbench?viewport=phone&rarity=gold"
     )
     expect(buildFilterLink("/admin/achievements_workbench", "?viewport=phone&scope=user", { q: null })).toBe("/admin/achievements_workbench?viewport=phone")
   })
@@ -114,14 +114,14 @@ describe("discussion payload", () => {
     viewport: { id: "phone" as const, width: 390 },
     motion: "reduced" as const,
     audio: { supported: false, enabled: false },
-    deepLink: "https://syrus.example/admin/achievements_workbench?definition=example.first_job_landed"
+    deepLink: "https://syrus.example/admin/achievements_workbench?definition=honor.initium"
   }
 
   it("captures definition, fixture, viewport, motion, audio, link, screenshot and annotations", () => {
     const shapes = [{ id: "s1" }] as never
     const context = buildDiscussionContext(input, { attached: true, error: null }, shapes)
     expect(context).toMatchObject({
-      definition: { key: "example.first_job_landed", rarity: "common", implementation_status: "implemented" },
+      definition: { key: "honor.initium", rarity: "bronze", implementation_status: "implemented" },
       fixture_state: "reset",
       viewport: { id: "phone", width: 390 },
       motion: "reduced",
@@ -141,7 +141,7 @@ describe("discussion payload", () => {
 
   it("records a failed screenshot rather than dropping the discussion", () => {
     const prompt = buildDiscussionPrompt("", buildDiscussionContext(input, { attached: false, error: "boom" }))
-    expect(prompt).toContain('Discuss the "example.first_job_landed" achievement')
+    expect(prompt).toContain('Discuss the "honor.initium" achievement')
     expect(prompt).toContain("Screenshot: not attached (boom)")
   })
 })
