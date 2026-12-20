@@ -1,0 +1,32 @@
+models:
+- model: CoworkersModel/AutonomousApproval.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/coworker_autonomous_approval_conformance_spec.rb
+    domain: Two concurrent Ruby callers share one coworker and repository with a
+      budget of one. The spec forces both callers to begin authorization together
+      and exercises JobAutonomy#authorize so the coworker row lock admits exactly
+      one reservation. It then pauses a real ApproveJobTool call after authorization
+      while the other writer advances the reviewed HEAD, proving the tool refuses
+      before ApprovalCommand execution and releases the reservation; a stable-HEAD
+      case executes the real ApprovalCommand and observes its durable approval. The Lean
+      domain generalizes these forced schedules to every finite interleaving of two
+      callers' authorization/execution and arbitrary monotonic HEAD/revision advances;
+      database row-lock sections are atomic and reservation releases are omitted
+      because they only reduce budget usage. Plugin manifests cannot name core
+      files; ApprovalCommand#persist is independently hash-pinned by the core
+      ReviewRevision model, while this interleaving spec executes the real
+      ApproveJobTool HEAD fence and real command boundary.
+  mirrors:
+  - path: app/services/coworkers/job_autonomy.rb
+    owner: JobAutonomy
+    method: authorize
+    sha: 2259be978b003f0b
+  - path: app/services/coworkers/job_autonomy.rb
+    owner: JobAutonomy
+    method: reserve_approval_budget!
+    sha: ff1ae26b9f959b6e
+  - path: app/services/coworkers/job_autonomy.rb
+    owner: JobAutonomy
+    method: approval_budget_usage
+    sha: c5185b8a0307811e
