@@ -147,6 +147,27 @@ RSpec.describe Coworkers::BranchLifecycle do
     expect(chat.messages).to be_empty
   end
 
+  it "preserves queued content for a legacy archived coworker identity" do
+    chat = ChatSession.create!(user: owner, title: "Maya")
+    link = Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
+    link.update_columns(
+      coworker_id: nil,
+      archived_coworker_name: coworker.name,
+      archived_coworker_handle: coworker.handle,
+      archived_coworker_accent_hex: coworker.accent_hex,
+      archived_coworker_avatar_key: coworker.avatar_key
+    )
+    queued = chat.chat_queued_messages.create!(content: { "text" => "Keep this history" })
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions).and_call_original
+    allow(Syrus::Plugin::ChatIntegration).to receive(:contributions)
+      .with(:queue_promotion_gates).and_return([ Coworkers::QueuePromotionGate ])
+
+    expect(ChatQueuedMessagePromoter.deliver_one_if_idle!(chat)).to be(false)
+    expect(queued.reload.delivered_at).to be_nil
+    expect(chat.messages).to be_empty
+    expect(link.reload).to be_archived_identity
+  end
+
   it "reports every active chat blocker without changing identity or refs" do
     active = ChatSession.create!(user: owner, title: "Active", turn_in_flight: true)
     queued = ChatSession.create!(user: owner, title: "Queued")
