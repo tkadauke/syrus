@@ -184,13 +184,28 @@ RSpec.describe Deploy::Flux do
       expect(fake.actions.last).to eq("delete job #{watchdog}")
     end
 
+    it "revokes its watchdog atomically when a normal deploy resumes" do
+      previous = [ { "name" => registries.first, "newTag" => "previous" } ]
+      flux, fake = build({ "kustomization apps" => kustomization(images: previous) })
+      flux.configure_ttl!(1)
+      flux.suspend!
+      stale_patch = flux.send(:watchdog_patch)
+      flux.pin_desired_images!(registries)
+      flux.accept_desired_images!
+      flux.resume!
+
+      expect(fake.patch("kustomization", "apps", patch: stale_patch, type: "json"))
+        .not_to be_success
+      expect(fake.get_json("kustomization", "apps").dig("spec", "images", 0, "newTag"))
+        .to eq("abc1234")
+    end
 
     it "does not let a stale watchdog resume a later deploy" do
       resource = kustomization
       first, fake = build({ "kustomization apps" => resource })
       first.configure_ttl!(1)
       first.suspend!
-      stale_patch = first.send(:guarded_patch, "/spec/suspend", false)
+      stale_patch = first.send(:watchdog_patch)
 
       # The first watchdog completed, then its Job deletion was delayed while
       # another deploy claimed the Kustomization.
@@ -201,6 +216,23 @@ RSpec.describe Deploy::Flux do
 
       expect(fake.patch("kustomization", "apps", patch: stale_patch, type: "json")).not_to be_success
       expect(fake.get_json("kustomization", "apps").dig("spec", "suspend")).to be(true)
+    end
+
+    it "restores the captured converged images before resuming after a crash" do
+      previous = [ { "name" => registries.first, "newTag" => "previous" } ]
+      flux, fake = build({ "kustomization apps" => kustomization(images: previous) })
+      flux.configure_ttl!(1)
+      flux.suspend!
+      flux.pin_desired_images!(registries)
+
+      result = fake.patch(
+        "kustomization", "apps", patch: flux.send(:watchdog_patch), type: "json"
+      )
+
+      expect(result).to be_success
+      resource = fake.get_json("kustomization", "apps")
+      expect(resource.dig("spec", "suspend")).to be(false)
+      expect(resource.dig("spec", "images")).to eq(previous)
     end
 
     it "prevents a superseded deploy from restoring images over the current owner" do

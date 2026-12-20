@@ -8,10 +8,13 @@ models:
       schedule. Kubernetes writes and a complete workload rollout are atomic
       successful events; API failures other than ownership-test rejection,
       partial workload convergence, TTL duration, process-local bookkeeping,
-      and an operator's pre-existing suspension are outside the model. A
-      successful watchdog resume includes Flux's ensuing reconciliation. A claim
+      and an operator's pre-existing suspension are outside the model. A claim
       atomically writes the owner and suspension. Pin, restore, resume, and the
-      watchdog mutate only when their JSON Patch ownership test succeeds.
+      watchdog mutate only when their JSON Patch ownership test succeeds. The
+      watchdog atomically restores its captured last-converged images and
+      resumes, without assuming asynchronous Flux reconciliation completed.
+      Normal resume atomically revokes its ownership token while clearing
+      suspension, fencing its watchdog before the watchdog Job is deleted.
       Restore represents ControlStack's reverse-order image restoration before
       resume. The Ruby conformance spec forces two real Deploy::Flux instances
       through the crash, later claim, stale-watchdog, and stale-unwind schedule
@@ -20,7 +23,7 @@ models:
   - path: lib/deploy/flux.rb
     owner: Flux
     method: suspend!
-    sha: 5543a1902dceb2e8
+    sha: ac47425e799517c9
   - path: lib/deploy/flux.rb
     owner: Flux
     method: pin_desired_images!
@@ -32,11 +35,43 @@ models:
   - path: lib/deploy/flux.rb
     owner: Flux
     method: restore_desired_images!
-    sha: 0b6763157716c6bf
+    sha: ccb1ef0fcbee0560
   - path: lib/deploy/flux.rb
     owner: Flux
     method: watchdog_script
-    sha: e98732031e5f1038
+    sha: d5e1bb4c258e5bba
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: accept_desired_images!
+    sha: 4e10f37baa96526a
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: last_converged_images
+    sha: fa6cec76587341aa
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: patch_images
+    sha: b3ae92ab1591ed7c
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: patch_suspend
+    sha: 953fac649f86d87e
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: guarded_annotation
+    sha: 8ae840f5b96570d5
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: guarded_patch
+    sha: 6f916e2f12dd3514
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: owner_annotation_path
+    sha: f13c7b9882a1a54d
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: watchdog_patch
+    sha: 42097d19842626c2
   - path: lib/deploy/control_stack.rb
     owner: ControlStack
     method: unwind
