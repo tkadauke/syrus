@@ -59,23 +59,6 @@
       "notes": "AbandonedReplication.lean: safe (never releases a live upload) and complete once every destination is identified."
     },
     {
-      "id": "restore-failure-rollback-safety",
-      "area": "backups",
-      "kind": "property",
-      "issue_kinds": [],
-      "classifiers": [],
-      "class": "a",
-      "safety_or_liveness": "safety",
-      "prod_applied": 0,
-      "prod_skipped": 0,
-      "simulator": [],
-      "status": "done",
-      "title": "A failed restore never resumes service and rollback reverses exactly the successful promotions",
-      "producer": "LocalBackups::Recovery::Restore; LocalBackups::Recovery::PromotionJournal",
-      "done_by": "RestoreRollback.lean",
-      "notes": "Proved for any finite promotion list and every promotion/post-promotion failure input. Conformance exhausts the real database/object promotion outcomes and post-promotion outcome. Failures before promotion reduce to an empty journal and cannot reach resume. External rollback execution success is outside the property; the proof covers the instructions emitted for it."
-    },
-    {
       "id": "recovery-preflight-unknowns-block",
       "area": "backups",
       "kind": "property",

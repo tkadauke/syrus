@@ -6,15 +6,20 @@ models:
     spec: spec/formal/restore_rollback_conformance_spec.rb
     domain: 'The proof covers any finite ordered list of promotions and any
       failure point at a promotion or in the combined post-promotion phase.
-      The fixture drives the real two Ruby promotions across all eight
-      combinations of database success, object success, and post-promotion
-      success; a failed earlier promotion prevents later calls. Validation,
+      The fixture drives the real two Ruby promotions across all sixteen
+      combinations of database success, object success, post-promotion success,
+      and resume-command success; a failed earlier phase prevents later calls. Validation,
       token, maintenance-entry, drain, safety-backup, and staging failures are
       abstracted as failure with an empty journal because they precede every
       promotion and `maintenance.leave!`. The post-promotion Boolean combines
-      migrations, rebuild, reconciliation, health check, and resume: Ruby
-      reaches resume only after the preceding four succeed, and a failing
-      resume still reports failure without having removed the marker. Local
+      migrations, rebuild, reconciliation, and health check. The separate
+      resume Boolean covers the real resume command. Service availability is
+      represented by removal of the maintenance marker: Ruby reaches resume
+      only after the checks succeed and removes the marker only after the
+      resume command reports success. Side effects of an operator-supplied
+      command that reports failure are outside the model; the marker remains
+      authoritative and the failure output directs the operator to keep it
+      until rollback succeeds. Local
       filesystem rollback instructions are exercised through real
       PromotionJournal#replace and #instructions. External rollback commands
       have the same prepend ordering but whether their later execution

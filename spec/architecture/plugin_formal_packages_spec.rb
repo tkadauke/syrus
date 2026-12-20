@@ -4,7 +4,7 @@ require Rails.root.join("lib/syrus/formal_coverage")
 
 # A plugin's Lean models leave with the plugin (formal/PLUGINS.md). Each
 # plugin keeps them in its own Lake package under plugins/<name>/formal/, with
-# its own mirrors.yml and coverage.json. Deleting the plugin directory must
+# its own mirrors and coverage. Deleting the plugin directory must
 # leave every core formal check green, so core formal/ never names a plugin,
 # and a plugin's models reach only core and the plugins it hard-depends on
 # (deleting one of those deletes the dependent too).
@@ -113,7 +113,7 @@ RSpec.describe "Plugin formal packages" do
     seen_items = core["items"].map { |item| item["id"] }
     problems = []
     Dir.glob(root.join("plugins/*/formal/coverage.json")).sort.each do |file|
-      plugin = JSON.parse(File.read(file))
+      plugin = Syrus::FormalCoverage.load(file)
       name = Pathname.new(file).parent.parent.basename.to_s
       own_areas = plugin.fetch("areas", []).map { |area| area["id"] }
       problems += (own_areas & seen_areas).map { |id| "#{name}: area #{id} already exists" }
@@ -126,5 +126,14 @@ RSpec.describe "Plugin formal packages" do
     end
 
     expect(problems).to be_empty, problems.join("\n")
+  end
+
+  it "keeps new plugin coverage items in independent files" do
+    item_files = Dir.glob(root.join("plugins/*/formal/coverage/items/*.json"))
+
+    expect(item_files).not_to be_empty
+    expect(item_files).to all(satisfy do |path|
+      JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json")
+    end)
   end
 end

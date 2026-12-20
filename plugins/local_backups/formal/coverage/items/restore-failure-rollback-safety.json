@@ -1,0 +1,17 @@
+{
+  "id": "restore-failure-rollback-safety",
+  "area": "backups",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "title": "A failed restore never removes the maintenance gate and rollback reverses exactly the successful promotions",
+  "producer": "LocalBackups::Recovery::Restore; LocalBackups::Recovery::PromotionJournal",
+  "done_by": "RestoreRollback.lean",
+  "notes": "Proved for any finite promotion list and every promotion, post-promotion, and resume-command result. Conformance exhausts the real database/object promotion outcomes, post-promotion outcome, and resume-command outcome. Service availability is defined by the maintenance marker, which Ruby removes only after the resume command succeeds. Failures before promotion reduce to an empty journal. Side effects of an operator-supplied command that reports failure and external rollback execution success are outside the property; the proof covers the authoritative maintenance gate and the rollback instructions emitted for it."
+}

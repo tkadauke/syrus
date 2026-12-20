@@ -7,7 +7,13 @@ module Syrus
 
     def load(path)
       path = Pathname.new(path)
-      return JSON.parse(path.read) if path.file?
+      if path.file?
+        coverage = JSON.parse(path.read)
+        item_dir = path.dirname.join("coverage/items")
+        coverage["items"] = coverage.fetch("items", []) +
+          Dir.glob(item_dir.join("*.json")).sort.map { |item| JSON.parse(File.read(item)) }
+        return coverage
+      end
 
       index = JSON.parse(path.join("index.json").read)
       index.merge(

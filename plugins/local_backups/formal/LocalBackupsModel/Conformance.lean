@@ -90,6 +90,7 @@ structure RestoreRollbackInput where
   database_succeeds : Bool
   objects_succeed : Bool
   post_succeeds : Bool
+  resume_succeeds : Bool
   deriving ToJson, FromJson
 
 structure RestoreRollbackOutput where
@@ -101,15 +102,16 @@ structure RestoreRollbackOutput where
 def restoreRollbackInputs : List RestoreRollbackInput :=
   [false, true].flatMap fun database_succeeds =>
     [false, true].flatMap fun objects_succeed =>
-      [false, true].map fun post_succeeds =>
-        ⟨database_succeeds, objects_succeed, post_succeeds⟩
+      [false, true].flatMap fun post_succeeds =>
+        [false, true].map fun resume_succeeds =>
+          ⟨database_succeeds, objects_succeed, post_succeeds, resume_succeeds⟩
 
 def restoreRollback : Model :=
   Model.ofFn "restore_rollback" .fixture
     (fun i =>
       let result := RestoreRollback.restore
         [⟨"database", i.database_succeeds⟩, ⟨"objects", i.objects_succeed⟩]
-        i.post_succeeds
+        i.post_succeeds i.resume_succeeds
       ({ failed := result.failed, resumed := result.resumed,
          rollback := if result.failed then result.rollback else [] } : RestoreRollbackOutput))
     restoreRollbackInputs
@@ -118,7 +120,7 @@ def restoreRollback : Model :=
 def models : List Model := [abandonedReplication, recoveryPreflight, restoreRollback]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard models.map (·.fixtureInputs.length) == [8, 1024, 8]
+#guard models.map (·.fixtureInputs.length) == [8, 1024, 16]
 -- Missing everything and accepting nothing blocks on all five.
 #guard (recoveryPreflight.answer (toJson ({ missing := unknownTable.map (·.2), accepted := [] } : RecoveryPreflightInput))).toOption ==
   some (toJson ({ ready := false, blocking := unknownTable.map (·.2) } : RecoveryPreflightOutput))

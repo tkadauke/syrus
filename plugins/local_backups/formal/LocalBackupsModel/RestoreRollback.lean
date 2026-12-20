@@ -45,20 +45,21 @@ structure Result where
   rollback : List String
   deriving DecidableEq, Repr
 
-/-- `postSucceeds` combines migrations, rebuild, reconciliation, health check,
-and the resume command.  Any one failing takes `Restore#call`'s rescue path. -/
-def restore (steps : List Promotion) (postSucceeds : Bool) : Result :=
+/-- The maintenance marker is the service-availability gate.  Ruby removes it
+only after the post-promotion checks and resume command both succeed. -/
+def restore (steps : List Promotion) (postSucceeds resumeSucceeds : Bool) : Result :=
   let promoted := promote steps
-  let succeeded := promoted.completed && postSucceeds
+  let succeeded := promoted.completed && postSucceeds && resumeSucceeds
   ⟨!succeeded, succeeded, promoted.journal⟩
 
 /-- A failed restore never resumes service. -/
-theorem failed_never_resumes (steps : List Promotion) (postSucceeds : Bool)
-    (h : (restore steps postSucceeds).failed = true) :
-    (restore steps postSucceeds).resumed = false := by
+theorem failed_never_resumes (steps : List Promotion) (postSucceeds resumeSucceeds : Bool)
+    (h : (restore steps postSucceeds resumeSucceeds).failed = true) :
+    (restore steps postSucceeds resumeSucceeds).resumed = false := by
   cases hp : (promote steps).completed <;>
     cases hpost : postSucceeds <;>
-    simp [restore, hp, hpost] at h ⊢
+    cases hresume : resumeSucceeds <;>
+    simp [restore, hp, hpost, hresume] at h ⊢
 
 /-- The journal is exactly the successfully promoted prefix, reversed. -/
 theorem journal_eq_successful_prefix_reverse (steps : List Promotion) :
@@ -70,8 +71,8 @@ theorem journal_eq_successful_prefix_reverse (steps : List Promotion) :
       cases hs : step.succeeds <;> simp [promote, hs, ih]
 
 /-- Consequently rollback undoes exactly what was promoted, in reverse. -/
-theorem rollback_eq_successful_prefix_reverse (steps : List Promotion) (postSucceeds : Bool) :
-    (restore steps postSucceeds).rollback =
+theorem rollback_eq_successful_prefix_reverse (steps : List Promotion) (postSucceeds resumeSucceeds : Bool) :
+    (restore steps postSucceeds resumeSucceeds).rollback =
       ((steps.takeWhile (fun step => step.succeeds)).map (·.name)).reverse := by
   simp [restore, journal_eq_successful_prefix_reverse]
 

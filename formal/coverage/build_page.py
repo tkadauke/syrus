@@ -7,11 +7,15 @@ src = args[0]
 out = args[1]
 d = load_coverage(src)
 
-# Each plugin keeps its own coverage area in plugins/<name>/formal/coverage.json
-# (formal/PLUGINS.md). Found by globbing, so a deleted plugin is simply absent.
+# Each plugin keeps its coverage area in coverage.json and may add independent
+# property files under coverage/items/. Found by globbing, so deletion is clean.
 repo = os.path.dirname(os.path.dirname(os.path.abspath(src))) if os.path.isdir(src) else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(src))))
 for plugin_src in sorted(glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage.json"))):
     plugin = json.load(open(plugin_src))
+    item_dir = os.path.join(os.path.dirname(plugin_src), "coverage", "items")
+    plugin["items"] = plugin.get("items", []) + [
+        json.load(open(item_src)) for item_src in sorted(glob.glob(os.path.join(item_dir, "*.json")))
+    ]
     name = plugin_src.split(os.sep)[-3]
     for area in plugin.get("areas", []):
         area.setdefault("plugin", name)

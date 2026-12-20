@@ -2,7 +2,7 @@ require "rails_helper"
 require Rails.root.join("plugins/local_backups/lib/local_backups/recovery")
 
 # Conformance (formal/ORACLE.md): the fixture exhausts success/failure for the
-# database promotion, object promotion, and combined post-promotion phase. It
+# database promotion, object promotion, post-promotion checks, and resume. It
 # invokes the real Restore#call and uses real PromotionJournal filesystem
 # replacements; only the surrounding restore adapters are test doubles.
 RSpec.describe "RestoreRollback model conformance" do
@@ -17,22 +17,21 @@ RSpec.describe "RestoreRollback model conformance" do
     end
   end
 
-  it "covers every database, object, and post-promotion outcome" do
-    expect(cases.size).to eq(8)
-    expect(cases.map { |example| example.values_at("database_succeeds", "objects_succeed", "post_succeeds") }.uniq.size).to eq(8)
+  it "covers every database, object, post-promotion, and resume outcome" do
+    expect(cases.size).to eq(16)
+    expect(cases.map { |example| example.values_at("database_succeeds", "objects_succeed", "post_succeeds", "resume_succeeds") }.uniq.size).to eq(16)
   end
 
   cases.each do |example|
-    outcomes = example.values_at("database_succeeds", "objects_succeed", "post_succeeds")
+    outcomes = example.values_at("database_succeeds", "objects_succeed", "post_succeeds", "resume_succeeds")
 
-    it "agrees with Ruby for promotion/post outcomes #{outcomes.join('/')}" do
+    it "agrees with Ruby for promotion/post/resume outcomes #{outcomes.join('/')}" do
       Dir.mktmpdir do |directory|
         root = Pathname.new(directory)
         destination = root.join("app").tap(&:mkpath)
         database = root.join("database").tap { |path| path.write("old database") }
         objects = root.join("objects").tap { |path| path.write("old objects") }
         marker = root.join("maintenance")
-        resumed = root.join("resumed")
         output = StringIO.new
         bundle = instance_double(LocalBackups::Recovery::Bundle, validate!: true, manifest: {},
           identity_checksum: "checksum", path: root.join("bundle"))
@@ -50,7 +49,7 @@ RSpec.describe "RestoreRollback model conformance" do
           enter: "touch #{Shellwords.escape(marker.to_s)}", drain: "true", verify_drained: "true",
           safety_backup: nil,
           rebuild: post_command, reconcile: "true", health_check: "true",
-          resume: "rm -f #{Shellwords.escape(marker.to_s)} && touch #{Shellwords.escape(resumed.to_s)}"
+          resume: example.fetch("resume_succeeds") ? "true" : "false"
         }
         restore = LocalBackups::Recovery::Restore.new(bundle:, token: "token", token_secret: "secret",
           installation_id: "installation", destination:, database_destination: database,
@@ -71,7 +70,7 @@ RSpec.describe "RestoreRollback model conformance" do
         else
           []
         end
-        ruby = { "failed" => failed, "resumed" => resumed.exist?, "rollback" => rollback }
+        ruby = { "failed" => failed, "resumed" => !marker.exist?, "rollback" => rollback }
         expect(ruby).to eq(example.slice("failed", "resumed", "rollback"))
       end
     end
