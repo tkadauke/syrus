@@ -1,5 +1,7 @@
 class HandleRegistry
   HANDLE_MAX_LENGTH = 32
+  MAX_GENERATED_SUFFIX = (10**(HANDLE_MAX_LENGTH - 1)) - 1
+  GenerationExhausted = Class.new(StandardError)
 
   class << self
     def claim!(handle:, owner:)
@@ -16,29 +18,34 @@ class HandleRegistry
       rescue ActiveRecord::RecordNotUnique
         return claimed_handle(owner) if Handle.exists?(owner: owner)
 
-        suffix = suffix ? suffix + 1 : 2
+        suffix = next_suffix(suffix)
       rescue ActiveRecord::RecordInvalid => error
         return claimed_handle(owner) if Handle.exists?(owner: owner)
         raise unless error.record.errors.of_kind?(:handle, :taken)
 
-        suffix = suffix ? suffix + 1 : 2
+        suffix = next_suffix(suffix)
       end
     end
 
     def rename!(owner:, handle:)
       record = Handle.find_by!(owner: owner)
-      record.with_lock { record.update!(handle: normalize(handle)) }
+      record.with_lock do
+        raise ActiveRecord::RecordNotFound unless owned_by?(record, owner)
+
+        record.update!(handle: normalize(handle))
+      end
       record
     end
 
     def release!(owner:)
-      Handle.find_by(owner: owner)&.destroy!
+      record = Handle.find_by(owner: owner)
+      record&.with_lock { record.destroy! if owned_by?(record, owner) }
       owner.association(:handle_record).reset
     end
 
     def retire!(owner:)
       record = Handle.find_by(owner: owner)
-      record&.update!(owner: nil)
+      record&.with_lock { record.update!(owner: nil) if owned_by?(record, owner) }
       owner.association(:handle_record).reset
       record
     end
@@ -49,6 +56,10 @@ class HandleRegistry
 
     def claimed_handle(owner)
       Handle.find_by!(owner: owner).tap { owner.association(:handle_record).reset }
+    end
+
+    def owned_by?(record, owner)
+      record.owner_type == owner.class.polymorphic_name && record.owner_id == owner.id
     end
 
     def source_for(owner)
@@ -68,6 +79,13 @@ class HandleRegistry
 
       suffix = "-#{number}"
       "#{base.first(HANDLE_MAX_LENGTH - suffix.length)}#{suffix}"
+    end
+
+    def next_suffix(number)
+      candidate = number ? number + 1 : 2
+      raise GenerationExhausted, "generated handle namespace exhausted" if candidate > MAX_GENERATED_SUFFIX
+
+      candidate
     end
   end
 end

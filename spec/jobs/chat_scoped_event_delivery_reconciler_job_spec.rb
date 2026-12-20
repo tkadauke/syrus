@@ -6,6 +6,91 @@ RSpec.describe ChatScopedEventDeliveryReconcilerJob do
   let(:user) { Factories.user }
   let(:chat) { ChatSession.create!(user: user) }
 
+  def associate(job, repository, slug)
+    chat.update!(repository: repository)
+    ChatProposal.create!(chat_session: chat, repository: repository, job: job, kind: "job",
+      state: "confirmed", slug: slug, title: slug.humanize, body: "Implement it", confirmed_at: Time.current)
+  end
+
+  it "recovers a meaningful transition whose callback publication raised" do
+    repository = Factories.repository(user: user)
+    job = Factories.job_record(user: user, repository: repository, state: "running")
+    associate(job, repository, "recover-outcome")
+    allow(ChatWorkEvents).to receive(:publish!).and_raise(ActiveRecord::ConnectionFailed, "publication failed")
+
+    job.mark_implemented!
+    job.save!
+    transition = StateTransition.for_subject(job).where(to_state: "implemented").sole
+    expect(ChatScopedEvent.where(dedupe_key: "job-transition:#{transition.id}")).to be_empty
+
+    allow(ChatWorkEvents).to receive(:publish!).and_call_original
+    described_class.perform_now
+
+    expect(ChatScopedEvent.where(dedupe_key: "job-transition:#{transition.id}").sole)
+      .to have_attributes(job: job, source_kind: "job_implemented", delivery_state: "enqueued")
+    expect(Syrus::Metrics.counter(:syrus_chat_job_outcomes_recovered_total).samples.sum(&:last)).to be >= 1
+  end
+
+  it "creates one event when reconciliation races successful publication" do
+    repository = Factories.repository(user: user)
+    job = Factories.job_record(user: user, repository: repository, state: "implemented")
+    associate(job, repository, "concurrent-outcome")
+    transition = StateTransition.create!(subject: job, from_state: "running", to_state: "implemented",
+      source: "aasm", event_name: "mark_implemented")
+    original = ChatJobOutcome.method(:publish!)
+    raced = false
+    allow(ChatJobOutcome).to receive(:publish!) do |**args|
+      original.call(**args) unless raced
+      raced = true
+      original.call(**args)
+    end
+
+    described_class.perform_now
+
+    expect(ChatScopedEvent.where(dedupe_key: "job-transition:#{transition.id}").count).to eq(1)
+    expect(ChatWakeup.where(chat_session: chat).count).to eq(1)
+  end
+
+  it "never publishes routine transitions" do
+    repository = Factories.repository(user: user)
+    job = Factories.job_record(user: user, repository: repository, state: "running")
+    associate(job, repository, "routine-outcome")
+    transition = StateTransition.create!(subject: job, from_state: "queued", to_state: "running",
+      source: "aasm", event_name: "start")
+
+    described_class.perform_now
+
+    expect(ChatScopedEvent.where(dedupe_key: "job-transition:#{transition.id}")).to be_empty
+  end
+
+  it "continues recovering and delivering events after one outcome recovery fails" do
+    repository = Factories.repository(user: user)
+    failed_job = Factories.job_record(user: user, repository: repository, state: "implemented")
+    recovered_job = Factories.job_record(user: user, repository: repository, state: "implemented")
+    associate(failed_job, repository, "failed-recovery")
+    associate(recovered_job, repository, "continued-recovery")
+    failed_transition = StateTransition.create!(subject: failed_job, from_state: "running", to_state: "implemented",
+      source: "aasm", event_name: "mark_implemented")
+    recovered_transition = StateTransition.create!(subject: recovered_job, from_state: "running", to_state: "implemented",
+      source: "aasm", event_name: "mark_implemented")
+    pending_event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 13 },
+      delivery_kind: "deterministic", delivery_state: "pending", evaluator_state: "completed")
+    allow(ChatJobOutcome).to receive(:publish!).and_wrap_original do |method, **args|
+      raise ActiveRecord::ConnectionFailed, "publication failed" if args.fetch(:transition) == failed_transition
+
+      method.call(**args)
+    end
+
+    expect(Rails.logger).to receive(:error).with(
+      /job outcome recovery failed job_id=#{failed_job.id} transition_id=#{failed_transition.id}/
+    )
+
+    described_class.perform_now
+
+    expect(ChatScopedEvent.where(dedupe_key: "job-transition:#{recovered_transition.id}").count).to eq(1)
+    expect(pending_event.reload.delivery_state).to eq("enqueued")
+  end
+
   it "recreates one missing deterministic wakeup and remains idempotent" do
     event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 9 },
       delivery_kind: "deterministic", delivery_state: "pending", evaluator_state: "completed")

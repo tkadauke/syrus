@@ -178,7 +178,7 @@ class ChatTurnJob < ApplicationJob
     @turn_lifecycle&.after_execution(result: result, exception: e) if @turn_lifecycle&.respond_to?(:after_execution)
     stop_requested?(force: true) || create_terminal_failure_message!(exception: e)
     touch_chat! if @chat
-    @scoped_event&.mark_delivery_failed!(e) unless @scoped_event&.terminal_delivery?
+    fail_scoped_event_delivery!(e)
     raise
   ensure
     finalize_interrupted_scoped_event! if turn_started
@@ -1063,7 +1063,17 @@ class ChatTurnJob < ApplicationJob
 
     blocks = @current_assistant_content.dup
     @current_assistant_content = []
-    @chat.messages.create!(role: "assistant", content: blocks)
+    attributes = { role: "assistant", content: blocks }
+    unless @scoped_event
+      @chat.messages.create!(**attributes)
+      return
+    end
+
+    @scoped_event.with_lock do
+      next if @scoped_event.terminal_delivery?
+
+      @chat.messages.create!(**attributes, chat_scoped_event: @scoped_event, chat_turn_message: @user_message)
+    end
   end
 
   def system_content_for(chunk, mcp_servers:)
@@ -1242,29 +1252,70 @@ class ChatTurnJob < ApplicationJob
   def finalize_scoped_event_delivery!(result)
     return unless @scoped_event
     if scoped_event_dismissed?
-      assistant_messages = @chat.messages.active.where(role: "assistant").where("id > ?", @user_message.id).order(:id).to_a
-      assistant_messages.each_with_index do |message, index|
-        message.soft_delete_by!(@scoped_event, broadcast: index == assistant_messages.length - 1)
-      end
+      discard_scoped_event_assistant_messages!
       @turn_completed_successfully = true
       return
     end
 
-    assistant_message = @chat.messages.active.where(role: "assistant").where("id > ?", @user_message.id).order(:id).first
-    if result&.success? && assistant_message
-      @scoped_event.mark_delivered!(chat_message: assistant_message)
-    elsif result&.success?
-      @scoped_event.mark_delivery_failed!("live agent completed without a visible response or explicit dismissal")
+    if result&.success?
+      @scoped_event.with_lock do
+        assistant_message = current_turn_scoped_event_assistant_messages.last
+        if assistant_message
+          delivered = @scoped_event.mark_delivered!(chat_message: assistant_message)
+          winning_message_id = delivered ? assistant_message.id : @scoped_event.chat_message_id
+          discard_scoped_event_assistant_messages!(except_id: winning_message_id)
+        else
+          discard_scoped_event_assistant_messages!(except_id: @scoped_event.chat_message_id)
+          @scoped_event.mark_delivery_failed!("live agent completed without a visible response or explicit dismissal") unless @scoped_event.terminal_delivery?
+        end
+      end
     else
-      @scoped_event.mark_delivery_failed!(result&.final_text.presence || "live agent delivery failed")
+      fail_scoped_event_delivery!(result&.final_text.presence || "live agent delivery failed")
     end
   end
 
   def finalize_interrupted_scoped_event!
-    return unless @scoped_event&.reload&.delivery_state == "enqueued"
+    return unless @scoped_event
+    if @scoped_event.reload.dismissed?
+      discard_scoped_event_assistant_messages!
+      return
+    end
+    return unless @scoped_event.delivery_state == "enqueued"
 
     reason = @cancelled ? "event-triggered turn was cancelled" : "event-triggered turn ended before delivery or dismissal"
-    @scoped_event.mark_delivery_failed!(reason)
+    fail_scoped_event_delivery!(reason)
+  end
+
+  def fail_scoped_event_delivery!(reason)
+    return unless @scoped_event
+
+    @scoped_event.with_lock do
+      discard_scoped_event_assistant_messages!(except_id: @scoped_event.chat_message_id)
+      return if @scoped_event.terminal_delivery?
+
+      @scoped_event.mark_delivery_failed!(reason)
+    end
+  end
+
+  def scoped_event_assistant_messages
+    return ChatMessage.none unless @scoped_event
+
+    @chat.messages.active.where(role: "assistant", chat_scoped_event_id: @scoped_event.id).order(:id)
+  end
+
+  def current_turn_scoped_event_assistant_messages
+    return ChatMessage.none unless @scoped_event && @user_message
+
+    scoped_event_assistant_messages.where(chat_turn_message_id: @user_message.id)
+  end
+
+  def discard_scoped_event_assistant_messages!(except_id: nil)
+    assistant_messages = scoped_event_assistant_messages
+    assistant_messages = assistant_messages.where.not(id: except_id) if except_id
+    assistant_messages = assistant_messages.to_a
+    assistant_messages.each_with_index do |message, index|
+      message.soft_delete_by!(@scoped_event, broadcast: index == assistant_messages.length - 1)
+    end
   end
 
   def close_dangling_tool_calls!(reason = ChatDanglingToolCallCloser::DEFAULT_REASON)

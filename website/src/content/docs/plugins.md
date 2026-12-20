@@ -476,8 +476,11 @@ admin cluster list. Operators rotate pasted tokens or client certificates by
 editing the existing connection and pasting a replacement kubeconfig, which
 keeps cluster identity and access settings intact. OIDC auth-provider
 kubeconfigs with refresh credentials renew automatically shortly before
-expiry; failures appear as a degraded credential state without exposing
-secret material.
+expiry. A rotated refresh token is retained even if later ID-token validation
+fails. If a token response is lost or unreadable and Syrus cannot know whether
+the provider invalidated the stored token, the credential state explicitly
+requires an operator to paste a replacement kubeconfig. These states never
+expose secret material.
 | Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Team Directory, Theming Tools, Whiteboard |
 | Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
 

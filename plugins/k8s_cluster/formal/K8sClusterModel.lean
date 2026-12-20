@@ -1,2 +1,3 @@
 import K8sClusterModel.SecretGate
+import K8sClusterModel.CredentialRefresh
 import K8sClusterModel.Conformance

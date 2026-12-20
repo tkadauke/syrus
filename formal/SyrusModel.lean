@@ -42,6 +42,7 @@ import SyrusModel.LifecycleOrder
 import SyrusModel.EventSequence
 import SyrusModel.EntityMerge
 import SyrusModel.ChatDelivery
+import SyrusModel.ChatOutcomeDelivery
 import SyrusModel.EnablementRead
 import SyrusModel.ScopedDelivery
 import SyrusModel.GapRecovery
@@ -90,6 +91,7 @@ import SyrusModel.ApprovalEffectBacking
 import SyrusModel.SupersededCiRepair
 import SyrusModel.CheckoutHooks
 import SyrusModel.RollbackImage
+import SyrusModel.HandleRetirement
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.WakeupChain
 import SyrusModel.PluginDeletion

@@ -98,14 +98,27 @@
       "id": "job-execution-ownership",
       "area": "ownership",
       "title": "A Job attempt and every Run have exactly one execution owner",
-      "kind": "property",
-      "issue_kinds": [],
-      "classifiers": [],
-      "class": "a",
       "safety_or_liveness": "both",
       "status": "proved",
       "done_by": "ExecutionOwnership.lean",
       "notes": "Induction over arbitrary finite interleavings of claim, release, reassignment, launch, Run start, finish, retry and resume proves that the active attempt belongs to the creator or effective owner, every Run has its Workflow user, and a started attempt is pinned across a claim. Explicit reassignment may change the social owner immediately while the pinned attempt runs as the creator, whom RunJob accepts independently; reassignment from a non-creator execution owner is deferred. A pending claim is applied to the next launch only after the active queued/running/blocked attempt is gone. RunJob refusal is derived from that reachable-state invariant, and its pure owner check is exhaustively compared over all 16 Boolean input combinations. Blocked is intentionally active: a started Workflow blocked on the previous owner's provider can remain stranded forever unless another path unblocks or terminates it; progress is not claimed and ownership is not rebound. Ruby transaction/locking and authorization are assumed and covered by service specs."
+    },
+    {
+      "id": "handle-retirement",
+      "area": "concurrency",
+      "title": "Retired handles are never reissued and live handles stay unique",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "HandleRegistry claims, generated claims, renames, releases and retirements",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "HandleRetirement.lean",
+      "notes": "Proves over every pair of caller operations that database-accepted transitions keep normalized live handles unique and retired handles unavailable; release permits reuse, and finite generated-handle search terminates with either an available candidate or explicit exhaustion. Assumes the database unique indexes atomically reject duplicate normalized handle and owner rows, and row-locked lifecycle operations recheck ownership. Ruby regression specs cover that ownership recheck and the concrete 32-character suffix boundary."
     },
     {
       "id": "waiting-intent-with-active-unit",
@@ -2707,6 +2720,23 @@
       "notes": "Chat events reach participants and share viewers, recomputed per broadcast (F68, ChatDelivery.lean). Job events are rechecked against Job.visible_to on delivery, so a revoked subscriber stops within 10 s (F70, ScopedDelivery.lean)."
     },
     {
+      "id": "chat-job-outcome-delivery",
+      "area": "frontend",
+      "title": "Meaningful Job outcomes reach their proposal chat exactly once",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "liveness",
+      "producer": "Job deterministic chat outcome publication and scoped-event delivery",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "ChatOutcomeDelivery.lean",
+      "notes": "Proves transition-key dedupe, recovery of a meaningful transition inside the bounded scan window after callback publication raises once the reconciler runs, exactly one event under concurrent callback and reconciler publication, exclusion of routine transitions, terminal-state immutability, at-most-once visible assistant output after both orders of two competing turn finalizers and after any natural-number count of flushes from one turn, rejection of flushes after terminal delivery, both lock orders of success racing failure cleanup, dismissal cleanup, crash recovery, and convergence out of enqueued under the fairness assumption that reconciliation/retry and an admitted turn eventually run. Assistant messages carry durable event ownership for cross-crash cleanup and durable triggering-turn ownership for selecting only the finalizer's completed response; a new retry instance removes every pre-crash response and keeps only its own final response. Scoped flushes, candidate selection, cleanup, and terminal finalization serialize on the event lock. In-memory-only ownership, event-wide latest-message selection, and pre-lock candidate selection are retained as counterexamples. A provider or turn failure may remain failed only with its error visible. The model found and the Ruby fixes terminal-writer races, partial assistant output surviving a crashed turn, and permanently lost callback publication failures."
+    },
+    {
       "id": "frontend-entity-merge",
       "area": "frontend",
       "title": "Entity revisions never decrease and an older snapshot never overwrites a newer patch",
@@ -3561,9 +3591,9 @@
       "prod_applied": 0,
       "prod_skipped": 0,
       "simulator": [],
-      "status": "partial",
+      "status": "done",
       "done_by": "M127 (InvocationBinding.lean)",
-      "notes": "approval_binds: an operation-scoped approve-once lease admits only calls with the approved call's effect, given Sensitive (every effect-changing argument changes the fingerprint) and Separated (one tool per operation on its fingerprints). Conformance fixture invocation_binding over the real LeaseAuthorizer (32 cases); both premises checked over McpToolRegistry. Sensitive holds except request_workflow_outcome_override's audit text (by design). Separated fails once: the coworker list_chats and read_chat_messages share chats.read_shared/access_scoped_chats@v1, so a lease approved for one admits the other on equal arguments (before_shared_operation_crosses): NY61."
+      "notes": "approval_binds: an operation-scoped approve-once lease admits only calls with the approved call's effect, given Sensitive (every effect-changing argument changes the fingerprint) and Separated (one tool per operation on its fingerprints). Conformance fixture invocation_binding over the real LeaseAuthorizer (32 cases); both premises checked over the whole McpToolRegistry. Sensitive holds except request_workflow_outcome_override's audit text (by design), and Separated holds for every registered surface."
     }
   ],
   "needs_you": [
@@ -4269,19 +4299,6 @@
       ],
       "recommendation": "A. A reproduction at the graded SHA is the strongest evidence the failure is real; letting a later pass override it turns repeated attempts into a way to wave off an intermittent regression the change introduced, which is the 'agent declares flaky' outcome the recorder was built to prevent.",
       "decision": "A (2026-12-10, answered on the lean-plan site): any same-SHA attempt that reproduced blocks the dismissal (F249)."
-    },
-    {
-      "id": "NY61",
-      "item": "approve-once-binding",
-      "title": "Should an approve-once lease be usable only by the tool the owner approved?",
-      "context": "Approving a call once issues a one-use lease bound to the capability, operation, effects and an argument fingerprint, but not the tool. Two coworker tools, list_chats and read_chat_messages, share one operation and one effect, so a lease approved for one can be spent on the other with the same arguments before Syrus replays the approved call. It is the only shared operation today, and it needs an agent to ask for list_chats with an argument the tool does not declare.",
-      "options": [
-        "A. Give read_chat_messages its own operation (an alias keeps every stored rule deciding the same), and keep the registry check that no two tools of a surface share an operation, so this cannot come back.",
-        "B. Bind the lease to the tool: record the tool name in the approve-once fingerprint. Every unclaimed one-use approval is invalidated once and asked again.",
-        "C. By design: the operation is the unit an owner approves. Keep the registry check with this pair listed as reviewed."
-      ],
-      "recommendation": "A. Listing chats and reading a chat's messages are different things to approve, and a separate operation fixes it where the permission model already draws its lines, with no fingerprint change. The registry check keeps any future tool from sharing an operation unreviewed.",
-      "decision": null
     }
   ]
 }

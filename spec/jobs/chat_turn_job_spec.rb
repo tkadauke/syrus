@@ -10,6 +10,215 @@ RSpec.describe ChatTurnJob, :ci_only do
   let(:workspace_path) { workspace_root.join("chat") }
   let(:user_message) { chat.messages.create!(role: "user", content: { text: "What is the plan?" }) }
 
+  describe "failed scoped-event delivery" do
+    it "records assistant messages as output owned by this turn" do
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, user_message)
+      turn.instance_variable_set(:@scoped_event, event)
+      turn.instance_variable_set(:@current_assistant_content, [ { "type" => "text", "text" => "owned" } ])
+
+      turn.send(:flush_current_assistant_content!)
+
+      expect(turn.send(:scoped_event_assistant_messages).pluck(:chat_scoped_event_id, :chat_turn_message_id)).to eq([ [ event.id, user_message.id ] ])
+    end
+
+    it "does not persist output after another turn has delivered the event" do
+      winner = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "winner" } ])
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      event.mark_delivered!(chat_message: winner)
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, user_message)
+      turn.instance_variable_set(:@scoped_event, event)
+      turn.instance_variable_set(:@current_assistant_content, [ { "type" => "text", "text" => "late loser output" } ])
+
+      turn.send(:flush_current_assistant_content!)
+
+      expect(turn.send(:scoped_event_assistant_messages)).to be_empty
+      expect(winner.reload).not_to be_deleted
+    end
+
+    it "removes partial assistant output before making the event retryable" do
+      message = user_message
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      partial = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "partial" } ], chat_scoped_event: event, chat_turn_message: message)
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, message)
+      turn.instance_variable_set(:@scoped_event, event)
+
+      turn.send(:fail_scoped_event_delivery!, "agent crashed")
+
+      expect(event.reload).to have_attributes(delivery_state: "failed", delivery_error: "agent crashed")
+      expect(partial.reload).to be_deleted
+      expect(chat.messages.active.where(role: "assistant")).to be_empty
+    end
+
+    it "removes partial assistant output when a dismissed turn is interrupted" do
+      message = user_message
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 7 }, delivery_state: "dismissed")
+      partial = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "partial" } ], chat_scoped_event: event, chat_turn_message: message)
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, message)
+      turn.instance_variable_set(:@scoped_event, event)
+
+      turn.send(:finalize_interrupted_scoped_event!)
+
+      expect(event.reload.delivery_state).to eq("dismissed")
+      expect(partial.reload).to be_deleted
+    end
+
+    it "removes only the losing turn output when another turn delivers first" do
+      message = user_message
+      winner = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "winner" } ])
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      loser = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "loser" } ], chat_scoped_event: event, chat_turn_message: message)
+      event.mark_delivered!(chat_message: winner)
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, message)
+      turn.instance_variable_set(:@scoped_event, event)
+
+      turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+
+      expect(event.reload).to have_attributes(delivery_state: "delivered", chat_message_id: winner.id)
+      expect(winner.reload).not_to be_deleted
+      expect(loser.reload).to be_deleted
+    end
+
+    it "keeps only the final assistant message when one turn flushes output more than once" do
+      message = user_message
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      preamble = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "Checking." } ], chat_scoped_event: event, chat_turn_message: message)
+      response = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "The Job landed." } ], chat_scoped_event: event, chat_turn_message: message)
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, message)
+      turn.instance_variable_set(:@scoped_event, event)
+
+      turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+
+      expect(event.reload).to have_attributes(delivery_state: "delivered", chat_message_id: response.id)
+      expect(preamble.reload).to be_deleted
+      expect(response.reload).not_to be_deleted
+      expect(turn.send(:scoped_event_assistant_messages).pluck(:id)).to eq([ response.id ])
+    end
+
+    it "removes output left by a crashed instance when a new instance delivers the retry" do
+      crashed_message = user_message
+      retry_message = chat.messages.create!(role: "system", content: { "text" => "Retry", "scoped_event_id" => 7 })
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      orphan = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "partial before crash" } ], chat_scoped_event: event, chat_turn_message: crashed_message)
+      response = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "retry completed" } ], chat_scoped_event: event, chat_turn_message: retry_message)
+      retried_turn = described_class.allocate
+      retried_turn.instance_variable_set(:@chat, chat)
+      retried_turn.instance_variable_set(:@user_message, retry_message)
+      retried_turn.instance_variable_set(:@scoped_event, event)
+
+      retried_turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+
+      expect(event.reload).to have_attributes(delivery_state: "delivered", chat_message_id: response.id)
+      expect(orphan.reload).to be_deleted
+      expect(response.reload).not_to be_deleted
+    end
+
+    it "selects the completed response from its own turn when another turn wrote a newer partial" do
+      first_trigger = user_message
+      second_trigger = chat.messages.create!(role: "system", content: { "text" => "Concurrent retry", "scoped_event_id" => 7 })
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      first_response = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "completed response" } ], chat_scoped_event: event, chat_turn_message: first_trigger)
+      second_partial = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "newer partial" } ], chat_scoped_event: event, chat_turn_message: second_trigger)
+      first_turn = described_class.allocate
+      first_turn.instance_variable_set(:@chat, chat)
+      first_turn.instance_variable_set(:@user_message, first_trigger)
+      first_turn.instance_variable_set(:@scoped_event, event)
+
+      first_turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+
+      expect(event.reload).to have_attributes(delivery_state: "delivered", chat_message_id: first_response.id)
+      expect(first_response.reload).not_to be_deleted
+      expect(second_partial.reload).to be_deleted
+    end
+
+    it "stays failed when failure cleanup wins before successful finalization locks" do
+      successful_trigger = user_message
+      failing_trigger = chat.messages.create!(role: "system", content: { "text" => "Concurrent turn", "scoped_event_id" => 7 })
+      event_record = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      response = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "completed response" } ], chat_scoped_event: event_record, chat_turn_message: successful_trigger)
+      draft = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "failing draft" } ], chat_scoped_event: event_record, chat_turn_message: failing_trigger)
+      successful_event = ChatScopedEvent.find(event_record.id)
+      failing_event = ChatScopedEvent.find(event_record.id)
+      failing_turn = described_class.allocate
+      failing_turn.instance_variable_set(:@chat, chat)
+      failing_turn.instance_variable_set(:@user_message, failing_trigger)
+      failing_turn.instance_variable_set(:@scoped_event, failing_event)
+      successful_turn = described_class.allocate
+      successful_turn.instance_variable_set(:@chat, chat)
+      successful_turn.instance_variable_set(:@user_message, successful_trigger)
+      successful_turn.instance_variable_set(:@scoped_event, successful_event)
+      failure_interleaved = false
+      allow(successful_event).to receive(:with_lock).and_wrap_original do |lock, *args, &block|
+        unless failure_interleaved
+          failure_interleaved = true
+          failing_turn.send(:fail_scoped_event_delivery!, "concurrent turn failed")
+        end
+        lock.call(*args, &block)
+      end
+
+      successful_turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+
+      expect(event_record.reload.delivery_state).to eq("failed")
+      expect(event_record.delivery_error).to be_present
+      expect(event_record.chat_message_id).to be_nil
+      expect(response.reload).to be_deleted
+      expect(draft.reload).to be_deleted
+    end
+
+    it "preserves visible delivery when successful finalization locks before failure cleanup" do
+      successful_trigger = user_message
+      failing_trigger = chat.messages.create!(role: "system", content: { "text" => "Concurrent turn", "scoped_event_id" => 7 })
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_landed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      response = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "completed response" } ], chat_scoped_event: event, chat_turn_message: successful_trigger)
+      draft = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "failing draft" } ], chat_scoped_event: event, chat_turn_message: failing_trigger)
+      successful_turn = described_class.allocate
+      successful_turn.instance_variable_set(:@chat, chat)
+      successful_turn.instance_variable_set(:@user_message, successful_trigger)
+      successful_turn.instance_variable_set(:@scoped_event, event)
+      failing_turn = described_class.allocate
+      failing_turn.instance_variable_set(:@chat, chat)
+      failing_turn.instance_variable_set(:@user_message, failing_trigger)
+      failing_turn.instance_variable_set(:@scoped_event, event)
+
+      successful_turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+      failing_turn.send(:fail_scoped_event_delivery!, "concurrent turn failed")
+
+      expect(event.reload).to have_attributes(delivery_state: "delivered", chat_message_id: response.id)
+      expect(response.reload).not_to be_deleted
+      expect(draft.reload).to be_deleted
+    end
+
+    it "removes its own draft when dismissal wins delivery finalization" do
+      message = user_message
+      unrelated = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "other turn" } ])
+      event = ChatScopedEvent.create!(chat_session: chat, source_kind: "job_failed", payload: { "job_id" => 7 }, delivery_state: "enqueued")
+      draft = chat.messages.create!(role: "assistant", content: [ { "type" => "text", "text" => "draft" } ], chat_scoped_event: event, chat_turn_message: message)
+      event.mark_dismissed!(reason: "no longer useful")
+      turn = described_class.allocate
+      turn.instance_variable_set(:@chat, chat)
+      turn.instance_variable_set(:@user_message, message)
+      turn.instance_variable_set(:@scoped_event, event)
+
+      turn.send(:finalize_scoped_event_delivery!, instance_double("result", success?: true))
+
+      expect(event.reload.delivery_state).to eq("dismissed")
+      expect(draft.reload).to be_deleted
+      expect(unrelated.reload).not_to be_deleted
+    end
+  end
+
   it "enqueues chat turns on the chat queue" do
     expect {
       described_class.perform_later(chat.id, user_message.id)

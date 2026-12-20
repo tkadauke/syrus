@@ -240,6 +240,11 @@ module Permissions
       claims.filter_map do |identifier, entries|
         canonical_targets = entries.map(&:first).uniq
         next if canonical_targets.one?
+        # An operation may be split while the old canonical identifier remains
+        # on one successor. Other successors alias it so stored rules retain
+        # their decisions, while new rules name each operation independently.
+        next if kind == :operation && canonical_targets.include?(identifier)
+
         involved = entries.map(&:last).uniq
         Finding.new(
           code: :conflicting_identifier,

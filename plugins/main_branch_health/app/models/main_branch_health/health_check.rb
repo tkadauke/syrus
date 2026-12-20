@@ -7,7 +7,6 @@ module MainBranchHealth
     CONCLUSIVE_GRADER_HEALTH = %w[ healthy broken ].freeze
     SETTLED_CI_HEALTH = %w[ healthy broken not_configured inconclusive ].freeze
     SETTLED_GRADER_HEALTH = %w[ healthy broken inconclusive ].freeze
-    HEALTH_RECORD_MUTEXES = Array.new(64) { Mutex.new }.freeze
 
     configurable_retention setting_key: :main_branch_health_check_retention_days, unit: :days
 
@@ -133,8 +132,7 @@ module MainBranchHealth
     end
 
     def self.with_health_record_lock(repository, &block)
-      mutex = HEALTH_RECORD_MUTEXES.fetch(repository.id % HEALTH_RECORD_MUTEXES.length)
-      mutex.synchronize { repository.main_branch_health_state.with_lock(&block) }
+      RepositoryState.with_repository_lock(repository, &block)
     end
     private_class_method :with_health_record_lock
 
