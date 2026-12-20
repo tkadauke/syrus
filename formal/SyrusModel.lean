@@ -89,6 +89,7 @@ import SyrusModel.Oracle.BackfillO
 import SyrusModel.Oracle.BackfillP
 import SyrusModel.Oracle.BackfillQ
 import SyrusModel.Oracle.BackfillR
+import SyrusModel.Oracle.BackfillS
 import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Examples
 import SyrusModel.Oracle.Gates
