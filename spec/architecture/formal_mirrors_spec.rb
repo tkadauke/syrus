@@ -129,6 +129,23 @@ RSpec.describe "Lean model mirrors" do
       expect(described_class.current_sha(@dir, ts)).to be_present
     end
 
+    it "keeps Go and TypeScript function mirrors stale until their hashes are updated" do
+      @dir.join("app/policy.ts").write("export const decide = () => {\n  return true\n}\n")
+      @dir.join("app/checkout.go").write("package cmd\n\nfunc (c *Checkout) allowed() bool {\n\treturn true\n}\n")
+      @dir.join("formal/mirrors.yml").write({ "models" => [ { "model" => "Widget.lean", "mirrors" => [
+        { "path" => "app/policy.ts", "function" => "decide" },
+        { "path" => "app/checkout.go", "function" => "allowed" }
+      ] } ] }.to_yaml)
+      described_class.update!(@dir)
+
+      @dir.join("app/policy.ts").write("export const decide = () => {\n  return false\n}\n")
+      @dir.join("app/checkout.go").write("package cmd\n\nfunc (c Checkout) allowed() bool {\n\treturn true\n}\n")
+
+      expect(described_class.stale(@dir).map(&:function)).to contain_exactly("decide", "allowed")
+      described_class.update!(@dir)
+      expect(described_class.stale(@dir)).to be_empty
+    end
+
     describe "spans of Go and TypeScript functions" do
       def span(source, name)
         @dir.join("app/code.ts").write(source)
