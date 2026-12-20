@@ -78,6 +78,7 @@ module Deploy
       end
 
       ensure_watchdog_rbac!
+      @converged_images = last_converged_images
       reporter.step("#{label}: suspending flux kustomization/#{config.flux_kustomization} (auto-resume in #{Duration.humanize(ttl)} if I crash)")
       claim = kubectl.patch(
         "kustomization", config.flux_kustomization,
@@ -159,8 +160,6 @@ module Deploy
       result = patch_images(Array(snapshot.dig("spec", "images")))
       raise ControlStack::Decline, "another deploy owns the Flux rollout" unless result.success?
 
-      raise "flux rejected the restore patch: #{result.stderr.strip}" unless result.success?
-
       @image_snapshot = nil
     end
 
@@ -201,9 +200,16 @@ module Deploy
     end
 
     def patch_suspend(value)
+      patch = guarded_patch("/spec/suspend", value)
+      unless value
+        patch << {
+          "op" => "replace", "path" => owner_annotation_path,
+          "value" => "released-#{@owner_token}"
+        }
+      end
       kubectl.patch(
         "kustomization", config.flux_kustomization,
-        patch: guarded_patch("/spec/suspend", value), type: "json"
+        patch: patch, type: "json"
       )
     end
 
@@ -216,11 +222,19 @@ module Deploy
     end
 
     def guarded_patch(path, value, operation: "replace")
-      owner_path = "/metadata/annotations/#{OWNER_ANNOTATION.gsub("/", "~1")}"
       [
-        { "op" => "test", "path" => owner_path, "value" => @owner_token },
+        { "op" => "test", "path" => owner_annotation_path, "value" => @owner_token },
         { "op" => operation, "path" => path, "value" => value }
       ]
+    end
+
+    def owner_annotation_path
+      "/metadata/annotations/#{OWNER_ANNOTATION.gsub("~", "~0").gsub("/", "~1")}"
+    end
+
+    def watchdog_patch
+      guarded_patch("/spec/images", Array(@converged_images)) +
+        [ { "op" => "replace", "path" => "/spec/suspend", "value" => false } ]
     end
 
     def request_reconcile!
@@ -327,7 +341,7 @@ module Deploy
     end
 
     def watchdog_script
-      patch = JSON.generate(guarded_patch("/spec/suspend", false))
+      patch = JSON.generate(watchdog_patch)
       <<~SH
         sleep #{ttl}
         if kubectl -n #{config.flux_namespace} patch kustomization #{config.flux_kustomization} --type json -p '#{patch}'; then
