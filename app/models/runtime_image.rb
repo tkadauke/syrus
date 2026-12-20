@@ -36,7 +36,11 @@ class RuntimeImage < ApplicationRecord
 
   scope :available, -> { where(availability: "available") }
   scope :revoked, -> { where(availability: "revoked") }
-  scope :pullable, -> { available.where(revoked_at: nil, verification_state: "candidate") }
+  def self.pullable(now = Time.current)
+    available.where(revoked_at: nil, verification_state: "candidate")
+      .joins(:runtime_image_verification_attestations)
+      .merge(RuntimeImageVerificationAttestation.valid_at(now)).distinct
+  end
   # Garbage-collection candidates before age is applied: stored images that
   # no retention hold protects. Age, namespace overrides, and the "keep the
   # newest image" rule are applied by RuntimeImages::Collector.
@@ -51,7 +55,10 @@ class RuntimeImage < ApplicationRecord
     define_method(:"#{name}?") { availability == name }
   end
 
-  def pullable? = available? && revoked_at.nil? && verification_state == "candidate"
+  def pullable?(now = Time.current)
+    available? && revoked_at.nil? && verification_state == "candidate" &&
+      runtime_image_verification_attestations.valid_at(now).exists?
+  end
   def candidate? = verification_state == "candidate"
   def verified_candidate?
     latest_attempt = runtime_image_verification_attempts.where(image_digest: digest).order(number: :desc).first
