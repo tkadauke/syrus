@@ -57,13 +57,12 @@ class GithubClient
   end
 
   # Resolves the GitHub identity that should author API-side actions (PR
-  # creation) for a Job, mirroring BotIdentity's precedence for git commit
-  # authorship: the owner's own connected PAT wins over the shared App
-  # installation, unless the Job has no real human requester
-  # (infrastructure/system-kind) or the owner has no PAT connected — see
-  # Job#bot_authored_pull_request?.
+  # creation) for a Job from the identity captured at Job creation. That
+  # capture mirrors BotIdentity's precedence for git commit authorship; using
+  # the stored mode here keeps later account or installation changes from
+  # silently changing the PR author.
   def self.for_authorship(repository:, job:)
-    return self.for(repository: repository, user: job.user) if job.bot_authored_pull_request?
+    return self.for(repository: repository, user: job.user) if job.credential_mode == "app"
 
     for_user(job.user, repository: repository)
   end
