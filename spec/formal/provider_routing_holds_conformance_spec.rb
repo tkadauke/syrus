@@ -58,10 +58,12 @@ RSpec.describe "Provider-routing holds model conformance", :ci_only do
     )
     hold = workflow.provider_routing_holds.active.sole
     barrier = nil
+    release_finished = Queue.new
 
     allow(ProviderRouting::AvailabilitySelector).to receive(:call).and_wrap_original do |method, **args|
       result = method.call(**args)
       barrier&.wait(:selection_finished)
+      release_finished.pop
       result
     end
 
@@ -76,6 +78,7 @@ RSpec.describe "Provider-routing holds model conformance", :ci_only do
         ProviderRouting::HoldRelease.call(
           hold: ProviderRoutingHold.find(hold.id), user: job.user, reason: "Continue"
         )
+        release_finished << true
       end
     ]
 
