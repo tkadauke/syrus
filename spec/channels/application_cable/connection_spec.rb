@@ -32,6 +32,25 @@ RSpec.describe ApplicationCable::Connection, type: :channel do
     expect(connection.current_user).to eq(user)
   end
 
+  it "invalidates an established connection when the password digest changes" do
+    user = Factories.user(api_token: "syrus_desktop_token", password: "oldsecret")
+    connect "/cable", headers: { "Authorization" => "Bearer syrus_desktop_token" }
+
+    expect(connection.credentials_current?).to be(true)
+
+    user.update!(password: "newsecret", password_confirmation: "newsecret")
+
+    expect(connection.credentials_current?).to be(false)
+  end
+
+  it "fails closed when credential freshness cannot be read" do
+    Factories.user(api_token: "syrus_desktop_token")
+    connect "/cable", headers: { "Authorization" => "Bearer syrus_desktop_token" }
+    allow(User).to receive(:where).and_raise(ActiveRecord::ConnectionNotEstablished)
+
+    expect(connection.credentials_current?).to be(false)
+  end
+
   it "rejects an invalid API token in the Authorization header" do
     expect {
       connect "/cable", headers: { "Authorization" => "Bearer invalid" }

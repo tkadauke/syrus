@@ -28,6 +28,10 @@ module PasswordResets
 
     def self.disconnect(user)
       ActionCable.server.remote_connections.where(current_user: user).disconnect(reconnect: false)
+      true
+    rescue StandardError => error
+      Rails.logger.warn("Password reset remote disconnect failed: #{error.class}: #{error.message}")
+      false
     end
     private_class_method :disconnect
   end
