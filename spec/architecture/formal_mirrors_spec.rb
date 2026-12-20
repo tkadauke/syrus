@@ -19,7 +19,7 @@ RSpec.describe "Lean model mirrors" do
   it "matches every mirrored method's source" do
     stale_mirrors = Syrus::FormalMirrors.stale(root)
     stale = stale_mirrors.map do |mirror|
-      "#{mirror.model} may be stale: #{mirror.label} #{Syrus::FormalMirrors.current_sha(root, mirror) ? 'changed' : 'was not found'}"
+      "#{mirror.finding_label} may be stale: #{mirror.label} #{Syrus::FormalMirrors.current_sha(root, mirror) ? 'changed' : 'was not found'}"
     end
     checks = Syrus::FormalMirrors.conformance_checks(root, stale_mirrors).map do |model, spec|
       spec ? "#{model}: run #{spec}" : "#{model}: no conformance check, review it by hand"
@@ -248,15 +248,33 @@ RSpec.describe "Lean model mirrors" do
     # A plugin's models leave with the plugin (formal/PLUGINS.md): its
     # manifest lives in plugins/<name>/formal/, with source paths relative to
     # the plugin root and model names relative to that directory.
-    def write_plugin(name, body: ":fast")
+    def write_plugin(name, body: ":fast", per_model: false)
       plugin = @dir.join("plugins", name)
       plugin.join("app").mkpath
       plugin.join("formal").mkpath
       plugin.join("app/gizmo.rb").write("class Gizmo\n  def turn = #{body}\nend\n")
-      plugin.join("formal/mirrors.yml").write({ "models" => [ { "model" => "GizmoModel/Gizmo.lean", "mirrors" => [
+      manifest = per_model ? plugin.join("formal/mirrors/GizmoModel_Gizmo.yml") : plugin.join("formal/mirrors.yml")
+      manifest.dirname.mkpath
+      manifest.write({ "models" => [ { "model" => "GizmoModel/Gizmo.lean", "mirrors" => [
         { "path" => "app/gizmo.rb", "owner" => "Gizmo", "method" => "turn" }
       ] } ] }.to_yaml)
       plugin
+    end
+
+    it "retains the per-model manifest path for core and plugin findings" do
+      write_source(":fast")
+      @dir.join("formal/mirrors").mkpath
+      @dir.join("formal/mirrors/Widget.yml").write({ "models" => [ { "model" => "Widget.lean", "mirrors" => [
+        { "path" => "app/widget.rb", "owner" => "Widget", "method" => "spin" }
+      ] } ] }.to_yaml)
+      write_plugin("gizmos", per_model: true)
+
+      core, plugin = described_class.mirrors(@dir)
+
+      expect(core).to have_attributes(manifest_path: "formal/mirrors/Widget.yml",
+                                      finding_label: "Widget.lean (formal/mirrors/Widget.yml)")
+      expect(plugin).to have_attributes(manifest_path: "plugins/gizmos/formal/mirrors/GizmoModel_Gizmo.yml",
+                                        finding_label: "GizmoModel/Gizmo.lean (plugins/gizmos/formal/mirrors/GizmoModel_Gizmo.yml)")
     end
 
     it "reads each plugin's manifest relative to that plugin" do
