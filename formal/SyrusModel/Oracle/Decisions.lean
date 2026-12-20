@@ -9,6 +9,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.WorkspaceCheckout
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -25,6 +26,38 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+def workspaceSourceTable : List (WorkspaceCheckout.Source × String) :=
+  [(.priorWorkspace, "prior_workspace"), (.checkpoint, "checkpoint"),
+   (.publishedHead, "published_head"), (.base, "base"),
+   (.requiredBranch, "required_branch"), (.unavailable, "unavailable")]
+instance : ToJson WorkspaceCheckout.Source := ⟨enumToJson workspaceSourceTable⟩
+instance : FromJson WorkspaceCheckout.Source := ⟨enumFromJson "workspace source" workspaceSourceTable⟩
+
+structure WorkspaceCheckoutInput where
+  workspace_exists : Bool
+  checkpoint_exists : Bool
+  published_head_exists : Bool
+  required_branch : Bool
+  required_available : Bool
+  deriving ToJson, FromJson
+
+structure WorkspaceCheckoutOutput where
+  reconstructed_source : WorkspaceCheckout.Source
+  selected_source : WorkspaceCheckout.Source
+  deriving ToJson, FromJson
+
+def workspaceCheckout : Model :=
+  Model.ofFn "workspace_checkout" .fixture
+    (fun (i : WorkspaceCheckoutInput) =>
+      let input : WorkspaceCheckout.Input :=
+        ⟨i.workspace_exists, i.checkpoint_exists, i.published_head_exists,
+         i.required_branch, i.required_available⟩
+      (⟨WorkspaceCheckout.reconstructedSource input, WorkspaceCheckout.selectedSource input⟩ :
+        WorkspaceCheckoutOutput))
+    ([true, false].flatMap fun workspace => [true, false].flatMap fun checkpoint =>
+      [true, false].flatMap fun published => [true, false].flatMap fun required =>
+        [true, false].map fun available => ⟨workspace, checkpoint, published, required, available⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -418,13 +451,13 @@ def pluginRemoval : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [workspaceCheckout, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [32, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel

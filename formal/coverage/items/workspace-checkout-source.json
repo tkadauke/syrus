@@ -1,0 +1,17 @@
+{
+  "id": "workspace-checkout-source",
+  "area": "workflow-execution",
+  "title": "A Step workspace starts from the source its kind requires",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "WorkflowWorkspace setup and merge-train integration publication",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "WorkspaceCheckout.lean",
+  "notes": "The model proves required-source selection for every Boolean input in its stated domain. Fixture conformance exercises the real setup, fresh-clone selection, and required-branch verification methods. Exact-SHA snapshot and non-remote modes are outside this model. The retained counterexample describes the former merge-train behavior where a missing worker-local integration branch silently fell through to the base/member tree."
+}
