@@ -62,15 +62,16 @@ RSpec.describe GithubAuthFallbackRecorder do
     expect(job.reload.credential_mode).to eq("app")
   end
 
-  it "updates current Job credential mode when a PAT fallback succeeds" do
+  it "does not rewrite the Job's captured credential mode when a PAT fallback succeeds" do
     job = Factories.job(repository: repository, user: user, kind: "main_grader", issue_number: nil, credential_mode: "app")
+    job.update!(credential_mode: "app")
     workflow = job.workflows.create!(user: user, trigger_kind: "main_grader", agent_provider: job.agent_provider)
     step = workflow.steps.create!(kind: "implement", position: 1)
     run = step.runs.create!(job: job, user: user, trigger_kind: workflow.trigger_kind)
 
     described_class.mark_effective_pat!(run: run)
 
-    expect(job.reload.credential_mode).to eq("pat")
+    expect(job.reload.credential_mode).to eq("app")
   end
 
   it "records a fresh diagnostic after the coalescing window" do
