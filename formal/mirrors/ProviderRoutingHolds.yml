@@ -12,8 +12,10 @@ models:
       two real HoldAdmission callers on separate connections. Admission models
       RecordNotUnique as an adversarial outcome on either write and proves the
       second conflict terminates; the spec forces that exception twice. Hold
-      identity is modeled, so release monotonicity permits a later admission to
-      create a new row but forbids reactivating the released row. Provider
+      identity is modeled: the fixed stale reevaluation is a no-op even if an
+      independent admission has created a replacement row, while the unfixed
+      held path models HoldAdmission inserting the next identity after release.
+      Provider
       selection details, enqueue delivery, timestamps, evidence payloads, and
       routing-rule ordering do not affect these three properties and are outside
       the domain. ProviderRoutingHold's ActiveRecord `active` scope is the
