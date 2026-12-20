@@ -60,6 +60,15 @@ RSpec.describe "Coworker scheduled tasks" do
     expect(ScheduledTasks::FireHandlers.for(scheduled_task).applicable_behaviors).to be_empty
   end
 
+  it "does not create a Job when an archived coworker's claimed schedule fires" do
+    scheduled_task = task
+    coworker.update!(state: "archived")
+
+    expect {
+      Coworkers::ScheduledTaskFireHandler.new(scheduled_task).fire!(now: Time.current)
+    }.not_to change(Job, :count)
+  end
+
   it "applies the shared one-hour minimum interval" do
     too_frequent = ScheduledTasks::Task.new(
       user: owner, repository: repository, coworker_id: coworker.id,
