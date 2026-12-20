@@ -5,6 +5,10 @@ project:
 
 grade:
   - type: rspec
+    # The exhaustive evidence-hold conformance replay covers every four-event
+    # trace through the plugin's real approval path and exceeds the shared
+    # 15-minute plugin default on a single grader CPU.
+    timeout_minutes: 30
     deps:
       - "//:plugin-api"
   - type: vitest
