@@ -21,17 +21,15 @@ RSpec.describe Coworkers::GrantCatalog do
     expect(described_class.names).not_to include("example.read")
   end
 
-  it "explains why privileged grants are unavailable without verified confinement" do
-    descriptor = described_class::Descriptor.new(
-      name: "database.read", label: "Database", description: "Read a database", maximum_policy: "confirm",
-      tools: [ "read_database" ], scope_options_callback: nil, scope_label_callback: nil, valid_scope_callback: nil,
-      privileged: true
-    )
-    allow(Coworkers::PrivilegedGrantGate).to receive(:availability).with(descriptor).and_return(
-      Coworkers::PrivilegedGrantGate::Availability.new(available?: false, reason: "confinement_unavailable")
-    )
+  it "allows every held grant that is on and known, with no separate gate for database grants" do
+    entries = [
+      { capability: "mysql.read", approval_policy: "confirm" },
+      { capability: "k8s.read", approval_policy: "off" },
+      { capability: "no.such_grant", approval_policy: "auto" }
+    ]
+    allow(described_class).to receive(:names).and_return(%w[mysql.read k8s.read])
 
-    expect(descriptor.as_json).to include(privileged: true, available: false, unavailable_reason: "confinement_unavailable")
+    expect(described_class.allowed_capabilities(entries)).to eq([ "mysql.read" ])
   end
 
   it "covers every capability surfaced by the core coworker registry" do

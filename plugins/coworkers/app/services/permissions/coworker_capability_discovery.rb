@@ -18,11 +18,6 @@ module Permissions
     end
 
     INFRASTRUCTURE_REMEDIATION = {
-      "confinement_worker_unavailable" => "No live worker is available to run privileged coworker tools. Bring a confinement-capable worker online.",
-      "confinement_configuration_missing" => "The confined-coworker runtime is not configured on the workers. Complete the confinement configuration on a worker.",
-      "confinement_probe_failed" => "The confined-coworker verification probe failed on the workers. Fix the confinement runtime so the probe passes.",
-      "confinement_probe_missing" => "No worker has reported a confined-coworker verification probe yet. Check that a confinement-capable worker is running and has completed its probe.",
-      "broker_authorization_unavailable" => "The credential broker (credential_store plugin) is disabled or unhealthy. Enable or repair it.",
       "provider_plugin_disabled" => "The plugin that provides this capability is disabled. Enable it in the plugin settings.",
       "provider_unavailable" => "The provider for this capability is unhealthy or switched off. Restore it before retrying."
     }.freeze
@@ -104,27 +99,14 @@ module Permissions
       )
     end
 
-    # Confinement/broker (privileged grants) and the absence of any eligible
-    # scope option make a known capability unusable without hiding it.
+    # The absence of any eligible scope option makes a known capability
+    # unusable without hiding it.
     def refine_availability(availability, grant:, scope_options:)
       return [ availability, nil ] unless availability.to_sym == :available && grant
 
-      if grant[:privileged] && (blocked = confinement_block(grant))
-        return [ :unavailable, blocked ]
-      end
       return [ :resource_unconfigured, "no_eligible_resource" ] if grant[:scope_options_callback] && scope_options.empty?
 
       [ availability, nil ]
-    end
-
-    def confinement_block(grant)
-      session = context.chat_session
-      return unless session.respond_to?(:coworker_grant_availability)
-
-      result = session.coworker_grant_availability(grant.fetch(:name))
-      return if result.nil? || result[:available]
-
-      result[:reason].presence || "confinement_worker_unavailable"
     end
 
     def scope_options_for(grant)
@@ -155,12 +137,8 @@ module Permissions
     end
 
     def prerequisites(availability:, grant:, granted:, eligible:, reason:, scope_options:, state:)
-      infrastructure_block = reason.to_s.start_with?("confinement", "broker")
-      provider_ok = availability.to_sym != :plugin_disabled && (availability.to_sym != :unavailable || infrastructure_block)
+      provider_ok = availability.to_sym != :plugin_disabled && availability.to_sym != :unavailable
       list = [ { id: "provider", satisfied: provider_ok, reason: provider_ok ? nil : availability_reason(availability) } ]
-      if grant&.dig(:privileged)
-        list << { id: "confinement", satisfied: !infrastructure_block, reason: infrastructure_block ? reason : nil }
-      end
       if grant&.dig(:scope_options_callback)
         list << { id: "resource", satisfied: scope_options.any?, reason: scope_options.any? ? nil : "no_eligible_resource" }
       end

@@ -166,7 +166,7 @@ models:
   - path: app/services/coworkers/run_context_contributor.rb
     owner: RunContextContributor
     method: self.context_attributes
-    sha: 10faf1da04ab9809
+    sha: 67ab676103f192eb
   - path: app/services/coworkers/background_run_destination.rb
     owner: BackgroundRunDestination
     method: self.for_workflow!

@@ -183,14 +183,13 @@ controlled DNS, and every supported provider proxy configured. The live probe
 then launches the same non-root, read-only, capability-free per-turn container
 shape, verifies every proxy is reachable, and proves that direct public and
 cloud-metadata egress are denied. The signal is deliberately fail-closed:
-partial configuration or a failed runtime check is diagnostic state, never authorization. Scheduled coworker
-runs require this runtime token and therefore surface `no_capable_worker`
-rather than falling back to local execution.
+partial configuration or a failed runtime check is diagnostic state, never authorization. Coworker chats,
+scheduled coworker runs, and coworker grants do not require this runtime
+token.
 
 Worker capability diagnostics distinguish missing configuration (including a
 list of missing settings), a missing probe, and a failed container/egress
-verification. Privileged grant availability separately reports an unhealthy
-or disabled credential-broker authorization path. Set
+verification. Set
 `SYRUS_VERIFY_COWORKER_CONFINEMENT=true` on production worker workloads only
 after supplying the confinement variables; `bin/deploy` then refuses to
 complete a rollout unless a fresh live-worker heartbeat can admit confinement

@@ -20,7 +20,7 @@ module Coworkers
       # back to the coworker's main chat through BackgroundRunDestination.
       destination_chat = Coworkers::BackgroundRunDestination.for_workflow!(run.workflow)
       permission_entries = coworker.permission_rules.entries
-      allowed_capabilities = Coworkers::PrivilegedGrantGate.allowed_capabilities_from_entries(permission_entries)
+      allowed_capabilities = Coworkers::GrantCatalog.allowed_capabilities(permission_entries)
       {
         chat_session: destination_chat,
         allowed_memory_scopes: %w[ global repository instance ],
@@ -35,7 +35,7 @@ module Coworkers
       raise Syrus::Host::ReviewerTargets::TargetUnavailable, "coworker reviewer is not active" unless coworker.state == "active"
       raise ArgumentError, "coworker reviewer owner does not match the Job owner" unless coworker.owner_user_id == run.job.effective_owner_id
       permission_entries = coworker.permission_rules.entries
-      allowed_capabilities = Coworkers::PrivilegedGrantGate.allowed_capabilities_from_entries(permission_entries)
+      allowed_capabilities = Coworkers::GrantCatalog.allowed_capabilities(permission_entries)
       scope = capability_scopes(permission_entries, allowed_capabilities)
       raise ArgumentError, "coworker reviewer is not authorized for this repository" unless Array(scope["code.read"]).map(&:to_i).include?(run.job.repository_id)
 

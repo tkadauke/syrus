@@ -6,7 +6,6 @@ class Coworkers::GrantEscalation
 
     unknown = requested - Coworkers::GrantCatalog.names
     raise ArgumentError, "unknown grants: #{unknown.join(', ')}" if unknown.any?
-    requested.each { |capability| Coworkers::PrivilegedGrantGate.ensure_available!(Coworkers::GrantCatalog.fetch(capability)) }
     existing = coworker.permission_rules.entries.filter_map do |entry|
       entry[:capability] if requested.include?(entry[:capability]) && entry[:approval_policy] != "off"
     end

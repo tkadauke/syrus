@@ -28,7 +28,6 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
   it "rejects a turn after archival wins the operation lock" do
     coworker.update!(state: "archived")
     lifecycle = described_class.new(chat_session: chat, user_message: message)
-    expect(Coworkers::PrivilegedGrantGate).not_to receive(:turn_admission)
     expect(Coworkers::TurnEnvironmentSelection).not_to receive(:new)
 
     expect(lifecycle.admission).to eq(
@@ -38,38 +37,35 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
   end
 
   it "owns the coworker turn context, admission, workspace isolation, and lock" do
-    admission = { queue: :chat }
-    allow(Coworkers::PrivilegedGrantGate).to receive(:turn_admission).with(coworker).and_return(admission)
     expect(Coworkers::OperationLock).to receive(:with).with(coworker, wait: 30.minutes.to_i).and_yield
 
     lifecycle = described_class.new(chat_session: chat, user_message: message)
 
     expect(described_class).to be_applies_to(chat_session: chat, user_message: message)
-    expect(lifecycle.admission).to eq(admission)
+    expect(lifecycle.admission).to eq({})
     expect(lifecycle.context).to eq(chat)
     expect(lifecycle).to be_isolated_workspace
     expect(lifecycle.synchronize { :ran }).to eq(:ran)
   end
 
-  it "leaves environment pinning to the confined worker a turn is requeued onto" do
-    allow(Coworkers::PrivilegedGrantGate).to receive(:turn_admission).and_return(queue: "resume-confined-worker")
-    allow(@environment_resolver).to receive(:resolve)
-      .and_raise(Coworkers::TurnEnvironmentSelection::Unavailable, "base not ready")
+  # Regression: a coworker holding a MySQL or Kubernetes grant could only run
+  # on a worker advertising a confined-coworker runtime, so granting one
+  # refused every later turn of that coworker on an instance with no such
+  # worker. A coworker uses tools exactly as any chat does, under its own
+  # permission rules.
+  it "admits a turn for a coworker holding a database grant with no confined worker online" do
+    PermissionRule.create!(
+      owner_user: user, created_by_user: user, updated_by_user: user,
+      subject_selector_type: "agent", subject_selector_id: coworker.id.to_s, subject_role_keys: [],
+      capability: "mysql.read@v1", operation: "read", resource_type: "mysql_connection", resource_scope: {},
+      constraints: {}, policy: "allow", policy_layer: "agent", source: "operator",
+      provenance: { authority_duration: "permanent" }
+    )
+
     lifecycle = described_class.new(chat_session: chat, user_message: message)
 
-    expect(lifecycle.admission).to eq(queue: "resume-confined-worker")
-    lifecycle.turn_started!
-
-    expect(@environment_resolver).not_to have_received(:resolve)
-    expect(@environment_resolver).not_to have_received(:persist!)
-  end
-
-  it "supplies plugin-owned copy for rejected admission" do
-    allow(Coworkers::PrivilegedGrantGate).to receive(:turn_admission)
-      .and_return(outcome: "blocked")
-
-    expect(described_class.new(chat_session: chat, user_message: message).admission)
-      .to include(outcome: "blocked", message: I18n.t("coworkers.confinement_unavailable", locale: user.locale))
+    expect(lifecycle.admission).to eq({})
+    expect(@environment_resolver).to have_received(:resolve)
   end
 
   it "pins one immutable activation at admission even when publication advances concurrently" do
@@ -82,7 +78,6 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
     )
     resolver = instance_double(Coworkers::TurnEnvironmentSelection, resolve: first, persist!: nil)
     allow(Coworkers::TurnEnvironmentSelection).to receive(:new).and_return(resolver)
-    allow(Coworkers::PrivilegedGrantGate).to receive(:turn_admission).and_return({})
     lifecycle = described_class.new(chat_session: chat, user_message: message)
 
     lifecycle.admission
@@ -95,7 +90,6 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
   end
 
   it "records the resolved environment after the turn is claimed" do
-    allow(Coworkers::PrivilegedGrantGate).to receive(:turn_admission).and_return({})
     lifecycle = described_class.new(chat_session: chat, user_message: message)
 
     lifecycle.admission
@@ -105,7 +99,6 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
   end
 
   it "does not persist when environment admission is unavailable" do
-    allow(Coworkers::PrivilegedGrantGate).to receive(:turn_admission).and_return({})
     allow(@environment_resolver).to receive(:resolve)
       .and_raise(Coworkers::TurnEnvironmentSelection::Unavailable, "revoked")
     lifecycle = described_class.new(chat_session: chat, user_message: message)
@@ -127,7 +120,6 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
     recovery = instance_double(Coworkers::EnvironmentRecovery, record_launch_failure!: nil)
     resolver = instance_double(Coworkers::TurnEnvironmentSelection, resolve: selection, persist!: nil)
     allow(Coworkers::TurnEnvironmentSelection).to receive(:new).and_return(resolver)
-    allow(Coworkers::PrivilegedGrantGate).to receive(:turn_admission).and_return({})
     allow(Coworkers::EnvironmentRecovery).to receive(:new).with(environment).and_return(recovery)
     lifecycle = described_class.new(chat_session: chat, user_message: message)
     lifecycle.admission
@@ -154,7 +146,6 @@ RSpec.describe Coworkers::ChatTurnLifecycle do
     recovery = instance_double(Coworkers::EnvironmentRecovery, record_launch_failure!: nil)
     resolver = instance_double(Coworkers::TurnEnvironmentSelection, resolve: selection, persist!: nil)
     allow(Coworkers::TurnEnvironmentSelection).to receive(:new).and_return(resolver)
-    allow(Coworkers::PrivilegedGrantGate).to receive(:turn_admission).and_return({})
     allow(Coworkers::EnvironmentRecovery).to receive(:new).with(environment).and_return(recovery)
     lifecycle = described_class.new(chat_session: chat, user_message: message)
     lifecycle.admission

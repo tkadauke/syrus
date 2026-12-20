@@ -61,14 +61,6 @@ module Coworkers
             Coworkers::WorkspaceFileReadPolicy.for(relative_path)
           end
 
-          define_method(:coworker_grant_availability) do |capability|
-            descriptor = Coworkers::GrantCatalog.all.find { |entry| entry.name == capability.to_s }
-            next unless descriptor
-
-            availability = Coworkers::PrivilegedGrantGate.availability(descriptor)
-            { available: availability.available?, reason: availability.reason }
-          end
-
           define_method(:coworker_workspace?) do
             coworker_chat.present?
           end
@@ -94,7 +86,7 @@ module Coworkers
 
         -> do
           Syrus::Host::ChatMessages.remove_after_commit_on_create(:delegate_coworker_mention)
-          %i[coworker ephemeral_agent_turn? owner_facing_chat_session workspace_file_read_policy coworker_grant_availability coworker_workspace? coworker_workspace_repository coworker_workspace_repository_id].each do |method|
+          %i[coworker ephemeral_agent_turn? owner_facing_chat_session workspace_file_read_policy coworker_workspace? coworker_workspace_repository coworker_workspace_repository_id].each do |method|
             Syrus::Host::ChatSessions.extend_model { remove_method(method) if instance_methods(false).include?(method) }
           end
         end

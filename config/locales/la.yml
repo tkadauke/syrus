@@ -43,7 +43,6 @@ la:
       no_devices: "Nulla machina registrata activa inventa est. Prius nuntia in app activa."
   coworkers:
     environment_unavailable: "Environmentum collegae non praesto aut incompatibile est. Administratorem roga ut imaginem et congruentiam runtime inspiciat."
-    confinement_unavailable: "Nullus operarius idoneus praesto est: clausura collegae comprobata non praesto est."
   server:
     detach_job:
       confirmation: "%{job} a Job superiore deducto separare et PR #%{pr_number} super %{destination_base} denuo ordinare?"

@@ -43,7 +43,6 @@ de:
       no_devices: "Kein aktives registriertes Gerät gefunden. Aktiviere zuerst Benachrichtigungen in der App."
   coworkers:
     environment_unavailable: "Die Coworker-Umgebung ist nicht verfügbar oder inkompatibel. Bitte einen Administrator, das Image und seine Runtime-Kompatibilität zu prüfen."
-    confinement_unavailable: "Kein geeigneter Worker ist verfügbar: Die verifizierte Coworker-Abschirmung ist nicht verfügbar."
   server:
     detach_job:
       confirmation: "%{job} vom abgeleiteten übergeordneten Job lösen und PR #%{pr_number} auf %{destination_base} neu stapeln?"

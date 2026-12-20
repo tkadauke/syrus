@@ -82,10 +82,7 @@ class Coworkers::PromptSection
     lines = Coworkers::GrantCatalog.all.sort_by(&:name).map do |descriptor|
       grant = held[descriptor.name]
       tools = descriptor.tools.presence&.join(", ") || "no tools currently registered"
-      availability = Coworkers::PrivilegedGrantGate.availability(descriptor)
-      if !availability.available?
-        "- `#{descriptor.name}` — unavailable (#{availability.reason}); tools withheld"
-      elsif grant && grant[:approval_policy] != "off"
+      if grant && grant[:approval_policy] != "off"
         scope = grant[:scope].nil? ? "" : "; scope: #{descriptor.scope_label(grant[:scope])}"
         "- `#{descriptor.name}` — #{grant[:approval_policy]} by canonical permission rule#{scope}; tools: #{tools}"
       else

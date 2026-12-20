@@ -2,7 +2,7 @@ require "rails_helper"
 
 # End to end: a coworker discovers mysql.read, learns why it is blocked, asks
 # for access when only permission is missing, and gets owner remediation when
-# infrastructure or configuration is the blocker.
+# configuration is the blocker.
 RSpec.describe "coworker MySQL capability discovery" do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
@@ -11,7 +11,6 @@ RSpec.describe "coworker MySQL capability discovery" do
     Coworkers::Coworker.create!(owner_user: user, name: "Adrian", handle: "adrian-discovery",
       workspace_repo: repository.remote_url)
   end
-  let(:confined) { { available: true, reason: nil } }
 
   before do
     PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
@@ -20,8 +19,6 @@ RSpec.describe "coworker MySQL capability discovery" do
     Coworkers::Chat.create!(coworker: coworker, chat_session: chat_session, role: "main")
     owner_coworker = coworker
     chat_session.define_singleton_method(:coworker) { owner_coworker }
-    availability = confined
-    chat_session.define_singleton_method(:coworker_grant_availability) { |_name| availability }
   end
 
   def connection!(**attributes)
@@ -64,18 +61,17 @@ RSpec.describe "coworker MySQL capability discovery" do
     expect(entry.dig(:next_action, :resume, :tools)).to include("mysql_db_browser_list_connections")
   end
 
-  it "reports a failed confinement probe as infrastructure, not a permission problem" do
+  # Regression: a held mysql.read grant used to be reported as unavailable
+  # infrastructure until a worker advertised a confined-coworker runtime.
+  it "never blocks a held grant on worker confinement" do
     connection = connection!
     coworker.permission_rules.update!(capability: "mysql.read", approval_policy: "confirm", scope: connection.id, actor: coworker.owner_user)
-    allow(chat_session).to receive(:coworker_grant_availability).and_return({ available: false, reason: "confinement_probe_failed" })
 
     entry = discover
 
-    expect(entry).to include(state: "unavailable", lock_reason: "confinement_probe_failed", blocker: "infrastructure")
-    expect(entry[:prerequisites]).to include(a_hash_including(id: "confinement", satisfied: false))
-    expect(entry.fetch(:next_action)).to include(type: "owner_remediation", grant_alone_sufficient: false)
-    expect(entry[:next_action][:message]).to include("probe")
-    expect(entry[:next_action]).not_to have_key(:requests)
+    expect(entry[:state]).not_to eq("unavailable")
+    expect(entry[:blocker]).not_to eq("infrastructure")
+    expect(entry[:prerequisites].map { |prerequisite| prerequisite[:id] }).not_to include("confinement")
   end
 
   it "reports a missing agentic-access connection with owner remediation" do
@@ -101,8 +97,8 @@ RSpec.describe "coworker MySQL capability discovery" do
   end
 
   it "hides blocked entries unless include_non_requestable is set" do
-    connection!
-    allow(chat_session).to receive(:coworker_grant_availability).and_return({ available: false, reason: "confinement_probe_missing" })
+    MysqlConnection.destroy_all
+    Factories.mysql_connection(agentic_access_enabled: false)
 
     response = Mcp::Tools::DiscoverCoworkerCapabilitiesTool.call(server_context:)
 

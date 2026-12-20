@@ -18,8 +18,7 @@ RSpec.describe Coworkers::RunContextContributor do
     allow(coworker).to receive(:permission_rules).and_return(rules)
     allow(coworker.coworker_chats).to receive(:find_by).with(role: "main").and_return(nil)
     allow(Coworkers::Coworker).to receive(:find_by).with(id: "42").and_return(coworker)
-    allow(Coworkers::PrivilegedGrantGate).to receive(:allowed_capabilities_from_entries)
-      .and_return([ "code.read" ])
+    allow(Coworkers::GrantCatalog).to receive(:allowed_capabilities).and_call_original
     allow(Coworkers::BackgroundRunDestination).to receive(:for_workflow!).with(workflow).and_return(destination_chat)
     job = instance_double(Job, origin: "coworkers", origin_id: "42")
     run = instance_double(Run, job: job, step: instance_double(Step, details: {}), workflow: workflow)
@@ -32,7 +31,7 @@ RSpec.describe Coworkers::RunContextContributor do
       capability_scopes: { "code.read" => [ 7 ] }
     )
     expect(rules).to have_received(:entries).once
-    expect(Coworkers::PrivilegedGrantGate).to have_received(:allowed_capabilities_from_entries).once
+    expect(Coworkers::GrantCatalog).to have_received(:allowed_capabilities).once
   end
 
   it "builds the bundled coworker capability catalog within a bounded query budget" do

@@ -17,7 +17,6 @@ class Coworkers::GrantUpdate
   def call
     raise Pundit::NotAuthorizedError unless Syrus::Host::Users.user?(@owner) && @coworker.owner_user_id == @owner.id
     descriptor = Coworkers::GrantCatalog.fetch(@capability)
-    Coworkers::PrivilegedGrantGate.ensure_available!(descriptor) unless @approval_policy == "off"
     raise ArgumentError, "approval policy exceeds maximum #{descriptor.maximum_policy}" unless Coworkers::GrantCatalog.policy_allowed?(descriptor, @approval_policy)
 
     target = Coworkers::GrantPolicy.for(@approval_policy)

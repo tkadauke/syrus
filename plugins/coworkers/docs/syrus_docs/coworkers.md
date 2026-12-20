@@ -435,15 +435,12 @@ Capabilities that affect anything outside the workspace default to `confirm`
 or `queue`; messaging the owner defaults to `confirm`. Removing a protected
 file path is also an escalation and requires confirmation.
 
-Database, Kubernetes, log, and third-party integration grants are privileged.
-They are assignable and advertised only while a live worker reports verified
-`confined_coworker` execution and the Credential Store broker authorization
-path is enabled. The Capabilities tab explains which prerequisite is missing.
-If worker capability or broker health is lost, stored grants remain visible
-for audit and easy recovery but disappear from the coworker's runtime tool
-context until the gate is healthy again. Credentials stay inside broker
-services; grant state, tool metadata, workspaces, mounts, and logs contain only
-credential identifiers and redacted lease provenance, never secret material.
+Database, Kubernetes, log, and third-party integration grants work like any
+other grant: a coworker that holds one uses those tools exactly as any chat
+does, under its own permission rules, on any worker. Credentials stay inside
+broker services; grant state, tool metadata, workspaces, mounts, and logs
+contain only credential identifiers and redacted lease provenance, never secret
+material.
 
 Coworkers inherit every ordinary core and enabled-plugin chat tool unless its
 registration is admin-only, tied to Coding or Local Mode, tied to a workflow
@@ -464,9 +461,9 @@ the required resource scope, effective policy, and lock reason without granting
 authority. Explicit discovery keeps `available`, `requestable`, `prohibited`,
 `plugin_disabled`, `resource_unconfigured`, and `unavailable` as separate
 states so an absent tool is never presented as an implicit denial or grant.
-Known capabilities such as `mysql.read` stay in the catalog when a privileged
-grant is missing, the confinement probe is unavailable, no eligible resource is
-configured, or the provider plugin is disabled. Every entry also carries a
+Known capabilities such as `mysql.read` stay in the catalog when a
+grant is missing, no eligible resource is configured, or the provider plugin is
+disabled. Every entry also carries a
 `blocker`, its `prerequisites`, the `permitted_scope`, and a `next_action`.
 When permission is the only blocker the action is a ready `request_permission`
 payload (one request per operation, with `scope_choices`). When infrastructure,

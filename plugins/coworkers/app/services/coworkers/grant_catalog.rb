@@ -3,17 +3,15 @@ module Coworkers
     POLICY_RANK = { "off" => 0, "queue" => 1, "confirm" => 2, "auto" => 3 }.freeze
 
     Descriptor = Data.define(:name, :label, :description, :default_policy, :maximum_policy, :tools,
-      :scope_options_callback, :scope_label_callback, :valid_scope_callback, :privileged) do
-      def initialize(default_policy: "confirm", privileged: false, **attributes) = super(default_policy: default_policy, privileged: privileged, **attributes)
+      :scope_options_callback, :scope_label_callback, :valid_scope_callback) do
+      def initialize(default_policy: "confirm", **attributes) = super(default_policy: default_policy, **attributes)
       def scopeable? = scope_options_callback.present?
       def scope_options(user:) = scopeable? ? Array(scope_options_callback.call(user: user)) : []
       def scope_label(value) = scope_label_callback.call(value)
       def valid_scope?(value, user:) = scopeable? ? valid_scope_callback.call(value, user: user) : value.nil?
       def as_json(user: nil, **)
-        availability = Coworkers::PrivilegedGrantGate.availability(self)
         payload = { name: name, label: label, description: description, default_policy: default_policy, maximum_policy: maximum_policy,
-                    tools: tools, scopeable: scopeable?, privileged: privileged, available: availability.available?,
-                    unavailable_reason: availability.reason }
+                    tools: tools, scopeable: scopeable? }
         payload[:scope_options] = scope_options(user: user).map { |value| { value: value, label: scope_label(value) } } if scopeable? && user
         payload
       end
@@ -27,6 +25,16 @@ module Coworkers
       end
 
       def names = all.map(&:name)
+
+      # Every held grant that is not switched off and still exists in the
+      # catalog. A coworker uses a tool exactly as any chat does, under its own
+      # permission rules; there is no separate gate for "privileged" grants.
+      def allowed_capabilities(entries)
+        known = names.to_set
+        entries.filter_map do |entry|
+          entry[:capability] if entry[:approval_policy] != "off" && known.include?(entry[:capability])
+        end
+      end
       def fetch(name) = all.index_by(&:name).fetch(name.to_s)
 
       def policy_allowed?(descriptor, policy)
@@ -44,7 +52,7 @@ module Coworkers
           next if name.blank?
           Descriptor.new(name: name, label: name.humanize, description: name.humanize,
             default_policy: Coworkers::Create::DEFAULT_GRANTS.fetch(name, "confirm"), maximum_policy: "auto", tools: entries.map(&:tool_name), scope_options_callback: nil,
-            scope_label_callback: nil, valid_scope_callback: nil, privileged: false)
+            scope_label_callback: nil, valid_scope_callback: nil)
         end
         legacy + Syrus::Host::McpToolRegistry.coworker_grants.map { |attributes| build_descriptor(attributes) }
       end
@@ -81,8 +89,7 @@ module Coworkers
               description: descriptor.presentation.capability_description,
               default_policy: default_policy,
               maximum_policy: "auto", tools: tools.map(&:tool_name).uniq.sort,
-              scope_options_callback: nil, scope_label_callback: nil, valid_scope_callback: nil,
-              privileged: false
+              scope_options_callback: nil, scope_label_callback: nil, valid_scope_callback: nil
             )
           end
         end
@@ -92,7 +99,7 @@ module Coworkers
         return attributes if attributes.is_a?(Descriptor)
         values = attributes.to_h.symbolize_keys
         defaults = {
-          default_policy: "confirm", privileged: false,
+          default_policy: "confirm",
           scope_options_callback: nil, scope_label_callback: nil, valid_scope_callback: nil
         }
         Descriptor.new(**defaults.merge(values.slice(*Descriptor.members)))
