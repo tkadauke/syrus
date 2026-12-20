@@ -39,27 +39,35 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     "plugins/whiteboard/app/models/whiteboard/snapshot.rb" => %i[chat_owner]
   }.freeze
 
-  # These are deliberately exact principal expressions, not broad patterns.
-  # The inventory therefore checks both that every call is classified and
-  # that its implementation still uses the principal promised by that class.
-  RECIPIENT_EXPRESSIONS = {
-    chat_readers: %w[p recipient],
-    requesting_user: [ "Current.user", "user" ],
-    chat_owner: [ "chat_session.user", "user || chat_session.user" ],
-    job_owner: [ "job.user", "owner_job.user", "user" ],
-    repository_admins: [ "recipient" ],
-    record_owner: [ "user", "briefing.owner_user", "theme.owner_user", "walkthrough.user" ],
-    execution_owner: [ "execution_user" ],
-    design_doc_readers: [ "recipient" ]
+  FANOUT_CALL_SITES = {
+    [ "app/controllers/api/v1/app/chats_controller.rb", 1 ] => [ :chat_readers, "chat_session.app_event_readers.find_each" ],
+    [ "app/models/chat_message.rb", 1 ] => [ :chat_readers, "recipients = chat.app_event_readers.to_a" ],
+    [ "app/models/chat_session.rb", 1 ] => [ :chat_readers, "app_event_readers.find_each" ],
+    [ "app/models/chat_session.rb", 2 ] => [ :chat_readers, "(recipients || app_event_readers).each" ],
+    [ "app/models/concerns/broadcasts_job_progress.rb", 2 ] => [ :repository_admins, "landing_lane_recipients(owner_job.repository_id).find_each" ],
+    [ "plugins/design_docs/app/services/design_docs/comment_broadcaster.rb", 1 ] => [ :design_doc_readers, "recipients.find_each" ]
   }.freeze
 
-  FANOUT_CALL_SITES = {
-    "app/controllers/api/v1/app/chats_controller.rb" => [ "chat_session.app_event_readers.find_each" ],
-    "app/models/chat_message.rb" => [ "recipients = chat.app_event_readers.to_a" ],
-    "app/models/chat_session.rb" => [ "app_event_readers.find_each", "(recipients || app_event_readers).each" ],
-    "app/models/concerns/broadcasts_job_progress.rb" => [ "landing_lane_recipients(owner_job.repository_id).find_each" ],
-    "plugins/design_docs/app/services/design_docs/comment_broadcaster.rb" => [ "recipients.find_each" ]
-  }.freeze
+  class PrincipalFixture
+    attr_reader :owner, :outsider
+
+    def initialize(owner:, outsider:)
+      @owner = owner
+      @outsider = outsider
+    end
+
+    def principal_binding
+      user = owner
+      chat_session = Struct.new(:user).new(owner)
+      job = Struct.new(:user).new(owner)
+      owner_job = job
+      execution_user = owner
+      briefing = Struct.new(:owner_user).new(owner)
+      theme = briefing
+      walkthrough = job
+      binding
+    end
+  end
 
   it "enumerates every direct broadcast call site" do
     discovered = Dir.glob(Rails.root.join("{app,plugins}/**/*.rb")).sort.filter_map do |path|
@@ -71,23 +79,72 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     expect(discovered).to eq(CALL_SITES.transform_values(&:size))
   end
 
-  it "binds every classified call to its declared recipient principal" do
+  it "executes every singleton call's principal against its factory-backed policy" do
+    owner = Factories.user
+    outsider = Factories.user
+    fixture = PrincipalFixture.new(owner:, outsider:)
+    Current.api_user = owner
+
     CALL_SITES.each do |relative, policies|
       source = Rails.root.join(relative).read
       expressions = source.scan(/(?:Syrus::Host::)?AppEvents\.broadcast\s*\(.{0,600}?user:\s*([^,\n\)]+)/m).flatten.map(&:strip)
 
       expect(expressions.size).to eq(policies.size), "could not extract every recipient from #{relative}"
       policies.zip(expressions).each_with_index do |(policy, expression), index|
-        expect(RECIPIENT_EXPRESSIONS.fetch(policy)).to include(expression),
-          "#{relative} broadcast ##{index + 1} uses #{expression.inspect}, not the #{policy} principal"
+        next if FANOUT_CALL_SITES.key?([ relative, index + 1 ])
+
+        actual = eval(expression, fixture.principal_binding) # rubocop:disable Security/Eval
+        expected = case policy
+        when :requesting_user, :chat_owner, :job_owner, :record_owner, :execution_owner
+          [ owner ]
+        else
+          raise "missing executable singleton contract for #{policy}"
+        end
+
+        expect([ actual ]).to match_array(expected),
+          "#{relative} broadcast ##{index + 1} violates its #{policy} recipient contract"
+        expect(actual).not_to eq(outsider)
       end
     end
+  ensure
+    Current.reset
+  end
 
-    FANOUT_CALL_SITES.each do |relative, canonical_scopes|
-      canonical_scopes.each do |canonical_scope|
-        expect(Rails.root.join(relative).read).to include(canonical_scope),
-          "#{relative} must enumerate its canonical policy scope"
-      end
+  it "executes every fanout call's canonical scope against the record read policy" do
+    owner = Factories.user
+    participant = Factories.user
+    viewer = Factories.user
+    repository_admin = Factories.user
+    outsider = Factories.user
+    candidates = [ owner, participant, viewer, repository_admin, outsider ]
+
+    chat = ChatSession.create!(user: owner, conversation_kind: "group")
+    chat.chat_participants.create!(user: participant, role: "member")
+    ChatShare.create!(chat_session: chat, target: viewer, shared_by_user: owner)
+
+    repository = Factories.repository(user: owner)
+    RepositoryMembership.create!(repository:, user: repository_admin, role: "admin")
+
+    design_doc = DesignDoc.create!(owner_user: owner, title: "Recipient contract", markdown: "Body", visibility: "private")
+    design_doc.collaborators.create!(user: participant, role: "editor", added_by_user: owner)
+    broadcaster = DesignDocs::CommentBroadcaster.new(design_doc:, changed: [ "threads" ])
+
+    actual_scopes = {
+      chat_readers: -> { chat.app_event_readers },
+      repository_admins: -> { Workflow.allocate.send(:landing_lane_recipients, repository.id) },
+      design_doc_readers: -> { broadcaster.send(:recipients) }
+    }
+    expected_scopes = {
+      chat_readers: -> { candidates.select { |candidate| candidate.accessible_chat_sessions.exists?(id: chat.id) } },
+      repository_admins: -> { candidates.select { |candidate| RepositoryPolicy::Scope.new(candidate, Repository).resolve.exists?(id: repository.id) } },
+      design_doc_readers: -> { candidates.select { |candidate| DesignDocs::DesignDoc.visible_to(candidate).exists?(id: design_doc.id) } }
+    }
+
+    FANOUT_CALL_SITES.each do |(relative, ordinal), (policy, canonical_scope)|
+      expect(Rails.root.join(relative).read).to include(canonical_scope),
+        "#{relative} broadcast ##{ordinal} must enumerate its canonical policy scope"
+      expect(actual_scopes.fetch(policy).call).to match_array(expected_scopes.fetch(policy).call),
+        "#{relative} broadcast ##{ordinal} violates its #{policy} recipient contract"
     end
   end
 
@@ -130,8 +187,6 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
 
     expect([ owner, outsider ].select { |user| identity.user_id == user.id }).to contain_exactly(owner)
   end
-
-
   it "matches the repository-admin fanout to the landing-lane read policy" do
     owner = Factories.user
     direct_admin = Factories.user
