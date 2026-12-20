@@ -32,7 +32,8 @@ instance : ToJson FinishJson := ⟨enumToJson finishTable⟩
 
 structure StepJson where
   state : State
-  superseded : Bool
+  terminal_superseded : Bool
+  barrier_superseded : Bool
   barrier : Bool
   advances_on_failure : Bool
   deriving ToJson, FromJson
@@ -58,17 +59,20 @@ def outcomeJson : Outcome → String
   | .succeeded => "succeeded" | .failed => "failed" | .unfinished => "unfinished"
 
 def answer (i : Input) : Output :=
-  let steps := i.steps.map fun s => ⟨s.state, s.superseded, s.barrier, s.advances_on_failure⟩
+  let steps := i.steps.map fun s =>
+    ⟨s.state, s.terminal_superseded, s.barrier_superseded, s.barrier, s.advances_on_failure⟩
   { uncleared_barrier := unclearedBarrier steps
     terminal_outcome := outcomeJson (terminalOutcome steps)
     publication_missing := publicationMissing i.publication
     finish := finishJson (finish i.live_descendants (publicationMissing i.publication) i.may_succeed steps) }
 
 def variants : List StepJson :=
-  [⟨.succeeded, false, false, false⟩, ⟨.failed, false, false, false⟩,
-   ⟨.failed, false, false, true⟩, ⟨.failed, false, true, true⟩,
-   ⟨.cancelled, false, false, false⟩, ⟨.other, false, false, false⟩,
-   ⟨.failed, true, false, false⟩]
+  [⟨.succeeded, false, false, false, false⟩, ⟨.failed, false, false, false, false⟩,
+   ⟨.failed, false, false, false, true⟩, ⟨.failed, false, false, true, true⟩,
+   ⟨.cancelled, false, false, false, false⟩, ⟨.other, false, false, false, false⟩,
+   ⟨.failed, true, true, false, false⟩,
+   -- A manual grade-loop restart supersedes terminal selection but not the barrier.
+   ⟨.failed, true, false, true, true⟩]
 
 def stepLists : List (List StepJson) :=
   [[]] ++ variants.map (fun a => [a]) ++ variants.flatMap fun a => variants.map fun b => [a, b]
@@ -82,7 +86,7 @@ def cases : List Input :=
 
 def model : Model := Model.ofFn "workflow_success" .fixture answer cases
 
-#guard cases.length == 68
+#guard cases.length == 84
 
 end WorkflowSuccessOracle
 
