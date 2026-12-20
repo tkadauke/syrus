@@ -6,15 +6,18 @@ Two revisions and their watchdogs may interleave for an arbitrarily long trace.
 `claim` is the atomic patch that installs an ownership token and suspends Flux;
 every later mutation has Kubernetes' JSON Patch `test` on that token. A newer
 claim therefore fences the older deploy and its watchdog.
+Normal resume revokes that token in the same patch that clears suspension, so
+its own watchdog is fenced even if Job deletion races with the TTL.
 
-The domain abstracts kubectl writes and a complete workload rollout as atomic,
-successful events. API rejection other than a failed ownership test, partial
-workload rollout, process-local bookkeeping, TTL duration, and an operator's
-pre-existing suspension are outside it. `converge` may occur only for the
-current owner and records the desired revision as live. A watchdog's successful
-resume includes the ensuing Flux reconciliation under the domain's convergence
-assumption. `restore` represents ControlStack restoring the last converged
-image before its later resume entry.
+The domain abstracts each guarded kubectl JSON Patch and a complete workload
+rollout as atomic, successful events. API rejection other than a failed
+ownership test, partial workload rollout, process-local bookkeeping, TTL
+duration, and an operator's pre-existing suspension are outside it. `converge`
+may occur only for the current owner and records the desired revision as live.
+A watchdog atomically restores the captured converged revision and resumes;
+it does not assume that asynchronous Flux reconciliation already happened.
+`restore` represents ControlStack doing the same image restoration before its
+later resume entry.
 
 The proofs cover every list of events, not a bounded search:
 
@@ -73,7 +76,7 @@ def step (s : State) : Event → State
     else s
   | .watchdog actor =>
     if owns s actor then
-      { s with converged := s.desired, owner := none, watchdog := none, suspended := false }
+      { s with desired := s.converged, owner := none, watchdog := none, suspended := false }
     else s
   | .crash _ => s
 
@@ -124,6 +127,18 @@ theorem before_stale_watchdog_violates :
       { owner := some .second, watchdog := some .second, suspended := true,
         desired := .second, converged := .previous }
     (beforeWatchdog rolling).suspended = false ∧ rolling.suspended = true := by
+  decide
+
+/-- Before rollback-on-watchdog, resuming could leave an unverified desired revision. -/
+def beforeUnverifiedWatchdog (s : State) : State :=
+  { s with owner := none, watchdog := none, suspended := false }
+
+theorem before_watchdog_resume_leaves_unconverged_desired :
+    let crashed : State :=
+      { owner := some .first, watchdog := some .first, suspended := true,
+        desired := .first, converged := .previous }
+    (beforeUnverifiedWatchdog crashed).suspended = false ∧
+      (beforeUnverifiedWatchdog crashed).desired ≠ (beforeUnverifiedWatchdog crashed).converged := by
   decide
 
 end FluxDeploy
