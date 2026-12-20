@@ -2,14 +2,14 @@ require "rails_helper"
 require "support/synthetic_runtime_image_provider"
 
 # Conformance for BuildPublication in formal/SyrusModel/BuildAdmission.lean.
-# The model makes publication and success one atomic request-lock step. This
-# spec forces the real reaper to arrive after that step has acquired the lock
-# but before its publication block runs. The reaper must wait and then observe
-# the succeeded attempt instead of retiring it midway through publication.
+# The model makes publication and its terminal outcome one request-lock step. This
+# spec forces the real reaper to arrive after publication while a verifier is
+# about to reject the image. The failure must become durable before the lock is
+# released, so the reaper cannot retire the attempt in that error window.
 RSpec.describe "runtime image build publication model conformance", :ci_only do
   self.use_transactional_tests = false
 
-  it "never reaps an attempt while its success block publishes" do
+  it "never reaps an attempt that published before verification failed" do
     provider = SyntheticRuntimeImageProvider.new(key: "publication-interleaving-#{SecureRandom.hex(4)}")
     namespace = RuntimeImageNamespace.create!(
       name: "formal/publication-#{SecureRandom.hex(4)}", owner_kind: "test", owner_ref: "publication",
@@ -25,10 +25,6 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
     _, attempt = orchestrator.claim_next
     service = RuntimeImages::Service.new(provider: provider)
     writer_barrier = nil
-    allow(service).to receive(:publish).and_wrap_original do |original, **attributes|
-      writer_barrier.wait(:publication)
-      original.call(**attributes)
-    end
     builder = double("interleaving builder")
     allow(builder).to receive(:build) do |control:, **|
       expect(control.heartbeat).to be(true)
@@ -38,6 +34,12 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
     end
     accepted = lambda do |**|
       RuntimeImages::Verifications::Result.pass(evidence_references: [ { "kind" => "formal", "digest" => "test" } ])
+    end
+    rejected = lambda do |**|
+      writer_barrier.wait(:published_before_failure)
+      RuntimeImages::Verifications::Result.fail(
+        failure_class: "infrastructure", code: "verifier_unavailable", message: "verification unavailable"
+      )
     end
     # SQLite ignores SELECT ... FOR UPDATE. Preserve the production row-lock
     # semantics while still letting the real with_lock implementation own the
@@ -56,11 +58,11 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
         writer_barrier = barrier
         RuntimeImages::Builds::Runner.new(
           orchestrator: RuntimeImages::Builds::Orchestrator.new, service: service, builder: builder,
-          supply_chain_verifier: accepted, image_policy_verifier: accepted
+          supply_chain_verifier: accepted, image_policy_verifier: rejected
         ).call(RuntimeImageBuildRequest.find(request.id), RuntimeImageBuildAttempt.find(attempt.id))
       end,
       lambda do |barrier|
-        barrier.wait(:publication)
+        barrier.wait(:published_before_failure)
         reaped << RuntimeImages::Builds::Orchestrator.new.reap_expired(now: expired_at)
       end
     ]
@@ -73,8 +75,8 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
       RuntimeImageNamespace.where(id: namespace.id).destroy_all
     end
     run_concurrent_writers(writers, timeout: 10, cleanup:) do
-      expect(request.reload).to be_succeeded, -> { "attempt failed: #{attempt.reload.error_code}: #{attempt.error_message}" }
-      expect(attempt.reload).to have_attributes(state: "succeeded", error_code: nil)
+      expect(request.reload).to be_failed
+      expect(attempt.reload).to have_attributes(state: "failed", error_code: "verifier_unavailable", retryable: false)
       expect(provider.calls.count { |name,| name == :publish }).to eq(1)
       expect(reaped.pop).to eq([ attempt ])
     end

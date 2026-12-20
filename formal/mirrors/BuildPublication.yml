@@ -11,12 +11,14 @@ models:
       a larger real attempt set projects to one reaped publisher or two distinct
       publishers because transitions do not inspect attempt numbers. The spec forces its real Runner
       to pause in publication after Orchestrator#succeed has acquired the request
-      lock while the real lease reaper tries to retire that attempt on another connection.
+      lock after the provider returned an image while post-publication verification
+      fails and the real lease reaper tries to retire that attempt on another connection.
       SQLite's missing FOR UPDATE behavior is supplied by a lock arbiter around the
       same request with_lock calls. The model covers arbitrary finite schedules of
-      verification, heartbeat, lease/deadline expiry, reap, retry creation, and success.
-      Build and verification internals, cancellation, and publication failures cannot
-      publish successfully and are outside the domain.
+      verification, heartbeat, lease/deadline expiry, reap, retry creation, success,
+      and post-publication verification failure. Builder internals, cancellation before
+      publication, and provider failures before returning an image cannot publish and
+      are outside the domain.
   mirrors:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
@@ -33,8 +35,8 @@ models:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
     method: succeed
-    sha: d61a877f6468c344
+    sha: cff66a8b7483e68d
   - path: app/services/runtime_images/builds/runner.rb
     owner: Runner
     method: call
-    sha: 32bec63bbc7772ea
+    sha: 3c849687cbda2676
