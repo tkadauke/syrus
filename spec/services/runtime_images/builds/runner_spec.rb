@@ -158,7 +158,7 @@ RSpec.describe RuntimeImages::Builds::Runner do
     expect(claimed.result.error_code).to eq("source_unattested")
   end
 
-  it "retries when verification finds the image absent" do
+  it "fails terminally after publishing when verification finds the image absent" do
     request
     allow(builder).to receive(:build).and_return(output)
     allow_any_instance_of(SyntheticRuntimeImageProvider).to receive(:inspect_image).and_wrap_original do |m, req|
@@ -167,8 +167,10 @@ RSpec.describe RuntimeImages::Builds::Runner do
 
     claimed, attempt = run
 
-    expect(claimed).to be_queued
-    expect(attempt.error_code).to eq("registry_unavailable")
+    expect(claimed).to be_failed
+    expect(attempt).to have_attributes(error_code: "registry_unavailable", retryable: false)
+    expect(provider.calls.count { |name,| name == :publish }).to eq(1)
+    expect(orchestrator.claim_next).to be_nil
   end
 
   it "treats an unreachable registry as a retryable failure with its own code" do
