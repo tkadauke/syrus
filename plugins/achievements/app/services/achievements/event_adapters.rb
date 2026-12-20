@@ -85,6 +85,13 @@ module Achievements
       def evidence = { "event" => event.name }
     end
 
+    class ApprovalAction < Action
+      def completed? = event[:approved_by_user_id].present?
+      def attributed_user_id
+        self.class.credits_user?(event[:approved_by_user_id]) ? event[:approved_by_user_id] : nil
+      end
+    end
+
     class PluginEnabled < Base
       def completed? = event[:external] == true
       def attributed_user_id = nil
@@ -101,7 +108,7 @@ module Achievements
 
     REGISTRY = {
       "job.created" => JobCreated, "job.closed" => JobClosed,
-      "job.approved" => Action, "job.feedback_created" => Action,
+      "job.approved" => ApprovalAction, "job.feedback_created" => Action,
       "job.retry_requested" => Action, "job.reopened" => Action,
       "epic.created" => EpicCreated, "epic.upserted" => EpicUpserted,
       "plugin.enabled" => PluginEnabled, "scheduled_task.created" => ScheduledTaskCreated
