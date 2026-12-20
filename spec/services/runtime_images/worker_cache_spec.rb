@@ -38,9 +38,24 @@ RSpec.describe RuntimeImages::WorkerCache do
   let(:engine) { FakeCacheEngine.new }
   let(:cache) { described_class.new(engine: engine, service: service, hostname: "w1", acquire_timeout: 0.2, prefetch_active: true) }
 
+  def attest(image)
+    policy = { "checks" => [ { "key" => "manifest", "required" => true } ] }
+    digest = RuntimeImages::Verifications::CanonicalJson.digest(policy)
+    attempt = image.runtime_image_verification_attempts.create!(
+      number: 1, image_digest: image.digest, state: "accepted", decision: "candidate",
+      policy_snapshot: policy, policy_digest: digest, started_at: 1.hour.ago, finished_at: 1.hour.ago
+    )
+    attempt.checks.create!(position: 0, verifier_key: "manifest", required: true, state: "passed",
+                           evidence_references: [ { "digest" => image.digest } ])
+    attempt.create_attestation!(runtime_image: image, image_digest: image.digest, policy_digest: digest,
+                                evidence_digest: image.digest, outcome: "accepted", issued_at: 1.hour.ago,
+                                expires_at: 1.day.from_now)
+    image
+  end
+
   def publish(payload)
-    service.publish(namespace: namespace, source_kind: "dockerfile", source_ref: "r-#{payload}", platform: "linux/amd64", payload: payload,
-                    verification_state: "candidate")
+    attest(service.publish(namespace: namespace, source_kind: "dockerfile", source_ref: "r-#{payload}", platform: "linux/amd64", payload: payload,
+                           verification_state: "candidate"))
   end
 
   def outcomes = RuntimeImagePullEvent.order(:id).pluck(:outcome)
@@ -63,8 +78,8 @@ RSpec.describe RuntimeImages::WorkerCache do
     def publish_base
       provenance = { "recipe_digest" => recipe_digest,
                      RuntimeImages::RuntimeAbi::ATTESTATION_KEY => RuntimeImages::RuntimeAbi.attest(source_digest: source_digest, recipe_digest: recipe_digest) }
-      service.publish(namespace: namespace, source_kind: RuntimeImages::CoworkerBase::SOURCE_KIND, source_ref: "base", platform: "linux/amd64",
-                      source_digest: source_digest, provenance: provenance, payload: "base", verification_state: "candidate")
+      attest(service.publish(namespace: namespace, source_kind: RuntimeImages::CoworkerBase::SOURCE_KIND, source_ref: "base", platform: "linux/amd64",
+                             source_digest: source_digest, provenance: provenance, payload: "base", verification_state: "candidate"))
     end
 
     it "hands out a compatible standard base image" do
@@ -100,7 +115,7 @@ RSpec.describe RuntimeImages::WorkerCache do
 
     it "validates a requested custom runtime image for the selected provider" do
       engine.image_labels = RuntimeImages::RuntimeAbi.labels
-      image = service.publish(
+      image = attest(service.publish(
         namespace: namespace, source_kind: "coworker_environment", source_ref: "custom",
         platform: "linux/amd64", source_digest: source_digest, payload: "custom",
         verification_state: "candidate", provenance: {
@@ -108,7 +123,7 @@ RSpec.describe RuntimeImages::WorkerCache do
           RuntimeImages::RuntimeAbi::ATTESTATION_KEY =>
             RuntimeImages::RuntimeAbi.attest(source_digest: source_digest, recipe_digest: recipe_digest)
         }
-      )
+      ))
 
       expect { cache.acquire(image, provider: "unknown", validate_runtime_abi: true) }
         .to raise_error(RuntimeImages::RuntimeAbi::Incompatible, /provider_unsupported|provider/)

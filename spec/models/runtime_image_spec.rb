@@ -31,11 +31,43 @@ RSpec.describe RuntimeImage do
     expect { image.retain! }.to raise_error(RuntimeImage::InvalidTransition)
   end
 
-  it "only treats available, unrevoked images as pullable" do
+  def attest(image, expires_at:, invalidated_at: nil)
+    policy = { "checks" => [ { "key" => "manifest", "required" => true } ] }
+    digest = RuntimeImages::Verifications::CanonicalJson.digest(policy)
+    attempt = image.runtime_image_verification_attempts.create!(
+      number: 1, image_digest: image.digest, state: "accepted", decision: "candidate",
+      policy_snapshot: policy, policy_digest: digest, started_at: 1.hour.ago, finished_at: 1.hour.ago
+    )
+    attempt.create_attestation!(
+      runtime_image: image, image_digest: image.digest, policy_digest: digest,
+      evidence_digest: image.digest, outcome: "accepted", issued_at: 1.hour.ago,
+      expires_at: expires_at, invalidated_at: invalidated_at
+    )
+  end
+
+  it "only treats available, unrevoked images with a live attestation as pullable" do
     image = described_class.create!(attrs.merge(verification_state: "candidate"))
     expect(described_class.pullable).to be_empty
     image.mark_available!
+    expect(image).not_to be_pullable
+    attest(image, expires_at: 1.day.from_now)
+    expect(image).to be_pullable
     expect(described_class.pullable).to contain_exactly(image)
+  end
+
+  it "stops treating a candidate as pullable when its attestation expires" do
+    now = Time.current
+    image = described_class.create!(attrs.merge(availability: "available", verification_state: "candidate"))
+    attestation = attest(image, expires_at: now + 1.minute)
+
+    expect(image.pullable?(now)).to be(true)
+    expect(described_class.pullable(now)).to contain_exactly(image)
+    expect(image.pullable?(now + 1.minute)).to be(false)
+    expect(described_class.pullable(now + 1.minute)).to be_empty
+
+    attestation.update!(invalidated_at: now, invalidation_reason: "policy_changed")
+    expect(image.pullable?(now)).to be(false)
+    expect(described_class.pullable(now)).to be_empty
   end
 
   it "releases retention" do
