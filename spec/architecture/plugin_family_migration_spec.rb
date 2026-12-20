@@ -16,7 +16,7 @@ RSpec.describe "Plugin family migration architecture" do
   CHAT_INTEGRATION_POINTS = %i[
     chat_payload_contributor chat_prompt_injector chat_media_source chat_turn_orientation
     chat_turn_finalizer chat_workspace_lifecycle chat_turn_lifecycle chat_job_status_extension
-    chat_identity_provider mentionable
+    chat_identity_provider chat_queue_promotion_gate mentionable
   ].freeze
 
   REVIEW_POINTS = %i[

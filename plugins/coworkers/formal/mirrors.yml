@@ -6,7 +6,8 @@ models:
 - model: CoworkersModel/DeletionSafety.lean
   conformance:
     mode: none
-    reason: The property combines advisory locks, row locks, Active Job and Solid Queue state, ActiveRecord transactions, queue promotion, background dispatch, and chat presentation, so it is not a pure decision suitable for a fixture. Focused operation-lock, delivery-job, branch-lifecycle, queue-promoter, request, and identity-provider specs cover lock ordering, in-lock revalidation, durable blockers, idempotent archive and restore, handle preservation, and archived identity.
+    reason: concurrency
+    note: The property combines advisory locks, row locks, Active Job and Solid Queue state, ActiveRecord transactions, queue promotion, background dispatch, and chat presentation, so it is not a pure decision suitable for a fixture. Focused operation-lock, delivery-job, branch-lifecycle, queue-promoter, request, and identity-provider specs cover lock ordering, in-lock revalidation, durable blockers, idempotent archive and restore, handle preservation, and archived identity.
   mirrors:
   - path: app/services/coworkers/operation_lock.rb
     owner: OperationLock
@@ -47,7 +48,7 @@ models:
   - path: app/services/coworkers/queue_promotion_gate.rb
     owner: QueuePromotionGate
     method: self.allow_chat_queue_promotion?
-    sha: 445c79f5660bff5a
+    sha: b3262ccdfc35937c
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: cancel_queued_background_work!
@@ -99,7 +100,8 @@ models:
 - model: CoworkersModel/ConflictResolutionTermination.lean
   conformance:
     mode: none
-    reason: The property combines ActiveRecord row locking, transactional state changes, wall-clock deadlines, and durable Active Job scheduling, so it is not a pure decision suitable for a fixture. Focused lifecycle specs cover early execution, re-recording after job loss, preserved expiry, terminal expiry, and duplicate idempotence.
+    reason: side_effect
+    note: The property combines ActiveRecord row locking, transactional state changes, wall-clock deadlines, and durable Active Job scheduling, so it is not a pure decision suitable for a fixture. Focused lifecycle specs cover early execution, re-recording after job loss, preserved expiry, terminal expiry, and duplicate idempotence.
   mirrors:
   - path: app/services/coworkers/chat_workspace_lifecycle.rb
     owner: ChatWorkspaceLifecycle
@@ -120,7 +122,8 @@ models:
 - model: CoworkersModel/ReviewMemoryLifecycle.lean
   conformance:
     mode: none
-    reason: The lifecycle combines encrypted ActiveRecord state, filesystem writes, authenticated git persistence, row locks, retention, and the host review gate, so it is not a pure decision suitable for a fixture. Plugin specs exercise persistence failure, tombstone absorption, active-Run retention exclusion, and the review success gate. The retention_candidates ActiveRecord scope is a declaration block and cannot be method-mirrored; ReviewContextRetentionExecutor#call is mirrored as its consumer. The inherited host success gate cannot be named from a deletable plugin manifest and is an explicit model assumption.
+    reason: side_effect
+    note: The lifecycle combines encrypted ActiveRecord state, filesystem writes, authenticated git persistence, row locks, retention, and the host review gate, so it is not a pure decision suitable for a fixture. Plugin specs exercise persistence failure, tombstone absorption, active-Run retention exclusion, and the review success gate. The retention_candidates ActiveRecord scope is a declaration block and cannot be method-mirrored; ReviewContextRetentionExecutor#call is mirrored as its consumer. The inherited host success gate cannot be named from a deletable plugin manifest and is an explicit model assumption.
   mirrors:
   - path: app/services/coworkers/review_memory_lifecycle.rb
     owner: ReviewMemoryLifecycle
