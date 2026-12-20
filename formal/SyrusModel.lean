@@ -68,6 +68,7 @@ import SyrusModel.LandingUnitCycle
 import SyrusModel.LeaseScope
 import SyrusModel.LegalJobWorkflowPairs
 import SyrusModel.LifecycleOrder
+import SyrusModel.LocalMode
 import SyrusModel.LockAcquire
 import SyrusModel.LockOrder
 import SyrusModel.LockSafety
