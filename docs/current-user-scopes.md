@@ -130,6 +130,7 @@ per-user/private:
   - app/controllers/api/v1/app/mcp_bridge_tokens_controller.rb
   - app/controllers/api/v1/app/browser_errors_controller.rb
   - app/controllers/api/v1/app/ui_engagement_samples_controller.rb
+  - app/controllers/api/v1/app/ui_slots_controller.rb
   - app/controllers/api/v1/app/user_time_zones_controller.rb
   - app/controllers/api/v1/app/event_actions_controller.rb
   - app/controllers/api/v1/app/report_issue_controller.rb
@@ -228,6 +229,7 @@ per-user/private:
   - app/controllers/api/v1/app/workflows_controller.rb
   - app/controllers/application_controller.rb
   - app/controllers/sign_in_providers_controller.rb
+  - app/controllers/legacy_profile_redirects_controller.rb
   - app/controllers/slug_redirects_controller.rb
   - app/controllers/spa_controller.rb
   - app/views/spa/show.html.erb
