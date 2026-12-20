@@ -23,6 +23,7 @@ export type JobTestSuite = {
   failed_count: number
   skipped_count: number
   error_count: number
+  visible_count: number
   test_cases: JobTestCase[]
 }
 
@@ -43,6 +44,19 @@ export type JobTestResultsPayload = {
   job_id: number
   workflow_id: number | null
   test_runs: JobTestRun[]
+  suites?: JobTestSuite[]
+  available_suites?: string[]
+  pagination?: {
+    page: number
+    per_page: number
+    filtered_total: number
+    total_pages: number
+  }
+  filters?: {
+    search: string | null
+    statuses: JobTestCase["status"][]
+    suite: string | null
+  }
 }
 
 export function fetchJobTestResults(path: string) {

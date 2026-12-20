@@ -174,6 +174,59 @@ RSpec.describe TestInsights::RunResults do
     ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
   end
 
+  it "paginates and filters all cases while preserving complete run aggregates" do
+    job = Factories.job(user: user, repository: repository)
+    test_run = build_test_run(run: job.initial_run, total_count: 674, passed_count: 672, failed_count: 1, error_count: 1)
+    now = Time.current
+    rows = 674.times.map do |index|
+      {
+        test_run_id: test_run.id,
+        repository_id: repository.id,
+        name: index == 620 ? "late searchable case" : format("case %03d", index),
+        suite_name: index == 620 ? "ZuluSuite" : "Suite #{index / 25}",
+        file_path: "spec/suite_#{index / 25}_spec.rb",
+        status: index == 620 ? "failed" : index == 621 ? "error" : "passed",
+        created_at: now,
+        updated_at: now
+      }
+    end
+    TestInsights::TestCase.insert_all!(rows)
+
+    first = described_class.for_job(job: job, paginate_cases: true, per_page: 50)
+    later = described_class.for_job(job: job, paginate_cases: true, page: 14, per_page: 50)
+    searched = described_class.for_job(job: job, paginate_cases: true, search: "late searchable")
+    filtered = described_class.for_job(job: job, paginate_cases: true, statuses: "failed", suite_name: "ZuluSuite")
+
+    expect(first.fetch(:pagination)).to eq(page: 1, per_page: 50, filtered_total: 674, total_pages: 14)
+    expect(first.fetch(:suites).sum { |suite| suite.fetch(:test_cases).size }).to eq(50)
+    expect(first.dig(:test_runs, 0)).to include(total_count: 674, passed_count: 672, failed_count: 1, error_count: 1)
+    expect(first.fetch(:available_suites)).to include("ZuluSuite")
+    expect(later.fetch(:suites).flat_map { |suite| suite.fetch(:test_cases) }.map { |test_case| test_case.fetch(:name) }).to include("late searchable case")
+    expect(searched.fetch(:pagination)).to include(filtered_total: 1)
+    expect(searched.dig(:suites, 0, :test_cases, 0, :name)).to eq("late searchable case")
+    expect(filtered.fetch(:pagination)).to include(page: 1, filtered_total: 1)
+    expect(filtered.dig(:suites, 0)).to include(total_count: 1, visible_count: 1)
+  end
+
+  it "loads only the requested page of case records" do
+    job = Factories.job(user: user, repository: repository)
+    test_run = build_test_run(run: job.initial_run, total_count: 120, passed_count: 120)
+    120.times { |index| build_test_case(test_run: test_run, name: "case #{index}", suite_name: "Suite #{index / 20}") }
+    case_queries = []
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, data|
+      sql = data[:sql].to_s
+      case_queries << sql if sql.start_with?("SELECT") && sql.include?("test_insight_cases")
+    end
+
+    payload = described_class.for_job(job: job, paginate_cases: true, per_page: 50)
+
+    expect(payload.fetch(:suites).sum { |suite| suite.fetch(:test_cases).size }).to eq(50)
+    expect(case_queries.grep(/LIMIT/)).not_to be_empty
+    expect(case_queries.count).to be <= 6
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+  end
+
   it "degrades a malformed test run instead of failing the whole payload" do
     job = Factories.job(user: user, repository: repository)
     run = job.initial_run
