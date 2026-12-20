@@ -1,0 +1,42 @@
+models:
+- model: WorkflowSuccess.lean
+  conformance:
+    mode: fixture
+    oracle: workflow_success
+    spec: spec/formal/workflow_success_conformance_spec.rb
+    domain: >-
+      Steps are in ascending position/id order. The proof covers lists of every
+      length. A superseded Step is one for which
+      superseded_retry_until_failure? is true. The barrier flag denotes the
+      latest non-superseded loop_iteration Step for its loop; older barriers in
+      that loop are projected away because uncleared_retry_until_barrier? reads
+      only the latest one. The fixture gives every barrier its own loop, which
+      is the equivalent projection. advances_on_failure is true for the
+      Step::Kind fail policies advance and loop_iteration and false for
+      default. Try-branch routing happens before finish_workflow! and is outside
+      this terminal-decision model. Live descendants and may_succeed are facts
+      supplied by guards outside the four mirrored methods. Publication is
+      reduced to the eight exits of pr_publication_missing_after_success?; the
+      fixture drives every exit through the real method. The fixture exhausts
+      zero-, one-, and two-Step representative lists; the theorem is unbounded.
+  mirrors:
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: finish_workflow!
+    sha: 42ac80e7c0964080
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: terminal_descendant_outcome
+    sha: 39950ac9d0103a2a
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: uncleared_retry_until_barrier?
+    sha: 58fe080b01c1acdd
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: pr_publication_missing_after_success?
+    sha: 5c8abd51da96022d
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: pr_publication_missing_after_success?
+    sha: 990c9fc813bf3441

@@ -2704,9 +2704,14 @@ class StepDispatcher
       return hard_fail_workflow!("pr_publication_missing_after_success")
     end
 
-    if @workflow.terminal_descendant_outcome == :failed && @workflow.steps.cancelled.exists?
-      return fail_for_cancelled_tail!
+    terminal_outcome = @workflow.terminal_descendant_outcome
+    if terminal_outcome == :failed
+      return fail_for_cancelled_tail! if @workflow.steps.cancelled.exists?
+
+      return hard_fail_workflow!("terminal_descendant_failed_after_success")
     end
+
+    return unless terminal_outcome == :succeeded
 
     return unless @workflow.may_succeed?
 
