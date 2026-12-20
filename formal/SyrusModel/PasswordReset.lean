@@ -1,23 +1,30 @@
 /-!
-# A password reset token changes the password at most once
+# A password reset token is single-use and revokes old credentials
 
-`has_secure_password` derives the reset token from the password salt, so
-any password change invalidates every earlier token. `AuthController#update_password`
-(main `de6f67b708`, `c3dfd0a604`) resolves the token, then -- under the
-user's row lock -- resolves it again and writes the new password only if
-it still names the same user. `#validate_password` (new `GET
-auth/passwords/:token`) only resolves the token and writes nothing.
+Both `PasswordsController#update` and `AuthController#update_password` delegate
+to `PasswordResets::Consumer.call`. A caller first resolves the token, then the
+consumer takes the user's row lock, resolves the token again, changes the
+password, destroys every old session, clears the API token and disconnects
+every realtime connection authenticated as that user. Changing the password
+salt invalidates the presented reset token.
 
-Proved over every interleaving of two resets with the same token (each a
-resolve, then a locked re-check and write) and a validate: the password is
-changed at most once (`at_most_one_change`), a validate never changes it or
-the token's validity (`validate_is_read_only`), and the token is invalid
-after a change (`token_dies_with_the_change`). Without the locked re-check
-both resets could write (`before_double_use`).
+The model covers the 24 schedules made from every merge of two ordered
+resolve/write pairs (six schedules) and every assignment of the HTML or API
+route to the two callers (four assignments). `single_use_and_revocation` proves
+for every one of them that at most one reset succeeds and, after a success, no
+session, API token or realtime connection that existed before it remains
+authorized. Route-specific response rendering, invalid password parameters,
+token expiry, and credentials created after the reset are outside the domain.
+
+`before_double_use` keeps the counterexample for the implementation without
+the locked token re-check. `before_credentials_survive` keeps the counterexample
+for changing the password without revoking the three credential classes.
 -/
 
 namespace SyrusModel
 namespace PasswordReset
+
+inductive Route where | html | api deriving DecidableEq, Repr
 
 inductive Ev where | resolve (r : Fin 2) | write (r : Fin 2) | validate deriving DecidableEq, Repr
 
@@ -27,45 +34,81 @@ structure S where
   changes : Nat
   /-- Each reset's first resolve saw a valid token. -/
   resolved : Fin 2 → Bool
+  /-- Which real controller route submitted each reset. -/
+  route : Fin 2 → Route
+  oldSessionAuthorized : Bool
+  oldApiTokenAuthorized : Bool
+  oldRealtimeAuthorized : Bool
 
 def valid (s : S) : Bool := s.generation == 0
 
 def upd (f : Fin 2 → Bool) (i : Fin 2) (v : Bool) : Fin 2 → Bool := fun j => if j = i then v else f j
 
-def step (locked : Bool) (s : S) : Ev → S
+/-- Both controller branches call this same consumer transition. -/
+def consume (recheck revoke : Bool) (s : S) : Route → S
+  | .html | .api =>
+    if recheck && !valid s then s
+    else
+      { s with
+        generation := s.generation + 1
+        changes := s.changes + 1
+        oldSessionAuthorized := if revoke then false else s.oldSessionAuthorized
+        oldApiTokenAuthorized := if revoke then false else s.oldApiTokenAuthorized
+        oldRealtimeAuthorized := if revoke then false else s.oldRealtimeAuthorized }
+
+def stepWith (recheck revoke : Bool) (s : S) : Ev → S
   | .resolve r => { s with resolved := upd s.resolved r (valid s) }
-  | .write r =>
-    if !s.resolved r then s
-    else if locked && !valid s then s
-    else { s with generation := s.generation + 1, changes := s.changes + 1 }
+  | .write r => if !s.resolved r then s else consume recheck revoke s (s.route r)
   | .validate => s
 
-def run (locked : Bool) (s : S) : List Ev → S
+/-- Compatibility entry point used by the executable oracle. -/
+def step (locked : Bool) (s : S) : Ev → S := stepWith locked true s
+
+def runWith (recheck revoke : Bool) (s : S) : List Ev → S
   | [] => s
-  | e :: es => run locked (step locked s e) es
+  | e :: es => runWith recheck revoke (stepWith recheck revoke s e) es
+
+def run (locked : Bool) (s : S) (events : List Ev) : S := runWith locked true s events
 
 def merge : List Ev → List Ev → List (List Ev)
   | [], ys => [ys]
   | xs, [] => [xs]
   | x :: xs, y :: ys => (merge xs (y :: ys)).map (x :: ·) ++ (merge (x :: xs) ys).map (y :: ·)
 
+def resetOrders : List (List Ev) := merge [.resolve 0, .write 0] [.resolve 1, .write 1]
+
+/-- Retained for the read-only validation oracle's 30 schedules. -/
 def orders : List (List Ev) :=
-  (merge [.resolve 0, .write 0] [.resolve 1, .write 1]).flatMap fun es =>
+  resetOrders.flatMap fun es =>
     (List.range (es.length + 1)).map fun i => es.take i ++ [.validate] ++ es.drop i
 
-def init : S := ⟨0, 0, fun _ => false⟩
+def routeAssignments : List (Fin 2 → Route) :=
+  [ fun _ => .html,
+    fun i => if i = 0 then .html else .api,
+    fun i => if i = 0 then .api else .html,
+    fun _ => .api ]
 
-def check1 (_ : Unit) : Bool := orders.all fun es => (run true init es).changes ≤ 1
-def check2 (_ : Unit) : Bool := orders.all fun es =>
-  let without := es.filter (· != .validate)
-  (run true init es).changes == (run true init without).changes && (run true init es).generation == (run true init without).generation
-def check3 (_ : Unit) : Bool := orders.all fun es => let r := run true init es; r.changes == 0 || !valid r
-def check4 (_ : Unit) : Bool := orders.any fun es => (run false init es).changes == 2
+def initFor (routes : Fin 2 → Route) : S := ⟨0, 0, fun _ => false, routes, true, true, true⟩
 
-theorem at_most_one_change : check1 () = true := by native_decide
-theorem validate_is_read_only : check2 () = true := by native_decide
-theorem token_dies_with_the_change : check3 () = true := by native_decide
-theorem before_double_use : check4 () = true := by native_decide
+/-- Retained for the executable oracle, whose requests are API requests. -/
+def init : S := initFor fun _ => .api
+
+def credentialsRevoked (s : S) : Bool :=
+  !s.oldSessionAuthorized && !s.oldApiTokenAuthorized && !s.oldRealtimeAuthorized
+
+def safetyHolds (recheck revoke : Bool) : Bool := routeAssignments.all fun routes =>
+  resetOrders.all fun events =>
+    let result := runWith recheck revoke (initFor routes) events
+    result.changes ≤ 1 && (result.changes == 0 || (!valid result && credentialsRevoked result))
+
+theorem single_use_and_revocation : safetyHolds true true = true := by native_decide
+theorem token_dies_with_the_change : orders.all (fun events => let r := run true init events; r.changes == 0 || !valid r) = true := by native_decide
+theorem validate_is_read_only : orders.all (fun events =>
+  let without := events.filter (· != .validate)
+  (run true init events).changes == (run true init without).changes &&
+    (run true init events).generation == (run true init without).generation) = true := by native_decide
+theorem before_double_use : safetyHolds false true = false := by native_decide
+theorem before_credentials_survive : safetyHolds true false = false := by native_decide
 
 end PasswordReset
 end SyrusModel
