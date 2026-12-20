@@ -1,0 +1,18 @@
+models:
+- model: PrivilegedWindows.lean
+  mirrors:
+  - path: desktop/electron/windows/windowOpenPolicy.ts
+    function: decideWindowOpen
+    sha: adb48c3232631088
+  - path: desktop/electron/windows/privilegedWindowGuard.ts
+    function: lockPrivilegedWindow
+    sha: e565d379576c5469
+  - path: desktop/electron/windows/webAppWindow.ts
+    function: createWebAppWindow
+    sha: 2ebc21799552ad30
+  conformance:
+    mode: pending
+    note: A desktop test would compare decideWindowOpen over the origin classes, and
+      lockPrivilegedWindow's handlers over content-started navigations, with navigate.
+      createWebAppWindow is mirrored for the web-app window's will-navigate/will-redirect/window-open
+      wiring.

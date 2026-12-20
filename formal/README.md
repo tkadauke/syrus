@@ -25,9 +25,9 @@ theorems depend only on Lean's standard axioms (`#print axioms`).
 
 ## Keeping a model in sync with the Ruby
 
-Each model mirrors specific Ruby methods, and `formal/mirrors.yml` records which
-ones, with a hash of each method's source. A plugin's models are recorded in
-the plugin's own `formal/mirrors.yml`, with paths relative to the plugin root;
+Each model mirrors specific Ruby methods, and its `formal/mirrors/<Model>.yml`
+records which ones, with a hash of each method's source. A plugin uses the same
+per-model layout under its own `formal/mirrors/`, with paths relative to the plugin root;
 `bin/formal-mirrors` checks and updates every manifest. `spec/architecture/formal_mirrors_spec.rb`
 fails with "`<Model>.lean` may be stale" when a mirrored method changes:
 
@@ -35,14 +35,19 @@ fails with "`<Model>.lean` may be stale" when a mirrored method changes:
 2. If the behaviour the model describes changed, update the model and
    `lake build`.
 3. Run `bin/formal-mirrors --update` to record the new hashes, and commit the
-   model, `mirrors.yml` and the Ruby change together.
+   model, its mirror file and the Ruby change together.
 
 `bin/formal-mirrors` (no flag) lists the stale mirrors without changing
 anything. A method is named by its file, the innermost class or module that
 defines it, and its name (`self.` for a singleton method). When you add a model
-that mirrors Ruby, add its methods to `mirrors.yml`. Models of Go or TypeScript
-code (the CLI's checkout hooks, the desktop's rollback image) are not covered:
-the hashing reads Ruby only.
+that mirrors code, add a new per-model manifest. Go and TypeScript functions
+use `function:` entries. Run `bin/generate-formal-imports --write` after adding
+a Lean file; `bin/check-formal` verifies the generated package root.
+
+Coverage items likewise live independently in `coverage/items/<item-id>.json`;
+areas and open questions live in `coverage/areas.json` and
+`coverage/needs_you.json`. New findings go in `findings/<finding-id>.md`; the
+historical consolidated log remains in [FINDINGS.md](FINDINGS.md).
 
 ## Checking a model against the code
 

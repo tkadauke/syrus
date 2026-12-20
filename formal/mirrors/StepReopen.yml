@@ -1,0 +1,57 @@
+models:
+- model: StepReopen.lean
+  conformance:
+    mode: fixture
+    oracle: step_reopen
+    spec: spec/formal/step_reopen_conformance_spec.rb
+    domain: 'The fixture asks each of the four reopen paths, through its own entry
+      point, about a cancelled, failed or succeeded Step. The model''s cleanupThisWorkflow
+      cause is the terminal-cleanup marker, Step#terminal_workflow_cleanup_cancelled?,
+      which all four paths read. The terminal-race revival used to read only the reconciler
+      repair''s cancellation reason instead, so a Step another cleanup had cancelled
+      (with reason workspace_recovery_failed) stayed cancelled under the reopened
+      Workflow until the stranded-cleanup repair revived it after its grace; the fixture''s
+      cleanup cancellations carry that reason. cleanupOtherWorkflow is left out: only
+      Workflow#active_descendant_cancellation_details writes the marker, always with
+      its own Workflow''s id, and a Step never changes Workflow. For the same reason
+      the cleanup repair''s executor (ReviveCleanupCancelledStep#perform) may omit
+      the cancelled_workflow_id check its classifier makes; the difference is unreachable.
+      superseded is superseded_retry_until_failure?. The barrier repair reads only
+      retry_until_barrier_superseded?, but a manual grade-loop restart writes both
+      markers on every barrier Step, so the two agree on every barrier the repair
+      can see; the spec writes both. Run facts are the coherent ones, and liveOrSucceeded
+      is a succeeded Run: a queued or running Run would also trip the cleanup repair''s
+      active- Run guard, with the same answer. The Workflow is running, queued or
+      cancelled: the race path reopens a failed Workflow before its guard reads it,
+      so the guard only ever sees a running one, and every other terminal state is
+      refused like cancelled. Ruby guards outside the model only add preconditions
+      the spec provides: the cleanup repair refuses while the Workflow has an active
+      Run, the barrier repair waits for its dependencies to settle, and the tail walk
+      runs only behind a queued Step awaiting its Run in an active WorkUnit.
+
+      '
+  mirrors:
+  - path: app/services/run_completion_reconciler.rb
+    owner: RunCompletionReconciler
+    method: terminal_cleanup_cancelled_without_run?
+    sha: e588f2ba9f9e6d53
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ReviveCleanupCancelledStep
+    method: perform
+    sha: e61baca4480ab6de
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ReopenCancelledRetryUntilBarrier
+    method: perform
+    sha: d3193c75703ccd26
+  - path: app/services/work_units/deferred_phase_resume.rb
+    owner: DeferredPhaseResume
+    method: terminal_workflow_cleanup_cancellation?
+    sha: 60fab5021529dfa4
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: cleanup_cancelled_and_interrupted?
+    sha: 63f847e9e718227f
+  - path: app/models/step.rb
+    owner: Step
+    method: terminal_workflow_cleanup_cancelled?
+    sha: fecef00c5202d558

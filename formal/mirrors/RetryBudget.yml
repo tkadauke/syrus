@@ -1,0 +1,41 @@
+models:
+- model: RetryBudget.lean
+  mirrors:
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: schedule_auto_retry!
+    sha: c620daaf1fef9931
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: retry_budget_limit
+    sha: ef6839fa97768b59
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: scheduled_in_place_step_retry?
+    sha: 237d3e65cb6adef9
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: prior_in_place_step_attempts
+    sha: 34a4207ec3b345ee
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: prior_in_place_step_failures
+    sha: c7a75674c7d7db39
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: in_place_step_retry_limit
+    sha: 7733091d45c3ab2e
+  - path: app/models/auto_retry_attempt.rb
+    owner: AutoRetryAttempt
+    method: self.retry_budget_limit_for
+    sha: 637cdcc6631a7d5f
+  - path: app/services/runs/lifecycle_propagation.rb
+    owner: LifecyclePropagation
+    method: self.in_place_retry_classification?
+    sha: 9f5e710b0932753e
+  conformance:
+    mode: pending
+    note: A pure count over a history of AutoRetryAttempts (step per attempt) for
+      one (job, provider, classification); a fixture seeding small histories would
+      compare each path's attempt number and refusal with jobNumber/stepNumber under
+      each path's real limit.

@@ -1,0 +1,24 @@
+{
+  "id": "job-running-without-work",
+  "area": "job-state",
+  "title": "A Job is running or landing but no Workflow is working on it",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "job_without_active_runtime_work",
+    "landing_job_without_active_runtime_work"
+  ],
+  "classifiers": [
+    "classify_jobs_without_active_runtime_work"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "workflow terminated without the Job transition (JobLifecyclePropagation silent guards); landing workflow terminal without LandingFailureHandler/MergeTrainFailureHandler reverting the Job",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "stranded_landing_job_without_lock_returns_to_approved"
+  ],
+  "status": "done",
+  "done_by": "F88",
+  "notes": "Invariant: job in {running, landing} -> an active first-class unit exists. Pair with job-state-matches-latest-workflow; this catches what Plan.for cannot decide. Production (read-only): no running_job_without_active_runtime_work repairs; 3 landing_job_without_active_runtime_work executions, all skipped because the Job had already left landing. F88: handoff kinds own the Job lifecycle but lacked after_cancel and skipped after_fail when Coding Mode was off; fixed, pinned by an architecture spec, proved in RunningHasWork.lean."
+}

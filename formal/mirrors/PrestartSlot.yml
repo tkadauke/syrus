@@ -1,0 +1,33 @@
+models:
+- model: PrestartSlot.lean
+  mirrors:
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: block!
+    sha: 12f10761baa431a5
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    constant: EXTERNALLY_CLEARED_BLOCKED_REASONS
+    sha: ef8649c473f6cf09
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: prestart_landing_block?
+    sha: 394de07874ee1483
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: release_landing_locks!
+    sha: dbfc31fc25f42156
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: queued_landing_before_first_run?
+    sha: 10a2457ad6352f3d
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: resume_for_workflow!
+    sha: 5289051bf98ba359
+  conformance:
+    mode: pending
+    note: A pure decision per block reason and before/after-first-Run phase (does
+      block! release the landing slot?). A fixture over every BLOCKED_REASONS value
+      in both phases could compare the surrender functions with whether landing locks
+      remain after block!.

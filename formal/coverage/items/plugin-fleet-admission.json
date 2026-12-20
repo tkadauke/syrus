@@ -1,0 +1,17 @@
+{
+  "id": "plugin-fleet-admission",
+  "area": "plugin-host",
+  "title": "Work needing a plugin is never admitted to a worker that lacks it",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RunQueueResolver routes by OS and toolchain only; fleet plugin rollouts and role-limited installations",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "by-design",
+  "done_by": "M17, F73",
+  "notes": "A worker without the plugin hands the Run back instead of failing its Step (F73, UnknownKindHandback.lean). Not done: per-plugin queue routing, so an incapable worker never claims it. By design (NY17 follow-up B, 2026-11-22): per-plugin queue routing is not needed while bundled plugins load on every worker; the F73 hand-back covers a partial rollout."
+}

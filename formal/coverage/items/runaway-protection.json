@@ -1,0 +1,23 @@
+{
+  "id": "runaway-protection",
+  "area": "retries",
+  "title": "A Job is under runaway protection and will not retry automatically",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "runaway_protection_active"
+  ],
+  "classifiers": [
+    "classify_runaway_protected_jobs"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "job.runaway_protection set after too many attempts",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "auto_retry_budget_exhausts"
+  ],
+  "status": "by-design",
+  "done_by": null,
+  "notes": "A deliberate brake, operator-cleared."
+}

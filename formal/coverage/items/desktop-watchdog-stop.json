@@ -1,0 +1,17 @@
+{
+  "id": "desktop-watchdog-stop",
+  "area": "desktop",
+  "title": "Watchdog recovery never overrides a deliberate stop",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "startWatchdog tick vs stopBackend/startBackend/updateBackend",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "F80",
+  "notes": "Lifecycle generation; proved in WatchdogStop.lean over all 7-event interleavings."
+}

@@ -1,0 +1,20 @@
+models:
+- model: EntityMerge.lean
+  mirrors:
+  - path: app/frontend/lib/entityStore.ts
+    function: upsertEntity
+    sha: 2794b18f2371fdca
+  - path: app/frontend/lib/entityStore.ts
+    function: mergeFields
+    sha: fff05df0af353a3b
+  - path: app/frontend/lib/entityStore.ts
+    function: freshestRevision
+    sha: d758d5f761c7c4f4
+  - path: app/frontend/lib/entityStore.ts
+    function: compareRevision
+    sha: 7ba90529766dc76f
+  conformance:
+    mode: pending
+    note: A vitest fixture replaying the model's write permutations (revisions 0-2,
+      subsets of two fields) through upsertEntity would compare the stored revision
+      and fields with upsert.

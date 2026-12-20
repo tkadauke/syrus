@@ -1,0 +1,23 @@
+models:
+- model: CliCollisions.lean
+  mirrors:
+  - path: app/services/plugin_cli_commands.rb
+    owner: PluginCliCommands
+    method: self.catalog
+    sha: 01d9de23669fb18e
+  - path: lib/syrus/plugin/cli_command.rb
+    owner: CliCommand
+    method: self.collisions
+    sha: f847bd0e23e7fbb1
+  - path: cli/cmd/plugin_commands.go
+    function: registerPluginCommands
+    sha: 3dc521720fbf6976
+  - path: cli/cmd/plugin_commands.go
+    function: commandAtPath
+    sha: a9a6e40cb7617922
+  conformance:
+    mode: pending
+    note: "`offered` is a pure function of the command list; a fixture over the model's
+      two-plugin, two-word command sets would compare CliCommand.collisions/PluginCliCommands.catalog
+      with `offered`. The mounting half (`mount`) is the Go CLI's registerPluginCommands/commandAtPath,
+      now mirrored and pinned by Go tests."

@@ -1,9 +1,10 @@
 require "rails_helper"
 require "json"
 require "prism"
+require Rails.root.join("lib/syrus/formal_coverage")
 
 # Inventory completeness (formal/INTEGRATION.md, layer 5): every issue kind the
-# reconciler can emit has an entry in formal/coverage/coverage.json, so adding a
+# reconciler can emit has an entry under formal/coverage/items/, so adding a
 # repair forces the question "can we prevent this instead?". And every kind the
 # inventory names can still be emitted, so a retired kind does not linger.
 #
@@ -74,7 +75,7 @@ RSpec.describe "Formal coverage inventory completeness" do
   end
 
   def inventoried_issue_kinds
-    JSON.parse(Rails.root.join("formal/coverage/coverage.json").read).fetch("items")
+    Syrus::FormalCoverage.load(Rails.root.join("formal/coverage")).fetch("items")
       .flat_map { |item| Array(item["issue_kinds"]) }.uniq.sort
   end
 
@@ -87,7 +88,7 @@ RSpec.describe "Formal coverage inventory completeness" do
     missing = emitted_issue_kinds - inventoried_issue_kinds
 
     expect(missing).to be_empty, <<~MESSAGE
-      These reconciler issue kinds have no entry in formal/coverage/coverage.json: #{missing.join(', ')}.
+      These reconciler issue kinds have no entry in formal/coverage/items/: #{missing.join(', ')}.
       Add an item naming each in "issue_kinds", with a status: can the state be proved unreachable
       instead of repaired? (formal/INTEGRATION.md, layer 5)
     MESSAGE
@@ -96,6 +97,6 @@ RSpec.describe "Formal coverage inventory completeness" do
   it "names no issue kind the reconciler can no longer emit" do
     stale = inventoried_issue_kinds - emitted_issue_kinds
 
-    expect(stale).to be_empty, "formal/coverage/coverage.json names issue kinds the reconciler no longer emits: #{stale.join(', ')}"
+    expect(stale).to be_empty, "formal/coverage/items/ names issue kinds the reconciler no longer emits: #{stale.join(', ')}"
   end
 end

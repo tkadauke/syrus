@@ -1,0 +1,25 @@
+models:
+- model: RebasedMembers.lean
+  mirrors:
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: member_landed?
+    sha: 000f2bbfe666a040
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: rebased_into_integration?
+    sha: 8f00624c3e7d8e6d
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: self.rewritten_counterpart
+    sha: 3afec1a1e0fdc2e2
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: trust_recent_build_evidence?
+    sha: ef66793af6d48251
+  conformance:
+    mode: pending
+    note: MergeTrainLand.rewritten_counterpart is the pure decision, already separated
+      from git reads; a fixture over (recorded commit, candidate commits with patch
+      ids) could compare it with landedAfter. The identity fallback is outside the
+      model.

@@ -1,0 +1,71 @@
+models:
+- model: HandleRetirement.lean
+  mirrors:
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: claim!
+    sha: 93b72dfe0f2bb0c4
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: claim_generated!
+    sha: 4f557b18728b283e
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: rename!
+    sha: 60156cfd42e197e7
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: release!
+    sha: b2914099779adea1
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: retire!
+    sha: 61bdf1d402e66fb7
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: normalize
+    sha: 15aef92fe48eb8aa
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: claimed_handle
+    sha: c9e82ca76618776a
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: owned_by?
+    sha: 0b34376cfa5dca3f
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: source_for
+    sha: 331b7bfd9942388f
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: generated_base
+    sha: 6402d21d94624fd4
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: with_suffix
+    sha: 58a36af07405667d
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    method: next_suffix
+    sha: c527bdc0c065b409
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    constant: HANDLE_MAX_LENGTH
+    sha: 88ccc587be7cbf73
+  - path: app/services/handle_registry.rb
+    owner: HandleRegistry
+    constant: MAX_GENERATED_SUFFIX
+    sha: 882e3ff64a998f76
+  - path: app/models/handle.rb
+    owner: Handle
+    method: reserved?
+    sha: dd882f87df2f6d10
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The model covers database-serialized state transitions and stale-row interleavings;
+      no pure Ruby decision captures those concurrent transactions. Regression specs
+      exercise the ownership recheck and the finite 10^31-candidate suffix namespace's
+      explicit exhaustion, and Handle/model specs exercise both unique indexes and
+      normalization.

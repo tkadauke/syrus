@@ -1,0 +1,23 @@
+{
+  "id": "closed-job-active-workflow",
+  "area": "job-state",
+  "title": "A closed Job still has a Workflow working on it",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "closed_job_active_runtime_work"
+  ],
+  "classifiers": [
+    "classify_closed_jobs_with_active_runtime_work"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "before F6: PollPullRequestJob#close_with, PullRequestMergeCloser, GracePeriodExpiryJob, PollExternalPrJob cancelled only job.runs.active before closing; steps closed their own Job mid-run",
+  "prod_applied": 3,
+  "prod_skipped": 7,
+  "simulator": [
+    "already_landed_stack_rebase"
+  ],
+  "status": "done",
+  "done_by": "F6 · M129",
+  "notes": "JobClosure.ClosedQuiet proved; closes are deferred to Workflow finish and external closers go through JobClosure.request!. Plain close_with_reason! callers outside Workflows (operator cancel, Epic archive, ingestion, plugin hooks) rely on the step-boundary and RunJob backstops. Prod had 1 failed repair before the fix. M129 (JobClosure.lean): close_now! cancelled only first-class Workflows, so a queued visual diff or a validation prefetch outlived an external close; it now cancels every active member Workflow, and ClosedQuiet holds for every operation."
+}

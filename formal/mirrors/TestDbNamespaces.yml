@@ -1,0 +1,28 @@
+models:
+- model: TestDbNamespaces.lean
+  mirrors:
+  - path: app/services/preflight_grader_policy.rb
+    owner: PreflightGraderPolicy
+    constant: NAMESPACE_PREFIX
+    sha: 8f4db13e5e5a6464
+  - path: app/services/preflight_grader_policy.rb
+    owner: PreflightGraderPolicy
+    method: database_namespace
+    sha: 262738c1aa82a756
+  - path: app/services/preflight_grader_policy.rb
+    owner: PreflightGraderPolicy
+    method: database_env
+    sha: de9b71e603c2332f
+  - path: app/services/preflight_grader_policy.rb
+    owner: PreflightGraderPolicy
+    method: database_files
+    sha: 964043093a285acf
+  - path: app/services/preflight_grader_policy.rb
+    owner: PreflightGraderPolicy
+    method: cleanup_database!
+    sha: 8e15f2fc379fc9c3
+  conformance:
+    mode: pending
+    note: A pure function of (namespace, TEST_ENV_NUMBER); a fixture rendering config/database.yml's
+      suffix (which the manifest cannot hash) and database_files' globs over the same
+      bounded grid would compare with suffix and cleanupMatches.

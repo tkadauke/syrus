@@ -1,0 +1,29 @@
+models:
+- model: InlineHandoff.lean
+  mirrors:
+  - path: app/models/run.rb
+    owner: Run
+    method: enqueue_run_job
+    sha: 6a878e7524baf6f4
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: perform
+    sha: e1d4fa89db3f0821
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: release_inline_held_runs!
+    sha: d9915aa13ccc0675
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: next_inline_run
+    sha: 3df1055886cd2878
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: continue_inline_after_controlled_failure
+    sha: 0f5b0537b84ae1a2
+  conformance:
+    mode: pending
+    note: A stateful step boundary (held Runs, picked successor, shutdown flag); simulator
+      scenarios that end a step with several held Runs, with and without a draining
+      worker, would compare the re-enqueued set and the driven Run with enqueuedAfter
+      and driven.

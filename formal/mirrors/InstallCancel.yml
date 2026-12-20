@@ -1,0 +1,21 @@
+models:
+- model: InstallCancel.lean
+  mirrors:
+  - path: desktop/electron/installer/installerDriver.ts
+    function: OnboardingDriver.startInstall
+    sha: cf8a377b8778833d
+  - path: desktop/electron/installer/installerDriver.ts
+    function: OnboardingDriver.performStartInstall
+    sha: ff1525c19def5487
+  - path: desktop/electron/installer/installerDriver.ts
+    function: OnboardingDriver.cancelInstall
+    sha: 6fd8137568128aee
+  - path: desktop/electron/installer/installerDriver.ts
+    function: OnboardingDriver.handleExit
+    sha: aa8dcbd6fffa6693
+  conformance:
+    mode: pending
+    note: 'A stateful protocol: a desktop test (like desktop/src/installerDriverCancel.test.ts,
+      which drives the real driver with a fake spawn) that cancels at each await point
+      of performStartInstall would compare spawned/lock-held/final-step with the model''s
+      cancel outcomes. It needs scenario replay, not a pure fixture.'

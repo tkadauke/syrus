@@ -1,0 +1,20 @@
+{
+  "id": "queued-run-repeated-failed-execution",
+  "area": "runs-queue",
+  "title": "A queued Run's RunJob crashes the same way on every re-enqueue, so the failed-execution repair loops",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "queued_run_repeated_queue_execution_failure"
+  ],
+  "classifiers": [
+    "classify_queued_runs"
+  ],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "a RunJob that fails deterministically before the Run starts (for example a worker on an older release than the database), which queued_run_solid_queue_failed_execution re-enqueued once a minute",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "notes": "After REPEATED_QUEUE_EXECUTION_FAILURE_LIMIT failed executions the Run is failed as run_job_crashed (retryable, infrastructure), so the bounded retry path and grader_collect's infrastructure handling take over instead of an unbounded re-enqueue loop."
+}

@@ -1,0 +1,23 @@
+{
+  "id": "active-step-with-terminal-runs",
+  "area": "steps-workflows",
+  "title": "A Step is still queued or running although all its Runs finished",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "running_step_with_terminal_runs"
+  ],
+  "classifiers": [
+    "classify_active_steps_with_terminal_runs"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RunJob#record_successful_step! commits run.succeed! and step.succeed! separately (run_job.rb:607-619); Workflow#fail! cancel_orphan_active_runs! via update_columns (workflow.rb:482-488); ImmutableReviewHeadBarrier.cancel_run_without_cascade! (immutable_review_head_barrier.rb:113-120); operator/infra retry whose new Run was deferred",
+  "prod_applied": 12,
+  "prod_skipped": 19,
+  "simulator": [
+    "running_step_with_terminal_run"
+  ],
+  "status": "done",
+  "done_by": "F18, F19, F191",
+  "notes": "Production (~2 days, 324 executions). ~50 applied repairs were F18 (in-place git_transport_transient retries thrown away) — fixed. The 92 'Step is succeeded, not active' skips were RunJob committing run.succeed! and step.succeed! separately — F19 commits them together, so the success path can no longer produce the state (AtomicSuccess.atomic_hides). Still open: Workflow#fail! cancel_orphan_active_runs! via update_columns, and ImmutableReviewHeadBarrier.cancel_run_without_cascade!. Explained (no change): Workflow#cancel_orphan_active_runs! runs in failed! propagation and cancels Runs with update_columns on purpose -- a callback cancel would cascade and cancel the failed Workflow's queued tail, which Retry-from-failed-step resumes through. The running Step it leaves behind is stale_terminal_steps for a failed Workflow, so terminal cleanup turns it back, and active_step_with_terminal_runs reconciles it from its latest terminal Run in the meantime. Remaining: the ImmutableReviewHeadBarrier producer. Closed 2026-11-30: ImmutableReviewHeadBarrier.invalidate_stale_evidence! is not a producer. It cancels the Step first (Step#cancel is allowed from every non-terminal state: queued, running, awaiting_answer). Only then does it cancel the Step's active Runs, in the same transaction under Lineage.lock_subtree!. So no reader sees an active Step behind terminal Runs. On an already-terminal Step it removes stale active Runs (the opposite drift). immutable_review_head_barrier_spec pins the running-Step case (Step and Run both cancelled). Every listed producer is now fixed or explained. F191 (2026-11-30): twenty production plans in 16 h were all propagation races (skipped as 'Step is succeeded'); the classifier now waits for the last Run's finish to age past the grace."
+}

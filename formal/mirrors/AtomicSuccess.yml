@@ -1,0 +1,17 @@
+models:
+- model: AtomicSuccess.lean
+  mirrors:
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: record_successful_step!
+    sha: 8ea4671bafef906d
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: commit_run_and_step_success!
+    sha: 86daca8325b530af
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The model is about which committed states another connection or a commit
+      callback can observe between commits; that is a property of transaction boundaries
+      under concurrent readers, not a decision a fixture or simulator replay can compare.

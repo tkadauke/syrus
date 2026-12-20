@@ -1,0 +1,20 @@
+models:
+- model: TrainOrder.lean
+  mirrors:
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: dependency_order
+    sha: 3061da36b0650ee4
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: self.dependency_ordered
+    sha: e2abfbe3b06b1c7e
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: landing_queue_prerequisite_ids
+    sha: e99bc9983429ff57
+  conformance:
+    mode: pending
+    note: A pure function from member order and prerequisite edges to an ordering.
+      A fixture over every graph on up to four members could compare order with dependency_ordered
+      exactly (the existing spec checks only the two properties).

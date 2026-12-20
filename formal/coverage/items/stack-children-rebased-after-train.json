@@ -1,0 +1,20 @@
+{
+  "id": "stack-children-rebased-after-train",
+  "area": "merge-trains",
+  "title": "Stack children landed by the same train as their parent are rebased anyway",
+  "kind": "history",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Job#rebase_stack_children_after_successful_parent_close -> StackRebaseCoordinator.parent_merged",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "already_landed_stack_rebase",
+    "epic_merge_train_after_approval_events"
+  ],
+  "status": "done",
+  "done_by": "F5",
+  "notes": "Fixed with a direct guard; the general property (no Run starts for a closed Job) is F6."
+}
