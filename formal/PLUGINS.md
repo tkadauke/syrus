@@ -33,6 +33,10 @@ plugins/<name>/formal/
   fixtures/            conformance fixtures, if the plugin has any
 ```
 
+Plugin packages still carrying the legacy aggregate `coverage.json` remain
+discoverable while they migrate, but new coverage items belong in independent
+`coverage/items/<item-id>.json` files.
+
 What makes this deletable:
 
 - **Dependencies follow the plugin graph.** A plugin package may
