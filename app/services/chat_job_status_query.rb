@@ -24,14 +24,10 @@ class ChatJobStatusQuery
   private
 
   def extension_payload
-    jobs = Job.visible_to(@user)
-      .where(id: ChatAssociatedJobs.scope(@chat_session).select(:id))
-      .includes(:repository)
-      .to_a
     Syrus::Plugin::ChatIntegration.contributions(:job_status_extensions).each_with_object({}) do |provider, payload|
       contribution = Syrus::PluginInvocation.value(Syrus::PluginInvocation.call(
         extension_point: :chat_job_status_extension, provider:, operation: :payload, on_decline: {}
-      ) { provider.payload(chat_session: @chat_session, jobs: jobs) })
+      ) { provider.payload(chat_session: @chat_session, jobs: @visible_jobs || []) })
       payload.merge!(contribution)
     end
   end
@@ -76,6 +72,7 @@ class ChatJobStatusQuery
 
     jobs = job_proposals.filter_map(&:job) + direct_jobs
     @visible_job_ids = Job.visible_to(@user).where(id: jobs.map(&:id)).pluck(:id).to_set
+    @visible_jobs = jobs.select { |job| @visible_job_ids.include?(job.id) }
     preload_runtime_state!(jobs)
 
     result = []
