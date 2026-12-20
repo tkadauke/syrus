@@ -117,6 +117,7 @@ import SyrusModel.Oracle.Simulated
 import SyrusModel.OutcomeOverrideOnce
 import SyrusModel.PasswordReset
 import SyrusModel.PinnedDeferralBudget
+import SyrusModel.PlatformIdentityLinking
 import SyrusModel.PluginClosure
 import SyrusModel.PluginDeletion
 import SyrusModel.PluginDisableRecovery

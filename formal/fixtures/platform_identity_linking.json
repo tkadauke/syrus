@@ -1,0 +1,14 @@
+{"model": "platform_identity_linking", "mode": "fixture", "cases": [
+  {"input":{"fresh_before":true,"matching_platform":true,"owner_before":0},"output":{"fresh_after":false,"outcome":"linked","owner_after":1}},
+  {"input":{"fresh_before":true,"matching_platform":true,"owner_before":1},"output":{"fresh_after":false,"outcome":"linked","owner_after":1}},
+  {"input":{"fresh_before":true,"matching_platform":true,"owner_before":2},"output":{"fresh_after":false,"outcome":"already_linked","owner_after":2}},
+  {"input":{"fresh_before":true,"matching_platform":false,"owner_before":0},"output":{"fresh_after":true,"outcome":"invalid","owner_after":0}},
+  {"input":{"fresh_before":true,"matching_platform":false,"owner_before":1},"output":{"fresh_after":true,"outcome":"invalid","owner_after":1}},
+  {"input":{"fresh_before":true,"matching_platform":false,"owner_before":2},"output":{"fresh_after":true,"outcome":"invalid","owner_after":2}},
+  {"input":{"fresh_before":false,"matching_platform":true,"owner_before":0},"output":{"fresh_after":false,"outcome":"invalid","owner_after":0}},
+  {"input":{"fresh_before":false,"matching_platform":true,"owner_before":1},"output":{"fresh_after":false,"outcome":"invalid","owner_after":1}},
+  {"input":{"fresh_before":false,"matching_platform":true,"owner_before":2},"output":{"fresh_after":false,"outcome":"invalid","owner_after":2}},
+  {"input":{"fresh_before":false,"matching_platform":false,"owner_before":0},"output":{"fresh_after":false,"outcome":"invalid","owner_after":0}},
+  {"input":{"fresh_before":false,"matching_platform":false,"owner_before":1},"output":{"fresh_after":false,"outcome":"invalid","owner_after":1}},
+  {"input":{"fresh_before":false,"matching_platform":false,"owner_before":2},"output":{"fresh_after":false,"outcome":"invalid","owner_after":2}}
+]}

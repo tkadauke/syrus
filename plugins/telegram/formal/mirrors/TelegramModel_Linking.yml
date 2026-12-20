@@ -1,0 +1,16 @@
+models:
+- model: TelegramModel/Linking.lean
+  conformance:
+    mode: fixture
+    oracle: telegram_linking
+    spec: spec/formal/telegram_linking_conformance_spec.rb
+    domain: 'The handler has no platform input: every call forwards the literal telegram
+      platform, the supplied token, Telegram sender id and username to the core consumer.
+      The fixture invokes the real private handler and observes the arguments at the host
+      boundary; the core fixture separately covers freshness, replay, platform mismatch,
+      and existing owners.'
+  mirrors:
+  - path: app/jobs/telegram/poll_updates_job.rb
+    owner: PollUpdatesJob
+    method: handle_linking
+    sha: c9bdeaacba11ed26
