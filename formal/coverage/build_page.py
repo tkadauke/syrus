@@ -9,13 +9,17 @@ d = load_coverage(src)
 
 # Each plugin keeps its own coverage inventory in plugins/<name>/formal/. New
 # packages use the split coverage/ layout; legacy packages remain readable
-# until their next coverage change. Found by globbing, so deletion is enough.
+# while new independent items may live under coverage/items/. Found by
+# globbing, so deletion is enough.
 repo = os.path.dirname(os.path.dirname(os.path.abspath(src))) if os.path.isdir(src) else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(src))))
 plugin_sources = glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage.json"))
 plugin_sources += glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage"))
 for plugin_src in sorted(plugin_sources):
     plugin = load_coverage(plugin_src)
     name = plugin_src.split(os.sep)[-3]
+    if os.path.isfile(plugin_src):
+        for item_path in sorted(glob.glob(os.path.join(os.path.dirname(plugin_src), "coverage", "items", "*.json"))):
+            plugin.setdefault("items", []).append(json.load(open(item_path)))
     for area in plugin.get("areas", []):
         area.setdefault("plugin", name)
     for item in plugin.get("items", []):

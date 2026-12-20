@@ -99,6 +99,19 @@ def accepted (expected : Option Nat) (current : JobState) : Bool :=
   | none => true
   | some r => current.revision == r
 
+/-- `ApproveJobTool.reviewed_head_current?`: the HEAD captured in the
+    coworker's verdict must still be the current reviewed HEAD. -/
+def reviewedHeadCurrent (expected current : Nat) : Bool := expected == current
+
+theorem reviewed_head_fence_refuses_changed_head (expected current : Nat)
+    (h : expected ≠ current) : reviewedHeadCurrent expected current = false := by
+  simp [reviewedHeadCurrent, h]
+
+theorem reviewed_head_fence_accepts_only_judged_head (expected current : Nat)
+    (h : reviewedHeadCurrent expected current = true) : current = expected := by
+  have hsame : expected = current := by simpa [reviewedHeadCurrent] using h
+  exact hsame.symm
+
 theorem accepted_acts_on_reviewed_diff (j : JobState) (es : List Event)
     (h : accepted (some j.revision) (run j es) = true) : (run j es).diff = j.diff :=
   same_revision_same_diff j es (by simpa [accepted] using h)
