@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "PendingActionOnce",
-  "notes": "every_schedule_safe proves the property for traces of any length and every ordering in the mirror manifest's domain. The interleaving conformance spec checks duplicate workers and completion versus reaping against real Ruby transitions. before_stale_cancel_hides_completed_effect retains the counterexample for the unfixed transition rules. The database's atomic conditional update and row-lock serialization are assumptions supplied by SQLite in conformance and MySQL in production."
+  "notes": "every_schedule_safe proves at-most-once for traces of any length and every ordering in the mirror manifest's domain, with effectReturn and persistOutcome as separate events. every_settled_schedule_truthful proves that a returned effect is confirmed or has an explicit late-completion record once its worker persists the outcome. The interleaving conformance spec forces the real effect to return before the stale reaper wins, then observes complete_confirmation! record the late completion; it also checks duplicate workers. before_stale_cancel_hides_completed_effect retains the counterexample for the unfixed transition rules. The database's atomic conditional update and row-lock serialization are assumptions supplied by SQLite in conformance and MySQL in production."
 }
