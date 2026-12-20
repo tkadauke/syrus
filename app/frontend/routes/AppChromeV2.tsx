@@ -980,9 +980,22 @@ function BugReportTriggerButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-function SidebarHeader({ collapsed, mobileDrawer, onCloseDrawer, onOpenBugReport, prefix, unreadNotificationsCount, user }: {
-  collapsed: boolean; mobileDrawer: boolean; onCloseDrawer: () => void; onOpenBugReport: () => void; prefix: string
-  unreadNotificationsCount: number; user: BootstrapPayload["current_user"] | undefined
+function SidebarHeader({
+  collapsed,
+  mobileDrawer,
+  onCloseDrawer,
+  onOpenBugReport,
+  prefix,
+  unreadNotificationsCount,
+  user
+}: {
+  collapsed: boolean
+  mobileDrawer: boolean
+  onCloseDrawer: () => void
+  onOpenBugReport: () => void
+  prefix: string
+  unreadNotificationsCount: number
+  user: BootstrapPayload["current_user"] | undefined
 }) {
   const { t } = useTranslation("nav")
   const containerRef = useRef<HTMLDivElement>(null)
@@ -1022,48 +1035,113 @@ function SidebarHeader({ collapsed, mobileDrawer, onCloseDrawer, onOpenBugReport
     }
     window.addEventListener("keydown", dismiss)
     window.addEventListener("pointerdown", dismiss)
-    return () => { window.removeEventListener("keydown", dismiss); window.removeEventListener("pointerdown", dismiss) }
+    return () => {
+      window.removeEventListener("keydown", dismiss)
+      window.removeEventListener("pointerdown", dismiss)
+    }
   }, [menuOpen])
 
-  useEffect(() => { if (mode !== "overflow") setMenuOpen(false) }, [mode])
+  useEffect(() => {
+    if (mode !== "overflow") setMenuOpen(false)
+  }, [mode])
 
-  const actions = <>
-    {user ? <BugReportTriggerButton onClick={onOpenBugReport} /> : null}
-    {user ? <ConnectionStatusButton onNavigate={onCloseDrawer} portalPopover={mode === "overflow"} prefix={prefix} /> : null}
-    {user ? <PermissionInboxDrawer onNavigate={onCloseDrawer} prefix={prefix} /> : null}
-    {user ? <QuestionInboxDrawer onNavigate={onCloseDrawer} prefix={prefix} /> : null}
-    {user ? <NotificationsBell initialUnreadCount={unreadNotificationsCount} onNavigate={onCloseDrawer} portalPopover={mode === "overflow"} prefix={prefix} /> : null}
-  </>
+  const actions = (
+    <>
+      {user ? <BugReportTriggerButton onClick={onOpenBugReport} /> : null}
+      {user ? <ConnectionStatusButton onNavigate={onCloseDrawer} portalPopover={mode === "overflow"} prefix={prefix} /> : null}
+      {user ? <PermissionInboxDrawer onNavigate={onCloseDrawer} prefix={prefix} /> : null}
+      {user ? <QuestionInboxDrawer onNavigate={onCloseDrawer} prefix={prefix} /> : null}
+      {user ? (
+        <NotificationsBell initialUnreadCount={unreadNotificationsCount} onNavigate={onCloseDrawer} portalPopover={mode === "overflow"} prefix={prefix} />
+      ) : null}
+    </>
+  )
 
   function invokeHiddenAction(index: number) {
     hiddenActionsRef.current?.querySelectorAll<HTMLElement>("button, a")[index]?.click()
     setMenuOpen(false)
   }
 
-  return <div className={`shrink-0 border-b border-gray-200 py-4 dark:border-gray-800 ${collapsed ? "px-0" : "px-4"}`}>
-    <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : "justify-between"}`} data-sidebar-header-mode={mode} ref={containerRef}>
-      <div className={`flex min-w-0 items-center gap-2 ${collapsed ? "justify-center" : ""}`}>
-        <span aria-hidden="true" className="text-gray-900 dark:text-white lg:hidden"><MenuIcon /></span>
-        <Link className="shrink-0 text-lg font-semibold text-gray-900 dark:text-white" onClick={onCloseDrawer} to={prefix || "/"} title={collapsed ? "Syrus" : undefined}>
-          <SyrusBrand markOnly={collapsed || mode !== "wide"} />
-        </Link>
+  return (
+    <div className={`shrink-0 border-b border-gray-200 py-4 dark:border-gray-800 ${collapsed ? "px-0" : "px-4"}`}>
+      <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : "justify-between"}`} data-sidebar-header-mode={mode} ref={containerRef}>
+        <div className={`flex min-w-0 items-center gap-2 ${collapsed ? "justify-center" : ""}`}>
+          <span aria-hidden="true" className="text-gray-900 dark:text-white lg:hidden">
+            <MenuIcon />
+          </span>
+          <Link
+            className="shrink-0 text-lg font-semibold text-gray-900 dark:text-white"
+            onClick={onCloseDrawer}
+            to={prefix || "/"}
+            title={collapsed ? "Syrus" : undefined}
+          >
+            <SyrusBrand markOnly={collapsed || mode !== "wide"} />
+          </Link>
+        </div>
+        {collapsed ? null : mode === "overflow" && user ? (
+          <div className="relative shrink-0">
+            <button
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              aria-label={t("sidebar_actions.more_status", { count: attentionCount, status: t(`connection_status.${connection.status}.title`) })}
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded text-text-secondary hover:bg-surface-raised hover:text-brand-emphasis"
+              onClick={() => setMenuOpen((open) => !open)}
+              ref={moreTriggerRef}
+              type="button"
+            >
+              <span aria-hidden="true" className="text-xl leading-none">
+                …
+              </span>
+              {attentionCount > 0 ? (
+                <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-warning px-1.5 py-0.5 text-center text-2xs font-semibold leading-none text-surface">
+                  {attentionCount > 9 ? "9+" : attentionCount}
+                </span>
+              ) : null}
+              {attentionCount === 0 && (connection.status === "reconnecting" || blockedCount > 0) ? (
+                <span aria-hidden="true" className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-warning ring-2 ring-surface" />
+              ) : null}
+            </button>
+            {menuOpen ? (
+              <div className="absolute right-0 z-40 mt-2 w-52 rounded border border-border bg-surface py-1 text-sm shadow-lg" ref={menuRef} role="menu">
+                {[
+                  t("sidebar_actions.report_bug"),
+                  t("sidebar_actions.connection"),
+                  t("sidebar_actions.approvals"),
+                  t("sidebar_actions.questions"),
+                  t("sidebar_actions.notifications")
+                ].map((label, index) => (
+                  <button
+                    className="block w-full px-3 py-2 text-left hover:bg-surface-raised focus:bg-surface-raised"
+                    key={label}
+                    onClick={() => invokeHiddenAction(index)}
+                    role="menuitem"
+                    type="button"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div {...{ inert: "" }} aria-hidden="true" className="hidden" data-testid="sidebar-overflow-action-delegates" ref={hiddenActionsRef}>
+              {actions}
+            </div>
+          </div>
+        ) : (
+          <div className="flex shrink-0 items-center gap-1">
+            {actions}
+            <button
+              aria-label={t("nav:close_sidebar")}
+              className="inline-flex h-11 w-11 items-center justify-center rounded text-gray-700 hover:bg-gray-100 hover:text-brand dark:text-gray-300 dark:hover:bg-gray-800 lg:hidden"
+              onClick={onCloseDrawer}
+              type="button"
+            >
+              <CloseIcon />
+            </button>
+          </div>
+        )}
       </div>
-      {collapsed ? null : mode === "overflow" && user ? <div className="relative shrink-0">
-        <button aria-expanded={menuOpen} aria-haspopup="menu" aria-label={t("sidebar_actions.more_status", { count: attentionCount, status: t(`connection_status.${connection.status}.title`) })} className="relative inline-flex h-9 w-9 items-center justify-center rounded text-text-secondary hover:bg-surface-raised hover:text-brand-emphasis" onClick={() => setMenuOpen((open) => !open)} ref={moreTriggerRef} type="button">
-          <span aria-hidden="true" className="text-xl leading-none">…</span>
-          {attentionCount > 0 ? <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-warning px-1.5 py-0.5 text-center text-2xs font-semibold leading-none text-surface">{attentionCount > 9 ? "9+" : attentionCount}</span> : null}
-          {attentionCount === 0 && (connection.status === "reconnecting" || blockedCount > 0) ? <span aria-hidden="true" className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-warning ring-2 ring-surface" /> : null}
-        </button>
-        {menuOpen ? <div className="absolute right-0 z-40 mt-2 w-52 rounded border border-border bg-surface py-1 text-sm shadow-lg" ref={menuRef} role="menu">
-          {[t("sidebar_actions.report_bug"), t("sidebar_actions.connection"), t("sidebar_actions.approvals"), t("sidebar_actions.questions"), t("sidebar_actions.notifications")].map((label, index) => <button className="block w-full px-3 py-2 text-left hover:bg-surface-raised focus:bg-surface-raised" key={label} onClick={() => invokeHiddenAction(index)} role="menuitem" type="button">{label}</button>)}
-        </div> : null}
-        <div {...{ inert: "" }} aria-hidden="true" className="hidden" data-testid="sidebar-overflow-action-delegates" ref={hiddenActionsRef}>{actions}</div>
-      </div> : <div className="flex shrink-0 items-center gap-1">
-        {actions}
-        <button aria-label={t("nav:close_sidebar")} className="inline-flex h-11 w-11 items-center justify-center rounded text-gray-700 hover:bg-gray-100 hover:text-brand dark:text-gray-300 dark:hover:bg-gray-800 lg:hidden" onClick={onCloseDrawer} type="button"><CloseIcon /></button>
-      </div>}
     </div>
-  </div>
+  )
 }
 
 function PubliliusSyrusFooter({ quote }: { quote: { latin: string; english: string } }) {
@@ -1652,7 +1730,15 @@ function SidebarContent({
       onMouseEnter={onHoverStart}
       onMouseLeave={onHoverEnd}
     >
-      <SidebarHeader collapsed={collapsed} mobileDrawer={mobileDrawer} onCloseDrawer={onCloseDrawer} onOpenBugReport={onOpenBugReport} prefix={prefix} unreadNotificationsCount={unreadNotificationsCount} user={user} />
+      <SidebarHeader
+        collapsed={collapsed}
+        mobileDrawer={mobileDrawer}
+        onCloseDrawer={onCloseDrawer}
+        onOpenBugReport={onOpenBugReport}
+        prefix={prefix}
+        unreadNotificationsCount={unreadNotificationsCount}
+        user={user}
+      />
       {mobileDrawer ? (
         <div className="z-20 shrink-0 bg-white px-3 py-3 shadow-sm dark:bg-gray-950" data-sidebar-pinned-actions="new-chat">
           <NewChatLauncher collapsed={collapsed} disabled={!user || startingChat} onStartChat={onStartChat} />
@@ -1998,11 +2084,7 @@ function SidebarMaintenanceTasks({ prefix, admin }: { prefix: string; admin: boo
           </LinkText>
         </div>
         {collapsed ? (
-          <button
-            className={MAINTENANCE_COLLAPSED_TRIGGER_CLASS}
-            onClick={() => setCollapsedAndStore(false)}
-            type="button"
-          >
+          <button className={MAINTENANCE_COLLAPSED_TRIGGER_CLASS} onClick={() => setCollapsedAndStore(false)} type="button">
             <span>{t("maintenance_tasks.sidebar_count", { count: visibleTasks.length })}</span>
             <span className="rounded-full bg-surface-raised px-1.5 py-0.5 text-[10px] font-semibold text-text-muted">{visibleTasks.length}</span>
           </button>

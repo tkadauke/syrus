@@ -17,7 +17,17 @@ import { AttentionBadge } from "./AttentionBadge"
 
 export const notificationsQueryKey = ["notifications"] as const
 
-export function NotificationsBell({ initialUnreadCount, prefix, onNavigate, portalPopover = false }: { initialUnreadCount?: number; prefix: string; onNavigate?: () => void; portalPopover?: boolean }) {
+export function NotificationsBell({
+  initialUnreadCount,
+  prefix,
+  onNavigate,
+  portalPopover = false
+}: {
+  initialUnreadCount?: number
+  prefix: string
+  onNavigate?: () => void
+  portalPopover?: boolean
+}) {
   const { t } = useT("nav")
   const [open, setOpen] = useState(false)
   const activity = useActivity()

@@ -31,7 +31,15 @@
   "open_sidebar": "Aperi columnam",
   "close_sidebar": "Claude columnam",
   "resize_sidebar": "Muta magnitudinem columnae",
-  "sidebar_actions": { "more": "Plures actiones", "more_status": "Plures actiones, {{count}} res attentionem poscunt; {{status}}", "report_bug": "Vitium nuntiare", "connection": "Status conexionis vivae", "approvals": "Approbationes", "questions": "Quaestiones", "notifications": "Nuntii" },
+  "sidebar_actions": {
+    "more": "Plures actiones",
+    "more_status": "Plures actiones, {{count}} res attentionem poscunt; {{status}}",
+    "report_bug": "Vitium nuntiare",
+    "connection": "Status conexionis vivae",
+    "approvals": "Approbationes",
+    "questions": "Quaestiones",
+    "notifications": "Nuntii"
+  },
   "system_alert_action_failed": "Actio defecit.",
   "sidebar_smart_folders_all": "Omnia {{label}}",
   "sidebar_smart_folders_aria": "Scrinia callida pro {{label}}",
