@@ -79,7 +79,10 @@ class ReconcileJobStatesJob < ApplicationJob
         if failed_landing_start_blocker_with_ready_pr?(job, latest_wf)
           return new(job, target_state: "approved",
                     reason: "latest workflow :failed only because landing start was blocked, but approved ready PR publication remains valid",
-                    steps: %i[ restore_approved_after_landing_start_blocker! ])
+                    steps: %i[ restore_approved_after_landing_start_blocker! ],
+                    revalidate: lambda { |locked_job|
+                      failed_landing_start_blocker_with_ready_pr?(locked_job, locked_job.latest_workflow)
+                    })
         end
 
         # A branch-diverged pr_open failure can be repaired by adopting or
@@ -354,13 +357,14 @@ class ReconcileJobStatesJob < ApplicationJob
       current_head == remote_sha
     end
 
-    def initialize(job, target_state:, reason:, steps:, after_apply: nil)
+    def initialize(job, target_state:, reason:, steps:, after_apply: nil, revalidate: nil)
       @job = job
       @from_state = job.state
       @target_state = target_state
       @reason = reason
       @steps = steps
       @after_apply = after_apply
+      @revalidate = revalidate
     end
 
     def apply!
@@ -373,6 +377,10 @@ class ReconcileJobStatesJob < ApplicationJob
         # the lock. If the Job is no longer in the from_state we
         # observed, the plan is stale.
         return if job.state != @from_state
+        # Some repairs depend on evidence outside the Job row. Re-evaluate it
+        # after taking the Job lock so a poll that moved the PR HEAD between
+        # detection and application cannot make a stale plan authoritative.
+        return if @revalidate && !@revalidate.call(job)
 
         StateTransition.with_source(
           "reconciler",

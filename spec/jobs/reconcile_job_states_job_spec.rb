@@ -61,23 +61,46 @@ RSpec.describe ReconcileJobStatesJob do
   end
 
   describe "a failed landing-start attempt after the approved HEAD changed" do
-    it "does not restore approval from a publication for the previous HEAD" do
+    def published_approved_head(head_sha: "old-head")
       published = build_workflow(state: "succeeded", trigger_kind: "initial", finished_at: 2.minutes.ago)
       published.set_artifact!("publication_branch", "feature")
       implement = published.steps.create!(kind: "implement", position: 0, state: "succeeded", finished_at: 3.minutes.ago)
-      Run.create!(job: job, step: implement, trigger_kind: "initial", state: "succeeded", head_sha: "old-head", finished_at: 3.minutes.ago)
+      Run.create!(job: job, step: implement, trigger_kind: "initial", state: "succeeded", head_sha: head_sha, finished_at: 3.minutes.ago)
+      published
+    end
+
+    def failed_landing_start
       latest = build_workflow(state: "failed", trigger_kind: "auto_merge")
       job.update!(
         state: "failed", approved_at: 10.minutes.ago, approved_via: "operator",
         pr_number: 7, branch_name: "feature", commits_behind_base: 0,
         github_mergeable_state: "clean", pr_checks_state: "passing",
-        mergeability_head_sha: "new-head", landing_failure_code: "another_job_landing"
+        mergeability_head_sha: "old-head", landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED
       )
-      allow(latest).to receive(:landing_workflow?).and_return(true)
       allow(LandingQueueReentry).to receive(:landing_start_blocker?).and_return(true)
-      allow(job).to receive(:landing_failure_kind).and_return(double(landing_start_blocker?: true))
+      allow_any_instance_of(Job).to receive(:landing_failure_kind).and_return(double(landing_start_blocker?: true))
+      latest
+    end
+
+    it "does not restore approval from a publication for the previous HEAD" do
+      published_approved_head
+      latest = failed_landing_start
+      job.update!(mergeability_head_sha: "new-head")
 
       expect(ReconcileJobStatesJob::Plan.failed_landing_start_blocker_with_ready_pr?(job, latest)).to be(false)
+    end
+
+    it "does not apply a planned restoration after polling moves the HEAD" do
+      published_approved_head
+      failed_landing_start
+
+      plan = ReconcileJobStatesJob::Plan.for(job.reload)
+      expect(plan).to have_attributes(target_state: "approved")
+
+      job.update!(mergeability_head_sha: "new-head")
+      plan.apply!
+
+      expect(job.reload).to be_failed
     end
   end
 
