@@ -228,7 +228,7 @@ test("DB Browser lists connections, databases, and tables read-only with no writ
   await expect(connectionRow).toBeVisible()
   await expect(connectionRow.getByText("Read-only")).toBeVisible()
   await expectDataTableWithOverflow(page.getByRole("table").first())
-  await expect(page.getByRole("columnheader", { name: "Label" })).toBeVisible()
+  await expect(page.getByRole("columnheader", { name: "Connection" })).toBeVisible()
   await expect(page.getByRole("columnheader", { name: "Actions" })).toBeVisible()
 
   await connectionRow.getByRole("button", { name: "Connect" }).click()
