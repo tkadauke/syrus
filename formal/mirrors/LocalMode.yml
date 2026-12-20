@@ -1,0 +1,62 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: LocalMode.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/local_mode_conformance_spec.rb
+    domain: One persisted LocalToolCall is shared by two real database callers. The
+      spec forces concurrent dispatch/dispatch and dispatch/timeout schedules with
+      run_concurrent_writers, and exercises reconnect dispatch through the real channel
+      connect path. Row locks serialize each model operation; the dispatch yield is
+      the transmission linearization point. The model abstracts wall-clock time to
+      whether deadline_at is still future and excludes transport loss after transmit
+      returns, daemon-side execution, cancellation, deletion, and multiple distinct
+      calls because none can add a second server-side transmission for this call.
+  mirrors:
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: dispatch!
+    sha: 39d211dee2a882d6
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: complete!
+    sha: de80dac67d3d9109
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: fail!
+    sha: 67ffd2096980322d
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: wait_for_result
+    sha: 6ef7da3bac6c068f
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: shorten_deadline_to!
+    sha: 87c9c4c73fba84ca
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: timeout!
+    sha: 454d9376d5b9ac3d
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: transition_to_terminal!
+    sha: 07b42fe09dc60dd5
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: set_default_deadline
+    sha: 7594d90439449bf3
+  - path: app/channels/local_tunnel_channel.rb
+    owner: LocalTunnelChannel
+    method: handle_connect
+    sha: 5eba2c04cc460662
+  - path: app/channels/local_tunnel_channel.rb
+    owner: LocalTunnelChannel
+    method: dispatch_tool_call
+    sha: 9c9cba36e13c0c0f
+  - path: app/channels/local_tunnel_channel.rb
+    owner: LocalTunnelChannel
+    method: drain_queued_tool_calls
+    sha: 16a1dc50553f6038
