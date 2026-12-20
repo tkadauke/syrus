@@ -54,16 +54,20 @@ RSpec.describe "CI repair admission model conformance", :ci_only do
     end
     pollers = jobs.each_with_index.map { |job, index| build_poller(job, "#{index}" * 40) }
     launch_lock = Mutex.new
+    lookup_results = Queue.new
 
-    # The race under test is already forced at the lookup. Serialize only the
-    # subsequent SQLite writes; launch and gate decisions stay production code.
+    # The race under test is forced after each real lookup has observed the
+    # initially clear state. Serialize only the subsequent SQLite writes;
+    # launch and gate decisions stay production code.
     allow(WorkUnits::Launcher).to receive(:create_and_start!).and_wrap_original do |original, *args, **kwargs|
       launch_lock.synchronize { original.call(*args, **kwargs) }
     end
     pollers.each do |poller|
       allow(poller).to receive(:active_ci_repair_for_same_base?).and_wrap_original do |original|
-        Thread.current[:ci_repair_admission_barrier]&.wait(:lookup)
-        original.call
+        result = original.call
+        lookup_results << result
+        Thread.current[:ci_repair_admission_barrier]&.wait(:lookup_complete)
+        result
       end
     end
 
@@ -76,8 +80,9 @@ RSpec.describe "CI repair admission model conformance", :ci_only do
       end
     end
 
-    run_concurrent_writers(callers, barrier_timeout: 0.1)
+    run_concurrent_writers(callers)
 
+    expect(2.times.map { lookup_results.pop }).to all(be(false))
     reserving = WorkUnit.where(
       repository: repository,
       kind: "ci_failure",
