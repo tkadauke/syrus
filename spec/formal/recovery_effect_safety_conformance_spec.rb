@@ -8,7 +8,8 @@ RSpec.describe "Recovery effect safety model conformance" do
   cases = FormalConformance.cases("recovery_effect_safety").index_by do |row|
     row.slice(
       "semantics", "declaration_automatic", "declaration_in_place",
-      "policy_allows_in_place", "policy_allows_recovery", "action", "retryable", "kind_allows_in_place"
+      "policy_allows_in_place", "policy_allows_recovery", "action", "retryable", "kind_allows_in_place",
+      "preserved_merge_train"
     )
   end
 
@@ -67,7 +68,7 @@ RSpec.describe "Recovery effect safety model conformance" do
         declaration = entry.handler_class.recovery_for(problem_code)
         next if declaration.equal?(Steps::Base::UNDECLARED)
 
-        policies.each do |policy|
+        policies.product([ false, true ]).each do |policy, preserved_merge_train|
           step = SyntheticStep.new(kind: entry.kind, details: {}, loop_id: nil, workflow: nil)
           workflow = SyntheticWorkflow.new(work_definition: SyntheticDefinition.new(retry_policy: policy))
           plan = Recovery::Plan.allocate
@@ -90,7 +91,8 @@ RSpec.describe "Recovery effect safety model conformance" do
             "policy_allows_recovery" => policy_recovery,
             "action" => model_action(action),
             "retryable" => classification.retryable,
-            "kind_allows_in_place" => !entry.kind.in?(Run::NON_IDEMPOTENT_IN_PLACE_RETRY_STEP_KINDS)
+            "kind_allows_in_place" => !entry.kind.in?(Run::NON_IDEMPOTENT_IN_PLACE_RETRY_STEP_KINDS),
+            "preserved_merge_train" => preserved_merge_train
           }
           expected = cases.fetch(input)
 
@@ -100,7 +102,9 @@ RSpec.describe "Recovery effect safety model conformance" do
             session_available: true, workspace_available: true
           )
           dispatch_action = AutoRetryJob.dispatch_action(
-            plan: result, retry_kind: "failed_step", fresh_workflow_required: false
+            plan: result,
+            retry_kind: preserved_merge_train ? AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND : "failed_step",
+            fresh_workflow_required: false
           )
           lifecycle_scheduled = Runs::LifecyclePropagation.in_place_retry_classification?(
             classification, step:

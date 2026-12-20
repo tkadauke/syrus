@@ -21,6 +21,18 @@ RSpec.describe AutoRetryJob do
     end
   end
 
+  it "does not relaunch a preserved merge train for an operator-reviewed step" do
+    plan = instance_double(
+      Recovery::Plan::Result, operator_review_step?: true,
+      declaration: nil, automatic?: false
+    )
+
+    expect(described_class.dispatch_action(
+      plan:, retry_kind: AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND,
+      fresh_workflow_required: false
+    )).to be_nil
+  end
+
   def failed_attempt!(retry_kind:)
     run.update_columns(state: "failed", agent_outcome: "worker_died", agent_provider: "claude", finished_at: Time.current)
     step.update_columns(state: "failed", finished_at: Time.current)
