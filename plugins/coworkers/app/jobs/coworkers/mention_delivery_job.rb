@@ -20,6 +20,8 @@ class Coworkers::MentionDeliveryJob < Syrus::Host::PluginJob
   end
 
   def deliver(source_message, coworker)
+    return unless coworker.state == "active"
+
     source_chat = source_message.chat_session
     return unless Coworkers::ChatAgent.exists?(chat_session: source_chat, coworker: coworker)
     return unless delivery_allowed?(source_message, coworker)

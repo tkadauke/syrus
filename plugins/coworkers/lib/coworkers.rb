@@ -112,6 +112,7 @@ module Coworkers
     route :patch, "/api/v1/app/coworkers/:id", to: "api/v1/app/coworkers#update"
     route :patch, "/api/v1/app/coworkers/:id/grants", to: "api/v1/app/coworkers#update_grant"
     route :delete, "/api/v1/app/coworkers/:id", to: "api/v1/app/coworkers#destroy"
+    route :post, "/api/v1/app/coworkers/:id/restore", to: "api/v1/app/coworkers#restore"
     route :get, "/api/v1/app/coworkers/:id/workspace", to: "api/v1/app/coworkers#workspace"
     route :post, "/api/v1/app/coworkers/:id/workspace/retry", to: "api/v1/app/coworkers#retry_workspace_save"
     route :get, "/api/v1/app/coworkers/:id/activity", to: "api/v1/app/coworkers#activity"

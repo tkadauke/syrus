@@ -9,6 +9,8 @@ class Coworkers::SpawnChat
   end
 
   def call
+    raise ArgumentError, "coworker is not active" unless @coworker.reload.state == "active"
+
     chat = nil
     message = nil
     Syrus::Host::Record.transaction do
