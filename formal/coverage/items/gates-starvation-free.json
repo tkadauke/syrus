@@ -1,0 +1,23 @@
+{
+  "id": "gates-starvation-free",
+  "area": "start-blocks",
+  "title": "Urgent, landing-slot and Epic-turn gates never starve other work forever",
+  "kind": "history",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "UrgentWorkGate.progressing 30-minute window; EXTERNALLY_CLEARED_BLOCKED_REASONS allowlist; epic_sibling_turn_winner (step_dispatcher.rb ~374)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "stalled_urgent_job_does_not_starve_repository",
+    "urgent_landing_preempts_blocked_epic_train",
+    "blocked_ci_repair_does_not_block_job_bundle",
+    "obsolete_visual_diff_does_not_block_job_bundle",
+    "agent_insight_sweep_does_not_block_job_bundle"
+  ],
+  "status": "done",
+  "done_by": "PrestartSlot.lean · NY7 (A), F192",
+  "notes": "Fixed three separate times after production starvation; allowlists mean any new externally-cleared reason squats. PrestartSlot.lean states the structural rule (a landing blocked before its first Run never holds the slot) that would end the allowlist; decision queued as NY7. NY7 implemented: a pre-start landing block surrenders the slot for every reason, so a new block reason can no longer squat it before the first Run. In-flight (post-first-Run) blocks still keep it unless externally cleared. F92: agent_cannot_proceed was an externally cleared reason missing from the allowlist, so a started landing blocked on it kept the repository slot; added. Audit 2026-11-30: of the in-flight block sources, auto_retry_backoff, active_work_lock, admission control, ci_repair_safety, patient_rebase and work-gate vetoes all set a retry time; agent_cannot_proceed, manual_pause and no_capable_worker are allowlisted. The one open-ended reason not on the list is provider_availability, which can hold the slot for a whole provider outage: NY49. F192 (NY49: A): provider_availability is now externally cleared, so every in-flight reason that keeps a lane has its own wake-up. Closed 2026-11-30: a landing blocked before its first Run gives the slot back for every reason (NY7), and since F192 every in-flight reason that keeps the slot has its own wake-up (SlotCapacity.LaneHoldingReasonsClear states it as the fairness assumption). No allowlist gap remains."
+}

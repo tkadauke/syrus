@@ -1,0 +1,19 @@
+{
+  "id": "finished-units-reentrant",
+  "area": "ownership",
+  "title": "Finished WorkUnits can become active again (same-attempt retries reuse the unit)",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "n/a",
+  "safety_or_liveness": "safety",
+  "producer": "AutoRetryBackoff#record!, DeferredPhaseResume#reactivate_terminal_unit_for_active_workflow!",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "auto_retry_skip_clears_same_attempt_backoff"
+  ],
+  "status": "by-design",
+  "done_by": "D1",
+  "notes": "Deliberate; the model allows re-entry and proves lock safety anyway."
+}

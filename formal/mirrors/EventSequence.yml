@@ -1,0 +1,24 @@
+models:
+- model: EventSequence.lean
+  mirrors:
+  - path: app/services/app_events.rb
+    owner: AppEvents
+    method: self.deliver_broadcast
+    sha: d39e375b0f29b3c2
+  - path: app/services/app_events.rb
+    owner: AppEvents
+    method: self.sequence_or_nil
+    sha: 241bc7ed4b6444fc
+  - path: app/services/app_events.rb
+    owner: AppEvents
+    method: self.next_sequence
+    sha: 7028a8c8d17fad49
+  - path: app/frontend/lib/appEvents.ts
+    function: trackAppEventSequence
+    sha: d5e3f8319e1f0518
+  conformance:
+    mode: pending
+    note: The model's decision is the TypeScript client (trackAppEventSequence in
+      app/frontend/lib/appEvents.ts); the Ruby mirrors only stamp the per-user sequence
+      the model assumes distinct. A check would replay delivery orders with duplicates
+      through the frontend tracker and compare the applied list with receive.

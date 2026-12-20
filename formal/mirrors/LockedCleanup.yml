@@ -1,0 +1,22 @@
+models:
+- model: LockedCleanup.lean
+  mirrors:
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelTerminalWorkflowActiveDescendants
+    method: perform
+    sha: 6db959c0eeea57d4
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: call
+    sha: 32f1024e43719d01
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: reopen_workflow_for_retry!
+    sha: 50e40e69cbecf229
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The property is about interleaving the cleanup's check and cancel with a
+      concurrent retry reopen under the Job lock; a sequential conformance run cannot
+      exercise the interleaving. repair_executor_spec.rb simulates the reopen as a
+      regression.

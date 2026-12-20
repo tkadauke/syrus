@@ -1,0 +1,25 @@
+{
+  "id": "resumable-agent-session",
+  "area": "retries",
+  "title": "A worker-died agent Run can be resumed from its provider session, or needs a new attempt",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "resumable_agent_session_present",
+    "resumable_agent_session_missing"
+  ],
+  "classifiers": [
+    "classify_resumable_sessions"
+  ],
+  "class": "c",
+  "safety_or_liveness": "liveness",
+  "producer": "worker death during an agentic Run",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "worker_died_retries_once",
+    "visual_diff_worker_loss_does_not_fail_job"
+  ],
+  "status": "done",
+  "done_by": "F45",
+  "notes": "Recovery opportunity after an external fault; only needs the classifier/executor agreement check. F45: the classifier offered resume from a Run whose branch was rewritten, which AutoRetryJob skips budget-exempt, so resumes were planned every pass; it now excludes such Runs (production: 1 applied resume in the retained history). Closed 2026-11-30: none of resumable_agent_session_present, resumable_agent_session_missing in 2,000 production events (about 16 hours). The remaining work was classifier/executor agreement, fixed by F45 (resumes no longer planned from rewritten branches), now settled."
+}

@@ -1,0 +1,17 @@
+{
+  "id": "approval-effect-backed",
+  "area": "permissions",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "title": "A tool skips the generic approval only when its effect is backed by a core registration or a registered confirmation card",
+  "producer": "Mcp::Tools::AuthorizationSupport.approval_effect_backed?; PendingActions.registered?; Coworkers spawn tools",
+  "done_by": "F108 (NY12) · M129",
+  "notes": "ApprovalEffectBacking.lean: a skipped ask implies a backed effect; backed claims still skip, so the spawn tools keep one card. M129 (AskNeverApproves.lean): an operator chat's pending-action tool skipped policy evaluation with the redundant ask, so a deny still produced a confirmable card; the policy now runs and a deny refuses."
+}

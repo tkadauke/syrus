@@ -1,0 +1,23 @@
+{
+  "id": "resource-admission-start-block",
+  "area": "start-blocks",
+  "title": "A Workflow paused at a phase boundary is not resumed after its admission recheck time",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "resource_admission_start_block"
+  ],
+  "classifiers": [
+    "classify_start_blocks"
+  ],
+  "class": "c",
+  "safety_or_liveness": "liveness",
+  "producer": "lost or delayed WorkflowPhaseAdmissionJob from Launcher.schedule_blocked_recheck! (launcher.rb:140-150)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "parallel_merge_train_blocks_dirty_publication"
+  ],
+  "status": "done",
+  "done_by": "M35",
+  "notes": "Same kind is also emitted (info) for a queued workflow intentionally waiting on admission; model the recheck job as a token whose loss is a fault. M35: each block schedules its own recheck; an overdue one on a running Workflow is auto-resumed through the same gates."
+}

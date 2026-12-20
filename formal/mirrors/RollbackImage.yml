@@ -1,0 +1,25 @@
+models:
+- model: RollbackImage.lean
+  mirrors:
+  - path: desktop/electron/installer/imageRetention.ts
+    function: retentionAfterUpdate
+    sha: 56624c932b86a0dd
+  - path: desktop/electron/installer/imageRetention.ts
+    function: activeRetention
+    sha: 27f5c32618b55d2c
+  - path: desktop/electron/installer/imageRetention.ts
+    function: IMAGE_RETENTION_DAYS
+    sha: db4bab96361a2550
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: retireExpiredRetainedImage
+    sha: 84fc0324f569709a
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: updateBackend
+    sha: 73e82ecd6139a6db
+  - path: desktop/electron/installer/imageCleanup.ts
+    function: supersededSyrusImages
+    sha: 7c1ce84938c41ea4
+  conformance:
+    mode: pending
+    note: A desktop test folding update/launch sequences through retentionAfterUpdate
+      and activeRetention would compare the kept image with run.

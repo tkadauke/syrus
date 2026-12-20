@@ -1,0 +1,17 @@
+{
+  "id": "frontend-sequence-gap",
+  "area": "frontend",
+  "title": "Every delivered app event is applied exactly once, and a lost one is recovered",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "trackAppEventSequence dropped late deliveries as duplicates; gap recovery refreshes only the next event's resource",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "F67, F71",
+  "notes": "Late deliveries are applied, and only a seen sequence is a duplicate (F67, EventSequence.lean). A sequence still missing 2 s after a gap triggers the reconnect continuity sweep (F71, GapRecovery.lean)."
+}

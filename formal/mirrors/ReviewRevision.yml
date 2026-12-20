@@ -1,0 +1,34 @@
+models:
+- model: ReviewRevision.lean
+  mirrors:
+  - path: app/controllers/api/v1/app/base_controller.rb
+    owner: BaseController
+    method: reject_stale_job_revision?
+    sha: c65de42fa9b4b565
+  - path: app/controllers/api/v1/app/jobs_controller.rb
+    owner: JobsController
+    method: chat_feedback
+    sha: 758e6d9c275ca1e8
+  - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
+    owner: JobLifecycleController
+    method: approve
+    sha: 1c56507debf27092
+  - path: app/models/concerns/revisionable.rb
+    owner: Revisionable
+    method: bump_entity_revision
+    sha: 931b9621c9d1e1b7
+  - path: app/services/jobs/approval_command.rb
+    owner: ApprovalCommand
+    method: self.applied?
+    sha: fd85a427cf2c8a33
+  - path: app/services/jobs/approval_command.rb
+    owner: ApprovalCommand
+    method: persist
+    sha: 05dd9b6ca47d6eaf
+  conformance:
+    mode: none
+    reason: counterexample_only
+    note: The theorem rests on an audited assumption (callback-skipping writes never
+      touch the reviewable diff) that is a code-review fact, not a decision; the only
+      executable part, revision equality, is trivial and pinned by request specs,
+      so there is nothing for an oracle to differ on.

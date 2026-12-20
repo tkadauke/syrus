@@ -1,0 +1,17 @@
+{
+  "id": "plugin-migrations-before-enable",
+  "area": "plugin-host",
+  "title": "Required migrations are present before enablement becomes active",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "deploy migration Job over every installed plugin's db/migrate",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M17",
+  "notes": "Holds by construction; an external plugin added between deploys is a deployment precondition."
+}

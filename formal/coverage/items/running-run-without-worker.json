@@ -1,0 +1,27 @@
+{
+  "id": "running-run-without-worker",
+  "area": "runs-queue",
+  "title": "A running Run has no live worker behind it",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "running_run_without_live_worker_evidence"
+  ],
+  "classifiers": [
+    "classify_running_runs"
+  ],
+  "class": "c",
+  "safety_or_liveness": "liveness",
+  "producer": "worker/pod death, OOM; non-agentic claim without a process",
+  "prod_applied": 2,
+  "prod_skipped": 4,
+  "simulator": [
+    "worker_died_retries_once",
+    "non_agentic_claim_without_process_retries",
+    "parallel_grader_worker_loss_retries",
+    "visual_diff_worker_loss_does_not_fail_job",
+    "grader_fanout_worker_loss_stays_in_loop"
+  ],
+  "status": "done",
+  "done_by": "F52",
+  "notes": "Production (77 executions, 6 days, read-only): 56 'skipped: worker_died failure already created active replacement work'. Not a classifier/executor disagreement: the repair did mark the Run worker_died, and that failure's own propagation queued the replacement, so the repair rightly declined to add a second retry. The audit labels the step 'skipped' on purpose (reconciler_spec asserts the warn-severity skip), which hides that a repair was applied; reading skip counts for this kind needs that caveat. No code change. F52 / WorkerEvidence.lean: the live-claim guard now attributes an inline-chained Run's worker (the finished root Run's RunJob) to it (after_complete) without borrowing a running sibling's claim (after_ignores_running_siblings). Closed: the production skips are the repair correctly declining a second retry after its own worker_died propagation; the live-claim guard is proved in WorkerEvidence.lean."
+}

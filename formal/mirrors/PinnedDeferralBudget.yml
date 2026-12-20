@@ -1,0 +1,25 @@
+models:
+- model: PinnedDeferralBudget.lean
+  mirrors:
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: record_host_admission_deferral!
+    sha: aaf4cd0707c0b07f
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: pinned_host_admission_budget_exhausted?
+    sha: 76c322f1219ec529
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    constant: PINNED_HOST_ADMISSION_DEFERRAL_BUDGET
+    sha: 0caf908bd9759882
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: host_admission_deferral_budget_exhausted?
+    sha: f5677754c92476b7
+  conformance:
+    mode: pending
+    note: A fold over a sequence of deferring Run ids; a fixture replaying the model's
+      sibling sequences through record_host_admission_deferral!/pinned_host_admission_budget_exhausted?
+      (budget scaled from Ruby's 40 to the model's 4) would compare the drop point
+      with runAfter.

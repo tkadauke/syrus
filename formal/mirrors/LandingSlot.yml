@@ -1,0 +1,28 @@
+models:
+- model: LandingSlot.lean
+  mirrors:
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.capability_worker_deferred?
+    sha: f1655d2038aa2ee7
+  - path: app/services/landing_capability_hold.rb
+    owner: LandingCapabilityHold
+    method: self.active_for
+    sha: 6d267da1734e78c6
+  - path: app/services/landing_capability_hold.rb
+    owner: Hold
+    method: released?
+    sha: 907f7d8d6686c8ce
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: blockage_for
+    sha: c88416c9b388b811
+  - path: app/services/merge_train_dispatcher.rb
+    owner: MergeTrainDispatcher
+    method: blocker_reason
+    sha: fde3fd3946426b5c
+  conformance:
+    mode: pending
+    note: A stateful protocol over landings and the repository slot (launch, cannot-place,
+      finish). A check needs simulator scenarios that drive a landing to no_capable_worker
+      and compare slot holding and re-launch refusal with SlotExact and held_not_relaunched.

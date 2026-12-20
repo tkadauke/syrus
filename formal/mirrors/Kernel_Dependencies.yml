@@ -1,0 +1,89 @@
+models:
+- model: Kernel/Dependencies.lean
+  mirrors:
+  - path: app/models/concerns/job_dependencies.rb
+    owner: JobDependencies
+    method: dependency_succeeded?
+    sha: f43bc1d9b6ef5f42
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: dependency_succeeded?
+    sha: 95dd421b59fd3e4b
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: execution_dependency_satisfied?
+    sha: 4a270ec7d9ad2f74
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: dependency_terminal_unsuccessful_for_execution?
+    sha: 8b5834d05b2ac251
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: dependency_approval_withdrawn_for_execution?
+    sha: 3dcd458a089212e4
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: same_epic_dependency_approved?
+    sha: fc2fc46f3a228063
+  - path: app/models/job_dependency/satisfaction_modes/base.rb
+    owner: Base
+    method: execution_dependency_satisfied?
+    sha: 2932fb0df89d623f
+  - path: app/models/job_dependency/satisfaction_modes/base.rb
+    owner: Base
+    method: terminal_unsuccessful_for_execution?
+    sha: bc7973991e36960e
+  - path: app/models/job_dependency/satisfaction_modes/success.rb
+    owner: Success
+    method: dependency_succeeded?
+    sha: 6aa36c78d14ec461
+  - path: app/models/job_dependency/satisfaction_modes/success.rb
+    owner: Success
+    method: execution_dependency_satisfied?
+    sha: a6435cfd9f87315c
+  - path: app/models/job_dependency/satisfaction_modes/success.rb
+    owner: Success
+    method: resolved_dependency_succeeded?
+    sha: 6813cd55752118d3
+  - path: app/models/job_dependency/satisfaction_modes/success.rb
+    owner: Success
+    method: dependency_ready_for_execution?
+    sha: 9697ea4d3750598f
+  - path: app/models/job_dependency/satisfaction_modes/landed.rb
+    owner: Landed
+    constant: LANDED_CLOSURE_REASONS
+    sha: d88295a2c1206d3a
+  - path: app/models/job_dependency/satisfaction_modes/landed.rb
+    owner: Landed
+    method: dependency_succeeded?
+    sha: 64af8c5bb32cce0e
+  - path: app/models/job_dependency/satisfaction_modes/landed.rb
+    owner: Landed
+    method: terminal_unsuccessful_for_execution?
+    sha: 7ab03a315fe69efa
+  - path: app/models/job_dependency/satisfaction_modes/deployment_stage.rb
+    owner: DeploymentStage
+    method: dependency_succeeded?
+    sha: 9693ed8c9803134d
+  - path: app/models/job_dependency/satisfaction_modes/deployment_stage.rb
+    owner: DeploymentStage
+    method: terminal_unsuccessful_for_execution?
+    sha: '078128efc6d327c1'
+  - path: app/models/job_dependency/satisfaction_modes/closed.rb
+    owner: Closed
+    method: dependency_succeeded?
+    sha: bda19c25d0a9a970
+  - path: app/models/job/closure_reason.rb
+    owner: ClosureReason
+    constant: BUILT_IN_ENTRIES
+    sha: 9658c33115dfc087
+  - path: app/models/job/closure_reason.rb
+    owner: ClosureReason
+    constant: LEGACY_ALIASES
+    sha: 25243abb46533077
+  conformance:
+    mode: pending
+    note: A pure decision over (mode, upstream Job view); a fixture building upstream
+      Jobs over the closure classes, open states and flags would compare execution_dependency_satisfied?
+      and dependency_terminal_unsuccessful_for_execution? with satisfiedAfter and
+      terminal.

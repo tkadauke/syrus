@@ -1,0 +1,25 @@
+{
+  "id": "queued-job-after-cancelled-workflow",
+  "area": "job-state",
+  "title": "A queued Job's latest Workflow was cancelled and nothing replaced it",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "queued_job_after_cancelled_workflow",
+    "queued_job_after_cancelled_start_block"
+  ],
+  "classifiers": [
+    "classify_queued_jobs_cancelled_without_active_workflow",
+    "classify_queued_jobs_cancelled_with_active_start_block"
+  ],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "non-deliberate cascade cancels (Steps::LifecyclePropagation#cancelled! -> cancel_workflow_if_idle!, steps/lifecycle_propagation.rb:37-43) and start-time cancels writing start_cancelled_reason",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "queued_job_with_published_pr_converges"
+  ],
+  "status": "done",
+  "done_by": "NY6 (A) · Agreement.cancel_option_a_agrees",
+  "notes": "Producer found: JobLifecyclePropagation.cancel! moves a running Job to failed when its current Workflow is cancelled, and ReconcileJobStatesJob::Plan maps [failed, cancelled] to queued. For a deliberate cancellation (operator stop, cancel_stale_work), RetryJobAfterCancelledWorkflow does not relaunch, so the Job then reads queued with no work. Production: JOB-9436, one minute after an operator's stale-work repair (the second untraced failed->queued drift). The two rules disagree (cancel_rules_disagree); which one is the spec is NY6. Decided NY6 (A) and implemented: ReconcileJobStatesJob::Plan leaves a failed Job alone when its latest Workflow was cancelled for a deliberate reason, the list the relaunch repair already uses."
+}

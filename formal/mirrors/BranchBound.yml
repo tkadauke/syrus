@@ -1,0 +1,27 @@
+models:
+- model: BranchBound.lean
+  mirrors:
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: try_node_for
+    sha: 2b725c96cc2d3168
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: materialize_branch_steps!
+    sha: 6d3776d8f46540b2
+  conformance:
+    mode: simulator
+    oracle: branch_bound
+    spec: spec/formal/simulator_conformance_spec.rb
+    domain: Exported at every StepDispatcher#try_node_for call. k is the number of
+      Trys of the Step's kind in workflow_template_nodes, and a Try's depth is its
+      place among them (that order visits a Try before the Trys its branches nest);
+      try_depth is the depth of the Try whose id is the Step's try_id, none without
+      one or when no Try has it; matches_any_try is a Step without try_id that is
+      not marked BRANCH_PLAIN_STEP. The Ruby's answer is the depth of the Try try_node_for
+      returns. The model's old fallback picks depth 1; Ruby's picks the first Try
+      of the kind, so an unmarked Step without try_id would disagree on the depth,
+      and no current path creates one. The scenarios reach Trys at depths 0 to 2 of
+      chains of one to four, and Steps of kinds with no Try; no failing marked branch
+      Step asks for its Try, so the case the marker fixed is covered by the model's
+      proof and spec/services/stacked_publication_redrive_spec.rb, not by this check.

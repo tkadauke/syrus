@@ -1,0 +1,25 @@
+models:
+- model: Artifacts.lean
+  mirrors:
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: persist_assigned_external_artifacts
+    sha: 0162315a10713976
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: staged_artifact_changes
+    sha: 015e1b87e3abe751
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: set_artifact!
+    sha: 95f3fc4b5c0c0020
+  - path: app/services/work_units/workflow_cancellation.rb
+    owner: WorkflowCancellation
+    method: cancel!
+    sha: cef49940996abf3e
+  conformance:
+    mode: pending
+    note: saveDelta is a pure function of (loaded, staged, db) maps; a fixture could
+      stage a bag on a Workflow, write other keys concurrently through set_artifact!,
+      save, and compare the stored map with saveDelta. Deletions (nil values) are
+      not modelled and would be outside the fixture's domain.

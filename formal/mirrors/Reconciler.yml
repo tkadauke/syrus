@@ -1,0 +1,77 @@
+models:
+- model: Reconciler.lean
+  mirrors:
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_terminal_work_units_with_active_locks
+    sha: c9ad05b6555b2ce6
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_active_work_units_without_workflows
+    sha: b67304df82838f3b
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_waiting_work_intents_with_active_units
+    sha: 98abf98a288d62d8
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_succeeded_work_units_with_unsatisfied_intents
+    sha: 3b792c3badfdbb68
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_failed_work_units_with_unfailed_intents
+    sha: a5fb4a1af675c997
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_superseded_work_units_with_uncancelled_intents
+    sha: d779c994a7095e04
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_active_child_work_units_with_terminal_parents
+    sha: 60a1aa9cca8b9715
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_requested_work_intents_without_active_units
+    sha: 3bacfc9d925d00fb
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_dispatcher_owned_work_intents_without_active_units
+    sha: 54a28644f7630517
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ReleaseTerminalWorkUnitLocks
+    method: perform
+    sha: 5fb08cb29e766add
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelActiveWorkUnitWithoutWorkflow
+    method: perform
+    sha: 672397450a1d81ac
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ClearWaitingWorkIntentActiveUnit
+    method: perform
+    sha: 1ea71399e9e0713a
+  - path: app/services/work_engine/repair_executor.rb
+    owner: SatisfyWorkIntentFromSucceededWorkUnit
+    method: perform
+    sha: 2bd0daf39a405b9f
+  - path: app/services/work_engine/repair_executor.rb
+    owner: FailWorkIntentFromFailedWorkUnit
+    method: perform
+    sha: afe44d0cd47f45e6
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelWorkIntentFromSupersededWorkUnit
+    method: perform
+    sha: 3a144f4ec7e4346a
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelTerminalWorkUnitActiveChildren
+    method: perform
+    sha: 3a534ca143a0af11
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: validation_prefetch_of_landed_parent?
+    sha: 6b8ab56657d1237a
+  conformance:
+    mode: pending
+    note: Classifiers are pure predicates over the ownership-layer world and repairs
+      are guarded updates; simulator scenarios exporting each classifier's hits and
+      each repair's before/after world would compare with the Lean predicates and
+      repair functions.
