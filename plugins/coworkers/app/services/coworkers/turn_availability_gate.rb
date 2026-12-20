@@ -9,6 +9,10 @@ module Coworkers
       job = work_unit.workflow&.job || work_unit.member_jobs.first
       return Syrus::Host::WorkGateResult.pass unless job
       coworker = Coworkers::Coworker.find_by(id: job.origin_id) if job.origin == "coworkers"
+      return Syrus::Host::WorkGateResult.block(
+        reason: "coworker_inactive", details: { "coworker_id" => coworker.id, "state" => coworker.state }
+      ) if coworker && coworker.state != "active"
+
       chat = Coworkers::BackgroundRunDestination.for_workflow!(work_unit.workflow)
       return Syrus::Host::WorkGateResult.pass unless chat&.turn_in_flight?
 

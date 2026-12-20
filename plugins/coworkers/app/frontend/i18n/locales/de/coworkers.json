@@ -6,6 +6,22 @@
   "built_in": "Integriert · Entwickler",
   "card": { "weekly_spend": "${{amount}} diese Woche" },
   "coming_later": "Kommt später",
+  "archive": {
+    "title": "Coworker archivieren",
+    "summary": "Nimm diesen Coworker offline und bewahre Identität, Chats, Workspace, Konfiguration und Verlauf auf.",
+    "action": "Coworker archivieren",
+    "confirm_title": "@{{handle}} archivieren?",
+    "consequences": "Laufende Arbeit muss zuerst enden. Arbeit in der Warteschlange startet nicht, Zeitpläne werden pausiert und Unterhaltungen bleiben lesbar.",
+    "busy": "Dieser Coworker führt Arbeit aus. Beende oder stoppe sie zuerst:",
+    "blockers": { "chat_turn": "In Chat {{id}} läuft ein Turn", "background_run": "Run {{id}} wird ausgeführt" },
+    "cancel": "Abbrechen",
+    "confirm": "Coworker archivieren",
+    "archived_title": "Coworker archiviert",
+    "restore_summary": "Stelle diesen Coworker pausiert wieder her. Zeitpläne und Inhalte in der Warteschlange bleiben pausiert, bis du sie ausdrücklich fortsetzt.",
+    "restore": "Wiederherstellen",
+    "view_label": "Coworker-Ansicht",
+    "views": { "current": "Aktuell", "archived": "Archiviert" }
+  },
   "delete": {
     "title": "Gefahrenzone",
     "summary": "Lösche diesen Coworker dauerhaft und bewahre seine Chats und seinen Workspace als lesbares Archiv auf.",

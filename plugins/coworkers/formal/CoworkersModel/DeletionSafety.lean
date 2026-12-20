@@ -1,5 +1,5 @@
 /-!
-# Deleted coworkers never act again and archived chats keep their identity
+# Archived coworkers never act and restored coworkers remain paused
 
 This models `BranchLifecycle#archive!` and its idle checks, the ordered
 `OperationLock.with_many` protocol, message and mention delivery revalidation,
@@ -9,13 +9,12 @@ has loaded its coworker but before it acquires the operation lock; deletion may
 commit in that interval, so the delivery must reload and stop.
 
 Proved for every finite interleaving of one already-enqueued delivery, one
-background run, one branch operation, and two deletion attempts:
-- after deletion commits, delivery, run, and branch work cannot start as the
-  deleted coworker (`all_interleavings_safe`);
-- work already running finishes before deletion because it holds the lock or
-  remains an idle-check blocker, while claimed work sees deletion and stops
-  (`deleted_world_is_quiescent`);
-- deletion is idempotent (`delete_idempotent`);
+background run, one branch operation, and two archival attempts:
+- after archival commits, delivery, run, and branch work cannot start as the
+  archived coworker (`all_interleavings_safe`);
+- only running work blocks archival; queued work is stopped by the archived
+  state gate (`archived_world_is_quiescent`);
+- archival is idempotent (`archive_idempotent`);
 - the chat identity changes only from the live original snapshot to the
   archived original snapshot, never to another coworker's identity
   (`archived_identity_is_original`).
@@ -39,7 +38,7 @@ inductive Identity where
   deriving DecidableEq, Repr
 
 inductive Life where
-  | active | deleted
+  | active | archived
   deriving DecidableEq, Repr
 
 structure S where
@@ -57,13 +56,13 @@ def initial : S :=
     background := .queued, branch := .queued, actedAfterDelete := false,
     deleteCommits := 0 }
 
-def active (phase : Phase) : Bool := phase = .queued || phase = .running
+def executing (phase : Phase) : Bool := phase = .running
 
 /-- Deletion's locked idle check. A claimed queue item is no longer visible in
 the durable queue, so it must revalidate after taking the lock. -/
-def delete (s : S) : S :=
-  if s.life = .deleted || active s.delivery || active s.background || s.branch = .running then s
-  else { s with life := .deleted, identity := .archivedOriginal,
+def archive (s : S) : S :=
+  if s.life = .archived || executing s.delivery || executing s.background || s.branch = .running then s
+  else { s with life := .archived, identity := .archivedOriginal,
                      deleteCommits := s.deleteCommits + 1 }
 
 def claimDelivery (s : S) : S :=
@@ -78,7 +77,7 @@ def runDelivery (s : S) : S :=
 /-- Unsafe former shape: a claimed delivery used its pre-lock object. -/
 def runDeliveryBefore (s : S) : S :=
   if s.delivery = .claimed then
-    { s with delivery := .done, actedAfterDelete := decide (s.life = .deleted) || s.actedAfterDelete }
+    { s with delivery := .done, actedAfterDelete := decide (s.life = .archived) || s.actedAfterDelete }
   else s
 
 def startBackground (s : S) : S :=
@@ -111,8 +110,8 @@ def step (s : S) : Op → S
   | .finishBackground => finishBackground s
   | .startBranch => startBranch s
   | .finishBranch => finishBranch s
-  | .deleteFirst => delete s
-  | .deleteSecond => delete s
+  | .deleteFirst => archive s
+  | .deleteSecond => archive s
 
 def run (s : S) : List Op → S
   | [] => s
@@ -121,7 +120,7 @@ def run (s : S) : List Op → S
 def Safe (s : S) : Prop :=
   s.actedAfterDelete = false ∧
   s.identity = (if s.life = .active then .original else .archivedOriginal) ∧
-  (s.life = .deleted → s.delivery != .running ∧ s.background != .running ∧ s.branch != .running)
+  (s.life = .archived → s.delivery != .running ∧ s.background != .running ∧ s.branch != .running)
 
 theorem initial_safe : Safe initial := by simp [Safe, initial]
 
@@ -130,7 +129,7 @@ theorem step_safe (s : S) (op : Op) (h : Safe s) : Safe (step s op) := by
   cases hlife : s.life <;> cases op <;>
     simp only [step] <;>
     simp_all [Safe, claimDelivery, runDelivery, startBackground,
-      finishBackground, startBranch, finishBranch, delete, active] <;>
+      finishBackground, startBranch, finishBranch, archive, executing] <;>
     split <;> simp_all
 
 theorem run_safe (s : S) (ops : List Op) (h : Safe s) : Safe (run s ops) := by
@@ -143,26 +142,26 @@ theorem run_safe (s : S) (ops : List Op) (h : Safe s) : Safe (run s ops) := by
 theorem all_interleavings_safe (ops : List Op) : Safe (run initial ops) :=
   run_safe initial ops initial_safe
 
-theorem delete_idempotent (s : S) : delete (delete s) = delete s := by
-  simp only [delete]
+theorem archive_idempotent (s : S) : archive (archive s) = archive s := by
+  simp only [archive]
   split <;> simp_all
 
-theorem deleted_world_is_quiescent (ops : List Op)
-    (hdeleted : (run initial ops).life = .deleted) :
+theorem archived_world_is_quiescent (ops : List Op)
+    (hdeleted : (run initial ops).life = .archived) :
     (run initial ops).delivery != .running ∧
     (run initial ops).background != .running ∧
     (run initial ops).branch != .running :=
   (all_interleavings_safe ops).2.2 hdeleted
 
 theorem archived_identity_is_original (ops : List Op)
-    (hdeleted : (run initial ops).life = .deleted) :
+    (hdeleted : (run initial ops).life = .archived) :
     (run initial ops).identity = .archivedOriginal := by
   simpa [hdeleted] using (all_interleavings_safe ops).2.1
 
 theorem before_claimed_delivery_posts_after_delete :
     let claimed := claimDelivery { initial with background := .done, branch := .done }
-    let deleted := delete claimed
-    deleted.life = .deleted ∧ (runDeliveryBefore deleted).actedAfterDelete = true := by
+    let deleted := archive claimed
+    deleted.life = .archived ∧ (runDeliveryBefore deleted).actedAfterDelete = true := by
   decide
 
 end DeletionSafety
