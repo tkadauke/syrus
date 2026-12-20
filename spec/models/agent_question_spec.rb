@@ -57,8 +57,9 @@ RSpec.describe AgentQuestion do
     record.reload.answer!(answers: [ "Careful", [ "Web" ], "None" ], answered_by: user, source: "web")
 
     expect(workflow.reload).to be_cancelled
-    expect(run.reload.state).not_to eq("queued")
-    expect(run.step.reload.state).not_to eq("running")
+    expect(run.reload).to be_cancelled
+    expect(run.step.reload).to be_cancelled
+    expect(record.reload).to have_attributes(answered_at: nil, withdrawn_at: be_present)
   end
 
   it "falls back to a fresh prompt when no provider session is available" do
