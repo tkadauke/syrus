@@ -6,6 +6,22 @@
   "built_in": "Built-in · engineer",
   "card": { "weekly_spend": "${{amount}} this week" },
   "coming_later": "Coming later",
+  "archive": {
+    "title": "Archive coworker",
+    "summary": "Take this coworker offline while preserving their identity, chats, workspace, configuration, and history.",
+    "action": "Archive coworker",
+    "confirm_title": "Archive @{{handle}}?",
+    "consequences": "Running work must finish first. Queued work will not run, schedules will be paused, and conversations will remain readable.",
+    "busy": "This coworker is executing work. Finish or stop it first:",
+    "blockers": { "chat_turn": "Chat {{id}} has a turn in progress", "background_run": "Run {{id}} is executing" },
+    "cancel": "Cancel",
+    "confirm": "Archive coworker",
+    "archived_title": "Coworker archived",
+    "restore_summary": "Restore this coworker to paused. Schedules and queued content stay paused until you explicitly resume them.",
+    "restore": "Restore",
+    "view_label": "Coworker view",
+    "views": { "current": "Current", "archived": "Archived" }
+  },
   "delete": {
     "title": "Danger zone",
     "summary": "Permanently delete this coworker while preserving an archived, readable record of their chats and workspace.",

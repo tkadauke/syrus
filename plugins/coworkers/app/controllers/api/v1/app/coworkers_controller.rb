@@ -177,10 +177,19 @@ module Api
         def destroy
           coworker = find_coworker
           authorize coworker, :destroy?, policy_class: CoworkerPolicy
-          branch = Coworkers::BranchLifecycle.new(coworker).archive!
-          render json: { archived_branch: branch }
+          Coworkers::BranchLifecycle.new(coworker).archive!
+          render json: { coworker: base_detail_json(coworker.reload) }
         rescue Coworkers::OperationLock::Busy => error
           render json: { error: { code: "coworker_busy", message: error.message, blockers: error.blockers } }, status: :conflict
+        end
+
+        def restore
+          coworker = find_coworker
+          authorize coworker, :update?, policy_class: CoworkerPolicy
+          Coworkers::BranchLifecycle.new(coworker).restore!
+          render json: { coworker: base_detail_json(coworker.reload) }
+        rescue ArgumentError => error
+          render_error("invalid_state", error.message, status: :unprocessable_content)
         end
 
         def update_grant

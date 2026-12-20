@@ -1411,7 +1411,7 @@ it("renders Syrus without a workspace or main chat and links its fixed surfaces"
   expect(fetchSpy).not.toHaveBeenCalled()
 })
 
-it("requires the handle, shows busy blockers, and navigates after deleting a coworker", async () => {
+it("shows running blockers and navigates after archiving a coworker", async () => {
   let attempts = 0
   const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "DELETE") {
@@ -1421,7 +1421,7 @@ it("requires the handle, shows busy blockers, and navigates after deleting a cow
           { error: { code: "coworker_busy", message: "coworker has active work", blockers: [{ kind: "chat_turn", id: 12, path: "/chats/12" }] } },
           409
         )
-      return jsonResponse({ archived_branch: "coworkers/archived/maya-2026-12-19" })
+      return jsonResponse({ coworker: { ...detailPayload.coworker, state: "archived" } })
     }
     if (String(input).endsWith("/api/v1/app/coworkers")) return jsonResponse({ ...summaryPayload, coworkers: [] })
     return jsonResponse(detailPayload)
@@ -1429,10 +1429,9 @@ it("requires the handle, shows busy blockers, and navigates after deleting a cow
   vi.stubGlobal("fetch", fetchSpy)
   renderRoute("/coworkers/7")
   await screen.findByRole("heading", { name: "Maya" })
-  fireEvent.click(screen.getByRole("button", { name: "Delete coworker" }))
-  const confirm = screen.getByRole("button", { name: "Delete permanently" })
-  expect(confirm).toBeDisabled()
-  fireEvent.change(screen.getByLabelText("Type maya to confirm"), { target: { value: "maya" } })
+  fireEvent.click(screen.getByRole("button", { name: "Archive coworker" }))
+  const confirm = screen.getAllByRole("button", { name: "Archive coworker" })[1]
+  expect(confirm).toBeEnabled()
   fireEvent.click(confirm)
   expect(await screen.findByText("Chat 12 has a turn in progress")).toBeInTheDocument()
   fireEvent.click(confirm)

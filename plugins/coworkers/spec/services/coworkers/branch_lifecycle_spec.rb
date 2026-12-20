@@ -119,27 +119,31 @@ RSpec.describe Coworkers::BranchLifecycle do
     expect(Handle.find_by(handle: "maya-renamed")).to be_nil
   end
 
-  it "archives chats, retires the handle, and keeps the archived workspace branch" do
+  it "archives without destroying identity or moving the workspace branch" do
     chat = ChatSession.create!(user: owner, title: "Maya")
     link = Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
 
-    expect(lifecycle.archive!).to eq("coworkers/archived/maya-2026-10-29")
-    expect(remote.branches).to contain_exactly("coworkers/archived/maya-2026-10-29")
+    expect(lifecycle.archive!).to eq(coworker)
+    expect(remote.branches).to contain_exactly("coworkers/maya")
+    expect(coworker.reload).to have_attributes(state: "archived", handle: "maya")
     expect(chat.chat_participants.find_by!(user_id: owner.id).hidden_at).to be_present
-    expect(link.reload).to have_attributes(coworker_id: nil, archived_coworker_name: "Maya", archived_coworker_handle: "maya")
-    expect(Handle.find_by!(handle: "maya")).to be_reserved
+    expect(link.reload).to have_attributes(coworker_id: coworker.id)
+    expect(Handle.find_by!(handle: "maya").owner).to eq(coworker)
     expect {
       Coworkers::Coworker.create!(owner_user: owner, name: "Maya II", handle: "maya", workspace_repo: coworker.workspace_repo)
     }.to raise_error(ActiveRecord::RecordInvalid)
   end
 
-  it "does not mutate the archived workspace when deletion is repeated with a stale record" do
+  it "is idempotent and restores to paused without starting work" do
     chat = ChatSession.create!(user: owner, title: "Maya")
     Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
-    archived = lifecycle.archive!
-
-    expect { lifecycle.archive! }.to raise_error(ActiveRecord::RecordNotFound)
-    expect(remote.branches).to contain_exactly(archived)
+    lifecycle.archive!
+    expect(lifecycle.archive!).to eq(coworker)
+    expect(lifecycle.restore!).to eq(coworker)
+    expect(lifecycle.restore!).to eq(coworker)
+    expect(coworker.reload.state).to eq("paused")
+    expect(chat.chat_participants.find_by!(user_id: owner.id).hidden_at).to be_nil
+    expect(remote.branches).to contain_exactly("coworkers/maya")
   end
 
   it "reports every active chat blocker without changing identity or refs" do
@@ -151,8 +155,7 @@ RSpec.describe Coworkers::BranchLifecycle do
 
     expect { lifecycle.archive! }.to raise_error(Coworkers::OperationLock::Busy) do |error|
       expect(error.blockers).to include(
-        include(kind: "chat_turn", id: active.id),
-        include(kind: "queued_message", id: queued.id)
+        include(kind: "chat_turn", id: active.id)
       )
     end
     expect(coworker.reload).to be_persisted
@@ -160,16 +163,14 @@ RSpec.describe Coworkers::BranchLifecycle do
     expect(remote.branches).to contain_exactly("coworkers/maya")
   end
 
-  it "blocks while a coworker message delivery is queued" do
+  it "does not block while a coworker message delivery is queued" do
     sender = Coworkers::Coworker.create!(owner_user: owner, name: "Ada", handle: "ada-delivery", workspace_repo: coworker.workspace_repo)
     Coworkers::MessageDeliveryJob.perform_later(sender.id, coworker.id, "Hello", { "origin_turn_id" => 1, "hop_count" => 1 })
 
-    expect { lifecycle.archive! }.to raise_error(Coworkers::OperationLock::Busy) do |error|
-      expect(error.blockers).to include(include(kind: "pending_delivery"))
-    end
+    expect { lifecycle.archive! }.to change { coworker.reload.state }.from("active").to("archived")
   end
 
-  it "blocks while a coworker background step is queued before it has a Run" do
+  it "cancels a queued coworker background step before it has a Run" do
     repository = Factories.repository(user: owner)
     coworker.update!(workspace_repo: repository.remote_url)
     job = Job.create!(user: owner, repository:, kind: "coworker_task", priority: "low", origin: "coworkers",
@@ -178,22 +179,9 @@ RSpec.describe Coworkers::BranchLifecycle do
     step = workflow.steps.find_by!(kind: "coworker_run")
 
     expect(step.runs).to be_empty
-    expect { lifecycle.archive! }.to raise_error(Coworkers::OperationLock::Busy) do |error|
-      expect(error.blockers).to include(include(kind: "background_run", id: step.id, path: "/workflows/#{workflow.id}"))
-    end
+    lifecycle.archive!
+    expect(step.reload.state).to eq("cancelled")
   end
 
 
-  it "restores the home ref and coworker when archive commit fails after deletion" do
-    chat = ChatSession.create!(user: owner, title: "Maya")
-    link = Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
-    remote.fail_on = :after_delete
-
-    expect { lifecycle.archive! }.to raise_error("transaction commit failed")
-    expect(remote.branches).to contain_exactly("coworkers/maya")
-    expect(Coworkers::Coworker.find(coworker.id).handle).to eq("maya")
-    expect(Handle.find_by!(owner: coworker).handle).to eq("maya")
-    expect(chat.chat_participants.find_by!(user_id: owner.id).hidden_at).to be_nil
-    expect(link.reload).to have_attributes(coworker_id: coworker.id, archived_coworker_handle: nil)
-  end
 end
