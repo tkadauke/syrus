@@ -10,6 +10,7 @@ RSpec.describe RuntimeImages::Collector do
   def publish(payload, age: 60.days)
     image = service.publish(namespace: namespace, source_kind: "dockerfile", source_ref: "rev-#{payload}",
                             platform: "linux/amd64", payload: payload, verification_state: "candidate")
+    attest_runtime_image(image)
     image.update_columns(published_at: age.ago)
     image
   end
