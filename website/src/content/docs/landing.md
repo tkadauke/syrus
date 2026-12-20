@@ -167,8 +167,10 @@ final merge is serialized, so whichever unit is ready first merges first and
 the others rebase onto the moved base and grade the rebased tree before they
 merge. Each running unit holds
 one landing lane; a unit that fails its graders holds only its own lane while
-the others keep landing. With the default of 1, landing works exactly as it
-always has.
+the others keep landing. A job bundle or Epic merge train whose base moves
+while it is repairing a failed grade skips regrading its stale tree and rebases
+first, so its next grade is of the tree it can actually land. With the default
+of 1, landing works exactly as it always has.
 
 With the instance-wide `landing_lanes` Labs feature enabled, Syrus exposes these lanes to authenticated clients through
 `GET /api/v1/app/landing_lanes`. The response includes configured and busy

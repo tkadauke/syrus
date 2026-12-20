@@ -311,6 +311,102 @@ RSpec.describe Steps::LandingFix, :ci_only do
     expect(merge_train_workflow.reload.artifact(WorkflowWorkspace::REQUIRED_BRANCH_ARTIFACT)).to eq(train.integration_branch)
   end
 
+  # Landing lanes grade in parallel and serialize only the merge, so another
+  # unit can land while a train is repairing a failed grade. A train used to
+  # regrade its whole stale tree after the repair -- a full pass of grader
+  # capacity -- only for the land step to find the moved base, rebase, and
+  # grade everything again.
+  describe "a merge train whose base moved while it was repairing" do
+    let(:epic) { Factories.epic(user: user, repository: repository) }
+    let(:member) do
+      Factories.job_record(user: user, repository: repository, epic: epic, issue_number: 100,
+                           pr_number: 600, branch_name: "syrus/issue-100", state: "landing")
+    end
+    let(:train) do
+      MergeTrain.create!(epic: epic, repository: repository, base_branch: "master",
+                         integration_branch: "syrus/merge-train-epic-#{epic.id}-moved", integration_sha: "integration_sha")
+        .tap { |created| MergeTrainMember.create!(merge_train: created, job: member, position: 0) }
+    end
+    let(:train_workflow) do
+      Workflows::MergeTrain.instantiate(
+        job: member,
+        artifacts: { "merge_train_id" => train.id, Steps::MergeTrainLand::BASE_SHA_ARTIFACT => "built_base_sha" }
+      )
+    end
+    let(:git) { instance_double(GitRunner) }
+
+    def fail_first_grade!
+      collect = train_workflow.steps.find_by!(kind: "grader_collect", iteration: 1)
+      train_workflow.steps.where("position < ?", collect.position).update_all(state: "succeeded")
+      train_workflow.steps.where("position >= ?", collect.position).update_all([ "position = position + ?", 1 ])
+      grader = Step.create!(workflow: train_workflow, kind: "grader", position: collect.position, iteration: 1,
+                            loop_id: collect.loop_id, state: "failed",
+                            details: { "name" => "rspec", "required" => true, "command" => "bin/rspec", "exit_code" => 1 })
+      grader_run = grader.runs.create!(job: member, trigger_kind: "merge_train", state: "failed", iteration: 1)
+      allow(TestEvidenceLookup).to receive(:failed_test_cases_for).with(grader_run, "rspec")
+        .and_return([ { "suite_name" => "spec/a_spec.rb", "name" => "spec/a_spec.rb", "file_path" => "spec/a_spec.rb", "identity" => "spec/a_spec.rb" } ])
+      StepDispatcher.fail_from(collect.reload)
+      train_workflow.steps.find_by!(kind: "landing_fix", iteration: 2)
+    end
+
+    def repair_handler(repair_step, current_base:)
+      repair_run = repair_step.runs.order(:created_at).last ||
+        repair_step.runs.create!(job: member, trigger_kind: "merge_train", agent_provider: train_workflow.agent_provider, iteration: repair_step.iteration)
+      described_class.new(repair_run).tap do |repair|
+        allow(repair).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil, path: @ws_path))
+        allow(repair).to receive(:run_agent)
+        allow(repair).to receive(:commit_agent_changes)
+        allow(repair).to receive(:assert_branch_history_intact!)
+        allow(repair).to receive(:diff_against_default).and_return("diff --git a/app.rb b/app.rb\n+existing")
+        allow(repair).to receive(:diff_against_sha).and_return("")
+        allow(repair).to receive(:head_sha).and_return("integration_sha")
+        allow(repair).to receive(:recent_branch_commits).and_return([])
+        allow(repair).to receive(:streaming_git).and_return(git)
+        allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
+        allow(git).to receive(:run)
+        if current_base.is_a?(Exception)
+          allow(git).to receive(:run).with("fetch", "https://push.example/repo.git", "refs/heads/master", chdir: @ws_path.to_s).and_raise(current_base)
+        else
+          allow(git).to receive(:run).with("rev-parse", "FETCH_HEAD", chdir: @ws_path.to_s).and_return("#{current_base}\n")
+        end
+      end
+    end
+
+    def regrade_steps
+      train_workflow.steps.where(kind: %w[ grader_fanout grader_collect ], iteration: 2)
+    end
+
+    it "skips regrading the stale tree and hands the train to the land step's base-moved recovery" do
+      repair_step = fail_first_grade!
+      repair_handler(repair_step, current_base: "moved_base_sha").call
+      repair_step.reload.succeed!
+
+      expect(regrade_steps.pluck(:state).uniq).to eq([ "skipped" ])
+      expect(train_workflow.steps.where(kind: "grader_collect")).to all(be_retry_until_barrier_superseded)
+      expect(repair_step.runs.last.job_logs.pluck(:chunk).join("\n"))
+        .to include("master moved from built_bas to moved_bas while the train was repairing")
+
+      land = train_workflow.steps.find_by!(kind: "merge_train_land")
+      expect { StepDispatcher.advance_from(repair_step) }.to change { land.reload.runs.count }.by(1)
+    end
+
+    it "regrades as usual when the base has not moved" do
+      repair_step = fail_first_grade!
+      repair_handler(repair_step, current_base: "built_base_sha").call
+
+      expect(regrade_steps.pluck(:state).uniq).to eq([ "queued" ])
+      expect(train_workflow.steps.where(kind: "grader_collect").none?(&:retry_until_barrier_superseded?)).to be(true)
+    end
+
+    it "regrades as usual when the base cannot be read" do
+      repair_step = fail_first_grade!
+      repair_handler(repair_step, current_base: GitRunner::GitError.new(%w[git fetch], 128, "fatal: unable to access")).call
+
+      expect(regrade_steps.pluck(:state).uniq).to eq([ "queued" ])
+      expect(repair_step.runs.last.job_logs.pluck(:chunk).join("\n")).to include("could not read master to check for a moved base")
+    end
+  end
+
   def landing_fix_step
     workflow.steps.find_by(kind: "landing_fix") || begin
       grader_collect = workflow.steps.find_by!(kind: "grader_collect")
