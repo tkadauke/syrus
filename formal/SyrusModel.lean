@@ -73,6 +73,7 @@ import SyrusModel.LockAcquire
 import SyrusModel.LockOrder
 import SyrusModel.LockSafety
 import SyrusModel.LockedCleanup
+import SyrusModel.MacosWorkerDrain
 import SyrusModel.MemberLandingCleanup
 import SyrusModel.MergeExclusion
 import SyrusModel.MergeFence
