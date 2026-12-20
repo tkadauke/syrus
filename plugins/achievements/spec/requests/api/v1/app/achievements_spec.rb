@@ -4,9 +4,9 @@ RSpec.describe "App API achievements", type: :request do
   let!(:admin) { Factories.user(admin: true) }
   let(:user) { Factories.user }
   let(:other_user) { Factories.user }
-  let!(:instance_unlock) { Achievements::Unlock.record!("example.first_epic_landed", subject: Factories.epic, evidence: { "secret" => "x" }).first }
-  let!(:own_unlock) { Achievements::Unlock.record!("example.first_job_landed", user_id: user.id, subject: Factories.job).first }
-  let!(:other_unlock) { Achievements::Unlock.record!("example.first_job_landed", user_id: other_user.id, subject: Factories.job).first }
+  let!(:instance_unlock) { Achievements::Unlock.record!("honor.sine_macula", subject: Factories.epic, evidence: { "secret" => "x" }).first }
+  let!(:own_unlock) { Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: Factories.job).first }
+  let!(:other_unlock) { Achievements::Unlock.record!("honor.initium", user_id: other_user.id, subject: Factories.job).first }
 
   def body = JSON.parse(response.body)
 
@@ -57,14 +57,31 @@ RSpec.describe "App API achievements", type: :request do
       expect(body["achievements"].map { |row| row["id"] }).to eq([ instance_unlock.id ])
     end
 
-    it "lists locked definitions, reducing hidden ones to their scope" do
+    it "lists every still-locked production definition without fixture keys" do
       get "/api/v1/app/achievements"
 
       locked = body["locked"]
-      expect(locked).to include({ "hidden" => true, "scope" => "instance" })
-      expect(locked.flat_map(&:keys)).not_to include("key") if locked.all? { |row| row["hidden"] }
-      expect(response.body).not_to include("example.secret_milestone")
-      expect(body["achievements"].map { |row| row["key"] }).not_to include("example.secret_milestone")
+      expect(locked.size).to eq(14)
+      expect(locked).to all(include("hidden" => false))
+      expect(response.body).not_to include("example.")
+    end
+
+    it "does not leak an orphaned fixture unlock through collection, pending, replay, or acknowledgment" do
+      orphan = Achievements::Unlock.new(
+        definition_key: "example.retired", definition_version: 1, scope: "user",
+        owner_key: "user:#{user.id}", user_id: user.id, unlocked_at: Time.current
+      )
+      orphan.save!(validate: false)
+
+      get "/api/v1/app/achievements"
+      expect(response.body).not_to include("example.retired")
+      get "/api/v1/app/achievements/pending"
+      expect(response.body).not_to include("example.retired")
+      post "/api/v1/app/achievements/#{orphan.id}/acknowledge"
+      expect(response).to have_http_status(:not_found)
+      post "/api/v1/app/achievements/#{orphan.id}/replay"
+      expect(response).to have_http_status(:not_found)
+      expect(Achievements::Unlock.exists?(orphan.id)).to be(true)
     end
 
     it "links evidence only to subjects the viewer can access" do

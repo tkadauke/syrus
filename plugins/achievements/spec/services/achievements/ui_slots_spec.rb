@@ -11,7 +11,7 @@ RSpec.describe Achievements::UiSlots do
   it "offers the reveal host only while a reveal is pending for this Job" do
     expect(slots).to eq([])
 
-    unlock = Achievements::Unlock.record!("example.first_job_landed", user_id: user.id, subject: job).first
+    unlock = Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: job).first
     panel = slots.first
     expect(panel).to include(component: "achievements/JobReveal", props: { job_id: job.id })
 
@@ -20,7 +20,7 @@ RSpec.describe Achievements::UiSlots do
   end
 
   it "ignores other slots, anonymous viewers, and a disabled plugin" do
-    Achievements::Unlock.record!("example.first_job_landed", user_id: user.id, subject: job)
+    Achievements::Unlock.record!("honor.initium", user_id: user.id, subject: job)
 
     expect(slots(slot: "job.detail.tab")).to eq([])
     expect(slots(context: { job: job, user: nil })).to eq([])

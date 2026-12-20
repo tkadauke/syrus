@@ -19,7 +19,10 @@ RSpec.describe "Achievements workbench", type: :request do
       get "/api/v1/app/admin/achievements/workbench"
 
       expect(response).to have_http_status(:ok)
-      expect(JSON.parse(response.body)["definitions"].map { |row| row["key"] }).to include("example.first_job_landed")
+      keys = JSON.parse(response.body)["definitions"].map { |row| row["key"] }
+      expect(keys.size).to eq(16)
+      expect(keys).to include("honor.initium", "honor.socii_admissi")
+      expect(keys.grep(/\Aexample\./)).to be_empty
     end
 
     it "rejects a non-admin" do

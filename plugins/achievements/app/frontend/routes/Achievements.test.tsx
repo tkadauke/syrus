@@ -9,13 +9,13 @@ import Achievements from "./Achievements"
 function unlock(overrides: Partial<AchievementUnlock>): AchievementUnlock {
   return {
     id: 1,
-    key: "example.first_job_landed",
+    key: "honor.initium",
     version: 1,
     scope: "user",
     category: "landing",
-    rarity: "common",
+    rarity: "bronze",
     visibility: "visible",
-    presentation: { title_key: "achievements:example.first_job_landed.title", description_key: "achievements:example.first_job_landed.description" },
+    presentation: { title_key: "achievements:honor.initium.title", description_key: "achievements:honor.initium.description" },
     unlocked_at: "2026-11-24T10:00:00Z",
     acknowledged: true,
     acknowledged_at: "2026-11-24T10:05:00Z",
@@ -29,11 +29,11 @@ const payload: AchievementsPayload = {
     unlock({ id: 1, evidence_link: { kind: "job", id: 12, slug: "JOB-12" } }),
     unlock({
       id: 2,
-      key: "example.first_epic_landed",
+      key: "honor.sine_macula",
       scope: "instance",
       acknowledged: false,
       acknowledged_at: null,
-      presentation: { title_key: "achievements:example.first_epic_landed.title" }
+      presentation: { title_key: "achievements:honor.sine_macula.title" }
     })
   ],
   locked: [
@@ -43,7 +43,7 @@ const payload: AchievementsPayload = {
       key: "example.later",
       scope: "user",
       category: "landing",
-      rarity: "common",
+      rarity: "bronze",
       presentation: { title_key: "achievements:example.secret_milestone.title" }
     }
   ]
@@ -70,10 +70,10 @@ describe("Achievements collection page", () => {
 
     const instance = await screen.findByRole("region", { name: "Instance milestones" })
     const personal = screen.getByRole("region", { name: "Your accomplishments" })
-    expect(within(instance).getByText("First Epic landed")).toBeInTheDocument()
+    expect(within(instance).getByText("Sine Macula")).toBeInTheDocument()
     expect(within(instance).getByTestId("achievement-hidden")).toHaveTextContent("Hidden achievement")
     expect(within(instance).queryByText("Secret milestone")).toBeNull()
-    expect(within(personal).getByText("First Job landed")).toBeInTheDocument()
+    expect(within(personal).getByText("Initium")).toBeInTheDocument()
     expect(within(personal).getByTestId("achievement-locked")).toHaveTextContent("Locked")
     expect(within(personal).getByRole("link", { name: "Open JOB-12" })).toHaveAttribute("href", "/jobs/12")
     expect(within(instance).queryByRole("link")).toBeNull()
@@ -83,7 +83,7 @@ describe("Achievements collection page", () => {
   it("acknowledges an unacknowledged unlock", async () => {
     const fetchMock = renderPage((url, init) => (init?.method === "POST" ? jsonResponse({ achievement: payload.achievements[1] }) : jsonResponse(payload)))
 
-    fireEvent.click(await screen.findByRole("button", { name: "Acknowledge First Epic landed" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Acknowledge Sine Macula" }))
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/achievements/2/acknowledge"))).toBe(true))
   })
@@ -96,7 +96,7 @@ describe("Achievements collection page", () => {
       return jsonResponse(payload)
     })
 
-    fireEvent.click(await screen.findByRole("button", { name: "Replay First Job landed" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Replay Initium" }))
 
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/achievements/1/acknowledge"))).toBe(true))
@@ -105,7 +105,7 @@ describe("Achievements collection page", () => {
   it("resets the viewer's acknowledgments", async () => {
     const fetchMock = renderPage((url, init) => (init?.method === "POST" ? jsonResponse({ reset: 1 }) : jsonResponse(payload)))
 
-    await screen.findByText("First Epic landed")
+    await screen.findByText("Sine Macula")
     fireEvent.click(screen.getByRole("button", { name: "Replay all reveals" }))
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/achievements/reset_acknowledgments"))).toBe(true))
@@ -117,6 +117,6 @@ describe("Achievements collection page", () => {
 
     expect(await screen.findByText("Achievements could not be loaded.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
-    expect(await screen.findByText("First Epic landed")).toBeInTheDocument()
+    expect(await screen.findByText("Sine Macula")).toBeInTheDocument()
   })
 })

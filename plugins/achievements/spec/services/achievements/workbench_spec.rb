@@ -46,20 +46,21 @@ RSpec.describe Achievements::Workbench do
   end
 
   describe ".catalog" do
-    it "enumerates every registered definition, hidden ones included, with vocabulary" do
+    it "enumerates every registered production definition with vocabulary" do
       catalog = described_class.catalog
 
       expect(catalog[:definitions].map { |row| row[:key] }).to eq(Achievements::Registry.default.keys)
-      expect(catalog[:definitions].map { |row| row[:visibility] }).to include(:hidden)
+      expect(catalog[:definitions].size).to eq(16)
+      expect(catalog[:definitions].map { |row| row[:key] }.grep(/\Aexample\./)).to be_empty
       expect(catalog[:vocabulary][:scope]).to eq(%i[instance user])
       expect(catalog[:vocabulary][:trigger]).to include("job.closed", "epic.upserted")
       expect(catalog[:problems]).to eq([])
     end
 
     it "classifies implementation status from the runtime's evaluators and event adapters" do
-      implemented = Achievements::Definition.build(key: "x.a", scope: :user, trigger: "job.closed", evaluator: "Achievements::Evaluators::FirstOccurrence", subject_kinds: %i[job], category: :work, rarity: :common)
-      partial = Achievements::Definition.build(key: "x.b", scope: :user, trigger: "job.closed", evaluator: "Missing::Evaluator", subject_kinds: %i[job], category: :work, rarity: :common)
-      planned = Achievements::Definition.build(key: "x.c", scope: :user, trigger: "later.event", evaluator: "Missing::Evaluator", subject_kinds: %i[job], category: :work, rarity: :common)
+      implemented = Achievements::Definition.build(key: "x.a", scope: :user, trigger: "job.closed", evaluator: "Achievements::Evaluators::FirstOccurrence", subject_kinds: %i[job], category: :work, rarity: :bronze)
+      partial = Achievements::Definition.build(key: "x.b", scope: :user, trigger: "job.closed", evaluator: "Missing::Evaluator", subject_kinds: %i[job], category: :work, rarity: :bronze)
+      planned = Achievements::Definition.build(key: "x.c", scope: :user, trigger: "later.event", evaluator: "Missing::Evaluator", subject_kinds: %i[job], category: :work, rarity: :bronze)
 
       expect([ implemented, partial, planned ].map { |definition| described_class.implementation_status(definition) }).to eq(%w[implemented partial planned])
     end

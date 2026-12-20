@@ -7,13 +7,13 @@ import { AchievementRevealQueue, sortReveals } from "./AchievementReveal"
 function unlock(id: number, overrides: Partial<AchievementUnlock> = {}): AchievementUnlock {
   return {
     id,
-    key: "example.first_job_landed",
+    key: "honor.initium",
     version: 1,
     scope: "user",
     category: "landing",
-    rarity: "common",
+    rarity: "bronze",
     visibility: "visible",
-    presentation: { title_key: "achievements:example.first_job_landed.title", description_key: "achievements:example.first_job_landed.description" },
+    presentation: { title_key: "achievements:honor.initium.title", description_key: "achievements:honor.initium.description" },
     unlocked_at: `2026-11-24T10:00:0${id}Z`,
     acknowledged: false,
     acknowledged_at: null,
@@ -49,7 +49,7 @@ describe("AchievementRevealQueue", () => {
 
     const dialog = await screen.findByRole("dialog")
     expect(dialog).toHaveAttribute("aria-modal", "true")
-    expect(screen.getByRole("heading", { name: "First Job landed" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Initium" })).toBeInTheDocument()
     expect(screen.getByText("1 of 2")).toBeInTheDocument()
     expect(dialog.querySelector("audio, video")).toBeNull()
     await waitFor(() => expect(acknowledge).toHaveBeenCalledTimes(1))
@@ -129,8 +129,8 @@ describe("AchievementRevealQueue", () => {
           unlock(1, {
             rarity: "imperial",
             presentation: {
-              title_key: "achievements:example.first_job_landed.title",
-              inscription_key: "achievements:example.first_job_landed.inscription",
+              title_key: "achievements:honor.initium.title",
+              inscription_key: "achievements:honor.initium.inscription",
               glyph: "phoenix"
             }
           })
@@ -143,6 +143,6 @@ describe("AchievementRevealQueue", () => {
     expect(reveal.querySelector(".achievement-reveal__dust")).toBeInTheDocument()
     expect(screen.getByTestId("achievement-badge")).toHaveAttribute("data-glyph", "phoenix")
     expect(screen.getByTestId("achievement-badge")).toHaveAttribute("data-rarity", "imperial")
-    expect(screen.getByText("The first work completed")).toHaveClass("achievement-reveal__inscription")
+    expect(screen.getByText("Primum opus perfectum")).toHaveClass("achievement-reveal__inscription")
   })
 })
