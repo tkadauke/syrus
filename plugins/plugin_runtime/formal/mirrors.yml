@@ -6,13 +6,12 @@ models:
 - model: PluginRuntimeModel/UnwantedRemoval.lean
   conformance:
     mode: none
-    reason: 'The model is a stateful protocol over a runtime-manager listing and failures
+    reason: external_service
+    note: The model is a stateful protocol over a runtime-manager listing and failures
       between removal requests. Managed-driver specs exercise list failure, desired
       names (including failed spec builds), disabled-service removal, and partial
       removal failure; services_reconcile_spec exercises the complete-view gate for
       provider-definition and database failures.
-
-      '
   mirrors:
   - path: app/services/plugin_runtime/managed_driver.rb
     owner: ManagedDriver
