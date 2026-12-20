@@ -6,6 +6,19 @@ module Coworkers
              session: :fresh, target: :self, guidance: :none
 
     def call
+      Coworkers::OperationLock.with(coworker, wait: 30.minutes.to_i) do
+        coworker.reload
+        unless coworker.state == "active"
+          raise StepSkipped.new("coworker is #{coworker.state}", reason: "coworker_inactive")
+        end
+
+        execute
+      end
+    end
+
+    private
+
+    def execute
       workspace.setup
       @base_sha = workspace_head
       run.update!(prompt: prompt) if run.prompt.blank?
@@ -16,7 +29,9 @@ module Coworkers
       persist_workspace!
     end
 
-    private
+    def coworker
+      @coworker ||= Coworkers::Coworker.find(job.origin_id)
+    end
 
     def persist_workspace!
       chat = Coworkers::BackgroundRunDestination.for_workflow!(workflow)
