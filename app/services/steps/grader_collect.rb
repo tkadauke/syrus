@@ -116,15 +116,15 @@ module Steps
         log("[grader_collect] grader conclusion NOT cached — sha=#{current_head_sha.inspect} steps=#{grader_steps.size}")
       end
 
+      # CI-repair coverage is useful metadata, but never an alternate way
+      # through the required-grader gate. Record it only after the whole
+      # required plan is green, then take the ordinary all-pass path.
+      ci_repair_target_fixed?(grader_steps, carried_forward, target_health_skipped) if unsuccessful_required.empty?
+
       if unsuccessful_required.empty?
         skipped_count = target_health_skipped.size
         log("[grader_collect] all required graders passed (#{grader_steps.size} grader Step(s) ran, #{skipped_count} target-health skip(s))")
         record_landing_validation!
-        return
-      end
-
-      if ci_repair_target_fixed?(grader_steps, carried_forward, target_health_skipped)
-        record_ci_repair_advisories!(unsuccessful_required)
         return
       end
 
@@ -244,29 +244,6 @@ module Steps
       true
     rescue GitRunner::GitError
       false
-    end
-
-    def record_ci_repair_advisories!(failed_graders)
-      evidence = failed_graders.map do |grader|
-        details = grader.details.to_h
-        base_retry = details["base_retry_result"].to_h
-        {
-          "grader_step_id" => grader.id,
-          "name" => details["name"],
-          "target_label" => details["target_label"],
-          "base_retry" => base_retry.presence,
-          "exit_code" => details["exit_code"],
-          "output" => details["output"]
-        }.compact.merge("failed_on_base" => base_retry["inherited"])
-      end
-      workflow.set_artifact!("ci_repair_advisory_grader_failures", {
-        "graders" => evidence,
-        "recorded_at" => Time.current.iso8601
-      })
-      failed_graders.each do |grader|
-        grader.update!(details: grader.details.to_h.merge("advisory_failure" => true))
-      end
-      log("[grader_collect] advisory required grader failures: #{grader_names(failed_graders).join(', ')}")
     end
 
     # Writes every non-passing grader's complete log into the workspace and

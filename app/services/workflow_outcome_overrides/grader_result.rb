@@ -2,10 +2,6 @@ require "digest"
 
 module WorkflowOutcomeOverrides
   class GraderResult
-    def self.apply!(workflow:, grader_step:, candidate_head_sha:, candidate_tree_sha:, candidate_base_sha:, grader_plan_digest:, required_grader_plan:)
-      new(workflow:, grader_step:, candidate_head_sha:, candidate_tree_sha:, candidate_base_sha:, grader_plan_digest:, required_grader_plan:).apply!
-    end
-
     def initialize(workflow:, grader_step:, candidate_head_sha:, candidate_tree_sha:, candidate_base_sha:, grader_plan_digest:, required_grader_plan:)
       @workflow = workflow
       @grader_step = grader_step
