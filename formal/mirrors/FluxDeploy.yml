@@ -1,0 +1,43 @@
+models:
+- model: FluxDeploy.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/flux_deploy_conformance_spec.rb
+    domain: >-
+      Two deploy revisions and their watchdogs may interleave in any finite
+      schedule. Kubernetes writes and a complete workload rollout are atomic
+      successful events; API failures other than ownership-test rejection,
+      partial workload convergence, TTL duration, process-local bookkeeping,
+      and an operator's pre-existing suspension are outside the model. A
+      successful watchdog resume includes Flux's ensuing reconciliation. A claim
+      atomically writes the owner and suspension. Pin, restore, resume, and the
+      watchdog mutate only when their JSON Patch ownership test succeeds.
+      Restore represents ControlStack's reverse-order image restoration before
+      resume. The Ruby conformance spec forces two real Deploy::Flux instances
+      through the crash, later claim, stale-watchdog, and stale-unwind schedule
+      against one fake kubectl.
+  mirrors:
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: suspend!
+    sha: 5543a1902dceb2e8
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: pin_desired_images!
+    sha: 45187212b2e6f64d
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: resume!
+    sha: 5f1089bae4809165
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: restore_desired_images!
+    sha: 0b6763157716c6bf
+  - path: lib/deploy/flux.rb
+    owner: Flux
+    method: watchdog_script
+    sha: e98732031e5f1038
+  - path: lib/deploy/control_stack.rb
+    owner: ControlStack
+    method: unwind
+    sha: fd11fff53826d1db
