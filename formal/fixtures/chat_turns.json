@@ -1,0 +1,22 @@
+{"model": "chat_turns", "mode": "fixture", "cases": [
+  {"input":{"own_agent":true,"own_job":true,"trigger":"user"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":false,"own_job":true,"trigger":"user"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":true,"own_job":false,"trigger":"user"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":false,"own_job":false,"trigger":"user"},"output":{"dead":true,"replacement_accepted":true}},
+  {"input":{"own_agent":true,"own_job":true,"trigger":"wakeup"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":false,"own_job":true,"trigger":"wakeup"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":true,"own_job":false,"trigger":"wakeup"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":false,"own_job":false,"trigger":"wakeup"},"output":{"dead":true,"replacement_accepted":true}},
+  {"input":{"own_agent":true,"own_job":true,"trigger":"pending_action"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":false,"own_job":true,"trigger":"pending_action"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":true,"own_job":false,"trigger":"pending_action"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":false,"own_job":false,"trigger":"pending_action"},"output":{"dead":true,"replacement_accepted":true}},
+  {"input":{"own_agent":true,"own_job":true,"trigger":"system"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":false,"own_job":true,"trigger":"system"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":true,"own_job":false,"trigger":"system"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":false,"own_job":false,"trigger":"system"},"output":{"dead":true,"replacement_accepted":true}},
+  {"input":{"own_agent":true,"own_job":true,"trigger":"coworker"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":false,"own_job":true,"trigger":"coworker"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":true,"own_job":false,"trigger":"coworker"},"output":{"dead":false,"replacement_accepted":false}},
+  {"input":{"own_agent":false,"own_job":false,"trigger":"coworker"},"output":{"dead":true,"replacement_accepted":true}}
+]}
