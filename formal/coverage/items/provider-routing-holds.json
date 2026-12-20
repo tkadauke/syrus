@@ -1,0 +1,17 @@
+{
+  "id": "provider-routing-holds",
+  "area": "provider-routing",
+  "title": "Provider-routing hold admission is unique and bounded, and release is monotone",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "ProviderRouting::HoldAdmission, ProviderRouting::HoldReevaluator, ProviderRouting::HoldRelease",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ProviderRoutingHolds.lean",
+  "notes": "For one Workflow and every finite schedule of any number of admission and reevaluation actors, ProviderRoutingHolds.one_active preserves at most one active hold, two_conflicts_terminate bounds admission at two writes, and released_never_active makes a released row identity permanently inactive. A later admission may create a new hold row. The database unique-index and transaction premises and the release/reevaluation race are exercised by the interleaving conformance spec. Provider selection, enqueue delivery, and payload contents are outside this identity/liveness property."
+}
