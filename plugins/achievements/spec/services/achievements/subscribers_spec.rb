@@ -6,7 +6,7 @@ RSpec.describe Achievements::Subscribers do
   end
 
   it "subscribes only to events the evaluators understand, all of which core declares" do
-    expect(described_class.subscriptions.keys).to contain_exactly("job.closed", "epic.upserted")
+    expect(described_class.subscriptions.keys).to contain_exactly(*Achievements::EventAdapters.event_names)
     expect(described_class.subscriptions.keys).to all(satisfy { |name| Syrus::Events.known?(name) })
   end
 

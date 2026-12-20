@@ -73,6 +73,8 @@ class PluginRecord < ApplicationRecord
     PluginLifecycleJob.set(queue: queue).perform_later(name, event)
   end
 
+  after_commit :publish_plugin_enabled_event, on: %i[create update]
+
   after_commit { Syrus::PluginRegistry.clear_plugin_record_cache! if defined?(Syrus::PluginRegistry) }
 
   def effective_enabled?
@@ -80,6 +82,13 @@ class PluginRecord < ApplicationRecord
   end
 
   private
+
+  def publish_plugin_enabled_event
+    return unless enabled? && (previously_new_record? || saved_change_to_enabled?)
+
+    manifest = Syrus::PluginRegistry.all_plugins.find { |candidate| candidate.name == name }
+    Syrus::Events.publish("plugin.enabled", plugin_name: name, external: manifest.external) if manifest
+  end
 
   def enabled_plugin_is_disableable
     return unless has_attribute?(:disableable)

@@ -26,7 +26,7 @@ module Achievements
       CREDITED_KINDS = %w[direct].freeze
       CREDITED_ORIGIN = "core".freeze
 
-      def completed? = event[:job_id].present? && LANDED_REASONS.include?(event[:closure_reason].to_s)
+      def completed? = event[:job_id].present? && ::Job::SUCCESSFUL_CLOSURE_REASONS.include?(event[:closure_reason].to_s)
 
       # Only an operator's own direct prompt, created by core rather than a
       # plugin or scheduler, credits its creator. Closing, merging, or
@@ -61,7 +61,51 @@ module Achievements
       def evidence = { "event" => event.name, "state" => event[:state].to_s }
     end
 
-    REGISTRY = { "job.closed" => JobClosed, "epic.upserted" => EpicUpserted }.freeze
+    class JobCreated < Base
+      def completed? = event[:job_id].present?
+      def attributed_user_id = self.class.credits_user?(event[:user_id]) ? event[:user_id] : nil
+      def subject = Subject.new(kind: :job, id: event[:job_id])
+      def evidence = { "event" => event.name, "kind" => event[:kind].to_s }
+    end
+
+    class EpicCreated < Base
+      def completed? = event[:epic_id].present?
+      def attributed_user_id = event[:origin].to_s == "operator" && self.class.credits_user?(event[:user_id]) ? event[:user_id] : nil
+      def subject = Subject.new(kind: :epic, id: event[:epic_id])
+      def evidence = { "event" => event.name, "origin" => event[:origin].to_s }
+    end
+
+    class Action < Base
+      def completed? = event[:user_id].present?
+      def attributed_user_id = self.class.credits_user?(event[:user_id]) ? event[:user_id] : nil
+      def subject
+        kind = event[:epic_id].present? ? :epic : :job
+        Subject.new(kind:, id: event[:epic_id] || event[:job_id])
+      end
+      def evidence = { "event" => event.name }
+    end
+
+    class PluginEnabled < Base
+      def completed? = event[:external] == true
+      def attributed_user_id = nil
+      def subject = Subject.new(kind: :installation, id: 1)
+      def evidence = { "event" => event.name }
+    end
+
+    class ScheduledTaskCreated < Base
+      def completed? = event[:recurring] == true && event[:system] != true
+      def attributed_user_id = self.class.credits_user?(event[:user_id]) ? event[:user_id] : nil
+      def subject = Subject.new(kind: :installation, id: 1)
+      def evidence = { "event" => event.name }
+    end
+
+    REGISTRY = {
+      "job.created" => JobCreated, "job.closed" => JobClosed,
+      "job.approved" => Action, "job.feedback_created" => Action,
+      "job.retry_requested" => Action, "job.reopened" => Action,
+      "epic.created" => EpicCreated, "epic.upserted" => EpicUpserted,
+      "plugin.enabled" => PluginEnabled, "scheduled_task.created" => ScheduledTaskCreated
+    }.freeze
 
     def self.for(event) = REGISTRY[event.name]&.new(event)
     def self.event_names = REGISTRY.keys

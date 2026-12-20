@@ -1,0 +1,136 @@
+require "rails_helper"
+
+RSpec.describe "production achievement evaluators" do
+  let(:user) { Factories.user }
+
+  def event(name, **payload)
+    Syrus::DomainEvent.new(name:, payload: payload, occurred_at: payload.delete(:occurred_at))
+  end
+
+  it "registers the exact sixteen production honors alongside examples" do
+    keys = Achievements::Catalog.production.map(&:key)
+    expect(keys.size).to eq(16)
+    expect(keys).to contain_exactly(
+      "honor.genesis", "honor.centuria", "honor.mille", "honor.decem_milia", "honor.res_magnae",
+      "honor.omnibus_horis", "honor.sine_manu", "honor.nulla_petitio", "honor.socii_admissi",
+      "honor.sine_macula", "honor.initium", "honor.caveat_inventum", "honor.architectus",
+      "honor.post_fata_resurgo", "honor.ianitor", "honor.imperium_automatum"
+    )
+    expect(Achievements::Catalog.examples).to all(satisfy { |definition| definition.key.start_with?("example.") })
+  end
+
+  it "honors exact Job-number boundaries without backfilling earlier numbers" do
+    Achievements::Evaluation.call(event("job.created", job_id: 99, user_id: user.id, kind: "direct"))
+    expect(Achievements::Unlock.where(definition_key: "honor.centuria")).to be_empty
+
+    Achievements::Evaluation.call(event("job.created", job_id: 100, user_id: user.id, kind: "direct"))
+    expect(Achievements::Unlock.find_by!(definition_key: "honor.centuria").subject_id).to eq(100)
+  end
+
+  it "awards Genesis to the first Job observed after activation, regardless of its number" do
+    Achievements::Evaluation.call(event("job.created", job_id: 77, user_id: user.id, kind: "direct"))
+    Achievements::Evaluation.call(event("job.created", job_id: 78, user_id: user.id, kind: "direct"))
+
+    expect(Achievements::Unlock.find_by!(definition_key: "honor.genesis").subject_id).to eq(77)
+  end
+
+  it "credits feedback only to its author when the same Job later lands" do
+    author = Factories.user
+    job_id = 812
+    Achievements::EventTracking.record(event("job.feedback_created", job_id:, workflow_id: 7, user_id: author.id))
+    closed = event("job.closed", job_id:, user_id: user.id, kind: "issue", origin: "github_source",
+      closure_reason: "pr_merged", pr_number: 4)
+
+    Achievements::Evaluation.call(closed)
+    expect(Achievements::Unlock.find_by!(definition_key: "honor.caveat_inventum").user_id).to eq(author.id)
+  end
+
+  it "does not credit an incidental Job creator for feedback or retry honors" do
+    closed = event("job.closed", job_id: 813, user_id: user.id, kind: "direct", origin: "core",
+      closure_reason: "pr_merged", pr_number: 4)
+    Achievements::Evaluation.call(closed)
+
+    expect(Achievements::Unlock.where(definition_key: %w[honor.caveat_inventum honor.post_fata_resurgo])).to be_empty
+  end
+
+  it "attributes approval progress to the approver, never the Job creator" do
+    approver = Factories.user
+    Achievements::EventTracking.record(event("job.approved", job_id: 44, user_id: user.id, approved_by_user_id: approver.id))
+
+    expect(Achievements::Progress.owner_for(key: "approval", event_key: 44)).to eq("user:#{approver.id}")
+    expect(Achievements::Progress.marked?(key: "approval", owner_key: "user:#{user.id}", event_key: 44)).to be(false)
+  end
+
+  it "records retry provenance only when the explicit action revives failed work" do
+    Achievements::EventTracking.record(event("job.retry_requested", job_id: 45, user_id: user.id, failed: false))
+    Achievements::EventTracking.record(event("job.retry_requested", job_id: 46, user_id: user.id, failed: true))
+
+    expect(Achievements::Progress.owner_for(key: "retry", event_key: 45)).to be_nil
+    expect(Achievements::Progress.owner_for(key: "retry", event_key: 46)).to eq("user:#{user.id}")
+  end
+
+  it "does not treat an external PR delivery as non-PR" do
+    closed = event("job.closed", job_id: 814, user_id: nil, kind: "external_pr", origin: "github_source",
+      closure_reason: "external_pr_merged", external_pr_number: 9)
+    Achievements::Evaluation.call(closed)
+
+    expect(Achievements::Unlock.where(definition_key: "honor.nulla_petitio")).to be_empty
+  end
+
+  it "uses the installation timezone and converges under replay for all 24 hours" do
+    zone = ActiveSupport::TimeZone["America/Los_Angeles"]
+    allow(Rails.configuration.x).to receive(:server_time_zone).and_return(zone)
+    base = Time.utc(2026, 1, 2, 8)
+    24.times do |hour|
+      occurred_at = base + hour.hours
+      closed = event("job.closed", job_id: 2_000 + hour, user_id: nil, kind: "issue", origin: "github_source",
+        closure_reason: "pr_merged", pr_number: hour + 1, occurred_at:)
+      Achievements::Evaluation.call(closed)
+      Achievements::Evaluation.call(closed)
+    end
+
+    expect(Achievements::Progress.find_by!(key: "landing_hours").value).to eq(24)
+    expect(Achievements::Unlock.where(definition_key: "honor.omnibus_horis").count).to eq(1)
+  end
+
+  it "does not observe events while disabled" do
+    allow(Achievements).to receive(:enabled?).and_return(false)
+    action = event("job.feedback_created", job_id: 99, user_id: user.id)
+    Achievements::Subscribers.on_event(action)
+    expect(Achievements::Observation.count).to eq(0)
+  end
+
+
+  it "counts distinct Epic creation events to the boundary and ignores replay" do
+    99.times do |index|
+      created = event("epic.created", epic_id: index + 1, user_id: user.id, origin: "operator")
+      Achievements::Evaluation.call(created)
+      Achievements::Evaluation.call(created)
+    end
+    expect(Achievements::Unlock.where(definition_key: "honor.res_magnae")).to be_empty
+
+    Achievements::Evaluation.call(event("epic.created", epic_id: 100, user_id: user.id, origin: "operator"))
+    expect(Achievements::Unlock.where(definition_key: "honor.res_magnae").count).to eq(1)
+    expect(Achievements::Observation.where(key: "epics_created").count).to eq(100)
+  end
+
+  it "preserves bounded progress across disable and re-enable without backfill" do
+    created = event("epic.created", epic_id: 1, user_id: user.id, origin: "operator")
+    allow(Achievements).to receive(:enabled?).and_return(true, false, true)
+    Achievements::Subscribers.on_event(created)
+    Achievements::Subscribers.on_event(event("epic.created", epic_id: 2, user_id: user.id, origin: "operator"))
+    Achievements::Subscribers.on_event(event("epic.created", epic_id: 3, user_id: user.id, origin: "operator"))
+
+    expect(Achievements::Progress.find_by!(key: "epics_created").value).to eq(2)
+    expect(Achievements::Observation.where(key: "epics_created").pluck(:event_key)).to contain_exactly("epic.created:1", "epic.created:3")
+  end
+
+  it "makes duplicate counter delivery idempotent at the database boundary" do
+    2.times do
+      Achievements::Progress.observe!(key: "test", owner_key: "instance", event_key: "same", threshold: 100)
+    end
+
+    expect(Achievements::Progress.find_by!(key: "test").value).to eq(1)
+    expect(Achievements::Observation.where(key: "test").count).to eq(1)
+  end
+end
