@@ -47,4 +47,26 @@ RSpec.describe "answer resume interleaving", :ci_only do
     expect(run.step.reload).to be_cancelled
     expect(question.reload).not_to be_active
   end
+
+  it "closes an answered question without resuming work after its Job closes" do
+    @user = user
+    @job = Factories.job(user: user)
+    run = @job.initial_run
+    run.update!(state: "awaiting_answer")
+    run.step.update!(state: "awaiting_answer")
+    question = run.agent_questions.create!(
+      questions: [ { "question" => "Continue?", "options" => [ "Yes" ], "multiple" => false } ],
+      defaults: [ "Yes" ],
+      asked_at: Time.current
+    )
+    @job.update_columns(state: "closed")
+
+    expect_any_instance_of(Run).not_to receive(:reenqueue!)
+
+    expect(question.answer!(answers: [ "Yes" ], answered_by: user, source: "web")).to eq(true)
+    expect(question.reload).not_to be_active
+    expect(run.reload).to be_awaiting_answer
+    expect(run.step.reload).to be_awaiting_answer
+    expect(run.workflow.reload).to be_running
+  end
 end
