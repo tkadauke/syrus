@@ -121,7 +121,13 @@ RSpec.describe SpawnedProcessSupervisor do
       user = Factories.user(claude_oauth_token: "oat-test")
       chat = ChatSession.create!(user: user, workspace_path: "/tmp/chat-supervisor-auto-retry", turn_in_flight: true, last_message_at: Time.current)
       message = chat.messages.create!(role: "user", content: { "text" => "This turn crashed" }, created_at: 20.seconds.ago)
-      sp = fixture(workdir: chat.workspace_root.to_s, started_at: 15.seconds.ago)
+      chat.begin_turn_for!(message)
+      sp = fixture(
+        workdir: chat.workspace_root.to_s,
+        started_at: 15.seconds.ago,
+        chat_session: chat,
+        resource_attribution: { "chat_turn_message_id" => message.id }
+      )
       allow(Process).to receive(:kill).with(0, sp.pid).and_raise(Errno::ESRCH)
 
       expect {
@@ -143,10 +149,16 @@ RSpec.describe SpawnedProcessSupervisor do
     it "does not clear a fresh stop request for a newer turn" do
       user = Factories.user(claude_oauth_token: "oat-test")
       chat = ChatSession.create!(user: user, workspace_path: "/tmp/chat-supervisor-fresh", stop_requested_at: Time.current)
-      chat.messages.create!(role: "user", content: { "text" => "Old turn" }, created_at: 20.seconds.ago)
+      old_message = chat.messages.create!(role: "user", content: { "text" => "Old turn" }, created_at: 20.seconds.ago)
       chat.messages.create!(role: "assistant", content: { "text" => "Done" }, created_at: 19.seconds.ago)
-      chat.messages.create!(role: "user", content: { "text" => "New turn" }, created_at: 1.second.ago)
-      sp = fixture(workdir: chat.workspace_root.to_s, started_at: 15.seconds.ago)
+      new_message = chat.messages.create!(role: "user", content: { "text" => "New turn" }, created_at: 1.second.ago)
+      chat.begin_turn_for!(new_message)
+      sp = fixture(
+        workdir: chat.workspace_root.to_s,
+        started_at: 15.seconds.ago,
+        chat_session: chat,
+        resource_attribution: { "chat_turn_message_id" => old_message.id }
+      )
       allow(Process).to receive(:kill).with(0, sp.pid).and_raise(Errno::ESRCH)
 
       described_class.tick(now: Time.current)
