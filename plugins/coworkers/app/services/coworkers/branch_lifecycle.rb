@@ -102,7 +102,7 @@ class Coworkers::BranchLifecycle
 
       blocker("pending_delivery", job[:job_id] || index, nil)
     end
-    return blockers unless defined?(SolidQueue::Job)
+    return blockers unless defined?(SolidQueue::Job) && SolidQueue::Job.connection.table_exists?(:solid_queue_jobs)
 
     SolidQueue::Job.where(class_name: %w[Coworkers::MessageDeliveryJob Coworkers::MentionDeliveryJob], finished_at: nil).find_each do |job|
       arguments = JSON.parse(job.arguments).fetch("arguments", []).first(2)
