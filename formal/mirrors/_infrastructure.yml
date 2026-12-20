@@ -16,6 +16,9 @@ infrastructure:
 - path: Kernel/Preservation.lean
   note: Theorems over Kernel/Reconcile.lean's World (validity preservation and repair
     scoping); defines no model of its own, the Ruby is mirrored through Kernel/Reconcile.lean.
+- path: IssueIngestion.lean
+  note: Shared locked create-once protocol specialized by source plugins; concrete
+    ingestion methods and conformance fixtures belong to those plugin packages.
 - path: Proofs.lean
   note: Frame lemmas and invariant-preservation theorems over Reconciler.lean's World;
     mirrors no Ruby itself.
