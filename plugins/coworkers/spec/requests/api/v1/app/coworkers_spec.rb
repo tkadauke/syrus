@@ -1327,7 +1327,7 @@ RSpec.describe "API: coworkers", type: :request do
     expect(coworker.reload).to be_persisted
   end
 
-  it "deletes an idle coworker and returns its archived workspace branch" do
+  it "archives and restores an idle coworker while preserving its identity" do
     coworker = Coworkers::Coworker.create!(owner_user: owner, name: "Maya", handle: "maya-delete-idle", workspace_repo: "https://github.com/acme/workspace.git")
     chat = ChatSession.create!(user: owner, title: "Maya")
     link = Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
@@ -1339,13 +1339,18 @@ RSpec.describe "API: coworkers", type: :request do
     delete "/api/v1/app/coworkers/#{coworker.id}"
 
     expect(response).to have_http_status(:ok)
-    expect(response.parsed_body).to include("archived_branch" => "coworkers/archived/maya-delete-idle-2026-12-19")
-    expect(Coworkers::Coworker.where(id: coworker.id)).to be_empty
+    expect(response.parsed_body.dig("coworker", "state")).to eq("archived")
+    expect(coworker.reload).to have_attributes(state: "archived", handle: "maya-delete-idle")
     expect(chat.reload).to be_persisted
     expect(chat.chat_participants.find_by!(user_id: owner.id).hidden_at).to be_present
-    expect(link.reload).to have_attributes(coworker_id: nil, archived_coworker_name: "Maya", archived_coworker_handle: "maya-delete-idle")
-    expect(Handle.find_by!(handle: "maya-delete-idle")).to be_reserved
-    expect(remote.branches).to contain_exactly("coworkers/archived/maya-delete-idle-2026-12-19")
+    expect(link.reload.coworker_id).to eq(coworker.id)
+    expect(Handle.find_by!(handle: "maya-delete-idle").owner).to eq(coworker)
+    expect(remote.branches).to contain_exactly("coworkers/maya-delete-idle")
+
+    post "/api/v1/app/coworkers/#{coworker.id}/restore"
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.dig("coworker", "state")).to eq("paused")
+    expect(chat.chat_participants.find_by!(user_id: owner.id).hidden_at).to be_nil
   end
 
   it "returns structured blockers when deleting a busy coworker" do

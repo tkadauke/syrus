@@ -6,7 +6,7 @@
 // systemMessages parsers), and the small grouping/anchor predicates. Pure over
 // the shared utils, systemMessages, and chat types; imported back by the
 // MessageStream components.
-import type { ChatMessageItem, ChatRenderItem, ChatToolGroupCall, ChatToolGroupItem } from "../../api/chats"
+import type { ChatMessageItem, ChatRenderItem, ChatScopedEventAuditItem, ChatToolGroupCall, ChatToolGroupItem } from "../../api/chats"
 import type { ChatStreamItem } from "./streamTypes"
 import { contentInput, contentRecord, dayDividerLabel, sameLocalDay } from "./utils"
 import { structuredTool, systemMessage } from "./systemMessages"
@@ -131,6 +131,9 @@ function renderChatMessagesUnmeasured(messages: ChatMessageItem[], cache?: ChatR
     const message = messages[messageIndex]
     const messageRevision = sequence[messageIndex].revision
     messageRevisions.set(message.id, messageRevision)
+    if (messageIndex > startIndex && messages[messageIndex - 1]?.scoped_event_turn?.id !== message.scoped_event_turn?.id) {
+      lastGroupByParentKey.set(ROOT_KEY, null)
+    }
     if (
       (message.pending_action_retired && message.pending_action_retirement_hides_message) ||
       (message.role === "tool_result" && retiredToolUseIds.has(toolResultRefIdFor(message) || ""))
@@ -166,7 +169,8 @@ function renderChatMessagesUnmeasured(messages: ChatMessageItem[], cache?: ChatR
         // tool_result message that never carries pending_action doesn't
         // clobber it back to null.
         pending_action: message.pending_action ?? null,
-        nested: []
+        nested: [],
+        scoped_event_turn: message.scoped_event_turn ?? null
       }
       callRevisionParts.set(message.id, [messageRevision])
 
@@ -176,7 +180,7 @@ function renderChatMessagesUnmeasured(messages: ChatMessageItem[], cache?: ChatR
         lastGroup.calls.push(call)
         group = lastGroup
       } else {
-        group = { type: "tool_group", tool, calls: [call] }
+        group = { type: "tool_group", tool, calls: [call], scoped_event_turn: message.scoped_event_turn ?? null }
         container.push(group)
         lastGroupByParentKey.set(parentKey, group)
       }
@@ -286,6 +290,78 @@ function renderChatMessagesUnmeasured(messages: ChatMessageItem[], cache?: ChatR
     fullRebuild: startIndex === 0
   }
   return reconciled
+}
+
+export function collapseDismissedScopedEventTurns(
+  messages: ChatMessageItem[],
+  items: ChatRenderItem[],
+  activeQuestionEventIds: ReadonlySet<number> = new Set()
+): Array<ChatRenderItem | ChatScopedEventAuditItem> {
+  const messagesByEvent = new Map<number, ChatMessageItem[]>()
+  for (const message of messages) {
+    const event = message.scoped_event_turn
+    if (!event) continue
+    messagesByEvent.set(event.id, [...(messagesByEvent.get(event.id) ?? []), message])
+  }
+
+  const collapsible = new Map<number, NonNullable<ChatMessageItem["scoped_event_turn"]>>()
+  for (const [eventId, eventMessages] of messagesByEvent) {
+    const event = eventMessages[0]?.scoped_event_turn
+    if (!event || event.disposition !== "dismissed" || activeQuestionEventIds.has(eventId)) continue
+    const hasAttentionArtifact = eventMessages.some(
+      (message, index) =>
+        Boolean(message.pending_action) || message.role === "assistant" || (message.role === "system" && index > 0) || messageRequiresOperatorAttention(message)
+    )
+    if (!hasAttentionArtifact) collapsible.set(eventId, event)
+  }
+
+  const itemEventId = (item: ChatRenderItem) => item.scoped_event_turn?.id
+  const emitted = new Set<number>()
+  const collapsed: Array<ChatRenderItem | ChatScopedEventAuditItem> = []
+  for (const item of items) {
+    const eventId = itemEventId(item)
+    const event = eventId ? collapsible.get(eventId) : undefined
+    if (!event) {
+      collapsed.push(item)
+      continue
+    }
+    if (emitted.has(event.id)) continue
+    emitted.add(event.id)
+    collapsed.push({ type: "scoped_event_audit", event, items: items.filter((candidate) => itemEventId(candidate) === event.id) })
+  }
+  return collapsed
+}
+
+function messageRequiresOperatorAttention(message: ChatMessageItem) {
+  if (message.role === "system") {
+    const tone = contentRecord(message.content)?.system_tone
+    return tone === "warning" || tone === "error"
+  }
+  if (message.role === "tool_use") return message.tool_name === "ask_user_question" || message.tool_name === "ask_operator_question"
+  if (message.role !== "tool_result") return false
+
+  const content = contentRecord(message.content)
+  return content?.is_error === true || structuredAttentionArtifact(content?.content ?? content?.result)
+}
+
+function structuredAttentionArtifact(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(structuredAttentionArtifact)
+  if (typeof value === "string") {
+    const trimmed = value.trim()
+    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return false
+    try {
+      return structuredAttentionArtifact(JSON.parse(trimmed))
+    } catch {
+      // handled-error-expected: tool results may be ordinary prose beginning with punctuation that resembles JSON.
+      return false
+    }
+  }
+  if (!isPlainObject(value)) return false
+
+  if (value.needs_attention === true || value.requires_attention === true || value.operator_action_required === true) return true
+  if (typeof value.warning === "string" && value.warning.trim() !== "") return true
+  if ((typeof value.warnings === "string" && value.warnings.trim() !== "") || (Array.isArray(value.warnings) && value.warnings.length > 0)) return true
+  return Object.values(value).some(structuredAttentionArtifact)
 }
 
 function earliestChangedMessage(previous: Array<{ id: number; revision: string }>, next: Array<{ id: number; revision: string }>) {
@@ -532,13 +608,15 @@ export function injectTemporalMarkers(items: ChatStreamItem[], timeZone = Intl.D
   let lastMessageDate: Date | null = null
 
   for (const item of items) {
-    if (item.type === "message" && temporalAnchorRole(item.role) && item.created_at) {
-      const messageDate = new Date(item.created_at)
+    const anchorCreatedAt =
+      item.type === "scoped_event_audit" ? item.event.created_at : item.type === "message" && temporalAnchorRole(item.role) ? item.created_at : null
+    if (anchorCreatedAt) {
+      const messageDate = new Date(anchorCreatedAt)
       if (!Number.isNaN(messageDate.getTime())) {
         if (lastMessageDate === null || !sameLocalDay(messageDate, lastMessageDate, timeZone)) {
           result.push({
             type: "day_divider",
-            date: item.created_at,
+            date: anchorCreatedAt,
             label: dayDividerLabel(messageDate, timeZone)
           })
         }

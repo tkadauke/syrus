@@ -14,6 +14,8 @@ module Permissions
       coworker_permission_revocation_requested
       coworker_permission_revoked
       coworker_syrus_chat_spawned
+      coworker_job_autonomy_reserved
+      coworker_job_autonomy_reservation_released
       coworker_job_autonomy_action
       coworker_job_autonomy_disabled
     ].freeze

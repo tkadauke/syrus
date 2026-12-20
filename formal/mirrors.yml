@@ -46,7 +46,7 @@ models:
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: self.apply_pending_claim!
-    sha: e5cbaca935cff75e
+    sha: 5f7ae5b24ad7bc46
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: self.release_claim!
@@ -62,7 +62,7 @@ models:
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: change_ownership!
-    sha: 8a25d1f081462fcf
+    sha: c55fd6590c737841
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: active_workflow
@@ -70,7 +70,7 @@ models:
   - path: app/services/job_execution_ownership.rb
     owner: JobExecutionOwnership
     method: rebind_workflow!
-    sha: 385a7f1014ff2bdf
+    sha: 858f627930594f5e
   - path: app/services/work_units/launcher.rb
     owner: Launcher
     method: instantiate

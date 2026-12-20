@@ -177,6 +177,57 @@ RSpec.describe "coworker Job lifecycle tools" do
     )
   end
 
+  it "refuses an autonomous approval when the reviewed HEAD changed before the command" do
+    job = Factories.job_record(user: owner, repository:, state: "implemented", filed_by_coworker_id: coworker.id)
+    workflow = Workflow.create!(job:, trigger_kind: "initial")
+    allow(Syrus::Host::ImmutableReviewHeadBarrier).to receive(:required_reviews_satisfied?).with(workflow).and_return(true)
+    allow(Syrus::Host::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).with(workflow)
+      .and_return("reviewed-head", "current-head")
+    coworker.permission_rules.update!(capability: "coworker.jobs.approve", approval_policy: "auto",
+      scope: repository.id, actor: owner,
+      constraints: { "mode" => "enabled", "max_self_approvals_per_day" => 1 })
+
+    response = Mcp::Tools::ApproveJobTool.call(job_id: job.id, server_context:)
+
+    expect(response).to be_error
+    expect(response.content.first.fetch(:text)).to include("reviewed implementation HEAD is stale")
+    expect(job.reload).to be_implemented
+    expect(job.job_approvals).to be_empty
+    events = Permissions::CoworkerAudit.events_for(coworker)
+    reservation = events.find { |event| event.action == "coworker_job_autonomy_reserved" }
+    expect(events.last).to have_attributes(action: "coworker_job_autonomy_reservation_released")
+    expect(events.last.params).to include("reservation_id" => reservation.id)
+
+    allow(Syrus::Host::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).with(workflow).and_return("current-head")
+    expect(coworker.job_autonomy.authorize(tool_name: "approve_job", repository:, job:)).to be_allowed
+  end
+
+  it "refuses an autonomous approval when the Job revision changed and releases its budget reservation" do
+    job = Factories.job_record(user: owner, repository:, state: "implemented", filed_by_coworker_id: coworker.id)
+    workflow = Workflow.create!(job:, trigger_kind: "initial")
+    allow(Syrus::Host::ImmutableReviewHeadBarrier).to receive(:required_reviews_satisfied?).with(workflow).and_return(true)
+    allow(Syrus::Host::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).with(workflow).and_return("reviewed-head")
+    coworker.permission_rules.update!(capability: "coworker.jobs.approve", approval_policy: "auto",
+      scope: repository.id, actor: owner,
+      constraints: { "mode" => "enabled", "max_self_approvals_per_day" => 1 })
+    allow(Jobs::ApprovalCommand).to receive(:call).and_wrap_original do |original, **arguments|
+      raced_job = arguments.fetch(:job)
+      raced_job.update_column(:entity_revision, raced_job.entity_revision + 1)
+      original.call(**arguments)
+    end
+
+    response = Mcp::Tools::ApproveJobTool.call(job_id: job.id, server_context:)
+
+    expect(response).to be_error
+    expect(response.content.first.fetch(:text)).to include("reviewed implementation revision is stale")
+    expect(job.reload).to be_implemented
+    expect(job.job_approvals).to be_empty
+    events = Permissions::CoworkerAudit.events_for(coworker)
+    reservation = events.find { |event| event.action == "coworker_job_autonomy_reserved" }
+    expect(events.last).to have_attributes(action: "coworker_job_autonomy_reservation_released")
+    expect(events.last.params).to include("reservation_id" => reservation.id)
+  end
+
   it "falls back to operator confirmation with the guardrail reason when self-approval is refused" do
     job = Factories.job_record(user: owner, repository:, state: "implemented", filed_by_coworker_id: coworker.id)
     workflow = Workflow.create!(job:, trigger_kind: "initial")

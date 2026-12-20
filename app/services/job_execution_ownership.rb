@@ -15,12 +15,12 @@ class JobExecutionOwnership
   # A claim taken while an attempt had already started leaves that attempt
   # pinned to its owner (see change_ownership!), but it is still a claim:
   # the next attempt belongs to the claimant. WorkUnits::Launcher calls this
-  # before it creates one. With another attempt still active nothing moves --
-  # it keeps its pin, and re-claiming is how a not-yet-started one rebinds.
+  # before it creates one. Applying the claim uses the same ownership-change
+  # path as claiming directly: an unstarted attempt is rebound, while an
+  # attempt with a started Run keeps its pin.
   def self.apply_pending_claim!(job:)
     return if job.claimed_by_user_id.blank?
     return if (job.owner_user_id || job.user_id) == job.claimed_by_user_id
-    return if job.workflows.where(state: %w[queued running blocked]).exists?
 
     new(job: job, execution_user: job.claimed_by_user).claim!
   end
@@ -63,7 +63,7 @@ class JobExecutionOwnership
         work_intent&.lock!
         work_unit&.lock!
         workflow.lock!
-        unchanged_reason = "execution_already_started" if workflow.running? || workflow.runs.exists?
+        unchanged_reason = "execution_already_started" if workflow.runs.where.not(started_at: nil).exists?
       end
 
       attributes = {}
@@ -77,7 +77,14 @@ class JobExecutionOwnership
       end
       unless defer_owner_change
         attributes[:owner_user] = execution_user
-        attributes[:agent_provider] = resolved_provider if job.job_provider_setting_default?
+        if job.job_provider_setting_default?
+          provider = resolved_provider
+          attributes[:agent_provider] = provider
+          if provider != job.agent_provider
+            attributes[:model] = nil
+            attributes[:effort_level] = nil
+          end
+        end
       end
       job.update!(attributes)
 
@@ -118,8 +125,19 @@ class JobExecutionOwnership
       user: execution_user,
       agent_provider: provider,
       provider_account: account,
+      model: job.model,
+      effort_level: job.effort_level,
       artifacts: artifacts
     )
+    workflow.runs.where(started_at: nil).find_each do |run|
+      run.update!(
+        user: execution_user,
+        agent_provider: provider,
+        provider_account: account,
+        model: job.model,
+        effort_level: job.effort_level
+      )
+    end
     StepDispatcher.refresh_default_workflow_agent_provider!(workflow)
   end
 

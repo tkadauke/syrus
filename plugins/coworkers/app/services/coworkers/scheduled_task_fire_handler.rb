@@ -45,6 +45,8 @@ module Coworkers
     end
 
     def launch_job(coworker:, prompt:, target_date:, catch_up_remaining:)
+      return unless coworker.state == "active"
+
       job = Syrus::Host::Jobs.create!(
         user: task.user,
         repository: task.repository,

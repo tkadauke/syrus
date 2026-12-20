@@ -40,12 +40,13 @@ module DesignDocs
     def unarchive_update?
       actor_kind == "user" &&
         design_doc.state == "archived" &&
-        attributes.keys == [ :state ] &&
+        attributes.except(:base_revision).keys == [ :state ] &&
         attributes[:state] == "draft" &&
         DesignDocPolicy.new(user, design_doc).unarchive?
     end
 
     def apply_unarchive_update
+      verify_base_revision!
       design_doc.update!(state: "draft")
       Result.new(design_doc: design_doc.reload, version: nil, suggestion: nil, mode: "canonical")
     end
@@ -78,7 +79,7 @@ module DesignDocs
     end
 
     def apply_canonical_update
-      verify_base_revision! if attributes.key?(:base_revision)
+      verify_base_revision!
       permitted = attributes.slice(:title, :visibility, :state)
       if attributes.key?(:markdown)
         next_markdown = canonical_markdown_value
@@ -107,8 +108,7 @@ module DesignDocs
 
     def verify_base_revision!
       base_revision = attributes[:base_revision].presence
-      return unless base_revision
-      return if ActiveSupport::SecurityUtils.secure_compare(base_revision, design_doc.canonical_revision)
+      return if base_revision && ActiveSupport::SecurityUtils.secure_compare(base_revision, design_doc.canonical_revision)
 
       raise RevisionConflict, "The design doc changed since this draft was loaded. Reload the latest revision and retry your edit."
     end

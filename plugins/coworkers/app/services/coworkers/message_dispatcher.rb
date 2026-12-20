@@ -17,11 +17,14 @@ class Coworkers::MessageDispatcher
   end
 
   def call
-    Coworkers::OperationLock.with(receiver, wait: 30) { dispatch }
+    Coworkers::OperationLock.with_many([ sender, receiver ], wait: 30) do
+      sender.reload
+      receiver.reload
+      dispatch
+    end
   end
 
   def dispatch
-    receiver.reload
     return refused("coworkers must have the same owner") unless sender.owner_user_id == receiver.owner_user_id
     return refused("a coworker cannot message itself") if sender.id == receiver.id
     return refused("@#{receiver.handle} is #{receiver.state} and cannot receive messages") unless receiver.state == "active"

@@ -118,6 +118,20 @@ RSpec.describe ChatQueuedMessagePromoter do
       expect(result).to be false
     end
 
+    it "preserves pending content when a plugin blocks queue promotion" do
+      gate = Class.new do
+        def self.allow_chat_queue_promotion?(chat_session:) = false
+      end
+      allow(Syrus::Plugin::ChatIntegration).to receive(:contributions)
+        .with(:queue_promotion_gates).and_return([ gate ])
+      queued = enqueue_message("keep this pending")
+
+      expect(described_class.deliver_one_if_idle!(chat)).to be false
+
+      expect(queued.reload.delivered_at).to be_nil
+      expect(chat.messages).to be_empty
+    end
+
     it "promotes the oldest queued message when the session is idle" do
       enqueue_message("pending message")
 

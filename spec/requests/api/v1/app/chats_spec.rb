@@ -2665,6 +2665,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(body["bookmarks"]).to eq([])
     expect(body["agent_questions"]).to contain_exactly(include(
       "id" => question.id,
+      "chat_scoped_event_id" => nil,
       "questions" => [ { "question" => "Which path?", "options" => [ "Fast", "Careful" ], "multiple" => false } ],
       "app_answer_path" => "/api/v1/app/chats/#{chat.id}/agent_questions/#{question.id}/answer"
     ))

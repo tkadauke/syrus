@@ -527,7 +527,8 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     expect {
       patch "/api/v1/app/design_docs/#{doc.id}", params: {
         design_doc: {
-          markdown: "v2"
+          markdown: "v2",
+          base_revision: doc.canonical_revision
         }
       }
     }.not_to change(DesignDocVersion, :count)
@@ -562,7 +563,7 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
       }
       sign_in_as(owner)
 
-      patch "/api/v1/app/design_docs/#{doc.id}", params: { design_doc: { markdown: candidate, checkpoint: true } }
+      patch "/api/v1/app/design_docs/#{doc.id}", params: { design_doc: { markdown: candidate, checkpoint: true, base_revision: doc.canonical_revision } }
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.dig("error", "code")).to eq("validation_failed")
@@ -587,7 +588,8 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     expect {
       patch "/api/v1/app/design_docs/#{doc.id}", params: {
         design_doc: {
-          state: "archived"
+          state: "archived",
+          base_revision: doc.canonical_revision
         }
       }
     }.not_to change(DesignDoc, :count)
@@ -622,7 +624,8 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
 
     patch "/api/v1/app/design_docs/#{doc.id}", params: {
       design_doc: {
-        state: "draft"
+        state: "draft",
+        base_revision: doc.canonical_revision
       }
     }
 
@@ -633,9 +636,31 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
 
     doc.update!(state: "archived")
     patch "/api/v1/app/design_docs/#{doc.id}", params: {
+      design_doc: { state: "draft" }
+    }
+
+    expect(response).to have_http_status(:conflict)
+    expect(parse_body.dig("error", "code")).to eq("revision_conflict")
+    expect(doc.reload.state).to eq("archived")
+
+    stale_revision = doc.canonical_revision
+    doc.update!(title: "Changed while archived")
+    patch "/api/v1/app/design_docs/#{doc.id}", params: {
       design_doc: {
         state: "draft",
-        markdown: "Unexpected rewrite"
+        base_revision: stale_revision
+      }
+    }
+
+    expect(response).to have_http_status(:conflict)
+    expect(parse_body.dig("error", "code")).to eq("revision_conflict")
+    expect(doc.reload.state).to eq("archived")
+
+    patch "/api/v1/app/design_docs/#{doc.id}", params: {
+      design_doc: {
+        state: "draft",
+        markdown: "Unexpected rewrite",
+        base_revision: doc.canonical_revision
       }
     }
 
@@ -681,7 +706,8 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
       patch "/api/v1/app/design_docs/#{doc.id}", params: {
         design_doc: {
           checkpoint: true,
-          change_summary: "Revise body"
+          change_summary: "Revise body",
+          base_revision: doc.canonical_revision
         }
       }
     }.to change(DesignDocVersion, :count).by(1)
@@ -709,7 +735,8 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
       patch "/api/v1/app/design_docs/#{doc.id}", params: {
         design_doc: {
           markdown: "Alpha beta gamma",
-          change_summary: "No visible changes"
+          change_summary: "No visible changes",
+          base_revision: doc.canonical_revision
         }
       }
     }.not_to change(DesignDocVersion, :count)
@@ -735,7 +762,8 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
       design_doc: {
         markdown: "Intro Alpha **beta** gamma",
         change_summary: "Format keyword",
-        checkpoint: true
+        checkpoint: true,
+        base_revision: doc.canonical_revision
       }
     }
 
@@ -795,7 +823,7 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     end
     sign_in_as(owner)
 
-    patch "/api/v1/app/design_docs/#{doc.id}", params: { design_doc: { markdown: candidate } }
+    patch "/api/v1/app/design_docs/#{doc.id}", params: { design_doc: { markdown: candidate, base_revision: doc.canonical_revision } }
 
     expect(response).to have_http_status(:ok)
     expect(DesignDocs::AnchorMarkers.strip(doc.reload.markdown)).to eq(candidate)
@@ -831,7 +859,7 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     ).suggestion
     sign_in_as(owner)
 
-    patch "/api/v1/app/design_docs/#{doc.id}", params: { design_doc: { markdown: "Alpha replacement middle Omega" } }
+    patch "/api/v1/app/design_docs/#{doc.id}", params: { design_doc: { markdown: "Alpha replacement middle Omega", base_revision: doc.canonical_revision } }
 
     expect(response).to have_http_status(:ok)
     expect(lost.reload).to have_attributes(state: "stale", conflict_reason: /could not be placed unambiguously/)
@@ -852,7 +880,7 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     doc.update_column(:updated_at, untouched_at)
     sign_in_as(owner)
 
-    patch "/api/v1/app/design_docs/#{doc.id}", params: { design_doc: { markdown: candidate } }
+    patch "/api/v1/app/design_docs/#{doc.id}", params: { design_doc: { markdown: candidate, base_revision: doc.canonical_revision } }
 
     expect(response).to have_http_status(:ok)
     expect(doc.reload).to have_attributes(markdown: stored, updated_at: untouched_at)
@@ -1836,7 +1864,7 @@ RSpec.describe "API: /api/v1/app/design_docs", type: :request do
     sign_in_as(owner)
 
     patch "/api/v1/app/design_docs/#{doc.id}", params: {
-      design_doc: { title: "Current title" }
+      design_doc: { title: "Current title", base_revision: doc.canonical_revision }
     }
     expect(response).to have_http_status(:ok)
 

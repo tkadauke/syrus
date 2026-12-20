@@ -44,13 +44,15 @@ shown under **Settings → Connected Platforms** on the account being connected.
 ## Account linking
 
 Linking uses the same signed-token flow as other platform-delivery plugins:
-the web UI issues a linking token (`Rails.application.message_verifier
-(:platform_linking)`), and `Discord::PlatformConfig#instructions` tells the
-user to DM `/link <token>` to the Syrus bot. `Discord::GatewayConnectionJob
-#handle_linking` verifies the token, resolves the `User`, and creates/updates
-a `PlatformIdentity` (`platform: "discord"`, keyed on the Discord user's
-numeric `external_id`) with `linked_at` stamped — then confirms over DM. An
-invalid or expired token gets a DM telling the user to generate a new one.
+the web UI issues a platform-specific token, and
+`Discord::PlatformConfig#instructions` tells the user to DM `/link <token>` to
+the Syrus bot. The token expires after 15 minutes, can be used only once, and
+is accepted only by Discord. `Discord::GatewayConnectionJob#handle_linking`
+consumes it and links the Discord user's numeric `external_id` to the Syrus
+user that requested it, then confirms over DM. An invalid, expired, previously
+used, or wrong-platform token is refused. A Discord identity already linked to
+another Syrus user is not moved: that user must disconnect it before a fresh
+token can link it elsewhere.
 
 ## Inbound: Gateway connection
 

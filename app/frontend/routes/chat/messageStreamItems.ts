@@ -41,6 +41,7 @@ export function renderItemKey(item: ChatStreamItem) {
   if (item.type === "timestamp") return `timestamp-${item.fullDatetime}`
   if (item.type === "day_divider") return `day-divider-${item.date}`
   if (item.type === "message") return `message-${item.id}`
+  if (item.type === "scoped_event_audit") return `scoped-event-${item.event.id}`
 
   return `tool-${item.calls[0]?.message_id ?? item.tool}`
 }
@@ -51,6 +52,7 @@ export function chatStreamItemsSignature(items: ChatStreamItem[]) {
       if (item.type === "timestamp") return `${renderItemKey(item)}:${item.time}`
       if (item.type === "day_divider") return `${renderItemKey(item)}:${item.label}`
       if (item.type === "message") return `${renderItemKey(item)}:${item.text.length}`
+      if (item.type === "scoped_event_audit") return `${renderItemKey(item)}:${item.event.disposition}:${item.items.length}`
 
       return `${renderItemKey(item)}:${item.calls.map((call) => `${call.message_id}:${call.result_body.length}`).join(",")}`
     })

@@ -20,6 +20,7 @@ module Syrus
       chat_workspace_lifecycle
       chat_turn_lifecycle
       chat_turn_finalizer
+      chat_queue_promotion_gate
       source_control_provider
       artifact_renderer
       grader_failure_summarizer
@@ -96,6 +97,7 @@ module Syrus
       chat_workspace_lifecycle: "Prepares and cleans up plugin-owned resources attached to a chat workspace.",
       chat_turn_lifecycle: "Observes or augments documented lifecycle stages around each interactive chat turn.",
       chat_turn_finalizer: "Performs plugin-owned finalization after a chat turn has produced its result.",
+      chat_queue_promotion_gate: "May prevent a queued chat message from being promoted while plugin-owned state makes the chat inactive.",
       source_control_provider: "Implements repository-host operations such as issues, pull requests, reviews, and credentials for one source-control service.",
       artifact_renderer: "Turns a supported workflow artifact into a bounded human-readable representation.",
       grader_failure_summarizer: "Converts provider-specific grader failures into concise normalized explanations.",
@@ -160,6 +162,7 @@ module Syrus
       chat_workspace_lifecycle: -> { Syrus::Plugin::ChatWorkspaceLifecycle },
       chat_turn_lifecycle: -> { Syrus::Plugin::ChatTurnLifecycle },
       chat_turn_finalizer:     -> { Syrus::Plugin::ChatTurnFinalizer },
+      chat_queue_promotion_gate: -> { Syrus::Plugin::ChatQueuePromotionGate },
       source_control_provider: -> { Syrus::Plugin::SourceControlProvider },
       artifact_renderer:       -> { Syrus::Plugin::ArtifactRenderer },
       grader_failure_summarizer: -> { Syrus::Plugin::GraderFailureSummarizer },

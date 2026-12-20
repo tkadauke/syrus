@@ -68,6 +68,7 @@ module App
       @bridge_threads_by_id = {}
       @chat_titles_by_id = {}
       @pending_action_outcomes = {}
+      @scoped_event_presentations = {}
     end
 
     def messages(messages)
@@ -80,6 +81,7 @@ module App
       preload_mentionables(records)
       preload_chat_shell_commands(records)
       preload_cross_chat_bridges(records)
+      preload_scoped_event_presentations(records)
       payloads = records.map { |message| message_json(message) }
       payloads = ChatPayloadContributions.message_payload(messages: records, payloads: payloads)
       presentations = ChatIdentityContributions.message_presentations(messages: records)
@@ -252,8 +254,39 @@ module App
       end
       bridge = cross_chat_bridge_json(message)
       payload[:cross_chat_bridge] = bridge if bridge
+      payload[:scoped_event_turn] = @scoped_event_presentations[message.chat_scoped_event_id] if message.chat_scoped_event_id
 
       payload
+    end
+
+    def preload_scoped_event_presentations(messages)
+      event_ids = messages.filter_map(&:chat_scoped_event_id).uniq
+      return if event_ids.empty?
+
+      events = ChatScopedEvent.where(id: event_ids).includes(:job, :epic).index_by(&:id)
+      @scoped_event_presentations = events.transform_values { |event| scoped_event_presentation(event) }
+    end
+
+    def scoped_event_presentation(event)
+      subject = if event.job
+        { kind: "job", id: event.job_id, label: event.job.slug, path: "/jobs/#{event.job_id}" }
+      elsif event.epic
+        { kind: "epic", id: event.epic_id, label: event.epic.slug, path: "/epics/#{event.epic_id}" }
+      elsif event.payload["workflow_id"].present?
+        workflow_id = event.payload["workflow_id"].to_i
+        job_id = event.payload["job_id"].presence
+        path = job_id ? "/jobs/#{job_id}?tab=workflows#workflow-#{workflow_id}" : "/admin/workflows/#{workflow_id}"
+        workflow_label = "WF-#{workflow_id}"
+        { kind: "workflow", id: workflow_id, label: workflow_label, path: path }
+      end
+      {
+        id: event.id,
+        disposition: event.delivery_state.in?(%w[pending enqueued]) ? "active" : event.delivery_state,
+        dismissal_reason: event.dismissal_reason,
+        subject: subject,
+        created_at: event.created_at&.iso8601,
+        dismissed_at: event.dismissed_at&.iso8601
+      }
     end
 
     def payload_content(message)

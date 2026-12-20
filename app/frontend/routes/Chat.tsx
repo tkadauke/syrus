@@ -176,11 +176,18 @@ import {
   replaceProposalInMessages
 } from "./chat/messageStreamItems"
 import { PROPOSAL_UPDATED_EVENT, type ProposalUpdatedDetail } from "../lib/appEvents"
-import { createChatRenderCache, injectTemporalMarkers, renderChatMessages } from "./chat/streamBuilders"
+import { collapseDismissedScopedEventTurns, createChatRenderCache, injectTemporalMarkers, renderChatMessages } from "./chat/streamBuilders"
 import { useMarkedRender } from "../lib/performanceMarkers"
 import type { MobileChatTab, WorkspaceTab } from "./chat/workspaceTabs"
 import { hasTabAttention, useWorkspaceTabAttention, workspaceTabBadge, type TabAttentionMap } from "./chat/workspaceTabAttention"
-import { countIncomingVisibleMessages, isAgentActive, isLowPrioritySystemMessage, retryTextByMessageId } from "./chat/messageDisplay"
+import {
+  countIncomingVisibleMessages,
+  formatMessageTimestamp,
+  formatMessageTimestampExact,
+  isAgentActive,
+  isLowPrioritySystemMessage,
+  retryTextByMessageId
+} from "./chat/messageDisplay"
 import {
   availableWorkspaceTabs,
   clampWorkspaceWidth,
@@ -704,6 +711,65 @@ function chatRenderMarkerMetadata(messages: ChatMessageItem[], renderedRows: num
   }
 }
 
+function ScopedEventAuditRow({ event, prefix, children }: { event: NonNullable<ChatMessageItem["scoped_event_turn"]>; prefix: string; children: ReactNode }) {
+  const { t } = useT("chat")
+  const { user: timeZone } = useTimeZones()
+  const [expanded, setExpanded] = useState(false)
+  const subject = event.subject
+  const timestamp = event.created_at ? formatMessageTimestamp(event.created_at, timeZone) : null
+
+  return (
+    <section
+      className="min-w-0 rounded-lg border border-gray-200 bg-gray-50/70 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-300"
+      data-testid={`scoped-event-audit-${event.id}`}
+    >
+      <button
+        aria-controls={`scoped-event-details-${event.id}`}
+        aria-expanded={expanded}
+        className="flex min-h-10 w-full min-w-0 items-center gap-2 overflow-hidden px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        onClick={() => setExpanded((value) => !value)}
+        type="button"
+      >
+        <ChevronIcon className={`h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? "rotate-90" : ""}`} />
+        <span className="shrink-0 font-medium">{t("scoped_event_audit.automation")}</span>
+        <span aria-hidden="true" className="shrink-0">
+          ·
+        </span>
+        <span className="min-w-0 truncate">
+          {subject ? (
+            <Link className="font-medium text-brand hover:underline" onClick={(event) => event.stopPropagation()} to={`${prefix}${subject.path}`}>
+              {t("scoped_event_audit.subject_checked", { subject: subject.label })}
+            </Link>
+          ) : (
+            t("scoped_event_audit.generic_checked")
+          )}
+        </span>
+        <span aria-hidden="true" className="shrink-0">
+          ·
+        </span>
+        <span className="shrink-0">{t("scoped_event_audit.no_update_needed")}</span>
+        {timestamp ? (
+          <time
+            className="ml-auto shrink-0 text-xs text-gray-400 dark:text-gray-500"
+            dateTime={event.created_at ?? undefined}
+            title={formatMessageTimestampExact(event.created_at!, timeZone)}
+          >
+            {timestamp}
+          </time>
+        ) : null}
+      </button>
+      {expanded ? (
+        <div className="space-y-4 border-t border-gray-200 p-3 dark:border-gray-700" id={`scoped-event-details-${event.id}`}>
+          {children}
+          <div className="rounded-md bg-gray-100 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+            <span className="font-medium">{t("scoped_event_audit.dismissal_reason")}</span> {event.dismissal_reason || t("scoped_event_audit.no_reason")}
+          </div>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
 function MessageStream({
   bookmarkTarget,
   contextFindOpenerRef,
@@ -756,11 +822,21 @@ function MessageStream({
   const lastAutoSelectedFindSignatureRef = useRef<string | null>(null)
   const renderCacheRef = useRef(createChatRenderCache())
   const displayedMessages = useMemo(() => mergeChatMessages(olderMessages, payload.messages), [olderMessages, payload.messages])
-  const displayedItems = useMemo(() => renderChatMessages(displayedMessages, renderCacheRef.current), [displayedMessages])
   const agentQuestions = payload.agent_questions || []
-  const hiddenSystemMessageCount = useMemo(() => displayedItems.filter(isLowPrioritySystemMessage).length, [displayedItems])
+  const activeQuestionEventIds = useMemo(
+    () => new Set(agentQuestions.flatMap((question) => (question.chat_scoped_event_id ? [question.chat_scoped_event_id] : []))),
+    [agentQuestions]
+  )
+  const displayedItems = useMemo(
+    () => collapseDismissedScopedEventTurns(displayedMessages, renderChatMessages(displayedMessages, renderCacheRef.current), activeQuestionEventIds),
+    [activeQuestionEventIds, displayedMessages]
+  )
+  const hiddenSystemMessageCount = useMemo(
+    () => displayedItems.filter((item) => item.type !== "scoped_event_audit" && isLowPrioritySystemMessage(item)).length,
+    [displayedItems]
+  )
   const visibleItems = useMemo(
-    () => (showSystemMessages ? displayedItems : displayedItems.filter((item) => !isLowPrioritySystemMessage(item))),
+    () => (showSystemMessages ? displayedItems : displayedItems.filter((item) => item.type === "scoped_event_audit" || !isLowPrioritySystemMessage(item))),
     [displayedItems, showSystemMessages]
   )
   const streamItems = useMemo(() => injectTemporalMarkers(visibleItems, userTimeZone), [visibleItems, userTimeZone])
@@ -1233,6 +1309,30 @@ function MessageStream({
               <MessageTimestamp fullDatetime={item.fullDatetime} key={renderItemKey(item)} time={item.time} />
             ) : item.type === "day_divider" ? (
               <DayDivider date={item.date} key={renderItemKey(item)} label={item.label} />
+            ) : item.type === "scoped_event_audit" ? (
+              <ScopedEventAuditRow event={item.event} key={renderItemKey(item)} prefix={prefix}>
+                {item.items.map((original) =>
+                  original.type === "tool_group" ? (
+                    <SharedMessageRenderer compact key={renderItemKey(original)}>
+                      <ToolGroup chatMedia={toolCardMedia.data} chatSessionId={payload.chat.id} item={original} payload={payload} />
+                    </SharedMessageRenderer>
+                  ) : (
+                    <ChatMessage
+                      animateIn={false}
+                      item={original}
+                      key={renderItemKey(original)}
+                      payload={payload}
+                      prefix={prefix}
+                      queryKey={queryKey}
+                      retryText={retryTextMap.get(original.id) ?? null}
+                      retrying={retryTurn.isPending}
+                      onNotice={onNotice}
+                      onRetry={retryMessage}
+                      onSelectWorkspaceTab={onSelectWorkspaceTab}
+                    />
+                  )
+                )}
+              </ScopedEventAuditRow>
             ) : item.type === "tool_group" ? (
               <SharedMessageRenderer compact key={renderItemKey(item)}>
                 <ToolGroup chatMedia={toolCardMedia.data} chatSessionId={payload.chat.id} item={item} payload={payload} />
@@ -2715,8 +2815,11 @@ function LocalDaemonBanner({ payload }: { payload: ChatPayload }) {
     )
   }
 
+  const notConnectedPanelClassName =
+    "rounded border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+
   return (
-    <section className="rounded border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+    <section className={notConnectedPanelClassName}>
       <div className="font-semibold">{t("local_daemon_not_connected_title")}</div>
       <p className="mt-1">{t(isDesktop ? "local_daemon_not_connected_body" : "local_daemon_not_connected_mobile_body")}</p>
       {isDesktop ? (

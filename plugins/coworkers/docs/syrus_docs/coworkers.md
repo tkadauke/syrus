@@ -567,6 +567,17 @@ in the chat sidebar. Each coworker's main chat acts as a collapsed folder for
 its side chats; expanding it shows the configured number of chats at first,
 with controls to show more or fewer. Assistant messages use the coworker's
 avatar and color.
+
+Owners can archive a coworker to take it offline without deleting its identity
+or data. Archival is refused only while a chat turn or background run is
+executing; queued messages remain inspectable, queued background work is
+cancelled, schedules are paused, conversations are archived, and the runtime
+environment is disabled. The archived view retains the coworker's handle,
+avatar, grants, chats, workspace, schedules, and audit history. Restoring moves
+the coworker to **Paused** and restores conversation access, but does not resume
+schedules or automatically run queued content. The owner must explicitly
+resume the coworker and any schedules after inspection.
+
 Coworker chats carry a named badge in global search, chat search, and the
 agent-facing chat search tool. The shared chat filter offers each of the
 current user's coworkers plus Syrus, where Syrus means a chat without a

@@ -31,7 +31,8 @@ import {
   renameCoworkerConversation,
   archiveCoworkerConversation,
   deleteCoworkerConversation,
-  deleteCoworker,
+  archiveCoworker,
+  restoreCoworker,
   fetchCoworkerOptions,
   fetchCoworkerTab,
   fetchCoworkerActivity,
@@ -83,6 +84,8 @@ function CoworkerList() {
     mutationFn: acknowledgeProvisioningCleanup,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["coworkers"] })
   })
+  const [view, setView] = useState<"current" | "archived">("current")
+  const visibleCoworkers = query.data?.coworkers.filter((coworker) => (view === "archived") === (coworker.state === "archived")) || []
   return (
     <Page.Root gutter="responsive" size="wide">
       <Page.Header className="flex items-center justify-between">
@@ -121,12 +124,21 @@ function CoworkerList() {
         </section>
       ) : null}
       {query.data ? (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <CoworkerCard coworker={query.data.syrus} prefix={prefix} />
-          {query.data.coworkers.map((coworker) => (
-            <CoworkerCard coworker={coworker} prefix={prefix} key={coworker.id} />
-          ))}
-        </div>
+        <>
+          <div className="mb-4 flex gap-2" role="group" aria-label={t("archive.view_label")}>
+            {(["current", "archived"] as const).map((option) => (
+              <button className={buttonClasses(view === option ? "primary" : "secondary", "sm")} key={option} onClick={() => setView(option)}>
+                {t(`archive.views.${option}`)}
+              </button>
+            ))}
+          </div>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {view === "current" ? <CoworkerCard coworker={query.data.syrus} prefix={prefix} /> : null}
+            {visibleCoworkers.map((coworker) => (
+              <CoworkerCard coworker={coworker} prefix={prefix} key={coworker.id} />
+            ))}
+          </div>
+        </>
       ) : null}
     </Page.Root>
   )
@@ -517,22 +529,21 @@ function CoworkerPage({ id }: { id: string }) {
       {!["chat", "capabilities", "autonomy", "approvals", "schedule", "workspace", "environment", "activity"].includes(tab) ? (
         <PanelMessage>{t("coming_later")}</PanelMessage>
       ) : null}
-      <DeleteCoworkerDangerZone coworker={coworker} />
+      <CoworkerArchiveActions coworker={coworker} />
     </Page.Root>
   )
 }
 
 type DeleteBlocker = { kind: string; id: number; path?: string }
 
-function DeleteCoworkerDangerZone({ coworker }: { coworker: CoworkerDetail }) {
+function CoworkerArchiveActions({ coworker }: { coworker: CoworkerDetail }) {
   const { t } = useT("coworkers")
   const navigate = useNavigate()
   const prefix = usePrefix()
   const [open, setOpen] = useState(false)
-  const [confirmation, setConfirmation] = useState("")
   const [blockers, setBlockers] = useState<DeleteBlocker[]>([])
   const mutation = useMutation({
-    mutationFn: () => deleteCoworker(String(coworker.id)),
+    mutationFn: () => archiveCoworker(String(coworker.id)),
     onSuccess: () => navigate(`${prefix}/coworkers`),
     onError: (error) => {
       if (error instanceof ApiError && error.code === "coworker_busy") {
@@ -541,35 +552,47 @@ function DeleteCoworkerDangerZone({ coworker }: { coworker: CoworkerDetail }) {
       }
     }
   })
+  const restore = useMutation({
+    mutationFn: () => restoreCoworker(String(coworker.id)),
+    onSuccess: () => window.location.reload()
+  })
+  if (coworker.state === "archived")
+    return (
+      <section className="mt-10 rounded border border-border bg-surface p-5" aria-label={t("archive.title")}>
+        <h2 className="font-semibold">{t("archive.archived_title")}</h2>
+        <p className="mt-1 text-sm text-text-secondary">{t("archive.restore_summary")}</p>
+        <button className="mt-4 rounded bg-brand px-3 py-2 text-sm font-medium text-white" disabled={restore.isPending} onClick={() => restore.mutate()}>
+          {t("archive.restore")}
+        </button>
+      </section>
+    )
   return (
-    <section className="mt-10 rounded border border-danger bg-surface p-5" aria-label={t("delete.title")}>
-      <h2 className="font-semibold text-danger">{t("delete.title")}</h2>
-      <p className="mt-1 text-sm text-text-secondary">{t("delete.summary")}</p>
-      <button className="mt-4 rounded bg-danger px-3 py-2 text-sm font-medium text-white" onClick={() => setOpen(true)}>
-        {t("delete.action")}
+    <section className="mt-10 rounded border border-border bg-surface p-5" aria-label={t("archive.title")}>
+      <h2 className="font-semibold">{t("archive.title")}</h2>
+      <p className="mt-1 text-sm text-text-secondary">{t("archive.summary")}</p>
+      <button className="mt-4 rounded bg-brand px-3 py-2 text-sm font-medium text-white" onClick={() => setOpen(true)}>
+        {t("archive.action")}
       </button>
       {open ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="delete-coworker-title"
+          aria-labelledby="archive-coworker-title"
         >
           <div className="w-full max-w-lg rounded bg-surface p-5 shadow-xl">
-            <h2 className="text-lg font-semibold" id="delete-coworker-title">
-              {t("delete.confirm_title", { handle: coworker.handle })}
+            <h2 className="text-lg font-semibold" id="archive-coworker-title">
+              {t("archive.confirm_title", { handle: coworker.handle })}
             </h2>
-            <p className="mt-2 text-sm text-text-secondary">{t("delete.consequences")}</p>
-            <label className="mt-4 block text-sm font-medium">
-              {t("delete.type_handle", { handle: coworker.handle })}
-              <Input className="mt-1" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoFocus />
-            </label>
+            <p className="mt-2 text-sm text-text-secondary">{t("archive.consequences")}</p>
             {blockers.length ? (
               <div className="mt-4 rounded border border-warning bg-warning-surface p-3">
-                <div className="font-medium">{t("delete.busy")}</div>
+                <div className="font-medium">{t("archive.busy")}</div>
                 <ul className="mt-2 list-disc pl-5 text-sm">
                   {blockers.map((blocker) => (
-                    <li key={`${blocker.kind}-${blocker.id}`}>{t(`delete.blockers.${blocker.kind}`, { id: blocker.id })}</li>
+                    <li key={`${blocker.kind}-${blocker.id}`}>
+                      <Link to={withRoutePrefix(blocker.path || "#", prefix)}>{t(`archive.blockers.${blocker.kind}`, { id: blocker.id })}</Link>
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -577,14 +600,14 @@ function DeleteCoworkerDangerZone({ coworker }: { coworker: CoworkerDetail }) {
             {mutation.isError && !blockers.length ? <PanelMessage>{mutation.error.message}</PanelMessage> : null}
             <div className="mt-5 flex justify-end gap-2">
               <button className="rounded border border-border px-3 py-2 text-sm" onClick={() => setOpen(false)}>
-                {t("delete.cancel")}
+                {t("archive.cancel")}
               </button>
               <button
                 className="rounded bg-danger px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-                disabled={confirmation !== coworker.handle || mutation.isPending}
+                disabled={mutation.isPending}
                 onClick={() => mutation.mutate()}
               >
-                {t("delete.confirm")}
+                {t("archive.confirm")}
               </button>
             </div>
           </div>
