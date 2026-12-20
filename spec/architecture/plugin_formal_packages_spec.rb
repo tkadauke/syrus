@@ -115,6 +115,12 @@ RSpec.describe "Plugin formal packages" do
     Dir.glob(root.join("plugins/*/formal/coverage.json")).sort.each do |file|
       plugin = JSON.parse(File.read(file))
       name = Pathname.new(file).parent.parent.basename.to_s
+      item_files = Dir.glob(Pathname.new(file).parent.join("coverage/items/*.json")).sort
+      split_items = item_files.map { |path| JSON.parse(File.read(path)) }
+      item_files.zip(split_items).each do |path, item|
+        problems << "#{name}: item file #{path} does not match its id" unless item["id"] == File.basename(path, ".json")
+      end
+      plugin["items"] = plugin.fetch("items", []) + split_items
       own_areas = plugin.fetch("areas", []).map { |area| area["id"] }
       problems += (own_areas & seen_areas).map { |id| "#{name}: area #{id} already exists" }
       plugin.fetch("items", []).each do |item|

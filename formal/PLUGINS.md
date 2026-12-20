@@ -28,7 +28,8 @@ plugins/<name>/formal/
   <Name>Model.lean     the package root, importing its modules
   <Name>Model/*.lean   the models
   mirrors/*.yml        one manifest per model for the code it mirrors
-  coverage.json        this plugin's area on the coverage page
+  coverage.json        this plugin's existing areas, items and open questions
+  coverage/items/      one file per new coverage item
   fixtures/            conformance fixtures, if the plugin has any
 ```
 

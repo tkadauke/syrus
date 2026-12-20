@@ -8,23 +8,6 @@
   ],
   "items": [
     {
-      "id": "coworker-autonomous-approval-safe",
-      "area": "coworkers",
-      "title": "Autonomous approvals stay within budget and bind to the reviewed HEAD",
-      "kind": "property",
-      "issue_kinds": [],
-      "classifiers": [],
-      "class": "a",
-      "safety_or_liveness": "safety",
-      "producer": "concurrent autonomous approvals or an implementation advance after review",
-      "prod_applied": 0,
-      "prod_skipped": 0,
-      "simulator": [],
-      "status": "done",
-      "done_by": "CoworkersModel/AutonomousApproval.lean",
-      "notes": "approvals_never_exceed_budget and every_approval_is_of_its_verdict_head prove the property for every finite schedule of two callers and arbitrary HEAD/revision advances. before_unlocked_budget_oversubscribes and before_unfenced_command_approves_new_head retain the reachable counterexamples for the former Ruby shapes. Assumes database row locks serialize reservation and command persistence; the interleaving conformance spec exercises the real Ruby boundaries."
-    },
-    {
       "id": "coworker-deletion-safe",
       "area": "coworkers",
       "title": "Deleted coworkers never act again and archived chats keep their identity",
