@@ -1,0 +1,36 @@
+models:
+- model: ScheduledTasksModel/PileupOwnership.lean
+  conformance:
+    mode: none
+    reason: side_effect
+    note: The decision is an ActiveRecord relational selection across Jobs and occurrences,
+      including SQL scopes and timestamp ordering, rather than a pure function with
+      a small serialized input. The paired regression examples in scheduled_task_fire_spec
+      exercise owned, unlinked, adopted and re-pointed Jobs through the real query.
+      The Lean theorem is over an arbitrary Job, so it covers collections of every
+      size without a bound.
+  mirrors:
+  - path: app/models/scheduled_tasks/task.rb
+    owner: Task
+    method: has_open_pr?
+    sha: 234f87eda0a86330
+  - path: app/models/scheduled_tasks/task.rb
+    owner: Task
+    method: open_pr_jobs
+    sha: a489bf5120a0c433
+  - path: app/services/scheduled_tasks/fire.rb
+    owner: Fire
+    method: close_prior_open_prs
+    sha: 2e85743cf9337539
+  - path: app/services/scheduled_tasks/pr_pileup_policies/skip_policy.rb
+    owner: SkipPolicy
+    method: check_pileup
+    sha: fd82caa8a7de6608
+  - path: app/services/scheduled_tasks/pr_pileup_policies/pile_policy.rb
+    owner: PilePolicy
+    method: check_pileup
+    sha: 31ff4786a9a3ab83
+  - path: app/services/scheduled_tasks/pr_pileup_policies/replace_policy.rb
+    owner: ReplacePolicy
+    method: check_pileup
+    sha: 473d0918cb7c109c

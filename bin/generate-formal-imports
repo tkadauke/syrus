@@ -1,0 +1,16 @@
+#!/usr/bin/env ruby
+# Generates the core Lean library root from the model files, removing the
+# package import list as a shared edit point.
+root = File.expand_path("..", __dir__)
+models = Dir.glob("formal/SyrusModel/**/*.lean", base: root).sort.reject { |path| path == "formal/SyrusModel/Oracle/Main.lean" }
+generated = models.map { |path| "import #{path.delete_prefix('formal/').delete_suffix('.lean').tr('/', '.')}\n" }.join
+target = File.join(root, "formal/SyrusModel.lean")
+
+if ARGV == [ "--write" ]
+  File.write(target, generated)
+elsif ARGV.empty?
+  abort "formal/SyrusModel.lean is stale; run bin/generate-formal-imports --write" unless File.read(target) == generated
+  puts "formal/SyrusModel.lean includes every model."
+else
+  abort "usage: bin/generate-formal-imports [--write]"
+end

@@ -1,0 +1,26 @@
+{
+  "id": "epic-blocked-job-releasable",
+  "area": "epics",
+  "title": "A Job stays blocked by its Epic although the Epic now releases it",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "releasable_epic_blocked_job"
+  ],
+  "classifiers": [
+    "classify_releasable_epic_blocked_jobs"
+  ],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "Epic#unblock_child_jobs! runs on some Epic/Job events (epic.rb:131, 396, 586; job.rb:1856-1866) but not on every input change of releases_jobs_for_execution?",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "epic_dependency_waits_for_upstream_epic",
+    "happy_path_two_epic_dependency_lands",
+    "happy_path_job_with_epic_dependency_lands",
+    "cross_epic_approved_parent_waits_for_merge"
+  ],
+  "status": "done",
+  "done_by": "M27",
+  "notes": "Missed wakeup; better to make blocked_by_epic a derived predicate so it cannot drift. Production (read-only): no releasable_epic_blocked_job repairs in the retained history. M27: every input except the early-execution flag has a wake-up; the reconciler classifier uses the identical predicate and auto-repairs, so a missed wake-up resolves within one pass."
+}

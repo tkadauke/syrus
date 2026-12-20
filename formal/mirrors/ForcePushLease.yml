@@ -1,0 +1,50 @@
+models:
+- model: ForcePushLease.lean
+  mirrors:
+  - path: app/services/steps/force_push.rb
+    owner: ForcePush
+    method: publication_lease
+    sha: 638265a8d4bbabf7
+  - path: app/services/steps/stack_force_push.rb
+    owner: StackForcePush
+    method: force_with_lease_arg
+    sha: db902e403c934705
+  - path: app/services/auto_rebase.rb
+    owner: AutoRebase
+    method: force_with_lease_arg
+    sha: 63027f72e67d7ab8
+  - path: app/services/steps/merge_train_step.rb
+    owner: MergeTrainStep
+    method: integration_push_lease_args
+    sha: da6365feaa9a66e3
+  - path: app/services/steps/pr_open.rb
+    owner: PrOpen
+    method: publication_push_args
+    sha: 441b6957a6e16aac
+  - path: app/services/steps/external_pr_merge.rb
+    owner: ExternalPrMerge
+    method: push_force_with_lease!
+    sha: eb61b08701c36887
+  - path: app/services/branch_divergence_recovery.rb
+    owner: BranchDivergenceRecovery
+    method: push_from_workspace!
+    sha: 023e0611c7904b06
+  - path: app/services/steps/merge_train_step.rb
+    owner: MergeTrainStep
+    method: remote_integration_branch_sha
+    sha: 9f8b88dd1d5b04fd
+  - path: app/services/steps/merge_train_step.rb
+    owner: MergeTrainStep
+    method: protected_integration_head?
+    sha: 11f2c0cad343f2d5
+  - path: app/services/steps/force_push.rb
+    owner: ForcePush
+    method: current_remote_sha
+    sha: af627228fe6bb086
+  conformance:
+    mode: none
+    reason: external_service
+    note: The decision modelled (`accepts`) is git's own force-with-lease check, already
+      pinned against real git by spec/lib/git_force_with_lease_semantics_spec.rb;
+      the Ruby only builds lease arguments, so there is no Ruby decision for an oracle
+      to compare.

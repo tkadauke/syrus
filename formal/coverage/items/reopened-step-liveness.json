@@ -1,0 +1,17 @@
+{
+  "id": "reopened-step-liveness",
+  "area": "workflow",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "title": "A reopened Step waiting for its Run is flagged by exactly one reconciler check once its own resume is overdue",
+  "producer": "WorkEngine::Reconciler.reopened_awaiting_run_at; Reconciler#classify_queued_steps_without_runs; RepairExecutor ResumeQueuedStep",
+  "done_by": "F119 (Lead L13)",
+  "notes": "ReopenedStepLiveness.lean: before_strands, after_live, after_exclusive, resume_agrees."
+}

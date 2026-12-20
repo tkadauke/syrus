@@ -1,0 +1,20 @@
+models:
+- model: UnknownKindHandback.lean
+  mirrors:
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: hand_back_unknown_step_kind?
+    sha: 8173eba7405da144
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: step_kind_provided_here?
+    sha: f14292ca6c35a89d
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    constant: UNKNOWN_KIND_HANDBACK_LIMIT
+    sha: 78c2ee1542604586
+  conformance:
+    mode: pending
+    note: Stateful over a sequence of claims by capable and incapable workers; simulator
+      scenarios running RunJob with and without the step kind registered would compare
+      the outcome with `run 0` at the real limit.

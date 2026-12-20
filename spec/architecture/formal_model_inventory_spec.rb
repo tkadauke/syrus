@@ -19,9 +19,10 @@ RSpec.describe "Formal model inventory" do
   pending_ceiling = 64
 
   it "names every Lean model in a mirrors.yml, or declares it infrastructure" do
-    missing = manifests.flat_map do |manifest|
-      named = entries.select { |entry| entry.manifest == manifest }.map(&:model)
-      infrastructure = Syrus::FormalMirrors.infrastructure(root, manifest).map { |item| item["path"] }
+    missing = manifests.uniq(&:models_dir).flat_map do |manifest|
+      package_manifests = manifests.select { |candidate| candidate.models_dir == manifest.models_dir }
+      named = entries.select { |entry| entry.manifest.models_dir == manifest.models_dir }.map(&:model)
+      infrastructure = package_manifests.flat_map { |candidate| Syrus::FormalMirrors.infrastructure(root, candidate) }.map { |item| item["path"] }
       (Syrus::FormalMirrors.model_files(root, manifest) - named - infrastructure).map { |file| "#{manifest.models_dir}/#{file}" }
     end
 
@@ -34,9 +35,10 @@ RSpec.describe "Formal model inventory" do
   end
 
   it "declares only existing infrastructure, each with a note, and none of it also a model" do
-    bad = manifests.flat_map do |manifest|
-      named = entries.select { |entry| entry.manifest == manifest }.map(&:model)
-      Syrus::FormalMirrors.infrastructure(root, manifest).filter_map do |item|
+    bad = manifests.uniq(&:models_dir).flat_map do |manifest|
+      package_manifests = manifests.select { |candidate| candidate.models_dir == manifest.models_dir }
+      named = entries.select { |entry| entry.manifest.models_dir == manifest.models_dir }.map(&:model)
+      package_manifests.flat_map { |candidate| Syrus::FormalMirrors.infrastructure(root, candidate) }.filter_map do |item|
         path = "#{manifest.models_dir}/#{item['path']}"
         next "#{path} does not exist" unless root.join(path).file?
         next "#{path} has no note" if item["note"].to_s.strip.empty?

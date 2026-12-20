@@ -1,0 +1,25 @@
+models:
+- model: ExecutionFence.lean
+  mirrors:
+  - path: app/services/steps/base.rb
+    owner: Base
+    method: ensure_run_still_active!
+    sha: 78f27373e40ae88e
+  - path: app/services/steps/base.rb
+    owner: Base
+    method: ensure_still_owned!
+    sha: b173487111ba25dd
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: acquire_run_execution!
+    sha: c8567d9559774721
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: claim_queued_run!
+    sha: 59524255dc43dc89
+  conformance:
+    mode: pending
+    note: The checkpoint is a pure decision over (row state, row attempt, claimed
+      attempt); a fixture could compare passesAfter with whether ensure_still_owned!
+      raises. The claim side (attempt + 1 per claim, requeue keeps it) needs simulator
+      scenarios of claim, requeue and reclaim.

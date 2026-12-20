@@ -1,0 +1,24 @@
+models:
+- model: ScopedDelivery.lean
+  mirrors:
+  - path: app/channels/job_channel.rb
+    owner: JobChannel
+    method: subscribed
+    sha: bcd78a3d2dd6d2e3
+  - path: app/channels/job_channel.rb
+    owner: JobChannel
+    method: deliver
+    sha: dad1636118e4497e
+  - path: app/channels/job_channel.rb
+    owner: JobChannel
+    method: still_visible?
+    sha: b12804462c12edf9
+  - path: app/channels/job_channel.rb
+    owner: JobChannel
+    constant: VISIBILITY_RECHECK_INTERVAL
+    sha: e3e23d30ab93d6c3
+  conformance:
+    mode: pending
+    note: Stateful over a tick timeline; a channel spec with time travel that broadcasts
+      at the model's message ticks and revokes access at revokedAt would compare the
+      transmitted ticks with `run`.

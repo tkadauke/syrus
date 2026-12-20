@@ -1,0 +1,23 @@
+{
+  "id": "waiting-intent-with-active-unit",
+  "area": "ownership",
+  "title": "A waiting WorkIntent whose gates now pass still has an active WorkUnit",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "waiting_work_intent_with_active_unit"
+  ],
+  "classifiers": [
+    "classify_waiting_work_intents_with_active_units"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "WorkIntents::JobWakeup parks a dependent intent while the Launcher's unit exists (deliberate); only a stale wait is abnormal",
+  "prod_applied": 2801,
+  "prod_skipped": 1,
+  "simulator": [
+    "waiting_intent_with_active_unit"
+  ],
+  "status": "done",
+  "done_by": "F1",
+  "notes": "Was 70% of all production repairs: the reconciler and JobWakeup oscillated forever on justified dependency waits. Fixed by skipping waits whose gates still fail; Agreement.after_converges proves convergence."
+}

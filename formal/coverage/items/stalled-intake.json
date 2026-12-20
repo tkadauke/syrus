@@ -1,0 +1,23 @@
+{
+  "id": "stalled-intake",
+  "area": "job-state",
+  "title": "A Job stays in triaging because its classification job vanished",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "stalled_classifier_pending_job"
+  ],
+  "classifiers": [
+    "classify_stalled_classifier_pending_jobs"
+  ],
+  "class": "c",
+  "safety_or_liveness": "liveness",
+  "producer": "lost ClassifyIssueJob queue job",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "stalled_intake_reclassifies"
+  ],
+  "status": "done",
+  "done_by": "M36",
+  "notes": "Lost-token fault; prove bounded retries via the attempt cap rather than prevention. M36: real classifier runs are capped by MAX_CLASSIFIER_ATTEMPTS; lost-token re-enqueues are uncapped but serialized by limits_concurrency and no-ops once classified. Refinement noted: stamp the enqueue time so a slow (not lost) classification is re-enqueued once per threshold, not every pass."
+}

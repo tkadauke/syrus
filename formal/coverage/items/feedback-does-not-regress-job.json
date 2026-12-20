@@ -1,0 +1,22 @@
+{
+  "id": "feedback-does-not-regress-job",
+  "area": "job-state",
+  "title": "Feedback and repair Workflows on an existing Job never regress its state",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PollAllPullRequestsJob follow-up workflows, ci_failure / respond / rebase kinds",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "ci_failure_repair",
+    "pr_review_feedback_repair",
+    "remote_moved_push_rebases",
+    "superseded_ci_repair_base_resolves"
+  ],
+  "status": "done",
+  "done_by": "F87",
+  "notes": "F87: a follow-up failure with no changes closed a Job with an open PR as no_changes (counted as landed by dependents). Fixed; proved in FollowUpFailure.lean."
+}

@@ -1,0 +1,17 @@
+{
+  "id": "cli-checkout-safety",
+  "area": "cli",
+  "title": "syrus checkout never destroys local work",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "checkoutJobBranch, checkoutPlainBranch, backupLocalBranchIfNeeded",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M23 (NY23 open)",
+  "notes": "Dirty trees are refused; diverged local branches are backed up before any reset or branch -f; plain branches only fast-forward. Open: post-checkout hooks run commands authored in the checked-out branch (NY23)."
+}

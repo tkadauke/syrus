@@ -1,0 +1,22 @@
+models:
+- model: LifecycleOrder.lean
+  mirrors:
+  - path: app/jobs/plugin_lifecycle_job.rb
+    owner: PluginLifecycleJob
+    method: perform
+    sha: 5c82e144b77d5041
+  - path: app/jobs/plugin_lifecycle_job.rb
+    owner: PluginLifecycleJob
+    method: stale?
+    sha: 3e7701f06454e0b3
+  - path: app/jobs/plugin_tick_job.rb
+    owner: PluginTickJob
+    method: perform
+    sha: 8910ea242502ece3
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The property quantifies over every order in which the queue runs lifecycle
+      jobs against later toggles; the Ruby side is the guard alone, and the reorderings
+      are queue scheduling that no fixture or simulator scenario can enumerate. stale?
+      itself is pinned by specs.

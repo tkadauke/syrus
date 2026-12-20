@@ -1,0 +1,23 @@
+models:
+- model: ChannelIsolation.lean
+  mirrors:
+  - path: desktop/electron/channel.ts
+    function: stackIdentity
+    sha: ffbc8b249eea11ae
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: wipeBackendStack
+    sha: 1e424672104d195c
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: wipeStack
+    sha: d3ce3ef84eeead17
+  - path: desktop/electron/channel.ts
+    function: tagChannel
+    sha: 192e9ab2e7a6b3ed
+  - path: desktop/electron/installer/imageCleanup.ts
+    function: supersededSyrusImages
+    sha: 7c1ce84938c41ea4
+  conformance:
+    mode: pending
+    note: A check would compare resources/targets with stackIdentity's output and
+      uninstall.sh's derived targets for both channels. uninstall.sh's channel table
+      is shell and cannot be mirrored.

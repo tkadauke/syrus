@@ -1,0 +1,17 @@
+{
+  "id": "isolated-repro-dismissal",
+  "area": "concurrency",
+  "title": "An agent cannot get a reproducing test failure dismissed by retrying its isolated repro",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M126, F249 (IsolatedRepro.lean)",
+  "notes": "Per NY60 (A), F249: any same-SHA attempt that reproduced keeps the failure, so retries cannot launder it (IsolatedRepro.any_rule_never_dismisses_reproduced; latest_rule_launders is the old rule). Conformance fixture over every attempt sequence up to four."
+}

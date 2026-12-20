@@ -1,0 +1,17 @@
+{
+  "id": "plugin-optional-dependencies",
+  "area": "plugin-host",
+  "title": "Optional dependency absence never disables the dependent plugin",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PluginHealth, PluginLoader, PluginDependencyGraph",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M13",
+  "notes": "All three follow hard edges only; pinned by plugin_health, plugin_loader and plugin_dependency_graph specs."
+}
