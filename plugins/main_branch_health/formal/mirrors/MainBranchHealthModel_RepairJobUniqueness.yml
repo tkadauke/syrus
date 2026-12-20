@@ -1,0 +1,63 @@
+models:
+- model: MainBranchHealthModel/RepairJobUniqueness.lean
+  conformance:
+    mode: interleaving
+    spec: spec/services/main_health_changed_service_spec.rb
+    domain: >-
+      For one repository, the model covers zero or one initially live repair Job,
+      any number of callers, and every finite interleaving of lookup, create, and
+      Job closure. The Ruby spec forces two real service instances to pause at
+      blocking_fix_job, the lookup immediately inside the repository lock, and
+      verifies that both callers return the one committed Job. All automatic,
+      operator, poll, grader, and repair-closure entry points converge on this
+      same locked method. Health and evidence guards may suppress creation and
+      are outside the domain; Job states are abstracted to live or not live.
+  mirrors:
+  - path: app/services/main_health_changed_service.rb
+    owner: MainHealthChangedService
+    method: self.ensure_repair_job!
+    sha: b9fc8f78c0e5b672
+  - path: app/services/main_health_changed_service.rb
+    owner: MainHealthChangedService
+    method: on_health_change!
+    sha: 0ef786066aa97ff1
+  - path: app/services/main_health_changed_service.rb
+    owner: MainHealthChangedService
+    method: ensure_repair_job!
+    sha: 4c4347a60e66bebd
+  - path: app/services/main_health_changed_service.rb
+    owner: MainHealthChangedService
+    method: ensure_repair_job_under_lock!
+    sha: d3c1b311e0fb2ba4
+  - path: app/models/main_branch_health/repository_state.rb
+    owner: RepositoryState
+    method: self.with_repository_lock
+    sha: 3b21dbe649919328
+  - path: app/jobs/poll_main_branch_health_job.rb
+    owner: PollMainBranchHealthJob
+    method: poll_branch
+    sha: 71c55a0610b711c4
+  - path: app/jobs/poll_main_branch_health_job.rb
+    owner: PollMainBranchHealthJob
+    method: update_default_branch_summary!
+    sha: 1297f097457087f3
+  - path: app/services/workflows/main_grader.rb
+    owner: MainGrader
+    method: self.update_grader_health!
+    sha: ba6980001d977c3e
+  - path: app/services/main_branch_health/base_branch_health_provider.rb
+    owner: BaseBranchHealthProvider
+    method: self.repair_job_closed
+    sha: 6c04299c8f54a856
+  - path: app/services/main_branch_health/base_branch_health_provider.rb
+    owner: BaseBranchHealthProvider
+    method: self.ensure_repair!
+    sha: 07610d97d9e18432
+  - path: app/services/main_branch_health/base_branch_health_provider.rb
+    owner: BaseBranchHealthProvider
+    method: self.health_changed!
+    sha: 54b4457cd48ea2d4
+  - path: app/controllers/api/v1/app/main_branch_health_controller.rb
+    owner: MainBranchHealthController
+    method: repair
+    sha: 8c2e063a7ed18624
