@@ -73,7 +73,7 @@ Changing policy does not silently clear an existing pause. Use **Resume landing*
 
 Landing failures are either deferrals or rejections. Deferrals keep approval and retry after transient infrastructure, stale-base, preparation, or start-blocker conditions. Genuine validation failures return work to implemented and clear approval. The recorded explanation and stable failure code make the decision auditable.
 
-A failed Job keeps its approval so a landing that could not start can be restored to `approved`. Retrying a failed Job starts a new attempt and withdraws that approval: the Job returns to `implemented` and needs approving again before it lands. Syrus never re-approves a Job from an approval it no longer holds.
+A failed Job keeps its approval so a landing that could not start can be restored to `approved`. That restoration requires a prior successful publication for the PR's current HEAD, including satisfied required-review gates for that exact commit; a passing check result or an older publication of the same branch is not enough. Retrying a failed Job starts a new attempt and withdraws that approval: the Job returns to `implemented` and needs approving again before it lands. Syrus never re-approves a Job from an approval it no longer holds.
 
 A landing that cannot place a step on any live worker, including a worker that fails an environment check the step needs, keeps its approval and waits in `approved` (`waiting_for_capable_worker`) until a capable worker is live. It is not relaunched in the meantime.
 
