@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { createPortal } from "react-dom"
 import { Link, useNavigate } from "react-router-dom"
 import { useT } from "../hooks/useT"
 import { type ConnectionEvent, useConnectionContext } from "../lib/connectionContext"
@@ -9,7 +10,7 @@ import { noticePopoverSurfaceClass } from "./noticeStyles"
 import { RelativeTimestamp } from "./RelativeTimestamp"
 import { surfaceClasses } from "./ui"
 
-export function ConnectionStatusButton({ prefix, onNavigate }: { prefix: string; onNavigate?: () => void }) {
+export function ConnectionStatusButton({ prefix, onNavigate, portalPopover = false }: { prefix: string; onNavigate?: () => void; portalPopover?: boolean }) {
   const { t } = useT("nav")
   const connection = useConnectionContext()
   const [open, setOpen] = useState(false)
@@ -34,8 +35,14 @@ export function ConnectionStatusButton({ prefix, onNavigate }: { prefix: string;
     )
   }
 
+  const popover = open ? (
+    <div className={noticePopoverSurfaceClass(portalPopover ? "fixed left-auto right-4 top-16" : "")} ref={portalPopover ? panelRef : undefined}>
+      <ConnectionStatusPanel />
+    </div>
+  ) : null
+
   return (
-    <div className="relative" ref={panelRef}>
+    <div className="relative" ref={portalPopover ? undefined : panelRef}>
       <button
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -47,11 +54,7 @@ export function ConnectionStatusButton({ prefix, onNavigate }: { prefix: string;
         <ConnectionIcon />
         <StatusDot status={connection.status} />
       </button>
-      {open ? (
-        <div className={noticePopoverSurfaceClass()}>
-          <ConnectionStatusPanel />
-        </div>
-      ) : null}
+      {portalPopover && popover ? createPortal(popover, document.body) : popover}
     </div>
   )
 }
