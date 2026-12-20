@@ -116,6 +116,16 @@ class Coworkers::Coworker < Syrus::Host::Record
       evidence: authorization.fetch("evidence", {}), guardrail_outcomes: authorization.fetch("guardrail_outcomes", {})
     )
   end
+  def release_job_autonomy_reservation!(authorization:)
+    reservation_id = authorization.dig("evidence", "reservation_id")
+    return unless reservation_id
+
+    Permissions::CoworkerAudit.record!(
+      "coworker_job_autonomy_reservation_released", owner: owner_user, coworker: self,
+      reservation_id:, repository_id: authorization.fetch("repository_id"),
+      autonomous_action: authorization.fetch("tool_name")
+    )
+  end
   def record_job_autonomy_shadow!(authorization:, pending_action:)
     job_autonomy_shadow_decisions.create!(
       permission_rule_id: authorization.fetch("rule_id"), repository_id: authorization.fetch("repository_id"),
