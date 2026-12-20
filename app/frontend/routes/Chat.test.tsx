@@ -25,7 +25,7 @@ import { asExcalidrawElements, VALID_EXCALIDRAW_TYPES } from "./chat/whiteboardS
 import { __resetDraftAttachmentsForTests, getDraftAttachments, setDraftAttachments } from "./chat/attachmentDraftStore"
 import { __resetInFlightComposerDraftsForTests } from "./chat/inFlightComposerDraftStore"
 import { setSlugReferenceRegistryForTests, type SlugReferenceRegistryEntry } from "../lib/slugReferenceRegistry"
-import type { ChatPayload } from "../api/chats"
+import type { ChatPayload, ChatScopedEventTurn } from "../api/chats"
 
 const actionCableSubscriptions: Array<{
   params: Record<string, string | number>
@@ -3078,7 +3078,7 @@ describe("dismissed scoped event audit rows", () => {
   })
 
   it("reactively collapses a live turn and preserves manual expansion across unrelated updates", async () => {
-    const event = {
+    const event: ChatScopedEventTurn & { created_at: string } = {
       id: 41,
       disposition: "active",
       dismissal_reason: null,
