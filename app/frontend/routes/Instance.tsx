@@ -20,14 +20,29 @@ export default function InstanceRoute() {
         <Page.Description>{t("instance.description")}</Page.Description>
       </Page.Header>
       <Section.Root>
-        <Section.Header><Section.Title>{t("app_name")}</Section.Title></Section.Header>
+        <Section.Header>
+          <Section.Title>{t("app_name")}</Section.Title>
+        </Section.Header>
         <Section.Body>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-text-muted">{t("instance.version")}</dt><dd className="font-medium text-text-primary">{app?.version || t("instance.development")}</dd></div>
-            <div><dt className="text-text-muted">{t("instance.revision")}</dt><dd className="break-all font-mono text-text-primary">{app?.revision || t("loading")}</dd></div>
-            {app?.built_at ? <div><dt className="text-text-muted">{t("instance.built_at")}</dt><dd className="text-text-primary">{new Date(app.built_at).toLocaleString()}</dd></div> : null}
+            <div>
+              <dt className="text-text-muted">{t("instance.version")}</dt>
+              <dd className="font-medium text-text-primary">{app?.version || t("instance.development")}</dd>
+            </div>
+            <div>
+              <dt className="text-text-muted">{t("instance.revision")}</dt>
+              <dd className="break-all font-mono text-text-primary">{app?.revision || t("loading")}</dd>
+            </div>
+            {app?.built_at ? (
+              <div>
+                <dt className="text-text-muted">{t("instance.built_at")}</dt>
+                <dd className="text-text-primary">{new Date(app.built_at).toLocaleString()}</dd>
+              </div>
+            ) : null}
           </dl>
-          <Text className="mt-4" muted>{t("instance.identity_note")}</Text>
+          <Text className="mt-4" muted>
+            {t("instance.identity_note")}
+          </Text>
         </Section.Body>
       </Section.Root>
       <PluginUiSlot panels={slots.data?.panels} />
