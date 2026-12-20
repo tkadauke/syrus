@@ -643,7 +643,7 @@ RSpec.describe PreviewService do
       env = create_env(state: "running", port: 28_009)
       original_service = described_class.new
       child = original_service.send(
-        :spawn_app, "#{RbConfig.ruby} -e 'sleep 10'", workspace_path, 28_009, env
+        :spawn_app, "sleep 10", workspace_path, 28_009, env
       )
       restarted_service = described_class.new
       restarted_service.send(:restore_managed_children!)
