@@ -19,26 +19,36 @@ def identityTable : List (Identity × String) :=
   [(.app, "app"), (.ownerPat, "owner_pat"), (.unavailable, "unavailable")]
 instance : ToJson Identity := ⟨enumToJson identityTable⟩
 
+def routeTable : List (Route × String) :=
+  [(.capturedApp, "captured_app"),
+   (.capturedOwnerPat, "captured_owner_pat"),
+   (.appToOwnerPatFallback, "app_to_owner_pat_fallback"),
+   (.patApiAppPreference, "pat_api_app_preference"),
+   (.unavailable, "unavailable")]
+instance : ToJson Route := ⟨enumToJson routeTable⟩
+
 deriving instance ToJson, FromJson for Input
 
 structure Output where
   identity : Identity
+  route : Route
   mode_after : GithubCredentialIdentity.Mode
   deriving ToJson
 
 def answer (i : Input) : Output :=
-  { identity := select i, mode_after := modeAfter (select i) i.mode }
+  { identity := (select i).identity,
+    route := (select i).route,
+    mode_after := modeAfter (select i) i.mode }
 
 def cases : List Input :=
   modeTable.flatMap fun (mode, _) => operationTable.flatMap fun (operation, _) =>
     [true, false].flatMap fun appActive => [true, false].flatMap fun appSucceeds =>
-      [true, false].filterMap fun ownerPat =>
-        if mode = .pat && !ownerPat then none
-        else some ⟨mode, operation, appActive, appSucceeds, ownerPat⟩
+      [true, false].map fun ownerPat =>
+        ⟨mode, operation, appActive, appSucceeds, ownerPat⟩
 
 def model : Model := Model.ofFn "github_credential_identity" .fixture answer cases
 
-#guard cases.length == 24
+#guard cases.length == 32
 #guard cases.all fun i => (answer i).mode_after == i.mode
 
 end GithubCredentialIdentityOracle

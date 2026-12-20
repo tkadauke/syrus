@@ -3,14 +3,14 @@ require "rails_helper"
 # Conformance for GithubCredentialIdentity.select. Each fixture row drives the
 # real factories: `api` calls GithubClient.for, `authorship` calls
 # GithubClient.for_authorship, and a failed App token mint exercises the PAT
-# fallback. PAT-mode rows always have an owner PAT because Job creation cannot
-# capture PAT mode without one; an App captured earlier may later be inactive.
+# fallback. Captured credentials may later disappear, so the fixture includes
+# both PAT removal and an App captured earlier becoming inactive.
 RSpec.describe "GitHub credential identity model conformance" do
   cases = FormalConformance.cases("github_credential_identity")
 
   it "covers every reachable selection input" do
-    expect(cases.length).to eq(24)
-    expect(cases).to all(satisfy { |entry| entry["mode"] == "app" || entry["ownerPat"] })
+    expect(cases.length).to eq(32)
+    expect(cases).to include(include("mode" => "pat", "ownerPat" => false))
   end
 
   cases.each do |example|
@@ -39,10 +39,21 @@ RSpec.describe "GitHub credential identity model conformance" do
 
       identity = client.auth_source == :installation ? "app" : "owner_pat"
       expect(identity).to eq(example.fetch("identity"))
+      expect(selection_route(example, identity)).to eq(example.fetch("route"))
       expect(job.reload.credential_mode).to eq(example.fetch("mode_after"))
     rescue ArgumentError, Octokit::Unauthorized, Octokit::NotFound
       expect(example.fetch("identity")).to eq("unavailable")
+      expect(example.fetch("route")).to eq("unavailable")
       expect(job.reload.credential_mode).to eq(example.fetch("mode_after"))
     end
+  end
+
+  def selection_route(example, identity)
+    return "unavailable" if identity == "unavailable"
+    return "captured_app" if identity == "app" && example.fetch("mode") == "app"
+    return "pat_api_app_preference" if identity == "app"
+    return "captured_owner_pat" if example.fetch("mode") == "pat"
+
+    "app_to_owner_pat_fallback"
   end
 end
