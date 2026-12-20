@@ -63,6 +63,17 @@ RSpec.describe ReapOrphanedSpawnedProcessesJob do
     expect(pidless.outcome).to eq("orphaned")
   end
 
+  it "does not finalize a digest-pinned agent whose pid could not be recorded" do
+    digest = "sha256:#{'a' * 64}"
+    pidless = fixture(hostname: "live-pod-abc", pid: nil, started_at: 2.minutes.ago,
+                      resource_attribution: { "runtime_image_digest" => digest })
+    stub_live_hosts("live-pod-abc")
+
+    described_class.perform_now
+
+    expect(pidless.reload).to be_running
+  end
+
   it "finalizes rows from a previous worker process on a live hostname" do
     old = fixture(hostname: "live-pod-abc", pid: 1234, started_at: 10.minutes.ago)
     fresh_started_at = 5.minutes.ago

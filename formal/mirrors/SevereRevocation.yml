@@ -1,0 +1,47 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: SevereRevocation.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/severe_revocation_conformance_spec.rb
+    domain: One digest-pinned agent registration/launch, one severe revocation with
+      the terminate policy enabled, one pid persistence attempt that may fail, one
+      pidless-reaper pass, and kill polling. Registration and revocation are atomic
+      transitions because both lock the matching RuntimeImage rows; the spec forces
+      both serial orders through real ProcessRunner registration and Revocation calls,
+      and runs revocation beside the real pidless reaper. OS spawn, signal delivery,
+      non-agent and unpinned processes, standard revocation, a policy that allows
+      running turns to finish, other orphan-reaper phases, database unavailability,
+      and more than one digest or process are outside the domain.
+  mirrors:
+  - path: app/services/runtime_images/revocation.rb
+    owner: Revocation
+    method: revoke_and_request_termination!
+    sha: 675baaadfffa78c3
+  - path: app/services/runtime_images/revocation.rb
+    owner: Revocation
+    method: assert_launchable!
+    sha: 969d129b33222cec
+  - path: app/services/runtime_images/revocation.rb
+    owner: Revocation
+    method: request_termination
+    sha: 803e2775a03dc8d1
+  - path: app/services/runtime_images/revocation.rb
+    owner: Revocation
+    method: terminate_running_turns?
+    sha: 11e887eeff700135
+  - path: app/services/process_runner.rb
+    owner: ProcessRunner
+    method: register_spawned_process
+    sha: 01d04537fcfa9bca
+  - path: app/services/process_runner.rb
+    owner: ProcessRunner
+    method: update_pid!
+    sha: 16b6ad1c5247b836
+  - path: app/jobs/reap_orphaned_spawned_processes_job.rb
+    owner: ReapOrphanedSpawnedProcessesJob
+    method: reap_pidless_processes
+    sha: e7a13356b3f0428f
