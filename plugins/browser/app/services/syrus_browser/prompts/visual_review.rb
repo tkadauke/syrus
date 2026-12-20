@@ -321,6 +321,20 @@ module SyrusBrowser::Prompts
       TEXT
     end
 
+    # A browser Runtime Session listed above already runs the app from this
+    # checkout. Starting a second copy there breaks the first (the start
+    # script rebuilds the assets it serves), so the reviewer is told the app is
+    # up and start_preview hands back that running app.
+    def preview_start_instruction
+      if @runtime_targets.any? { |target| target["provider"] == "browser" }
+        "use the app this review's Browser Runtime Session already started. Call `start_preview` to get " \
+          "its URL: it returns the running app rather than starting another. Never start the app again " \
+          "on a different port, and do not call `stop_preview` to reset it."
+      else
+        "call `start_preview` to boot the affected project preview."
+      end
+    end
+
     def preview_project_selection_instruction
       if @preview_projects.one?
         "Call `start_preview` without project_id to use this single affected project, or pass its project_id explicitly."
@@ -339,7 +353,7 @@ module SyrusBrowser::Prompts
            template, or asset change) versus purely backend/invisible (e.g. internal refactors, docs,
            tests, non-UI config). If it isn't visually testable, call `submit_visual_review` with
            verdict "skipped" and a short reason, and stop — do not start a preview.
-        2. If it is visually testable, call `start_preview` to boot the affected project preview.
+        2. If it is visually testable, #{preview_start_instruction}
            If multiple affected preview projects are listed above, choose the relevant project_id
            for the area you are testing. If the documented seed data above doesn't cover the feature
            under test, you may run additional ad hoc seed commands yourself via your normal shell

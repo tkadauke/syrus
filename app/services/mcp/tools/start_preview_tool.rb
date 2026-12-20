@@ -48,6 +48,9 @@ module Mcp::Tools
         return Mcp::Tools.invalid("no workflow workspace found") unless workspace_path
 
         project_id = resolve_project_id(run, project_id)
+        running = runtime_session_preview(run, workspace_path, project_id)
+        return running_preview_response(running, project_id) if running
+
         result = PreviewProcessLauncher.new(workspace_path, project_id: project_id, run: run).launch!(
           key: preview_key(run, project_id),
           port: port,
@@ -74,6 +77,44 @@ module Mcp::Tools
         workflow = step.workflow
         return nil unless workflow
         WorkflowWorkspace.path_for(workflow).to_s
+      end
+
+      # The app a Runtime Session of this Run already serves from the
+      # same checkout. Visual review starts one before the reviewer runs, and
+      # a second preview launched in that workspace cannot work: the start
+      # script rebuilds the assets the running server is serving and Rails
+      # refuses a second server on the same pid file, so the original preview
+      # was left on its loading screen and the review was reported blocked.
+      # The session lives in another process, so the record is the source of
+      # truth, and a port nothing listens on any more means it is gone.
+      def runtime_session_preview(run, workspace_path, project_id)
+        return nil unless workspace_root_project?(run, project_id)
+
+        run.runtime_sessions.active.where(workspace_ref: workspace_path).order(:id).find do |session|
+          url = session.metadata.to_h["url"].presence
+          port = session.metadata.to_h["port"]
+          url && port && !TcpPortAvailability.available?(port)
+        end
+      end
+
+      def workspace_root_project?(run, project_id)
+        return true if project_id.blank?
+
+        projects = Array(run.step&.workflow&.artifact("visual_review_preview_projects"))
+        project = projects.find { |candidate| candidate["id"] == project_id }
+        project.nil? || project["path"].to_s.delete_prefix("./").delete_suffix("/").in?(["", "."])
+      end
+
+      def running_preview_response(session, project_id)
+        metadata = session.metadata.to_h
+        MCP::Tool::Response.new([{
+          type: "text",
+          text: JSON.generate({
+            url: metadata["url"], pid: metadata["pid"], project_id: project_id.presence,
+            runtime_session: session.display_name,
+            note: "This review's Runtime Session already runs this app; use this URL. Do not start it on another port."
+          }.compact)
+        }])
       end
 
       def resolve_project_id(run, requested_project_id)
