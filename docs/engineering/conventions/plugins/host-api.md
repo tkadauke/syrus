@@ -383,7 +383,7 @@ Supported members:
 
 Since: `0.1.16`
 
-Reads instance-wide settings through current and named readers (discord_bot_token, max_job_failures, polling_paused?, ui_engagement_telemetry_enabled?, video_retention_days, video_storage_budget_bytes); storage and other settings are not promised. Only the listed members are supported.
+Reads instance-wide settings through current and named readers (discord_bot_token, max_job_failures, polling_paused?, repository_full_poll_interval_hours, ui_engagement_telemetry_enabled?, video_retention_days, video_storage_budget_bytes); storage and other settings are not promised. Only the listed members are supported.
 
 Supported members:
 
@@ -391,6 +391,7 @@ Supported members:
 - `discord_bot_token`
 - `max_job_failures`
 - `polling_paused?`
+- `repository_full_poll_interval_hours`
 - `ui_engagement_telemetry_enabled?`
 - `video_retention_days`
 - `video_storage_budget_bytes`
@@ -2396,6 +2397,17 @@ Supported members:
 - `Immutable`
 - `new`
 
+### `Syrus::Host::JobDependencyRecord`
+
+Since: `0.1.16`
+
+Queries Job dependency records for source-ingestion chain validation.
+
+Supported members:
+
+- `joins`
+- `where`
+
 ### `Syrus::Host::JobDiscussionChatResolver`
 
 Since: `0.1.16`
@@ -3461,6 +3473,17 @@ Supported members:
 
 - `Scope`
 - `new`
+
+### `Syrus::Host::PollInputSourceJob`
+
+Since: `0.1.16`
+
+Schedules polling and retries for plugin-contributed input sources.
+
+Supported members:
+
+- `perform_later`
+- `set`
 
 ### `Syrus::Host::PostImplementationReviewProvider`
 

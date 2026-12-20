@@ -1,0 +1,16 @@
+# The github_source plugin's issue-ingestion model. Keeping this package with
+# the plugin makes the proof disappear cleanly when the plugin is removed.
+name = "github_source_model"
+version = "0.1.0"
+defaultTargets = ["GithubSourceModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "GithubSourceModel"
+
+[[lean_exe]]
+name = "github_source_oracle"
+root = "GithubSourceModel.Oracle"

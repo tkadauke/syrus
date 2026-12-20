@@ -1,0 +1,20 @@
+models:
+- model: GithubSourceModel/IssueIngestion.lean
+  conformance:
+    mode: fixture
+    oracle: issue_ingestion
+    spec: spec/formal/issue_ingestion_conformance_spec.rb
+    domain: The model covers all six interleavings of two polls of one new ordinary
+      issue. The spec runs real plugin polls in Fibers, paused after their Job snapshot.
+      The repository row lock supplies mutual exclusion on MySQL; sequential Fibers
+      exercise the locked re-check deterministically. Epic children use the same
+      create_issue_job_once path and have a separate overlap regression spec.
+  mirrors:
+  - path: app/models/input_sources/github.rb
+    owner: Github
+    method: ingest
+    sha: 9867e65ecee6495e
+  - path: app/models/input_sources/github.rb
+    owner: Github
+    method: create_issue_job_once
+    sha: 2e98ec1ffaf0a0c2

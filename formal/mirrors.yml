@@ -1258,30 +1258,6 @@ models:
     owner: GithubClient
     method: commit_tree_sha
     sha: 8c8d846c32692463
-- model: IssueIngestion.lean
-  conformance:
-    mode: fixture
-    oracle: issue_ingestion
-    spec: spec/formal/issue_ingestion_conformance_spec.rb
-    domain: The model has two polls of one new issue with no prior Job; the spec runs
-      each as a real InputSources::Github#poll! in a Fiber, paused after latest_jobs_by_issue_number,
-      so every interleaving runs on one thread and one SQLite connection. The row
-      lock that create_issue_job_once takes is the mutual exclusion the model assumes;
-      the spec's sequential Fibers cannot test that MySQL's lock really serializes
-      two connections, which is the database's guarantee. An issue with a prior Job,
-      an issue already known as an Epic or carrying an Epic marker, one IngestPolicy
-      refuses, and one with a linked external PR are outside the model. The linked-PR
-      path creates through the same create_issue_job_once; the Epic marker paths
-      create through their own code, not this check.
-  mirrors:
-  - path: plugins/github_source/app/models/input_sources/github.rb
-    owner: Github
-    method: ingest
-    sha: 9867e65ecee6495e
-  - path: plugins/github_source/app/models/input_sources/github.rb
-    owner: Github
-    method: create_issue_job_once
-    sha: 2e98ec1ffaf0a0c2
 - model: ExecutionRouting.lean
   conformance:
     mode: fixture
@@ -3832,6 +3808,9 @@ models:
       a stubbed solid_queue snapshot would compare solid_queue_execution_live? with
       the model's after.
 infrastructure:
+- path: IssueIngestion.lean
+  note: Shared abstract locked create-once protocol specialized and mirrored by the
+    github_source and linear_source plugins; it mirrors no core Ruby method itself.
 - path: AssociationOrder.lean
   note: Models ActiveRecord's semantics (an appended order after a default order scope
     versus reorder), not a Syrus method; the 41 fixed call sites are guarded by spec/architecture/default_ordered_association_spec.rb,

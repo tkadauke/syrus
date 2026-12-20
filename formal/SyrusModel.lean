@@ -133,7 +133,6 @@ import SyrusModel.Oracle.BackfillP
 import SyrusModel.Oracle.BackfillO
 import SyrusModel.Oracle.BackfillQ
 import SyrusModel.GithubFileAnswer
-import SyrusModel.IssueIngestion
 import SyrusModel.ExecutionRouting
 import SyrusModel.VisualReviewEvidence
 import SyrusModel.EvidenceHold
@@ -143,5 +142,6 @@ import SyrusModel.IsolatedRepro
 import SyrusModel.PasswordReset
 import SyrusModel.RuntimeAbortBarrier
 import SyrusModel.RepositoryContentChain
+import SyrusModel.IssueIngestion
 import SyrusModel.Oracle.BackfillR
 import SyrusModel.RuntimeResultFence
