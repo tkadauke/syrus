@@ -52,7 +52,7 @@ module Coworkers
       return refused(reservation.fetch(:reason), rule, outcomes:) unless reservation.fetch(:reserved)
 
       Decision.new(true, rule, nil, mode, "act", outcomes,
-        evidence(name, repository, job, rule).merge(reservation.slice(:reservation_id)))
+        evidence(name, repository, job, rule).merge("reservation_id" => reservation[:reservation_id]).compact)
     end
 
     private
@@ -106,11 +106,14 @@ module Coworkers
 
     def approval_budget_usage(repository)
       events = Permissions::CoworkerAudit.events_for(coworker, since: Time.current.beginning_of_day)
+      released_reservation_ids = events.filter_map do |event|
+        event.params["reservation_id"] if event.action == "coworker_job_autonomy_reservation_released"
+      end.to_set
       reservation_ids = events.filter_map do |event|
         next unless event.action == "coworker_job_autonomy_reserved" &&
           event.params["repository_id"] == repository.id && event.params["autonomous_action"] == "approve_job"
 
-        event.id
+        event.id unless released_reservation_ids.include?(event.id)
       end
       legacy_actions = events.count do |event|
         event.action == "coworker_job_autonomy_action" && event.params["repository_id"] == repository.id &&
