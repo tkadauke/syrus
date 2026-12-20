@@ -85,6 +85,7 @@ class PluginRecord < ApplicationRecord
 
   def publish_plugin_enabled_event
     return unless enabled? && (previously_new_record? || saved_change_to_enabled?)
+    return unless Syrus::Plugin::Family.all.any? { |family| family.name == :lifecycle }
 
     manifest = Syrus::PluginRegistry.all_plugins.find { |candidate| candidate.name == name }
     Syrus::Events.publish("plugin.enabled", plugin_name: name, external: manifest.external) if manifest
