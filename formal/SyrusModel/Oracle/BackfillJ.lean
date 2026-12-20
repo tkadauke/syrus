@@ -1,4 +1,4 @@
-import SyrusModel.BuildAdmission
+import SyrusModel.BuildCapacity
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -17,7 +17,7 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
-open BuildAdmission (State Pc step)
+open BuildCapacity (State Pc step)
 
 /-! ## `build_admission`: `RuntimeImages::Builds::Orchestrator#claim` -/
 
@@ -36,7 +36,7 @@ structure BuildAdmissionOutput where
   in_flight : Nat
   deriving ToJson, FromJson
 
-def admissionInit (n : Nat) : State := { BuildAdmission.init with inFlight := n }
+def admissionInit (n : Nat) : State := { BuildCapacity.init with inFlight := n }
 
 /-- What claimer `i`'s pick does in state `s`, by the model's `step true`. -/
 def admissionEvent (s : State) (i : Nat) : String × State :=
@@ -89,7 +89,7 @@ def buildAdmission : Model :=
 -- the reachable states: from an empty pool exactly one claim is admitted, and
 -- from a full one none is.
 #guard admissionCases.all fun c => match admissionAnswer c with
-  | .ok o => o.in_flight ≤ BuildAdmission.cap && (o.events.filter (· == "admitted")).length == 1 - c.already_in_flight
+  | .ok o => o.in_flight ≤ BuildCapacity.cap && (o.events.filter (· == "admitted")).length == 1 - c.already_in_flight
   | .error _ => false
 -- The schedule that defeats the namespace locks: claimer 1 is blocked here.
 #guard (admissionAnswer ⟨0, [0, 1, 0, 0, 1, 1, 1]⟩).toOption.map (·.events) ==

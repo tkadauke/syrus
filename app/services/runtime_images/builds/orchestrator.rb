@@ -111,9 +111,14 @@ module RuntimeImages
         end
       end
 
-      def succeed(attempt, image:, now: Time.current)
+      # The optional block performs the externally visible publication while
+      # the request lock still proves this is its live attempt. A reaper must
+      # win that lock before the block starts or wait until success is durable;
+      # it can never retire an attempt in the middle of publication.
+      def succeed(attempt, image: nil, now: Time.current)
         locked(attempt) do |request, attempt|
           next request.result unless request.in_flight? && attempt.active?
+          image ||= yield if block_given?
           image.with_lock do
             raise BuildFailed.new("image #{image.digest} has no accepted verification attempt", code: "verification_incomplete") unless image.verified_candidate?
 
