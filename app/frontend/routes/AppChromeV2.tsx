@@ -1029,10 +1029,10 @@ function SidebarHeader({ collapsed, mobileDrawer, onCloseDrawer, onOpenBugReport
 
   const actions = <>
     {user ? <BugReportTriggerButton onClick={onOpenBugReport} /> : null}
-    {user ? <ConnectionStatusButton onNavigate={onCloseDrawer} prefix={prefix} /> : null}
+    {user ? <ConnectionStatusButton onNavigate={onCloseDrawer} portalPopover={mode === "overflow"} prefix={prefix} /> : null}
     {user ? <PermissionInboxDrawer onNavigate={onCloseDrawer} prefix={prefix} /> : null}
     {user ? <QuestionInboxDrawer onNavigate={onCloseDrawer} prefix={prefix} /> : null}
-    {user ? <NotificationsBell initialUnreadCount={unreadNotificationsCount} onNavigate={onCloseDrawer} prefix={prefix} /> : null}
+    {user ? <NotificationsBell initialUnreadCount={unreadNotificationsCount} onNavigate={onCloseDrawer} portalPopover={mode === "overflow"} prefix={prefix} /> : null}
   </>
 
   function invokeHiddenAction(index: number) {
