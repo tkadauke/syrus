@@ -49,7 +49,7 @@ module TestInsights
     def self.row_id_key = :test_identity_id
 
     def self.search_rows(query:, user:, limit:)
-      SearchIndex.search(query, user_id: user.id, limit: limit)
+      SearchIndex.search(query, user: user, limit: limit)
     end
 
     def self.filtered_scope(ids:, tree:, user:)
@@ -62,7 +62,10 @@ module TestInsights
     end
 
     def self.result_json(row:, user:)
-      identity = TestIdentity.includes(:repository).find_by(id: row.fetch(:test_identity_id).to_i)
+      identity = TestIdentity
+        .includes(:repository)
+        .where(repository_id: Syrus::Host::RepositoryRecord.accessible_repository_ids_for(user))
+        .find_by(id: row.fetch(:test_identity_id).to_i)
       return nil if identity.nil?
 
       {

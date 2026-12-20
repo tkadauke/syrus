@@ -117,13 +117,13 @@ class WorkflowWorkspacePruneJob < ApplicationJob
         next unless wf.finished_at < RETAIN_AFTER_SUCCESS_OR_CANCEL.ago
         n += 1 if cleanup_workflow(wf)
         if job.branch_name.present? && job.branch_deleted_at.nil?
-          begin
-            deleted = GithubClient.for(repository: job.repository, user: job.user)
-                                  .delete_branch(job.repository.slug, job.branch_name)
-            job.update_column(:branch_deleted_at, Time.current) if deleted
-          rescue => e
-            Rails.logger.warn("[WorkflowWorkspacePrune] failed to delete branch #{job.repository.slug}@#{job.branch_name}: #{e.class}: #{e.message}")
-          end
+          result = BranchCleanup::Reconciler.new(
+            repository: job.repository,
+            user: job.user,
+            branch_name: job.branch_name,
+            owner_job: job
+          ).call
+          job.update_column(:branch_deleted_at, Time.current) if result.deleted?
         end
       else
         next unless wf.finished_at < RETAIN_AFTER_FAILURE.ago

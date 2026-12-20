@@ -12,6 +12,15 @@ RSpec.describe "App API chat whiteboards", type: :request do
   def element(id) = { "id" => id, "type" => "rectangle" }
 
   describe "GET /api/v1/app/chats/:id/whiteboard" do
+    it "does not let a chat invocation token read another accessible chat", :skip_sign_in do
+      other_chat = ChatSession.create!(repository: repo, user: user)
+      token = McpInvocationContext.issue_for_app_chat(chat)
+
+      get whiteboard_path(other_chat), headers: { "Authorization" => "Bearer #{token}" }, as: :json
+
+      expect(response).to have_http_status(:not_found)
+    end
+
     it "returns the empty default state without creating a whiteboard" do
       expect {
         get whiteboard_path(chat), as: :json

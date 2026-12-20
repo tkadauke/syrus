@@ -9,6 +9,17 @@ RSpec.describe "App API local daemon sessions", type: :request do
   def daemon_session_path(chat_session) = "/api/v1/app/chats/#{chat_session.id}/local_daemon_session"
 
   describe "GET /api/v1/app/chats/:chat_id/local_daemon_session" do
+    it "does not let a chat invocation token read another accessible chat", :skip_sign_in do
+      scoped_chat = ChatSession.create!(user: user, mode: "local")
+      other_chat = ChatSession.create!(user: user, mode: "local")
+      LocalDaemonSession.create!(chat_session: other_chat, user: user)
+      token = McpInvocationContext.issue_for_app_chat(scoped_chat)
+
+      get daemon_session_path(other_chat), headers: { "Authorization" => "Bearer #{token}" }
+
+      expect(response).to have_http_status(:not_found)
+    end
+
     it "404s when no daemon session exists yet" do
       sign_in_as(user)
       chat = ChatSession.create!(user: user, mode: "local")

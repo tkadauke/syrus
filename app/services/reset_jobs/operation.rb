@@ -37,11 +37,25 @@ module ResetJobs
     end
 
     def call
-      raise ArgumentError, self.class.preflight(job) if self.class.preflight(job)
-      cancel_and_supersede!
-      remove_remote_state!
-      remove_local_state!
-      restart!
+      refuse_if_ineligible!
+
+      Job.transaction do
+        active_units = WorkUnits::Ownership.active_units_for_job(job)
+        workflows = self.class.active_workflows(job).to_a
+        runs = runs_for_reset(workflows)
+
+        # LandingQueueProcessor serializes its final admission decision on
+        # the Job row. Lock every cancellation target's lineage together in
+        # parent-first order so their cancellation APIs only re-lock rows we
+        # already hold. Keep the Job fence through every remote write.
+        Lineage.lock_all!([ job, *active_units, *workflows, *runs ])
+        refuse_if_ineligible!
+
+        cancel_and_supersede!(active_units:, workflows:, runs:)
+        remove_remote_state!
+        remove_local_state!
+        restart!
+      end
       job.reload
     end
 
@@ -49,10 +63,12 @@ module ResetJobs
 
     attr_reader :job, :user, :reason, :pending_action
 
-    def cancel_and_supersede!
-      active_units = WorkUnits::Ownership.active_units_for_job(job)
-      workflows = self.class.active_workflows(job).to_a
-      runs = runs_for_reset(workflows)
+    def refuse_if_ineligible!
+      refusal = self.class.preflight(job)
+      raise ArgumentError, refusal if refusal
+    end
+
+    def cancel_and_supersede!(active_units:, workflows:, runs:)
       job.spawned_processes.running.find_each { |process| process.request_kill!(user:) }
       workflows.each do |workflow|
         WorkUnits::WorkflowCancellation.cancel!(workflow, reason: Workflow::SUPERSEDED_BY_RESET_REASON, artifacts: reset_artifacts)
@@ -84,15 +100,9 @@ module ResetJobs
     end
 
     def restart!
-      # Epic before Job (NY40): resetting the Job refreshes its Epic. Then
-      # reloaded as with_lock would.
-      Job.transaction do
-        Lineage.lock!(job)
-        job.reload(lock: true)
-        job.update!(pr_number: nil, branch_name: nil, branch_deleted_at: Time.current,
-          closure_reason: nil, landed_sha: nil)
-        job.reset_from_scratch!
-      end
+      job.update!(pr_number: nil, branch_name: nil, branch_deleted_at: Time.current,
+        closure_reason: nil, landed_sha: nil)
+      job.reset_from_scratch!
     end
 
     def reset_artifacts

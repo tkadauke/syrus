@@ -313,19 +313,16 @@ class PollPullRequestJob < ApplicationJob
 
   # ----- pr_comment branch ------------------------------------------------
 
-  # No cap here: `last_seen_comment_at` is a strict watermark that
-  # advances past every non-Syrus-bot comment a workflow has reacted to,
-  # so repeated polls of a quiet PR enqueue zero workflows. The operator
-  # can fold 50 rounds of feedback into 50 follow-up workflows; the
-  # watermark guarantees each human comment is processed exactly once.
+  # No cap here. The timestamp is only a fetch/ingestion optimization; durable
+  # per-comment workflow ownership provides the exactly-once boundary.
   def react_to_pr_comments
     return if pending_followup?
     return if provider_circuit_open?("pr_comment")
 
     cutoff = feedback_cutoff
     all_comments = fetch_all_comments
-    new_comments = all_comments.select do |comment|
-      cutoff.nil? || (comment.created_at && comment.created_at > cutoff)
+    new_comments = comments_needing_ingestion(all_comments, cutoff: cutoff) do |comment|
+      comment.respond_to?(:path) && comment.path.present? ? "review" : "issue"
     end
     return if new_comments.empty?
 
@@ -384,10 +381,12 @@ class PollPullRequestJob < ApplicationJob
         @job.with_lock do
           @job.reload(lock: true)
           fresh_cutoff = feedback_cutoff
-          still_new = new_comments.select do |comment|
-            fresh_cutoff.nil? || (comment.created_at && comment.created_at > fresh_cutoff)
-          end
-          next if still_new.empty?
+          consumable_records = PrReviewComment.where(
+            id: qualifying_records.map(&:id),
+            qualified_for_workflow: true,
+            handling_workflow_id: nil
+          ).lock.to_a
+          next if consumable_records.empty?
 
           clear_stale_approval!
 
@@ -396,7 +395,7 @@ class PollPullRequestJob < ApplicationJob
           # run time and composes the Prompts::PrFeedback prompt itself.
           # Polling job stays ignorant of prompt internals.
           iteration = feedback_iteration_number
-          source_handle = qualifying_records.first&.github_handle
+          source_handle = consumable_records.first&.github_handle
 
           artifacts = {
             "pr_comments" => all_comments.map { |c| serialize_comment(c) },
@@ -404,7 +403,7 @@ class PollPullRequestJob < ApplicationJob
             "pr_feedback_iteration" => iteration,
             "pr_feedback_auto" => true,
             "pr_feedback_source_handle" => source_handle,
-            "pr_review_comment_ids" => qualifying_records.map(&:id)
+            "pr_review_comment_ids" => consumable_records.map(&:id)
           }
           workflow = WorkUnits::Launcher.instantiate(
             kind: "pr_comment",
@@ -412,6 +411,10 @@ class PollPullRequestJob < ApplicationJob
             artifacts: artifacts,
             agent_provider: @agent_provider
           )
+
+          consumable_records.each do |record|
+            record.mark_handling_started!(workflow: workflow, by: "auto_poll")
+          end
 
           @job.update!(last_seen_comment_at: latest) if latest && (@job.last_seen_comment_at.nil? || latest > @job.last_seen_comment_at)
         end
@@ -424,7 +427,6 @@ class PollPullRequestJob < ApplicationJob
     return unless workflow
 
     WorkUnits::Launcher.start!(workflow)
-    qualifying_records.each { |r| r.mark_handling_started!(workflow: workflow, by: "auto_poll") }
   rescue WorkUnits::Launcher::LockConflict => e
     Rails.logger.info("[PollPullRequestJob] #{@job.slug}: pr_comment already locked by WorkUnit ##{e.work_unit.id}")
   end

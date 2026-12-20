@@ -101,6 +101,36 @@ RSpec.describe ResetJobs::Operation do
     expect(RunCheckpoint.where(job:)).to be_empty
   end
 
+  it "refuses a reset that becomes ineligible before destructive work begins" do
+    job = Factories.job_with_run(user:, repository:, state: "implemented", branch_name: "syrus/landing", pr_number: 13,
+      workflow_attrs: { state: "running", trigger_kind: "auto_merge" },
+      step_attrs: { state: "running", kind: "auto_merge" },
+      run_attrs: { state: "running", trigger_kind: "auto_merge" })
+    workflow = job.workflows.sole
+    run = job.runs.sole
+    unit = attach_work_unit(workflow, state: "running", kind: "auto_merge")
+    operation = described_class.new(job:, user:, reason: "Start clean", pending_action: action)
+
+    expect(described_class.preflight(job)).to be_nil
+    allow(Lineage).to receive(:lock_all!).and_wrap_original do |original, records|
+      original.call(records)
+      job.state = "landing"
+      job.clear_changes_information
+    end
+
+    expect { operation.call }.to raise_error(ArgumentError, /landing/i)
+    expect(client).not_to have_received(:close_pull_request)
+    expect(client).not_to have_received(:delete_branch)
+    expect(client).not_to have_received(:delete_ref)
+    expect(WorkflowWorkspace).not_to have_received(:cleanup_for)
+    expect(job.reload).to have_attributes(state: "implemented", pr_number: 13, branch_name: "syrus/landing")
+    expect(workflow.reload).to be_running
+    expect(run.reload).to be_running
+    expect(unit.reload).to be_running
+    expect(workflow.artifacts.to_h).not_to include("superseded_by_reset_at")
+    expect(run.artifacts.to_h).not_to include("superseded_by_reset_at")
+  end
+
   it "returns a Job with an unsatisfied dependency to blocked without starting work" do
     prerequisite = Factories.job_record(user:, repository:, state: "failed", issue_number: 42)
     job = Factories.job_record(user:, repository:, state: "failed", issue_number: 43)

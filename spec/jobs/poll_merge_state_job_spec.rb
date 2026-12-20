@@ -50,6 +50,7 @@ RSpec.describe PollMergeStateJob, :ci_only do
     allow_any_instance_of(GithubClient).to receive(:pr_issue_comments).and_return([])
     allow_any_instance_of(GithubClient).to receive(:pr_commits).and_return([])
     allow_any_instance_of(GithubClient).to receive(:branch_head_sha).and_return("base")
+    allow_any_instance_of(GithubClient).to receive(:list_open_pull_requests).and_return([])
   end
 
   it "marks clean approved PRs approved for the landing queue" do
@@ -240,6 +241,34 @@ RSpec.describe PollMergeStateJob, :ci_only do
     expect(job.grace_period_expires_at).to be_nil
     expect(job.branch_deleted_at).to be_present
     expect(active_run.reload).to be_cancelled
+  end
+
+  it "does not delete a matching base-repository branch when a fork external PR merges" do
+    external_job = Job.create!(
+      user: user,
+      owner_user: user,
+      repository: repository,
+      kind: "external_pr",
+      state: "implemented",
+      external_pr_number: 17,
+      external_pr_fork: true,
+      branch_name: "develop",
+      issue_title: "Contributor change"
+    )
+    fork_pr = pr(merged: true, state: "closed", merge_commit_sha: "landed123")
+    fork_pr.head = OpenStruct.new(
+      repo: OpenStruct.new(full_name: "contributor/widgets"),
+      ref: "develop",
+      sha: "abc"
+    )
+    allow_any_instance_of(GithubClient).to receive(:pull_request).and_return(fork_pr)
+    delete_stub = stub_request(:delete, "https://api.github.com/repos/acme/widgets/git/refs/heads/develop")
+
+    described_class.perform_now(external_job.id)
+
+    expect(external_job.reload).to be_closed
+    expect(external_job.branch_deleted_at).to be_nil
+    expect(delete_stub).not_to have_been_requested
   end
 
   it "delays autonomous polling while the persisted rate limit is exhausted" do

@@ -27,6 +27,15 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "does not let a chat invocation token read another accessible chat", :skip_sign_in do
+    other_chat = ChatSession.create!(user: user)
+    token = McpInvocationContext.issue_for_app_chat(chat_session)
+
+    get "/api/v1/app/chats/#{other_chat.id}/job_status", headers: { "Authorization" => "Bearer #{token}" }
+
+    expect(response).to have_http_status(:not_found)
+  end
+
   context "when signed in" do
     before { sign_in_as(user) }
 

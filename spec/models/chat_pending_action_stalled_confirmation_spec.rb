@@ -48,6 +48,21 @@ RSpec.describe ChatPendingAction, "stalled confirmations" do
     end
   end
 
+  describe "#cancel!" do
+    it "does not let a cancellation from a stale instance overwrite confirmation" do
+      job = Factories.job(repository: repository)
+      action = chat_session.pending_actions.create!(action: "cancel_job", payload: { "job_id" => job.id })
+      # Load the canceller before the confirmer commits to deterministically
+      # reproduce the stale read from the racing request.
+      stale_canceller = described_class.find(action.id)
+
+      expect(action.start_confirmation!(status: "running", step: "Starting...")).to be(true)
+      expect(stale_canceller.cancel!).to be(false)
+
+      expect(action.reload).to be_confirming
+    end
+  end
+
   describe "#stalled_confirmation?" do
     it "is false while the confirmation is still writing progress" do
       expect(confirming_action.stalled_confirmation?).to be(false)
@@ -85,6 +100,30 @@ RSpec.describe ChatPendingAction, "stalled confirmations" do
 
       expect(action.fail_stalled_confirmation!).to be(false)
       expect(action.reload).to be_confirming
+    end
+
+    it "keeps the timeout verdict when the effect completes late and records the outcome" do
+      action = confirming_action
+      action.update_columns(updated_at: (described_class::CONFIRMATION_STALL_GRACE + 1.minute).ago)
+      action.reload.fail_stalled_confirmation!
+      result = Factories.job(repository: repository)
+
+      expect(action.complete_confirmation!(result)).to be(true)
+
+      expect(action.reload).to be_failed
+      expect(action).to have_attributes(
+        result: result,
+        execution_status: "completed_after_timeout",
+        execution_step: "Completed after the confirmation timed out: Applied."
+      )
+      expect(action.transitions.last).to have_attributes(
+        event_type: "confirmation_completed_late",
+        from_state: "failed",
+        to_state: "failed"
+      )
+      expect(action.start_confirmation!(status: "running", step: "Retrying...")).to be(false)
+      expect(action.execute_confirmation!).to be(false)
+      expect(action.reload).to be_failed
     end
   end
 

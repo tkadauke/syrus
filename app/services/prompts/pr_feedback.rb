@@ -3,9 +3,10 @@ module Prompts
   #
   # `comments` is the FULL chronological comment list on the PR
   # (issue_comments + review_comments). Each is rendered with a
-  # "[NEW]" tag when it was created after `cutoff`, so the agent
-  # can tell which feedback is actionable this round vs. background
-  # context from prior rounds it already addressed.
+  # "[NEW]" tag when its identity is in `new_comment_keys`. Older
+  # workflows without recorded identities fall back to `cutoff`, so
+  # the agent can tell which feedback is actionable this round vs.
+  # background context from prior rounds it already addressed.
   #
   # `prior_summaries` is an array of summary strings produced by
   # previous pr_comment workflows on this Job (oldest first). They
@@ -26,10 +27,11 @@ module Prompts
     MAX_COMMENTS_BYTES = 30_000
     MAX_SUMMARIES_BYTES = 20_000
 
-    def initialize(issue:, comments:, cutoff: nil, prior_summaries: [], recent_commits: [], epic: nil, job: nil, user: nil, repository_ids: [], injected_context: [], spill: nil)
+    def initialize(issue:, comments:, cutoff: nil, new_comment_keys: nil, prior_summaries: [], recent_commits: [], epic: nil, job: nil, user: nil, repository_ids: [], injected_context: [], spill: nil)
       @issue = issue
       @comments = comments
       @cutoff = cutoff
+      @new_comment_keys = new_comment_keys&.to_set
       @prior_summaries = prior_summaries || []
       @recent_commits = recent_commits || []
       @epic = epic
@@ -162,6 +164,11 @@ module Prompts
     end
 
     def new_comment?(comment)
+      if @new_comment_keys
+        kind = inline?(comment) ? "review" : "issue"
+        return @new_comment_keys.include?([ kind, comment.id ])
+      end
+
       return true if @cutoff.nil?
 
       created_at = comment.respond_to?(:created_at) ? comment.created_at : nil

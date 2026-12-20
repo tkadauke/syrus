@@ -3,6 +3,7 @@ module Api
     module App
       module Admin
         class MacosWorkerUpdatesController < BaseController
+          skip_before_action :reject_invocation_context
           skip_before_action :require_admin
           before_action :require_macos_worker_update_access
           after_action :audit_macos_worker_credential
@@ -86,8 +87,12 @@ module Api
           private
 
           def require_macos_worker_update_access
-            return true if Current.user&.admin?
             return true if current_invocation_context&.macos_worker?
+            if current_invocation_context
+              render_error("forbidden", I18n.t("api.base.invocation_scope_forbidden"), status: :forbidden)
+              return false
+            end
+            return true if Current.user&.admin?
 
             render_error("forbidden", I18n.t("api.base.admin_forbidden"), status: :forbidden)
             false

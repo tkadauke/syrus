@@ -29,10 +29,12 @@ class PullRequestMergeCloser
   def delete_branch
     return if @job.branch_name.blank? || @job.branch_deleted_at.present?
 
-    client = GithubClient.for(repository: @job.repository, user: @job.user)
-    client.delete_branch(@job.repository.slug, @job.branch_name)
-    @job.update_column(:branch_deleted_at, Time.current)
-  rescue => e
-    Rails.logger.warn("[PullRequestMergeCloser] #{@job.slug}: could not delete fork branch — #{e.message}")
+    result = BranchCleanup::Reconciler.new(
+      repository: @job.repository,
+      user: @job.user,
+      branch_name: @job.branch_name,
+      owner_job: @job
+    ).call
+    @job.update_column(:branch_deleted_at, Time.current) if result.deleted?
   end
 end

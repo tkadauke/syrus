@@ -125,8 +125,9 @@ class PollExternalPrJob < ApplicationJob
     all_issue_comments = reject_syrus_bot_comments(@client.pr_issue_comments(@slug, @job.external_pr_number))
                          .reject { |comment| ExternalPrBotPolicy.bot_command?(comment.body) }
     all_review_comments = reject_syrus_bot_comments(@client.pr_review_comments(@slug, @job.external_pr_number))
-    issue_comments = new_since(all_issue_comments, cutoff)
-    review_comments = new_since(all_review_comments, cutoff)
+    recorded = PrReviewComment.where(job: @job).pluck(:comment_kind, :github_comment_id).to_set if cutoff
+    issue_comments = comments_needing_ingestion(all_issue_comments, cutoff: cutoff, recorded: recorded) { "issue" }
+    review_comments = comments_needing_ingestion(all_review_comments, cutoff: cutoff, recorded: recorded) { "review" }
     return if issue_comments.empty? && review_comments.empty?
 
     user = @job.owner_user || @job.user
@@ -141,13 +142,11 @@ class PollExternalPrJob < ApplicationJob
       comment_kind: "review", user: user, agent_provider: provider
     )
 
-    react_to_qualifying_feedback(issue_result, review_result, all_comments: all_issue_comments + all_review_comments)
+    qualifying_records = react_to_qualifying_feedback(
+      issue_result, review_result, all_comments: all_issue_comments + all_review_comments
+    )
 
-    advance_comment_watermark(issue_comments + review_comments, cutoff)
-  end
-
-  def new_since(comments, cutoff)
-    comments.select { |comment| cutoff.nil? || (comment.created_at && comment.created_at > cutoff) }
+    advance_comment_watermark(issue_comments + review_comments, cutoff) unless unconsumed_feedback?(qualifying_records)
   end
 
   # `qualifying_records` (per PrCommentIngester#qualifies_for_workflow?)
@@ -164,7 +163,7 @@ class PollExternalPrJob < ApplicationJob
     non_qualifying = issue_result.non_qualifying_records + review_result.non_qualifying_records
     external_notify_records = non_qualifying.select { |record| record.actionable? && record.external? }
 
-    return if qualifying.empty? && external_notify_records.empty?
+    return qualifying if qualifying.empty? && external_notify_records.empty?
 
     if qualifying.any?
       if @job.external_pr_fork?
@@ -176,6 +175,7 @@ class PollExternalPrJob < ApplicationJob
     end
 
     external_notify_records.each { |record| notify_external_feedback(record) }
+    qualifying
   end
 
   def unapprove_stale_approval!
@@ -198,19 +198,26 @@ class PollExternalPrJob < ApplicationJob
       @job.reload(lock: true)
       return if pending_external_pr_feedback?
 
+      consumable_records = PrReviewComment.where(
+        id: qualifying_records.map(&:id),
+        qualified_for_workflow: true,
+        handling_workflow_id: nil
+      ).lock.to_a
+      return if consumable_records.empty?
+
       @job.stop_landing! if @job.landing?
       @job.reload(lock: true)
       Job::ApprovalUnapprover.call(job: @job, user: @job.user) if @job.may_unapprove?
 
       iteration = @job.workflows.where(trigger_kind: Workflow::TriggerKind.feedback_values).count + 1
-      source_handle = qualifying_records.first&.github_handle
+      source_handle = consumable_records.first&.github_handle
       artifacts = {
         "pr_comments" => all_comments.map { |c| serialize_comment(c) },
         "feedback_cutoff" => @job.last_seen_comment_at&.iso8601,
         "pr_feedback_iteration" => iteration,
         "pr_feedback_auto" => true,
         "pr_feedback_source_handle" => source_handle,
-        "pr_review_comment_ids" => qualifying_records.map(&:id)
+        "pr_review_comment_ids" => consumable_records.map(&:id)
       }
       workflow = WorkUnits::Launcher.instantiate(
         kind: "external_pr_feedback",
@@ -218,16 +225,23 @@ class PollExternalPrJob < ApplicationJob
         artifacts: artifacts,
         agent_provider: @job.workflow_agent_provider
       )
+      consumable_records.each do |record|
+        record.mark_handling_started!(workflow: workflow, by: "auto_poll")
+      end
     end
     WorkUnits::Launcher.start!(workflow)
-
-    qualifying_records.each { |r| r.mark_handling_started!(workflow: workflow, by: "auto_poll") }
   rescue WorkUnits::Launcher::LockConflict => e
     Rails.logger.info("[PollExternalPrJob] #{@job.slug}: external_pr_feedback already locked by WorkUnit ##{e.work_unit.id}")
   end
 
   def pending_external_pr_feedback?
     WorkUnits::Ownership.active_for_job_kind?(@job, Workflow::TriggerKind.feedback_values)
+  end
+
+  def unconsumed_feedback?(qualifying_records)
+    return false if @job.external_pr_fork? || qualifying_records.empty?
+
+    PrReviewComment.where(id: qualifying_records.map(&:id), handling_workflow_id: nil).exists?
   end
 
   def notify_external_feedback(record)

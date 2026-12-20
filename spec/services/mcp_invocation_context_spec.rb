@@ -22,6 +22,9 @@ RSpec.describe McpInvocationContext do
       expect(resolved.tool_context.user).to eq(run.job.user)
       expect(resolved.tool_context.repository).to eq(run.job.repository)
       expect(resolved.tool_context.role).to eq(McpToolContext.from_run(run).role)
+      expect(resolved.tool_context.allowed_job_ids).to eq([ run.job_id ])
+      expect(resolved.tool_context.allowed_workflow_ids).to eq([ run.workflow_id ])
+      expect(resolved.tool_context.allowed_run_ids).to eq([ run.id ])
     end
 
     it "resolves app API run tokens without accepting daemon MCP tokens for that audience" do

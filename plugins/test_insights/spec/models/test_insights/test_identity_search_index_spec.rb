@@ -23,9 +23,9 @@ RSpec.describe TestInsights::SearchIndex do
 
     described_class.upsert(identity)
 
-    expect(described_class.search("LoginService", user_id: user.id).first).to include(test_identity_id: identity.id)
-    expect(described_class.search("AuthSpec", user_id: user.id).first).to include(test_identity_id: identity.id)
-    expect(described_class.search("login_service_spec", user_id: user.id).first).to include(test_identity_id: identity.id)
+    expect(described_class.search("LoginService", user: user).first).to include(test_identity_id: identity.id)
+    expect(described_class.search("AuthSpec", user: user).first).to include(test_identity_id: identity.id)
+    expect(described_class.search("login_service_spec", user: user).first).to include(test_identity_id: identity.id)
   end
 
   it "scopes results to the requested user" do
@@ -35,7 +35,7 @@ RSpec.describe TestInsights::SearchIndex do
     described_class.upsert(own)
     described_class.upsert(other)
 
-    expect(described_class.search("shared", user_id: user.id).map { |row| row[:test_identity_id] }).to eq([ own.id ])
+    expect(described_class.search("shared", user: user).map { |row| row[:test_identity_id] }).to eq([ own.id ])
   end
 
   it "rebuilds all durable test identities idempotently" do
@@ -51,7 +51,7 @@ RSpec.describe TestInsights::SearchIndex do
     described_class.rebuild!
     described_class.rebuild!
 
-    expect(described_class.search("Backfill", user_id: user.id).map { |row| row[:test_identity_id] }).to eq([ identity.id ])
+    expect(described_class.search("Backfill", user: user).map { |row| row[:test_identity_id] }).to eq([ identity.id ])
   end
 
   it "supports the legacy search source rebuild hook" do
@@ -66,7 +66,7 @@ RSpec.describe TestInsights::SearchIndex do
 
     TestInsights::SearchSource.rebuild_search_table("test_identity_fts")
 
-    expect(described_class.search("Legacy", user_id: user.id).map { |row| row[:test_identity_id] }).to eq([ identity.id ])
+    expect(described_class.search("Legacy", user: user).map { |row| row[:test_identity_id] }).to eq([ identity.id ])
   end
 
   def prepare_search_tables

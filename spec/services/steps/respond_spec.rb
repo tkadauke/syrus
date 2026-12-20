@@ -216,6 +216,51 @@ RSpec.describe Steps::Respond, :ci_only do
     expect(prior_position).to be < new_position  # chronological order preserved
   end
 
+  it "tags a consumed same-second comment as new by its persisted identity" do
+    cutoff = Time.current.change(usec: 0)
+    comment = job.pr_review_comments.create!(
+      pr_type: "direct", comment_kind: "issue", github_comment_id: 201,
+      github_handle: "reviewer", attributed_to: "job_owner", actionable: true,
+      body: "same-second feedback", comment_created_at: cutoff,
+      qualified_for_workflow: true, qualification_gate: "qualified"
+    )
+    workflow.update!(artifacts: workflow.artifacts.merge(
+      "pr_comments" => [
+        { "id" => 201, "author" => "reviewer", "body" => "same-second feedback", "created_at" => cutoff.iso8601 }
+      ],
+      "feedback_cutoff" => cutoff.iso8601,
+      "pr_review_comment_ids" => [ comment.id ]
+    ))
+
+    handler.call
+
+    expect(run.reload.prompt).to include("[NEW] [Conversation comment from @reviewer")
+    expect(run.prompt).to include("same-second feedback")
+  end
+
+  it "tags a consumed late older comment as new by its persisted identity" do
+    cutoff = Time.current.change(usec: 0)
+    created_at = cutoff - 1.hour
+    comment = job.pr_review_comments.create!(
+      pr_type: "direct", comment_kind: "issue", github_comment_id: 202,
+      github_handle: "reviewer", attributed_to: "job_owner", actionable: true,
+      body: "late older feedback", comment_created_at: created_at,
+      qualified_for_workflow: true, qualification_gate: "qualified"
+    )
+    workflow.update!(artifacts: workflow.artifacts.merge(
+      "pr_comments" => [
+        { "id" => 202, "author" => "reviewer", "body" => "late older feedback", "created_at" => created_at.iso8601 }
+      ],
+      "feedback_cutoff" => cutoff.iso8601,
+      "pr_review_comment_ids" => [ comment.id ]
+    ))
+
+    handler.call
+
+    expect(run.reload.prompt).to include("[NEW] [Conversation comment from @reviewer")
+    expect(run.prompt).to include("late older feedback")
+  end
+
   it "includes prior pr_comment workflow summaries when they exist" do
     # Build a prior succeeded pr_comment workflow with a summarize_amend
     # step whose Run carries an agent_summary.
