@@ -1,4 +1,5 @@
 import SyrusModel.Agreement
+import SyrusModel.AnswerResume
 import SyrusModel.ApprovalDelegation
 import SyrusModel.ApprovalEffectBacking
 import SyrusModel.ApprovalPaths
