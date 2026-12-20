@@ -48,9 +48,11 @@ module RuntimeImages
         control.raise_if_canceled!
         verify_source!(request, output)
         @orchestrator.begin_verifying(attempt) || raise(Canceled)
-        image = publish_and_verify(request, output, evidence)
-        control.raise_if_canceled!
-        @orchestrator.succeed(attempt, image: image)
+        @orchestrator.succeed(attempt) do
+          image = publish_and_verify(request, output, evidence)
+          control.raise_if_canceled!
+          image
+        end
       rescue Canceled
         @orchestrator.acknowledge_cancel(attempt)
       rescue BuildFailed => e
