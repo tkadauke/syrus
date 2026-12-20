@@ -1,0 +1,17 @@
+{
+  "id": "platform-identity-linking",
+  "area": "security",
+  "title": "Platform identities bind only through fresh single-use tokens for their platform",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PlatformIdentityLinking.consume and platform linking handlers",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PlatformIdentityLinking",
+  "notes": "Proved for every finite schedule over one signed token and one selected identity: at most one successful link, only on the signed platform, and an identity owned by another user never changes owner. User#with_lock plus atomic cache deletion serializes consumers for the token user. Cryptographic forgery, verifier/cache/database failure, nonce collision, and transactions involving different tokens are outside the model; unique identity storage and the Ruby fixture cover conflicting tokens. Telegram and Discord wrapper models prove and fixture-check their fixed platform arguments."
+}

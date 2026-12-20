@@ -98,6 +98,7 @@ import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
 import SyrusModel.PasswordReset
 import SyrusModel.PinnedDeferralBudget
+import SyrusModel.PlatformIdentityLinking
 import SyrusModel.PluginClosure
 import SyrusModel.PluginDeletion
 import SyrusModel.PluginDisableRecovery

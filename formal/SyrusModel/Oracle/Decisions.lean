@@ -6,6 +6,7 @@ import SyrusModel.ReviewBarrier
 import SyrusModel.ReadySet
 import SyrusModel.PluginDeletion
 import SyrusModel.PluginRemoval
+import SyrusModel.PlatformIdentityLinking
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
@@ -25,6 +26,34 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+/-! ## `platform_identity_linking`: `PlatformIdentityLinking.consume` -/
+
+structure PlatformIdentityLinkingInput where
+  fresh_before : Bool
+  matching_platform : Bool
+  /-- 0 absent, 1 token user, 2 another user. -/
+  owner_before : Nat
+  deriving ToJson, FromJson
+
+structure PlatformIdentityLinkingOutput where
+  outcome : String
+  fresh_after : Bool
+  owner_after : Nat
+  deriving ToJson, FromJson
+
+def platformIdentityLinking : Model :=
+  Model.ofFn "platform_identity_linking" .fixture
+    (fun (i : PlatformIdentityLinkingInput) =>
+      let token : PlatformIdentityLinking.Token := ⟨1, 10, i.fresh_before⟩
+      let owner := if i.owner_before = 0 then none else some i.owner_before
+      let (state, outcome) := PlatformIdentityLinking.consume ⟨token, owner⟩ ⟨if i.matching_platform then 10 else 20⟩
+      ({ outcome := match outcome with
+          | .linked => "linked" | .alreadyLinked => "already_linked" | .invalid => "invalid"
+         fresh_after := state.token.fresh
+         owner_after := state.owner.getD 0 } : PlatformIdentityLinkingOutput))
+    ([true, false].flatMap fun fresh => [true, false].flatMap fun matching =>
+      [0, 1, 2].map fun owner => ⟨fresh, matching, owner⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -418,13 +447,13 @@ def pluginRemoval : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [platformIdentityLinking, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [12, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel

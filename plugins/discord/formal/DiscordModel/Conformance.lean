@@ -16,6 +16,12 @@ namespace Conformance
 open Lean SyrusModel.Oracle
 open Split (C)
 
+structure LinkingInput where invoke : Bool deriving ToJson, FromJson
+structure LinkingOutput where platform : String deriving ToJson, FromJson
+
+def discordLinking : Model :=
+  Model.ofFn "discord_linking" .fixture (fun (_ : LinkingInput) => (⟨"discord"⟩ : LinkingOutput)) [⟨true⟩]
+
 /-! ## `discord_split`: `Discord::PlatformAdapter#deliver` and `#split_for_discord` -/
 
 /-- `DISCORD_MAX_CHARS`. The model is parametric in the limit; the oracle
@@ -106,7 +112,7 @@ def discordSplit : Model :=
     committed := (1, 120) }
 
 /-- The discord models, in fixture order. -/
-def models : List Model := [discordSplit]
+def models : List Model := [discordSplit, discordLinking]
 
 -- The regression: a newline at 0 no longer makes an empty first chunk.
 #guard deliverChunks 3 [.nl, .a, .a, .a] == [[.nl, .a, .a], [.a]]
