@@ -1,7 +1,7 @@
 # Closes an Epic's GitHub tracking issue once the Epic is done.
 #
 # A tracking issue carries the trigger label and the Epic marker, and
-# `PollRepositoryJob` relies on the marker to route it to an Epic rather than
+# `InputSources::Github` relies on the marker to route it to an Epic rather than
 # ingesting it as work. Nothing used to close it, so a finished Epic left an
 # open, labeled issue behind indefinitely. That is fine only while the marker
 # parses: when the marker format changed, every stale tracking issue fell

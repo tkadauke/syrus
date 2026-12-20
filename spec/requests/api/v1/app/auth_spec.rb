@@ -381,7 +381,13 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
   it "updates a password with a valid reset token" do
     user = Factories.user(password: "oldsecret")
     user.sessions.create!
+    user.generate_api_token!
     token = user.password_reset_token
+    remote_connections = instance_double(ActionCable::RemoteConnections)
+    remote_connection = instance_double(ActionCable::RemoteConnections::RemoteConnection)
+    allow(ActionCable.server).to receive(:remote_connections).and_return(remote_connections)
+    allow(remote_connections).to receive(:where).with(current_user: user).and_return(remote_connection)
+    allow(remote_connection).to receive(:disconnect).with(reconnect: false)
 
     patch "/api/v1/app/auth/passwords/#{token}", params: {
       password: "newsecret",
@@ -391,6 +397,8 @@ RSpec.describe "API: /api/v1/app/auth", type: :request do
     expect(response).to have_http_status(:ok)
     expect(User.authenticate_by(email_address: user.email_address, password: "newsecret")).to eq(user)
     expect(user.sessions.reload).to be_empty
+    expect(user.reload.api_token).to be_nil
+    expect(remote_connection).to have_received(:disconnect).with(reconnect: false)
   end
 
   it "lets only the lock winner use a concurrently presented token" do

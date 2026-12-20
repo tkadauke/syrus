@@ -150,7 +150,7 @@ plugins. Turning on beta mode does not enable any feature or plugin by itself.
 
 **Type:** boolean · **Default:** false
 
-Emergency kill switch: pause all polling jobs (`PollAllRepositoriesJob`, `PollAllPullRequestsJob`, etc.). Jobs already running complete normally; no new issues or PR comments are picked up.
+Emergency kill switch: pause all polling jobs (`PollAllInputSourcesJob`, `PollAllPullRequestsJob`, etc.). Jobs already running complete normally; no new issues or PR comments are picked up.
 
 Repository issue polling also backs off automatically when the relevant
 GitHub credential is rate-limited: the fan-out skips already-exhausted

@@ -50,24 +50,23 @@ module WorkflowOutcomeOverrides
 
           review_kind = source.details.to_h["panel_review_kind"].presence || source.kind
           artifact_key = Step::Kind.fetch(review_kind).review_gate.fetch(:artifact_key)
-          workflow.workflow_artifact_values.reset
-          entries = Array(workflow.artifact(artifact_key))
-          vote_index = entries.index do |entry|
-            !entry["aggregate"] && entry["iteration"].to_i == source.iteration &&
-              ReviewVerdict.evidence_digest(entry) == override.evidence_digest
-          end
-          raise Resumer::ResumeFailed, "review evidence is no longer available" unless vote_index
+          ReviewEvidence::ArtifactUpdate.call!(workflow:, artifact_key:) do |entries|
+            vote_index = entries.index do |entry|
+              !entry["aggregate"] && entry["iteration"].to_i == source.iteration &&
+                ReviewVerdict.evidence_digest(entry) == override.evidence_digest
+            end
+            raise Resumer::ResumeFailed, "review evidence is no longer available" unless vote_index
 
-          entries[vote_index] = apply_override(entries.fetch(vote_index), review_kind, source)
-          aggregate_index = matching_aggregate_index(entries, source)
-          entries[aggregate_index] = recompute_aggregate(entries, aggregate_index, source) if aggregate_index
-          effective_verdict = aggregate_index ? entries.fetch(aggregate_index)["verdict"] : entries.fetch(vote_index)["effective_verdict"]
+            entries[vote_index] = apply_override(entries.fetch(vote_index), review_kind, source)
+            aggregate_index = matching_aggregate_index(entries, source)
+            entries[aggregate_index] = recompute_aggregate(entries, aggregate_index, source) if aggregate_index
+            effective_verdict = aggregate_index ? entries.fetch(aggregate_index)["verdict"] : entries.fetch(vote_index)["effective_verdict"]
 
-          if effective_verdict == "approved"
-            supersede_repair_continuation!(source, descendants, loop_continuation, active_runs)
-            continuation = loop_continuation
+            if effective_verdict == "approved"
+              supersede_repair_continuation!(source, descendants, loop_continuation, active_runs)
+              continuation = loop_continuation
+            end
           end
-          workflow.set_artifact!(artifact_key, entries)
         end
         StepDispatcher.create_run_and_enqueue(continuation, workflow) if continuation&.queued? && continuation.runs.none?
         override

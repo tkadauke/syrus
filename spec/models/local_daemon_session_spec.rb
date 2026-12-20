@@ -45,6 +45,15 @@ RSpec.describe LocalDaemonSession, type: :model do
     expect(session.heartbeat_stale?).to be false
   end
 
+  it "detects a stale persisted heartbeat from a separately loaded instance" do
+    session = daemon_session(last_heartbeat_at: 5.seconds.ago)
+    separately_loaded_session = described_class.find(session.id)
+
+    session.update!(last_heartbeat_at: (LocalDaemonSession::HEARTBEAT_TIMEOUT + 1.second).ago)
+
+    expect(separately_loaded_session.reload.heartbeat_stale?).to be true
+  end
+
   describe "#mark_connected!" do
     it "clears disconnected_at, updates repo/branch, and broadcasts connected status" do
       session = daemon_session(disconnected_at: 1.hour.ago)
@@ -87,6 +96,33 @@ RSpec.describe LocalDaemonSession, type: :model do
       expect(session.reload.connection_id).to eq("new-connection")
       expect(session.current_connection?("new-connection")).to be(true)
       expect(session.current_connection?("old-connection")).to be(false)
+    end
+
+    it "fails dispatched calls owned by a superseded connection but preserves pending calls for the replacement" do
+      session = daemon_session
+      session.mark_connected!(repo: "owner/repo", branch: "main", connection_id: "old-connection")
+      pending_call = LocalToolCall.create!(local_daemon_session: session, chat_session: chat, tool_use_id: "p", tool_name: "run_command", state: "pending")
+      dispatched_call = LocalToolCall.create!(local_daemon_session: session, chat_session: chat, tool_use_id: "d", tool_name: "run_command", state: "pending")
+      dispatched_call.dispatch!
+
+      session.mark_connected!(repo: "owner/repo", branch: "main", connection_id: "new-connection")
+
+      expect(dispatched_call.reload).to have_attributes(
+        state: "failed",
+        error: "The local daemon reconnected before the command finished."
+      )
+      expect(pending_call.reload.state).to eq("pending")
+    end
+
+    it "does not fail dispatched calls when the same connection repeats its handshake" do
+      session = daemon_session
+      session.mark_connected!(repo: "owner/repo", branch: "main", connection_id: "current-connection")
+      dispatched_call = LocalToolCall.create!(local_daemon_session: session, chat_session: chat, tool_use_id: "d", tool_name: "run_command", state: "pending")
+      dispatched_call.dispatch!
+
+      session.mark_connected!(repo: "owner/repo", branch: "main", connection_id: "current-connection")
+
+      expect(dispatched_call.reload.state).to eq("dispatched")
     end
   end
 

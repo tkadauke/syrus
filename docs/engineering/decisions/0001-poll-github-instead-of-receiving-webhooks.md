@@ -42,7 +42,7 @@ surface, but they must run the recurring schedule and polling workers reliably.
 ## Evidence
 
 - [Scheduling and polling architecture](../architecture/scheduling-and-polling.md)
-- [`PollAllRepositoriesJob`](../../../app/jobs/poll_all_repositories_job.rb)
-- [`PollRepositoryJob`](../../../app/jobs/poll_repository_job.rb)
+- [`PollAllInputSourcesJob`](../../../app/jobs/poll_all_input_sources_job.rb)
+- [`InputSources::Github`](../../../plugins/github_source/app/models/input_sources/github.rb)
 - [GitHub App request specs](../../../spec/requests/admin/github_app_spec.rb)
 - [Recurring polling schedule](../../../config/recurring.yml)

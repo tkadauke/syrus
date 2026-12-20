@@ -454,10 +454,10 @@ RSpec.describe "API: /api/v1/app/admin/queue/*", type: :request do
 
   it "returns recurring task status" do
     sign_in_as(admin)
-    recurring_job = solid_queue_job(class_name: "PollAllRepositoriesJob", queue_name: "polling", finished_at: Time.current)
+    recurring_job = solid_queue_job(class_name: "PollAllInputSourcesJob", queue_name: "polling", finished_at: Time.current)
     SolidQueue::RecurringTask.create!(
       key: "poll_repositories",
-      class_name: "PollAllRepositoriesJob",
+      class_name: "PollAllInputSourcesJob",
       schedule: "*/5 * * * *",
       static: true,
       created_at: 1.day.ago,
@@ -475,7 +475,7 @@ RSpec.describe "API: /api/v1/app/admin/queue/*", type: :request do
     expect(response).to have_http_status(:ok)
     expect(parse_body["tasks"].first).to include(
       "key" => "poll_repositories",
-      "class_name" => "PollAllRepositoriesJob",
+      "class_name" => "PollAllInputSourcesJob",
       "schedule" => "*/5 * * * *"
     )
     expect(parse_body["tasks"].first["last_run_at"]).to be_present

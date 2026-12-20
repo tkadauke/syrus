@@ -45,6 +45,24 @@ RSpec.describe LocalToolCall, type: :model do
       expect(stale_copy.dispatch!).to be(false)
       expect(stale_copy.reload.state).to eq("dispatched")
     end
+
+    it "keeps the claim lock held while yielding for transmission" do
+      call = tool_call
+      lock_held = false
+      yielded_under_lock = false
+      allow(call).to receive(:with_lock).and_wrap_original do |original, *args, &block|
+        original.call(*args) do
+          lock_held = true
+          block.call
+        ensure
+          lock_held = false
+        end
+      end
+
+      expect(call.dispatch! { yielded_under_lock = lock_held }).to be(true)
+
+      expect(yielded_under_lock).to be(true)
+    end
   end
 
   describe "#complete!" do
@@ -124,6 +142,19 @@ RSpec.describe LocalToolCall, type: :model do
       expect {
         call.wait_for_result(timeout: 0.15.seconds)
       }.to raise_error(LocalToolCall::TimedOut)
+
+      expect(call.reload.state).to eq("timed_out")
+      expect(call.completed_at).not_to be_nil
+    end
+
+    it "does not let a late result reopen a timed out call" do
+      call = tool_call(deadline_at: 1.second.ago)
+
+      expect { call.wait_for_result }.to raise_error(LocalToolCall::TimedOut)
+      call.complete!(result: [{ "type" => "text", "text" => "late" }])
+
+      expect(call.reload.state).to eq("timed_out")
+      expect(call.result).to be_nil
     end
   end
 end

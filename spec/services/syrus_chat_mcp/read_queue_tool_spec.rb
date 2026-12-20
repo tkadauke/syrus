@@ -72,7 +72,7 @@ RSpec.describe Mcp::Tools::ReadQueueTool do
     failed_job.ready_execution.destroy!
     blocked_job.ready_execution.destroy!
     SolidQueue::FailedExecution.create!(job: failed_job, created_at: 1.minute.ago, error: { "message" => "boom" })
-    SolidQueue::RecurringTask.create!(key: "poll", class_name: "PollAllRepositoriesJob", schedule: "*/5 * * * *", static: true, created_at: Time.current, updated_at: Time.current)
+    SolidQueue::RecurringTask.create!(key: "poll", class_name: "PollAllInputSourcesJob", schedule: "*/5 * * * *", static: true, created_at: Time.current, updated_at: Time.current)
     SolidQueue::BlockedExecution.insert_all!(
       [
         {

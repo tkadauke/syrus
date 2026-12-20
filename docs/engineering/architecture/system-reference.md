@@ -556,7 +556,7 @@ still `queued` or `running` are never pruned, regardless of age.
 
 ### The "preempted" path
 
-Special case worth calling out: when `PollRepositoryJob` ingests an
+Special case worth calling out: when `InputSources::Github` ingests an
 issue that already has a human-opened PR linked to it, Syrus records
 the Job with `external_pr_number` set to that PR's number,
 `closure_reason="preempted"`, and `state=closed` from the start — no
@@ -645,7 +645,7 @@ collaborators" list.
 
 | Job | Cadence | What it does |
 |---|---|---|
-| `PollAllInputSourcesJob` | every 5 min | Fans out to `PollInputSourceJob` per active `InputSource` (replaces the old per-repo `PollAllRepositoriesJob` in the recurring schedule; plugin-extensible via `:input_source` extension point) |
+| `PollAllInputSourcesJob` | every 5 min | Fans out to `PollInputSourceJob` per active `InputSource`; plugin-extensible via the `:input_source` extension point. |
 | `PollAllMainBranchHealthJob` | every 5 min | Fans out to per-repo default-branch health polling; triggers `main_grader` Workflows on new HEAD SHAs |
 | `PollAllPullRequestsJob` | every 5 min | Fans out to `PollPullRequestJob` per Job-with-PR |
 | `PollAllExternalOpenPrsJob` | every 5 min | Fans out to `PollExternalOpenPrsJob` per repo with `external_pr_ingestion_enabled`; discovers open external PRs and creates `external_pr` Jobs |
@@ -684,11 +684,11 @@ extension point. `PollAllInputSourcesJob` fans out to
 `PollInputSourceJob` per active `InputSource` record whose plugin is
 enabled. The bundled `github_source` plugin provides
 `InputSources::Github`, which calls through to the existing
-`PollRepositoryJob` flow:
+`InputSources::Github` flow:
 
 ```
 PollInputSourceJob → InputSources::Github#poll!
-  → PollRepositoryJob (per repo, serialized via SolidQueue concurrency key)
+  → PollInputSourceJob (per source, serialized via Solid Queue concurrency key)
       → GithubClient.for(repository:, user:).issues_with_label(slug, trigger_label)
       → close open issue Jobs with no PR when their upstream issue is now closed
       → IngestPolicy filters (skip closed issues, PRs, syrus-skip label)
@@ -1336,7 +1336,7 @@ What happens to a single labeled issue, from label to merge:
 
 1. **Label applied** on a registered repo's issue (default label
    `syrus`).
-2. **Within 5 min**, `PollRepositoryJob` for that repo finds the issue.
+2. **Within 5 min**, the repository's GitHub input source finds the issue.
    `IngestPolicy` lets it through (open, not a PR, no `syrus-skip`
    label, no existing active `Job`). A `Job(kind: issue)` is created
    and triage/dependency/Epic gates decide when it can run.
@@ -1706,7 +1706,7 @@ Syrus is pointed at their URLs.
 `InputSource` is an STI model (`app/models/input_source.rb`).
 `PollAllInputSourcesJob` fans out to `PollInputSourceJob` per active
 `InputSource` record whose plugin is enabled. The `github_source` plugin
-provides `InputSources::Github` (backed by the existing `PollRepositoryJob`
+provides `InputSources::Github` (polled by `PollInputSourceJob`
 flow); the `linear_source` plugin provides `InputSources::Linear` (polls
 Linear teams for issues and creates Jobs). Each subclass implements
 `#poll!`, `#validate_credentials!`, `#config_schema`, and `#dedup_key`.

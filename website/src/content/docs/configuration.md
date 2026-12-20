@@ -611,6 +611,15 @@ Each user owns their own profile, credentials, agent preferences, and account pr
 | Admin API token | Admin-only bearer token for `/api/v1/admin/*` diagnostics, including Jobs, Runs, queue/processes, and chat transcripts; shown once on rotation from `/credentials` |
 | Memories | Persistent agent context owned by the user; repository-scoped memories can be published from the Memories settings panel |
 
+### Password reset security
+
+Each password-reset link works exactly once, even if it is submitted through
+different clients or by concurrent requests. A successful reset deletes the
+user's browser sessions, revokes their personal API token, and disconnects
+their realtime connections. The CLI and desktop app will ask the user to sign
+in again; create a new personal API token on **Credentials** and run
+`syrus login` or update the desktop app's saved credentials as appropriate.
+
 The **Credentials** page includes a per-credential **Test** action after a
 secret is saved. GitHub PAT tests call GitHub as the user and report the
 authenticated login plus token scopes. Claude, Codex, Antigravity, and Muse

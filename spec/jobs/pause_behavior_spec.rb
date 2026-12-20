@@ -10,7 +10,7 @@ RSpec.describe "Pause behavior" do
 
   describe "polling pause" do
     %w[
-      PollAllRepositoriesJob
+      PollAllInputSourcesJob
       PollAllPullRequestsJob
       PollAllMergeStatesJob
       PollAllDeploymentStagesJob

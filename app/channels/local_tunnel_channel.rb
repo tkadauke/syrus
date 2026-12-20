@@ -110,14 +110,14 @@ class LocalTunnelChannel < ApplicationCable::Channel
   def dispatch_tool_call(tool_call)
     @daemon_session.with_lock do
       return unless @daemon_session.current_connection?(@connection_id)
-      return unless tool_call.dispatch!
-
-      transmit({
-        type:        "tool_call",
-        tool_use_id: tool_call.tool_use_id,
-        tool:        tool_call.tool_name,
-        input:       tool_call.tool_input
-      })
+      tool_call.dispatch! do |claimed_call|
+        transmit({
+          type:        "tool_call",
+          tool_use_id: claimed_call.tool_use_id,
+          tool:        claimed_call.tool_name,
+          input:       claimed_call.tool_input
+        })
+      end
     end
   rescue => e
     tool_call.fail!(error: e.message)

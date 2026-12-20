@@ -88,7 +88,8 @@ module ScheduledTasks
 
       handler = ScheduledTasks::FireHandlers.for(@task, occurrence: occurrence)
       if handler.applicable_behaviors.include?(ScheduledTasks::FireHandlers::Base::PR_PILEUP_POLICY)
-        policy = ScheduledTasks::PrPileupPolicies.for(@task.pr_pileup_policy).new(@task, fire_service: self)
+        policy = ScheduledTasks::PrPileupPolicies.for(@task.pr_pileup_policy)
+          .new(@task, fire_service: self, occurrence: occurrence)
         if (result = policy.check_pileup)
           occurrence.complete!(job: result.job, at: @now)
           return result
@@ -143,8 +144,8 @@ module ScheduledTasks
 
     public
 
-    def close_prior_open_prs
-      @task.open_pr_jobs.find_each do |old_job|
+    def close_prior_open_prs(before_occurrence:)
+      @task.open_pr_jobs(before_occurrence:).find_each do |old_job|
         pr_number = old_job.external_pr_number || old_job.pr_number
         Rails.logger.info("[ScheduledTasks::Fire] task ##{@task.id} closing prior PR ##{pr_number} (#{old_job.slug}) per replace policy")
         begin

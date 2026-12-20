@@ -651,6 +651,10 @@ Requirements enforced by the endpoint and `ChatShellCommandJob`:
   outstanding, `LocalDaemonSession#mark_disconnected!` fails any
   pending/dispatched `LocalToolCall`s immediately rather than leaving the
   chat's single-in-flight lock held for the full 24-hour backstop.
+- Local Mode tool calls persist the requester's response deadline. A call is
+  claimed for daemon execution only once and only before that deadline; if the
+  requester times out, the call becomes terminal and is not dispatched by a
+  later daemon reconnect.
 - On completion or cancellation, the command and its captured combined
   stdout+stderr (capped at `ChatShellCommand::MAX_OUTPUT_BYTES`) are recorded
   on a `ChatShellCommand` row, and a `role: "user"` `ChatMessage` carrying

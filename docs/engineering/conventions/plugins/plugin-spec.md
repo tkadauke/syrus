@@ -193,7 +193,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::AppController` (since 0.1.16) — Bases authenticated plugin application API controllers; core filters are not promised. Only the listed members are supported. Supported members: `params`, `render`.
 - `Syrus::Host::AppEvents` (since 0.1.16) — Broadcasts application events to connected clients; channels are not promised. Only the listed members are supported. Supported members: `broadcast`.
 - `Syrus::Host::AppPresentation` (since 0.1.16) — Formats job and epic slugs, external PR URLs and agent provider labels the way the app presents them. Supported members: `agent_provider_label`, `epic_slug`, `external_pr_url`, `job_slug`.
-- `Syrus::Host::AppSetting` (since 0.1.16) — Reads instance-wide settings through current and named readers (discord_bot_token, max_job_failures, polling_paused?, ui_engagement_telemetry_enabled?, video_retention_days, video_storage_budget_bytes); storage and other settings are not promised. Only the listed members are supported. Supported members: `current`, `discord_bot_token`, `max_job_failures`, `polling_paused?`, `ui_engagement_telemetry_enabled?`, `video_retention_days`, `video_storage_budget_bytes`.
+- `Syrus::Host::AppSetting` (since 0.1.16) — Reads instance-wide settings through current and named readers (discord_bot_token, max_job_failures, polling_paused?, repository_full_poll_interval_hours, ui_engagement_telemetry_enabled?, video_retention_days, video_storage_budget_bytes); storage and other settings are not promised. Only the listed members are supported. Supported members: `current`, `discord_bot_token`, `max_job_failures`, `polling_paused?`, `repository_full_poll_interval_hours`, `ui_engagement_telemetry_enabled?`, `video_retention_days`, `video_storage_budget_bytes`.
 - `Syrus::Host::ApplicationPolicy` (since 0.1.16) — Bases plugin Pundit policies and their Scope; the default rules are not promised. Only the listed members are supported. Supported members: `Scope`.
 - `Syrus::Host::ApplicationRecord` (since 0.1.16) — Stable Active Record base for plugin-owned models. Plugins may inherit from it and set their own table name; host persistence internals are not public. Supported members: `abstract_class`, `table_name`, `table_name=`.
 - `Syrus::Host::AuthorizationCheckpointOrigin` (since 0.1.16) — Names where an authorization checkpoint originated; origin values are not promised. Only the listed members are supported.
@@ -370,6 +370,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::Job` (since 0.1.16) — Reads a job's identity, state, title, repository, owner, and workflows through find and visibility-scoped lookups; transitions, persistence, callbacks, and other associations are not promised. Supported members: `accessible_to`, `find`, `id`, `repository`, `state`, `title`, `user`, `visible_to`, `workflows`.
 - `Syrus::Host::JobApproval` (since 0.1.16) — Queries job approval records. Supported members: `joins`, `where`.
 - `Syrus::Host::JobDefinitionUpdater` (since 0.1.16) — Updates a job's definition; Immutable is the error raised for locked definitions. Supported members: `Immutable`, `new`.
+- `Syrus::Host::JobDependencyRecord` (since 0.1.16) — Queries Job dependency records for source-ingestion chain validation. Supported members: `joins`, `where`.
 - `Syrus::Host::JobDiscussionChatResolver` (since 0.1.16) — Finds the chat session that discusses a job for a user. Supported members: `new`, `resolve`.
 - `Syrus::Host::JobFilter` (since 0.1.16) — Builds a job scope from a shared filter tree. Supported members: `from_tree`.
 - `Syrus::Host::JobLog` (since 0.1.16) — Appends to and queries run transcript chunks. Supported members: `append!`, `where`.
@@ -464,6 +465,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::PluginRegistry` (since 0.1.16) — Registers manifests and reads extension providers; reset, health, and cache internals are not promised. Only the listed members are supported. Supported members: `capability_providers`, `extension_point?`, `providers_for`, `providers_with_owner_for`, `register`, `register_direct`.
 - `Syrus::Host::PluginSettings` (since 0.1.16) — Reads a plugin's stored settings (for, get); storage and encryption are not promised. Only the listed members are supported. Supported members: `for`, `get`.
 - `Syrus::Host::PolicyBase` (since 0.1.16) — Base class for plugin authorization policies; Scope is the base class for policy scopes. Authorization helpers beyond subclassing are not promised. Supported members: `Scope`, `new`.
+- `Syrus::Host::PollInputSourceJob` (since 0.1.16) — Schedules polling and retries for plugin-contributed input sources. Supported members: `perform_later`, `set`.
 - `Syrus::Host::PostImplementationReviewProvider` (since 0.1.16) — Declarative plugin point a plugin includes to contribute; the contribution hooks it documents are the contract and host dispatch is not promised. Only the listed members are supported.
 - `Syrus::Host::PrReviewComment` (since 0.1.16) — Queries synced pull-request review comments; columns beyond those used by filters are not promised. Supported members: `arel_table`, `joins`, `where`.
 - `Syrus::Host::PreviewCommandSource` (since 0.1.16) — Resolves the command that starts a workspace's preview from its configuration; resolution rules are not promised. Only the listed members are supported. Supported members: `new`, `resolve`.
@@ -673,4 +675,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 154666 bytes (UTF-8, including this line).
+Size: 155071 bytes (UTF-8, including this line).

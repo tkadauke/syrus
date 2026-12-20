@@ -87,6 +87,7 @@ RSpec.describe ChatShellCommandExecutor::Local do
 
       expect(command.reload.local_tool_call).to be_present
       expect(command.local_tool_call.tool_input).to eq("command" => "echo hi")
+      expect(command.local_tool_call.deadline_at).to be_within(2.seconds).of(ChatShellCommandJob::MAX_RUNTIME_SECONDS.seconds.from_now)
       expect(result.outcome).to eq("succeeded")
       expect(result.output).to eq("hi\n")
       expect(result.exit_status).to eq(0)

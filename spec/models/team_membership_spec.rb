@@ -39,4 +39,29 @@ RSpec.describe TeamMembership do
 
     expect(App::DashboardChromeCache).to have_received(:invalidate_user!).with(user.id)
   end
+
+  describe "protected owner mutations" do
+    it "serializes concurrent demotions so at least one owner remains" do
+      first_owner = team.team_memberships.create!(user: user, role: "owner")
+      second_owner = team.team_memberships.create!(user: Factories.user, role: "owner")
+      lock = Mutex.new
+      allow_any_instance_of(Team).to receive(:with_lock) do |_team, &block|
+        lock.synchronize(&block)
+      end
+
+      errors = [ first_owner, second_owner ].map do |membership|
+        Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do
+            membership.update_role!("member")
+            nil
+          rescue TeamMembership::LastOwnerError => error
+            error
+          end
+        end
+      end.map(&:value)
+
+      expect(errors.compact).to contain_exactly(an_instance_of(TeamMembership::LastOwnerError))
+      expect(team.team_memberships.where(role: "owner").count).to eq(1)
+    end
+  end
 end

@@ -186,11 +186,12 @@ module Api
             return
           end
 
-          if (source = repository.github_input_source)
-            PollInputSourceJob.perform_later(source.id, force: true)
-          else
-            PollRepositoryJob.perform_later(repository.id, force: true)
+          source = repository.github_input_source
+          unless source
+            render_error("validation_failed", I18n.t("api.repositories.github_source_missing", slug: repository.slug), status: :unprocessable_content)
+            return
           end
+          PollInputSourceJob.perform_later(source.id, force: true)
           message = I18n.t("api.repositories.polling", slug: repository.slug)
           render json: { message: message }
         end

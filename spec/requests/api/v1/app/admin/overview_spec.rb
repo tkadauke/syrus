@@ -113,14 +113,14 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
     admin = Factories.user
     task = SolidQueue::RecurringTask.create!(
       key: "poll_repositories",
-      class_name: "PollAllRepositoriesJob",
+      class_name: "PollAllInputSourcesJob",
       schedule: "*/5 * * * *",
       static: true,
       created_at: Time.current,
       updated_at: Time.current
     )
     recurring_job = SolidQueue::Job.create!(
-      class_name: "PollAllRepositoriesJob",
+      class_name: "PollAllInputSourcesJob",
       queue_name: "polling",
       priority: 0,
       arguments: { "arguments" => [] },
@@ -153,7 +153,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
     travel_to Time.zone.parse("2026-06-05 12:00:00 UTC") do
       five_minute_task = SolidQueue::RecurringTask.create!(
         key: "poll_repositories",
-        class_name: "PollAllRepositoriesJob",
+        class_name: "PollAllInputSourcesJob",
         schedule: "every 5 minutes",
         static: true,
         created_at: Time.current,
