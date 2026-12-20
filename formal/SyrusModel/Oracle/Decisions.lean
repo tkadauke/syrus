@@ -1,5 +1,6 @@
 import SyrusModel.AutoApproval
 import SyrusModel.BranchTruthPublication
+import SyrusModel.ChatTurns
 import SyrusModel.TrainEvidence
 import SyrusModel.EpicTurn
 import SyrusModel.EpicTransitions
@@ -229,6 +230,40 @@ instance : FromJson PluginDeletion.Owner where
 def githubReviewStateTable : List (GithubStandingApprovals.State × String) :=
   [(.approved, "approved"), (.changesRequested, "changes_requested"),
    (.dismissed, "dismissed"), (.commented, "commented")]
+
+def chatTriggerTable : List (ChatTurns.Trigger × String) :=
+  [(.user, "user"), (.wakeup, "wakeup"), (.pendingAction, "pending_action"),
+   (.system, "system"), (.coworker, "coworker")]
+instance : ToJson ChatTurns.Trigger := ⟨enumToJson chatTriggerTable⟩
+instance : FromJson ChatTurns.Trigger := ⟨enumFromJson "chat trigger" chatTriggerTable⟩
+
+/-! ## `chat_turns`: turn-specific liveness and `ChatSession#begin_turn_for!` -/
+
+structure ChatTurnsInput where
+  trigger : ChatTurns.Trigger
+  own_job : Bool
+  own_agent : Bool
+  deriving ToJson, FromJson
+
+structure ChatTurnsOutput where
+  dead : Bool
+  replacement_accepted : Bool
+  deriving ToJson, FromJson
+
+def chatTurns : Model :=
+  Model.ofFn "chat_turns" .fixture
+    (fun (i : ChatTurnsInput) =>
+      let current : ChatTurns.Turn := ⟨1, i.trigger⟩
+      let candidate : ChatTurns.Turn := ⟨2, .user⟩
+      let state : ChatTurns.State :=
+        { current := some current
+          jobs := if i.own_job then [current.id] else []
+          agents := if i.own_agent then [current.id] else []
+          failed := [] }
+      ({ dead := ChatTurns.dead state current,
+         replacement_accepted := (ChatTurns.beginTurn state candidate).current == some candidate } : ChatTurnsOutput))
+    (chatTriggerTable.flatMap fun (trigger, _) =>
+      [true, false].flatMap fun job => [true, false].map fun agent => ⟨trigger, job, agent⟩)
 
 /-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
 
@@ -717,13 +752,13 @@ def forcePushLease : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
+#guard decisionModels.map (·.fixtureInputs.length) == [20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
 
 end Oracle
 end SyrusModel
