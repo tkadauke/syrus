@@ -66,6 +66,18 @@ RSpec.describe Run, :ci_only do
       expect(run.resume_worker_queue).to eq(queue)
     end
 
+    it "does not use a hostname queue without a live non-draining consumer" do
+      workflow = Workflow.create!(job: job, trigger_kind: "initial", worker_hostname: "worker-old")
+      step = Step.create!(workflow: workflow, kind: "implement", position: 0,
+        placement_policy: Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE)
+      run = step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
+      queue = Workflow.resume_queue_name("worker-old")
+
+      allow(InstanceVersion).to receive(:worker_queue_live?).with(queue).and_return(false)
+
+      expect(run.resume_worker_queue).to be_nil
+    end
+
     it "does not pin immutable distributed grader runs to the workflow storage queue" do
       Feature.find_or_create_by!(slug: "distributed_workflow_dag") do |feature|
         feature.category = "Operations"
