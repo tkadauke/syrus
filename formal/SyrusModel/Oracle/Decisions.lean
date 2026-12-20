@@ -1,4 +1,5 @@
 import SyrusModel.AutoApproval
+import SyrusModel.ChatTurns
 import SyrusModel.TrainEvidence
 import SyrusModel.EpicTurn
 import SyrusModel.QueueExecution
@@ -140,6 +141,40 @@ instance : FromJson PluginDeletion.Owner where
     else match (name.drop 1).toNat? with
       | some p => if name.startsWith "p" then pure (.plugin p) else throw s!"unknown owner {name.quote}"
       | none => throw s!"unknown owner {name.quote}"
+
+def chatTriggerTable : List (ChatTurns.Trigger × String) :=
+  [(.user, "user"), (.wakeup, "wakeup"), (.pendingAction, "pending_action"),
+   (.system, "system"), (.coworker, "coworker")]
+instance : ToJson ChatTurns.Trigger := ⟨enumToJson chatTriggerTable⟩
+instance : FromJson ChatTurns.Trigger := ⟨enumFromJson "chat trigger" chatTriggerTable⟩
+
+/-! ## `chat_turns`: turn-specific liveness and `ChatSession#begin_turn_for!` -/
+
+structure ChatTurnsInput where
+  trigger : ChatTurns.Trigger
+  own_job : Bool
+  own_agent : Bool
+  deriving ToJson, FromJson
+
+structure ChatTurnsOutput where
+  dead : Bool
+  replacement_accepted : Bool
+  deriving ToJson, FromJson
+
+def chatTurns : Model :=
+  Model.ofFn "chat_turns" .fixture
+    (fun (i : ChatTurnsInput) =>
+      let current : ChatTurns.Turn := ⟨1, i.trigger⟩
+      let candidate : ChatTurns.Turn := ⟨2, .user⟩
+      let state : ChatTurns.State :=
+        { current := some current
+          jobs := if i.own_job then [current.id] else []
+          agents := if i.own_agent then [current.id] else []
+          failed := [] }
+      ({ dead := ChatTurns.dead state current,
+         replacement_accepted := (ChatTurns.beginTurn state candidate).current == some candidate } : ChatTurnsOutput))
+    (chatTriggerTable.flatMap fun (trigger, _) =>
+      [true, false].flatMap fun job => [true, false].map fun agent => ⟨trigger, job, agent⟩)
 
 /-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
 
@@ -486,13 +521,13 @@ def pluginRemoval : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [recoveryEffectSafety, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [recoveryEffectSafety, chatTurns, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [2304, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [2304, 20, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel
