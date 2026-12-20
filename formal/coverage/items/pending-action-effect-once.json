@@ -1,0 +1,17 @@
+{
+  "id": "pending-action-effect-once",
+  "area": "chat",
+  "title": "A pending action effect runs at most once with a truthful outcome",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Concurrent confirmation, cancellation, and stale-confirmation reaping",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PendingActionOnce",
+  "notes": "every_schedule_safe proves the property for traces of any length and every ordering in the mirror manifest's domain. The interleaving conformance spec checks duplicate workers and completion versus reaping against real Ruby transitions. before_stale_cancel_hides_completed_effect retains the counterexample for the unfixed transition rules. The database's atomic conditional update and row-lock serialization are assumptions supplied by SQLite in conformance and MySQL in production."
+}
