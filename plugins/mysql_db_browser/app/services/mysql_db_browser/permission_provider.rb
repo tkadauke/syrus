@@ -3,9 +3,10 @@ module MysqlDbBrowser
     include Syrus::Host::PermissionProvider
 
     ROLES = [ Syrus::Host::AgentRole::CHAT_PLANNER, Syrus::Host::AgentRole::WORKFLOW_IMPLEMENT ].freeze
-    # Coworkers request read access through request_permission, so the read
-    # operations must be requestable by them. The critical query operation
-    # stays on ROLES: coworker execution remains read-only.
+    # Coworkers get the same capabilities as any chat, under their own rules.
+    # Query execution included: QueryExecutor runs every coworker query in a
+    # read-only transaction, so a coworker can be asked about -- and granted --
+    # a SELECT like any chat, and a write is still refused at execution.
     READ_ROLES = (ROLES + [ Syrus::Host::AgentRole::COWORKER_CHAT, Syrus::Host::AgentRole::COWORKER ]).freeze
     READ_DEFAULTS = ROLES.index_with { :ask }.freeze
     COWORKER_READ_DEFAULTS = READ_ROLES.index_with { :ask }.freeze
@@ -129,7 +130,7 @@ module MysqlDbBrowser
       capability: "mysql.query@v1", operation: "mysql.query/read@v1",
       presentation: Syrus::Host::CapabilityPresentation.for(capability: "mysql.query@v1", operation: "mysql.query/read@v1"),
       effects: %i[network_read confidential_read credential_use],
-      risk: :medium, requestable_roles: ROLES, defaults: READ_DEFAULTS,
+      risk: :medium, requestable_roles: READ_ROLES, defaults: COWORKER_READ_DEFAULTS,
       maximum_autonomy: :permanent, authority_durations: READ_DURATIONS, resource_scope: :query,
       classifier: MysqlDbBrowser::QueryClassification,
       fingerprint_normalizer: method(:normalize_arguments), redactor: method(:redact_arguments)
@@ -139,7 +140,7 @@ module MysqlDbBrowser
       capability: "mysql.query@v1", operation: "mysql.query/execute@v1",
       presentation: Syrus::Host::CapabilityPresentation.for(capability: "mysql.query@v1", operation: "mysql.query/execute@v1"),
       effects: %i[network_read confidential_read credential_use external_write privilege_change operational destructive irreversible],
-      risk: :critical, requestable_roles: ROLES, defaults: READ_DEFAULTS,
+      risk: :critical, requestable_roles: READ_ROLES, defaults: COWORKER_READ_DEFAULTS,
       maximum_autonomy: :invocation, authority_durations: %i[invocation], resource_scope: :query,
       # Raw SQL: once for the family or the tool, but a named connection,
       # database or table (a staging database, say) may be allowed forever.

@@ -81,14 +81,17 @@ RSpec.describe MysqlDbBrowser::ChatToolSet do
         "mysql_db_browser_list_tables", "mysql_db_browser_describe_table", "mysql_db_browser_execute_query"
       )
 
+    # A legacy grant row is not authority: the query is not run, and -- as in
+    # any chat -- the coworker is asked about it instead of being refused.
     query_tool = tools.find { |tool| McpToolRegistry.tool_name_for(tool) == "mysql_db_browser_execute_query" }
     expect(JSON.parse(query_tool.call(mysql_connection_id: connection.id, sql: "SELECT 1",
-      server_context: { chat_session: chat }).content.first[:text])).to include("error" => "not_authorized")
-    expect(chat.pending_actions).to be_empty
+      server_context: { chat_session: chat }).content.first[:text])).to include("pending_action_id" => be_present)
+    expect(chat.pending_actions.count).to eq(1)
 
     grant.update!(approval_policy: "auto")
     expect(JSON.parse(query_tool.call(mysql_connection_id: connection.id, sql: "SELECT 1",
-      server_context: { chat_session: chat }).content.first[:text])).to include("error" => "not_authorized")
+      server_context: { chat_session: chat }).content.first[:text])).not_to include("rows")
+    expect(chat.pending_actions.count).to eq(1)
   end
 
   it "dispatches string-keyed params without revealing an unusable legacy connection" do
