@@ -9,6 +9,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.RunQueueRouting
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -416,15 +417,68 @@ def pluginRemoval : Model :=
         : PluginRemovalOutput))
     ((PluginRemoval.allRows 3).flatMap fun rows => (List.range 3).map fun target => ⟨rows, target⟩)
 
+/-! ## `run_queue_routing`: `RunQueueResolver#resolve` -/
+
+inductive RoutingSource | solid | legacy
+  deriving DecidableEq, Repr
+
+inductive RoutingStatus | dead | draining | incapable | wrongQueue | baseOnly | resumeOnly | eligible
+  deriving DecidableEq, Repr
+
+def routingSourceTable : List (RoutingSource × String) := [(.solid, "solid"), (.legacy, "legacy")]
+instance : ToJson RoutingSource := ⟨enumToJson routingSourceTable⟩
+instance : FromJson RoutingSource := ⟨enumFromJson "routing source" routingSourceTable⟩
+
+def routingStatusTable : List (RoutingStatus × String) :=
+  [(.dead, "dead"), (.draining, "draining"), (.incapable, "incapable"), (.wrongQueue, "wrong_queue"),
+   (.baseOnly, "base_only"), (.resumeOnly, "resume_only"), (.eligible, "eligible")]
+instance : ToJson RoutingStatus := ⟨enumToJson routingStatusTable⟩
+instance : FromJson RoutingStatus := ⟨enumFromJson "routing status" routingStatusTable⟩
+
+def routeTable : List (RunQueueRouting.Route × String) :=
+  [(.base, "base"), (.resume, "resume"), (.blocked, "blocked")]
+instance : ToJson RunQueueRouting.Route := ⟨enumToJson routeTable⟩
+instance : FromJson RunQueueRouting.Route := ⟨enumFromJson "route" routeTable⟩
+
+def routingWorker : RoutingStatus → RunQueueRouting.Worker
+  | .dead => ⟨false, false, true, true, true⟩
+  | .draining => ⟨true, true, true, true, true⟩
+  | .incapable => ⟨true, false, true, true, false⟩
+  | .wrongQueue => ⟨true, false, false, false, true⟩
+  | .baseOnly => ⟨true, false, true, false, true⟩
+  | .resumeOnly => ⟨true, false, false, true, true⟩
+  | .eligible => ⟨true, false, true, true, true⟩
+
+structure RunQueueRoutingInput where
+  first_source : RoutingSource
+  first_status : RoutingStatus
+  second_source : RoutingSource
+  second_status : RoutingStatus
+  resume_requested : Bool
+  deriving ToJson, FromJson
+
+structure RunQueueRoutingOutput where
+  route : RunQueueRouting.Route
+  deriving ToJson, FromJson
+
+def runQueueRouting : Model :=
+  Model.ofFn "run_queue_routing" .fixture
+    (fun (i : RunQueueRoutingInput) =>
+      ({ route := RunQueueRouting.resolve i.resume_requested
+          [routingWorker i.first_status, routingWorker i.second_status] } : RunQueueRoutingOutput))
+    (routingSourceTable.flatMap fun (firstSource, _) => routingStatusTable.flatMap fun (firstStatus, _) =>
+      routingSourceTable.flatMap fun (secondSource, _) => routingStatusTable.flatMap fun (secondStatus, _) =>
+        [false, true].map fun resume => ⟨firstSource, firstStatus, secondSource, secondStatus, resume⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence]
+   runtimeResultFence, runQueueRouting]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 392]
 
 end Oracle
 end SyrusModel

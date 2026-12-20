@@ -82,6 +82,37 @@ RSpec.describe RunQueueResolver, :ci_only do
     expect(hostnames).not_to include("compute-old")
   end
 
+  # Regression: the legacy InstanceVersion payload used to add this host back
+  # after the drain-aware Solid Queue payload had removed it.
+  it "does not restore a draining worker through its legacy heartbeat payload" do
+    ensure_solid_queue_test_tables!
+    process = solid_queue_worker("legacy-worker", queues: "resume-legacy-worker")
+    Syrus::QueueDrain.mark!(process)
+    instance_version(hostname: "legacy-worker", capabilities: { "os" => [ "linux" ] })
+    run = mutable_run_with_storage(nil)
+
+    decision = described_class.resolve(run: run)
+
+    expect(decision.details.fetch("live_workers")).to be_empty
+  end
+
+  # Regression: a fresh InstanceVersion heartbeat survives while its Solid
+  # Queue process drains, but that process will never claim its private queue.
+  it "does not preserve hostname affinity to a draining worker" do
+    ensure_solid_queue_test_tables!
+    process = solid_queue_worker("legacy-worker", queues: "resume-legacy-worker")
+    Syrus::QueueDrain.mark!(process)
+    instance_version(hostname: "legacy-worker", capabilities: { "os" => [ "linux" ] })
+    workflow = Workflow.create!(job: job, trigger_kind: "initial", worker_hostname: "legacy-worker")
+    step = Step.create!(workflow: workflow, kind: "summarize", position: 1)
+    run = step.runs.create!(job: job, trigger_kind: "initial", agent_provider: workflow.agent_provider)
+
+    decision = described_class.resolve(run: run)
+
+    expect(decision.queue_name).to eq("runs")
+    expect(decision.sticky_resume).to eq(false)
+  end
+
   it "uses the process hostname column when worker metadata omits capability identity" do
     ensure_solid_queue_test_tables!
     instance = InstanceVersion.create!(
