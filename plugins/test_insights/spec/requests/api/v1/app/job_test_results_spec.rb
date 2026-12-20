@@ -268,5 +268,29 @@ RSpec.describe "App API job test results", type: :request do
         "suite_cases_omitted" => 2
       )
     end
+
+    it "returns explicit case pagination and applies search, status, and suite filters" do
+      job = Factories.job(user: user, repository: repo)
+      test_run = build_test_run(run: job.initial_run, total_count: 3, passed_count: 2, failed_count: 1)
+      build_test_case(test_run: test_run, name: "ordinary", suite_name: "Alpha", status: "passed")
+      build_test_case(test_run: test_run, name: "late needle", suite_name: "Omega", status: "failed")
+      build_test_case(test_run: test_run, name: "other", suite_name: "Omega", status: "passed")
+
+      get "/api/v1/app/jobs/#{job.id}/test_results", params: {
+        paginate_cases: true,
+        page: 9,
+        per_page: 1,
+        search: "needle",
+        status: "failed",
+        suite: "Omega"
+      }
+
+      expect(response).to have_http_status(:ok)
+      body = parse_body
+      expect(body.fetch("pagination")).to eq("page" => 1, "per_page" => 1, "filtered_total" => 1, "total_pages" => 1)
+      expect(body.dig("suites", 0, "test_cases", 0, "name")).to eq("late needle")
+      expect(body.dig("test_runs", 0)).to include("total_count" => 3, "passed_count" => 2, "failed_count" => 1)
+      expect(body.fetch("available_suites")).to match_array([ "Alpha", "Omega" ])
+    end
   end
 end
