@@ -40,7 +40,7 @@ models:
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: pending_deliveries
-    sha: 6a3d342a4513b7eb
+    sha: a30bf7e63e8efe21
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: archive_chats!
