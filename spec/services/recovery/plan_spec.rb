@@ -115,6 +115,20 @@ RSpec.describe Recovery::Plan do
     end
   end
 
+  it "never dispatches an automatic retry for any problem on an operator-reviewed step kind" do
+    operator_review_kinds = Step::Kind.entries.select { |entry| entry.repair_semantics == :operator_review }.map(&:kind)
+
+    operator_review_kinds.product(Problem::Kind.values).each do |kind, problem_code|
+      workflow = failed_workflow
+      step = failed_step(workflow, kind:, classification: problem_code)
+      plan = described_class.for(workflow, step:, run: step.runs.last)
+
+      expect(AutoRetryJob.dispatch_action(
+        plan:, retry_kind: "failed_step", fresh_workflow_required: true
+      )).to be_nil, "expected #{kind} #{problem_code} to prohibit automatic dispatch"
+    end
+  end
+
   it "gates a workflow shape through an operator-only work definition" do
     job = Factories.job_record(state: "failed")
     Workflow.create!(job:, trigger_kind: "initial", state: "succeeded")

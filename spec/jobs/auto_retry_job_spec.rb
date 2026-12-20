@@ -9,7 +9,10 @@ RSpec.describe AutoRetryJob do
   let(:run) { step.runs.first }
 
   it "does not dispatch a step or workflow retry when the recovery plan requires an operator" do
-    plan = instance_double(Recovery::Plan::Result, automatic?: false, declaration: instance_double(Steps::Base::Declaration))
+    plan = instance_double(
+      Recovery::Plan::Result, automatic?: false, operator_review_step?: false,
+      declaration: instance_double(Steps::Base::Declaration)
+    )
 
     %w[failed_step retry_workflow].each do |retry_kind|
       expect(described_class.dispatch_action(
