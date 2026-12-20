@@ -41,6 +41,7 @@ class LocalDaemonSession < ApplicationRecord
   def mark_connected!(repo:, branch:, connection_id: SecureRandom.uuid, workspace_root: nil)
     with_lock do
       now = Time.current
+      fail_superseded_tool_calls! if self.connection_id.present? && self.connection_id != connection_id
       update!(
         daemon_repo: repo,
         daemon_workspace_root: workspace_root.presence,
@@ -101,6 +102,12 @@ class LocalDaemonSession < ApplicationRecord
   def fail_outstanding_tool_calls!
     tool_calls.where(state: %w[pending dispatched]).find_each do |call|
       call.fail!(error: "Local daemon disconnected before the command finished.")
+    end
+  end
+
+  def fail_superseded_tool_calls!
+    tool_calls.where(state: "dispatched").find_each do |call|
+      call.fail!(error: "The local daemon reconnected before the command finished.")
     end
   end
 end
