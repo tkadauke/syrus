@@ -28,9 +28,13 @@ plugins/<name>/formal/
   <Name>Model.lean     the package root, importing its modules
   <Name>Model/*.lean   the models
   mirrors/*.yml        one manifest per model for the code it mirrors
-  coverage.json        this plugin's area on the coverage page
+  coverage/            split areas, items, and open questions for the coverage page
   fixtures/            conformance fixtures, if the plugin has any
 ```
+
+Plugin packages still carrying the legacy aggregate `coverage.json` remain
+discoverable while they migrate, but new coverage items belong in independent
+`coverage/items/<item-id>.json` files.
 
 What makes this deletable:
 
@@ -56,7 +60,7 @@ What makes this deletable:
 - **An architecture spec enforces all of this**
   (`spec/architecture/plugin_formal_packages_spec.rb`). It checks four things:
   - core `formal/` names no plugin (Lean imports, `mirrors.yml` paths, plugin
-    code paths in `coverage.json`);
+    code paths in its coverage inventory);
   - no plugin mirror or model leaves its plugin;
   - no plugin model imports a plugin it does not hard-depend on;
   - each package uses the core toolchain pin, requires the core package and
