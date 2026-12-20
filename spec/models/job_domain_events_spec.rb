@@ -45,6 +45,19 @@ RSpec.describe "Job domain events" do
     expect(closed.first[:job_id]).to eq(job.id)
   end
 
+  it "publishes job.closed with the Workflow whose outcome closed the Job" do
+    klass = subscriber("job.closed")
+    register(klass)
+    job = Factories.job
+    workflow = Workflow.create!(job:, trigger_kind: "initial")
+
+    perform_enqueued_jobs do
+      job.close_with_reason!("pr_merged")
+    end
+
+    expect(klass.received.find { |event| event.name == "job.closed" }[:workflow_id]).to eq(workflow.id)
+  end
+
   it "publishes job.state_changed with both states" do
     klass = subscriber("job.state_changed")
     register(klass)

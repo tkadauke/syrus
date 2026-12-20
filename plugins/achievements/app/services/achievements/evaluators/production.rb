@@ -73,25 +73,37 @@ module Achievements
     end
 
     class CorrelatedLanding < Production
-      def initialize(key) = @key = key
       def call(definition, adapter)
         return unless adapter.completed?
-        owner = Progress.owner_for(key: @key, event_key: adapter.subject.id)
+        return unless definition.subject_kinds.include?(adapter.subject.kind)
+        owner = correlated_owner(adapter)
         return unless owner
         user_id = owner.delete_prefix("user:").to_i
         Outcome.new(user_id:, subject: adapter.subject, evidence: adapter.evidence)
       end
     end
     class CaveatInventum < CorrelatedLanding
-      def initialize = super("feedback")
+      private def correlated_owner(adapter)
+        return if adapter.event[:workflow_id].blank?
+
+        Progress.owner_for(key: "feedback_workflow", event_key: adapter.event[:workflow_id])
+      end
     end
     class PostFataResurgo < CorrelatedLanding
-      def initialize = super("retry")
+      private def correlated_owner(adapter)
+        workflow_id = adapter.event[:workflow_id]
+        if workflow_id.present? && Progress.observed?(key: "retry_workflow", event_key: workflow_id)
+          return Progress.owner_for(key: "retry_workflow", event_key: workflow_id)
+        end
+
+        Progress.owner_for(key: "reopened_job", event_key: adapter.subject.id)
+      end
     end
 
     class Ianitor < Production
       def call(_definition, adapter)
         return unless adapter.completed?
+        return unless adapter.subject.kind == :job
         owner = Progress.owner_for(key: "approval", event_key: adapter.subject.id)
         return unless owner
         count = Progress.observe!(key: "approved_landings", owner_key: owner, event_key: adapter.subject.id, threshold: 100)
@@ -103,6 +115,7 @@ module Achievements
     class ImperiumAutomatum < Production
       def call(_definition, adapter)
         return unless adapter.completed?
+        return unless adapter.subject.kind == :job
         task_id = adapter.event[:scheduled_task_id]
         return if task_id.blank?
         owner = Progress.owner_for(key: "recurring_task", event_key: task_id)
