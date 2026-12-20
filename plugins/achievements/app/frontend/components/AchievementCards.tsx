@@ -4,7 +4,7 @@ import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
 import { Pill } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
-import type { AchievementUnlock, LockedAchievement } from "../api/achievements"
+import type { LockedAchievement, ProfileAchievementUnlock } from "../api/achievements"
 import { AchievementBadge } from "./AchievementBadge"
 
 export function useAchievementText() {
@@ -27,7 +27,7 @@ export function UnlockedCard({
   onReplay,
   controls = true
 }: {
-  unlock: AchievementUnlock
+  unlock: ProfileAchievementUnlock
   busy: boolean
   onAcknowledge: () => void
   onReplay: () => void

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -30,12 +30,13 @@ afterEach(() => vi.restoreAllMocks())
 
 describe("Achievements detail slots", () => {
   it("shows selected-user Honors without another user's controls", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ owner: false, achievements: [unlock], locked: [] }))
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ owner: false, achievements: [unlock] }))
     renderSlot(<ProfileHonors owner={false} profile_user_id={9} />)
     expect(await screen.findByRole("heading", { name: "Honors" })).toBeInTheDocument()
     expect(screen.getByText("First Job landed")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Acknowledge/ })).toBeNull()
     expect(screen.getByRole("link", { name: "View the Annals" })).toHaveAttribute("href", "/instance#annals")
+    expect(screen.getByRole("region")).toHaveAttribute("id", "honors")
   })
 
   it("shows only instance Annals rows with locked treatment and retry-ready loading", async () => {
@@ -47,6 +48,22 @@ describe("Achievements detail slots", () => {
     expect(await screen.findByRole("heading", { name: "Annals" })).toBeInTheDocument()
     expect(screen.getByText("First Epic landed")).toBeInTheDocument()
     expect(screen.getByText("Hidden achievement")).toBeInTheDocument()
+    expect(screen.getByRole("region")).toHaveAttribute("id", "annals")
     await waitFor(() => expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/achievements/annals", expect.anything()))
+  })
+
+  it("plays the reveal ceremony when an owner replays an Honor", async () => {
+    vi.spyOn(window, "fetch").mockImplementation((input) => {
+      const url = String(input)
+      if (url.endsWith("/profiles/7")) {
+        return Promise.resolve(jsonResponse({ owner: true, achievements: [{ ...unlock, acknowledged: true }] }))
+      }
+      return Promise.resolve(jsonResponse({ achievement: unlock }))
+    })
+
+    renderSlot(<ProfileHonors owner profile_user_id={7} />)
+    fireEvent.click(await screen.findByRole("button", { name: /Replay/ }))
+
+    expect(await screen.findByTestId("achievement-reveal")).toBeInTheDocument()
   })
 })
