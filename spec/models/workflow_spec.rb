@@ -35,6 +35,24 @@ RSpec.describe Workflow, :ci_only do
     end
   end
 
+  describe "#terminal_descendant_outcome" do
+    it "rejects a succeeded tail after a failed Step whose kind cannot advance" do
+      workflow = described_class.create!(job: job, trigger_kind: "initial", state: "running")
+      Step.create!(workflow: workflow, kind: "implement", position: 1, state: "failed")
+      Step.create!(workflow: workflow, kind: "push", position: 2, state: "succeeded")
+
+      expect(workflow.terminal_descendant_outcome).to eq(:failed)
+    end
+
+    it "allows a succeeded tail after a failed Step whose kind advances on failure" do
+      workflow = described_class.create!(job: job, trigger_kind: "initial", state: "running")
+      Step.create!(workflow: workflow, kind: "grader", position: 1, state: "failed")
+      Step.create!(workflow: workflow, kind: "grader_collect", position: 2, state: "succeeded", loop_id: "grade")
+
+      expect(workflow.terminal_descendant_outcome).to eq(:succeeded)
+    end
+  end
+
   def attach_work_unit(workflow, member_jobs:, kind: workflow.trigger_kind, state: "running")
     primary = member_jobs.first
     intent = WorkIntent.create!(
