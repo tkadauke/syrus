@@ -172,20 +172,27 @@ module Steps
         }
       end.sort_by { |entry| entry["grader_key"].to_s }
 
-      failed_required.select do |grader|
-        WorkflowOutcomeOverrides::GraderResult.apply!(
+      candidates = failed_required.to_h do |grader|
+        [ grader, WorkflowOutcomeOverrides::GraderResult.new(
           workflow: workflow, grader_step: grader,
           candidate_head_sha: current_head_sha, candidate_tree_sha: current_tree_sha,
           candidate_base_sha: landing_base_sha,
           grader_plan_digest: workflow.artifact(GraderConclusionCache::ARTIFACT_FINGERPRINT_KEY),
           required_grader_plan: required_plan
-        )
+        ) ]
       end
+      return [] unless candidates.values.all?(&:applicable?)
+
+      candidates.filter_map { |grader, candidate| grader if candidate.apply! }
     end
 
     def ci_repair_target_fixed?(grader_steps, carried_forward, target_health_skipped)
       return false unless workflow.trigger_kind == "ci_failure"
       return false unless commits_ahead_of_original_ci_head?
+      # Covering the check that opened the repair is necessary, but it cannot
+      # turn another required grader's failure into advisory evidence. A
+      # successful collect is evidence for the whole required plan.
+      return false if grader_steps.any? { |grader| grader.details.to_h["required"] && !grader.succeeded? }
 
       results = grader_steps.map do |grader|
         details = grader.details.to_h

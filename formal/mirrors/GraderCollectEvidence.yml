@@ -1,0 +1,35 @@
+models:
+- model: GraderCollectEvidence.lean
+  conformance:
+    mode: fixture
+    oracle: grader_collect_evidence
+    spec: spec/formal/grader_collect_evidence_conformance_spec.rb
+    domain: Required grader plans of one or two entries, every modeled evidence
+      category, and both values of mapped CI repair coverage. The Lean proof is
+      unbounded in plan length. Ruby conformance drives GraderCollect#call for
+      pass, failure, carried-forward, deduplicated, target-health, override and
+      infrastructure cases; directly exercises the private CI-repair and
+      rung-zero decisions for their bounded inputs. Logging, metrics, caches,
+      timeout escalation, CI check-name normalization and manifest payload
+      fields are outside the decision model.
+  mirrors:
+  - path: app/services/steps/grader_collect.rb
+    owner: GraderCollect
+    method: call
+    sha: 278d281113097050
+  - path: app/services/steps/grader_collect.rb
+    owner: GraderCollect
+    method: apply_outcome_overrides!
+    sha: ce09ed2e4a1a16ef
+  - path: app/services/steps/grader_collect.rb
+    owner: GraderCollect
+    method: ci_repair_target_fixed?
+    sha: ea9ab0ff551e67f2
+  - path: app/services/steps/grader_collect.rb
+    owner: GraderCollect
+    method: dismissed_by_rung_zero?
+    sha: 5c38c1c9ea121dae
+  - path: app/services/steps/grader_collect.rb
+    owner: GraderCollect
+    method: infrastructure_failed_step?
+    sha: dfa96cd0268a021d
