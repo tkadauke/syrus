@@ -1,0 +1,7 @@
+[
+  {
+    "id": "main-branch-health",
+    "title": "Main branch health",
+    "summary": "One verdict per main commit, never healthy on a missing or failing signal."
+  }
+]
