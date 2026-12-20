@@ -29,7 +29,51 @@ models:
     owner: BaseRevisionRetry
     method: call
     sha: 20452b4547fea81f
+  - path: app/services/base_revision_retry.rb
+    owner: BaseRevisionRetry
+    method: run_full_command
+    sha: 3d6a40aa5973bf1c
+  - path: app/services/base_revision_retry.rb
+    owner: BaseRevisionRetry
+    method: failed_test_evidence?
+    sha: 93418cc0bef8a996
+  - path: app/services/base_revision_retry.rb
+    owner: BaseRevisionRetry
+    method: comparable_main_grader_result
+    sha: 0e3aa801b6a6a1cf
+  - path: app/services/base_revision_retry.rb
+    owner: BaseRevisionRetry
+    method: parse_result
+    sha: 7f2137d2de94cdb1
+  - path: app/services/base_revision_retry.rb
+    owner: BaseRevisionRetry
+    method: parse_output
+    sha: a664e9b4eb16c093
+  - path: app/services/base_revision_retry.rb
+    owner: BaseRevisionRetry
+    method: identity_for
+    sha: d04a429ab4817ca2
+  - path: app/services/base_revision_retry.rb
+    owner: BaseRevisionRetry
+    method: introduced_identities
+    sha: 57dd04efea025fcd
   - path: app/services/adjudicators/known_flaky_failure.rb
     owner: KnownFlakyFailure
     method: self.adjudicate
     sha: 048f5394e77d3976
+  - path: app/services/adjudicators/known_flaky_failure.rb
+    owner: KnownFlakyFailure
+    method: self.confirmed_tests_for
+    sha: 8a254a4718923dea
+  - path: app/services/adjudicators/known_flaky_failure.rb
+    owner: KnownFlakyFailure
+    method: self.failure_signatures_for
+    sha: 057935665950fc08
+  - path: app/services/adjudicators/known_flaky_failure.rb
+    owner: KnownFlakyFailure
+    method: self.flakiness_score_for
+    sha: ae8a0d5e045d45c3
+  - path: app/services/adjudicators/known_flaky_failure.rb
+    owner: KnownFlakyFailure
+    method: self.provider_flakiness_score
+    sha: 895f2d50c442016e
