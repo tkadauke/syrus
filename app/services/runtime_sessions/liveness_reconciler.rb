@@ -21,11 +21,22 @@ module RuntimeSessions
 
     class << self
       def reconcile!(session, diagnostic_error: nil, use_cache: true)
-        return Result.new(status: :not_applicable, error: nil) unless LIVE_STATES.include?(session.state)
-        if diagnostic_error.nil? && RuntimeSessions::Operation.provider_call_active?(RuntimeSessions::Operation.current(session))
-          return Result.new(status: :live, error: nil)
+        applicable = false
+        operation_active = false
+        cached_live = false
+        probed_operation_id = nil
+        session.with_lock do
+          session.reload(lock: true)
+          applicable = LIVE_STATES.include?(session.state)
+          if applicable
+            operation_active = diagnostic_error.nil? &&
+              RuntimeSessions::Operation.provider_call_active?(RuntimeSessions::Operation.current(session))
+            cached_live = use_cache && live_cached?(session)
+            probed_operation_id = operation_id(session)
+          end
         end
-        return Result.new(status: :live, error: nil) if use_cache && live_cached?(session)
+        return Result.new(status: :not_applicable, error: nil) unless applicable
+        return Result.new(status: :live, error: nil) if operation_active || cached_live
 
         provider_class = RuntimeSessionProviders.for(session.provider_key)
         failure = nil
@@ -39,15 +50,16 @@ module RuntimeSessions
           ) { provider_class.new.session_live?(session.id) }
 
           if invocation == true
-            cache_live!(session)
-            clear_transient_diagnostic!(session)
+            return superseded_result unless apply_live!(session, probed_operation_id)
+
             return Result.new(status: :live, error: nil)
           end
           if invocation == false
             error = diagnostic_error || RuntimeSessionProviders::ConfigurationError.new(
               "#{session.display_name} provider resource is missing or no longer reachable"
             )
-            mark_dead!(session, error)
+            return superseded_result unless mark_dead!(session, error, probed_operation_id)
+
             return Result.new(status: :dead, error: error)
           end
 
@@ -55,10 +67,12 @@ module RuntimeSessions
         end
 
         error = failure_error(failure)
-        record_inconclusive!(session, error)
+        return superseded_result unless record_inconclusive!(session, error, probed_operation_id)
+
         Result.new(status: :inconclusive, error: error)
       rescue RuntimeSessionProviders::ConfigurationError => error
-        record_inconclusive!(session, error)
+        return superseded_result unless record_inconclusive!(session, error, probed_operation_id)
+
         Result.new(status: :inconclusive, error: error)
       end
 
@@ -107,6 +121,14 @@ module RuntimeSessions
 
       private
 
+      def operation_id(session)
+        RuntimeSessions::Operation.current(session)&.fetch("id", nil)
+      end
+
+      def superseded_result
+        Result.new(status: :superseded, error: nil)
+      end
+
       def cache_key(session) = "runtime_session_liveness:#{session.id}:#{session.updated_at.to_f}"
 
       def live_cached?(session)
@@ -135,33 +157,44 @@ module RuntimeSessions
         klass.new(failure.message.presence || "runtime provider liveness probe #{failure.reason}")
       end
 
-      def mark_dead!(session, error)
+      def mark_dead!(session, error, probed_operation_id)
+        applied = persist_diagnostic!(session, status: "dead", error: error, terminal: true,
+          probed_operation_id:)
+        return false unless applied
+
         Rails.cache.delete(cache_key(session))
         @live_cache_lock.synchronize { @live_cache.delete(cache_key(session)) }
-        persist_diagnostic!(session, status: "dead", error: error, terminal: true)
+        true
       end
 
-      def record_inconclusive!(session, error)
-        persist_diagnostic!(session, status: "inconclusive", error: error, terminal: false)
+      def record_inconclusive!(session, error, probed_operation_id)
+        persist_diagnostic!(session, status: "inconclusive", error: error, terminal: false,
+          probed_operation_id:)
       end
 
-      def clear_transient_diagnostic!(session)
-        diagnostic = session.metadata[DIAGNOSTIC_KEY]
-        return unless diagnostic&.fetch("status", nil) == "inconclusive"
-
+      def apply_live!(session, probed_operation_id)
         session.with_lock do
           session.reload(lock: true)
+          next false unless LIVE_STATES.include?(session.state)
+          next false unless operation_id(session) == probed_operation_id
+
+          cache_live!(session)
+          diagnostic = session.metadata[DIAGNOSTIC_KEY]
+          next true unless diagnostic&.fetch("status", nil) == "inconclusive"
+
           metadata = session.metadata.deep_dup
           metadata.delete(DIAGNOSTIC_KEY)
           session.update!(metadata: metadata)
+          true
         end
       end
 
-      def persist_diagnostic!(session, status:, error:, terminal:)
+      def persist_diagnostic!(session, status:, error:, terminal:, probed_operation_id:)
         message = "#{error.class}: #{error.message}"
         session.with_lock do
           session.reload(lock: true)
-          next unless LIVE_STATES.include?(session.state)
+          next false unless LIVE_STATES.include?(session.state)
+          next false unless operation_id(session) == probed_operation_id
 
           metadata = session.metadata.deep_dup
           metadata[DIAGNOSTIC_KEY] = {
@@ -173,6 +206,7 @@ module RuntimeSessions
           attributes = { metadata: metadata }
           attributes.merge!(state: "failed", last_error: message) if terminal
           session.update!(attributes)
+          true
         end
       end
     end
