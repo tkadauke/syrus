@@ -1,0 +1,49 @@
+models:
+- model: RunQueueRouting.lean
+  conformance:
+    mode: fixture
+    oracle: run_queue_routing
+    spec: spec/formal/run_queue_routing_conformance_spec.rb
+    domain: >-
+      Capability-constrained routing over an atomic worker snapshot of any finite
+      size. Each worker is live or dead, draining or accepting, advertises the
+      base and/or affinity queue, and either satisfies or does not satisfy the
+      requirement. The fixture exhausts two workers, both Solid Queue and legacy
+      sources, while the theorems quantify over arbitrary lists and worker order.
+      Default Linux routing on a shared queue, environment-smoke and macOS-version
+      exclusions, and state changes between database queries are outside the
+      model. Those exclusions can only remove an otherwise eligible worker; the
+      proof assumes the resolver receives the post-exclusion snapshot.
+  mirrors:
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: resolve
+    sha: b32dbbad4993d4ab
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: compatible_resume_queue
+    sha: c3134fbe80f26c6a
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: blocked_reason_for
+    sha: 8dfee50c4f8c529e
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: worker_eligible?
+    sha: 0a8d41fd0e19dab5
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: legacy_instance_worker_payloads
+    sha: a7ada276a2b99ae9
+  - path: app/services/run_queue_resolver.rb
+    owner: Candidate
+    method: resume_worker_queue
+    sha: 50b04a12761b379a
+  - path: app/models/run.rb
+    owner: Run
+    method: resume_worker_queue
+    sha: 51d0e4119fa00efa
+  - path: app/models/instance_version.rb
+    owner: InstanceVersion
+    method: self.worker_queue_live?
+    sha: 306a20046c101a4b
