@@ -889,16 +889,17 @@ output fingerprints only. Use `strict` for catastrophic or invariant checks
 where a failure should never be ignored, such as eager-load or production boot
 checks.
 
-CI-only browser suites are a common `allow_inherited` custom-grader case. Give
-them `base_retry: { strategy: full_command }` so a repair Workflow reruns the
-same suite at the base revision and can distinguish an inherited red suite from
-a regression introduced by the repair.
+`allow_inherited` requires per-test results. A full-command retry can establish
+that the base is red and route it to main-branch repair, but cannot establish
+that the candidate failed the same tests; its failure is never accepted as
+inherited. Use a typed grader, JUnit output, and a focused retry strategy when
+the workflow should accept matching base-test failures.
 
 A custom (`type: custom` or bare `run:`) grader has no framework plugin to
 compare structured failed-test identities. Syrus defaults a bare
 `allow_inherited` custom grader to
-`base_retry: { strategy: full_command }` -- rerunning the exact command already
-trusted against the candidate is a safe default with no extra config. An
+`base_retry: { strategy: full_command }`; this records whether the base is red
+for repair routing but does not accept the candidate failure. An
 explicit `base_retry:` key, including `base_retry: false` to opt out, always
 overrides the default. Plugin-defined graders (`type: rspec`, `type: vitest`, ...)
 are unaffected; they already set their own `base_retry` strategy when they can.
@@ -923,9 +924,8 @@ Supported forms:
   follows the plugin's ordinary framework conventions. Ruby provides this for
   ordinary RSpec projects; JavaScript provides it for Vitest tests.
 - `strategy: full_command` reruns the grader's full `run` command at the base
-  revision and compares the normalized failure output. Use this for non-test
-  or build-style graders such as `website-build` where individual failing tests
-  do not exist.
+  revision and records its normalized failure output. Because it has no
+  per-test identity, a base failure is not accepted as inherited.
 - `command: bin/test-individual {files}` uses an explicit command template.
   `{files}` expands to the shell-quoted unique failed test files and
   `{failed_count}` expands to the number of failed cases. A string

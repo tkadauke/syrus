@@ -59,7 +59,12 @@ class BaseRevisionRetry
     return skipped("no_base_retry_config") unless config
     return skipped("base_is_candidate_revision") if base_is_candidate_revision?
 
-    return run_full_command if @command_override || config.fetch("strategy") == "full_command"
+    if @command_override || config.fetch("strategy") == "full_command"
+      result = run_full_command
+      return result unless result.inherited && !@require_failed_test_evidence
+
+      return Result.new(**result.to_h.merge(inherited: false))
+    end
 
     return skipped("no_structured_cases") if @failed_cases.empty?
 
@@ -211,15 +216,11 @@ class BaseRevisionRetry
 
     candidate_fingerprint = output_fingerprint(@grader_step.details.to_h["output"])
     base_fingerprint = output_fingerprint(output)
-    # A non-test grader has no structured failed-case identity to compare,
-    # so "inherited" can only mean "the base revision also fails this exact
-    # command." Requiring the output to match byte-for-byte would miss a
-    # flaky/nondeterministic grader (a simulator, a build with timestamps or
-    # ordering noise) that fails on both revisions but not identically --
-    # exactly the case this whole-command strategy exists to cover. The
-    # fingerprint match is still recorded (see full_command_reason) so the
-    # UI can distinguish "same failure" from "also fails, differently."
-    inherited = !execution.success?
+    # This records whether the base command failed. #call strips the inherited
+    # verdict unless this path was explicitly required to parse per-test
+    # evidence, so a command-level failure alone can never excuse a grader.
+    base_failed = !execution.success?
+    inherited = base_failed
     if inherited && (contradiction = base_passed_evidence)
       return contradicted(contradiction, command: command, base: [], output: output, method: "full_command")
     end
@@ -227,7 +228,7 @@ class BaseRevisionRetry
     Result.new(
       ran: true,
       inherited: inherited,
-      reason: full_command_reason(execution, candidate_fingerprint, base_fingerprint, inherited),
+      reason: full_command_reason(execution, candidate_fingerprint, base_fingerprint, base_failed),
       command: redacted_command(command),
       base_failed_identities: [],
       introduced_failed_identities: [],
@@ -620,9 +621,9 @@ class BaseRevisionRetry
     ProcessOutput.tail(output, OUTPUT_INLINE_BYTES)
   end
 
-  def full_command_reason(status, candidate_fingerprint, base_fingerprint, inherited)
+  def full_command_reason(status, candidate_fingerprint, base_fingerprint, base_failed)
     return "base_retry_full_command_base_passed" if status&.success?
-    return "base_retry_full_command_timed_out" unless inherited
+    return "base_retry_full_command_timed_out" unless base_failed
 
     return "base_retry_full_command_failed_same_output" if candidate_fingerprint.present? && candidate_fingerprint == base_fingerprint
     return "base_retry_full_command_missing_output_fingerprint" if candidate_fingerprint.blank? || base_fingerprint.blank?
