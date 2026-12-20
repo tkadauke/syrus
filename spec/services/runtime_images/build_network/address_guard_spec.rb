@@ -30,4 +30,26 @@ RSpec.describe RuntimeImages::BuildNetwork::AddressGuard do
       expect(described_class.blocked?(address, allow_private: true)).to be(true), address
     end
   end
+
+  it "classifies every sampled address consistently with its containing range" do
+    rng = Random.new(12_764)
+    ranges = described_class::NEVER.merge(described_class::PRIVATE)
+
+    ranges.each do |label, networks|
+      networks.each do |network|
+        20.times do
+          address = IPAddr.new(network.to_i + rng.rand(0..(network.to_range.end.to_i - network.to_i)), network.family)
+          expect(described_class.classify(address)).to eq(label), "#{address} from #{network}"
+        end
+      end
+    end
+  end
+
+  it "blocks deprecated site-local and local-use NAT64 space even for internal mirrors" do
+    [ "fec0::", "feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+      "64:ff9b:1::", "64:ff9b:1:ffff:ffff:ffff:ffff:ffff" ].each do |address|
+      expect(described_class.classify(address)).to eq(:reserved), address
+      expect(described_class.blocked?(address, allow_private: true)).to be(true), address
+    end
+  end
 end

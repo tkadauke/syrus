@@ -1,0 +1,17 @@
+{
+  "id": "build-egress-policy",
+  "area": "runtime-images",
+  "title": "Build egress requires an exact declaration and honors required mirrors",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RuntimeImages::BuildNetwork policy and resolver",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "BuildEgress.lean",
+  "notes": "Proved for rule and DNS-answer lists of every length: successful egress selects an exact declared host and port; repository namespace rules also require a visible, PathGuard-safe prefix match; and a required internal mirror displaces public sources in its ecosystem (or every ecosystem when unscoped). The model abstracts normalized hosts, paths, and address classifications; the precise limits and concrete Ruby coverage are recorded in formal/mirrors/BuildEgress.yml."
+}

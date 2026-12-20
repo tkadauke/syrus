@@ -9,6 +9,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.BuildEgress
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -25,6 +26,34 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+def buildEgressSourceTable : List (BuildEgress.Source × String) :=
+  [(.publicRegistry, "public"), (.exactDomain, "exact"), (.repositoryNamespace, "namespace"), (.internalMirror, "internal_mirror")]
+instance : ToJson BuildEgress.Source := ⟨enumToJson buildEgressSourceTable⟩
+instance : FromJson BuildEgress.Source := ⟨enumFromJson "build egress source" buildEgressSourceTable⟩
+
+def buildEgressAddressTable : List (BuildEgress.Address × String) :=
+  [(.publicAddress, "public"), (.privateAddress, "private"), (.neverAddress, "never")]
+instance : ToJson BuildEgress.Address := ⟨enumToJson buildEgressAddressTable⟩
+instance : FromJson BuildEgress.Address := ⟨enumFromJson "build egress address" buildEgressAddressTable⟩
+
+inductive BuildEgressPath where
+  | absent | matching | other | unsafePath
+  deriving DecidableEq, Repr
+
+def buildEgressPathTable : List (BuildEgressPath × String) :=
+  [(.absent, "absent"), (.matching, "matching"), (.other, "other"), (.unsafePath, "unsafe")]
+instance : ToJson BuildEgressPath := ⟨enumToJson buildEgressPathTable⟩
+instance : FromJson BuildEgressPath := ⟨enumFromJson "build egress path" buildEgressPathTable⟩
+
+inductive BuildEgressMirror where
+  | none | same | other | global | optional
+  deriving DecidableEq, Repr
+
+def buildEgressMirrorTable : List (BuildEgressMirror × String) :=
+  [(.none, "none"), (.same, "same"), (.other, "other"), (.global, "global"), (.optional, "optional")]
+instance : ToJson BuildEgressMirror := ⟨enumToJson buildEgressMirrorTable⟩
+instance : FromJson BuildEgressMirror := ⟨enumFromJson "build egress mirror" buildEgressMirrorTable⟩
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -394,6 +423,58 @@ def runtimeResultFence : Model :=
       operations.flatMap fun openedLease => operations.flatMap fun currentLease =>
         runtimeStateTable.map fun (state, _) => ⟨openedOperation, currentOperation, openedLease, currentLease, state⟩)
 
+/-! ## `build_egress`: runtime-image build network policy and resolver -/
+
+structure BuildEgressInput where
+  source : BuildEgress.Source
+  host_matches : Bool
+  port_matches : Bool
+  path : BuildEgressPath
+  mirror : BuildEgressMirror
+  addresses : List BuildEgress.Address
+  deriving ToJson, FromJson
+
+structure BuildEgressOutput where
+  policy_allowed : Bool
+  resolved : Bool
+  egress_allowed : Bool
+  deriving ToJson, FromJson
+
+def buildEgressPath : BuildEgressPath → Option BuildEgress.Path
+  | .absent => none
+  | .matching => some ⟨true, true⟩
+  | .other => some ⟨true, false⟩
+  | .unsafePath => some ⟨false, true⟩
+
+def buildEgressRules (source : BuildEgress.Source) (mirror : BuildEgressMirror) : List BuildEgress.Rule :=
+  let primary : BuildEgress.Rule := ⟨source, 0, 80, some 0, false⟩
+  let extra : Option BuildEgress.Rule := match mirror with
+    | .none => none
+    | .same => some ⟨.internalMirror, 1, 443, some 0, true⟩
+    | .other => some ⟨.internalMirror, 1, 443, some 1, true⟩
+    | .global => some ⟨.internalMirror, 1, 443, none, true⟩
+    | .optional => some ⟨.internalMirror, 1, 443, some 0, false⟩
+  primary :: extra.toList
+
+def buildEgress : Model :=
+  let addressCases : List (List BuildEgress.Address) :=
+    [[], [.publicAddress], [.privateAddress], [.neverAddress], [.publicAddress, .neverAddress]]
+  let inputs := buildEgressSourceTable.flatMap fun (source, _) =>
+    [true, false].flatMap fun hostMatches => [true, false].flatMap fun portMatches =>
+      buildEgressPathTable.flatMap fun (path, _) => buildEgressMirrorTable.flatMap fun (mirror, _) =>
+        addressCases.map fun addresses => ⟨source, hostMatches, portMatches, path, mirror, addresses⟩
+  Model.ofFn "build_egress" .fixture
+    (fun (i : BuildEgressInput) =>
+      let rules := buildEgressRules i.source i.mirror
+      let request : BuildEgress.Request := ⟨if i.host_matches then 0 else 2,
+        if i.port_matches then 80 else 81, buildEgressPath i.path⟩
+      let selected := BuildEgress.decide rules request
+      let policyAllowed := selected.isSome
+      let allowPrivate := selected.any fun rule => BuildEgress.allowsPrivate rule.source
+      let resolved := BuildEgress.resolve allowPrivate i.addresses
+      ({ policy_allowed := policyAllowed, resolved := resolved,
+         egress_allowed := policyAllowed && resolved } : BuildEgressOutput)) inputs
+
 /-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
 
 structure PluginRemovalInput where
@@ -419,12 +500,12 @@ def pluginRemoval : Model :=
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence]
+   buildEgress, runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 1600, 405]
 
 end Oracle
 end SyrusModel

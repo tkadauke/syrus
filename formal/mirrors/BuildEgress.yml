@@ -1,0 +1,34 @@
+models:
+- model: BuildEgress.lean
+  conformance:
+    mode: fixture
+    oracle: build_egress
+    spec: spec/formal/build_egress_conformance_spec.rb
+    domain: The Lean proofs quantify over rule and DNS-answer lists of every length. Hosts,
+      ports, ecosystems, and path prefixes are abstract identifiers; path safety is the
+      result of PathGuard.unsafe? and prefix matching is String#start_with?. DNS answers
+      are abstracted to public, private, and never-allowed classes after AddressGuard
+      normalization. The fixture uses one declared rule plus an optional required mirror
+      and covers every source class abstraction, exact and mismatched hosts and ports,
+      absent/safe/unsafe matching and nonmatching paths, mirror ecosystem relationships,
+      and empty/public/private/never/mixed DNS answers. Host normalization, literal and
+      invalid host/port denial, concrete IP-range classification, multiple competing
+      matching rules, resolver timeout/socket failures, and validation of persisted rules
+      are outside the model and remain covered by Ruby specs.
+  mirrors:
+  - path: app/services/runtime_images/build_network/policy.rb
+    owner: Policy
+    method: decide
+    sha: fd05402d6c70fe95
+  - path: app/services/runtime_images/build_network/policy.rb
+    owner: Policy
+    method: displaced?
+    sha: 3eb0eded1b1a1929
+  - path: app/services/runtime_images/build_network/source_class.rb
+    owner: RepositoryNamespace
+    method: matches?
+    sha: 2ac0de517a9d5d38
+  - path: app/services/runtime_images/build_network/resolver.rb
+    owner: Resolver
+    method: resolve
+    sha: 63dbd072937fd9ba
