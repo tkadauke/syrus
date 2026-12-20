@@ -16,6 +16,12 @@ namespace Conformance
 open Lean SyrusModel.Oracle
 open Delivery (C)
 
+structure LinkingInput where invoke : Bool deriving ToJson, FromJson
+structure LinkingOutput where platform : String deriving ToJson, FromJson
+
+def telegramLinking : Model :=
+  Model.ofFn "telegram_linking" .fixture (fun (_ : LinkingInput) => (⟨"telegram"⟩ : LinkingOutput)) [⟨true⟩]
+
 /-! ## `telegram_delivery`: both halves of `Delivery`
 
 One model file, so one oracle with two kinds of case. An input with
@@ -168,7 +174,7 @@ def telegramDelivery : Model where
   committed := (1, 120)
 
 /-- The telegram models, in fixture order. -/
-def models : List Model := [telegramDelivery]
+def models : List Model := [telegramDelivery, telegramLinking]
 
 #guard inboundCases.length == 6
 #guard deliverChunks 3 [.nl, .a, .a, .a] == [[.nl, .a, .a], [.a]]

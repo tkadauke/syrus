@@ -1,0 +1,3 @@
+{"model": "discord_linking", "mode": "fixture", "cases": [
+  {"input":{"invoke":true},"output":{"platform":"discord"}}
+]}
