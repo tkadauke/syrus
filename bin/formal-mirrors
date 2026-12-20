@@ -16,7 +16,7 @@ stale = Syrus::FormalMirrors.stale(root)
 
 stale.each do |mirror|
   status = Syrus::FormalMirrors.current_sha(root, mirror) ? "changed" : "not found"
-  puts "#{mirror.model} may be stale: #{mirror.label} #{status}"
+  puts "#{mirror.finding_label} may be stale: #{mirror.label} #{status}"
 end
 checks = Syrus::FormalMirrors.conformance_checks(root, stale)
 
@@ -50,5 +50,5 @@ changed = Syrus::FormalMirrors.update!(root)
 if changed.empty?
   puts "Every mirror manifest is current."
 else
-  changed.each { |mirror| puts "updated #{mirror.model}: #{mirror.label}" }
+  changed.each { |mirror| puts "updated #{mirror.finding_label}: #{mirror.label}" }
 end
