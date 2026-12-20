@@ -1,0 +1,17 @@
+{
+  "id": "grader-failure-acceptance",
+  "area": "workflow",
+  "title": "A grader failure is accepted only with matching base-test or same-commit flaky evidence",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "GraderFailureAcceptance.accepted_only_with_sound_evidence",
+  "notes": "Proved for every abstract evidence input. Full-command failures without per-test results are never inherited; the unfixed behavior remains as before_accepts_unsound_full_command. Fixture conformance exercises the four real Ruby methods. Collection and normalization limits are stated in the mirror manifest."
+}

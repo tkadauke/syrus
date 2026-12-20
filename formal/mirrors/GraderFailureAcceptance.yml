@@ -1,0 +1,35 @@
+models:
+- model: GraderFailureAcceptance.lean
+  conformance:
+    mode: fixture
+    oracle: grader_failure_acceptance
+    spec: spec/formal/grader_failure_acceptance_conformance_spec.rb
+    domain: The model begins after a grader failed and allow_inherited, base_retry,
+      and a base SHA are present. It classifies evidence as unavailable, an unstructured
+      full-command failure, per-test identities all failing on base, or at least one
+      candidate-only test. The fixture drives BaseRevisionRetry.call for all four and
+      KnownFlakyFailure.adjudicate with and without the provider's universal
+      same-commit-flip fact, then drives both Grader acceptance methods. JUnit parsing,
+      identity normalization, changed-test detection, score/signature thresholds,
+      persistence, and command scheduling are outside the proof; their result is the
+      per-test evidence supplied to the decision and remains covered by their Ruby
+      specs. Any number of failing tests is represented by whether every test satisfies
+      the applicable predicate. The proof is unbounded over these inputs; the fixture
+      enumerates the eight combinations of evidence class and flaky verdict.
+  mirrors:
+  - path: app/services/steps/grader.rb
+    owner: Grader
+    method: accept_failure_by_base_retry?
+    sha: 070e1151090654cc
+  - path: app/services/steps/grader.rb
+    owner: Grader
+    method: accept_known_flaky_failure?
+    sha: 529e1bf9cac70bee
+  - path: app/services/base_revision_retry.rb
+    owner: BaseRevisionRetry
+    method: call
+    sha: 20452b4547fea81f
+  - path: app/services/adjudicators/known_flaky_failure.rb
+    owner: KnownFlakyFailure
+    method: self.adjudicate
+    sha: 048f5394e77d3976
