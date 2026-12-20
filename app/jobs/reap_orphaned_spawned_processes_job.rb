@@ -109,7 +109,14 @@ class ReapOrphanedSpawnedProcessesJob < ApplicationJob
   end
 
   def reap_pidless_processes
-    each_row(:pidless, SpawnedProcess.pidless_running) do |sp, scope|
+    # A digest-pinned agent may really be running even when persisting its pid
+    # failed. Its row is the durable kill channel for image revocation, so a
+    # missing pid is not proof that this particular process is orphaned.
+    pidless = SpawnedProcess.pidless_running.where.not(
+      "kind = ? AND json_extract(resource_attribution, '$.runtime_image_digest') IS NOT NULL",
+      "agent"
+    )
+    each_row(:pidless, pidless) do |sp, scope|
       finished_at = Time.current
       finalize_and_reconcile!(sp, SpawnedProcess.where(id: sp.id, finished_at: nil, pid: nil),
                               finished_at: finished_at, phase: :pidless, scope: scope) do
