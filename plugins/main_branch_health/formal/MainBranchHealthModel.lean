@@ -3,3 +3,4 @@ import MainBranchHealthModel.RepairApproval
 import MainBranchHealthModel.Conformance
 import MainBranchHealthModel.RepairLift
 import MainBranchHealthModel.OneRecord
+import MainBranchHealthModel.RepairJobUniqueness
