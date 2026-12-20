@@ -51,6 +51,7 @@ module ScheduledTasks
     validate  :prompt_or_skill
     validate  :system_schedule_attributes_are_owned_by_code, on: :update
     before_destroy :prevent_system_schedule_destruction
+    after_create_commit :publish_created_event
 
     validates :schedule_expression, presence: true, if: :cron?
     validates :fire_at,         presence: true, if: :one_shot?
@@ -95,6 +96,10 @@ module ScheduledTasks
     end
 
     def system_schedule? = system_key.present?
+
+    def publish_created_event
+      Syrus::Events.publish("scheduled_task.created", task_id: id, user_id: user_id, recurring: cron?, system: system_schedule?)
+    end
 
     def prompt_for(target_date: nil)
       return prompt unless system_schedule?

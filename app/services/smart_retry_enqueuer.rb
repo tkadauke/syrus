@@ -260,6 +260,10 @@ class SmartRetryEnqueuer
   end
 
   def succeeded(action, result = nil, workflow: nil)
+    if by_user.present?
+      Syrus::Events.publish("job.retry_requested", job_id: job.id, user_id: by_user.id,
+        workflow_id: (workflow || result&.workflow)&.id, action: action, failed: latest_workflow&.failed? || job.failed?)
+    end
     Result.new(
       job: job,
       action: action,
