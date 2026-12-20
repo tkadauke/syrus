@@ -4,6 +4,13 @@ require "tmpdir"
 require "fileutils"
 
 RSpec.describe Ruby::RspecGraderType do
+  around do |example|
+    previous_failed_specs = ENV.delete("SYRUS_PREVIOUS_FAILED_SPECS")
+    example.run
+  ensure
+    ENV["SYRUS_PREVIOUS_FAILED_SPECS"] = previous_failed_specs if previous_failed_specs
+  end
+
   def focused_selector_from(command)
     script_arg = command.match(/ruby -e (?<script>.+?) > \.syrus\/rspec-focused-files/m)[:script]
     Shellwords.split(script_arg).sole
