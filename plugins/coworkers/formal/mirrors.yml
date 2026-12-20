@@ -6,7 +6,7 @@ models:
 - model: CoworkersModel/DeletionSafety.lean
   conformance:
     mode: none
-    reason: The property combines advisory locks, Active Job and Solid Queue state, ActiveRecord destruction callbacks and transactions, remote branch mutation, and historical chat presentation, so it is not a pure decision suitable for a fixture. Focused operation-lock, delivery-job, branch-lifecycle, request, and identity-provider specs cover lock ordering, in-lock revalidation, durable blockers, idempotent record absence, handle retirement, and archived snapshots.
+    reason: The property combines advisory locks, row locks, Active Job and Solid Queue state, ActiveRecord transactions, queue promotion, background dispatch, and chat presentation, so it is not a pure decision suitable for a fixture. Focused operation-lock, delivery-job, branch-lifecycle, queue-promoter, request, and identity-provider specs cover lock ordering, in-lock revalidation, durable blockers, idempotent archive and restore, handle preservation, and archived identity.
   mirrors:
   - path: app/services/coworkers/operation_lock.rb
     owner: OperationLock
@@ -27,7 +27,7 @@ models:
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: archive!
-    sha: 816bdd9574f51be8
+    sha: a19b8976f97ee7f3
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: ensure_idle!
@@ -43,7 +43,11 @@ models:
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: restore!
-    sha: bf5385597b95c75c
+    sha: fe61a7e9878ddce9
+  - path: app/services/coworkers/queue_promotion_gate.rb
+    owner: QueuePromotionGate
+    method: self.allow_chat_queue_promotion?
+    sha: 445c79f5660bff5a
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: cancel_queued_background_work!

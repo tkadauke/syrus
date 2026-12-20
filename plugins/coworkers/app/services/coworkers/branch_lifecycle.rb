@@ -41,11 +41,11 @@ class Coworkers::BranchLifecycle
 
   def archive!
     Coworkers::OperationLock.with(@coworker) do
-      @coworker.reload
-      return @coworker if @coworker.state == "archived"
-
-      ensure_idle!
       Syrus::Host::Record.transaction do
+        @coworker.lock!
+        next @coworker if @coworker.state == "archived"
+
+        ensure_idle!
         # State is the admission gate. Persist it before quiescing queued work
         # so dispatchers that acquire their own locks can no longer start it.
         @coworker.update!(state: "archived")
@@ -59,11 +59,11 @@ class Coworkers::BranchLifecycle
 
   def restore!
     Coworkers::OperationLock.with(@coworker) do
-      @coworker.reload
-      return @coworker if @coworker.state == "paused"
-      raise ArgumentError, "only an archived coworker can be restored" unless @coworker.state == "archived"
-
       Syrus::Host::Record.transaction do
+        @coworker.lock!
+        next @coworker if @coworker.state == "paused"
+        raise ArgumentError, "only an archived coworker can be restored" unless @coworker.state == "archived"
+
         @coworker.update!(state: "paused")
         restore_chats!
       end
