@@ -44,6 +44,8 @@ class ChatFeedbackSubmission
       )
     end
     WorkUnits::Launcher.start!(workflow)
+    actor_id = Current.user&.id || chat_session&.user_id
+    Syrus::Events.publish("job.feedback_created", job_id: job.id, workflow_id: workflow.id, user_id: actor_id) if actor_id
 
     Result.new(workflow: workflow, error: nil)
   rescue WorkUnits::Launcher::LockConflict => e

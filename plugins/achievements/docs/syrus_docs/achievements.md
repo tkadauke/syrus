@@ -2,8 +2,8 @@
 
 The `achievements` plugin owns achievement definitions, canonical unlocks, and
 per-user acknowledgments. It is disabled by default, experimental, and can be
-toggled in **Admin → Plugins**. The bundled definitions are neutral `example.*`
-fixtures rather than a launch catalog.
+toggled in **Admin → Plugins**. The bundled registry currently keeps the neutral
+`example.*` fixtures alongside the sixteen founding Syrus Honors.
 
 ## Definitions
 
@@ -47,13 +47,14 @@ acknowledge a user unlock.
 - A **Job or Epic** subject is a weak reference: destroying it keeps the unlock
   and its evidence, and readers must tolerate a subject that no longer resolves.
 - Unlocks are history and are never aged out.
-- **Purge** (`bin/rails 'plugin:purge[achievements]'`) drops the two
+- **Purge** (`bin/rails 'plugin:purge[achievements]'`) drops all
   `achievements_*` tables. The plugin holds no data outside the database, and
   adds no columns or callbacks to core tables.
 
 ## Evaluation
 
-The plugin subscribes to domain events (`job.closed`, `epic.upserted`) and never
+The plugin subscribes to the public Job, Epic, plugin-enablement, and scheduled-
+task domain events it needs and never
 adds callbacks to core models. Each event is matched to the definitions whose
 `trigger` names it and handed to the definition's evaluator. Delivery is
 at-least-once and unordered, so evaluation only ever calls the idempotent unlock
@@ -64,10 +65,25 @@ Invalid definitions are logged and skipped; a transient failure such as a databa
 
 **Attribution.** An instance milestone is never credited to a person. A per-user
 accomplishment is credited only for work an operator started themselves: a
-`direct` Job created by core, or an Epic created by an operator. Scheduled
-fires, ingested issues, coworker and insight work, infrastructure Jobs, and
-anyone who merely closed, merged, or reviewed a Job earn nothing for a user.
-When nobody can be credited, a per-user definition is not awarded.
+`direct` Job created by core, an Epic created by an operator, feedback they
+authored, an explicit retry or reopen they requested, an approval they gave, or
+a recurring task they created. Scheduled identities, incidental owners and
+viewers, agents, coworkers, closers, and mergers earn nothing for a user. When
+nobody can be credited, a per-user definition is not awarded. Plugin-owned
+observations make multi-event counters replay-safe and stop growing at their
+threshold; disabling pauses observation and re-enabling resumes the retained
+progress without scanning old rows.
+
+## Founding honors
+
+Instance honors record the first observed Job, the exact 100th, 1,000th, and
+10,000th Jobs, the 100th observed Epic, successful landings in all 24 local
+hours, the first successful scheduled Job and non-PR delivery, the first
+third-party plugin enabled, and a successfully completed Epic of at least ten
+Jobs with no failed Workflow. Personal honors cover a user's first initiated
+Job to land, authored feedback whose follow-up lands, an authored ten-Job Epic,
+an explicit recovery of failed work, 100 approvals whose Jobs later land, and
+100 successful Jobs from recurring tasks they created.
 
 ## Acknowledgments and reveals
 
@@ -155,8 +171,7 @@ then opens a new chat.
 
 Honors design review works through the workbench:
 
-1. Add or edit definitions in `Achievements::Catalog` (keep `example.*` fixtures
-   until real names exist) with their `presentation` copy keys in the
+1. Add or edit definitions in `Achievements::Catalog` with their `presentation` copy keys in the
    `achievements.json` locale files for English, German, and Latin.
 2. Change artwork and animation only inside `AchievementBadge` and
    `AchievementRevealContent`/`revealMotionClasses`; the `data-rarity`,

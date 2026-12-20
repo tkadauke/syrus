@@ -72,6 +72,7 @@ class Epic < ApplicationRecord
   after_create :seed_parsed_epic_dependencies
   after_create :resolve_pending_epic_dependencies_targeting_self
   after_create_commit :broadcast_app_epic_created
+  after_create_commit :publish_epic_created_event
   after_commit :invalidate_dashboard_counts
   after_update_commit :sync_job_epic_titles, if: :saved_change_to_title?
   after_update_commit :record_version, if: :title_or_description_changed?
@@ -698,6 +699,10 @@ class Epic < ApplicationRecord
 
   def publish_epic_upserted_event
     Syrus::Events.publish("epic.upserted", epic_id: id, user_id: user_id, repository_id: repository_id, state: state, origin: origin)
+  end
+
+  def publish_epic_created_event
+    Syrus::Events.publish("epic.created", epic_id: id, user_id: user_id, repository_id: repository_id, origin: origin)
   end
 
   def assign_owner!(new_owner)

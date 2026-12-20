@@ -20,7 +20,7 @@ RSpec.describe Achievements::Evaluation do
       first = described_class.call(job_closed)
       again = described_class.call(job_closed)
 
-      expect(first.map(&:definition_key)).to eq([ "example.first_job_landed" ])
+      expect(first.map(&:definition_key)).to contain_exactly("example.first_job_landed", "honor.nulla_petitio", "honor.initium")
       expect(again).to be_empty
       unlock = Achievements::Unlock.find_by!(definition_key: "example.first_job_landed")
       expect(unlock).to have_attributes(user_id: user.id, subject_type: "job", subject_id: 41)
@@ -103,7 +103,7 @@ RSpec.describe Achievements::Evaluation do
     described_class.call(epic_upserted, registry: registry)
 
     expect(Achievements::Unlock.pluck(:definition_key)).to eq([ "example.first_epic_landed" ])
-    expect(Rails.logger).to have_received(:error).with(/unknown evaluator/)
+    expect(Rails.logger).to have_received(:error).with(/unknown evaluator/).at_least(:once)
   end
 
   it "converges when two deliveries race to create the same unlock" do

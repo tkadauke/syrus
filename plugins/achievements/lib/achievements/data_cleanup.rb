@@ -19,6 +19,9 @@ module Achievements
         Syrus::DataCleanup.register("User", "achievements.user_data") do |user|
           Achievements::Acknowledgment.where(user_id: user.id).delete_all
           Achievements::Unlock.for_user(user.id).find_each(&:destroy)
+          owner_key = "user:#{user.id}"
+          Achievements::Observation.where(owner_key: owner_key).delete_all
+          Achievements::Progress.where(owner_key: owner_key).delete_all
         end
       end
     end
