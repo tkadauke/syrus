@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "WorkflowSuccess.lean",
-  "notes": "Proved for Step lists of every length after projecting each retry loop to its latest non-superseded barrier, exactly as Workflow#uncleared_retry_until_barrier? does. The model retains the pre-fix counterexample: a default-policy failed Step followed by a succeeded Step was accepted. Fixture conformance binds representative Step facts to Step::Kind policies and exercises all publication exits. Try-branch routing is upstream of this terminal decision and is outside the domain."
+  "notes": "Proved for Step lists of every length after projecting each retry loop to its latest non-superseded barrier, exactly as Workflow#uncleared_retry_until_barrier? does. Terminal-outcome supersession and retry-barrier supersession are modeled separately because manual grade-loop restarts affect only the former. The model retains the pre-fix counterexample: a default-policy failed Step followed by a succeeded Step was accepted. Fixture conformance binds representative Step facts to Step::Kind policies and exercises all publication exits. Try-branch routing is upstream of this terminal decision and is outside the domain."
 }

@@ -6,8 +6,10 @@ models:
     spec: spec/formal/workflow_success_conformance_spec.rb
     domain: >-
       Steps are in ascending position/id order. The proof covers lists of every
-      length. A superseded Step is one for which
-      superseded_retry_until_failure? is true. The barrier flag denotes the
+      length. terminal_superseded records superseded_retry_until_failure?,
+      while barrier_superseded records retry_until_barrier_superseded?; they
+      remain separate because a manual grade-loop restart only sets the former.
+      The barrier flag denotes the
       latest non-superseded loop_iteration Step for its loop; older barriers in
       that loop are projected away because uncleared_retry_until_barrier? reads
       only the latest one. The fixture gives every barrier its own loop, which
@@ -40,3 +42,15 @@ models:
     owner: JobLifecyclePropagation
     method: pr_publication_missing_after_success?
     sha: 990c9fc813bf3441
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: retry_until_barrier_step?
+    sha: 87a771bd81cb13aa
+  - path: app/models/step.rb
+    owner: Step
+    method: retry_until_barrier_superseded?
+    sha: 534bff18af078044
+  - path: app/models/step.rb
+    owner: Step
+    method: superseded_retry_until_failure?
+    sha: 5f2502abfe506b9e
