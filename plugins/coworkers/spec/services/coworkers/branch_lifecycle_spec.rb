@@ -222,6 +222,4 @@ RSpec.describe Coworkers::BranchLifecycle do
     lifecycle.archive!
     expect(step.reload.state).to eq("cancelled")
   end
-
-
 end

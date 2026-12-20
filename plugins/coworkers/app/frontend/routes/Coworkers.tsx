@@ -133,10 +133,10 @@ function CoworkerList() {
             ))}
           </div>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {view === "current" ? <CoworkerCard coworker={query.data.syrus} prefix={prefix} /> : null}
-          {visibleCoworkers.map((coworker) => (
-            <CoworkerCard coworker={coworker} prefix={prefix} key={coworker.id} />
-          ))}
+            {view === "current" ? <CoworkerCard coworker={query.data.syrus} prefix={prefix} /> : null}
+            {visibleCoworkers.map((coworker) => (
+              <CoworkerCard coworker={coworker} prefix={prefix} key={coworker.id} />
+            ))}
           </div>
         </>
       ) : null}
@@ -556,15 +556,16 @@ function CoworkerArchiveActions({ coworker }: { coworker: CoworkerDetail }) {
     mutationFn: () => restoreCoworker(String(coworker.id)),
     onSuccess: () => window.location.reload()
   })
-  if (coworker.state === "archived") return (
-    <section className="mt-10 rounded border border-border bg-surface p-5" aria-label={t("archive.title")}>
-      <h2 className="font-semibold">{t("archive.archived_title")}</h2>
-      <p className="mt-1 text-sm text-text-secondary">{t("archive.restore_summary")}</p>
-      <button className="mt-4 rounded bg-brand px-3 py-2 text-sm font-medium text-white" disabled={restore.isPending} onClick={() => restore.mutate()}>
-        {t("archive.restore")}
-      </button>
-    </section>
-  )
+  if (coworker.state === "archived")
+    return (
+      <section className="mt-10 rounded border border-border bg-surface p-5" aria-label={t("archive.title")}>
+        <h2 className="font-semibold">{t("archive.archived_title")}</h2>
+        <p className="mt-1 text-sm text-text-secondary">{t("archive.restore_summary")}</p>
+        <button className="mt-4 rounded bg-brand px-3 py-2 text-sm font-medium text-white" disabled={restore.isPending} onClick={() => restore.mutate()}>
+          {t("archive.restore")}
+        </button>
+      </section>
+    )
   return (
     <section className="mt-10 rounded border border-border bg-surface p-5" aria-label={t("archive.title")}>
       <h2 className="font-semibold">{t("archive.title")}</h2>
@@ -589,7 +590,9 @@ function CoworkerArchiveActions({ coworker }: { coworker: CoworkerDetail }) {
                 <div className="font-medium">{t("archive.busy")}</div>
                 <ul className="mt-2 list-disc pl-5 text-sm">
                   {blockers.map((blocker) => (
-                    <li key={`${blocker.kind}-${blocker.id}`}><Link to={withRoutePrefix(blocker.path || "#", prefix)}>{t(`archive.blockers.${blocker.kind}`, { id: blocker.id })}</Link></li>
+                    <li key={`${blocker.kind}-${blocker.id}`}>
+                      <Link to={withRoutePrefix(blocker.path || "#", prefix)}>{t(`archive.blockers.${blocker.kind}`, { id: blocker.id })}</Link>
+                    </li>
                   ))}
                 </ul>
               </div>
