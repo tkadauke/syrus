@@ -54,6 +54,7 @@ import SyrusModel.IsolatedRepro
 import SyrusModel.IssueIngestion
 import SyrusModel.JobAttempt
 import SyrusModel.JobClosure
+import SyrusModel.JobStateReapproval
 import SyrusModel.Kernel.Basic
 import SyrusModel.Kernel.Dependencies
 import SyrusModel.Kernel.Examples
@@ -92,6 +93,7 @@ import SyrusModel.Oracle.BackfillR
 import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Examples
 import SyrusModel.Oracle.Gates
+import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled

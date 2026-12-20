@@ -298,8 +298,6 @@ class ReconcileJobStatesJob < ApplicationJob
       return false unless job.branch_name.present?
       return false unless job.commits_behind_base.to_i.zero?
       return false unless job.github_mergeable_state == "clean"
-      return true if job.pr_checks_state == "passing"
-
       successful_publication_for_branch?(job, latest_wf)
     end
 
@@ -322,12 +320,17 @@ class ReconcileJobStatesJob < ApplicationJob
     def self.successful_publication_for_branch?(job, latest_wf)
       branch_name = job.branch_name.presence
       return false unless branch_name
+      current_head = job.mergeability_head_sha.presence || job.pr_checks_sha.presence
+      return false unless current_head
 
       job.workflows
          .where(state: "succeeded")
          .where("id < ?", latest_wf.id)
          .any? do |workflow|
-           workflow.artifact("publication_branch").presence == branch_name
+           next false unless workflow.artifact("publication_branch").presence == branch_name
+           next false unless Workflows::ImmutableReviewHeadBarrier.reviewed_head_sha(workflow) == current_head
+
+           Workflows::ImmutableReviewHeadBarrier.required_reviews_satisfied?(workflow)
          end
     end
 
