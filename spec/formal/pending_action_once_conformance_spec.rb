@@ -49,36 +49,43 @@ RSpec.describe "PendingActionOnce model conformance", :ci_only do
     expect(effects.size).to eq(1)
   end
 
-  it "records either confirmation or a late completion when the reaper races the outcome" do
+  it "records a late completion when the reaper runs after the real effect returns" do
     action = pending_action
-    action.start_confirmation!(status: "running", step: "Applying...")
-    action.update_columns(execution_started_at: 1.minute.ago,
-      updated_at: (ChatPendingAction::CONFIRMATION_STALL_GRACE + 1.minute).ago)
+    action.start_confirmation!(status: "queued", step: "Waiting...")
+    effect_returned = Queue.new
+    permit_persistence = Queue.new
     results = Queue.new
+
+    allow_any_instance_of(PendingActions::PollJobFeedback).to receive(:execute) do
+      ChatPendingAction.where(id: action.id).update_all(
+        updated_at: (ChatPendingAction::CONFIRMATION_STALL_GRACE + 1.minute).ago
+      )
+      effect_returned << :returned
+      permit_persistence.pop
+      nil
+    end
 
     callers = [
       lambda do |barrier|
         barrier.wait(:outcome_race)
-        results << ChatPendingAction.find(action.id).complete_confirmation!(nil)
+        results << ChatPendingAction.find(action.id).execute_confirmation!
       end,
       lambda do |barrier|
         barrier.wait(:outcome_race)
+        effect_returned.pop
         results << ChatPendingAction.find(action.id).fail_stalled_confirmation!
+        permit_persistence << :continue
       end
     ]
 
     run_concurrent_writers(callers)
 
-    expect(2.times.map { results.pop }).to all(be_in([ true, false ]))
+    expect(2.times.map { results.pop }).to contain_exactly(true, true)
     action.reload
-    if action.confirmed?
-      expect(action).to have_attributes(execution_status: "applied", execution_error: nil)
-    else
-      expect(action).to be_failed
-      expect(action.execution_status).to eq("completed_after_timeout")
-      expect(action.execution_error).to start_with(ChatPendingAction::ConfirmationStalled.name)
-      expect(action.transitions.where(event_type: "confirmation_completed_late")).to exist
-    end
+    expect(action).to be_failed
+    expect(action.execution_status).to eq("completed_after_timeout")
+    expect(action.execution_error).to start_with(ChatPendingAction::ConfirmationStalled.name)
+    expect(action.transitions.where(event_type: "confirmation_completed_late")).to exist
     expect(action.start_confirmation!(status: "running", step: "Retrying...")).to be(false)
   end
 

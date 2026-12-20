@@ -7,11 +7,12 @@ models:
       One pending legacy action, two workers competing to execute it, cancellation
       before confirmation, and the stale-confirmation reaper racing outcome
       persistence. The spec uses real ChatPendingAction transitions and separate
-      database connections through run_concurrent_writers. A completed effect is
-      command.execute returning followed by complete_confirmation!; authorization,
-      validation and audit failures before the effect, deferred confirmations,
-      process death between the effect return and its outcome write, and checkpoint
-      authorization requests are outside the model. The database's conditional
+      database connections through run_concurrent_writers. Effect return and
+      complete_confirmation! are distinct model events, and the spec forces the
+      stale reaper between those operations in the real execute_confirmation! path.
+      Authorization, validation and audit failures before the effect, deferred
+      confirmations, process death, and checkpoint authorization requests are
+      outside the model. The database's conditional
       update and row-lock serialization are assumed; the spec observes their results
       on SQLite while production MySQL supplies the same guarantees.
   mirrors:
