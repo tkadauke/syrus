@@ -264,11 +264,12 @@ class ChatMessage < ApplicationRecord
 
   def broadcast_sidebar_message_state(chat, agent_busy: chat.agent_busy?)
     participant_rows = chat.chat_participants.eager_load(:user).to_a
-    recipients = participant_rows.filter_map(&:user).presence || [ chat.user ]
+    recipients = chat.app_event_readers.to_a
     read_at_by_user_id = participant_rows.to_h { |row| [ row.user_id, row.last_read_at ] }
 
     recipients.each do |recipient|
-      last_read_at = read_at_by_user_id[recipient.id] || chat.last_read_at
+      last_read_at = read_at_by_user_id[recipient.id]
+      last_read_at ||= chat.last_read_at if recipient.id == chat.user_id
       unread = chat.last_message_at.present? && (last_read_at.blank? || chat.last_message_at > last_read_at)
       AppEvents.broadcast(
         user: recipient,

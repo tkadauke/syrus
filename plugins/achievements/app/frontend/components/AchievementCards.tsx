@@ -4,7 +4,7 @@ import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
 import { Pill } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
-import type { AchievementUnlock, LockedAchievement } from "../api/achievements"
+import type { LockedAchievement, ProfileAchievementUnlock } from "../api/achievements"
 import { AchievementBadge } from "./AchievementBadge"
 
 export function useAchievementText() {
@@ -24,12 +24,14 @@ export function UnlockedCard({
   unlock,
   busy,
   onAcknowledge,
-  onReplay
+  onReplay,
+  controls = true
 }: {
-  unlock: AchievementUnlock
+  unlock: ProfileAchievementUnlock
   busy: boolean
   onAcknowledge: () => void
   onReplay: () => void
+  controls?: boolean
 }) {
   const { t, title, description, inscription } = useAchievementText()
   const prefix = routePrefix(useLocation().pathname)
@@ -51,7 +53,7 @@ export function UnlockedCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="min-w-0 break-words text-sm font-semibold text-text-primary">{name}</h3>
-            {!unlock.acknowledged ? <Pill tone="info">{t("status_new")}</Pill> : null}
+            {controls && !unlock.acknowledged ? <Pill tone="info">{t("status_new")}</Pill> : null}
             {unlock.visibility === "hidden" ? <Pill>{t("status_hidden")}</Pill> : null}
           </div>
           {inscription(unlock.presentation) ? <p className="mt-0.5 font-serif text-xs italic text-brand">{inscription(unlock.presentation)}</p> : null}
@@ -67,16 +69,18 @@ export function UnlockedCard({
               </>
             ) : null}
           </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {!unlock.acknowledged ? (
-              <Button aria-label={t("acknowledge_label", { name })} disabled={busy} onClick={onAcknowledge} size="sm" variant="secondary">
-                {t("acknowledge")}
+          {controls ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {!unlock.acknowledged ? (
+                <Button aria-label={t("acknowledge_label", { name })} disabled={busy} onClick={onAcknowledge} size="sm" variant="secondary">
+                  {t("acknowledge")}
+                </Button>
+              ) : null}
+              <Button aria-label={t("replay_label", { name })} disabled={busy} onClick={onReplay} size="sm" variant="secondary">
+                {t("replay")}
               </Button>
-            ) : null}
-            <Button aria-label={t("replay_label", { name })} disabled={busy} onClick={onReplay} size="sm" variant="secondary">
-              {t("replay")}
-            </Button>
-          </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </li>

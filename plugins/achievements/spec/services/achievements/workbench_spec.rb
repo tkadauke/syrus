@@ -20,16 +20,6 @@ RSpec.describe Achievements::Workbench do
         expect(Achievements::AdminPages.admin_pages.map { |page| page[:id] }).to eq(expected ? [ "achievements.workbench" ] : [])
       end
     end
-
-    it "leaves the runtime (collection page) untouched when only syrus_dev is disabled" do
-      set_enabled("achievements", true)
-      set_enabled("syrus_dev", false)
-      Current.api_user = Factories.user
-
-      expect(Achievements::SidebarPages.sidebar_pages.map { |page| page[:path] }).to eq([ "/achievements" ])
-    ensure
-      Current.reset
-    end
   end
 
   it "contributes its page only under its own namespace" do

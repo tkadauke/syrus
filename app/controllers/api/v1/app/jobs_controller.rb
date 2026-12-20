@@ -655,6 +655,7 @@ module Api
           steps = workflow&.steps&.sort_by(&:position) || []
           payload = {
             id: job.id,
+            entity_revision: job.entity_revision,
             epic_id: job.epic_id,
             epic_title: job.epic&.title,
             state: job.state,

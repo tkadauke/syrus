@@ -489,7 +489,7 @@ describe("MysqlConnections", () => {
     const table = screen.getByRole("table")
     expect(table.parentElement).toHaveAttribute("data-data-table-overflow-wrapper", "true")
     expect(table.parentElement).toHaveClass("overflow-x-auto")
-    expect(screen.getByRole("columnheader", { name: "Label" })).toHaveAttribute("scope", "col")
+    expect(screen.getByRole("columnheader", { name: "Connection" })).toHaveAttribute("scope", "col")
     expect(screen.getByRole("columnheader", { name: "Actions" })).toHaveAttribute("scope", "col")
 
     const row = screen.getByText("Staging").closest("tr") as HTMLElement
@@ -526,7 +526,7 @@ describe("MysqlConnections", () => {
     expect(rows[1]).toHaveTextContent("Production")
     expect(rows[2]).toHaveTextContent("Staging")
 
-    fireEvent.click(within(tablePanel).getByRole("button", { name: "Label" }))
+    fireEvent.click(within(tablePanel).getByRole("button", { name: "Connection" }))
 
     await waitFor(() => {
       rows = within(tablePanel).getAllByRole("row")
@@ -535,10 +535,26 @@ describe("MysqlConnections", () => {
     })
 
     fireEvent.click(within(tablePanel).getByRole("button", { name: "Columns" }))
-    expect(within(tablePanel).getByLabelText("Host")).toBeChecked()
+    expect(within(tablePanel).getByLabelText("Connection")).toBeChecked()
+    expect(within(tablePanel).getByLabelText("Database")).toBeChecked()
+    expect(within(tablePanel).getByLabelText("Access")).toBeChecked()
     expect(within(tablePanel).getByLabelText("Created")).not.toBeChecked()
     expect(within(tablePanel).getByLabelText("Updated")).not.toBeChecked()
-    expect(within(tablePanel).getByRole("button", { name: "Move Host down" })).toBeInTheDocument()
+    expect(within(tablePanel).getByRole("button", { name: "Move Database down" })).toBeInTheDocument()
+  })
+
+  it("groups connection metadata and keeps desktop actions in a compact grid", async () => {
+    setupFetchMock()
+    renderConnections()
+
+    const row = (await screen.findByText("Staging")).closest("tr") as HTMLElement
+    expect(within(row).getByText("db.staging.internal:3306")).toBeInTheDocument()
+    expect(within(row).getByText("app")).toBeInTheDocument()
+    expect(within(row).getByText("staging")).toBeInTheDocument()
+
+    const actions = within(row).getByRole("button", { name: "Connect" }).parentElement
+    expect(actions).toHaveClass("grid", "grid-cols-2")
+    expect(within(actions as HTMLElement).getAllByRole("button")).toHaveLength(4)
   })
 
   it("filters connections through structured FilterBar fields", async () => {

@@ -30,7 +30,27 @@ module Achievements
     end
 
     def listing
-      unlocks = known(visible_unlocks)
+      listing_for(visible_unlocks)
+    end
+
+    def personal_listing(profile_user_id)
+      listing_for(Unlock.where(scope: "user", user_id: profile_user_id).order(:unlocked_at, :id),
+        acknowledgments: profile_user_id.to_i == @user.id)
+    end
+
+    def instance_listing
+      listing_for(Unlock.where(scope: "instance").order(:unlocked_at, :id))
+    end
+
+    def instance_locked
+      unlocked = Unlock.where(scope: "instance").pluck(:definition_key).to_set
+      @registry.definitions.select(&:instance_scoped?).reject { |definition| unlocked.include?(definition.key) }
+    end
+
+    def listing_for(relation, acknowledgments: true)
+      unlocks = known(relation)
+      return unlocks.map { |unlock| [ unlock, nil ] } unless acknowledgments
+
       acknowledged_at = Acknowledgment.where(user_id: @user.id, unlock_id: unlocks.map(&:id)).pluck(:unlock_id, :acknowledged_at).to_h
       unlocks.map { |unlock| [ unlock, acknowledged_at[unlock.id] ] }
     end

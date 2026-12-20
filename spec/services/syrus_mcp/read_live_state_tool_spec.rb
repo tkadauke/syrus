@@ -1,6 +1,10 @@
 require "rails_helper"
 
 RSpec.describe Mcp::Tools::ReadLiveStateTool do
+  before(:context) do
+    Mcp::Sidecar.send(:authorize_tool, described_class)
+  end
+
   let(:run) { Factories.job.initial_run }
 
   def call(detail: "compact", context: { run_id: run.id })
@@ -181,7 +185,13 @@ RSpec.describe Mcp::Tools::ReadLiveStateTool do
       response = call(context: { run_id: 0 })
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("ActiveRecord::RecordNotFound")
+      expect(payload_from(response)).to eq(
+        "error" => {
+          "code" => "permission_rules_unavailable",
+          "message" => "Permission rules could not be read. Retry the tool call.",
+          "retryable" => true
+        }
+      )
     end
   end
 

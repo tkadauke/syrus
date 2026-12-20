@@ -292,7 +292,7 @@ RSpec.describe "remaining runtime plugin invocation sites", :reset_plugin_regist
     allow(relation).to receive(:to_a).and_return([])
     allow(ChatAssociatedJobs).to receive(:scope).and_return(relation)
 
-    payload = ChatJobStatusQuery.new(double).send(:extension_payload)
+    payload = ChatJobStatusQuery.new(double, user: double).send(:extension_payload)
 
     expect(payload).to eq({})
     expect_failure(:chat_job_status_extension, :payload)

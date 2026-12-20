@@ -14,6 +14,7 @@ RSpec.describe Epic, :ci_only do
       expect(AppUserChannel).to receive(:broadcast_to).with(
         repository.user,
         hash_including(
+          "v" => ApiVersion::CURRENT,
           "type" => "epic.updated",
           "resource" => "epic",
           "id" => kind_of(Integer),
@@ -31,6 +32,7 @@ RSpec.describe Epic, :ci_only do
       expect(AppUserChannel).to receive(:broadcast_to).with(
         epic.user,
         hash_including(
+          "v" => ApiVersion::CURRENT,
           "type" => "epic.updated",
           "resource" => "epic",
           "id" => epic.id,

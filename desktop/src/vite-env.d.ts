@@ -7,6 +7,7 @@ type SyrusCredentials = {
 
 type SyrusJobItem = {
   id: number
+  entity_revision: number
   epic_id: number | null
   epic_title: string | null
   state: string
@@ -246,7 +247,7 @@ interface Window {
     markNotificationRead: (id: number) => Promise<SyrusNotificationPayload>
     markAllNotificationsRead: () => Promise<SyrusNotificationsPayload>
     createDirectJob: (request: SyrusCreateJobRequest) => Promise<SyrusCreateJobResponse>
-    approveJob: (jobID: number) => Promise<void>
+    approveJob: (jobID: number, expectedRevision: number) => Promise<void>
     retryJob: (jobID: number) => Promise<void>
     submitJobFeedback: (jobID: number, body: string) => Promise<void>
     fetchAdminControls: () => Promise<SyrusAdminControls>

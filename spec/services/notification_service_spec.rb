@@ -26,6 +26,7 @@ RSpec.describe NotificationService do
       expect(ActionCable.server).to have_received(:broadcast).with(
         AppUserChannel.broadcasting_for(user),
         hash_including(
+          v: ApiVersion::CURRENT,
           type: "notification_created",
           unread_count: 1,
           payload: hash_including(

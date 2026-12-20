@@ -109,6 +109,20 @@ describe("ChatJobStatusPanel empty state", () => {
   })
 })
 
+describe("ChatJobStatusPanel restricted Jobs", () => {
+  it("renders a non-navigable placeholder without Job metadata", async () => {
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse({ pending_proposals: [], items: [{ kind: "restricted_job", updated_at: "2026-01-01T12:00:00Z" }] })
+    )
+
+    renderPanel()
+
+    expect(await screen.findByText("Job details are not available to you.")).toBeInTheDocument()
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+    expect(screen.getByTestId("location")).toHaveTextContent("/app-shell/chats/8")
+  })
+})
+
 describe("ChatJobStatusPanel plugin actions", () => {
   it("loads the plugin namespace before rendering an extension action label", async () => {
     i18n.removeResourceBundle("en", "sdlc_pipeline")

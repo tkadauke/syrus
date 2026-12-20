@@ -77,6 +77,19 @@ module Mcp
         )
       end
 
+      def permission_rules_unavailable
+        MCP::Tool::Response.new(
+          [ { type: "text", text: JSON.generate({
+            error: {
+              code: "permission_rules_unavailable",
+              message: "Permission rules could not be read. Retry the tool call.",
+              retryable: true
+            }
+          }) } ],
+          error: true
+        )
+      end
+
       def unauthorized(message)
         MCP::Tool::Response.new([ { type: "text", text: "Unauthorized: #{message}" } ], error: true)
       end

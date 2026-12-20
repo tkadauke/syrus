@@ -94,12 +94,13 @@ describe("App chat messages", () => {
         </MemoryRouter>
       </QueryClientProvider>
     )
-    window.dispatchEvent(new Event("focus"))
-
     const chatMain = await screen.findByRole("main", { name: "Chat" })
     expect(chatMain).toBeInTheDocument()
     expect(chatMain).toHaveClass("h-full", "overflow-hidden")
     expect(await screen.findByText("Discuss aqueducts.")).toBeInTheDocument()
+    // Mark-read listens for focus after the chat query has resolved. Dispatch
+    // here so the assertion does not depend on lazy-chunk timing.
+    window.dispatchEvent(new Event("focus"))
     expect(screen.getByRole("heading", { name: "Aqueduct planning" })).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "New chat" })).not.toBeInTheDocument()
     expect(screen.getByTestId("chat-message-stream")).toHaveClass("h-full", "min-h-0", "overflow-x-hidden", "overflow-y-auto")
@@ -124,9 +125,10 @@ describe("App chat messages", () => {
     // The tab component is lazily loaded, so wait for it to mount before
     // reaching for its Fullscreen button.
     fireEvent.click(await screen.findByRole("button", { name: "Fullscreen" }))
-    expect(screen.getByRole("button", { name: "Exit fullscreen" })).toHaveAttribute("aria-pressed", "true")
-    fireEvent.click(screen.getByRole("button", { name: "Exit fullscreen" }))
-    expect(screen.getByRole("button", { name: "Fullscreen" })).toHaveAttribute("aria-pressed", "false")
+    const exitFullscreen = await screen.findByRole("button", { name: "Exit fullscreen" })
+    expect(exitFullscreen).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(exitFullscreen)
+    expect(await screen.findByRole("button", { name: "Fullscreen" })).toHaveAttribute("aria-pressed", "false")
     fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }))
     fireEvent.keyDown(window, { key: "Escape" })
     expect(screen.getByRole("button", { name: "Fullscreen" })).toHaveAttribute("aria-pressed", "false")
@@ -158,7 +160,7 @@ describe("App chat messages", () => {
     // Marking read patches the recent-chat caches locally; it must not refetch the whole sidebar.
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ["chats", "recent"] })
-  })
+  }, 30_000)
 
   it("keeps the chat scrolled to the bottom when new messages arrive at the bottom", async () => {
     vi.spyOn(window, "fetch").mockImplementation(

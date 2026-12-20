@@ -5,8 +5,10 @@ require "rails_helper"
 RSpec.describe ChatPendingActionConfirmationJob, "query budget" do
   # The original acceptance bar was strictly below 50 statements. Two required
   # reads now sit above that baseline: the main-branch-health repository-state
-  # preload and the final row lock that makes confirmation outcomes atomic.
-  SQL_BUDGET = 51
+  # preload, the final row lock that makes confirmation outcomes atomic, and
+  # the bounded participant/share reads needed to fan out chat events to every
+  # authorized reader.
+  SQL_BUDGET = 54
 
   include ActiveJob::TestHelper
 

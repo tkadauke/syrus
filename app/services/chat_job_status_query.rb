@@ -2,12 +2,13 @@ class ChatJobStatusQuery
   JOB_PROPOSAL_KINDS = ChatAssociatedJobs::PROPOSAL_KINDS
   PENDING_PROPOSAL_KINDS = (JOB_PROPOSAL_KINDS + %w[epic]).freeze
 
-  def self.call(chat_session)
-    new(chat_session).call
+  def self.call(chat_session, user: chat_session.user)
+    new(chat_session, user:).call
   end
 
-  def initialize(chat_session)
+  def initialize(chat_session, user:)
     @chat_session = chat_session
+    @user = user
   end
 
   def call
@@ -23,11 +24,10 @@ class ChatJobStatusQuery
   private
 
   def extension_payload
-    jobs = ChatAssociatedJobs.scope(@chat_session).includes(:repository).to_a
     Syrus::Plugin::ChatIntegration.contributions(:job_status_extensions).each_with_object({}) do |provider, payload|
       contribution = Syrus::PluginInvocation.value(Syrus::PluginInvocation.call(
         extension_point: :chat_job_status_extension, provider:, operation: :payload, on_decline: {}
-      ) { provider.payload(chat_session: @chat_session, jobs: jobs) })
+      ) { provider.payload(chat_session: @chat_session, jobs: @visible_jobs || []) })
       payload.merge!(contribution)
     end
   end
@@ -71,6 +71,8 @@ class ChatJobStatusQuery
        .to_a
 
     jobs = job_proposals.filter_map(&:job) + direct_jobs
+    @visible_job_ids = Job.visible_to(@user).where(id: jobs.map(&:id)).pluck(:id).to_set
+    @visible_jobs = jobs.select { |job| @visible_job_ids.include?(job.id) }
     preload_runtime_state!(jobs)
 
     result = []
@@ -82,7 +84,7 @@ class ChatJobStatusQuery
       children_proposals = epic_children[epic_proposal.id]
       child_items        = children_proposals.filter_map { |p| build_job_item(p) }
                              .sort_by { |c| c[:updated_at] }.reverse
-      done_count         = children_proposals.count { |p| p.job && job_done?(p.job) }
+      done_count         = children_proposals.count { |p| p.job && job_visible?(p.job) && job_done?(p.job) }
       latest_updated_at  = child_items.map { |c| c[:updated_at] }.max || epic.updated_at.iso8601
 
       result << {
@@ -102,7 +104,9 @@ class ChatJobStatusQuery
       result << item if item
     end
 
-    direct_jobs.each { |job| result << build_job_hash(job) }
+    direct_jobs.each do |job|
+      result << (job_visible?(job) ? build_job_hash(job) : restricted_job_hash)
+    end
 
     result.sort_by { |item| item[:latest_updated_at] || item[:updated_at] || "" }.reverse
   end
@@ -127,7 +131,15 @@ class ChatJobStatusQuery
     job = proposal.job
     return nil unless job
 
-    build_job_hash(job)
+    job_visible?(job) ? build_job_hash(job) : restricted_job_hash
+  end
+
+  def job_visible?(job)
+    @visible_job_ids.include?(job.id)
+  end
+
+  def restricted_job_hash
+    { kind: "restricted_job", updated_at: @chat_session.updated_at.iso8601 }
   end
 
   def build_job_hash(job)

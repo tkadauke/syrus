@@ -16,6 +16,7 @@ type JobResponse json.RawMessage
 
 type JobItem struct {
 	ID                  int64          `json:"id"`
+	EntityRevision      int64          `json:"entity_revision"`
 	Kind                string         `json:"kind"`
 	State               string         `json:"state"`
 	SummaryState        string         `json:"summary_state"`
@@ -331,8 +332,8 @@ func (c *Client) RunJobRunAction(ctx context.Context, id string, runID string, a
 	return c.do(ctx, http.MethodPost, "/api/v1/app/jobs/"+url.PathEscape(id)+"/runs/"+url.PathEscape(runID)+"/"+url.PathEscape(action), nil, nil)
 }
 
-func (c *Client) ApproveJob(ctx context.Context, id string) error {
-	return c.RunJobAction(ctx, id, "approve")
+func (c *Client) ApproveJob(ctx context.Context, id string, expectedRevision int64) error {
+	return c.RunJobActionWithPayload(ctx, id, "approve", map[string]int64{"expected_revision": expectedRevision})
 }
 
 func diffReviewCommentPath(jobID string, commentID int64, versionID int64, action string) string {

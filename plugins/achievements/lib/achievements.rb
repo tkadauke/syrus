@@ -17,14 +17,16 @@ module Achievements
     disableable true
     lifecycle callback_providers: "Achievements::Callbacks", domain_subscribers: "Achievements::Subscribers"
     optionally_depends_on [ "syrus_dev" ]
-    provides sidebar_pages: "Achievements::SidebarPages", ui_slots: "Achievements::UiSlots", admin_pages: "Achievements::AdminPages"
-    frontend routes: { "achievements/Achievements" => "app/frontend/routes/Achievements.tsx",
-                        "achievements/AchievementsWorkbench" => "app/frontend/routes/AchievementsWorkbench.tsx" },
-             ui_slots: { "achievements/JobReveal" => "app/frontend/ui_slots/JobReveal.tsx" },
+    provides ui_slots: "Achievements::UiSlots", admin_pages: "Achievements::AdminPages"
+    frontend routes: { "achievements/AchievementsWorkbench" => "app/frontend/routes/AchievementsWorkbench.tsx" },
+             ui_slots: { "achievements/JobReveal" => "app/frontend/ui_slots/JobReveal.tsx",
+                         "achievements/ProfileHonors" => "app/frontend/ui_slots/ProfileHonors.tsx",
+                         "achievements/InstanceAnnals" => "app/frontend/ui_slots/InstanceAnnals.tsx" },
              i18n: [ "app/frontend/i18n/locales/*/achievements.json" ]
 
-    route :get, "/achievements", to: "spa#show"
     route :get, "/api/v1/app/achievements", to: "api/v1/app/achievements#index"
+    route :get, "/api/v1/app/achievements/profiles/:profile_user_id", to: "api/v1/app/achievements#profile"
+    route :get, "/api/v1/app/achievements/annals", to: "api/v1/app/achievements#annals"
     route :get, "/api/v1/app/achievements/pending", to: "api/v1/app/achievements#pending"
     route :post, "/api/v1/app/achievements/reset_acknowledgments", to: "api/v1/app/achievements#reset_acknowledgments"
     route :post, "/api/v1/app/achievements/:id/acknowledge", to: "api/v1/app/achievements#acknowledge"

@@ -769,20 +769,22 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(epic.claimed_at).to be_nil
   end
 
-  it "reassigns ready Epics through an explicit app API action" do
-    sign_in_as(user)
+  it "does not accept the legacy owner_id parameter from a repository writer" do
+    admin = Factories.user(admin: true)
+    writer = Factories.user(admin: false)
+    shared_repository = Factories.repository(user: admin, owner: "acme", name: "legacy-reassign")
+    shared_repository.repository_memberships.create!(user: writer, role: "write")
     first_owner = Factories.user(email_address: "first@example.com")
     next_owner = Factories.user(email_address: "next@example.com")
-    repository.repository_memberships.create!(user: next_owner, role: "write")
-    epic = Factories.epic(user: user, repository: repository, state: "ready", owner: first_owner, claimed_at: 1.hour.ago)
+    shared_repository.repository_memberships.create!(user: next_owner, role: "write")
+    epic = Factories.epic(user: admin, repository: shared_repository, state: "ready", owner: first_owner, claimed_at: 1.hour.ago)
+    sign_in_as(writer)
 
     patch "/api/v1/app/epics/#{epic.id}/reassign", params: { owner_id: next_owner.id }
 
-    expect(response).to have_http_status(:ok)
-    expect(parse_body).to include("message" => "Epic reassigned.")
-    expect(parse_body.dig("epic", "owner")).to include("id" => next_owner.id, "email_address" => next_owner.email_address)
-    expect(epic.reload.owner).to eq(next_owner)
-    expect(epic.claimed_at).to be_present
+    expect(response).to have_http_status(:forbidden)
+    expect(parse_body.dig("error", "code")).to eq("forbidden")
+    expect(epic.reload.owner).to eq(first_owner)
   end
 
   it "marks unclaimed Epics in app payloads" do
@@ -914,7 +916,13 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     # legacy multi-owner state by flipping the owner directly after create.
     owned_child = Factories.job_record(user: admin, repository: admin_repo, epic: epic, issue_number: 43, owner_user: admin)
     owned_child.update_column(:owner_user_id, previous_child_owner.id)
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: owned_child)
+    allow(WorkUnits::Launcher).to receive(:start!)
+    allow(AppEvents).to receive(:broadcast)
     sign_in_as(admin)
+
+    expect(JobExecutionOwnership).to receive(:assign_owner!).with(job: unowned_child, user: new_owner).and_call_original
+    expect(JobExecutionOwnership).to receive(:assign_owner!).with(job: owned_child, user: new_owner).and_call_original
 
     patch "/api/v1/app/epics/#{epic.id}/reassign", params: { owner_user_id: new_owner.id }
 
@@ -928,22 +936,24 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(epic.reload.owner_user).to eq(new_owner)
     expect(unowned_child.reload.owner_user).to eq(new_owner)
     expect(owned_child.reload.owner_user).to eq(new_owner)
+    expect(workflow.reload.user).to eq(new_owner)
   end
 
   it "rejects reassigning an Epic to a user without repository write access" do
-    user.update!(global_role: "user")
+    admin = Factories.user(admin: true)
+    admin_repo = Factories.repository(user: admin, owner: "acme", name: "read-only-reassign")
     next_owner = Factories.user(email_address: "reader@example.com")
-    repository.repository_memberships.create!(user: next_owner, role: "read")
-    epic = Factories.epic(user: user, repository: repository, state: "ready", owner_user: user)
-    child = Factories.job_record(user: user, repository: repository, epic: epic, owner_user: user)
-    sign_in_as(user)
+    admin_repo.repository_memberships.create!(user: next_owner, role: "read")
+    epic = Factories.epic(user: admin, repository: admin_repo, state: "ready", owner_user: admin)
+    child = Factories.job_record(user: admin, repository: admin_repo, epic: epic, owner_user: admin)
+    sign_in_as(admin)
 
-    patch "/api/v1/app/epics/#{epic.id}/reassign", params: { owner_id: next_owner.id }
+    patch "/api/v1/app/epics/#{epic.id}/reassign", params: { owner_user_id: next_owner.id }
 
     expect(response).to have_http_status(:forbidden)
     expect(parse_body.dig("error", "code")).to eq("forbidden")
-    expect(epic.reload.owner_user).to eq(user)
-    expect(child.reload.owner_user).to eq(user)
+    expect(epic.reload.owner_user).to eq(admin)
+    expect(child.reload.owner_user).to eq(admin)
   end
 
   it "requires admin access to reassign Epic ownership" do

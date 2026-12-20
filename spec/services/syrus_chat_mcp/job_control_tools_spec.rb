@@ -823,6 +823,61 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     )
   end
 
+  it "rejects a non-resumable failed_step retry before creating a confirmation" do
+    job = make_retryable_job(state: "failed")
+    workflow = job.workflows.find_by!(trigger_kind: "initial")
+    step = workflow.steps.create!(kind: "pr_open", state: "failed", position: 1)
+    run = step.runs.create!(job:, trigger_kind: "initial", state: "failed",
+      started_at: 5.minutes.ago, finished_at: 1.minute.ago)
+    run.create_run_failure_classification!(classification: "git_state_corrupt", retryable: true,
+      confidence: 1.0, classified_at: Time.current)
+    states = [ job.state, workflow.state, step.state, run.state ]
+
+    response = call_tool("retry_job", job_id: job.id, mode: "failed_step")
+
+    expect(response.dig(:result, :isError)).to be(true)
+    expect(response.dig(:result, :content, 0, :text)).to include(job.slug, "cannot be resumed in place", "mode: implementation")
+    expect(chat_session.pending_actions.where(action: "retry_job")).to be_empty
+    expect(PendingActionGroup.count).to eq(0)
+    expect([ job.reload.state, workflow.reload.state, step.reload.state, run.reload.state ]).to eq(states)
+  end
+
+  it "rejects a failed_step retry group atomically when one Job is non-resumable" do
+    resumable_job = make_retryable_job(state: "failed")
+    classify_retryable_timeout(resumable_job)
+    blocked_job = make_retryable_job(state: "failed", issue_number: 44)
+    blocked_workflow = blocked_job.workflows.find_by!(trigger_kind: "initial")
+    blocked_step = blocked_workflow.steps.create!(kind: "pr_open", state: "failed", position: 1)
+    blocked_run = blocked_step.runs.create!(job: blocked_job, trigger_kind: "initial", state: "failed")
+    blocked_run.create_run_failure_classification!(classification: "git_state_corrupt", retryable: true,
+      confidence: 1.0, classified_at: Time.current)
+
+    response = call_tool("retry_job", job_ids: [ resumable_job.id, blocked_job.id ], mode: "failed_step")
+
+    expect(response.dig(:result, :isError)).to be(true)
+    expect(response.dig(:result, :content, 0, :text)).to include(blocked_job.slug, "cannot be resumed in place")
+    expect(chat_session.pending_actions.where(action: "retry_job")).to be_empty
+    expect(PendingActionGroup.count).to eq(0)
+  end
+
+  it "revalidates resumability when confirmation-time evidence changes" do
+    job = make_retryable_job(state: "failed")
+    classify_retryable_timeout(job)
+    workflow = job.workflows.find_by!(trigger_kind: "initial")
+    step = workflow.steps.find_by!(kind: "implement")
+    response = call_tool("retry_job", job_id: job.id, mode: "failed_step")
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    step.update!(details: step.details.merge("remediation" => "restart_workflow"))
+    states = [ job.state, workflow.state, step.state, step.latest_run.state ]
+
+    expect {
+      PendingActions::RetryJob.new(pending).execute
+    }.to raise_error(ArgumentError, /cannot be resumed in place.*mode: implementation/)
+
+    expect([ job.reload.state, workflow.reload.state, step.reload.state, step.latest_run.reload.state ]).to eq(states)
+    expect(job.workflows.where(trigger_kind: "retry")).to be_empty
+  end
+
   it "returns structured guidance_required for a measured failure without creating an action" do
     job = make_retryable_job(state: "failed")
     workflow = job.workflows.find_by!(trigger_kind: "initial")

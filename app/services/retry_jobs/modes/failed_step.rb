@@ -19,6 +19,9 @@ module RetryJobs
         step = RetryFailedStepEnqueuer.failed_step_for(workflow)
         return failure("No failed step or grader loop is available to retry.") unless step
 
+        resumability = RetryFailedStepEnqueuer.resume_eligibility(workflow: workflow, failed_step: step)
+        return failure(resumability.message) unless resumability.eligible?
+
         decision = RecoveryDecision.for(job: job, workflow: workflow)
         if guidance_required?(decision) && @retry_context.blank?
           return failure("Guidance is required to repair a grader loop that stopped for no measurable progress.")

@@ -9,6 +9,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
   def parse_body = JSON.parse(response.body)
   def app_job_path(job_record, action) = "/api/v1/app/jobs/#{job_record.id}/#{action}"
+  def approval_params(job_record) = { expected_revision: job_record.reload.entity_revision }
   def capture_sql
     queries = []
     subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
@@ -865,7 +866,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     job.initial_run.update_columns(state: "succeeded")
     finish_work_units_for(job)
 
-    post app_job_path(job, "approve"), as: :json
+    post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_approved
@@ -887,7 +888,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(parse_body).to include("message" => "Job unapproved.")
     expect(parse_body).not_to have_key("actions")
 
-    post app_job_path(job, "approve"), as: :json
+    post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_approved
@@ -902,7 +903,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     )
     allow(Jobs::ApprovalCommand).to receive(:call).and_return(result)
 
-    post app_job_path(job, "approve"), as: :json
+    post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
     expect(response).to have_http_status(:service_unavailable)
     expect(parse_body).to include(
@@ -922,7 +923,24 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     post app_job_path(job, "approve"), params: { expected_revision: stale_revision }, as: :json
 
     expect(response).to have_http_status(:conflict)
-    expect(parse_body.dig("error", "code")).to eq("stale_job")
+    expect(parse_body.dig("error")).to include(
+      "code" => "approval_revision_mismatch",
+      "message" => "The Job changed. Review it again before approving."
+    )
+    expect(job.reload).to be_implemented
+  end
+
+  it "requires the revision reviewed by the operator" do
+    job.update!(state: "implemented")
+    finish_work_units_for(job)
+
+    post app_job_path(job, "approve"), as: :json
+
+    expect(response).to have_http_status(:conflict)
+    expect(parse_body.dig("error")).to include(
+      "code" => "expected_revision_required",
+      "message" => "The Job changed. Review it again before approving."
+    )
     expect(job.reload).to be_implemented
   end
 
@@ -986,7 +1004,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     )
     visual_unit = attach_work_unit(visual_diff, kind: "visual_diff", state: "queued")
 
-    post app_job_path(job, "approve"), as: :json
+    post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_approved
@@ -1004,7 +1022,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     stack_rebase = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: job)
 
     stack_rebase.start!
-    post app_job_path(job, "approve"), as: :json
+    post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_approved
@@ -1019,7 +1037,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     retry_workflow = Workflow.create!(job: job, trigger_kind: "retry", state: "queued")
     attach_work_unit(retry_workflow, kind: "retry", state: "queued")
 
-    post app_job_path(job, "approve"), as: :json
+    post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_approved
@@ -1031,7 +1049,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     job.update!(state: "implemented", owner_user_id: user.id)
     finish_work_units_for(job)
 
-    post app_job_path(job, "approve"), as: :json
+    post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_implemented
@@ -1044,7 +1062,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     job.update!(state: "implemented")
     finish_work_units_for(job)
 
-    post app_job_path(job, "approve"), headers: { "Authorization" => "Bearer #{token}" }, as: :json
+    post app_job_path(job, "approve"), params: approval_params(job), headers: { "Authorization" => "Bearer #{token}" }, as: :json
 
     expect(response).to have_http_status(:ok)
     expect(job.reload).to be_approved
@@ -1067,7 +1085,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     finish_work_units_for(job)
 
     expect {
-      post app_job_path(job, "approve"), as: :json
+      post app_job_path(job, "approve"), params: approval_params(job), as: :json
     }.to change { job.reload.workflows.where(trigger_kind: "auto_merge").count }.by(1)
       .and have_enqueued_job(RunJob)
 
@@ -1082,7 +1100,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     repo.update!(auto_merge_enabled: false)
     job.update!(state: "implemented")
 
-    post app_job_path(job, "approve"), as: :json
+    post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
     expect(response).to have_http_status(:unprocessable_content)
     expect(job.reload).to be_implemented
@@ -1279,7 +1297,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       job.update!(state: "implemented")
       sign_in_as(read_member)
 
-      post app_job_path(job, "approve"), as: :json
+      post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
       expect(response).to have_http_status(:forbidden)
       expect(job.job_approvals).to be_empty
@@ -1290,7 +1308,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       finish_work_units_for(job)
       sign_in_as(write_member)
 
-      post app_job_path(job, "approve"), as: :json
+      post app_job_path(job, "approve"), params: approval_params(job), as: :json
 
       expect(response).to have_http_status(:ok)
       expect(parse_body).to include("message" => "Approval recorded.")

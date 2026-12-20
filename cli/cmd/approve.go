@@ -24,7 +24,11 @@ func NewApproveCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := client.ApproveJob(context.Background(), jobID); err != nil {
+			job, err := client.GetJobDetail(context.Background(), jobID)
+			if err != nil {
+				return err
+			}
+			if err := client.ApproveJob(context.Background(), jobID, job.Job.EntityRevision); err != nil {
 				return err
 			}
 

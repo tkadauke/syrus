@@ -473,7 +473,9 @@ class Epic < ApplicationRecord
   end
 
   def reassign_child_jobs_to_owner!(owner)
-    jobs.update_all(owner_user_id: owner.id, updated_at: Time.current)
+    jobs.find_each do |job|
+      JobExecutionOwnership.assign_owner!(job: job, user: owner)
+    end
   end
 
   def unblock_child_jobs!
@@ -612,6 +614,7 @@ class Epic < ApplicationRecord
     return unless user
 
     event = {
+      v: ApiVersion::CURRENT,
       type: "epic.updated",
       resource: "epic",
       id: id,

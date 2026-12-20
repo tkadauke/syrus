@@ -939,7 +939,7 @@ export function InboxView({ instanceUrl }: { instanceUrl: string }) {
     setPendingApprovals((current) => new Set(current).add(job.id))
 
     try {
-      await window.syrusDesktop.approveJob(job.id)
+      await window.syrusDesktop.approveJob(job.id, job.entity_revision)
       queryClient.setQueryData<SyrusJobItem[]>(["inbox-jobs", instanceUrl], (currentJobs = []) =>
         currentJobs.map((currentJob) => (currentJob.id === job.id ? { ...currentJob, state: "approved", summary_state: "approved" } : currentJob))
       )

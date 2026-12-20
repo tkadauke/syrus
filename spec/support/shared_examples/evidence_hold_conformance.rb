@@ -74,7 +74,7 @@ RSpec.shared_examples "evidence hold conformance" do |cases|
       %w[job_not_approvable not_approvable not_implemented].include?(outcome) ? "not_approvable" : outcome
     when "person_approve"
       was_implemented = job.reload.implemented?
-      post "/api/v1/app/jobs/#{job.id}/approve", as: :json
+      post "/api/v1/app/jobs/#{job.id}/approve", params: { expected_revision: job.entity_revision }, as: :json
       response.successful? && was_implemented && job.reload.approved? ? "approved" : "not_approvable"
     when "override"
       post "/api/v1/app/jobs/#{job.id}/override_landing_blocker",

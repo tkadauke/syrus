@@ -2761,7 +2761,10 @@ describe("chat slash commands", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/jobs/95/approve", expect.objectContaining({ method: "POST" }))
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/app/jobs/95/approve",
+        expect.objectContaining({ method: "POST", body: JSON.stringify({ expected_revision: 31 }) })
+      )
     })
     expect(await screen.findByRole("status")).toHaveTextContent("Job approved")
   })
@@ -2780,6 +2783,9 @@ describe("chat slash commands", () => {
           })
         )
       }
+      if (path === "/api/v1/app/jobs/2203") {
+        return Promise.resolve(jsonResponse({ job: { entity_revision: 47 } }))
+      }
 
       return Promise.resolve(jsonResponse(chatPayload()))
     })
@@ -2793,7 +2799,10 @@ describe("chat slash commands", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/jobs/2203/approve", expect.objectContaining({ method: "POST" }))
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/app/jobs/2203/approve",
+        expect.objectContaining({ method: "POST", body: JSON.stringify({ expected_revision: 47 }) })
+      )
     })
   })
 
@@ -8510,6 +8519,9 @@ function mockChatRouteFetch(payload = chatPayload()) {
           201
         )
       )
+    }
+    if (/^\/api\/v1\/app\/jobs\/\d+$/.test(path) && (!init?.method || init.method === "GET")) {
+      return Promise.resolve(jsonResponse({ job: { entity_revision: 31 } }))
     }
 
     return Promise.resolve(jsonResponse(payload))

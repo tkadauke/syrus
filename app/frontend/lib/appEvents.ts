@@ -1216,7 +1216,7 @@ function applyChatPayloadEvent(queryClient: QueryClient, event: AppEvent) {
   const jobStatusChanged = chatJobStatusChangedPayload(event.payload)
   if (jobStatusChanged) {
     invalidateAppQuery(queryClient, { queryKey: ["chats", "recent"] })
-    if (jobStatusChanged.item) {
+    if (jobStatusChanged.item && typeof jobStatusChanged.job_id === "number") {
       queryClient.setQueriesData<ChatJobStatusPayload>({ queryKey: ["chats", String(event.id), "job_status"] }, (current) => {
         if (!current) return current
         const item = jobStatusChanged.item!
@@ -1234,7 +1234,7 @@ function applyChatPayloadEvent(queryClient: QueryClient, event: AppEvent) {
           return {
             ...entry,
             children: entry.children.map((child) => {
-              if (child.job_id !== jobStatusChanged.job_id || item.kind !== "job") return child
+              if (child.kind !== "job" || child.job_id !== jobStatusChanged.job_id || item.kind !== "job") return child
               found = true
               return item
             })
@@ -1245,7 +1245,7 @@ function applyChatPayloadEvent(queryClient: QueryClient, event: AppEvent) {
     } else {
       invalidateAppQuery(queryClient, { queryKey: ["chats", String(event.id), "job_status"] })
     }
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && typeof jobStatusChanged.job_id === "number") {
       window.dispatchEvent(
         new CustomEvent("syrus:job-status-changed", {
           detail: { job_id: jobStatusChanged.job_id, chat_session_id: event.id }
@@ -1424,7 +1424,7 @@ type ChatUpdateProposalPayload = {
 
 type ChatJobStatusChangedPayload = {
   action: "job_status_changed"
-  job_id: number
+  job_id?: number
   item?: ChatJobStatusItem
 }
 
@@ -1731,8 +1731,6 @@ function chatJobStatusChangedPayload(payload: unknown): ChatJobStatusChangedPayl
 
   const candidate = payload as Partial<ChatJobStatusChangedPayload>
   if (candidate.action !== "job_status_changed") return null
-  if (typeof candidate.job_id !== "number") return null
-
   const item = candidate.item && typeof candidate.item === "object" ? (candidate.item as ChatJobStatusItem) : undefined
   return { action: "job_status_changed", job_id: candidate.job_id, item }
 }

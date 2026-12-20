@@ -481,7 +481,11 @@ when listing comments for a concrete artifact panel.
 `POST /api/v1/app/jobs/:job_id/diff_review_comments/:id/resolve` marks a
 comment resolved. Mutations use the same Job write policy as approve, retry,
 and feedback actions: the job owner, an admin, or a write-tier repository
-member.
+member. Interactive clients approving through
+`POST /api/v1/app/jobs/:id/approve` must send
+`{ "expected_revision": <entity_revision> }` from the Job they displayed. A
+missing or superseded revision returns `409`, so the operator can review the
+current Job before approving it.
 
 `DELETE /api/v1/app/jobs/:job_id/diff_review_comments/:id` hard-deletes a
 comment that is still in `draft` — once a comment has been submitted,

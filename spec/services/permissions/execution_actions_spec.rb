@@ -299,6 +299,17 @@ RSpec.describe "persisted execution deny rules" do
     expect { Execution::Router.new(local:).run(req) }.to raise_error(Execution::Router::NotAuthorized)
   end
 
+  it "refuses execution with a retryable error when persisted rules cannot be read" do
+    deny("coding_chat")
+    local = Execution::Local.new
+    expect(local).not_to receive(:run)
+    allow(PermissionRule).to receive(:for_owner).with(user).and_raise(ActiveRecord::ConnectionNotEstablished)
+    req = request(chat_session:, mounts: ProcessRunner::Mounts.new(workdir: Dir.pwd, read_write: [ Dir.pwd ]), timeout: 5)
+
+    expect { Execution::Router.new(local:).run(req) }
+      .to raise_error(Permissions::RulesUnavailable) { |error| expect(error).to be_retryable }
+  end
+
   it "does not start a sensitive process when durable authority is absent" do
     local = Execution::Local.new
     expect(local).not_to receive(:run)

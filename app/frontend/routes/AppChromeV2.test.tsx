@@ -263,6 +263,7 @@ describe("AppChromeV2", () => {
     expect(profileLinks).toHaveLength(1)
     expect(profileLinks[0]).toHaveAttribute("href", "/profiles/1")
     expect(screen.queryByRole("link", { name: /^My Profile$/i })).toBeNull()
+    expect(screen.getByRole("link", { name: "About this Syrus" })).toHaveAttribute("href", "/instance")
 
     unmount()
   })

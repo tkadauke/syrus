@@ -31,6 +31,11 @@ export type AchievementUnlock = {
   evidence_link?: AchievementEvidenceLink | null
 }
 
+export type ProfileAchievementUnlock = Omit<AchievementUnlock, "acknowledged" | "acknowledged_at"> & {
+  acknowledged?: boolean
+  acknowledged_at?: string | null
+}
+
 export type LockedAchievement =
   | { hidden: true; scope: AchievementScope }
   | { hidden: false; key: string; scope: AchievementScope; category: string; rarity: string; presentation: AchievementPresentation }
@@ -40,12 +45,25 @@ export type AchievementsPayload = {
   locked: LockedAchievement[]
 }
 
+export type ProfileAchievementsPayload = {
+  achievements: ProfileAchievementUnlock[]
+  owner: boolean
+}
+
 const BASE = "/api/v1/app/achievements"
 
 export const achievementsQueryKey = ["achievements"] as const
 
 export function fetchAchievements() {
   return getJson<AchievementsPayload>(BASE)
+}
+
+export function fetchProfileHonors(profileUserId: number) {
+  return getJson<ProfileAchievementsPayload>(`${BASE}/profiles/${profileUserId}`)
+}
+
+export function fetchInstanceAnnals() {
+  return getJson<AchievementsPayload>(`${BASE}/annals`)
 }
 
 export function fetchPendingAchievements(subject?: { type: string; id: number }) {

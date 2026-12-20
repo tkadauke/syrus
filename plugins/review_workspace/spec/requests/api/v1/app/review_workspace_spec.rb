@@ -32,7 +32,7 @@ RSpec.describe "API: review workspace", type: :request do
     }.not_to change(JobApproval, :count)
 
     expect(response).to have_http_status(:conflict)
-    expect(response.parsed_body.dig("error", "code")).to eq("stale_job")
+    expect(response.parsed_body.dig("error", "code")).to eq("approval_revision_mismatch")
   end
 
   it "fails closed after the plugin is disabled" do

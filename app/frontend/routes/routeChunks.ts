@@ -35,6 +35,7 @@ export const routeChunks = {
   repositoryDocuments: warmableChunk("route:RepositoryDocuments", () => import("./RepositoryDocuments"), secondary),
   repositoryTargetGraph: warmableChunk("route:RepositoryTargetGraph", () => import("./RepositoryTargetGraph"), secondary),
   profile: warmableChunk("route:Profile", () => import("./Profile"), secondary),
+  instance: warmableChunk("route:Instance", () => import("./Instance"), secondary),
   credentials: warmableChunk("route:Credentials", () => import("./Credentials"), secondary),
   agentSettings: warmableChunk("route:AgentSettings", () => import("./AgentSettings"), secondary),
   preferences: warmableChunk("route:Preferences", () => import("./Preferences"), secondary),

@@ -8,7 +8,13 @@ module Api
             job: job,
             grader_name: params[:grader_name],
             include_suites: ActiveModel::Type::Boolean.new.cast(params[:include_suites]),
-            case_limit: params[:case_limit]
+            case_limit: params[:case_limit],
+            paginate_cases: ActiveModel::Type::Boolean.new.cast(params[:paginate_cases]),
+            page: params[:page],
+            per_page: params[:per_page],
+            search: params[:search],
+            statuses: params[:status],
+            suite_name: params[:suite]
           )
         end
 

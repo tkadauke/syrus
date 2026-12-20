@@ -45,6 +45,38 @@ RSpec.describe "App API achievements", type: :request do
       expect(body["achievements"].flat_map(&:keys)).not_to include("evidence", "subject_id", "user_id")
     end
 
+    it "separates another member's personal Honors from the instance Annals" do
+      get "/api/v1/app/achievements/profiles/#{other_user.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(body["owner"]).to be(false)
+      expect(body["achievements"].map { |row| row["id"] }).to eq([ other_unlock.id ])
+      expect(body["achievements"].first).not_to include("acknowledged", "acknowledged_at")
+
+      get "/api/v1/app/achievements/annals"
+      expect(body["achievements"].map { |row| row["id"] }).to eq([ instance_unlock.id ])
+      expect(body["locked"].all? { |row| row["scope"] == "instance" }).to be(true)
+    end
+
+    it "includes the owner's own acknowledgment state in profile Honors" do
+      own_unlock.acknowledge!(user.id)
+
+      get "/api/v1/app/achievements/profiles/#{user.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(body["owner"]).to be(true)
+      expect(body["achievements"].sole).to include(
+        "id" => own_unlock.id,
+        "acknowledged" => true,
+        "acknowledged_at" => be_present
+      )
+    end
+
+    it "redirects the old collection URL to the viewer's profile Honors" do
+      get "/achievements"
+      expect(response).to redirect_to("/profiles/#{user.id}#honors")
+    end
+
     it "returns pending reveals and drops one once acknowledged" do
       get "/api/v1/app/achievements/pending"
       expect(body["achievements"].size).to eq(2)

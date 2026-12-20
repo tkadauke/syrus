@@ -1,5 +1,14 @@
 {
   "app_name": "Syrus",
+  "instance": {
+    "title": "De hoc Syro",
+    "description": "Identitas et notitia editionis huius institutionis.",
+    "version": "Versio",
+    "revision": "Recognitio",
+    "built_at": "Aedificatum",
+    "development": "Aedificium evolutionis",
+    "identity_note": "Haec pagina institutionem Syri quam nunc uteris describit."
+  },
   "test_channel_dot": {
     "tooltip": "Haec est aedificatio probationis, a Syro tuo vero segregata."
   },

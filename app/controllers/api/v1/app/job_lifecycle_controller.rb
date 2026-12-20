@@ -336,9 +336,12 @@ module Api
         def approve
           job = find_mutable_job
           return unless authorize_job_review!(job)
-          expected_revision = params[:expected_revision].presence&.to_i
+          unless params[:expected_revision].present?
+            return render_error("expected_revision_required", I18n.t("api.base.approval_job_changed"), status: :conflict)
+          end
+          expected_revision = params[:expected_revision].to_i
           result = Jobs::ApprovalCommand.call(job:, user: Current.user, require_auto_merge: true, expected_revision:)
-          return render_error("stale_job", I18n.t("api.base.stale_job"), status: :conflict) if result.stale?
+          return render_error("approval_revision_mismatch", I18n.t("api.base.approval_job_changed"), status: :conflict) if result.stale?
           if result.retryable?
             return render_error("approval_retryable", lifecycle_t("approval_retryable"), status: :service_unavailable)
           end
