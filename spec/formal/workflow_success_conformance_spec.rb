@@ -19,7 +19,11 @@ RSpec.describe "WorkflowSuccess model conformance", :ci_only do
         "implement"
       end
       state = modeled.fetch("state") == "other" ? "skipped" : modeled.fetch("state")
-      details = modeled.fetch("superseded") ? { Step::RETRY_UNTIL_BARRIER_SUPERSEDED_DETAIL_KEY => true } : {}
+      details = {}
+      details[Step::RETRY_UNTIL_BARRIER_SUPERSEDED_DETAIL_KEY] = true if modeled.fetch("barrier_superseded")
+      if modeled.fetch("terminal_superseded") && !modeled.fetch("barrier_superseded")
+        details["superseded_by_manual_grade_loop_restart"] = true
+      end
       Step.create!(workflow: workflow, kind: kind, state: state, position: index,
         loop_id: modeled.fetch("barrier") ? "loop-#{index}" : nil, details: details)
     end
@@ -64,7 +68,12 @@ RSpec.describe "WorkflowSuccess model conformance", :ci_only do
   end
 
   it "covers every reduced Step list and publication short-circuit" do
-    expect(cases.size).to eq(68)
+    expect(cases.size).to eq(84)
+    expect(cases).to include(include("steps" => include(include(
+      "barrier" => true,
+      "barrier_superseded" => false,
+      "terminal_superseded" => true
+    ))))
     expect(cases.map { |example| example.fetch("publication") }.uniq).to contain_exactly(
       "no_kinds", "no_step", "succeeded", "own_closure", "existing_pr", "infrastructure", "preflight", "missing"
     )
