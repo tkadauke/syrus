@@ -45,7 +45,8 @@ def policyScopeSql (globalAdmin : Bool) (direct team : Option Role) : Bool :=
   globalAdmin || atLeast direct .admin || atLeast team .admin
 
 /-- All corrected SQL scopes agree with the corresponding Ruby effective-role
-predicate for every combination in the model domain. -/
+predicate. The finite `decide` search exhausts 32 inputs: two global-admin
+states, four direct roles, and four best-team roles. -/
 theorem ruby_sql_agree :
     [false, true].all (fun globalAdmin => allRoles.all fun direct => allRoles.all fun team =>
       accessibleSql globalAdmin direct team == (effective globalAdmin direct team).isSome &&
@@ -58,19 +59,37 @@ def raises (before after : Option Role) : Bool :=
   | some _, none => false
   | some left, some right => rank left <= rank right
 
-/-- Raising a direct membership cannot lower the resolved role. -/
+def accessRank : Option Role → Nat
+  | none => 0
+  | some role => rank role + 1
+
+def decisionsMonotone (globalAdmin : Bool) (beforeDirect beforeTeam afterDirect afterTeam : Option Role) : Bool :=
+  accessRank (effective globalAdmin beforeDirect beforeTeam) <=
+      accessRank (effective globalAdmin afterDirect afterTeam) &&
+    (!accessibleSql globalAdmin beforeDirect beforeTeam ||
+      accessibleSql globalAdmin afterDirect afterTeam) &&
+    (!writableSql globalAdmin beforeDirect beforeTeam ||
+      writableSql globalAdmin afterDirect afterTeam) &&
+    (!policyScopeSql globalAdmin beforeDirect beforeTeam ||
+      policyScopeSql globalAdmin afterDirect afterTeam)
+
+/-- Raising a direct membership cannot lower the resolved optional role or any
+of the accessible, writable, and policy-scope decisions. The finite `decide`
+search exhausts 128 inputs: two global-admin states, four before roles, four
+after roles, and four fixed best-team roles. -/
 theorem raising_direct_is_monotone :
     [false, true].all (fun globalAdmin => allRoles.all fun before => allRoles.all fun after =>
       allRoles.all fun team => !raises before after ||
-        rank ((effective globalAdmin before team).getD .read) <=
-          rank ((effective globalAdmin after team).getD .read)) = true := by decide
+        decisionsMonotone globalAdmin before team after team) = true := by decide
 
-/-- Raising a team grant cannot lower the resolved role. -/
+/-- Raising the best applicable team grant cannot lower the resolved optional
+role or any of the accessible, writable, and policy-scope decisions. The finite
+`decide` search exhausts 128 inputs: two global-admin states, four fixed direct
+roles, four before roles, and four after roles. -/
 theorem raising_team_is_monotone :
     [false, true].all (fun globalAdmin => allRoles.all fun direct => allRoles.all fun before =>
       allRoles.all fun after => !raises before after ||
-        rank ((effective globalAdmin direct before).getD .read) <=
-          rank ((effective globalAdmin direct after).getD .read)) = true := by decide
+        decisionsMonotone globalAdmin direct before direct after) = true := by decide
 
 /-- Counterexample retained for the unfixed accessible SQL scope, which only
 looked for direct/team grants and omitted the global-admin bypass. -/
