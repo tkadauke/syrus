@@ -2508,6 +2508,12 @@ shown. Full motion stages the medallion, title, inscription, and seal; reduced
 motion displays the stable final composition immediately. Evidence links are
 shown only when the viewer can open the linked work. Owners can acknowledge or
 replay personal Honors; instance acknowledgment and replay remain per viewer.
+The founding catalog contains sixteen honors covering installation Job and
+Epic milestones, around-the-clock landing coverage, scheduled and non-PR work,
+plugin adoption, clean large Epics, and human-authored initiation, feedback,
+recovery, approval, and recurring-task accomplishments. Only qualifying events
+observed while the plugin is enabled count; enabling it never scans or awards
+historical work.
 
 ### Coworkers (experimental)
 

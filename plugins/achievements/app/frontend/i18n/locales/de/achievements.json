@@ -43,20 +43,46 @@
   "reveal_next": "Nächster",
   "reveal_retry": "Erneut versuchen",
   "reveal_ack_failed": "Konnte nicht speichern, dass du das gesehen hast.",
-  "example": {
-    "first_job_landed": {
-      "title": "Erster Job gelandet",
-      "inscription": "Das erste Werk vollendet",
-      "description": "Einer deiner Jobs wurde geschlossen."
+  "honor": {
+    "genesis": { "title": "Genesis", "inscription": "Ab initio", "description": "Der erste Job wurde in die Chronik aufgenommen." },
+    "centuria": { "title": "Centuria", "inscription": "Centum acta", "description": "Die Instanz hat ihren 100. Job erstellt." },
+    "mille": { "title": "Mille", "inscription": "Mille passus", "description": "Die Instanz hat ihren 1.000. Job erstellt." },
+    "decem_milia": { "title": "Decem Milia", "inscription": "Opera decem milia", "description": "Die Instanz hat ihren 10.000. Job erstellt." },
+    "res_magnae": { "title": "Res Magnae", "inscription": "Cento epica", "description": "Die Instanz hat ihr 100. Epic erstellt." },
+    "omnibus_horis": {
+      "title": "Omnibus Horis",
+      "inscription": "Sine intermissione",
+      "description": "Die Instanz hat in jeder Stunde des Tages Arbeit gelandet."
     },
-    "first_epic_landed": {
-      "title": "Erstes Epic gelandet",
-      "inscription": "Ordnung aus Planung",
-      "description": "Das erste Epic dieser Installation hat einen Meilenstein erreicht."
+    "sine_manu": { "title": "Sine Manu", "inscription": "Machina operatur", "description": "Der erste geplante Job wurde erfolgreich abgeschlossen." },
+    "nulla_petitio": {
+      "title": "Nulla Petitio",
+      "inscription": "Sine precibus",
+      "description": "Die erste Auslieferung ohne PR wurde erfolgreich abgeschlossen."
     },
-    "secret_milestone": {
-      "title": "Geheimer Meilenstein",
-      "inscription": "Vereinte Kraft"
+    "socii_admissi": { "title": "Socii Admissi", "inscription": "Vires coniunctae", "description": "Das erste Drittanbieter-Plugin wurde aktiviert." },
+    "sine_macula": {
+      "title": "Sine Macula",
+      "inscription": "Omnia prospere",
+      "description": "Ein großes Epic wurde ohne fehlgeschlagenen Workflow abgeschlossen."
+    },
+    "initium": { "title": "Initium", "inscription": "Primum opus perfectum", "description": "Schließe deinen ersten erfolgreichen Job ab." },
+    "caveat_inventum": {
+      "title": "Caveat Inventum",
+      "inscription": "Bene animadvertisti",
+      "description": "Dein Feedback führte zu einer gelandeten Folgearbeit."
+    },
+    "architectus": { "title": "Architectus", "inscription": "Ordo ex consilio", "description": "Schließe ein Epic mit mindestens 10 Jobs ab." },
+    "post_fata_resurgo": {
+      "title": "Post Fata Resurgo",
+      "inscription": "Iterum ad victoriam",
+      "description": "Belebe einen fehlgeschlagenen Job wieder und führe ihn zum Erfolg."
+    },
+    "ianitor": { "title": "Ianitor", "inscription": "Cento iudicia", "description": "Genehmige 100 Jobs, die danach landen." },
+    "imperium_automatum": {
+      "title": "Imperium Automatum",
+      "inscription": "Machina fidelis",
+      "description": "Von dir erstellte wiederkehrende Aufgaben erzeugten 100 erfolgreiche Jobs."
     }
   },
   "workbench": {

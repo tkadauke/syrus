@@ -9,13 +9,13 @@ import InstanceAnnals from "./InstanceAnnals"
 
 const unlock = {
   id: 7,
-  key: "example.first_job_landed",
+  key: "honor.initium",
   version: 1,
   scope: "user",
   category: "landing",
-  rarity: "common",
+  rarity: "bronze",
   visibility: "visible",
-  presentation: { title_key: "achievements:example.first_job_landed.title" },
+  presentation: { title_key: "achievements:honor.initium.title" },
   unlocked_at: "2026-11-24T10:00:00Z",
   acknowledged: false,
   acknowledged_at: null
@@ -37,7 +37,7 @@ describe("Achievements detail slots", () => {
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ owner: false, achievements: [unlock] }))
     renderSlot(<ProfileHonors owner={false} profile_user_id={9} />)
     expect(await screen.findByRole("heading", { name: "Honors" })).toBeInTheDocument()
-    expect(screen.getByText("First Job landed")).toBeInTheDocument()
+    expect(screen.getByText("Initium")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Acknowledge/ })).toBeNull()
     expect(screen.getByRole("link", { name: "View the Annals" })).toHaveAttribute("href", "/instance#annals")
     expect(screen.getByRole("region")).toHaveAttribute("id", "honors")
@@ -47,14 +47,14 @@ describe("Achievements detail slots", () => {
     vi.spyOn(window, "fetch").mockResolvedValue(
       jsonResponse({
         achievements: [
-          { ...unlock, id: 8, key: "example.first_epic_landed", scope: "instance", presentation: { title_key: "achievements:example.first_epic_landed.title" } }
+          { ...unlock, id: 8, key: "honor.sine_macula", scope: "instance", rarity: "gold", presentation: { title_key: "achievements:honor.sine_macula.title" } }
         ],
         locked: [{ hidden: true, scope: "instance" }]
       })
     )
     renderSlot(<InstanceAnnals />)
     expect(await screen.findByRole("heading", { name: "Annals" })).toBeInTheDocument()
-    expect(screen.getByText("First Epic landed")).toBeInTheDocument()
+    expect(screen.getByText("Sine Macula")).toBeInTheDocument()
     expect(screen.getByText("Hidden achievement")).toBeInTheDocument()
     expect(screen.getByRole("region")).toHaveAttribute("id", "annals")
     await waitFor(() => expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/achievements/annals", expect.anything()))

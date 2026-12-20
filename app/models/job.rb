@@ -1213,7 +1213,10 @@ class Job < ApplicationRecord
       origin_id: origin_id,
       epic_id: epic_id,
       issue_number: issue_number,
-      pr_number: pr_number
+      pr_number: pr_number,
+      external_pr_number: external_pr_number,
+      approved_by_user_id: approved_by_user_id,
+      scheduled_task_id: (respond_to?(:scheduled_task_id) ? scheduled_task_id : nil)
     }
   end
 
@@ -1247,7 +1250,7 @@ class Job < ApplicationRecord
   end
 
   def publish_job_closed_event
-    Syrus::Events.publish("job.closed", **domain_event_payload)
+    Syrus::Events.publish("job.closed", **domain_event_payload, workflow_id: latest_workflow_id)
   end
 
   def publish_job_approved_event

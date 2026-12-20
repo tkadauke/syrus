@@ -43,20 +43,26 @@
   "reveal_next": "Next",
   "reveal_retry": "Retry",
   "reveal_ack_failed": "Could not save that you saw this.",
-  "example": {
-    "first_job_landed": {
-      "title": "First Job landed",
-      "inscription": "The first work completed",
-      "description": "One of your Jobs was closed."
-    },
-    "first_epic_landed": {
-      "title": "First Epic landed",
-      "inscription": "Order born from design",
-      "description": "The first Epic on this installation reached a milestone."
-    },
-    "secret_milestone": {
-      "title": "Secret milestone",
-      "inscription": "Strength joined"
+  "honor": {
+    "genesis": { "title": "Genesis", "inscription": "Ab initio", "description": "The first Job entered the instance annals." },
+    "centuria": { "title": "Centuria", "inscription": "Centum acta", "description": "The instance created its 100th Job." },
+    "mille": { "title": "Mille", "inscription": "Mille passus", "description": "The instance created its 1,000th Job." },
+    "decem_milia": { "title": "Decem Milia", "inscription": "Opera decem milia", "description": "The instance created its 10,000th Job." },
+    "res_magnae": { "title": "Res Magnae", "inscription": "Cento epica", "description": "The instance raised its 100th Epic." },
+    "omnibus_horis": { "title": "Omnibus Horis", "inscription": "Sine intermissione", "description": "The instance landed work in every hour of the day." },
+    "sine_manu": { "title": "Sine Manu", "inscription": "Machina operatur", "description": "The first scheduled Job completed successfully." },
+    "nulla_petitio": { "title": "Nulla Petitio", "inscription": "Sine precibus", "description": "The first non-PR delivery completed successfully." },
+    "socii_admissi": { "title": "Socii Admissi", "inscription": "Vires coniunctae", "description": "The first third-party plugin was enabled." },
+    "sine_macula": { "title": "Sine Macula", "inscription": "Omnia prospere", "description": "A large Epic completed without a failed Workflow." },
+    "initium": { "title": "Initium", "inscription": "Primum opus perfectum", "description": "Complete your first successful Job." },
+    "caveat_inventum": { "title": "Caveat Inventum", "inscription": "Bene animadvertisti", "description": "Your feedback produced a follow-up that landed." },
+    "architectus": { "title": "Architectus", "inscription": "Ordo ex consilio", "description": "Complete an Epic with at least 10 child Jobs." },
+    "post_fata_resurgo": { "title": "Post Fata Resurgo", "inscription": "Iterum ad victoriam", "description": "Revive a failed Job and guide it to success." },
+    "ianitor": { "title": "Ianitor", "inscription": "Cento iudicia", "description": "Approve 100 Jobs that subsequently land." },
+    "imperium_automatum": {
+      "title": "Imperium Automatum",
+      "inscription": "Machina fidelis",
+      "description": "Recurring tasks you created produced 100 successful Jobs."
     }
   },
   "workbench": {

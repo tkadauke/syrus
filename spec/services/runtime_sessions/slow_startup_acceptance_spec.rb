@@ -155,6 +155,14 @@ RSpec.describe "Runtime slow-startup acceptance", full_chat_access: :all do
         operation: include(state: "timed_out", outcome: "provider_gone")
       )
       expect(messages(session)).to include(a_string_including("lost its provider resource"))
+
+      # The deterministic provider call is still blocked even though durable
+      # reconciliation proved its resource gone. Release it and verify that
+      # the late result is quarantined instead of leaking into another example.
+      script.release!(:succeed)
+      Timeout.timeout(2) { sleep 0.01 until messages(session).any? { |message| message.include?("quarantined") } }
+      expect(session.reload.state).to eq("failed")
+      expect_clean(session)
     end
 
     it "keeps a still-live provider fenced through the grace period, then times out durably" do

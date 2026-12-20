@@ -2,11 +2,11 @@ require "rails_helper"
 
 RSpec.describe Achievements::Subscribers do
   let(:event) do
-    Syrus::DomainEvent.new(name: "epic.upserted", payload: { epic_id: 7, user_id: 1, state: "done", origin: "operator" })
+    Syrus::DomainEvent.new(name: "job.created", payload: { job_id: 1, user_id: 1, kind: "direct", origin: "operator" })
   end
 
   it "subscribes only to events the evaluators understand, all of which core declares" do
-    expect(described_class.subscriptions.keys).to contain_exactly("job.closed", "epic.upserted")
+    expect(described_class.subscriptions.keys).to contain_exactly(*Achievements::EventAdapters.event_names)
     expect(described_class.subscriptions.keys).to all(satisfy { |name| Syrus::Events.known?(name) })
   end
 
@@ -44,7 +44,7 @@ RSpec.describe Achievements::Subscribers, "transient failures" do
   include ActiveJob::TestHelper
 
   let(:event) do
-    Syrus::DomainEvent.new(name: "epic.upserted", payload: { epic_id: 7, user_id: 1, state: "done", origin: "operator" })
+    Syrus::DomainEvent.new(name: "job.created", payload: { job_id: 1, user_id: 1, kind: "direct", origin: "operator" })
   end
 
   before { allow(Achievements).to receive(:enabled?).and_return(true) }
@@ -54,7 +54,7 @@ RSpec.describe Achievements::Subscribers, "transient failures" do
     allow(Rails.logger).to receive(:error)
 
     expect { described_class.on_event(event) }
-      .to have_enqueued_job(Achievements::EvaluationRetryJob).with("epic.upserted", hash_including("epic_id" => 7), String)
+      .to have_enqueued_job(Achievements::EvaluationRetryJob).with("job.created", hash_including("job_id" => 1), String)
   end
 
   it "recovers the unlock when the retry job runs after the failure clears" do
@@ -77,14 +77,14 @@ RSpec.describe Achievements::Subscribers, "transient failures" do
     allow(Achievements::Unlock).to receive(:record!).and_raise(ActiveRecord::StatementInvalid, "connection lost")
     allow(Rails.logger).to receive(:error)
 
-    expect { DomainEventJob.perform_now("epic.upserted", event.payload, "Achievements::Subscribers") }
+    expect { DomainEventJob.perform_now("job.created", event.payload, "Achievements::Subscribers") }
       .to have_enqueued_job(Achievements::EvaluationRetryJob)
   end
 
   it "does not retry a disabled plugin's event" do
     allow(Achievements).to receive(:enabled?).and_return(false)
 
-    expect { Achievements::EvaluationRetryJob.perform_now("epic.upserted", event.payload, Time.current.iso8601) }
+    expect { Achievements::EvaluationRetryJob.perform_now("job.created", event.payload, Time.current.iso8601) }
       .not_to change(Achievements::Unlock, :count)
   end
 end

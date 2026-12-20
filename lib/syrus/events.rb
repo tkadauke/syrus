@@ -29,12 +29,18 @@ module Syrus
       # keeps a failure budget would never hear about it on job.closed.
       "job.runaway_stopped"   => :async,
       "job.approved"          => :async,
+      "job.feedback_created"  => :async,
+      "job.retry_requested"   => :async,
+      "job.reopened"          => :async,
       "workflow.started"      => :async,
       "workflow.finished"     => :async,
       "run.finished"          => :async,
       "step.grader.completed" => :inline,
       "step.command.completed" => :inline,
       "epic.upserted"         => :async,
+      "epic.created"          => :async,
+      "plugin.enabled"        => :async,
+      "scheduled_task.created" => :async,
       # Lets a plugin seed defaults for the installation's bootstrap admin
       # without core knowing what it is seeding.
       "user.created"          => :async,
@@ -105,7 +111,8 @@ module Syrus
     end
 
     def deliver_async(event)
-      subscribers_for(event.name).each do |provider, _method_name|
+      subscribers = subscribers_for(event.name)
+      subscribers.each do |provider, _method_name|
         DomainEventJob.set(queue: queue_for(provider)).perform_later(event.name, event.payload.deep_stringify_keys, provider.to_s)
       rescue StandardError => e
         # Enqueue can fail when the queue backend is unavailable (asset
@@ -113,6 +120,10 @@ module Syrus
         # event must not take down the thing being observed.
         Rails.logger.error("[Syrus::Events] could not enqueue #{event.name} for #{provider}: #{e.class}: #{e.message}")
       end
+    rescue StandardError => e
+      # Family registries may be temporarily unavailable while plugin state is
+      # being rebuilt. Observational delivery must never fail the publisher.
+      Rails.logger.error("[Syrus::Events] could not resolve subscribers for #{event.name}: #{e.class}: #{e.message}")
     end
 
     def queue_for(provider)

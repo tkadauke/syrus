@@ -43,20 +43,26 @@
   "reveal_next": "Proximum",
   "reveal_retry": "Itera",
   "reveal_ack_failed": "Servari non potuit te hoc vidisse.",
-  "example": {
-    "first_job_landed": {
-      "title": "Primum Job perfectum",
-      "inscription": "Primum opus perfectum",
-      "description": "Unum ex Jobs tuis clausum est."
-    },
-    "first_epic_landed": {
-      "title": "Primum Epic perfectum",
-      "inscription": "Ordo ex consilio",
-      "description": "Primum Epic huius instituti terminum attigit."
-    },
-    "secret_milestone": {
-      "title": "Terminus occultus",
-      "inscription": "Vires coniunctae"
+  "honor": {
+    "genesis": { "title": "Genesis", "inscription": "Ab initio", "description": "Primum opus in annales receptum est." },
+    "centuria": { "title": "Centuria", "inscription": "Centum acta", "description": "Centum opera creata sunt." },
+    "mille": { "title": "Mille", "inscription": "Mille passus", "description": "Mille opera creata sunt." },
+    "decem_milia": { "title": "Decem Milia", "inscription": "Opera decem milia", "description": "Decem milia opera creata sunt." },
+    "res_magnae": { "title": "Res Magnae", "inscription": "Cento epica", "description": "Centum epica creata sunt." },
+    "omnibus_horis": { "title": "Omnibus Horis", "inscription": "Sine intermissione", "description": "Opera omnibus horis diei perfecta sunt." },
+    "sine_manu": { "title": "Sine Manu", "inscription": "Machina operatur", "description": "Primum opus statutum prospere perfectum est." },
+    "nulla_petitio": { "title": "Nulla Petitio", "inscription": "Sine precibus", "description": "Prima traditio sine petitione perfecta est." },
+    "socii_admissi": { "title": "Socii Admissi", "inscription": "Vires coniunctae", "description": "Primum additamentum externum admissum est." },
+    "sine_macula": { "title": "Sine Macula", "inscription": "Omnia prospere", "description": "Epicum magnum sine cursu frustrato perfectum est." },
+    "initium": { "title": "Initium", "inscription": "Primum opus perfectum", "description": "Primum opus tuum prospere perfice." },
+    "caveat_inventum": { "title": "Caveat Inventum", "inscription": "Bene animadvertisti", "description": "Monitum tuum opus subsequens perfecit." },
+    "architectus": { "title": "Architectus", "inscription": "Ordo ex consilio", "description": "Epicum decem operibus perfice." },
+    "post_fata_resurgo": { "title": "Post Fata Resurgo", "inscription": "Iterum ad victoriam", "description": "Opus frustratum renova et perfice." },
+    "ianitor": { "title": "Ianitor", "inscription": "Cento iudicia", "description": "Centum opera approba quae deinde perficiuntur." },
+    "imperium_automatum": {
+      "title": "Imperium Automatum",
+      "inscription": "Machina fidelis",
+      "description": "Munera recurrentia tua centum opera prospera pepererunt."
     }
   },
   "workbench": {

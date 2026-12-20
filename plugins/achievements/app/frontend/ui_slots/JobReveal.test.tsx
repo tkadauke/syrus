@@ -6,13 +6,13 @@ import JobReveal from "./JobReveal"
 
 const pendingUnlock = {
   id: 7,
-  key: "example.first_job_landed",
+  key: "honor.initium",
   version: 1,
   scope: "user",
   category: "landing",
-  rarity: "common",
+  rarity: "bronze",
   visibility: "visible",
-  presentation: { title_key: "achievements:example.first_job_landed.title" },
+  presentation: { title_key: "achievements:honor.initium.title" },
   unlocked_at: "2026-11-24T10:00:00Z",
   acknowledged: false,
   acknowledged_at: null
