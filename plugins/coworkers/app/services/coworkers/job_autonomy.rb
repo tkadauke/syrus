@@ -48,7 +48,11 @@ module Coworkers
       end
       return refused(reason, rule, outcomes:) if reason
 
-      Decision.new(true, rule, nil, mode, "act", outcomes, evidence(name, repository, job, rule))
+      reservation = reserve_approval_budget!(name, repository, limits, outcomes)
+      return refused(reservation.fetch(:reason), rule, outcomes:) unless reservation.fetch(:reserved)
+
+      Decision.new(true, rule, nil, mode, "act", outcomes,
+        evidence(name, repository, job, rule).merge(reservation.slice(:reservation_id)))
     end
 
     private
@@ -66,10 +70,7 @@ module Coworkers
         add_outcome(outcomes, "open_job_budget", count < limits.fetch("max_open_jobs"),
           "Open self-filed Job budget reached (#{limits.fetch('max_open_jobs')}).", count:, limit: limits.fetch("max_open_jobs"))
       elsif name == "approve_job"
-        count = Permissions::CoworkerAudit.events_for(coworker, since: Time.current.beginning_of_day).count do |event|
-          event.params["repository_id"] == repository.id &&
-            event.params["autonomous_action"] == "approve_job"
-        end
+        count = approval_budget_usage(repository)
         add_outcome(outcomes, "self_approval_budget", count < limits.fetch("max_self_approvals_per_day"),
           "Daily self-approval budget reached (#{limits.fetch('max_self_approvals_per_day')}).", count:, limit: limits.fetch("max_self_approvals_per_day"))
       elsif name == "submit_chat_feedback"
@@ -79,6 +80,43 @@ module Coworkers
       end
       approval_outcomes(job, limits, outcomes) if name == "approve_job"
       outcomes
+    end
+
+    def reserve_approval_budget!(name, repository, limits, outcomes)
+      return { reserved: true } unless name == "approve_job"
+
+      limit = limits.fetch("max_self_approvals_per_day")
+      result = nil
+      coworker.with_lock do
+        count = approval_budget_usage(repository)
+        if count >= limit
+          add_outcome(outcomes, "self_approval_budget", false,
+            "Daily self-approval budget reached (#{limit}).", count:, limit:)
+          result = { reserved: false, reason: outcomes.fetch("self_approval_budget").fetch("reason") }
+        else
+          reservation = Permissions::CoworkerAudit.record!(
+            "coworker_job_autonomy_reserved", owner: coworker.owner_user, coworker:,
+            repository_id: repository.id, autonomous_action: "approve_job"
+          )
+          result = { reserved: true, reservation_id: reservation.id }
+        end
+      end
+      result
+    end
+
+    def approval_budget_usage(repository)
+      events = Permissions::CoworkerAudit.events_for(coworker, since: Time.current.beginning_of_day)
+      reservation_ids = events.filter_map do |event|
+        next unless event.action == "coworker_job_autonomy_reserved" &&
+          event.params["repository_id"] == repository.id && event.params["autonomous_action"] == "approve_job"
+
+        event.id
+      end
+      legacy_actions = events.count do |event|
+        event.action == "coworker_job_autonomy_action" && event.params["repository_id"] == repository.id &&
+          event.params["autonomous_action"] == "approve_job" && event.params.dig("evidence", "reservation_id").blank?
+      end
+      reservation_ids.size + legacy_actions
     end
 
     def approval_outcomes(job, limits, outcomes)
@@ -102,7 +140,7 @@ module Coworkers
     def evidence(name, repository, job, rule)
       { "action" => name, "coworker_id" => coworker.id, "repository_id" => repository.id,
         "job_id" => job&.id, "implementation_head" => (Syrus::Host::ImmutableReviewHeadBarrier.reviewed_head_sha(job.latest_workflow) if job&.latest_workflow),
-        "permission_rule_id" => rule.id }.compact
+        "job_revision" => job&.entity_revision, "permission_rule_id" => rule.id }.compact
     end
 
     def constraints(rule)
