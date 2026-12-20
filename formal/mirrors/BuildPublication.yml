@@ -1,0 +1,40 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: BuildAdmission.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/build_publication_interleaving_spec.rb
+    domain: One request has two arbitrary attempt identities; every violation in
+      a larger real attempt set projects to one reaped publisher or two distinct
+      publishers because transitions do not inspect attempt numbers. The spec forces its real Runner
+      to pause in publication after Orchestrator#succeed has acquired the request
+      lock while the real lease reaper tries to retire that attempt on another connection.
+      SQLite's missing FOR UPDATE behavior is supplied by a lock arbiter around the
+      same request with_lock calls. The model covers arbitrary finite schedules of
+      verification, heartbeat, lease/deadline expiry, reap, retry creation, and success.
+      Build and verification internals, cancellation, and publication failures cannot
+      publish successfully and are outside the domain.
+  mirrors:
+  - path: app/services/runtime_images/builds/orchestrator.rb
+    owner: Orchestrator
+    method: begin_verifying
+    sha: aecb06905a72ec54
+  - path: app/services/runtime_images/builds/orchestrator.rb
+    owner: Orchestrator
+    method: heartbeat
+    sha: a73cd5ff3e34092f
+  - path: app/services/runtime_images/builds/orchestrator.rb
+    owner: Orchestrator
+    method: reap_expired
+    sha: 2f5e03e6a3e944a0
+  - path: app/services/runtime_images/builds/orchestrator.rb
+    owner: Orchestrator
+    method: succeed
+    sha: d61a877f6468c344
+  - path: app/services/runtime_images/builds/runner.rb
+    owner: Runner
+    method: call
+    sha: 32bec63bbc7772ea
