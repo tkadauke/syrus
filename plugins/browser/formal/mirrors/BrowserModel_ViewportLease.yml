@@ -1,5 +1,3 @@
-# Which Browser Ruby methods the Lean model mirrors. Paths are relative to the
-# plugin root and model names to this directory.
 models:
 - model: BrowserModel/ViewportLease.lean
   conformance:
