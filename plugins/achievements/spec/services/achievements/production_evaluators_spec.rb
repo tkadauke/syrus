@@ -7,8 +7,8 @@ RSpec.describe "production achievement evaluators" do
     Syrus::DomainEvent.new(name:, payload: payload, occurred_at: payload.delete(:occurred_at))
   end
 
-  it "registers the exact sixteen production honors alongside examples" do
-    keys = Achievements::Catalog.production.map(&:key)
+  it "registers exactly the sixteen production honors and no examples" do
+    keys = Achievements::Catalog.definitions.map(&:key)
     expect(keys.size).to eq(16)
     expect(keys).to contain_exactly(
       "honor.genesis", "honor.centuria", "honor.mille", "honor.decem_milia", "honor.res_magnae",
@@ -16,7 +16,7 @@ RSpec.describe "production achievement evaluators" do
       "honor.sine_macula", "honor.initium", "honor.caveat_inventum", "honor.architectus",
       "honor.post_fata_resurgo", "honor.ianitor", "honor.imperium_automatum"
     )
-    expect(Achievements::Catalog.examples).to all(satisfy { |definition| definition.key.start_with?("example.") })
+    expect(keys.grep(/\Aexample\./)).to be_empty
   end
 
   it "honors exact Job-number boundaries without backfilling earlier numbers" do
