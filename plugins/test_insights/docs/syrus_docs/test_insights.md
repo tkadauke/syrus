@@ -251,19 +251,25 @@ results without an N+1.
 - **Job test results** — `GET /api/v1/app/jobs/:job_id/test_results`
   (`Api::V1::App::JobTestResultsController`) returns each `TestInsights::TestRun`
   ingested for a Job's most recent Workflow that has test data. The default
-  response contains grader summaries; pass `grader_name` and
-  `include_suites=true` to load suite and case detail on demand. Case detail is
-  capped at 20 cases per run by default (100 maximum through `case_limit`),
-  with failures prioritized and omission counts in `truncation`. Failure
-  message, backtrace, and output fields are each limited to 2 KiB. Returned
-  cases are annotated with their current flakiness score via bounded, batched
-  history lookups.
-- **Flaky badge on failing test cases** — `app/frontend/routes/JobDetail.tsx`
-  (around line 1251) renders an amber "flaky" badge with a `failed/total`
-  sparkline next to a failing test case's name when its `flakiness_score` is
-  between 0 and 1 (i.e., it has both passed and failed recently) — a `0` or
-  `1.0` score means it's either never failed or never passed and isn't
-  flagged as flaky.
+  compact response contains grader summaries; `grader_name`,
+  `include_suites=true`, and `case_limit` remain available to consumers that
+  need bounded failure-first detail with omission counts in `truncation`.
+  The Job Tests tab instead passes `paginate_cases=true`, with `page` and
+  `per_page` (50 by default, 100 maximum), and receives `filtered_total`,
+  `total_pages`, complete per-grader aggregate counts, and only the requested
+  page of cases. Optional `search` matches test name, suite name, and file
+  path; `status` accepts passed, failed, error, or skipped; and `suite` selects
+  one suite. The response lists available suites and groups the current page
+  by suite, with both the visible case count and the suite's matching count so
+  a partial page is explicit. Search, filters, and page are reflected in the
+  Job URL, and changing a filter returns to page 1. Failure message, backtrace,
+  and output fields remain limited to 2 KiB. Returned cases are annotated with
+  their current flakiness score through bounded, batched history lookups.
+- **Flaky badge on Job test cases** — the Job Tests tab renders an amber
+  "flaky" badge with the recent `failed/total` count and outcome sparkline
+  next to a test case when its `flakiness_score` is between 0 and 1 (it has
+  both passed and failed recently). A `0` or `1.0` score means it has never
+  failed or never passed and is not flagged as flaky.
 - **Global search** — test search results index `TestIdentity`, not
   `TestCase`, so repeated executions of the same test collapse into one
   result. Search results link directly to the repository Tests tab history

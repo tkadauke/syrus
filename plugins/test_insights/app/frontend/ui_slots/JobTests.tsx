@@ -271,6 +271,26 @@ function statusColor(status: JobTestCase["status"]) {
   if (status === "skipped") return "text-gray-400 dark:text-gray-500"
   return "text-red-600 dark:text-red-400"
 }
+
+function FlakinessSparkline({ statuses }: { statuses: JobTestCase["status"][] }) {
+  return (
+    <span aria-hidden="true" className="inline-flex items-center gap-0.5">
+      {statuses.map((status, index) => (
+        <span
+          className={`inline-block h-2 w-2 rounded-sm ${
+            status === "passed"
+              ? "bg-emerald-400 dark:bg-emerald-500"
+              : status === "failed" || status === "error"
+                ? "bg-red-400 dark:bg-red-500"
+                : "bg-gray-300 dark:bg-gray-600"
+          }`}
+          key={index}
+        />
+      ))}
+    </span>
+  )
+}
+
 function FlakinessBadge({ testCase }: { testCase: JobTestCase }) {
   const { t } = useT("test_insights")
   if (
@@ -286,6 +306,12 @@ function FlakinessBadge({ testCase }: { testCase: JobTestCase }) {
   return (
     <span className={classes} title={t("tests_flaky_tooltip", { failed: testCase.flakiness_failed_count, total: testCase.flakiness_total_count })}>
       {t("tests_flaky_label")}
+      <span className="ml-1 font-normal opacity-75">
+        {testCase.flakiness_failed_count}/{testCase.flakiness_total_count}
+      </span>
+      {testCase.flakiness_run_statuses && testCase.flakiness_run_statuses.length > 1 ? (
+        <FlakinessSparkline statuses={testCase.flakiness_run_statuses} />
+      ) : null}
     </span>
   )
 }
