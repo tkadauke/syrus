@@ -32,6 +32,7 @@ import SyrusModel.EffectHealth
 import SyrusModel.EnablementRead
 import SyrusModel.EntityMerge
 import SyrusModel.EpicAtomicLanding
+import SyrusModel.EpicTransitions
 import SyrusModel.EpicTurn
 import SyrusModel.EpicWide
 import SyrusModel.EventSequence
