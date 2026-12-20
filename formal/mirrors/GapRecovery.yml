@@ -3,7 +3,7 @@ models:
   mirrors:
   - path: app/frontend/lib/appEvents.ts
     function: trackAppEventSequence
-    sha: d5e3f8319e1f0518
+    sha: 8b4e594543e11e1a
   - path: app/frontend/lib/appEvents.ts
     function: scheduleGapCheck
     sha: 4b7790c9f7c5f958
