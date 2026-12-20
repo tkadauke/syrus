@@ -6,7 +6,8 @@ models:
 - model: CoworkersModel/DeletionSafety.lean
   conformance:
     mode: none
-    reason: The property combines advisory locks, Active Job and Solid Queue state, ActiveRecord destruction callbacks and transactions, remote branch mutation, and historical chat presentation, so it is not a pure decision suitable for a fixture. Focused operation-lock, delivery-job, branch-lifecycle, request, and identity-provider specs cover lock ordering, in-lock revalidation, durable blockers, idempotent record absence, handle retirement, and archived snapshots.
+    reason: side_effect
+    note: The property combines advisory locks, Active Job and Solid Queue state, ActiveRecord destruction callbacks and transactions, remote branch mutation, and historical chat presentation, so it is not a pure decision suitable for a fixture. Focused operation-lock, delivery-job, branch-lifecycle, request, and identity-provider specs cover lock ordering, in-lock revalidation, durable blockers, idempotent record absence, handle retirement, and archived snapshots.
   mirrors:
   - path: app/services/coworkers/operation_lock.rb
     owner: OperationLock
@@ -83,7 +84,8 @@ models:
 - model: CoworkersModel/ConflictResolutionTermination.lean
   conformance:
     mode: none
-    reason: The property combines ActiveRecord row locking, transactional state changes, wall-clock deadlines, and durable Active Job scheduling, so it is not a pure decision suitable for a fixture. Focused lifecycle specs cover early execution, re-recording after job loss, preserved expiry, terminal expiry, and duplicate idempotence.
+    reason: concurrency
+    note: The property combines ActiveRecord row locking, transactional state changes, wall-clock deadlines, and durable Active Job scheduling, so it is not a pure decision suitable for a fixture. Focused lifecycle specs cover early execution, re-recording after job loss, preserved expiry, terminal expiry, and duplicate idempotence.
   mirrors:
   - path: app/services/coworkers/chat_workspace_lifecycle.rb
     owner: ChatWorkspaceLifecycle
