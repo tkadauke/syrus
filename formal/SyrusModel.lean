@@ -120,6 +120,7 @@ import SyrusModel.RepositoryContentChain
 import SyrusModel.RetryBudget
 import SyrusModel.RetryTermination
 import SyrusModel.ReviewBarrier
+import SyrusModel.ReviewPanelAggregation
 import SyrusModel.ReviewRevision
 import SyrusModel.RollbackImage
 import SyrusModel.RuleAliases
