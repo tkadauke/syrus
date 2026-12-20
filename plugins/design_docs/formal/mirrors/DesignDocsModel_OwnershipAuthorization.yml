@@ -1,0 +1,65 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: DesignDocsModel/OwnershipAuthorization.lean
+  conformance:
+    mode: fixture
+    oracle: design_doc_ownership_authorization
+    spec: spec/formal/design_doc_ownership_authorization_conformance_spec.rb
+    domain: The fixture exhausts both actor kinds and every combination of administrator,
+      owner, collaborator, public visibility, linked-repository access, archived state,
+      and Markdown presence (256 cases). It checks authorization and routing; validation,
+      revision matching, anchors, suggestion review, and the archived state-only unarchive
+      path are outside the model because they cannot grant a canonical text write.
+      The proof is universal over these inputs and every serialized request schedule.
+  mirrors:
+  - path: app/models/design_docs/design_doc.rb
+    owner: DesignDoc
+    method: self.visible_to
+    sha: 0d3288c329a4f178
+  - path: app/policies/design_doc_policy.rb
+    owner: DesignDocPolicy
+    method: show?
+    sha: 7f9e51a1423a4f8e
+  - path: app/policies/design_doc_policy.rb
+    owner: DesignDocPolicy
+    method: canonical_write?
+    sha: 19916e1e5aa7d321
+  - path: app/policies/design_doc_policy.rb
+    owner: DesignDocPolicy
+    method: suggest?
+    sha: b2c7779d64422ae4
+  - path: app/policies/design_doc_policy.rb
+    owner: Scope
+    method: resolve
+    sha: 32ce14210843ea5c
+  - path: app/policies/design_doc_policy.rb
+    owner: DesignDocPolicy
+    method: visible?
+    sha: 93a44ada93b6b22c
+  - path: app/policies/design_doc_policy.rb
+    owner: DesignDocPolicy
+    method: owner?
+    sha: ff17c7c7a32e8ada
+  - path: app/policies/design_doc_policy.rb
+    owner: DesignDocPolicy
+    method: archived?
+    sha: 6e9c1bec7292f712
+  - path: app/services/design_docs/update.rb
+    owner: Update
+    method: call
+    sha: f3bb180c0117f3e8
+  - path: app/services/design_docs/update.rb
+    owner: Update
+    method: canonical_update?
+    sha: 9f121fc1bfed8a56
+  - path: app/services/design_docs/update.rb
+    owner: Update
+    method: create_suggestion
+    sha: 195748a7199957d1
+  - path: app/services/design_docs/create_suggestion.rb
+    owner: CreateSuggestion
+    method: call
+    sha: 5fa3ae9fa4c33fbc
