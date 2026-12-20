@@ -57,23 +57,6 @@
       "status": "done",
       "done_by": "LeaseGrant",
       "notes": "resolves_usable_live, resolves_most_specific and ambiguous_iff_tie over every set of up to three same-named candidates across the four scopes; grant_needs_every_check for the denial chain. By design: revoking the most specific credential lets the name resolve to the next scope's, which must pass its own checks."
-    },
-    {
-      "id": "credential-ssh-enrolled-host",
-      "area": "credential-store",
-      "title": "SSH execution reaches only an enrolled host with a matching key",
-      "kind": "property",
-      "issue_kinds": [],
-      "classifiers": [],
-      "class": "a",
-      "safety_or_liveness": "safety",
-      "producer": "",
-      "prod_applied": 0,
-      "prod_skipped": 0,
-      "simulator": [],
-      "status": "done",
-      "done_by": "SshAdmission",
-      "notes": "execution_requires_enrolled_matching_authorized_host and execution_never_uses_chat_self_authorization hold for every input in the Boolean admission domain. Exact host-key parsing and every modelled guard are exercised against SshExec by the fixture conformance spec."
     }
   ],
   "needs_you": [
