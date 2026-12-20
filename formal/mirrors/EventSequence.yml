@@ -19,7 +19,8 @@ models:
   conformance:
     mode: fixture
     oracle: event_sequence
-    spec: spec/frontend/formalConformance.test.ts
+    spec: app/frontend/lib/formalConformance.test.ts
+    fixture: formal/fixtures/event_sequence.json
     domain: The fixture exhausts delivery orders with one duplicate for sequences one
       through four. Missing or nonnumeric sequences bypass tracking, while sequences
       outside the retained window are deliberately treated as duplicates.
