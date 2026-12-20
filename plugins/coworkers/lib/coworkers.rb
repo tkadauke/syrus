@@ -82,6 +82,7 @@ module Coworkers
     chat_integration mentionables: "Coworkers::MentionableProvider",
                      identity_providers: "Coworkers::ChatIdentityProvider",
                      prompt_injectors: "Coworkers::PromptSection",
+                     queue_promotion_gates: "Coworkers::QueuePromotionGate",
                      turn_orientations: "Coworkers::MessageReply",
                      workspace_lifecycles: "Coworkers::ChatWorkspaceLifecycle",
                      turn_lifecycles: "Coworkers::ChatTurnLifecycle",

@@ -61,6 +61,15 @@ Use `it_behaves_like "a valid chat_integration provider"` from `syrus/plugin/tes
 - Context: `Syrus::Plugin::Context::ChatIntegrationContext`
 - Return shape: `Module, Array<Module>, or nil`
 
+### `queue_promotion_gates`
+
+- Composition: `collect`
+- Absent result: `[]`
+- Provider decline: `nil`
+- Tier: `provisional`
+- Context: `Syrus::Plugin::Context::ChatIntegrationContext`
+- Return shape: `Module, Array<Module>, or nil`
+
 ### `turn_finalizers`
 
 - Composition: `collect`
