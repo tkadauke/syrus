@@ -1,12 +1,16 @@
 /-!
 # Answers resume only live attempts, and cancellation settles parked questions
 
-This model covers one Workflow with one Step, Run and active question. It
+This model covers one Workflow with one Step, Run and active question. Its
+Workflow domain contains the two states from which an answer can resume work
+and the ended state reached by `WorkflowCancellation`; success and failure are
+outside the domain because they do not use this cancellation protocol. It
 abstracts prompts, timestamps, provider sessions, WorkUnit propagation and
 cancellation attribution because none changes whether work resumes or settles.
-`answer` mirrors the locked guards and state transitions in
-`AgentQuestions::Resume#transition!`; `cancel` mirrors the terminal cleanup
-reached through `WorkflowCancellation#cancel!` and the Run/Step AASM events.
+`answer` mirrors the question resolution around the locked guards and state
+transitions in `AgentQuestions::Resume#transition!`; `cancel` mirrors the
+terminal cleanup reached through `WorkflowCancellation#cancel!` and the
+Run/Step AASM events.
 
 Actors interleave only between whole locked operations: both Ruby paths lock
 the same Workflow lineage before reading or writing these states. Thus every
@@ -21,7 +25,7 @@ namespace SyrusModel
 namespace AnswerResume
 
 inductive WorkflowState where
-  | running | blocked | succeeded | failed | cancelled
+  | running | blocked | cancelled
   deriving DecidableEq, Repr
 
 inductive ParkedState where
@@ -37,6 +41,7 @@ structure World where
   run : ParkedState
   step : ParkedState
   question : QuestionState
+  jobClosed : Bool
   deriving DecidableEq, Repr
 
 inductive Action where
@@ -48,7 +53,9 @@ def workflowLive : WorkflowState → Bool
   | _ => false
 
 def answer (w : World) : World :=
-  if workflowLive w.workflow && w.question == .open &&
+  if w.question != .open then
+    w
+  else if !w.jobClosed && workflowLive w.workflow &&
       ((w.run == .awaiting && w.step == .awaiting) ||
        (w.run == .blocked && w.step == .blocked && w.workflow == .blocked)) then
     { w with
@@ -57,7 +64,7 @@ def answer (w : World) : World :=
       step := .resumed
       question := .answered }
   else
-    w
+    { w with question := .answered }
 
 def cancel (w : World) : World :=
   match w.workflow with
@@ -65,7 +72,8 @@ def cancel (w : World) : World :=
       { workflow := .cancelled
         run := .settled
         step := .settled
-        question := if w.question == .open then .withdrawn else w.question }
+        question := if w.question == .open then .withdrawn else w.question
+        jobClosed := w.jobClosed }
   | _ => w
 
 def apply : Action → World → World
@@ -76,18 +84,25 @@ def runSchedule (initial : World) : List Action → World
   | [] => initial
   | action :: rest => runSchedule (apply action initial) rest
 
-/-- A resumed Run belongs to a live Workflow. A cancelled Workflow has no
-parked Run or Step and no open question. -/
+/-- A resumed Run belongs to a live Workflow. An ended Workflow in this
+cancellation-protocol domain has no parked Run or Step and no open question. -/
 def Safe (w : World) : Prop :=
   (w.run = .resumed → workflowLive w.workflow = true) ∧
-  (w.workflow = .cancelled →
+  (workflowLive w.workflow = false →
     w.run = .settled ∧ w.step = .settled ∧ w.question ≠ .open)
 
 theorem answer_preserves (w : World) (h : Safe w) : Safe (answer w) := by
   unfold answer
   split
-  · simp [Safe, workflowLive]
   · exact h
+  · split
+    · simp [Safe, workflowLive]
+    · rcases h with ⟨hresume, hended⟩
+      constructor
+      · exact hresume
+      · intro hterminal
+        rcases hended hterminal with ⟨hrun, hstep, _⟩
+        exact ⟨hrun, hstep, by simp⟩
 
 theorem cancel_preserves (w : World) (h : Safe w) : Safe (cancel w) := by
   cases hw : w.workflow <;> simp [cancel, hw, Safe, workflowLive] at h ⊢
@@ -107,7 +122,15 @@ theorem every_schedule (initial : World) (h : Safe initial) (schedule : List Act
   | cons action rest ih =>
       exact ih (apply action initial) (apply_preserves action initial h)
 
-def parked : World := ⟨.running, .awaiting, .awaiting, .open⟩
+def parked : World := ⟨.running, .awaiting, .awaiting, .open, false⟩
+
+def parkedClosedJob : World := { parked with jobClosed := true }
+
+/-- Resolving a question after its Job closes closes the question but cannot
+resume its parked Run or Step. -/
+theorem closed_job_answer_does_not_resume :
+    answer parkedClosedJob = { parkedClosedJob with question := .answered } := by
+  simp [answer, parkedClosedJob, parked]
 
 /-- From the real parked starting state, every finite schedule has the safety
 property without an assumption on the schedule or its length. -/
