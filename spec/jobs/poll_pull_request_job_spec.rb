@@ -619,6 +619,15 @@ RSpec.describe PollPullRequestJob, :ci_only do
 
     it "does not schedule feedback that was already addressed successfully" do
       job.update!(last_feedback_addressed_at: t2)
+      [ [ 1, t1 ], [ 2, t2 ] ].each do |github_comment_id, handled_at|
+        job.pr_review_comments.create!(
+          pr_type: "direct", comment_kind: "issue", github_comment_id: github_comment_id,
+          github_handle: "reviewer", attributed_to: "member", actionable: true,
+          qualified_for_workflow: true, qualification_gate: "qualified",
+          handling_state: "handled", handled_at: handled_at, actioned_at: handled_at,
+          actioned_by: "workflow"
+        )
+      end
       stub_issue_comments([
         { id: 1, body: "old feedback",
           user: { login: "reviewer" }, created_at: t1.iso8601 },
@@ -2309,6 +2318,9 @@ RSpec.describe PollPullRequestJob, :ci_only do
     let(:fork_delete_ref_url) do
       "https://api.github.com/repos/acme/widgets/git/refs/heads/syrus/issue-55-#{fork_job.id}"
     end
+    let(:fork_get_ref_url) do
+      "https://api.github.com/repos/acme/widgets/git/refs/heads/syrus/issue-55-#{fork_job.id}"
+    end
 
     before do
       stub_request(:get, upstream_pr_url).with(query: hash_including({})).to_return(
@@ -2358,6 +2370,13 @@ RSpec.describe PollPullRequestJob, :ci_only do
       )
       fork_delete_stub = stub_request(:delete, fork_delete_ref_url).to_return(status: 204, body: "")
       upstream_delete_stub = stub_request(:delete, upstream_delete_ref_url).to_return(status: 204, body: "")
+      stub_request(:get, fork_get_ref_url).to_return(
+        status: 200, headers: { "Content-Type" => "application/json" },
+        body: { ref: "refs/heads/#{fork_job.branch_name}", object: { sha: "abc123" } }.to_json
+      )
+      stub_request(:get, "https://api.github.com/repos/acme/widgets/pulls")
+        .with(query: hash_including(state: "open"))
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
 
       described_class.perform_now(fork_job.id)
 
@@ -2665,10 +2684,18 @@ RSpec.describe PollPullRequestJob, :ci_only do
   describe "branch deletion on merge" do
     let(:branch_name) { job.branch_name }
     let(:delete_ref_url) { "https://api.github.com/repos/acme/widgets/git/refs/heads/#{branch_name}" }
+    let(:get_ref_url) { "https://api.github.com/repos/acme/widgets/git/refs/heads/#{branch_name}" }
 
     it "deletes the branch and stamps branch_deleted_at when the PR is merged" do
       stub_pr(state: "closed", merged: true)
       delete_stub = stub_request(:delete, delete_ref_url).to_return(status: 204, body: "")
+      stub_request(:get, get_ref_url).to_return(
+        status: 200, headers: { "Content-Type" => "application/json" },
+        body: { ref: "refs/heads/#{branch_name}", object: { sha: "deadbeef0000000000000000000000000000beef" } }.to_json
+      )
+      stub_request(:get, "https://api.github.com/repos/acme/widgets/pulls")
+        .with(query: hash_including(state: "open"))
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
 
       described_class.perform_now(job.id)
 

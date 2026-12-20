@@ -110,7 +110,10 @@ RSpec.describe Mcp::Tools::CompleteImplementStepTool do
     job.update_columns(linked_chat_id: chat_session.id, state: "coding")
     chat_session.pending_actions.create!(
       action: "emergency_land",
-      payload: { "chat_session_id" => chat_session.id, "job_id" => job.id, "branch_name" => "syrus/incident" },
+      payload: {
+        "chat_session_id" => chat_session.id, "job_id" => job.id,
+        "branch_name" => "syrus/incident", "head_sha" => "a" * 40
+      },
       requested_by: "agent"
     )
 
