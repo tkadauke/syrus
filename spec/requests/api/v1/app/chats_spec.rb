@@ -2846,11 +2846,13 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     it "returns conflict when the turn moved to a newer user message" do
       sign_in_as(user)
       chat, _message, attempt = create_chat_turn_retry(user: user)
-      chat.messages.create!(
+      newer_message = chat.messages.create!(
         role: "user",
         content: { "text" => "A newer turn took over." },
-        sender_user_id: user.id
+        sender_user_id: user.id,
+        skip_turn_trigger: true
       )
+      chat.begin_turn_for!(newer_message)
 
       expect {
         post "/api/v1/app/chats/#{chat.id}/retry_turn"
