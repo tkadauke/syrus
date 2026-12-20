@@ -1,0 +1,30 @@
+models:
+- model: SmartDecision.lean
+  conformance:
+    mode: fixture
+    oracle: smart_decision
+    spec: spec/formal/smart_decision_conformance_spec.rb
+    domain: >-
+      Each case asks whether one of the three breadths and one of the three
+      durable durations is offered, over every combination of: a named
+      resource/constraint, permission-request action, coworker role, membership
+      in the item's requested durations, the request's maximum duration, Job
+      origin, chat presence, agent subject, and a valid warning-free catalog
+      preview. The catalog Boolean abstracts RuleDraft preview validation and
+      its descriptor breadth ceiling; the spec supplies that result directly
+      because this model mirrors SmartDecision's filters, not RuleDraft.
+      supported?, invocation-only approval, prefix editing, and application of
+      a selected option are outside this option-authority property.
+  mirrors:
+  - path: app/services/permissions/smart_decision.rb
+    owner: SmartDecision
+    method: breadths
+    sha: 04a5a1a43f9b5313
+  - path: app/services/permissions/smart_decision.rb
+    owner: SmartDecision
+    method: candidate_durations
+    sha: 29dc74603157686b
+  - path: app/services/permissions/smart_decision.rb
+    owner: SmartDecision
+    method: permitted?
+    sha: 91d1ea90106deac6

@@ -133,6 +133,7 @@ import SyrusModel.ScopeMatching
 import SyrusModel.ScopedDelivery
 import SyrusModel.SignerPrefix
 import SyrusModel.SlotCapacity
+import SyrusModel.SmartDecision
 import SyrusModel.StackConflictRecovery
 import SyrusModel.StackReplayRestore
 import SyrusModel.StepReopen
