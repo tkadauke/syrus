@@ -15,9 +15,14 @@ RSpec.describe RepositoryInfo do
   let(:client) { instance_double(GithubClient) }
 
   before do
+    ChatWorkspace.rm_rf!(ChatWorkspace.path_for(chat_session))
     allow(client).to receive(:repository_info).with("acme/widgets").and_return(canonical_slug: "acme/widgets", default_branch: "trunk")
     allow(client).to receive(:repository_commits).and_return([ { sha: "abc", subject: "First" } ])
     allow(client).to receive(:repository_branches).and_return([ { name: "trunk", sha: "abc" } ])
+  end
+
+  after do
+    ChatWorkspace.rm_rf!(ChatWorkspace.path_for(chat_session)) if chat_session.persisted?
   end
 
   it "returns ordinary and empty repositories with field provenance" do
@@ -150,7 +155,5 @@ RSpec.describe RepositoryInfo do
     recovered = described_class.call(repository: repository, chat_session: chat_session, client: client)
     expect(recovered.provenance).to include(recent_commits: "github", branches: "github")
     expect(recovered.incomplete_fields).to be_empty
-  ensure
-    ChatWorkspace.rm_rf!(ChatWorkspace.path_for(chat_session)) if chat_session.persisted?
   end
 end
