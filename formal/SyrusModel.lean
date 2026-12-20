@@ -122,6 +122,7 @@ import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
+import SyrusModel.Oracle.WorkflowSuccess
 import SyrusModel.PasswordReset
 import SyrusModel.PendingActionOnce
 import SyrusModel.PinnedDeferralBudget
@@ -184,4 +185,5 @@ import SyrusModel.WakeupChain
 import SyrusModel.WatchdogStop
 import SyrusModel.WorkUnits
 import SyrusModel.WorkerEvidence
+import SyrusModel.WorkflowSuccess
 import SyrusModel.WorkspaceLoss

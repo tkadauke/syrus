@@ -1,0 +1,17 @@
+{
+  "id": "workflow-success",
+  "area": "workflow-lifecycle",
+  "title": "Workflow success requires a successful terminal Step, clear retry barriers, and only policy-permitted earlier failures",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "c",
+  "safety_or_liveness": "safety",
+  "producer": "StepDispatcher#finish_workflow!",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "WorkflowSuccess.lean",
+  "notes": "Proved for Step lists of every length after projecting each retry loop to its latest non-superseded barrier, exactly as Workflow#uncleared_retry_until_barrier? does. The model retains the pre-fix counterexample: a default-policy failed Step followed by a succeeded Step was accepted. Fixture conformance binds representative Step facts to Step::Kind policies and exercises all publication exits. Try-branch routing is upstream of this terminal decision and is outside the domain."
+}

@@ -537,6 +537,13 @@ class Workflow < ApplicationRecord
   def terminal_descendant_outcome
     return :failed if uncleared_retry_until_barrier?
 
+    disallowed_failure = steps.failed.detect do |step|
+      next false if step.superseded_retry_until_failure?
+
+      Step::Kind.fetch(step.kind).fail_policy == :default
+    end
+    return :failed if disallowed_failure
+
     terminal_step = steps
       .reorder(position: :desc, id: :desc)
       .detect { |step| !step.superseded_retry_until_failure? }
