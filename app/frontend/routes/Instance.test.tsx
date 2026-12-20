@@ -13,7 +13,13 @@ it("remains a complete instance identity page with no plugin panels", async () =
     return jsonResponse({ app: { version: "1.2.3", revision: "abc123", built_at: null } })
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><MemoryRouter><InstanceRoute /></MemoryRouter></QueryClientProvider>)
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <InstanceRoute />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
   expect(await screen.findByRole("heading", { name: "About this Syrus" })).toBeInTheDocument()
   expect(await screen.findByText("1.2.3")).toBeInTheDocument()
   expect(screen.getByText("abc123")).toBeInTheDocument()

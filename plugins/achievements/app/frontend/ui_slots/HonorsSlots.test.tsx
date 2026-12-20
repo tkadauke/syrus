@@ -23,7 +23,11 @@ const unlock = {
 
 function renderSlot(node: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={client}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider>)
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>{node}</MemoryRouter>
+    </QueryClientProvider>
+  )
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -40,10 +44,14 @@ describe("Achievements detail slots", () => {
   })
 
   it("shows only instance Annals rows with locked treatment and retry-ready loading", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({
-      achievements: [{ ...unlock, id: 8, key: "example.first_epic_landed", scope: "instance", presentation: { title_key: "achievements:example.first_epic_landed.title" } }],
-      locked: [{ hidden: true, scope: "instance" }]
-    }))
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse({
+        achievements: [
+          { ...unlock, id: 8, key: "example.first_epic_landed", scope: "instance", presentation: { title_key: "achievements:example.first_epic_landed.title" } }
+        ],
+        locked: [{ hidden: true, scope: "instance" }]
+      })
+    )
     renderSlot(<InstanceAnnals />)
     expect(await screen.findByRole("heading", { name: "Annals" })).toBeInTheDocument()
     expect(screen.getByText("First Epic landed")).toBeInTheDocument()

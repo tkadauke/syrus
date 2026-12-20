@@ -20,7 +20,6 @@ RSpec.describe Achievements::Workbench do
         expect(Achievements::AdminPages.admin_pages.map { |page| page[:id] }).to eq(expected ? [ "achievements.workbench" ] : [])
       end
     end
-
   end
 
   it "contributes its page only under its own namespace" do
