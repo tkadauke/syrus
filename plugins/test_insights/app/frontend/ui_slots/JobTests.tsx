@@ -309,9 +309,7 @@ function FlakinessBadge({ testCase }: { testCase: JobTestCase }) {
       <span className="ml-1 font-normal opacity-75">
         {testCase.flakiness_failed_count}/{testCase.flakiness_total_count}
       </span>
-      {testCase.flakiness_run_statuses && testCase.flakiness_run_statuses.length > 1 ? (
-        <FlakinessSparkline statuses={testCase.flakiness_run_statuses} />
-      ) : null}
+      {testCase.flakiness_run_statuses && testCase.flakiness_run_statuses.length > 1 ? <FlakinessSparkline statuses={testCase.flakiness_run_statuses} /> : null}
     </span>
   )
 }
