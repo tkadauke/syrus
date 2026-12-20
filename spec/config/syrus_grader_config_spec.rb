@@ -712,6 +712,9 @@ RSpec.describe "Syrus grader configuration" do
         "plugins/#{project.id}/**/*.rb",
         "plugins/#{project.id}/*.gemspec"
       )
+      if project.id == "main_branch_health"
+        expect(grader.timeout_minutes).to eq(30)
+      end
 
       vitest = graph.target("//plugins/#{project.id}:grade/vitest")
       if frontend_test_plugins.include?(project.id)
