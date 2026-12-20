@@ -9,7 +9,20 @@ RSpec.describe "EpicTransitions model conformance" do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
 
-  def child_for(epic, abstract_state, number)
+  STARTED_RUN_STATES = %w[running succeeded failed].freeze
+
+  def child_for(epic, abstract_state, number, started_run_state: nil)
+    if abstract_state == "started" && started_run_state
+      return Factories.job_with_run(
+        user: user,
+        repository: repository,
+        epic: epic,
+        issue_number: number,
+        state: "queued",
+        run_attrs: { state: started_run_state }
+      )
+    end
+
     attributes = case abstract_state
     when "held" then { state: "blocked_by_epic" }
     when "queued_unstarted" then { state: "queued" }
@@ -26,24 +39,41 @@ RSpec.describe "EpicTransitions model conformance" do
   def abstract_child_state(job)
     return job.normalized_closure_reason.in?(Epic::SUCCESSFUL_JOB_CLOSURE_REASONS) ? "closed_success" : "closed_failure" if job.closed?
     return "held" if job.blocked_by_epic?
-    return "queued_unstarted" if job.queued?
+    if job.queued?
+      return "started" if job.runs.where(state: STARTED_RUN_STATES).exists?
+
+      return "queued_unstarted"
+    end
 
     "started"
+  end
+
+  conformance_cases = cases.flat_map do |example|
+    variants = example.fetch("children").map do |child|
+      child == "started" && example.fetch("action") == "unstart" ? STARTED_RUN_STATES : [ nil ]
+    end
+    variants.first.product(*variants.drop(1)).map { |started_run_states| [ example, started_run_states ] }
   end
 
   it "covers every pair of child states and both auto-complete actor permissions" do
     expect(cases.size).to eq(125)
     expect(cases.select { |example| example.fetch("action") == "auto_complete" }
       .map { |example| example.fetch("actor_allowed") }.uniq).to contain_exactly(true, false)
+    expect(conformance_cases.flat_map(&:last).compact.uniq).to contain_exactly(*STARTED_RUN_STATES)
   end
 
-  cases.each_with_index do |example, case_index|
+  conformance_cases.each_with_index do |(example, started_run_states), case_index|
     action, children, actor_allowed = example.values_at("action", "children", "actor_allowed")
 
-    it "matches #{action} for #{children.join(', ')} with actor_allowed=#{actor_allowed}" do
+    it "matches #{action} for #{children.join(', ')} with runs=#{started_run_states.compact.join(', ')} and actor_allowed=#{actor_allowed}" do
       epic = Factories.epic(user: user, repository: repository, state: action == "archive" ? "ready" : "in_progress")
       jobs = children.each_with_index.map do |child_state, child_index|
-        child_for(epic, child_state, 10_000 + case_index * 2 + child_index)
+        child_for(
+          epic,
+          child_state,
+          10_000 + case_index * 2 + child_index,
+          started_run_state: started_run_states.fetch(child_index)
+        )
       end
 
       allow(epic).to receive(:actor_can_advance?).and_return(actor_allowed)
