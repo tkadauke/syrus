@@ -26,19 +26,15 @@ async function openReviewTab(page: Page, expectedSnippets = ["app/services/dashb
 
 async function openWideLineComposerAndScrollDiff(page: Page) {
   await page.getByRole("button", { name: /^Comment on / }).first().click({ force: true })
-  await page.locator("[data-testid='diff-file-scroll']").first().evaluate((scrollRegion) => {
+  const scrollLeft = await page.locator("[data-testid='diff-file-scroll']").first().evaluate((scrollRegion) => {
     const codeCell = scrollRegion.querySelector("td.whitespace-pre")
     if (!codeCell) throw new Error("diff code cell not found")
     codeCell.textContent = "very_wide_diff_line_" + "x".repeat(360)
     if (scrollRegion.scrollWidth <= scrollRegion.clientWidth) throw new Error("wide diff fixture did not create horizontal overflow")
-  })
-  await page.locator("[data-testid='diff-file-scroll']").first().evaluate((scrollRegion) => {
     scrollRegion.scrollLeft = scrollRegion.scrollWidth
+    return scrollRegion.scrollLeft
   })
-  await page.waitForFunction(() => {
-    const scrollRegion = document.querySelector("[data-testid='diff-file-scroll']")
-    return Boolean(scrollRegion && scrollRegion.scrollLeft > 0)
-  })
+  expect(scrollLeft).toBeGreaterThan(0)
 }
 
 async function mockReviewSourceDiffWithMobileReviewNote(page: Page) {
