@@ -21,11 +21,13 @@ Proved for every finite schedule:
 * there is at most one active hold for the Workflow (`one_active`);
 * two uniqueness conflicts leave an admission terminal, so it performs at
   most two writes (`two_conflicts_terminate`, `admission_attempts_bounded`);
-* once a hold row is released, no stale reevaluator can make that row active
-  again (`released_never_active`).
+* a reevaluator whose selected hold is no longer active is a no-op, including
+  after a release and after any legitimate replacement admission
+  (`stale_reevaluation_noop`, `release_sticks_against_selected_reevaluation`).
 
-The old reevaluator, which wrote its pre-lock selection without rechecking,
-has the concrete release/write counterexample `before_release_written_back`.
+The old reevaluator, which admitted from its stale selection without
+rechecking, has the concrete release/replacement counterexample
+`before_release_replaced_by_stale_reevaluation`.
 -/
 
 namespace SyrusModel
@@ -242,18 +244,37 @@ theorem released_never_active (before after : List Action) (id : Nat)
   intro active
   exact (ha.2 id active).2 (released_monotone_run _ after id h)
 
-/-- Before the locked active-status recheck, a stale reevaluator could write
-    the released identity back. -/
+/-- A selected hold that is no longer active cannot mutate the state.  This
+    quantifies over every state, including one where arbitrary interleavings
+    admitted a legitimate replacement after the selection went stale. -/
+theorem stale_reevaluation_noop (s : State) (actor : Nat) (held : Bool) (selected : Nat)
+    (hselection : s.selections actor = some selected)
+    (hstale : s.active ≠ some selected) :
+    reevaluateWrite s actor held = s := by
+  simp [reevaluateWrite, hselection, hstale]
+
+/-- Releasing the selected hold makes its later reevaluation a no-op for every
+    state, actor, and held/cleared decision. -/
+theorem release_sticks_against_selected_reevaluation
+    (s : State) (actor : Nat) (held : Bool) (selected : Nat)
+    (hselection : s.selections actor = some selected)
+    (hactive : s.active = some selected) :
+    reevaluateWrite (release s) actor held = release s := by
+  simp [release, hactive, reevaluateWrite, hselection]
+
+/-- Before the locked active-status recheck, a stale held reevaluation called
+    HoldAdmission.  If release removed the selected active row, that real Ruby
+    path inserted the next identity rather than resurrecting the released row. -/
 def oldReevaluateWrite (s : State) (actor : Nat) (stillHeld : Bool) : State :=
   match s.selections actor with
-  | some id => if stillHeld then { s with active := some id } else { s with active := none }
+  | some _ => if stillHeld then admit s else { s with active := none }
   | none => s
 
 def beforeRelease : State :=
   { initial with active := some 0, nextId := 1, selections := fun _ => some 0 }
 
-theorem before_release_written_back :
-    (oldReevaluateWrite (release beforeRelease) 0 true).active = some 0 := by decide
+theorem before_release_replaced_by_stale_reevaluation :
+    (oldReevaluateWrite (release beforeRelease) 0 true).active = some 1 := by decide
 
 end ProviderRoutingHolds
 end SyrusModel
