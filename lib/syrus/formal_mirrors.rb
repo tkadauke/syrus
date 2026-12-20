@@ -65,13 +65,14 @@ module Syrus
       def fixture_path = conformance.oracle && "#{manifest.fixtures_dir}/#{conformance.oracle}.json"
     end
 
-    Mirror = Data.define(:model, :path, :owner, :method, :constant, :function, :sha, :base, :models_dir) do
-      def initialize(model:, path:, sha:, base:, models_dir:, owner: nil, method: nil, constant: nil, function: nil)
+    Mirror = Data.define(:model, :path, :owner, :method, :constant, :function, :sha, :base, :models_dir, :manifest_path) do
+      def initialize(model:, path:, sha:, base:, models_dir:, manifest_path:, owner: nil, method: nil, constant: nil, function: nil)
         super
       end
 
       def source_path = base.empty? ? path : "#{base}/#{path}"
       def model_path = "#{models_dir}/#{model}"
+      def finding_label = "#{model} (#{manifest_path})"
 
       def label
         return "#{function}() (#{source_path})" if function
@@ -175,7 +176,7 @@ module Syrus
 
       Mirror.new(model: entry.fetch("model"), path: mirror.fetch("path"), owner: mirror["owner"],
         method: named["method"], constant: named["constant"], function: named["function"], sha: mirror["sha"],
-        base: manifest.base, models_dir: manifest.models_dir)
+        base: manifest.base, models_dir: manifest.models_dir, manifest_path: manifest.path)
     end
 
     # The hash of the method's (or constant's) source, or nil when it is not found.
