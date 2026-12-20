@@ -19,6 +19,8 @@ class ChatQueuedMessagePromoter
       return false if chat.stop_requested_at?
       return false if chat.turn_in_flight?
       return false if chat.agent_busy?
+      return false unless chat.queued_messages.exists?
+      return false unless ChatQueuePromotionGates.allow?(chat_session: chat)
 
       queued_messages = next_promotable_messages(chat)
       return false unless queued_messages

@@ -12,6 +12,7 @@ module Syrus
         chat_media_source: :media_sources,
         chat_turn_orientation: :turn_orientations,
         chat_turn_finalizer: :turn_finalizers,
+        chat_queue_promotion_gate: :queue_promotion_gates,
         chat_workspace_lifecycle: :workspace_lifecycles,
         chat_turn_lifecycle: :turn_lifecycles,
         chat_job_status_extension: :job_status_extensions,
@@ -27,7 +28,7 @@ module Syrus
           prepare! finalize! new payload chat_identities chat_turn_identity chat_turn_trigger
           chat_search_ownership chat_group_ownership chat_message_presentations
           chat_status_contributions mentionables find_mentionable find_mentionable_by_handle
-          share_candidates autocomplete_mentionables
+          share_candidates autocomplete_mentionables allow_chat_queue_promotion?
         ].freeze
         def initialize(capability) = @capability = capability
         def dispatch(provider, _context) = provider
