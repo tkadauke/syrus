@@ -1,0 +1,17 @@
+models:
+- model: CoworkersModel/RuntimeSessionUniqueness.lean
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The model specializes the host row-lock protocol for coworker Run context.
+      Its concurrent database behavior is covered by spec/services/coworkers/background_runtime_concurrency_spec.rb;
+      it is not a pure decision suitable for a fixture.
+  mirrors:
+  - path: app/services/coworkers/run_context_contributor.rb
+    owner: RunContextContributor
+    method: self.context_attributes
+    sha: 67ab676103f192eb
+  - path: app/services/coworkers/background_run_destination.rb
+    owner: BackgroundRunDestination
+    method: self.for_workflow!
+    sha: 4fe749910dbaad12

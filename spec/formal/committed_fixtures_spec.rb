@@ -12,6 +12,11 @@ RSpec.describe "Committed conformance fixtures" do
     )
   end
 
+  it "finds each fixture once when a package has per-model manifests" do
+    expect(paths).to eq(paths.uniq)
+    expect(paths.count { |path| path == Rails.root.join("formal/fixtures/repository_content_chain.json") }).to eq(1)
+  end
+
   paths.each do |path|
     name = path.basename(".json").to_s
 
