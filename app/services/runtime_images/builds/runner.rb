@@ -48,7 +48,7 @@ module RuntimeImages
         control.raise_if_canceled!
         verify_source!(request, output)
         @orchestrator.begin_verifying(attempt) || raise(Canceled)
-        @orchestrator.succeed(attempt) do
+        @orchestrator.succeed(attempt, on_error: ->(error) { publication_failure(error, evidence) }) do
           image = publish_and_verify(request, output, evidence)
           control.raise_if_canceled!
           image
@@ -72,6 +72,28 @@ module RuntimeImages
       QUOTA_PATTERN = /quota|too\s*many\s*requests|toomanyrequests|\b429\b|storage limit|rate limit|limit exceeded/i
 
       private
+
+      # Once the provider has returned an image, this request must never start
+      # another publishing attempt. Settle every later failure while succeed
+      # still owns the request lock, and make it terminal even when the
+      # underlying verifier failure would ordinarily be retryable.
+      def publication_failure(error, evidence)
+        return :canceled if error.is_a?(Canceled)
+
+        failure = failure_for(error, evidence)
+        failure[:retryable] = false if evidence.image_digest.present?
+        failure
+      end
+
+      def failure_for(error, evidence)
+        return classify_build_failure(error, evidence) if error.is_a?(BuildFailed)
+        if error.is_a?(RuntimeImages::ProviderError) || error.is_a?(ActiveRecord::ConnectionNotEstablished) ||
+            error.is_a?(Timeout::Error) || error.is_a?(SystemCallError)
+          return { code: infrastructure_code(error), detail: "#{error.class}: #{error.message}", retryable: true }
+        end
+
+        { code: "unexpected_error", detail: "#{error.class}: #{error.message}", retryable: false }
+      end
 
       # A build that failed while the egress proxy refused destinations did not
       # fail for a reason a retry can fix: the allowlist has to change first.
