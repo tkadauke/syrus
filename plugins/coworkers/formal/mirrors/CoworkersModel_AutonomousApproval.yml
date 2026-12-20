@@ -14,9 +14,10 @@ models:
       callers' authorization/execution and arbitrary monotonic HEAD/revision advances;
       database row-lock sections are atomic and reservation releases are omitted
       because they only reduce budget usage. Plugin manifests cannot name core
-      files; ApprovalCommand#persist is independently hash-pinned by the core
-      ReviewRevision model, while this interleaving spec executes the real
-      ApproveJobTool HEAD fence and real command boundary.
+      files; ApprovalCommand#persist and the extracted
+      ApproveJobTool.reviewed_head_current? fence are independently hash-pinned
+      and modelled by the core ReviewRevision model, while this interleaving
+      spec executes both real boundaries.
   mirrors:
   - path: app/services/coworkers/job_autonomy.rb
     owner: JobAutonomy
