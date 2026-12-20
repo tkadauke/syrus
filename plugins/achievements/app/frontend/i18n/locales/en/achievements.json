@@ -75,7 +75,11 @@
     "architectus": { "title": "Architectus", "inscription": "Ordo ex consilio", "description": "Complete an Epic with at least 10 child Jobs." },
     "post_fata_resurgo": { "title": "Post Fata Resurgo", "inscription": "Iterum ad victoriam", "description": "Revive a failed Job and guide it to success." },
     "ianitor": { "title": "Ianitor", "inscription": "Cento iudicia", "description": "Approve 100 Jobs that subsequently land." },
-    "imperium_automatum": { "title": "Imperium Automatum", "inscription": "Machina fidelis", "description": "Recurring tasks you created produced 100 successful Jobs." }
+    "imperium_automatum": {
+      "title": "Imperium Automatum",
+      "inscription": "Machina fidelis",
+      "description": "Recurring tasks you created produced 100 successful Jobs."
+    }
   },
   "workbench": {
     "title": "Achievements workbench",
