@@ -1,5 +1,6 @@
 require "rails_helper"
 require Rails.root.join("lib/syrus/formal_mirrors")
+require Rails.root.join("lib/syrus/formal_coverage")
 
 # A plugin's Lean models leave with the plugin (formal/PLUGINS.md). Each
 # plugin keeps them in its own Lake package under plugins/<name>/formal/, with
@@ -45,7 +46,7 @@ RSpec.describe "Plugin formal packages" do
     core_mirrors = Syrus::FormalMirrors.mirrors(root).select { |mirror| mirror.base.empty? }
     plugin_paths = core_mirrors.map(&:source_path).select { |path| path.start_with?("plugins/") }
     plugin_names = root.join("plugins").children.select(&:directory?).map { |dir| dir.basename.to_s }
-    coverage = core_formal.join("coverage/coverage.json").read
+    coverage = Dir.glob(core_formal.join("coverage/**/*.json")).map { |path| File.read(path) }.join
     named_in_coverage = plugin_names.select { |name| coverage.include?("plugins/#{name}/") }
 
     expect(foreign_imports).to be_empty, "core Lean models import a plugin's models:\n  #{foreign_imports.join("\n  ")}"
@@ -107,7 +108,7 @@ RSpec.describe "Plugin formal packages" do
   end
 
   it "keeps plugin coverage areas and items distinct from core and each other" do
-    core = JSON.parse(core_formal.join("coverage/coverage.json").read)
+    core = Syrus::FormalCoverage.load(core_formal.join("coverage"))
     seen_areas = core["areas"].map { |area| area["id"] }
     seen_items = core["items"].map { |item| item["id"] }
     problems = []

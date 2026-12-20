@@ -1,0 +1,23 @@
+{
+  "id": "queued-grader-collect-cached-failure",
+  "area": "runs-queue",
+  "title": "A lost-queue grader_collect Run whose failure is already cached is replayed instead of failed",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "queued_grader_collect_cached_failure"
+  ],
+  "classifiers": [
+    "classify_queued_runs (grader_collect_cached_failure_issue)"
+  ],
+  "class": "c",
+  "safety_or_liveness": "liveness",
+  "producer": "same as dead resume queue / failed execution, for a grader_collect Step with GraderConclusionCache.failed_for_workflow?",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "infrastructure_grader_failure_does_not_poison_cache"
+  ],
+  "status": "done",
+  "done_by": "M37",
+  "notes": "An optimisation over a lost queue token; not needed for safety. The infrastructure-grader fixture guards that only real failures are cached. M37: audited; recovery is a one-step repair with the cached-failure guard shared across queued-run repairs."
+}

@@ -1,0 +1,24 @@
+models:
+- model: LocalBackupsModel/RecoveryPreflight.lean
+  conformance:
+    mode: fixture
+    oracle: recovery_preflight
+    spec: spec/formal/recovery_preflight_conformance_spec.rb
+    domain: 'The model''s five unknowns are exactly UNKNOWN_CODES. An unrecognised
+      --allow-unknown code raises in the constructor, so the accepted set cannot grow
+      past them. `ready` covers only the unknowns: a known mismatch (destination,
+      versions, plugins, encryption, in-flight work) blocks on its own, so the spec
+      holds every known check at pass. The model is wider than the code: each check
+      reports at most one unknown (a missing database adapter returns before the version
+      is read, a missing application version before the compatibility range), so Ruby
+      reaches 18 of the model''s 32 sets of missing facts. The spec drives those 18
+      against all 32 accepted sets.'
+  mirrors:
+  - path: lib/local_backups/recovery.rb
+    owner: Preflight
+    method: unknown
+    sha: 965f6cdd8358c482
+  - path: lib/local_backups/recovery.rb
+    owner: Preflight
+    method: call
+    sha: 474100af82c272ae

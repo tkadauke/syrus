@@ -1,0 +1,26 @@
+models:
+- model: CheckoutHooks.lean
+  mirrors:
+  - path: cli/cmd/checkout.go
+    function: postCheckoutHooksAllowedKinds
+    sha: 0a1c88032cc25e2d
+  - path: cli/cmd/checkout.go
+    function: postCheckoutHooksAllowed
+    sha: 80c491d7ac27c534
+  - path: cli/cmd/checkout.go
+    function: postCheckoutHooksAllowedForEpic
+    sha: e9bf9821449f8347
+  - path: cli/cmd/checkout.go
+    function: runPostCheckoutHooks
+    sha: 3b31bad4091e1e59
+  - path: cli/cmd/checkout.go
+    function: postCheckoutTrustedCommands
+    sha: e7d3410de92e210c
+  - path: cli/cmd/checkout.go
+    function: postCheckoutConfirmUntrusted
+    sha: c8c3a343eb780c01
+  conformance:
+    mode: pending
+    note: runsAfter is a pure decision over (job kind, command on base branch, consent);
+      a Go test fixture over those combinations would compare postCheckoutHooksAllowed
+      plus runPostCheckoutHooks' trusted/confirm gate with runsAfter.

@@ -1,0 +1,17 @@
+{
+  "area": "workflow",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "id": "try-branch-bounded",
+  "title": "A Try branch's recovery is bounded by its nesting: a plain Step a branch inserted never re-expands a Try",
+  "safety_or_liveness": "liveness",
+  "producer": "StepDispatcher#try_node_for/materialize_branch_steps!; Workflows::MergeTrain.merge_train_land_with_rebase_recovery",
+  "done_by": "F105",
+  "notes": "BranchBound.lean: from the top Try, recovery expands exactly k times for k attempts; before, the deepest plain land re-expanded without end."
+}

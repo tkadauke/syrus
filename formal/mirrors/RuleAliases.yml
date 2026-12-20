@@ -1,0 +1,36 @@
+models:
+- model: RuleAliases.lean
+  mirrors:
+  - path: app/services/permissions/policy_rule.rb
+    owner: PolicyRule
+    method: match_status
+    sha: 1afad3d2dbd26d51
+  - path: app/services/permissions/policy_rule.rb
+    owner: PolicyRule
+    method: names?
+    sha: 76808848012f349d
+  - path: app/services/permissions/capability_descriptor.rb
+    owner: CapabilityDescriptor
+    method: names_capability?
+    sha: 90747ebeac282053
+  - path: app/services/permissions/capability_descriptor.rb
+    owner: CapabilityDescriptor
+    method: names_operation?
+    sha: 3b9ae9d13175563f
+  - path: app/services/permissions/capability_upgrade_validator.rb
+    owner: CapabilityUpgradeValidator
+    method: retired_identifier_findings
+    sha: f17ce0f8d1a28c53
+  - path: app/services/permissions/policy_evaluator.rb
+    owner: PolicyEvaluator
+    method: call
+    sha: 8168f42afb5de711
+  - path: app/services/permissions/policy_evaluator.rb
+    owner: PolicyEvaluator
+    method: select_rule
+    sha: 2dcdcd699f471674
+  conformance:
+    mode: pending
+    note: A pure decision over (descriptor with aliases, stored rules, role default);
+      a fixture evaluating small rule lists against a renamed descriptor and its predecessor
+      would compare PolicyEvaluator decisions with decide' under matchesAfter.

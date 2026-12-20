@@ -1,0 +1,17 @@
+models:
+- model: RuntimeSessionUniqueness.lean
+  conformance:
+    mode: none
+    reason: concurrency
+    note: The subject is database row-lock exclusion across concurrent lookup/create
+      transactions, not a pure decision function. The two-thread Ruby regression is
+      plugins/coworkers/spec/services/coworkers/background_runtime_concurrency_spec.rb.
+  mirrors:
+  - path: app/services/mcp/tools/runtime_start_tool.rb
+    owner: RuntimeStartTool
+    method: find_or_create_runtime_session
+    sha: f269c103cc033821
+  - path: app/services/mcp/tools/runtime_session_tool_support.rb
+    owner: RuntimeSessionToolSupport
+    method: runtime_sessions_for
+    sha: 6616a5f86461960c

@@ -1,0 +1,17 @@
+{
+  "id": "artifact-lost-update",
+  "area": "concurrency",
+  "title": "Saving Workflow artifacts never reverts a key another process wrote concurrently",
+  "kind": "history",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "WorkUnits::WorkflowCancellation#cancel! pre-lock snapshot merge (workflow_cancellation.rb:44-60); Workflow#persist_assigned_external_artifacts wrote every staged key",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "F2",
+  "notes": "Artifacts.delta_preserves_concurrent proved; deletions of omitted keys are still whole-bag and not modelled."
+}

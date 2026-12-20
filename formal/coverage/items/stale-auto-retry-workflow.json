@@ -1,0 +1,24 @@
+{
+  "id": "stale-auto-retry-workflow",
+  "area": "retries",
+  "title": "A queued auto-retry Workflow is still waiting although its source was superseded by a success",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "stale_auto_retry_workflow"
+  ],
+  "classifiers": [
+    "classify_stale_auto_retry_workflows"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Workflow#cancel_superseded_retry_workflows! (workflow.rb:624-653) only cancels kind 'retry' with a lower id, on Jobs with a PR and matching branch; AutoRetryJob materializing a retry after the success is never cancelled",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "stale_initial_intent_after_successful_retry",
+    "auto_retry_skip_clears_same_attempt_backoff"
+  ],
+  "status": "done",
+  "done_by": "F90 · AttemptSupersession.at_most_one_live, answer_in_flight_keeps_source",
+  "notes": "The executor comment records a production loop where the requested intent re-materialized retries. AutoRetryJob/launch should check supersession atomically. Production (read-only): 1 applied repair over the reconciler's retained history; the AutoRetryJob stale check (F27) already covers the success-before-perform race. F90: AutoRetryJob lacked the branch-divergence-recovered clause the classifier and executor used; all three now share Workflows::AutoRetrySupersession. The supersession predicate now also counts a newer whole-Job attempt (any non-cancelled retry-kind Workflow launched after the source finished, other than its in-flight answer); AttemptSupersession.at_most_one_live proves at most one failed attempt is live, and answer_in_flight_keeps_source that no retry cancels itself as stale (M89)."
+}

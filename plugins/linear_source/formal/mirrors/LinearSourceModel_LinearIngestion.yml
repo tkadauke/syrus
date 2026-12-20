@@ -1,0 +1,32 @@
+models:
+- model: LinearSourceModel/LinearIngestion.lean
+  conformance:
+    mode: fixture
+    oracle: linear_ingestion
+    spec: spec/formal/linear_ingestion_conformance_spec.rb
+    domain: The model has two polls of one new Linear issue with no prior Job. The
+      spec runs each as a real InputSources::Linear#poll! in a Fiber, paused after
+      existing_job_for_issue, so every interleaving runs on one thread and one SQLite
+      connection, once for a plain issue and once for a child-of-Epic marker (both
+      create through create_issue_job_once). The repository row lock that create_issue_job_once
+      takes is the mutual exclusion the model assumes; the sequential Fibers cannot
+      test that MySQL's lock really serializes two connections, which is the database's
+      guarantee. Only LinearClient#issues is stubbed, standing in for the Linear API
+      returning the issue to both polls. Outside the model, none reaching the create
+      - an issue LinearIngestPolicy refuses returns before the check; an issue with
+      a prior Job is deduped by the check, and by the locked re-check if it appears
+      after; an Epic declaration marker creates an Epic through find_or_create_by!,
+      not a Job, so it has no Job count to compare.
+  mirrors:
+  - path: app/models/input_sources/linear.rb
+    owner: Linear
+    method: ingest
+    sha: 6ef3d998f50293be
+  - path: app/models/input_sources/linear.rb
+    owner: Linear
+    method: create_issue_job_once
+    sha: fd626095c56291ee
+  - path: app/models/input_sources/linear.rb
+    owner: Linear
+    method: ingest_with_epic_marker!
+    sha: 8900578e713f7b5d

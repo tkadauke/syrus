@@ -1,0 +1,17 @@
+{
+  "id": "row-lock-order-enforced",
+  "area": "concurrency",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "title": "Every transaction takes row locks in the global order, so lock cycles cannot deadlock",
+  "producer": "Syrus::LockOrder; spec/support/lock_order.rb (suite-wide checker)",
+  "done_by": "F110 (NY25), F130 (NY40)",
+  "notes": "The enforced order is the hierarchy, parents before children: AppSetting, User, Epic, Job, WorkIntent, WorkUnit, Workflow, Step, Run. Transactions take a record's ancestry first through Lineage.lock_all!, which LockOrder.lean proves can only take sequences in that order (lock_all_in_order). The suite raises on any inversion, UPDATE and DELETE included, with no exemptions left; both phases of the full suite pass."
+}

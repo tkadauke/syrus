@@ -1,0 +1,38 @@
+models:
+- model: RepairReuse.lean
+  mirrors:
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: partition_evidence_driven_repair_graders
+    sha: 3da78c266e21a7e1
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: repair_affects_target?
+    sha: d3f98d578eefa616
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: reusable_repair_fingerprints?
+    sha: 1adb8aed48f61d0d
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: scoped_closure?
+    sha: 4a397e5151c87b4c
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: repair_changed_files
+    sha: cacc41f46c10f8d2
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: focused_substitute_for
+    sha: 168a3f86096dc2e8
+  - path: app/services/steps/grader_fanout.rb
+    owner: GraderFanout
+    method: suite_wide_repair_input?
+    sha: 61e63f6d4b4b62df
+  conformance:
+    mode: pending
+    note: keepAfter is a pure decision over (own scope, dependency scopes, repair
+      diff files, later-step files); a fixture over small target graphs with fingerprints
+      derived from the changed files would compare whether partition_evidence_driven_repair_graders
+      carries the prior pass forward. The focused-substitute path for CI graders is
+      outside the model and must be excluded.

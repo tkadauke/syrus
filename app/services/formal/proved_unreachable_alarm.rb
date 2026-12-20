@@ -1,9 +1,10 @@
 require "json"
+require Rails.root.join("lib/syrus/formal_coverage")
 
 module Formal
   # Proofs as production alarms (formal/INTEGRATION.md, layer 4). A reconciler
   # issue kind whose state the Lean models prove unreachable keeps its repair,
-  # but its entry in formal/coverage/coverage.json says `"expected": "never"`.
+  # but its entry in formal/coverage/items/ says `"expected": "never"`.
   # This compares those expectations with the reconciler's recorded activity:
   # a sighting means an assumption the proof made is wrong, or the model has
   # drifted from the code. It also measures a fix after deploy, since a state a
@@ -11,7 +12,7 @@ module Formal
   #
   # Read-only. `bin/rails formal:alarms` prints the result.
   class ProvedUnreachableAlarm
-    COVERAGE_PATH = Rails.root.join("formal/coverage/coverage.json")
+    COVERAGE_PATH = Rails.root.join("formal/coverage")
     SAMPLE_SIZE = 5
 
     Sighting = Data.define(:item_id, :issue_kind, :count, :last_seen_at, :sample_event_ids)
@@ -50,7 +51,7 @@ module Formal
     private
 
     def watched_items
-      JSON.parse(@coverage_path.read).fetch("items").select { |item| item["expected"] == "never" }
+      Syrus::FormalCoverage.load(@coverage_path).fetch("items").select { |item| item["expected"] == "never" }
     end
   end
 end

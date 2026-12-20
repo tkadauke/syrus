@@ -1,0 +1,22 @@
+models:
+- model: PluginDeletion.lean
+  conformance:
+    mode: fixture
+    oracle: plugin_deletion
+    spec: spec/formal/plugin_deletion_conformance_spec.rb
+    domain: "`verdict` takes any owner map, edge list, removed set and unresolved
+      nodes; the fixture covers every graph on three nodes (core and two plugins),
+      and `safe_means_closed` covers graphs of any size. Edge kinds are ignored by
+      both. `removed_plugin_names_for` returns no plugins for a non-bundled name.
+      Production always passes `unknown_from: []`. The fixture's dependency shapes
+      are none and one direct dependent; the removal closure over deeper chains, forks
+      and cycles is PluginRemoval.lean's, with its own fixture."
+  mirrors:
+  - path: app/services/formal/plugin_deletion.rb
+    owner: PluginDeletion
+    method: self.verdict
+    sha: a66e47c5c59f58a9
+  - path: app/services/admin/plugin_source_boundary_audit.rb
+    owner: PluginSourceBoundaryAudit
+    method: removed_plugin_names_for
+    sha: d8fff22aa1a05640

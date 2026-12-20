@@ -1,0 +1,34 @@
+models:
+- model: PluginDisableRecovery.lean
+  mirrors:
+  - path: app/services/admin/plugin_disable_guard.rb
+    owner: PluginDisableGuard
+    method: self.ensure_disableable!
+    sha: d151f3e8e4b97612
+  - path: app/services/admin/plugin_disable_guard.rb
+    owner: PluginDisableGuard
+    method: blockers
+    sha: 2daff0a0b607b80b
+  - path: app/services/admin/plugin_disable_guard.rb
+    owner: PluginDisableGuard
+    method: workflow_kind_blockers
+    sha: ff6569bd4074ff3f
+  - path: app/services/admin/plugin_disable_guard.rb
+    owner: PluginDisableGuard
+    method: contributed_kinds
+    sha: cf6cc2c85c5c5217
+  - path: app/services/admin/plugin_disable_guard.rb
+    owner: PluginDisableGuard
+    constant: ACTIVE_WORKFLOW_STATES
+    sha: 79ba1ea15cb0d48c
+  - path: app/services/agent_questions/resume.rb
+    owner: Resume
+    method: transition!
+    sha: ea7a710fe222c5e9
+  conformance:
+    mode: pending
+    note: A guarded transition system (disable/enable/create/finish); simulator scenarios
+      disabling a kind-contributing plugin with active work of its kinds would compare
+      refusals and the active-kinds-installed invariant. The kind inclusion validations
+      (Job, Workflow, Step, Run `validates ... if new_record? || will_save_change_to_*`)
+      are class-body macros the manifest cannot hash.

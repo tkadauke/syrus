@@ -1,0 +1,17 @@
+{
+  "id": "plugin-cli-collisions",
+  "area": "plugin-host",
+  "title": "Plugin CLI command collisions fail deterministically",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "first-wins bare-path mounting in the Go CLI over a catalog sorted by plugin name",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "F63",
+  "notes": "Colliding commands are withheld from the catalog and reported as a health warning (CliCollisions.lean)."
+}

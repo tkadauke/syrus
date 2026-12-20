@@ -1,0 +1,26 @@
+{
+  "id": "stale-active-merge-train",
+  "area": "merge-trains",
+  "title": "A merge train is still active but nothing owns it",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "stale_active_merge_train_without_runtime"
+  ],
+  "classifiers": [
+    "classify_stale_active_merge_trains_without_runtime"
+  ],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "train workflow terminal without MergeTrainFailureHandler.call completing; a preserved train (merge_train_failure_handler.rb:291-360) whose relaunch AutoRetryAttempt was lost past the 10-minute window",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "stale_active_merge_train_blocks_landing",
+    "stale_member_state_train_rebuilds_without_cooldown",
+    "merge_train_invalid_workspace_rebuilds",
+    "paused_queue_allows_active_merge_train_continuation"
+  ],
+  "status": "done",
+  "done_by": "F43, F182 · M95",
+  "notes": "F43: the repair's re-check ignored blocked train Workflows and a pending preserved relaunch, so an owner appearing after planning did not stop it failing the train; classifier and repair now share WorkEngine::MergeTrainOwnership#owned?. Remaining: atomic terminal hooks (MergeTrainFailureHandler completing with the Workflow) and a fairness assumption for preserved relaunches. M51/Lead L6: the non-atomic part is Workflow#dispatch_hook, which swallows a MergeTrainFailureHandler error inside the terminal transaction without a savepoint (partial writes commit, train can stay active). 2 production repairs in 21 days, both 11-16. F182 (2026-11-30): dispatch_hook now runs each hook under a savepoint, so a failing MergeTrainFailureHandler commits none of its writes, and a deadlock is re-raised instead of swallowed. A train left active by a failed hook is still repaired by the reconciler. Recheck: none in 1,500 production events (~10 h). Remaining: a fairness assumption for preserved relaunches. M95 (2026-12-03): the preserved-relaunch fairness gap is closed by audit. Every outcome of the pending attempt that owns a preserved train (relaunched, refused and torn down, skipped, rescheduled within or beyond RELAUNCH_GRACE, manually paused) leaves the train owned by live work, terminal, or unowned and reaped by the shared-ownership repair. The only fairness used is F171's guarantee that a pending attempt's job runs or skips it."
+}

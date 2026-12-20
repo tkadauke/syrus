@@ -1,0 +1,21 @@
+models:
+- model: WatchdogStop.lean
+  mirrors:
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: startWatchdog
+    sha: 13450e2a0a4d07c6
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: stopBackend
+    sha: '0339f2d3f2ab792f'
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: startBackend
+    sha: f4b8ab9ca38c5632
+  - path: desktop/electron/installer/backendLifecycle.ts
+    function: beginLifecycleAction
+    sha: f550be81ac4d2025
+  conformance:
+    mode: pending
+    note: A desktop test replaying event sequences through startWatchdog with a fake
+      health probe, interleaving stopBackend/startBackend, would compare reported
+      transitions with the model's reports. All of the modelled code is TypeScript;
+      there is no shell part.

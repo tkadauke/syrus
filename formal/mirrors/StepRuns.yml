@@ -1,0 +1,24 @@
+models:
+- model: StepRuns.lean
+  mirrors:
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.create_run_and_enqueue
+    sha: 454213620bbe61cb
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: call_with_locked_job
+    sha: ac5c402e3370411a
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: create_run_for!
+    sha: 5d7d14435e2d0103
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: reopen_step!
+    sha: c76bef8a33b87fb0
+  conformance:
+    mode: pending
+    note: A stateful protocol over dispatch/retry/finish/fail-step; simulator scenarios
+      interleaving those operations on one Step would check that the exported world
+      never holds two active Runs for a Step.

@@ -1,0 +1,22 @@
+{
+  "id": "worker-loss-bounded-recovery",
+  "area": "runs-queue",
+  "title": "Worker or storage loss never fails a Job by itself; recovery is bounded and never runs mutable steps off the owning storage",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "c",
+  "safety_or_liveness": "both",
+  "producer": "RunJob#handle_running_reentry, WorkflowWorkspaceRecovery, RetryFailedStepEnqueuer, distributed grader reroute",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "parallel_grader_landing_fix_reroutes_to_pinned_workspace",
+    "distributed_grader_admission_reroute_collects",
+    "visual_diff_worker_loss_does_not_fail_job",
+    "grader_fanout_worker_loss_stays_in_loop"
+  ],
+  "status": "done",
+  "done_by": "M26/F91/F102 · F207 · WorkspaceLoss.lean · M100",
+  "notes": "Fault model: prove a recovery bound and that mutable steps stay pinned to the workspace's storage key. Bounds established so far: the in-place infrastructure retry is capped by INFRASTRUCTURE_STEP_RETRY_LIMIT, pinned host-admission deferral by the per-Run budget (F91, PinnedDeferralBudget.lean), dead resume queues are rerouted once (M32). F102 (NY26): a lost failure cascade after worker death is recovered by replaying StepDispatcher.fail_from, so it retries in place like the live path, bounded by the same limit (CascadeReplay.lean). M100 (2026-12-03): closed. A stale running Run is failed, never replayed. Workspace recovery leaves no non-live Run on lost storage (WorkspaceLoss.after_no_pinned, F207). A mutable Run routed off a dead storage queue may run on another worker, but only on a fresh clone that contains the Workflow's progress (ensure_commits_present!, WorkflowProgressUnavailable, RequiredBranchUnavailable). Every recovery step has a stated bound."
+}

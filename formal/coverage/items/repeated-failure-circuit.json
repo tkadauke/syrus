@@ -1,0 +1,23 @@
+{
+  "id": "repeated-failure-circuit",
+  "area": "retries",
+  "title": "The same exception keeps failing Runs on the same app revision",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "repeated_failure_circuit_open"
+  ],
+  "classifiers": [
+    "classify_repeated_failure_circuits"
+  ],
+  "class": "c",
+  "safety_or_liveness": "liveness",
+  "producer": "an application bug or persistent external fault",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "codex_overload_initial_retries"
+  ],
+  "status": "by-design",
+  "done_by": null,
+  "notes": "A deliberate circuit breaker; it is the termination guard for automatic retries."
+}

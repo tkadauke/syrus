@@ -1,0 +1,45 @@
+models:
+- model: ApprovalDelegation.lean
+  mirrors:
+  - path: app/services/permissions/approval_provider_authorizer.rb
+    owner: ApprovalProviderAuthorizer
+    method: call
+    sha: 543bde135e5c7884
+  - path: app/services/permissions/approval_provider_authorizer.rb
+    owner: ApprovalProviderAuthorizer
+    method: human_only?
+    sha: 9f2696781d10731e
+  - path: app/services/permissions/approval_provider_authorizer.rb
+    owner: ApprovalProviderAuthorizer
+    method: ceiling_blocks?
+    sha: 829b9cdfafd18bdf
+  - path: app/services/permissions/approval_provider_authorizer.rb
+    owner: ApprovalProviderAuthorizer
+    method: policy_ceiling_blocks?
+    sha: 4163f79d060c3f99
+  - path: app/services/permissions/approval_provider_authorizer.rb
+    owner: ApprovalProviderAuthorizer
+    constant: MINIMUM_ALLOW_CONFIDENCE
+    sha: d8f42efea56edab1
+  - path: app/models/approval_provider_delegation.rb
+    owner: ApprovalProviderDelegation
+    method: covers?
+    sha: 9b5c463880084974
+  - path: app/models/approval_provider_delegation.rb
+    owner: ApprovalProviderDelegation
+    method: scope_covers?
+    sha: cc843433857df857
+  - path: app/models/approval_provider_delegation.rb
+    owner: ApprovalProviderDelegation
+    method: canonicalize_json
+    sha: 28fac95bcb731045
+  - path: app/services/permissions/approval_provider_lifecycle.rb
+    owner: ApprovalProviderLifecycle
+    method: approve!
+    sha: 253d24a939159b5b
+  conformance:
+    mode: pending
+    note: A pure decision over (request capability/scope/effects, delegation, ceiling
+      result, provider confidence); a fixture of small requests and delegations run
+      through ApprovalProviderAuthorizer with a stub provider would compare allowed?/authority_duration
+      with approve.

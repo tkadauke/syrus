@@ -1,0 +1,28 @@
+{
+  "id": "provider-pause-readmits",
+  "area": "start-blocks",
+  "title": "Provider unavailability only pauses admission, and recovery re-admits exactly the paused work",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "stale_provider_blocked_work_unit",
+    "rate_limit"
+  ],
+  "classifiers": [
+    "classify_stale_provider_blocked_work_units",
+    "classify_rate_limits"
+  ],
+  "class": "c",
+  "safety_or_liveness": "liveness",
+  "producer": "WorkUnits::StaleProviderRelauncher.stale? (unit blocked on a provider the Job no longer resolves to); open ProviderCircuitBreaker",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "provider_usage_pause_then_resume",
+    "provider_auth_pause_then_resume",
+    "provider_switch_relaunches_blocked_work",
+    "codex_overload_initial_retries"
+  ],
+  "status": "done",
+  "done_by": "M34",
+  "notes": "Liveness under fairness; low priority. M34: the gate only blocks (or fails over a run-less Workflow); every block schedules its own phase-admission recheck at retry_at, and the provider wake-up is a fast path for queued work. Four simulations pass."
+}

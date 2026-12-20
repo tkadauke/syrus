@@ -1,0 +1,17 @@
+{
+  "id": "plugin-repair-executors",
+  "area": "plugin-host",
+  "title": "Every automatic repair action has an executor, and a missing policy stays manual",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RepairExecutor Default policy; dead DeferLandingStartBlockedWorkflow",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M16",
+  "notes": "Pinned both directions by repair_action_executors_spec; the dead executor was removed."
+}

@@ -1,0 +1,25 @@
+{
+  "id": "urgent-blocked-landing-slot",
+  "area": "landing",
+  "title": "A landing blocked behind an urgent Job before it started still holds the landing slot",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "urgent_blocked_landing_slot"
+  ],
+  "classifiers": [
+    "classify_urgent_blocked_landing_slot"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "unit blocked on urgent_job_active after its first Run (no release), whose workflow later returns to queued-before-first-run via retry; no concrete current producer found",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "urgent_landing_preempts_blocked_epic_train",
+    "stalled_urgent_job_does_not_starve_repository"
+  ],
+  "status": "done",
+  "done_by": "NY7 (A) · PrestartSlot.option_a_never_starves",
+  "notes": "Generalised and modelled: WorkUnit#block! surrenders the repository landing slot only for EXTERNALLY_CLEARED_BLOCKED_REASONS and urgent_job_active before the first Run. A landing unit takes the landing lock at instantiation, before start! runs its gates, and every definition's gates include ManualPause, so an operator pause of a Job whose landing Workflow has not yet run holds the repository-wide slot for as long as the pause lasts (PrestartSlot.today_starves_on_manual_pause). Option A (every pre-start block surrenders; resume already re-acquires) never starves (option_a_never_starves). Decision queued as NY7. Decided NY7 (A) and implemented: WorkUnit#block! releases the landing slot whenever the Workflow is a queued landing before its first Run (prestart_landing_block?), replacing the urgent-only case; WorkflowLifecycle.started! (mark_running!) and resume_for_workflow! re-acquire every key before the first Run, so mutual exclusion is unchanged.",
+  "expected": "never"
+}

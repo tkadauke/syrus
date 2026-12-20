@@ -1,0 +1,17 @@
+{
+  "id": "plugin-lifecycle-order",
+  "area": "plugin-host",
+  "title": "Queued plugin callbacks never act on a state that has moved on",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PluginTickJob and PluginLifecycleJob ran without rechecking state",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "F65",
+  "notes": "Ticks recheck enablement and health; enable/disable events run only while they still describe the plugin (LifecycleOrder.lean)."
+}

@@ -1,0 +1,16 @@
+models:
+- model: BaseSupersession.lean
+  mirrors:
+  - path: app/services/work_units/gates/ci_repair_safety.rb
+    owner: CiRepairSafety
+    method: base_health_moved_past?
+    sha: e0c7bca256c33a12
+  - path: app/services/work_units/gates/ci_repair_safety.rb
+    owner: CiRepairSafety
+    method: base_superseded_for?
+    sha: 26015ced2cf0cc07
+  conformance:
+    mode: pending
+    note: A decision over a set of BaseBranchHealth rows (sha, source, checked_at
+      vs since) and the tracked head; a fixture that seeds small observation sets
+      and compares base_health_moved_past? with `after` would cover it.
