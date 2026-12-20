@@ -10,4 +10,30 @@ RSpec.describe AppUserChannel, type: :channel do
     expect(subscription).to be_confirmed
     expect(subscription).to have_stream_for(user)
   end
+
+  it "rejects a subscription whose connection predates a password change" do
+    user = Factories.user
+    stub_connection current_user: user
+    allow(connection).to receive(:credentials_current?).and_return(false)
+    allow(connection).to receive(:close)
+
+    subscribe
+
+    expect(subscription).to be_rejected
+    expect(connection).to have_received(:close).with(reason: "unauthorized", reconnect: false)
+  end
+
+  it "does not transmit to a connection whose credentials became stale" do
+    user = Factories.user
+    stub_connection current_user: user
+    subscribe
+    allow(connection).to receive(:credentials_current?).and_return(false)
+    allow(connection).to receive(:close)
+
+    subscription.transmit({ type: "changed" })
+
+    expect(transmissions).to be_empty
+    expect(subscription.streams).to be_empty
+    expect(connection).to have_received(:close).with(reason: "unauthorized", reconnect: false)
+  end
 end
