@@ -6,7 +6,8 @@ models:
 - model: CoworkersModel/ReviewMemoryLifecycle.lean
   conformance:
     mode: none
-    reason: The lifecycle combines encrypted ActiveRecord state, filesystem writes, authenticated git persistence, row locks, retention, and the host review gate, so it is not a pure decision suitable for a fixture. Plugin specs exercise persistence failure, tombstone absorption, active-Run retention exclusion, and the review success gate. The retention_candidates ActiveRecord scope is a declaration block and cannot be method-mirrored; ReviewContextRetentionExecutor#call is mirrored as its consumer. The inherited host success gate cannot be named from a deletable plugin manifest and is an explicit model assumption.
+    reason: side_effect
+    note: The lifecycle combines encrypted ActiveRecord state, filesystem writes, authenticated git persistence, row locks, retention, and the host review gate, so it is not a pure decision suitable for a fixture. Plugin specs exercise persistence failure, tombstone absorption, active-Run retention exclusion, and the review success gate. The retention_candidates ActiveRecord scope is a declaration block and cannot be method-mirrored; ReviewContextRetentionExecutor#call is mirrored as its consumer. The inherited host success gate cannot be named from a deletable plugin manifest and is an explicit model assumption.
   mirrors:
   - path: app/services/coworkers/review_memory_lifecycle.rb
     owner: ReviewMemoryLifecycle

@@ -4,7 +4,8 @@ models:
 - model: BrowserModel/ViewportLease.lean
   conformance:
     mode: none
-    reason: 'The model composes Browser with the core RuntimeControlLease critical-section contract; the existing threaded Ruby regression spec exercises the concrete serialization boundary.'
+    reason: concurrency
+    note: The model composes Browser with the core RuntimeControlLease critical-section contract; the existing threaded Ruby regression spec exercises the concrete serialization boundary.
   mirrors:
   - path: app/services/syrus_browser/browser_tool.rb
     owner: BrowserTool

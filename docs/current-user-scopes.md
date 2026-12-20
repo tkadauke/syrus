@@ -195,6 +195,7 @@ per-user/private:
   - app/controllers/api/v1/app/permission_rules_controller.rb
   - app/controllers/api/v1/app/permission_rule_drafts_controller.rb
   - app/controllers/api/v1/app/admin/plugin_installer_controller.rb
+  - app/controllers/api/v1/app/account_security_controller.rb
   - app/controllers/api/v1/app/passkeys_controller.rb
   - app/controllers/api/v1/app/pending_feedback_controller.rb
   - app/controllers/api/v1/app/platform_identities_controller.rb
@@ -226,6 +227,7 @@ per-user/private:
   - app/controllers/api/v1/app/workflow_warnings_controller.rb
   - app/controllers/api/v1/app/workflows_controller.rb
   - app/controllers/application_controller.rb
+  - app/controllers/sign_in_providers_controller.rb
   - app/controllers/slug_redirects_controller.rb
   - app/controllers/spa_controller.rb
   - app/views/spa/show.html.erb
@@ -446,6 +448,7 @@ instead of broader model scopes.
 | `app/controllers/api/v1/app/live_activities_controller.rb` | per-user/private | Live Activity registration and removal are scoped to the signed-in user's visible Jobs, active mobile devices, and activity rows. |
 | `app/controllers/api/v1/app/widget_snapshots_controller.rb` | per-user/private | Widget snapshots include only Jobs visible through policy scope and unread notifications belonging to the signed-in user. |
 | `app/controllers/api/v1/app/passkeys_controller.rb` | per-user/private | Passkey registration options and credential verification use `Current.user` to scope the challenge and passkey rows to the authenticated user. |
+| `app/controllers/api/v1/app/account_security_controller.rb` | per-user/private | Identity confirmation and email/password changes authenticate and update only `Current.user`; passkey challenges and linked-provider choices are scoped to that same user. |
 | `app/controllers/api/v1/app/platform_identities_controller.rb` | per-user/private | Platform identity listing, unlinking, and linking-token generation are scoped to `Current.user.platform_identities`. |
 | `app/controllers/api/v1/app/review_diff_settings_controller.rb` | per-user/private | Reads and updates only `Current.user.review_diff_settings`, which are stored in that user's UI preferences. |
 | `plugins/team_directory/app/controllers/api/v1/app/profiles_controller.rb` | team-visible with current-user context | Team profiles include credential-safe user summaries visible to signed-in users; `Current.user` decides whether owner labels and current-user-specific details should be shown. |
@@ -492,6 +495,7 @@ instead of broader model scopes.
 | `plugins/video_walkthroughs/app/controllers/api/v1/app/video_walkthroughs_controller.rb` | per-user/private | Creates walkthroughs through `Current.user.chat_sessions`; retry joins chat_sessions on `Current.user.id`. |
 | `app/controllers/api/v1/app/workflow_warnings_controller.rb` | per-user/private | Warnings are found through jobs scoped to `Current.user.jobs`; filing a fix Job creates it as `Current.user`. |
 | `app/controllers/slug_redirects_controller.rb` | per-user/private | Short slug redirects resolve through the current user and return 404 for unknown or inaccessible refs instead of revealing target paths. |
+| `app/controllers/sign_in_providers_controller.rb` | per-user/private | Provider-backed identity confirmation binds OAuth state to the already authenticated `Current.user` and refuses a callback resolved to a different user. |
 | `app/controllers/api/v1/app/auth_controller.rb` | per-user/private | Public auth status can resume the current session and serialize whether a signed-in user is present. |
 | `plugins/team_directory/app/controllers/api/v1/app/profiles_controller.rb` | per-user/private | Profile browsing excludes private credential data while using the current user for viewer-sensitive profile payloads. |
 | `app/controllers/api/v1/app/setup_controller.rb` | per-user/private | Setup status is computed for the signed-in user's credentials, repositories, and first-run progress. |
