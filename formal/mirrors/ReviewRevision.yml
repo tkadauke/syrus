@@ -25,6 +25,10 @@ models:
     owner: ApprovalCommand
     method: persist
     sha: 05dd9b6ca47d6eaf
+  - path: app/services/mcp/tools/approve_job_tool.rb
+    owner: ApproveJobTool
+    method: self.reviewed_head_current?
+    sha: d45500d8e856d3ad
   conformance:
     mode: none
     reason: counterexample_only

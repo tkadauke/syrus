@@ -48,9 +48,9 @@ module Mcp::Tools
           approval_performed = false
           expected_head = autonomy&.dig("evidence", "implementation_head")
           begin
-            current_head = Syrus::Host::ImmutableReviewHeadBarrier.reviewed_head_sha(job.latest_workflow) if expected_head
-            return Mcp::Tools.invalid("reviewed implementation HEAD is stale; review the current HEAD before approving") if
-              expected_head && current_head != expected_head
+            unless reviewed_head_current?(job, expected_head)
+              return Mcp::Tools.invalid("reviewed implementation HEAD is stale; review the current HEAD before approving")
+            end
 
             result = Jobs::ApprovalCommand.call(job:, user: chat_session.user,
               expected_revision: autonomy&.dig("evidence", "job_revision"))
@@ -84,5 +84,12 @@ module Mcp::Tools
         Mcp::Tools.invalid(e.message)
       end
     end
+
+    def self.reviewed_head_current?(job, expected_head)
+      return true unless expected_head
+
+      Syrus::Host::ImmutableReviewHeadBarrier.reviewed_head_sha(job.latest_workflow) == expected_head
+    end
+    private_class_method :reviewed_head_current?
   end
 end

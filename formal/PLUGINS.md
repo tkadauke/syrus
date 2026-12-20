@@ -29,6 +29,7 @@ plugins/<name>/formal/
   <Name>Model/*.lean   the models
   mirrors/*.yml        one manifest per model for the code it mirrors
   coverage/            split inventory: areas.json, needs_you.json and one items/*.json per claim
+  coverage.json        legacy inventory, with new claims optionally in coverage/items/*.json
   fixtures/            conformance fixtures, if the plugin has any
 ```
 
