@@ -23,6 +23,7 @@ import SyrusModel.ChatDelivery
 import SyrusModel.ChatOutcomeDelivery
 import SyrusModel.CheckoutHooks
 import SyrusModel.CheckpointLineage
+import SyrusModel.CiRepairAdmission
 import SyrusModel.CliCollisions
 import SyrusModel.ClosedIntent
 import SyrusModel.ClosureRename
