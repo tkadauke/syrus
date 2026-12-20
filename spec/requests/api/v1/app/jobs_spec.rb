@@ -1543,6 +1543,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   it "assigns the job owner separately from claim ownership" do
     teammate = Factories.user(email_address: "teammate@example.com")
     RepositoryMembership.create!(repository: repo, user: teammate, role: "read")
+    job.initial_run.update!(state: "running", started_at: Time.current)
 
     expect(JobExecutionOwnership).to receive(:assign_owner!).with(job: job, user: teammate).and_call_original
     patch "/api/v1/app/jobs/#{job.id}/owner", params: { owner_user_id: teammate.id }, as: :json
