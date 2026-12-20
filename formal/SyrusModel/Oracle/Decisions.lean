@@ -9,6 +9,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.GraderFailureAcceptance
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -25,6 +26,34 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+def graderBaseEvidenceTable : List (GraderFailureAcceptance.BaseEvidence × String) :=
+  [(.none, "none"), (.fullCommandFailed, "full_command_failed"),
+   (.perTestSame, "per_test_same"), (.perTestDifferent, "per_test_different")]
+instance : ToJson GraderFailureAcceptance.BaseEvidence := ⟨enumToJson graderBaseEvidenceTable⟩
+instance : FromJson GraderFailureAcceptance.BaseEvidence :=
+  ⟨enumFromJson "base evidence" graderBaseEvidenceTable⟩
+
+structure GraderFailureAcceptanceInput where
+  base_evidence : GraderFailureAcceptance.BaseEvidence
+  same_commit_flip : Bool
+  deriving ToJson, FromJson
+
+structure GraderFailureAcceptanceOutput where
+  base_inherited : Bool
+  flaky_dismissed : Bool
+  accepted : Bool
+  deriving ToJson, FromJson
+
+def graderFailureAcceptance : Model :=
+  Model.ofFn "grader_failure_acceptance" .fixture
+    (fun (i : GraderFailureAcceptanceInput) =>
+      ({ base_inherited := GraderFailureAcceptance.inherited i.base_evidence,
+         flaky_dismissed := GraderFailureAcceptance.knownFlaky i.same_commit_flip,
+         accepted := GraderFailureAcceptance.accepted i.base_evidence i.same_commit_flip }
+        : GraderFailureAcceptanceOutput))
+    (graderBaseEvidenceTable.flatMap fun (base, _) =>
+      [false, true].map fun flip => ⟨base, flip⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -418,13 +447,13 @@ def pluginRemoval : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel

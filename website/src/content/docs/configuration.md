@@ -396,7 +396,8 @@ If `junit_output` is present, Syrus ingests test cases for the Tests UI and
 for failure comparison. `failures: allow_inherited` lets a grader pass when
 Syrus can attribute the same test failures to the known base instead of the
 current Job branch. Binary graders without test-case output still fail
-strictly unless they are explicitly marked optional.
+strictly unless they are explicitly marked optional; a failed full-command
+base retry alone is not inherited evidence.
 
 ### `coverage`
 

@@ -150,9 +150,11 @@ the base revision and the Job did not introduce it. Set
 `failures: allow_inherited` for graders where Syrus can compare the branch
 result against known base results or structured test cases.
 
-This works best for test runners that produce JUnit. Binary build checks can
-still benefit from inherited-failure policy, but they provide less detail than
-test-level results.
+Acceptance requires per-test results showing that every candidate failure also
+fails on the base. A binary or full-command check can show that the base is red
+for repair routing, but its candidate failure is not accepted as inherited.
+Known-flaky acceptance instead requires evidence that each failing test flipped
+on the same commit.
 
 Repositories that explicitly opt into known-flaky or isolated-reproduction
 dismissals still retain regression guards: Syrus will not dismiss a failure
