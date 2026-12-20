@@ -41,7 +41,8 @@ import { applySidebarNavOrder, buildSidebarNavItems, sidebarNavItemActive } from
 import { RecentChatsSidebar } from "./appChromeV2/RecentChatsSidebar"
 import { ActivityProvider } from "../components/activity/ActivityProvider"
 import { PermissionInboxDrawer } from "../components/PermissionInboxDrawer"
-import { QuestionInboxDrawer } from "../components/QuestionInboxDrawer"
+import { QuestionInboxDrawer, useOpenAgentQuestions } from "../components/QuestionInboxDrawer"
+import { usePendingApprovals } from "../components/activity/usePendingApprovals"
 import { ToolPresentationModal } from "./chat/ToolPresentationModal"
 import { useMediaQuery } from "./dashboard/components"
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -103,6 +104,7 @@ import { NoticeToast } from "../components/NoticeToast"
 import { MutationError } from "../components/MutationError"
 import { ConnectionStatusButton } from "../components/ConnectionStatus"
 import { NotificationsBell } from "../components/Notifications"
+import { useConnectionContext } from "../lib/connectionContext"
 import { ShellNotices } from "../components/ShellNotices"
 import { SyrusBrand } from "../components/SyrusBrand"
 import { ThemeProvider, useTheme, type Theme } from "../contexts/ThemeContext"
@@ -137,6 +139,8 @@ const SIDEBAR_SEGMENTED_NAV_CLASS =
 const SETTINGS_TRIGGER_BASE_CLASS =
   "flex min-w-0 items-center gap-2 rounded py-2 text-left text-sm text-gray-700 hover:bg-gray-100 hover:text-brand dark:text-gray-200 dark:hover:bg-gray-800"
 const COLOR_THEME_TRIGGER_CLASS = "flex w-full items-center gap-2 rounded px-1 py-1 text-left hover:bg-surface-raised"
+const MAINTENANCE_COLLAPSED_TRIGGER_CLASS =
+  "flex w-full items-center justify-between gap-2 rounded border border-border bg-surface px-2 py-1.5 text-left text-xs text-text-secondary shadow-sm hover:bg-surface-raised"
 const MOBILE_CHAT_APP_HEADER_FALLBACK_HEIGHT = 72
 type MaintenanceSidebarState = { collapsed: boolean; hasTaskSnapshot: boolean; taskKeys: string[] }
 type RootVisualViewportMetrics = {
@@ -145,6 +149,10 @@ type RootVisualViewportMetrics = {
   offsetTop: number
   width: number
 }
+
+type SidebarHeaderMode = "wide" | "compact-brand" | "overflow"
+const SIDEBAR_HEADER_WIDE_MIN_WIDTH = 344
+const SIDEBAR_HEADER_ACTIONS_MIN_WIDTH = 280
 
 function randomPubliliusSyrusQuote() {
   return PUBLILIUS_SYRUS_QUOTES[Math.floor(Math.random() * PUBLILIUS_SYRUS_QUOTES.length)]
@@ -972,6 +980,92 @@ function BugReportTriggerButton({ onClick }: { onClick: () => void }) {
   )
 }
 
+function SidebarHeader({ collapsed, mobileDrawer, onCloseDrawer, onOpenBugReport, prefix, unreadNotificationsCount, user }: {
+  collapsed: boolean; mobileDrawer: boolean; onCloseDrawer: () => void; onOpenBugReport: () => void; prefix: string
+  unreadNotificationsCount: number; user: BootstrapPayload["current_user"] | undefined
+}) {
+  const { t } = useTranslation("nav")
+  const containerRef = useRef<HTMLDivElement>(null)
+  const moreTriggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const hiddenActionsRef = useRef<HTMLDivElement>(null)
+  const [measuredMode, setMeasuredMode] = useState<SidebarHeaderMode>("wide")
+  const [menuOpen, setMenuOpen] = useState(false)
+  const connection = useConnectionContext()
+  const { blockedCount, pendingCount } = usePendingApprovals()
+  const questionCount = useOpenAgentQuestions().data?.questions?.length ?? 0
+  const attentionCount = unreadNotificationsCount + pendingCount + questionCount
+  const mode: SidebarHeaderMode = collapsed ? "overflow" : mobileDrawer ? "wide" : measuredMode
+
+  useLayoutEffect(() => {
+    const node = containerRef.current
+    if (!node || collapsed || mobileDrawer) return
+    const updateMode = (width: number) => {
+      if (width <= 0) return
+      setMeasuredMode(width >= SIDEBAR_HEADER_WIDE_MIN_WIDTH ? "wide" : width >= SIDEBAR_HEADER_ACTIONS_MIN_WIDTH ? "compact-brand" : "overflow")
+    }
+    updateMode(node.getBoundingClientRect().width)
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver((entries) => updateMode(entries[0]?.contentRect.width ?? node.getBoundingClientRect().width))
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [collapsed, mobileDrawer])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    menuRef.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus()
+    function dismiss(event: KeyboardEvent | PointerEvent) {
+      if (event instanceof KeyboardEvent && event.key !== "Escape") return
+      if (event instanceof PointerEvent && (menuRef.current?.contains(event.target as Node) || moreTriggerRef.current?.contains(event.target as Node))) return
+      setMenuOpen(false)
+      if (event instanceof KeyboardEvent) moreTriggerRef.current?.focus()
+    }
+    window.addEventListener("keydown", dismiss)
+    window.addEventListener("pointerdown", dismiss)
+    return () => { window.removeEventListener("keydown", dismiss); window.removeEventListener("pointerdown", dismiss) }
+  }, [menuOpen])
+
+  useEffect(() => { if (mode !== "overflow") setMenuOpen(false) }, [mode])
+
+  const actions = <>
+    {user ? <BugReportTriggerButton onClick={onOpenBugReport} /> : null}
+    {user ? <ConnectionStatusButton onNavigate={onCloseDrawer} prefix={prefix} /> : null}
+    {user ? <PermissionInboxDrawer onNavigate={onCloseDrawer} prefix={prefix} /> : null}
+    {user ? <QuestionInboxDrawer onNavigate={onCloseDrawer} prefix={prefix} /> : null}
+    {user ? <NotificationsBell initialUnreadCount={unreadNotificationsCount} onNavigate={onCloseDrawer} prefix={prefix} /> : null}
+  </>
+
+  function invokeHiddenAction(index: number) {
+    hiddenActionsRef.current?.querySelectorAll<HTMLElement>("button, a")[index]?.click()
+    setMenuOpen(false)
+  }
+
+  return <div className={`shrink-0 border-b border-gray-200 py-4 dark:border-gray-800 ${collapsed ? "px-0" : "px-4"}`}>
+    <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : "justify-between"}`} data-sidebar-header-mode={mode} ref={containerRef}>
+      <div className={`flex min-w-0 items-center gap-2 ${collapsed ? "justify-center" : ""}`}>
+        <span aria-hidden="true" className="text-gray-900 dark:text-white lg:hidden"><MenuIcon /></span>
+        <Link className="shrink-0 text-lg font-semibold text-gray-900 dark:text-white" onClick={onCloseDrawer} to={prefix || "/"} title={collapsed ? "Syrus" : undefined}>
+          <SyrusBrand markOnly={collapsed || mode !== "wide"} />
+        </Link>
+      </div>
+      {collapsed ? null : mode === "overflow" && user ? <div className="relative shrink-0">
+        <button aria-expanded={menuOpen} aria-haspopup="menu" aria-label={t("sidebar_actions.more_status", { count: attentionCount, status: t(`connection_status.${connection.status}.title`) })} className="relative inline-flex h-9 w-9 items-center justify-center rounded text-text-secondary hover:bg-surface-raised hover:text-brand-emphasis" onClick={() => setMenuOpen((open) => !open)} ref={moreTriggerRef} type="button">
+          <span aria-hidden="true" className="text-xl leading-none">…</span>
+          {attentionCount > 0 ? <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-warning px-1.5 py-0.5 text-center text-2xs font-semibold leading-none text-surface">{attentionCount > 9 ? "9+" : attentionCount}</span> : null}
+          {attentionCount === 0 && (connection.status === "reconnecting" || blockedCount > 0) ? <span aria-hidden="true" className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-warning ring-2 ring-surface" /> : null}
+        </button>
+        {menuOpen ? <div className="absolute right-0 z-40 mt-2 w-52 rounded border border-border bg-surface py-1 text-sm shadow-lg" ref={menuRef} role="menu">
+          {[t("sidebar_actions.report_bug"), t("sidebar_actions.connection"), t("sidebar_actions.approvals"), t("sidebar_actions.questions"), t("sidebar_actions.notifications")].map((label, index) => <button className="block w-full px-3 py-2 text-left hover:bg-surface-raised focus:bg-surface-raised" key={label} onClick={() => invokeHiddenAction(index)} role="menuitem" type="button">{label}</button>)}
+        </div> : null}
+        <div {...{ inert: "" }} aria-hidden="true" className="hidden" data-testid="sidebar-overflow-action-delegates" ref={hiddenActionsRef}>{actions}</div>
+      </div> : <div className="flex shrink-0 items-center gap-1">
+        {actions}
+        <button aria-label={t("nav:close_sidebar")} className="inline-flex h-11 w-11 items-center justify-center rounded text-gray-700 hover:bg-gray-100 hover:text-brand dark:text-gray-300 dark:hover:bg-gray-800 lg:hidden" onClick={onCloseDrawer} type="button"><CloseIcon /></button>
+      </div>}
+    </div>
+  </div>
+}
+
 function PubliliusSyrusFooter({ quote }: { quote: { latin: string; english: string } }) {
   return (
     <footer className="hidden lg:block py-4 text-center text-xs text-gray-400">
@@ -1558,38 +1652,7 @@ function SidebarContent({
       onMouseEnter={onHoverStart}
       onMouseLeave={onHoverEnd}
     >
-      <div className={`shrink-0 border-b border-gray-200 py-4 dark:border-gray-800 ${collapsed ? "px-0" : "px-4"}`}>
-        <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : "justify-between"}`}>
-          <div className={`flex min-w-0 items-center gap-2 ${collapsed ? "justify-center" : ""}`}>
-            <span aria-hidden="true" className="text-gray-900 dark:text-white lg:hidden">
-              <MenuIcon />
-            </span>
-            <Link
-              className="text-lg font-semibold text-gray-900 dark:text-white"
-              onClick={onCloseDrawer}
-              to={prefix || "/"}
-              title={collapsed ? "Syrus" : undefined}
-            >
-              <SyrusBrand markOnly={collapsed} />
-            </Link>
-          </div>
-          <div className={`items-center gap-1 ${collapsed ? "hidden" : "flex"}`}>
-            {user ? <BugReportTriggerButton onClick={onOpenBugReport} /> : null}
-            {user ? <ConnectionStatusButton onNavigate={onCloseDrawer} prefix={prefix} /> : null}
-            {user ? <PermissionInboxDrawer onNavigate={onCloseDrawer} prefix={prefix} /> : null}
-            {user ? <QuestionInboxDrawer onNavigate={onCloseDrawer} prefix={prefix} /> : null}
-            {user ? <NotificationsBell initialUnreadCount={unreadNotificationsCount} onNavigate={onCloseDrawer} prefix={prefix} /> : null}
-            <button
-              aria-label={t("nav:close_sidebar")}
-              className="inline-flex h-11 w-11 items-center justify-center rounded text-gray-700 hover:bg-gray-100 hover:text-brand dark:text-gray-300 dark:hover:bg-gray-800 lg:hidden"
-              onClick={onCloseDrawer}
-              type="button"
-            >
-              <CloseIcon />
-            </button>
-          </div>
-        </div>
-      </div>
+      <SidebarHeader collapsed={collapsed} mobileDrawer={mobileDrawer} onCloseDrawer={onCloseDrawer} onOpenBugReport={onOpenBugReport} prefix={prefix} unreadNotificationsCount={unreadNotificationsCount} user={user} />
       {mobileDrawer ? (
         <div className="z-20 shrink-0 bg-white px-3 py-3 shadow-sm dark:bg-gray-950" data-sidebar-pinned-actions="new-chat">
           <NewChatLauncher collapsed={collapsed} disabled={!user || startingChat} onStartChat={onStartChat} />
@@ -1936,7 +1999,7 @@ function SidebarMaintenanceTasks({ prefix, admin }: { prefix: string; admin: boo
         </div>
         {collapsed ? (
           <button
-            className="flex w-full items-center justify-between gap-2 rounded border border-border bg-surface px-2 py-1.5 text-left text-xs text-text-secondary shadow-sm hover:bg-surface-raised"
+            className={MAINTENANCE_COLLAPSED_TRIGGER_CLASS}
             onClick={() => setCollapsedAndStore(false)}
             type="button"
           >
