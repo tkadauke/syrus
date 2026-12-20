@@ -1,4 +1,5 @@
 import SyrusModel.AutoApproval
+import SyrusModel.BranchTruthPublication
 import SyrusModel.TrainEvidence
 import SyrusModel.EpicTurn
 import SyrusModel.QueueExecution
@@ -25,6 +26,51 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+def branchTruthRelationTable : List (BranchTruthPublication.Relation × String) :=
+  [(.absent, "absent"), (.identical, "identical"), (.fastForward, "fast_forward"),
+   (.rewrite, "rewrite"), (.remoteAhead, "remote_ahead"), (.equivalent, "equivalent"),
+   (.remoteContainsLocal, "remote_contains_local"), (.localContainsRemote, "local_contains_remote"),
+   (.diverged, "diverged"), (.unknown, "unknown")]
+instance branchTruthRelationToJson : ToJson BranchTruthPublication.Relation := ⟨enumToJson branchTruthRelationTable⟩
+instance branchTruthRelationFromJson : FromJson BranchTruthPublication.Relation := ⟨enumFromJson "branch relation" branchTruthRelationTable⟩
+
+def freshnessTable : List (BranchTruthPublication.Freshness × String) :=
+  [(.unknown, "unknown"), (.stale, "stale"), (.fresh, "fresh")]
+instance branchTruthFreshnessToJson : ToJson BranchTruthPublication.Freshness := ⟨enumToJson freshnessTable⟩
+instance branchTruthFreshnessFromJson : FromJson BranchTruthPublication.Freshness := ⟨enumFromJson "freshness" freshnessTable⟩
+
+def branchTruthOutcomeTable : List (BranchTruthPublication.Outcome × String) :=
+  [(.publish, "publish"), (.upToDate, "up_to_date"), (.adoptRemote, "adopt_remote"),
+   (.rebaseOntoRemote, "rebase_onto_remote"), (.ambiguous, "ambiguous")]
+instance branchTruthOutcomeToJson : ToJson BranchTruthPublication.Outcome := ⟨enumToJson branchTruthOutcomeTable⟩
+instance branchTruthOutcomeFromJson : FromJson BranchTruthPublication.Outcome := ⟨enumFromJson "branch outcome" branchTruthOutcomeTable⟩
+
+def pushFormTable : List (BranchTruthPublication.PushForm × String) :=
+  [(.direct, "direct"), (.configured, "configured")]
+instance branchTruthPushFormToJson : ToJson BranchTruthPublication.PushForm := ⟨enumToJson pushFormTable⟩
+instance branchTruthPushFormFromJson : FromJson BranchTruthPublication.PushForm := ⟨enumFromJson "push form" pushFormTable⟩
+
+structure BranchTruthPublicationInput where
+  relation : BranchTruthPublication.Relation
+  local_freshness : BranchTruthPublication.Freshness
+  remote_freshness : BranchTruthPublication.Freshness
+  push_form : BranchTruthPublication.PushForm
+  deriving ToJson, FromJson
+
+structure BranchTruthPublicationOutput where
+  outcome : BranchTruthPublication.Outcome
+  recorded : Bool
+  deriving ToJson, FromJson
+
+def branchTruthPublication : Model :=
+  Model.ofFn "branch_truth_publication" .fixture
+    (fun (i : BranchTruthPublicationInput) =>
+      ({ outcome := BranchTruthPublication.outcomeFor i.relation i.local_freshness i.remote_freshness,
+         recorded := BranchTruthPublication.recordsPush i.push_form } : BranchTruthPublicationOutput))
+    (branchTruthRelationTable.flatMap fun (relation, _) =>
+      freshnessTable.flatMap fun (localFresh, _) => freshnessTable.flatMap fun (remoteFresh, _) =>
+        pushFormTable.map fun (form, _) => ⟨relation, localFresh, remoteFresh, form⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -418,13 +464,13 @@ def pluginRemoval : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [branchTruthPublication, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [180, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel

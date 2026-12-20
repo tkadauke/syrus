@@ -168,7 +168,7 @@ class GitRunner
       raise GitError.new(args, result.exit_status || -1, output.to_s)
     end
 
-    record_branch_publication(args, chdir: chdir, workflow: process_workflow) if args.first.to_s == "push"
+    record_branch_publication(args, chdir: chdir, workflow: process_workflow)
     output.to_s
   end
 
