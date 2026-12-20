@@ -27,23 +27,27 @@ models:
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: archive!
-    sha: e20f3a8f5cb61859
+    sha: 816bdd9574f51be8
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: ensure_idle!
-    sha: fe53c3ba70f78854
+    sha: 2c7c18d60d5feb37
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
-    method: active_background_runs
-    sha: 6f212475b4d1e7a3
-  - path: app/services/coworkers/branch_lifecycle.rb
-    owner: BranchLifecycle
-    method: pending_deliveries
-    sha: 6a3d342a4513b7eb
+    method: running_background_work
+    sha: a0da933d994959e8
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: archive_chats!
-    sha: 602123969180ee9c
+    sha: ae48fd0720a08326
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: restore!
+    sha: bf5385597b95c75c
+  - path: app/services/coworkers/branch_lifecycle.rb
+    owner: BranchLifecycle
+    method: cancel_queued_background_work!
+    sha: cefb8b0c57224b03
   - path: app/services/coworkers/message_dispatcher.rb
     owner: MessageDispatcher
     method: call
@@ -71,11 +75,19 @@ models:
   - path: app/jobs/coworkers/mention_delivery_job.rb
     owner: MentionDeliveryJob
     method: deliver
-    sha: 84aa822b0567bea1
+    sha: 1f771404cf7ce797
   - path: app/services/coworkers/scheduled_task_fire_handler.rb
     owner: ScheduledTaskFireHandler
     method: create_job
     sha: ddc853ebb12a0469
+  - path: app/services/coworkers/scheduled_task_fire_handler.rb
+    owner: ScheduledTaskFireHandler
+    method: launch_job
+    sha: 8cc47fa738bbc698
+  - path: app/services/coworkers/turn_availability_gate.rb
+    owner: TurnAvailabilityGate
+    method: self.call
+    sha: 478086f781089deb
   - path: app/models/coworkers/chat.rb
     owner: Chat
     method: archived_identity?

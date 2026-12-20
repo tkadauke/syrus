@@ -6,6 +6,22 @@
   "built_in": "Inclusus · machinator",
   "card": { "weekly_spend": "${{amount}} hac hebdomade" },
   "coming_later": "Postea veniet",
+  "archive": {
+    "title": "Collegam archiva",
+    "summary": "Collegam ex officio remove, identitate, colloquiis, spatio laboris, configuratione et historia servatis.",
+    "action": "Collegam archiva",
+    "confirm_title": "@{{handle}} archivare?",
+    "consequences": "Opus agens prius finiendum est. Opus ordinatum non incipiet, tempora pausabuntur, colloquia legibilia manebunt.",
+    "busy": "Hic collega opus agit. Prius fini aut siste:",
+    "blockers": { "chat_turn": "Colloquium {{id}} responsum agit", "background_run": "Cursus {{id}} agitur" },
+    "cancel": "Remittere",
+    "confirm": "Collegam archiva",
+    "archived_title": "Collega archivatus",
+    "restore_summary": "Collegam pausatum restitue. Tempora et contenta ordinata pausata manent donec aperte resumantur.",
+    "restore": "Restitue",
+    "view_label": "Aspectus collegarum",
+    "views": { "current": "Praesentes", "archived": "Archivati" }
+  },
   "delete": {
     "title": "Zona periculosa",
     "summary": "Hunc collegam perpetuo dele, colloquiis et spatio laboris in archivo legibili servatis.",

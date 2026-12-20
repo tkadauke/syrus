@@ -40,25 +40,34 @@ class Coworkers::BranchLifecycle
   end
 
   def archive!
-    guard = Coworkers::PushGuard.new(coworker: @coworker)
-    source = home(@coworker.handle)
     Coworkers::OperationLock.with(@coworker) do
       @coworker.reload
+      return @coworker if @coworker.state == "archived"
+
       ensure_idle!
-      destination = available_archive_branch
-      @remote.copy!(source:, destination:, guard: guard)
-      begin
-        Syrus::Host::Record.transaction do
-          archive_chats!
-          @coworker.destroy!
-          @remote.guarded_delete!(source, guard: guard)
-        end
-      rescue StandardError => error
-        restore_original_ref!(source:, replacement: destination, guard: guard)
-        remove_compensating_ref(destination, guard)
-        raise error
+      Syrus::Host::Record.transaction do
+        # State is the admission gate. Persist it before quiescing queued work
+        # so dispatchers that acquire their own locks can no longer start it.
+        @coworker.update!(state: "archived")
+        archive_chats!
+        pause_schedules!
+        cancel_queued_background_work!
       end
-      destination
+      @coworker
+    end
+  end
+
+  def restore!
+    Coworkers::OperationLock.with(@coworker) do
+      @coworker.reload
+      return @coworker if @coworker.state == "paused"
+      raise ArgumentError, "only an archived coworker can be restored" unless @coworker.state == "archived"
+
+      Syrus::Host::Record.transaction do
+        @coworker.update!(state: "paused")
+        restore_chats!
+      end
+      @coworker
     end
   end
 
@@ -75,19 +84,17 @@ class Coworkers::BranchLifecycle
   def ensure_idle!
     chats = Syrus::Host::ChatSessions.where(id: Coworkers::Chat.where(coworker_id: @coworker.id).select(:chat_session_id))
     blockers = chats.where(turn_in_flight: true).map { |chat| blocker("chat_turn", chat.id, "/chats/#{chat.id}") }
-    blockers.concat(chats.joins(:queued_messages).distinct.map { |chat| blocker("queued_message", chat.id, "/chats/#{chat.id}") })
-    blockers.concat(active_background_runs)
-    blockers.concat(pending_deliveries)
+    blockers.concat(running_background_work)
     raise Coworkers::OperationLock::Busy.new("coworker has active work", blockers:) if blockers.any?
   end
 
-  def active_background_runs
+  def running_background_work
     active_runs = Syrus::Host::Runs.joins(:job, :step)
-      .where(state: %w[queued running], jobs: { origin: "coworkers", origin_id: @coworker.id.to_s }, steps: { kind: "coworker_run" })
+      .where(state: "running", jobs: { origin: "coworkers", origin_id: @coworker.id.to_s }, steps: { kind: "coworker_run" })
     run_step_ids = active_runs.pluck(:step_id)
     runs = active_runs.map { |run| blocker("background_run", run.id, "/runs/#{run.id}") }
     steps = Syrus::Host::Steps.joins(workflow: :job)
-      .where(state: %w[queued running], kind: "coworker_run", jobs: { origin: "coworkers", origin_id: @coworker.id.to_s })
+      .where(state: "running", kind: "coworker_run", jobs: { origin: "coworkers", origin_id: @coworker.id.to_s })
       .where.not(id: run_step_ids)
       .map { |step| blocker("background_run", step.id, "/workflows/#{step.workflow_id}") }
     runs + steps
@@ -95,37 +102,29 @@ class Coworkers::BranchLifecycle
 
   def blocker(kind, id, path) = { kind:, id:, path: }
 
-  def pending_deliveries
-    # Test runs use Active Job's in-memory adapter because Solid Queue tables are not loaded in the test database.
-    test_jobs = ActiveJob::Base.queue_adapter.respond_to?(:enqueued_jobs) ? ActiveJob::Base.queue_adapter.enqueued_jobs : []
-    blockers = test_jobs.filter_map.with_index do |job, index|
-      next unless job[:job].to_s.in?([ "Coworkers::MessageDeliveryJob", "Coworkers::MentionDeliveryJob" ])
-      next unless Array(job[:args]).first(2).include?(@coworker.id)
-
-      blocker("pending_delivery", job[:job_id] || index, nil)
-    end
-    return blockers unless defined?(SolidQueue::Job)
-
-    SolidQueue::Job.where(class_name: %w[Coworkers::MessageDeliveryJob Coworkers::MentionDeliveryJob], finished_at: nil).find_each do |job|
-      arguments = JSON.parse(job.arguments).fetch("arguments", []).first(2)
-      blockers << blocker("pending_delivery", job.id, nil) if arguments.include?(@coworker.id)
-    rescue JSON::ParserError
-      next
-    end
-    blockers.uniq { |entry| [ entry[:kind], entry[:id] ] }
-  end
-
   def archive_chats!
     now = Time.current
     @coworker.coworker_chats.includes(:chat_session).find_each do |link|
       link.chat_session.chat_participants.where(user_id: @coworker.owner_user_id).update_all(hidden_at: now)
-      link.update!(
-        archived_coworker_name: @coworker.name,
-        archived_coworker_handle: @coworker.handle,
-        archived_coworker_accent_hex: @coworker.accent_hex,
-        archived_coworker_avatar_key: @coworker.avatar_key
-      )
     end
+  end
+
+  def restore_chats!
+    @coworker.coworker_chats.includes(:chat_session).find_each do |link|
+      link.chat_session.chat_participants.where(user_id: @coworker.owner_user_id).update_all(hidden_at: nil)
+    end
+  end
+
+  def pause_schedules!
+    @coworker.schedules.where(state: "scheduled").find_each { |task| task.pause!(reason: "auto") }
+  end
+
+  def cancel_queued_background_work!
+    scope = { jobs: { origin: "coworkers", origin_id: @coworker.id.to_s }, steps: { kind: "coworker_run" } }
+    Syrus::Host::Runs.joins(:job, :step).where(state: "queued", **scope).find_each(&:cancel!)
+    Syrus::Host::Steps.joins(workflow: :job)
+      .where(state: "queued", kind: "coworker_run", jobs: scope[:jobs])
+      .find_each(&:cancel!)
   end
 
   def available_archive_branch
