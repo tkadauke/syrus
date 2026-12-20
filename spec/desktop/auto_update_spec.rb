@@ -569,7 +569,7 @@ RSpec.describe "desktop auto-update and release pipeline" do
     compute = workflow.dig("jobs", "prepare", "steps").find { |step| step["id"] == "compute" }
 
     expect(inputs.dig("force_lower", "default")).to eq(false)
-    expect(compute.dig("env", "FORCE_LOWER")).to eq("${{ inputs.force_lower }}")
+    expect(compute.dig("env", "FORCE_LOWER")).to eq("${{ inputs.force_lower || false }}")
     expect(compute["run"]).to include('^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$')
     expect(compute["run"]).not_to include("[-+][0-9A-Za-z.-]+")
 
