@@ -30,7 +30,7 @@ models:
   - path: app/services/scheduled_tasks/fire.rb
     owner: Fire
     method: fire_claimed_occurrence
-    sha: 9f0e1bebc4eb8a93
+    sha: '0807c8480d87c517'
   - path: app/services/scheduled_tasks/fire.rb
     owner: Fire
     method: converge_after_uniqueness_conflict
