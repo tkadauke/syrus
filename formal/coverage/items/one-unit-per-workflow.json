@@ -1,0 +1,19 @@
+{
+  "id": "one-unit-per-workflow",
+  "area": "ownership",
+  "title": "Each Workflow is owned by exactly one WorkUnit",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "no unique index on work_units.workflow_id; same_runtime_lock_owner? deliberately treats two units on one workflow as one owner (work_unit.rb:304)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "active_work_unit_without_workflow"
+  ],
+  "status": "done",
+  "done_by": "by construction · spec/architecture/work_unit_workflow_ownership_spec.rb",
+  "notes": "LockSafety.steps_lock_safe assumes each Workflow has one WorkUnit (Counterexamples.shared shows a lock escape without it), and work_units.workflow_id is not unique. Holds by construction: the only writer of a unit's Workflow is WorkUnits::Launcher#instantiate, which creates the unit and attaches the Workflow its template created in the same transaction; every template's instantiate (Workflows::Base and its overrides, CheckpointResume, Coworkers::Workflow) calls Workflow.create!, never reuses one; the only other WorkUnit.create! is the simulation scenario loader. Now enforced: the architecture spec fails on any new place that creates a WorkUnit or re-points one at a Workflow. Production check (read-only admin API): the most recent 2,900 intents (2,935 units) show no Workflow owned by two units. An earlier scan read the wrong payload key and checked nothing; deeper pages fail until F37 is deployed. A unique index would make it a database guarantee, but needs a production duplicate check first."
+}

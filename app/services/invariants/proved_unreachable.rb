@@ -1,7 +1,7 @@
 module Invariants
   # A state the Lean models prove unreachable must not occur.
   #
-  # Reconciler issue kinds whose entry in formal/coverage/coverage.json says
+  # Reconciler issue kinds whose entry in formal/coverage/items/ says
   # `"expected": "never"` keep their repair, but seeing one means an
   # assumption a proof made is wrong or a model has drifted from the code
   # somewhere the mirror and conformance checks cannot see

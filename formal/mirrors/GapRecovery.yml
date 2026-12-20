@@ -1,0 +1,22 @@
+models:
+- model: GapRecovery.lean
+  mirrors:
+  - path: app/frontend/lib/appEvents.ts
+    function: trackAppEventSequence
+    sha: d5e3f8319e1f0518
+  - path: app/frontend/lib/appEvents.ts
+    function: scheduleGapCheck
+    sha: 4b7790c9f7c5f958
+  - path: app/frontend/lib/appEvents.ts
+    function: recoverAppEventContinuity
+    sha: 5cd314005274f399
+  - path: app/frontend/lib/appEvents.ts
+    function: APP_EVENT_GAP_GRACE_MS
+    sha: 99262f538ddf88a1
+  - path: app/frontend/lib/appEvents.ts
+    function: APP_EVENT_SEQUENCE_WINDOW
+    sha: 7d75c06282e72b9a
+  conformance:
+    mode: pending
+    note: A frontend test driving applyAppEvent with arrival plans under fake timers
+      would compare whether a continuity sweep ran with sweeps.

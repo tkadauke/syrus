@@ -1,0 +1,32 @@
+models:
+- model: PluginClosure.lean
+  mirrors:
+  - path: lib/syrus/plugin_health.rb
+    owner: PluginHealth
+    method: propagate_unhealthy_dependencies
+    sha: 0bd7f28a12249fb1
+  - path: lib/syrus/plugin_health.rb
+    owner: PluginHealth
+    method: status_for
+    sha: 545142ce50207417
+  - path: lib/syrus/plugin_health.rb
+    owner: PluginHealth
+    method: healthy?
+    sha: c6413df6ab8c32df
+  - path: lib/syrus/plugin_health.rb
+    owner: Status
+    method: healthy?
+    sha: a273d052d2e7865f
+  - path: lib/syrus/plugin_health.rb
+    owner: PluginHealth
+    method: registrations_healthy?
+    sha: 481645d01411889b
+  - path: lib/syrus/plugin_registry.rb
+    owner: PluginRegistry
+    method: providers_for
+    sha: 53083dd97106c4db
+  conformance:
+    mode: pending
+    note: propagate is a pure function of (dependency graph, locally sound set); a
+      fixture over small acyclic graphs of enabled manifests with chosen broken plugins
+      could compare PluginHealth#statuses' healthiness with closureSound.

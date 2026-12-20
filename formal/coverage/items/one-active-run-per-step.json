@@ -1,0 +1,19 @@
+{
+  "id": "one-active-run-per-step",
+  "area": "steps-workflows",
+  "title": "Each Step attempt has at most one active Run, and each success advances its successors exactly once",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "StepDispatcher#create_run_and_enqueue checks under workflow->step locks; RetryFailedStepEnqueuer#create_run_for! bypasses the funnel (retry_failed_step_enqueuer.rb:282)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "parallel_grader_collect_waits_for_active_sibling"
+  ],
+  "status": "done",
+  "done_by": "F15",
+  "notes": "No database constraint; two creators. StepDispatcher.create_run_and_enqueue holds the Step lock and refuses a Step with an active Run. RetryFailedStepEnqueuer#create_run_for! did neither, so retrying a Step marked failed while its Run was still live added a second active Run (and could race the dispatcher on the reopened Step). Fixed: refuse while the Step has an active Run; create under the Step lock and reuse a Run the dispatcher already started. StepRuns.lean: old_two_active; new_at_most_one over every interleaving up to 6 operations. 'Each success advances successors exactly once' (the item's second half) is not modelled yet."
+}

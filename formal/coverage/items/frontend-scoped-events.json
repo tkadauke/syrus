@@ -1,0 +1,17 @@
+{
+  "id": "frontend-scoped-events",
+  "area": "frontend",
+  "title": "Job- and Chat-scoped events reach exactly the authorized subscribers",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "chat resource events sent to participants only; JobChannel authorized only on subscribe",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "F68, F70",
+  "notes": "Chat events reach participants and share viewers, recomputed per broadcast (F68, ChatDelivery.lean). Job events are rechecked against Job.visible_to on delivery, so a revoked subscriber stops within 10 s (F70, ScopedDelivery.lean)."
+}

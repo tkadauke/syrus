@@ -1,0 +1,45 @@
+models:
+- model: UnitReentry.lean
+  mirrors:
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_running!
+    sha: 657f7de5731ac472
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: ensure_active_locks!
+    sha: 2bf8169f56675ad7
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: block!
+    sha: 12f10761baa431a5
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: unblock!
+    sha: 6087bc3806922e02
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: mark_terminal!
+    sha: 7fb5acbfcc215144
+  - path: app/models/work_unit.rb
+    owner: WorkUnit
+    method: resume_for_workflow!
+    sha: 5289051bf98ba359
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    method: clear!
+    sha: 3bff2e506a0f7d79
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    method: record!
+    sha: 42cf3a95d74c4121
+  - path: app/services/work_units/auto_retry_backoff.rb
+    owner: AutoRetryBackoff
+    method: ensure_locks!
+    sha: 5cedf81ff3e3c9e4
+  conformance:
+    mode: pending
+    note: A stateful protocol over a WorkUnit's state and held locks; simulator scenarios
+      applying mark_running!/block!/unblock!/mark_terminal! and AutoRetryBackoff.clear!
+      (live and terminal Workflow) to a unit, recording (state, holds every runtime
+      lock key) after each step, would compare step and clearAfter.

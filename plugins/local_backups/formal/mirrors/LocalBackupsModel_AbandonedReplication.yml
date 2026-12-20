@@ -1,0 +1,20 @@
+models:
+- model: LocalBackupsModel/AbandonedReplication.lean
+  conformance:
+    mode: fixture
+    oracle: abandoned_replication
+    spec: spec/formal/abandoned_replication_conformance_spec.rb
+    domain: 'Only uploading replications are inputs. lease_expired is `lease_expires_at
+      IS NULL OR <= now`, so a missing lease counts as expired, and the locked re-check
+      in #release agrees. claimed_by_configured: the replication''s destination_identity
+      is owned by an enabled destination that is configured. A destination without
+      configured?, or whose configured? raises, counts as configured and keeps its
+      uploads. destination_identity is never nil (null: false, presence-validated),
+      so every replication can be claimed. all_destinations_identified is false when
+      any enabled destination has a blank identity, and then nothing is released.
+      No Ruby input falls outside the model; the spec drives each mapping.'
+  mirrors:
+  - path: app/services/local_backups/abandoned_replication_sweep.rb
+    owner: AbandonedReplicationSweep
+    method: call
+    sha: 6eb95e9d4b3da843

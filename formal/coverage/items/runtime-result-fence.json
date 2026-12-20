@@ -1,0 +1,17 @@
+{
+  "id": "runtime-result-fence",
+  "area": "concurrency",
+  "title": "A Runtime tool never returns an obsolete or terminal-session provider result",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RuntimeResultFence.lean",
+  "notes": "usable_iff_current_and_live, every_rejection_is_diagnostic and no_stale_result_is_returned prove over all states and optional operation and lease identities that only a result whose generation and exact authorizing lease remain current on a nonterminal session is usable; every rejection has a reason and durable diagnostic log. before_generation_check_returns_obsolete and before_lease_check_returns_takeover show both identity checks are load-bearing, while aborted_lease_result_is_rejected connects the proof to RuntimeAbortBarrier's lease revocation. settle is the linearization point; a stop after its authoritative reload is a later event, while every stop ordered before the check is rejected."
+}

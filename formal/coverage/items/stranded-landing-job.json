@@ -1,0 +1,24 @@
+{
+  "id": "stranded-landing-job",
+  "area": "landing",
+  "title": "A Job stays in landing although every unit landing it is blocked externally",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "stranded_landing_job"
+  ],
+  "classifiers": [
+    "classify_stranded_landing_job"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "WorkUnit#block! releases the landing lock but leaves member Jobs in landing; Launcher.start! -> ensure_landing_job_state! lifts the Job before Scheduler.evaluate! (launcher.rb:96-101)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "stranded_landing_job_without_lock_returns_to_approved",
+    "blocked_no_capable_worker_does_not_hold_landing_slot"
+  ],
+  "status": "done",
+  "done_by": "F7 · M42",
+  "notes": "F7 removed the no_capable_worker producer for landings; block! still does not defer members for other external reasons. Production check (one week, read-only): zero stranded_landing_job detections and 3 landing_job_without_active_runtime_work, all skipped because the Job had already left landing. Not observed; left as a modelled hypothesis, not worked further. M42: block! leaves the Job in landing, but classify_stranded_landing_job auto-defers it to approved when every landing unit is externally blocked."
+}

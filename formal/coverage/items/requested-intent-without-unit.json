@@ -1,0 +1,26 @@
+{
+  "id": "requested-intent-without-unit",
+  "area": "ownership",
+  "title": "A requested WorkIntent that is ready has no WorkUnit working on it",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "requested_work_intent_without_active_unit",
+    "dispatcher_owned_work_intent_without_active_unit"
+  ],
+  "classifiers": [
+    "classify_requested_work_intents_without_active_units",
+    "classify_dispatcher_owned_work_intents_without_active_units"
+  ],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "unit terminated without TerminalUnitSync moving the intent, or a launch path that requested the intent but never instantiated (WorkUnits::Launcher)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "requested_intent_without_active_unit",
+    "stale_initial_intent_after_successful_retry"
+  ],
+  "status": "done",
+  "done_by": "F42 · M40",
+  "notes": "Both classifiers return [] unless the Reconciler is invoked with work_intent_id, and no production caller passes one, so this state is never detected in production. Modelled as requestedWithoutActiveUnit in Reconciler.lean. Production (read-only): 87 of 92 requested intents had only cancelled units; for finished work these are now cancelled with the unit (F42). Remaining: Epic-conflict victims rely on the Job-level retry repair, and the generic relaunch classifier still never runs without a work_intent_id. M40: nothing launches from a requested intent except a later launch with the same idempotency key (serialized by intent.lock!); the record holds no lock and blocks nothing, so the unreachable classifier is a visibility gap, not a liveness one."
+}

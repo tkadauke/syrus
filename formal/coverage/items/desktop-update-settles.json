@@ -1,0 +1,17 @@
+{
+  "id": "desktop-update-settles",
+  "area": "desktop",
+  "title": "A backend update settles once, never reports success after cancellation, and never leaves busy set",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "updateBackend, ChildTerminationController",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "F80 (audit)",
+  "notes": "Deadline settles false once; busy clears in finally; the child keeps the backend busy until it exits or is SIGKILLed; image cleanup only after ok && healthy."
+}

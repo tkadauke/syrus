@@ -1,0 +1,25 @@
+models:
+- model: ExistingKindDefinition.lean
+  mirrors:
+  - path: app/services/work_definitions.rb
+    owner: WorkDefinitions
+    method: for
+    sha: 9f73e637d5f1c6f7
+  - path: app/services/work_definitions.rb
+    owner: WorkDefinitions
+    method: for_existing
+    sha: af7e8f57e2e5a53a
+  - path: app/services/work_definitions.rb
+    owner: WorkDefinitions
+    method: installed_definition_for
+    sha: a2472d0e149b3ecb
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: work_definition
+    sha: eb5c912d57c75e99
+  conformance:
+    mode: pending
+    note: A pure lookup over kind ownership (built-in, installed plugin healthy or
+      not, not installed); a fixture over those four owners comparing WorkDefinitions.for
+      (raises or returns) and for_existing (own or Unavailable) would cover forLaunch
+      and forExisting.

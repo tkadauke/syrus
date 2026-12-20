@@ -1,0 +1,20 @@
+models:
+- model: JobAttempt.lean
+  mirrors:
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: fail!
+    sha: d94031b51415ef1c
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: cancel!
+    sha: c26d10c1a34a4be6
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: newer_active_workflow?
+    sha: d47fb0e1ccdbdceb
+  conformance:
+    mode: pending
+    note: Stateful over several Workflows with active WorkUnits on one Job; simulator
+      scenarios that finish an older Workflow (failed or cancelled) while newer ones
+      are or are not active would compare the Job state with `finish after`.

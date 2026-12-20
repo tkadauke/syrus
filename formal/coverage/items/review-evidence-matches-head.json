@@ -1,0 +1,27 @@
+{
+  "id": "review-evidence-matches-head",
+  "area": "review-barrier",
+  "title": "Required-review evidence always refers to the HEAD that is actually pushed",
+  "kind": "history",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "ImmutableReviewHeadBarrier::MUTATION_KINDS = implement, respond only; format, generate, apply_suggestions, analyze_and_fix, landing_fix, coding_handoff_fix, agent_rebase, run_skill also move HEAD; reviewed_head_sha falls back to an older step when the latest Run has no head_sha; satisfied_for? is fail-open on a blank sha",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "serial_grader_retry_blocks_tail",
+    "parallel_grader_retry_blocks_tail",
+    "parallel_grader_retry_cleared_barrier_allows_tail",
+    "checkpoint_resume_rejects_dirty_grader_barrier",
+    "manual_grade_loop_restart_ignores_superseded_failures",
+    "parallel_grader_collect_waits_for_active_sibling",
+    "infrastructure_grader_failure_does_not_poison_cache",
+    "cancelled_retry_until_barrier_blocks_tail",
+    "parallel_merge_train_blocks_dirty_publication"
+  ],
+  "status": "by-design",
+  "done_by": "ReviewBarrier.lean · NY1 (C)",
+  "notes": "Decided (NY1, option C): agent-authored commits after approval are intended -- they only happen as part of fixes and rebases (landing_fix, agent conflict resolution), which graders cover; mechanical commits (format, generate) likewise. ReviewBarrier.lean proves the barrier's actual guarantee: every implement/respond HEAD move is approved before downstream work runs. Recorded as by design, no code change."
+}

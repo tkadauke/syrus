@@ -1,0 +1,25 @@
+{
+  "id": "terminal-workflow-active-descendants",
+  "area": "steps-workflows",
+  "title": "A finished Workflow still has queued or running Steps or Runs",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "cleanup_blocked_by_active_descendants"
+  ],
+  "classifiers": [
+    "classify_terminal_workflows_with_active_descendants"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Workflows::LifecyclePropagation#failed! deliberately keeps the queued tail (lifecycle_propagation.rb:34-41, workflow.rb:341-349); StepDispatcher#hard_fail_workflow!; RunCompletionReconciler#force_state! via update_columns (run_completion_reconciler.rb:395-405); Workflow#cancel! partial failure",
+  "prod_applied": 10,
+  "prod_skipped": 0,
+  "simulator": [
+    "terminal_workflow_active_descendants",
+    "terminal_cleanup_cancelled_retry_recovers",
+    "repeated_pr_open_failure_retry_recovers"
+  ],
+  "status": "done",
+  "done_by": "F21, F28 (NY4: A)",
+  "notes": "F21: cleanup decides under the Job lock a reopening retry holds. F28 (decided NY4: A): a failed Workflow keeps its queued tail for Retry-from-failed-step; only live Runs, running Steps, and an already-failed active publication Step are stale, and live Runs are cancelled without cascading to their Steps while still recording the reconciler transition. Removes ~127 repairs a week. Agreement.tail_after_agrees / tail_after_complete."
+}

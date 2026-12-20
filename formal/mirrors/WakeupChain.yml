@@ -1,0 +1,18 @@
+models:
+- model: WakeupChain.lean
+  conformance:
+    mode: fixture
+    oracle: wakeup_chain
+    spec: spec/formal/wakeup_chain_conformance_spec.rb
+    domain: The fixture covers limits one to three and source depths up to one past
+      the limit, which is where every branch of chain_refusal changes; the proofs
+      cover every limit. wakeup_chain_limit has a minimum of 1 in AppSettingRegistry,
+      the model's hypothesis. A turn counts as a wakeup's only when its current message
+      says requested_by wakeup and names a wakeup of the same chat; any other turn,
+      including one with no current message, is a human turn and starts at depth 1.
+      source_has_child is whether any wakeup names the source, in any state.
+  mirrors:
+  - path: app/services/mcp/tools/schedule_wakeup_tool.rb
+    owner: ScheduleWakeupTool
+    method: chain_refusal
+    sha: 55658a63dc4d0d36

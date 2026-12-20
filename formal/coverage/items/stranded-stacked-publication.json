@@ -1,0 +1,24 @@
+{
+  "id": "stranded-stacked-publication",
+  "area": "retries",
+  "title": "A stacked Job without a PR failed pr_open on the stack base barrier and nothing re-drives it",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "stranded_stacked_publication"
+  ],
+  "classifiers": [
+    "classify_stranded_stacked_publications"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "Steps::PrOpen#ensure_stack_base_fresh! reported a failed post-rebase validation as awaiting_stable_base; StackRebaseCoordinator#enqueue_rebase returned early for a child without a PR",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "stranded_stacked_publication_validation_failure_repairs",
+    "stranded_stacked_repair_publishes_repaired_head"
+  ],
+  "status": "done",
+  "done_by": "StackConflictRecovery.lean",
+  "notes": "A failed validation is now stack_base_validation_failed and takes pr_open's repair branch; parent moves and landings re-drive PR-less children through StackedPublicationRedrive. The issue covers Workflows that failed the old way, templates persisted before the branch existed, and parent events that were missed. Each re-drive leaves a newer Run, so it is not re-driven in a loop. A trailing repair-branch pr_open that replayed older work instead of the repaired head (repaired_head_unpublished) is re-driven once per Workflow."
+}

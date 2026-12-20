@@ -1,0 +1,23 @@
+{
+  "id": "runs-paused",
+  "area": "runs-queue",
+  "title": "Queued Runs sit on a paused queue",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "runs_paused"
+  ],
+  "classifiers": [
+    "classify_paused_queues"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "operator paused a SolidQueue queue",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "paused_queue_allows_active_merge_train_continuation"
+  ],
+  "status": "by-design",
+  "done_by": null,
+  "notes": "Operator-intended; the fixture guards that a pause does not orphan an active merge train."
+}

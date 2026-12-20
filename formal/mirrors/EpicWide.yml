@@ -1,0 +1,34 @@
+models:
+- model: EpicWide.lean
+  mirrors:
+  - path: app/services/epic_workflow_lock.rb
+    owner: EpicWorkflowLock
+    method: blocking_workflow
+    sha: bf41a5cf235f5fdd
+  - path: app/services/epic_workflow_lock.rb
+    owner: EpicWorkflowLock
+    method: active_epic_wide_workflows
+    sha: 4c50be6dee559b66
+  - path: app/services/epic_workflow_lock.rb
+    owner: EpicWorkflowLock
+    method: running_member_workflow
+    sha: 8daaf9155da6300c
+  - path: app/services/epic_workflow_lock.rb
+    owner: ConflictDetector
+    method: conflicts_for_epic
+    sha: e5bb5bb11bdc5c9c
+  - path: app/services/epic_workflow_lock.rb
+    owner: ConflictDetector
+    method: conflicts_with_keeper?
+    sha: e81fe099c3231b99
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_epic_workflow_conflicts
+    sha: 8015337408ae844f
+  conformance:
+    mode: pending
+    note: The start rules (startMemberOk, startEWOk) and reconAfter are decisions
+      over an Epic's counts of queued/running member and Epic-wide Workflows; simulator
+      scenarios that enqueue, start and finish members and Epic-wide Workflows in
+      one Epic could compare StepDispatcher's start blocks and ConflictDetector's
+      conflicts with qstep and reconAfter at each point.

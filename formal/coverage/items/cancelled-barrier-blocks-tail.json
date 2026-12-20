@@ -1,0 +1,24 @@
+{
+  "id": "cancelled-barrier-blocks-tail",
+  "area": "steps-workflows",
+  "title": "A retry-until barrier was cancelled before it ran, leaving its dependent tail queued forever",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "cancelled_retry_until_barrier_blocking_tail"
+  ],
+  "classifiers": [
+    "classify_queued_steps_without_runs"
+  ],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "cancellations under Step.suppress_cancel_cascade on a later-reopened workflow (Workflow#cancel_active_descendants!), loop-exit paths exit_review_loop!/cancel_and_skip_to_next! (step_dispatcher.rb ~1533-1558); exact path not pinned",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "cancelled_retry_until_barrier_blocks_tail",
+    "terminal_cleanup_cancelled_retry_recovers"
+  ],
+  "status": "done",
+  "done_by": "M29",
+  "notes": "Invariant: queued step with a dependency cancelled-without-runs is itself cancelled; suppressed cascades are the hazard. M29: both cancelled-barrier shapes (no runs; cleanup-cancelled with runs) are auto-repaired on running workflows, each guarded by settled dependencies."
+}

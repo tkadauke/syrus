@@ -1,0 +1,20 @@
+{
+  "id": "unit-lock-mutual-exclusion",
+  "area": "ownership",
+  "title": "At most one running unit holds any lock key, and a running unit holds every key it needs",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "WorkUnits::Launcher#create_lock!, WorkUnit#ensure_active_locks!, AutoRetryBackoff#ensure_locks!",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "landing_queue_serializes_contention",
+    "terminal_work_unit_active_lock"
+  ],
+  "status": "done",
+  "done_by": "model round 1 (LockSafety.lean) · LockAcquire.lean",
+  "notes": "Proved under UniqueRuntime (O1) and the unique-index abstraction; the nil-owner rescue hole (concurrency/lock-acquisition-nil-owner) is outside the model. Closed: the nil-owner rescue hole is fixed at both acquisition sites (Launcher#create_lock! and WorkUnit#ensure_active_locks!), which retry once and then fail closed with LockConflict instead of running without the lock, proved in LockAcquire.lean. Remaining lock-free paths are deliberate (advisory keys, the non-blocking main-branch-repair repository lock, materialize-behind-active-lock kinds that acquire at start)."
+}

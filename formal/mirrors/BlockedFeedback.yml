@@ -1,0 +1,32 @@
+models:
+- model: BlockedFeedback.lean
+  mirrors:
+  - path: app/services/blocked_implementation_feedback.rb
+    owner: BlockedImplementationFeedback
+    method: retry!
+    sha: c4e35f8a1a7e65b8
+  - path: app/services/blocked_implementation_feedback.rb
+    owner: BlockedImplementationFeedback
+    method: on_implemented_branch?
+    sha: 96ea818cff6d1fe9
+  - path: app/services/blocked_implementation_feedback.rb
+    owner: BlockedImplementationFeedback
+    method: blocked_workflow
+    sha: 244394bd711014a1
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    method: builds_from_base?
+    sha: 748c4466c5919098
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    method: feedback_kind_for
+    sha: fa6a35a08953f874
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    constant: BUILT_IN_ENTRIES
+    sha: c52255b7dc5b5001
+  conformance:
+    mode: pending
+    note: A pure decision over (trigger kind, branch present); a fixture over every
+      registered trigger kind that reaches blocked_workflow, with and without a branch,
+      would compare on_implemented_branch? with `after`.
