@@ -356,6 +356,8 @@ RSpec.describe Syrus::Plugin::Declarations do
           ] } ]
         })
         expect(PluginRecord.find_by!(name: "acme_problems")).to be_enabled
+        expect(Problem::Kind.fetch("acme_problems.stale"))
+          .to have_attributes(scope: :run, default_remediation: :restart_workflow)
 
         # This example exercises installation, not whatever process-global
         # installer scope an earlier spec left behind. A fresh scope also
