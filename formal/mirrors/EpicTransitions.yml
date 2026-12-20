@@ -32,8 +32,9 @@ models:
     domain: Arbitrarily many children for the proofs; the fixture exhausts every pair
       of abstract child states (Epic-held, queued without a started Run, started,
       successfully closed, unsuccessfully closed) and both actor-permission values
-      where relevant. The AASM event declarations for auto_complete, archive, and
-      unstart cannot be source-hashed as Ruby methods; the fixture invokes those real
-      generated methods and checks their guards and effects. Cancellation internals,
-      timestamps, notifications, and closure-reason normalization are outside the
-      model.
+      where relevant. For unstart's started abstraction, conformance separately
+      exercises queued Jobs with running, succeeded, and failed Runs. The AASM event
+      declarations for auto_complete, archive, and unstart cannot be source-hashed as
+      Ruby methods; the fixture invokes those real generated methods and checks their
+      guards and effects. Cancellation internals, timestamps, notifications, and
+      closure-reason normalization are outside the model.
