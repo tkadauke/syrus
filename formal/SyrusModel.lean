@@ -51,6 +51,7 @@ import SyrusModel.ExecutionFence
 import SyrusModel.ExecutionOwnership
 import SyrusModel.ExecutionRouting
 import SyrusModel.ExistingKindDefinition
+import SyrusModel.FluxDeploy
 import SyrusModel.FollowUpFailure
 import SyrusModel.ForcePushLease
 import SyrusModel.GapRecovery

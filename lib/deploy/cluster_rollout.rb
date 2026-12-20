@@ -72,9 +72,9 @@ module Deploy
       helm.resume!
       helm.verify_image_tag!
       helm.accept_image_tag!
-      flux.resume!
       flux.verify_desired_images!(images.all_registries)
       flux.accept_desired_images!
+      flux.resume!
 
       reporter.ok("#{label} rolled to #{sha}")
     end
