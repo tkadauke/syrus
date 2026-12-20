@@ -8,17 +8,21 @@ password, destroys every old session, clears the API token and disconnects
 every realtime connection authenticated as that user. Changing the password
 salt invalidates the presented reset token.
 
-The model covers the 24 schedules made from every merge of two ordered
-resolve/write pairs (six schedules) and every assignment of the HTML or API
-route to the two callers (four assignments). `single_use_and_revocation` proves
+The model covers the 48 executions made from every merge of two ordered
+resolve/write pairs (six schedules), every assignment of the HTML or API
+route to the two callers (four assignments), and both outcomes of the eager
+remote disconnect. `single_use_and_revocation` proves
 for every one of them that at most one reset succeeds and, after a success, no
 session, API token or realtime connection that existed before it remains
-authorized. Route-specific response rendering, invalid password parameters,
+authorized. Realtime authorization is fenced by the password digest captured
+when the socket connected, so the property does not depend on remote disconnect
+succeeding. Route-specific response rendering, invalid password parameters,
 token expiry, and credentials created after the reset are outside the domain.
 
 `before_double_use` keeps the counterexample for the implementation without
 the locked token re-check. `before_credentials_survive` keeps the counterexample
 for changing the password without revoking the three credential classes.
+`before_socket_fence` shows the eager-disconnect failure without the digest fence.
 -/
 
 namespace SyrusModel
@@ -45,7 +49,7 @@ def valid (s : S) : Bool := s.generation == 0
 def upd (f : Fin 2 → Bool) (i : Fin 2) (v : Bool) : Fin 2 → Bool := fun j => if j = i then v else f j
 
 /-- Both controller branches call this same consumer transition. -/
-def consume (recheck revoke : Bool) (s : S) : Route → S
+def consume (recheck revoke socketFence disconnectSucceeds : Bool) (s : S) : Route → S
   | .html | .api =>
     if recheck && !valid s then s
     else
@@ -54,21 +58,24 @@ def consume (recheck revoke : Bool) (s : S) : Route → S
         changes := s.changes + 1
         oldSessionAuthorized := if revoke then false else s.oldSessionAuthorized
         oldApiTokenAuthorized := if revoke then false else s.oldApiTokenAuthorized
-        oldRealtimeAuthorized := if revoke then false else s.oldRealtimeAuthorized }
+        oldRealtimeAuthorized :=
+          if revoke && (socketFence || disconnectSucceeds) then false else s.oldRealtimeAuthorized }
 
-def stepWith (recheck revoke : Bool) (s : S) : Ev → S
+def stepWith (recheck revoke socketFence disconnectSucceeds : Bool) (s : S) : Ev → S
   | .resolve r => { s with resolved := upd s.resolved r (valid s) }
-  | .write r => if !s.resolved r then s else consume recheck revoke s (s.route r)
+  | .write r => if !s.resolved r then s else
+      consume recheck revoke socketFence disconnectSucceeds s (s.route r)
   | .validate => s
 
 /-- Compatibility entry point used by the executable oracle. -/
-def step (locked : Bool) (s : S) : Ev → S := stepWith locked true s
+def step (locked : Bool) (s : S) : Ev → S := stepWith locked true true true s
 
-def runWith (recheck revoke : Bool) (s : S) : List Ev → S
+def runWith (recheck revoke socketFence disconnectSucceeds : Bool) (s : S) : List Ev → S
   | [] => s
-  | e :: es => runWith recheck revoke (stepWith recheck revoke s e) es
+  | e :: es => runWith recheck revoke socketFence disconnectSucceeds
+      (stepWith recheck revoke socketFence disconnectSucceeds s e) es
 
-def run (locked : Bool) (s : S) (events : List Ev) : S := runWith locked true s events
+def run (locked : Bool) (s : S) (events : List Ev) : S := runWith locked true true true s events
 
 def merge : List Ev → List Ev → List (List Ev)
   | [], ys => [ys]
@@ -96,19 +103,22 @@ def init : S := initFor fun _ => .api
 def credentialsRevoked (s : S) : Bool :=
   !s.oldSessionAuthorized && !s.oldApiTokenAuthorized && !s.oldRealtimeAuthorized
 
-def safetyHolds (recheck revoke : Bool) : Bool := routeAssignments.all fun routes =>
+def safetyHolds (recheck revoke socketFence : Bool) : Bool := routeAssignments.all fun routes =>
   resetOrders.all fun events =>
-    let result := runWith recheck revoke (initFor routes) events
+    [false, true].all fun disconnectSucceeds =>
+    let result := runWith recheck revoke socketFence disconnectSucceeds (initFor routes) events
     result.changes ≤ 1 && (result.changes == 0 || (!valid result && credentialsRevoked result))
 
-theorem single_use_and_revocation : safetyHolds true true = true := by native_decide
+/-- Exhaustively checks the finite 48-execution domain documented above. -/
+theorem single_use_and_revocation : safetyHolds true true true = true := by native_decide
 theorem token_dies_with_the_change : orders.all (fun events => let r := run true init events; r.changes == 0 || !valid r) = true := by native_decide
 theorem validate_is_read_only : orders.all (fun events =>
   let without := events.filter (· != .validate)
   (run true init events).changes == (run true init without).changes &&
     (run true init events).generation == (run true init without).generation) = true := by native_decide
-theorem before_double_use : safetyHolds false true = false := by native_decide
-theorem before_credentials_survive : safetyHolds true false = false := by native_decide
+theorem before_double_use : safetyHolds false true true = false := by native_decide
+theorem before_credentials_survive : safetyHolds true false true = false := by native_decide
+theorem before_socket_fence : safetyHolds true true false = false := by native_decide
 
 end PasswordReset
 end SyrusModel

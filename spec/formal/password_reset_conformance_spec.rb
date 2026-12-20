@@ -37,23 +37,28 @@ RSpec.describe "PasswordReset model conformance", :ci_only, type: :request do
   class RecordingRemoteConnection
     attr_reader :disconnects
 
-    def initialize
+    def initialize(fail_disconnect:)
       @disconnects = []
       @mutex = Mutex.new
+      @fail_disconnect = fail_disconnect
     end
 
     def disconnect(reconnect:)
       @mutex.synchronize { @disconnects << reconnect }
+      raise "remote disconnect unavailable" if @fail_disconnect
     end
   end
 
-  ROUTE_ASSIGNMENTS.each do |routes|
-    it "permits one #{routes.map(&:name).join('/')} reset and revokes every old credential" do
+  ROUTE_ASSIGNMENTS.product([ false, true ]).each do |routes, fail_disconnect|
+    it "permits one #{routes.map(&:name).join('/')} reset and revokes every old credential when disconnect failure is #{fail_disconnect}" do
       user = Factories.user(email_address: "reset-conformance-#{SecureRandom.hex(6)}@example.com", password: "oldsecret")
       old_session = user.sessions.create!
       old_api_token = user.generate_api_token!
       token = user.password_reset_token
-      remote_connection = RecordingRemoteConnection.new
+      cable_connection = ApplicationCable::Connection.allocate
+      cable_connection.current_user = user
+      cable_connection.instance_variable_set(:@credential_password_digest, user.password_digest)
+      remote_connection = RecordingRemoteConnection.new(fail_disconnect:)
       remote_connections = instance_double(ActionCable::RemoteConnections)
       allow(ActionCable.server).to receive(:remote_connections).and_return(remote_connections)
       allow(remote_connections).to receive(:where).with(current_user: an_instance_of(User)).and_return(remote_connection)
@@ -82,6 +87,7 @@ RSpec.describe "PasswordReset model conformance", :ci_only, type: :request do
         expect(user.api_token).to be_nil
         expect(User.find_by(api_token: old_api_token)).to be_nil
         expect(remote_connection.disconnects).to eq([ false ])
+        expect(cable_connection.credentials_current?).to be(false)
 
         winners = 2.times.select do |index|
           User.authenticate_by(email_address: user.email_address, password: "newsecret-#{index}")
