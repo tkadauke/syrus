@@ -1,0 +1,17 @@
+{
+  "id": "plugin-missing-contribution-defaults",
+  "area": "plugin-host",
+  "title": "A missing contribution never silently selects a core default that changes behaviour",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Execution::Router local fallback; ChatShellCommandExecutor::Coding without a workload policy",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M14, NY15",
+  "notes": "The router authorizes the backend it picked and fails closed for the required chat workload (M14). Under required containment, Coding Mode ! commands are refused with an explanation, at the endpoint and at run time (NY15)."
+}

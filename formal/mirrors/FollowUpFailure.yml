@@ -1,0 +1,36 @@
+models:
+- model: FollowUpFailure.lean
+  mirrors:
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: fail!
+    sha: d94031b51415ef1c
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: job_has_pull_request?
+    sha: 5619fe0cb91d9e9d
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: no_changes_produced_failure?
+    sha: cbfae596c0e2c2c4
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: never_started_while_job_queued?
+    sha: 93e9d3a14f9bae4d
+  - path: app/services/workflows/ci_failure_not_reproduced.rb
+    owner: CiFailureNotReproduced
+    method: self.applies?
+    sha: 0454c9333e40d400
+  - path: app/services/workflows/ci_failure_not_reproduced.rb
+    owner: CiFailureNotReproduced
+    method: call
+    sha: 41857d0643c54dba
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: newer_active_workflow?
+    sha: d47fb0e1ccdbdceb
+  conformance:
+    mode: pending
+    note: A pure decision over (Job state, has PR, no changes, CI diversion, owns
+      lifecycle); a fixture over the model's full input table, each seeded as a Job
+      plus failed Workflow, would compare the Job state after fail! with `fail true`.

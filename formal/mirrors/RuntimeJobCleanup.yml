@@ -1,0 +1,82 @@
+models:
+- model: RuntimeJobCleanup.lean
+  conformance:
+    mode: fixture
+    oracle: runtime_job_cleanup
+    spec: spec/formal/runtime_job_cleanup_conformance_spec.rb
+    domain: The input's path names the startup, each interleaved with its Job turning
+      terminal and the Job's Runtime cleanup. path runtime_start is one runtime_start
+      from a one-off coworker Job's run, both guards in place (126 cases); path visual_review
+      is one VisualReviewRuntimeSession#start! with mark_running! (the model's visualReview
+      and vrGuarded, 35 cases). For runtime_start the spec runs each as real code
+      (RuntimeStartTool.call on its own thread with Operation#call's provider block
+      on another, and job.update! plus the enqueued RuntimeSessionJobCleanupJob in
+      a Fiber), paused at the model's step boundaries so every interleaving runs one
+      actor at a time; only the provider start_session and stop_session are stubs,
+      recording whether a provider resource runs. The repository checkout (ChatWorkspace
+      materialize/refresh, git) is stubbed, and the run's destination chat, which
+      the coworkers plugin contributes, comes from a direct run-context contributor.
+      The startup's first step is coarser than the code - the operation pre-check,
+      reconcile_expired! and begin_operation! run as one step after the session is
+      found or created - and the model's session reads stopped before the startup
+      begins where the code has already created it as starting, so the cleanup's recorded
+      provider-resource disposition is not compared. The session row lock serializing
+      two database connections, the Operation wait timeout and late finish, the cleanup's
+      stop timeout and a failing provider stop (retry), several sessions per Job,
+      restart/revalidation of a running session (lease required), and the counterexamples
+      (before_no_recheck_leaks, before_no_current_check_reports_running) are outside
+      the comparison. The cleanup's operation carries a deadline_at (stop timeout
+      plus a finalize margin), so a startup whose begin finds it active is refused
+      (AlreadyActive) as the model says; without one, Operation read the missing deadline
+      as elapsed and the startup began over the cleanup (20 cases), which this check
+      found. For visual_review the spec calls start! directly on its own thread for
+      the Job's run (its only caller, the visual-review step, is in the browser plugin,
+      which core specs do not drive) with a target that has no build or launch, so
+      the post-start build_or_reload/launch calls and their failures are outside the
+      comparison; the cleanup is the same real job.update! and enqueued RuntimeSessionJobCleanupJob
+      in a Fiber, with its read of the Job's sessions at c_mark (the cleanup job starting).
+      Only the provider is stubbed (capabilities, where the startup first pauses,
+      start_session and stop_session). The model's startup steps are coarser than
+      the code - v_create covers the capability validation and create!, and v_mark
+      covers mark_running!, the startup's own provider stop, the raise and mark_failed!
+      - and the model's further startup steps are no-ops on this path. A session start!
+      creates after the cleanup read the Job's sessions is never touched by that cleanup
+      and ends failed (9 cases); the model once finalized it as stopped, which this
+      check found. stop! (the step's own teardown) is outside the comparison.
+  mirrors:
+  - path: app/services/runtime_sessions/job_cleanup.rb
+    owner: JobCleanup
+    method: stop
+    sha: 479de0e0c2d05b46
+  - path: app/services/runtime_sessions/job_cleanup.rb
+    owner: JobCleanup
+    method: finalize
+    sha: df50fb2a0fbf065a
+  - path: app/services/mcp/tools/runtime_start_tool.rb
+    owner: RuntimeStartTool
+    method: call
+    sha: 4ce333a615fdb7c8
+  - path: app/services/mcp/tools/runtime_start_tool.rb
+    owner: RuntimeStartTool
+    method: ensure_runtime_job_active!
+    sha: baacc771a9d6188e
+  - path: app/services/runtime_sessions/operation.rb
+    owner: Operation
+    method: finish
+    sha: 0672af434b12d0af
+  - path: app/models/job.rb
+    owner: Job
+    method: enqueue_runtime_session_cleanup
+    sha: 70016059d513703f
+  - path: app/services/visual_review_runtime_session.rb
+    owner: VisualReviewRuntimeSession
+    method: start!
+    sha: 61f67f5095f902f3
+  - path: app/services/visual_review_runtime_session.rb
+    owner: VisualReviewRuntimeSession
+    method: mark_running!
+    sha: 8a9bf7ca3291da63
+  - path: app/services/visual_review_runtime_session.rb
+    owner: VisualReviewRuntimeSession
+    method: mark_failed!
+    sha: 7c49fd4f42d23737

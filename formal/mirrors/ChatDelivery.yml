@@ -1,0 +1,28 @@
+models:
+- model: ChatDelivery.lean
+  mirrors:
+  - path: app/services/app_events.rb
+    owner: AppEvents
+    method: self.broadcast_chat_resource
+    sha: ed6070288ea9e574
+  - path: app/channels/chat_channel.rb
+    owner: ChatChannel
+    method: subscribed
+    sha: 5c65a8d0f5c8f29a
+  - path: app/channels/chat_channel.rb
+    owner: ChatChannel
+    method: self.stream_name
+    sha: 2be76ced3dc9eb15
+  - path: app/models/user.rb
+    owner: User
+    method: accessible_chat_sessions
+    sha: 821f797d0559e33f
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: add_owner_participant
+    sha: 63c61d073cb714d7
+  conformance:
+    mode: pending
+    note: A pure decision per user over (participant, share target, subscribed). A
+      fixture could compare, for each small world of users, the set ChatChannel#subscribed
+      accepts and broadcast_chat_resource streams to against recipient/authorized.

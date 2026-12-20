@@ -1,0 +1,20 @@
+models:
+- model: SupersededWork.lean
+  mirrors:
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_superseded_active_runtime_work
+    sha: 34c9346f415bd2c9
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: waiting_behind_job_lock?
+    sha: fbc06410ab584916
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: patient_rebase_waiting_for_active_workflow?
+    sha: 1a6907fc6c50b5d0
+  conformance:
+    mode: pending
+    note: A pure decision over one Job's ordered active Workflows (running, waiting);
+      simulator scenarios with a running Workflow plus queued ChatFeedback/Rebase/StackRebase
+      Workflows could compare the flagged Workflows with after.

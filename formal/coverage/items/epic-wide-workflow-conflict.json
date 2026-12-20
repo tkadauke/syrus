@@ -1,0 +1,24 @@
+{
+  "id": "epic-wide-workflow-conflict",
+  "area": "epics",
+  "title": "An Epic-wide Workflow runs alongside other Workflows in the same Epic",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "epic_workflow_conflict"
+  ],
+  "classifiers": [
+    "classify_epic_workflow_conflicts"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "StepDispatcher.start_workflow -> EpicWorkflowLock.blocking_workflow_for (step_dispatcher.rb:66-84) only checks other Epic-wide workflows, not under an Epic lock",
+  "prod_applied": 6,
+  "prod_skipped": 0,
+  "simulator": [
+    "urgent_landing_preempts_blocked_epic_train",
+    "epic_merge_train_after_approval_events"
+  ],
+  "status": "done",
+  "done_by": "EpicWide.lean · F30 (NY2) · F34",
+  "notes": "Decided NY2: neither side preempts. Members wait while Epic-wide work is queued or running; Epic-wide work waits while any member is running (not merely queued -- that reading deadlocks, EpicWide.naive_deadlocks). Proved by exhaustive check over 6-op interleavings: exclusive and deadlock-free; a queued Epic-wide Workflow blocks new member starts, so it cannot be starved. Correction (F34): the earlier note said the reconciler's conflict cancellation was then only a race backstop. It was not -- ConflictDetector cancelled every active member, queued or running, even under a queued keeper, so it cancelled exactly the waits F30 introduced (production: 11 of 13 applied cancellations hit members that had never started). Now a member conflicts only when it runs alongside a running keeper; the executor re-checks the same rule under the lock (EpicWide.recon_after_agrees / recon_after_restores_exclusive)."
+}

@@ -1,0 +1,32 @@
+models:
+- model: QueueOrder.lean
+  mirrors:
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: try_land!
+    sha: 5ddbe82a2ce2a41e
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: call
+    sha: aef307762d36e613
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: earlier_eligible_unit_for?
+    sha: b099690407cffe71
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: entries
+    sha: de59f64cca736b0f
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: ordered_queue
+    sha: c9c24841ff30b7de
+  - path: app/services/landing_queue_processor.rb
+    owner: Entry
+    method: eligible?
+    sha: 44b11098ec47a001
+  conformance:
+    mode: pending
+    note: Simulator scenarios with several approved units in one landing slot, some
+      blocked, would record which unit each door lands and compare with firstEligible
+      / tryLandAfter over the queue's eligibility vector.

@@ -1,0 +1,29 @@
+models:
+- model: EdgeReadiness.lean
+  mirrors:
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.deferred_phase_handoff_ready?
+    sha: 378e343cd7054e50
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.handed_off_predecessor?
+    sha: ca77b8668f3c0440
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.completed_predecessor?
+    sha: 960f1560e0e06f0b
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.superseded_review_cancellation?
+    sha: 1106f79705c62a5b
+  - path: app/models/step.rb
+    owner: Step
+    method: dependencies_settled?
+    sha: 47d2f6dbb74fc868
+  conformance:
+    mode: pending
+    note: Two pure predicates over a queued Step's dependency and predecessor states,
+      the superseded-review flag and the collector kind. A fixture over small dependency
+      lists could compare handoffReady and settled against deferred_phase_handoff_ready?
+      and dependencies_settled? (without settled_step).

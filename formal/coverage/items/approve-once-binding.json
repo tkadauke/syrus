@@ -1,0 +1,17 @@
+{
+  "id": "approve-once-binding",
+  "area": "plugin-host",
+  "title": "Approving a call once authorizes that call's effect and nothing else",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "done_by": "M127 (InvocationBinding.lean)",
+  "notes": "approval_binds: an operation-scoped approve-once lease admits only calls with the approved call's effect, given Sensitive (every effect-changing argument changes the fingerprint) and Separated (one tool per operation on its fingerprints). Conformance fixture invocation_binding over the real LeaseAuthorizer (32 cases); both premises checked over McpToolRegistry. Sensitive holds except request_workflow_outcome_override's audit text (by design). Separated fails once: the coworker list_chats and read_chat_messages share chats.read_shared/access_scoped_chats@v1, so a lease approved for one admits the other on equal arguments (before_shared_operation_crosses): NY61."
+}

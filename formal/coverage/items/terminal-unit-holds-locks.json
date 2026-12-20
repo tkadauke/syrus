@@ -1,0 +1,24 @@
+{
+  "id": "terminal-unit-holds-locks",
+  "area": "ownership",
+  "title": "A finished WorkUnit still holds locks, blocking all future work on that key",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "terminal_work_unit_active_locks"
+  ],
+  "classifiers": [
+    "classify_terminal_work_units_with_active_locks"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "legacy rows; mark_terminal!/preempt! release in the same transaction today; update_columns resurrection paths (history #8)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "terminal_work_unit_active_lock"
+  ],
+  "status": "done",
+  "done_by": "model round 1 (Proofs.lean inv_no_terminal_locks) · M39",
+  "notes": "Inv proves no terminal unit holds locks under modelled transitions; update_columns writers outside the model are not covered. M39: no production writer bypasses mark_terminal!/preempt!; pinned by an architecture spec.",
+  "expected": "never"
+}

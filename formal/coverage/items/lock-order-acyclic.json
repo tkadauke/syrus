@@ -1,0 +1,17 @@
+{
+  "id": "lock-order-acyclic",
+  "area": "concurrency",
+  "title": "All code takes row locks in one global order, so lock cycles cannot deadlock",
+  "kind": "history",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RunJob: Run -> Workflow/Step -> WorkUnit -> Job; RetryFailedStepEnqueuer#call: Job -> Step/Run; LandingQueueProcessor#land: Job -> WorkUnit",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M25, F110 (NY25), F130 (NY40)",
+  "notes": "Production (7 days, read-only): no InnoDB deadlocks; 33 lock-wait timeouts (>50 s) clustering on two hot rows -- the Workflow row (create_run_and_enqueue waiting, 5 sampled) and the user row (AppEvents.next_sequence, every app broadcast increments users.app_event_sequence). A known Job/Workflow order inversion (retry: Job→Workflow; WorkflowCancellation: Workflow→Job) exists but did not fire. Suspected long holder: GraderFanoutAdmission.synchronize holding the instance-wide AppSetting lock while creating ~80 grader Runs. Lead L2 in FINDINGS; holders not yet proven. M25: full audit; observed graph has cycles (Job↔Workflow, Run↔Job, Run↔Workflow, Epic↔Job). LockOrder.lean proves the cycles and that a proposed global order needs exactly four edge kinds flipped (NY25). NY40: the order is now the hierarchy and is enforced on every code path the suite exercises, writes included; one total order has no cycles. The production lock-wait note above (hot Workflow and User rows) is contention, not a cycle, and stays a lead."
+}

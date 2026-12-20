@@ -1,0 +1,21 @@
+{
+  "id": "stale-agent-blocked-workflow",
+  "area": "start-blocks",
+  "title": "A Workflow the agent said it cannot proceed with has been blocked for a long time",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "stale_agent_blocked_workflow"
+  ],
+  "classifiers": [
+    "classify_workflows"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "cannot_proceed artifact awaiting the operator",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "by-design",
+  "done_by": null,
+  "notes": "Operator wait; exclude from safety proofs."
+}

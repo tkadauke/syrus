@@ -1,0 +1,19 @@
+{
+  "id": "auto-retry-backoff-partial-locks",
+  "area": "ownership",
+  "title": "AutoRetryBackoff blocks a failed unit and accepts a partial lock set",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "n/a",
+  "safety_or_liveness": "safety",
+  "producer": "app/services/auto_retry_backoff.rb:12-77 (ensure_locks! returns true if any lock is active)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "auto_retry_budget_exhausts"
+  ],
+  "status": "by-design",
+  "done_by": "D2",
+  "notes": "Every resume path re-runs ensure_active_locks!, so the partial set is completed before the unit runs."
+}

@@ -1,4 +1,5 @@
 require "rails_helper"
+require Rails.root.join("lib/syrus/formal_coverage")
 
 # The invariant monitor runs the proved-unreachable alarm (formal/INTEGRATION.md,
 # layer 4) on its schedule, so a state the Lean models prove impossible opens
@@ -6,7 +7,7 @@ require "rails_helper"
 RSpec.describe Invariants::ProvedUnreachable do
   let(:now) { Time.zone.parse("2026-12-17 12:00:00") }
   let(:coverage) do
-    items = JSON.parse(Rails.root.join("formal/coverage/coverage.json").read).fetch("items")
+    items = Syrus::FormalCoverage.load(Rails.root.join("formal/coverage")).fetch("items")
     items.find { |item| item["expected"] == "never" && Array(item["issue_kinds"]).any? }
   end
   let(:kind) { coverage.fetch("issue_kinds").first }

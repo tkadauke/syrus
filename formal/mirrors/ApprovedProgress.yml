@@ -1,0 +1,41 @@
+models:
+- model: ApprovedProgress.lean
+  mirrors:
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: rebase_slot_wait_reason
+    sha: 45219634c756add3
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: mergeability_admits_landing?
+    sha: 90bd2f5ff85ecf04
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: land
+    sha: e662205cf94bf8ed
+  - path: app/jobs/auto_retry_job.rb
+    owner: AutoRetryJob
+    method: skip_if_failure_no_longer_retryable
+    sha: 3fbad03f43d29074
+  - path: app/services/work_engine/repair_planner.rb
+    owner: BranchDivergedPrOpen
+    method: plan
+    sha: 6ca9a5286696ff0d
+  conformance:
+    mode: simulator
+    oracle: approved_progress
+    spec: spec/formal/simulator_conformance_spec.rb
+    domain: 'Exported at every simulation tick for each approved Job that is not an
+      external PR (rebase_slot_wait_reason has nothing to say about one). needs_rebase
+      is github_mergeable_state behind or dirty; own and others are the states of
+      the repository''s active (queued, blocked, running) rebase and stack_rebase
+      WorkUnits with a Workflow, split by whether the Workflow is the Job''s, a runnable
+      one standing for the Job''s own; blocker is a blockage_for reason other than
+      the rebase-slot wait and other than active_workflow when the Job has its own
+      rebase unit. The Ruby''s decision is whether blockage_for names a reason and
+      whether it is waiting_rebase_slot. Landing lanes are not exported: blockage_for
+      does not read them, and SlotCapacity''s sampled fixture covers the lane-free
+      count. The planned-retry half of the model (AutoRetryJob''s recheck) is not
+      part of this check. The scenarios reach blockers, own rebases running, queued
+      and blocked, and the rebase-slot wait; three paused rebases of other Jobs beside
+      a Job that needs a rebase (the incident) only with the Job''s own rebase running.'

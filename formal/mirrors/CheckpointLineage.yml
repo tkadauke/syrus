@@ -1,0 +1,20 @@
+models:
+- model: CheckpointLineage.lean
+  mirrors:
+  - path: app/services/run_checkpoint_resume.rb
+    owner: RunCheckpointResume
+    method: source_workflow
+    sha: 39595d5513360c6e
+  - path: app/services/run_checkpoint_resume.rb
+    owner: RunCheckpointResume
+    method: safe_failed_step?
+    sha: 9c432094e30e85f0
+  - path: app/services/run_checkpoint_resume.rb
+    owner: RunCheckpointResume
+    method: checkpoint_before
+    sha: 6e1b0e8f2c121d00
+  conformance:
+    mode: pending
+    note: A pure choice over a Job's ordered attempts (failed, resumable); a fixture
+      of short attempt lists seeded as Workflows with or without a published checkpoint
+      would compare source_workflow with `after`.

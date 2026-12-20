@@ -1,0 +1,28 @@
+models:
+- model: ApprovalPaths.lean
+  mirrors:
+  - path: app/models/job.rb
+    owner: Job
+    method: approve!
+    sha: 4c863c77e6f35433
+  - path: app/models/job.rb
+    owner: Job
+    method: record_github_review_approval!
+    sha: a6c9a27187b75842
+  - path: app/services/jobs/approval_command.rb
+    owner: ApprovalCommand
+    method: persist
+    sha: 05dd9b6ca47d6eaf
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: react_to_upstream_pr_reviews_multi
+    sha: 2671f2ff083ae15a
+  - path: app/models/job.rb
+    owner: Job
+    method: strict_epic_dependencies_satisfied_for_approval?
+    sha: d25dadb22c6b43b8
+  conformance:
+    mode: pending
+    note: A pure decision over (Job state, runtime/feedback/check activity) per approval
+      entry point; a fixture driving each entry point over every lifecycle state with
+      and without active runtime work would compare the resulting state with `approve`.

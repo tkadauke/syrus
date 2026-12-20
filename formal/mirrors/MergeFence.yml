@@ -1,0 +1,25 @@
+models:
+- model: MergeFence.lean
+  mirrors:
+  - path: app/services/steps/base.rb
+    owner: Base
+    method: ensure_run_still_active!
+    sha: 78f27373e40ae88e
+  - path: app/services/steps/auto_merge.rb
+    owner: AutoMerge
+    method: merge_pull_request
+    sha: 671fa98fb125f18a
+  - path: app/services/steps/external_pr_merge.rb
+    owner: ExternalPrMerge
+    method: merge_pull_request
+    sha: ae0e78c93ea45ded
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: merge_integration_pr
+    sha: 9160f08b8f4aabb2
+  conformance:
+    mode: pending
+    note: An interleaving of the landing step's actions with an external cancel; simulator
+      scenarios that cancel the Run at each phase boundary (with GitHub stubbed) would
+      check no merge request is made after the cancel, except in the final re-check-to-request
+      gap.

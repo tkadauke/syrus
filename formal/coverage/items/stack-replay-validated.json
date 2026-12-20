@@ -1,0 +1,19 @@
+{
+  "id": "stack-replay-validated",
+  "area": "landing",
+  "title": "A stacked child is never published from a replay that failed post-rebase validation",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "StackBaseFreshness#ensure_fresh! / #validate_or_restore!, Steps::PrOpen#recover_validated_head_dropped_from_publication!",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "stack_child_publication_keeps_validated_head"
+  ],
+  "status": "done",
+  "done_by": "StackReplayRestore.published_validated, without_restore_publishes_unvalidated",
+  "notes": "Main restores the pre-rebase head when post-rebase validation fails or raises; before, the in-place rerun found the rebased tree on the live parent and published it unvalidated. Modelled as trees carrying their parent version and a validated flag; with the restore every checked-out and published tree is validated for any sequence of passes (M90)."
+}

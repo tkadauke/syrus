@@ -1,0 +1,24 @@
+models:
+- model: EffectHealth.lean
+  mirrors:
+  - path: lib/syrus/installer.rb
+    owner: Installer
+    method: enabled_plugin_names
+    sha: abfef5a59ffd9637
+  - path: lib/syrus/installer.rb
+    owner: Installer
+    method: install?
+    sha: d81a28e371c5ff21
+  - path: lib/syrus/plugin_health.rb
+    owner: PluginHealth
+    method: registrations_healthy?
+    sha: 481645d01411889b
+  - path: lib/syrus/plugin_registry.rb
+    owner: PluginRegistry
+    method: providers_for
+    sha: 53083dd97106c4db
+  conformance:
+    mode: pending
+    note: A pure decision over (dependency graph, enabled set, broken set); a fixture
+      over small plugin graphs comparing Installer.enabled_plugin_names with the plugins
+      PluginRegistry.providers_for hands out would cover effectAfter and providerCallable.

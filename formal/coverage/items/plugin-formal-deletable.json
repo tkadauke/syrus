@@ -1,0 +1,17 @@
+{
+  "id": "plugin-formal-deletable",
+  "area": "plugin-host",
+  "title": "A plugin's formal models, mirrors and coverage leave with the plugin",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "plugin models and mirrors kept in core formal/",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "formal/PLUGINS.md pilot",
+  "notes": "Each plugin keeps its models in its own Lake package under plugins/<name>/formal/, with its own mirrors.yml and coverage.json, found by plugin discovery rather than listed. plugin_formal_packages_spec keeps core formal/ free of plugin references and each plugin's models inside the plugin and its hard dependencies. local_backups moved there; a tree without it passed lake build, bin/formal-mirrors and the coverage build. NY53 and NY54 settle what plugin mirrors may name and whether third-party plugins are checked."
+}

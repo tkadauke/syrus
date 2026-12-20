@@ -105,7 +105,7 @@ RSpec.describe "Formal conformance declarations" do
   it "claims every committed fixture exactly once, in its own package" do
     claims = declared.filter_map { |entry| entry.fixture_path }
     duplicated = claims.tally.select { |_, count| count > 1 }.keys
-    unclaimed = Syrus::FormalMirrors.manifests(root).flat_map do |manifest|
+    unclaimed = Syrus::FormalMirrors.manifests(root).uniq(&:fixtures_dir).flat_map do |manifest|
       root.glob("#{manifest.fixtures_dir}/*.json").map { |path| path.relative_path_from(root).to_s }
     end - claims
 
@@ -116,12 +116,13 @@ RSpec.describe "Formal conformance declarations" do
   # FormalConformance finds fixtures through mirrors.yml, regenerate-fixtures
   # through the lakefiles; a package with an oracle but no manifest would have
   # fixtures no spec can see.
-  it "gives every package that builds an oracle a mirrors.yml" do
+  it "gives every package that builds an oracle mirror manifests" do
     packages = [ [ root.join("formal"), "syrus_oracle" ] ] +
       Syrus::FormalMirrors.plugin_directories(root).map { |directory| [ directory.join("formal"), "#{directory.basename}_oracle" ] }
     missing = packages.select do |package, exe|
       lakefile = package.join("lakefile.toml")
-      lakefile.file? && lakefile.read.match?(/^name = "#{Regexp.escape(exe)}"$/) && !package.join("mirrors.yml").file?
+      lakefile.file? && lakefile.read.match?(/^name = "#{Regexp.escape(exe)}"$/) &&
+        !package.join("mirrors.yml").file? && Dir.glob(package.join("mirrors/*.yml")).empty?
     end
     expect(missing.map { |package, _| package.relative_path_from(root).to_s }).to be_empty
   end

@@ -1,0 +1,74 @@
+models:
+- model: Kernel/Reconcile.lean
+  mirrors:
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_terminal_workflows_with_active_descendants
+    sha: 2485eeced33ba663
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_active_runs_on_terminal_steps
+    sha: bb6b4fb41c3419bf
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_active_work_units_with_terminal_workflow_locks
+    sha: ccd45c3d28a415b4
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_terminal_work_units_with_active_locks
+    sha: c9ad05b6555b2ce6
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelTerminalWorkflowActiveDescendants
+    method: perform
+    sha: 6db959c0eeea57d4
+  - path: app/services/work_engine/repair_executor.rb
+    owner: SkipObsoleteRun
+    method: perform
+    sha: 6d0e91a3fc1a5cfc
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ReleaseTerminalWorkUnitLocks
+    method: perform
+    sha: 5fb08cb29e766add
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: stale_terminal_steps
+    sha: da672ff4d265b319
+  - path: app/services/work_units/terminal_workflow_sync.rb
+    owner: TerminalWorkflowSync
+    method: sync_work_unit_from_terminal_workflow
+    sha: 6b2924751230ef31
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: cancel_active_descendants!
+    sha: c6285c303cc74e5c
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: cancel_stale_terminal_descendants!
+    sha: 0fdf5a23032cae72
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: preserve_publication_failure_during_terminal_cleanup?
+    sha: 8662c44da300c056
+  - path: app/models/run.rb
+    owner: Run
+    method: cancel_columns_if_active!
+    sha: 5ce1675589256bab
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: blocked_workflow_holds_its_job?
+    sha: 8c56149aef04253b
+  - path: app/services/work_engine/canonical_world.rb
+    owner: CanonicalWorld
+    method: export
+    sha: 195b04c45f4dc259
+  conformance:
+    mode: simulator
+    oracle: kernel.reconcile
+    spec: spec/services/work_engine/lean_oracle_conformance_spec.rb
+    domain: Every WorkEngine simulation scenario, at its start and after every tick,
+      is exported in the kernel's canonical schema (WorkEngine::CanonicalWorld) and
+      diagnosed by both WorkEngine::Reconciler and the kernel.reconcile oracle; both
+      diagnoses are projected onto the targets the kernel models (spec/support/lean_oracle.rb)
+      and must agree. Issue kinds the kernel does not model are projected away, and
+      worlds the scenarios never reach (for example a failed Workflow's still-active
+      publication Step) are not compared.

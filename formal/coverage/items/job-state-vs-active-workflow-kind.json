@@ -1,0 +1,26 @@
+{
+  "id": "job-state-vs-active-workflow-kind",
+  "area": "job-state",
+  "title": "A Job in a non-running state (implemented, failed, triaging, backlog) still has an active Workflow",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "job_workflow_state_drift",
+    "failed_job_active_repair_work"
+  ],
+  "classifiers": [
+    "classify_job_workflow_drift",
+    "classify_failed_jobs_with_active_repair_work"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Job transitions made while a workflow is active (Job#unapprove, fail_landing, mark_failed by an older workflow) do not cancel or adopt it; JobLifecyclePropagation#start! silent guards",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "ci_failure_repair",
+    "pr_review_feedback_repair"
+  ],
+  "status": "done",
+  "done_by": "F89",
+  "notes": "Needs a declared table of legal (job state, active workflow kind) pairs; failed_job_active_repair_work is the legal 'repair in flight on a failed Job' entry of that table (info only). F89: the legal-pair table is start propagation itself; the classifier reported implemented + non-approval-blocking (rebase) as drift. Fixed; proved in LegalJobWorkflowPairs.lean."
+}

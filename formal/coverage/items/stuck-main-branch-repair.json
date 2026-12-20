@@ -1,0 +1,23 @@
+{
+  "id": "stuck-main-branch-repair",
+  "area": "infrastructure-jobs",
+  "title": "The Job repairing a broken main branch is not progressing",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "stuck_main_branch_repair_job"
+  ],
+  "classifiers": [
+    "classify_stuck_main_branch_repair_jobs"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "MainHealthChangedService#stuck_blocking_repair_job",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "main_branch_break_then_heal"
+  ],
+  "status": "by-design",
+  "done_by": null,
+  "notes": "A judgement call for the operator, not a structural predicate."
+}

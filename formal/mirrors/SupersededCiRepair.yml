@@ -1,0 +1,26 @@
+models:
+- model: SupersededCiRepair.lean
+  conformance:
+    mode: fixture
+    oracle: superseded_ci_repair
+    spec: spec/formal/superseded_ci_repair_conformance_spec.rb
+    domain: 'superseded is whether main moved past the repair''s base: the Job''s
+      recorded base differs from it, or main health graded another head since the
+      repair began waiting. The spec drives the first. The model''s branch_behind_base
+      means the branch is still behind; Ruby re-checks commits_behind_base and keeps
+      the repair once the branch caught up, which the gate then re-blocks or passes.
+      A nil base and a kind the gate does not record are both kept, as for the model''s
+      base_sha_unknown and other blocks.'
+  mirrors:
+  - path: app/services/work_engine/repair_executor.rb
+    owner: CancelSupersededCiRepair
+    method: perform
+    sha: 7fb8c0eb58db138b
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: superseded_ci_repair_start_block?
+    sha: 59ba9ff6fae76652
+  - path: app/services/work_units/gates/ci_repair_safety.rb
+    owner: CiRepairSafety
+    method: self.moot_block?
+    sha: 20fa67127d5bc5d5

@@ -1,0 +1,21 @@
+{
+  "id": "workspace-prune-risk",
+  "area": "workspaces",
+  "title": "A failed Workflow's workspace is about to be pruned",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "workflow_workspace_prune_risk"
+  ],
+  "classifiers": [
+    "classify_workspace_prune_risks"
+  ],
+  "class": "b",
+  "safety_or_liveness": "liveness",
+  "producer": "retention timer on failed, uncleaned workflows",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "by-design",
+  "done_by": null,
+  "notes": "Time-based warning; workspace cleanup only on Workflow terminal (never in a Step ensure) is the related promise."
+}

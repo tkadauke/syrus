@@ -1,0 +1,23 @@
+{
+  "id": "in-place-retry-reconciled-away",
+  "area": "retries",
+  "title": "A Step waiting on an in-place git_transport_transient retry is reconciled to failed during its backoff",
+  "kind": "property",
+  "issue_kinds": [
+    "running_step_with_terminal_runs"
+  ],
+  "classifiers": [
+    "classify_active_steps_with_terminal_runs"
+  ],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "Runs::LifecyclePropagation#scheduled_in_place_step_retry? for IN_PLACE_STEP_CLASSIFICATIONS (runs/lifecycle_propagation.rb:85-133); reconciler exempts only worker_died (pending_worker_died_step_retry?, reconciler.rb ~3596)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "worker_died_retries_once"
+  ],
+  "status": "done",
+  "done_by": "F18, F191",
+  "notes": "Confirmed in production: a merge train's grader burst failed with git_transport_transient, each Run scheduled an in-place step retry (5 min backoff) and left its Step running; the reconciler failed 12 of those Steps within a minute (another train had 33 such failures), because only worker_died retries were exempt. Fixed: AutoRetryAttempt.pending_in_place_step_retry_for? covers every IN_PLACE_STEP_CLASSIFICATIONS entry; the classifier and the reconcile_step_from_terminal_run executor both use it. Agreement.lean: terminal_before_not_actionable / terminal_after_actionable / terminal_after_complete. F191 (2026-11-30): twenty production plans in 16 h were all propagation races (skipped as 'Step is succeeded'); the classifier now waits for the last Run's finish to age past the grace."
+}

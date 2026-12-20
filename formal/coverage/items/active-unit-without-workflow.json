@@ -1,0 +1,24 @@
+{
+  "id": "active-unit-without-workflow",
+  "area": "ownership",
+  "title": "An active WorkUnit has no Workflow, so it cannot run but may hold locks",
+  "kind": "issue_kind",
+  "issue_kinds": [
+    "active_work_unit_without_workflow"
+  ],
+  "classifiers": [
+    "classify_active_work_units_without_workflows"
+  ],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "WorkUnits::Launcher creates the unit and attaches the workflow in separate steps; a failure between them, or a WorkflowCancellation that nils the workflow",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "active_work_unit_without_workflow"
+  ],
+  "status": "done",
+  "done_by": "by construction · work_unit_workflow_ownership_spec",
+  "notes": "The repair (cancelWithoutWorkflow) is proved invariant-preserving; prevention (launch atomically attaches a workflow) is not proved. Prevention holds by construction: Launcher#instantiate creates the unit, its locks and its Workflow in one WorkIntent.transaction (a raising template rolls the unit back), nothing in the app destroys a Workflow or nils a unit's workflow, and the architecture spec confines WorkUnit creation to the launcher.",
+  "expected": "never"
+}

@@ -1,0 +1,46 @@
+models:
+- model: InvocationBinding.lean
+  conformance:
+    mode: fixture
+    oracle: invocation_binding
+    spec: spec/formal/invocation_binding_conformance_spec.rb
+    domain: 'Each case issues a real approve-once lease (AuthorityGrant, duration
+      invocation, operation-scoped or family-wide) for one call of a synthetic capability
+      and asks LeaseAuthorizer about another: the same or a second operation of the
+      capability, equal or different arguments, effects within or beyond the lease.
+      A different tool is a second descriptor with the same operation, since LeaseAuthorizer
+      is never told the tool. The registry premises Sensitive and Separated are checked
+      over McpToolRegistry by spec/formal/invocation_binding_registry_spec.rb.'
+  mirrors:
+  - path: app/services/permissions/invocation_fingerprint.rb
+    owner: InvocationFingerprint
+    method: self.call
+    sha: e74c33c8b436afec
+  - path: app/services/permissions/invocation_fingerprint.rb
+    owner: InvocationFingerprint
+    method: self.identity
+    sha: c2d5516ab6415623
+  - path: app/services/permissions/canonical_json.rb
+    owner: CanonicalJson
+    method: value
+    sha: c9ef9d87f385ae2a
+  - path: app/services/permissions/capability_descriptor.rb
+    owner: CapabilityDescriptor
+    method: normalize_fingerprint
+    sha: 35bf4cab8f20e9f8
+  - path: app/services/permissions/lease_authorizer.rb
+    owner: LeaseAuthorizer
+    method: decision_and_lease
+    sha: 383032468e66a12b
+  - path: app/models/permission_lease.rb
+    owner: PermissionLease
+    method: available?
+    sha: 48d4a570cbe656e2
+  - path: app/models/permission_lease/duration.rb
+    owner: Invocation
+    method: available?
+    sha: 8cee00f78d060ca3
+  - path: app/services/permissions/authority_grant.rb
+    owner: Invocation
+    method: persist!
+    sha: 5a82c42e64c6986d
