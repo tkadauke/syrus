@@ -318,6 +318,40 @@ RSpec.describe LocalBackups::Recovery do
       end
     end
 
+    it "re-enters verified maintenance before reporting a failed resume" do
+      Dir.mktmpdir do |directory|
+        root = Pathname.new(directory)
+        options, _database, _objects, marker, = restore_options(root, create_restore_bundle(root))
+        resumed = root.join("service-resumed")
+        options[:commands] = options[:commands].merge(
+          enter: "rm -f #{Shellwords.escape(resumed.to_s)}",
+          resume: "touch #{Shellwords.escape(resumed.to_s)}; false"
+        )
+
+        expect { described_class.new(**options).call }.to raise_error(LocalBackups::Recovery::Error, /service resume failed/)
+        expect(resumed).not_to exist
+        expect(marker).to exist
+      end
+    end
+
+    it "re-enters verified maintenance before reporting marker-removal failure" do
+      Dir.mktmpdir do |directory|
+        root = Pathname.new(directory)
+        options, _database, _objects, marker, = restore_options(root, create_restore_bundle(root))
+        resumed = root.join("service-resumed")
+        options[:commands] = options[:commands].merge(
+          enter: "rm -f #{Shellwords.escape(resumed.to_s)}",
+          resume: "touch #{Shellwords.escape(resumed.to_s)}"
+        )
+        allow(FileUtils).to receive(:rm_f).and_call_original
+        allow(FileUtils).to receive(:rm_f).with(marker).and_raise(Errno::EACCES, marker.to_s)
+
+        expect { described_class.new(**options).call }.to raise_error(Errno::EACCES)
+        expect(resumed).not_to exist
+        expect(marker).to exist
+      end
+    end
+
     it "requires an explicit break-glass confirmation when no safety backup can be made" do
       Dir.mktmpdir do |directory|
         root = Pathname.new(directory)

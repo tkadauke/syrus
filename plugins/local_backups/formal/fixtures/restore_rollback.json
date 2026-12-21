@@ -28,7 +28,7 @@
   {"input":{"database_succeeds":true,"objects_succeed":true,"post_succeeds":false,"resume_side_effect":false,"resume_succeeds":true},"output":{"failed":true,"resumed":false,"rollback":["objects","database"]}},
   {"input":{"database_succeeds":true,"objects_succeed":true,"post_succeeds":false,"resume_side_effect":true,"resume_succeeds":true},"output":{"failed":true,"resumed":false,"rollback":["objects","database"]}},
   {"input":{"database_succeeds":true,"objects_succeed":true,"post_succeeds":true,"resume_side_effect":false,"resume_succeeds":false},"output":{"failed":true,"resumed":false,"rollback":["objects","database"]}},
-  {"input":{"database_succeeds":true,"objects_succeed":true,"post_succeeds":true,"resume_side_effect":true,"resume_succeeds":false},"output":{"failed":true,"resumed":true,"rollback":["objects","database"]}},
+  {"input":{"database_succeeds":true,"objects_succeed":true,"post_succeeds":true,"resume_side_effect":true,"resume_succeeds":false},"output":{"failed":true,"resumed":false,"rollback":["objects","database"]}},
   {"input":{"database_succeeds":true,"objects_succeed":true,"post_succeeds":true,"resume_side_effect":false,"resume_succeeds":true},"output":{"failed":false,"resumed":false,"rollback":[]}},
   {"input":{"database_succeeds":true,"objects_succeed":true,"post_succeeds":true,"resume_side_effect":true,"resume_succeeds":true},"output":{"failed":false,"resumed":true,"rollback":[]}}
 ]}

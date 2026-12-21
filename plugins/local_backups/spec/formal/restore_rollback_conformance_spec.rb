@@ -52,7 +52,8 @@ RSpec.describe "RestoreRollback model conformance" do
         resume_parts << "touch #{Shellwords.escape(resumed.to_s)}" if example.fetch("resume_side_effect")
         resume_parts << (example.fetch("resume_succeeds") ? "true" : "false")
         commands = {
-          enter: "touch #{Shellwords.escape(marker.to_s)}", drain: "true", verify_drained: "true",
+          enter: "touch #{Shellwords.escape(marker.to_s)}; rm -f #{Shellwords.escape(resumed.to_s)}",
+          drain: "true", verify_drained: "true",
           safety_backup: nil,
           rebuild: post_command, reconcile: "true", health_check: "true",
           resume: resume_parts.join("; ")

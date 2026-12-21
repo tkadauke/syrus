@@ -393,6 +393,22 @@ module LocalBackups
       def leave!(resume_command)
         @command.run!("service resume", resume_command)
         FileUtils.rm_f(marker)
+      rescue StandardError => resume_error
+        reinstate_after_resume_failure!
+        raise resume_error
+      end
+
+      private
+
+      def reinstate_after_resume_failure!
+        loop do
+          @command.run!("maintenance re-entry", @enter_command)
+          @command.run!("worker re-drain", @drain_command)
+          @command.run!("mutating-process re-verification", @verify_command)
+          return
+        rescue StandardError
+          sleep 1
+        end
       end
     end
 

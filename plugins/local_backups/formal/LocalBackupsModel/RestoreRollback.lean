@@ -47,33 +47,39 @@ structure Result where
   rollback : List String
   deriving DecidableEq, Repr
 
-/-- Ruby trusts the resume command's exit status, but a command's service side
-effect can occur before it returns failure. -/
-def restore (steps : List Promotion) (postSucceeds resumeSucceeds resumeSideEffect : Bool) : Result :=
+/-- The behavior before maintenance re-entry was added. -/
+def restoreBefore (steps : List Promotion) (postSucceeds resumeSucceeds resumeSideEffect : Bool) : Result :=
   let promoted := promote steps
   let resumeAttempted := promoted.completed && postSucceeds
   let succeeded := resumeAttempted && resumeSucceeds
   ⟨!succeeded, resumeAttempted && resumeSideEffect, promoted.journal⟩
 
+/-- Repaired Ruby does not return a resume failure until maintenance entry,
+drain, and verification have succeeded again.  Thus a resume side effect
+remains observable after return only when the resume command succeeded. -/
+def restore (steps : List Promotion) (postSucceeds resumeSucceeds resumeSideEffect : Bool) : Result :=
+  let promoted := promote steps
+  let resumeAttempted := promoted.completed && postSucceeds
+  let succeeded := resumeAttempted && resumeSucceeds
+  ⟨!succeeded, succeeded && resumeSideEffect, promoted.journal⟩
+
 /-- The unfixed Ruby has the reported violation: the resume command makes
 service live, then returns failure, so restore fails on promoted state. -/
 theorem before_failed_resume_can_have_resumed :
-    let result := restore [⟨"database", true⟩, ⟨"objects", true⟩] true false true
+    let result := restoreBefore [⟨"database", true⟩, ⟨"objects", true⟩] true false true
     result.failed = true ∧ result.resumed = true := by
   decide
 
-/-- A failed restore cannot resume service under the unverified deployment
-contract that a command has no resume side effect unless it succeeds. -/
-theorem failed_never_resumes_if_resume_atomic
+/-- A failed repaired restore never returns with service resumed. -/
+theorem failed_never_resumes
     (steps : List Promotion) (postSucceeds resumeSucceeds resumeSideEffect : Bool)
-    (atomic : resumeSideEffect = true → resumeSucceeds = true)
     (h : (restore steps postSucceeds resumeSucceeds resumeSideEffect).failed = true) :
     (restore steps postSucceeds resumeSucceeds resumeSideEffect).resumed = false := by
   cases hp : (promote steps).completed <;>
     cases hpost : postSucceeds <;>
     cases hresume : resumeSucceeds <;>
     cases heffect : resumeSideEffect <;>
-    simp [restore, hp, hpost, hresume, heffect] at atomic h ⊢
+    simp [restore, hp, hpost, hresume, heffect] at h ⊢
 
 /-- The journal is exactly the successfully promoted prefix, reversed. -/
 theorem journal_eq_successful_prefix_reverse (steps : List Promotion) :

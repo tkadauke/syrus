@@ -122,8 +122,12 @@ must provide deployment-specific stage, promote, and rollback commands. After
 promotion, restore runs only an explicit compatibility-approved migration
 command, rebuilds derived indexes, reconciles restored work and queue claims,
 and runs the supplied restored-state health check. Service resumes and the
-maintenance marker is removed only after every gate succeeds. A failure keeps
-maintenance mode active and prints ordered rollback instructions.
+maintenance marker is removed only after every gate succeeds. If the resume
+command or marker removal fails, recovery repeatedly runs maintenance entry,
+worker drain, and drain verification; it reports the restore failure only after
+those commands confirm service is quiescent again. These commands must be safe
+to retry. A failure keeps maintenance mode active and prints ordered rollback
+instructions.
 
 Supported recovery is like-for-like: SQLite to SQLite or MySQL to MySQL, and
 Disk objects to Disk or an object service restored by its own compatible

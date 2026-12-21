@@ -16,9 +16,15 @@ models:
       migrations, rebuild, reconciliation, and health check. The separate
       resume result and side-effect Booleans cover the real resume command,
       including a command that resumes workloads before returning failure.
-      The proof therefore retains that reachable counterexample. The
-      conditional safety theorem assumes the deployment command has no resume
-      side effect unless it succeeds; Ruby does not enforce that assumption.
+      The failed-leave transition also abstracts marker-removal failure after
+      a successful resume; a Ruby regression spec injects that filesystem
+      branch because the fixture realizes the same transition through command
+      failure.
+      The old behavior is retained as a counterexample. Repaired Ruby does not
+      return a resume or marker-removal failure until maintenance entry, drain,
+      and verification succeed again; repeated re-entry failure remains in a
+      fail-closed retry loop. Process termination during that loop and external
+      command correctness are outside the model.
       Local
       filesystem rollback instructions are exercised through real
       PromotionJournal#replace and #instructions. External rollback commands
@@ -40,7 +46,11 @@ models:
   - path: lib/local_backups/recovery.rb
     owner: Maintenance
     method: leave!
-    sha: 0aa96ed171930920
+    sha: 6deed3a6b70dae6b
+  - path: lib/local_backups/recovery.rb
+    owner: Maintenance
+    method: reinstate_after_resume_failure!
+    sha: d70b3f02292a9b2c
   - path: lib/local_backups/recovery.rb
     owner: Restore
     method: call

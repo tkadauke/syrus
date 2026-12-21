@@ -268,9 +268,12 @@ promotes anything. Run the CLI from the matching Syrus image with access to the
 backup PVC. MySQL and S3-compatible restores use deployment-specific commands
 to create isolated staging schemas, buckets, or prefixes, validate them,
 promote them, and roll them back. The CLI retains its maintenance marker and
-prints the pinned safety-bundle and rollback steps on any failure. Resume
-workloads only after migration, index rebuild, work reconciliation, and boot
-health commands all succeed. Recovery is like-for-like; the existence of both
+prints the pinned safety-bundle and rollback steps on any failure. If resume or
+maintenance-marker removal fails, recovery retries maintenance entry, drain,
+and drain verification until workloads are quiescent before reporting failure;
+configure those commands to be safely repeatable. Resume workloads only after
+migration, index rebuild, work reconciliation, and boot health commands all
+succeed. Recovery is like-for-like; the existence of both
 backup drivers does not make SQLite-to-MySQL or Disk-to-S3 conversion a
 supported restore path.
 
