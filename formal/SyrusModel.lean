@@ -119,6 +119,7 @@ import SyrusModel.RetryBudget
 import SyrusModel.RetryTermination
 import SyrusModel.ReviewBarrier
 import SyrusModel.ReviewRevision
+import SyrusModel.RoleEscalation
 import SyrusModel.RollbackImage
 import SyrusModel.RuleAliases
 import SyrusModel.RunningHasWork

@@ -1,0 +1,8 @@
+{
+  "id": "repository-role-escalation-authority",
+  "area": "access-control",
+  "property": "An effective repository role rises only through a repository admin or a team owner acting within the team's existing grant.",
+  "status": "done",
+  "model": "SyrusModel/RoleEscalation.lean",
+  "notes": "Proved for every input and every finite schedule in the model domain. Fixture conformance exercises all three real controller mutation families across the complete role lattice and every authority combination; the mirror entry states the authorization-time and persistence limits."
+}
