@@ -44,11 +44,11 @@ class WorkflowOutcomeOverride < ApplicationRecord
         errors.add(:base, I18n.t("models.workflow_outcome_override.errors.invalidated_cannot_be_consumed"))
         raise ActiveRecord::RecordInvalid, self
       end
-      return self if consumed?
+      return false if consumed?
 
       update!(consumed_at: at)
+      true
     end
-    self
   end
 
   def invalidate!(cause)
