@@ -62,6 +62,7 @@ import SyrusModel.GraderCollectEvidence
 import SyrusModel.GraderFailureAcceptance
 import SyrusModel.HandleRetirement
 import SyrusModel.ImagePullability
+import SyrusModel.HelmReleaseDeploy
 import SyrusModel.InlineHandoff
 import SyrusModel.InstallCancel
 import SyrusModel.IntentWaitExclusive
