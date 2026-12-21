@@ -93,7 +93,8 @@ module WorkflowOutcomeOverrides
 
     def invalidate_stale_overrides!
       WorkflowOutcomeOverride.where(
-        job_id: workflow.job_id, gate_kind: gate_kind, gate_identity: gate_identity,
+        job_id: workflow.job_id, workflow_id: workflow.id,
+        gate_kind: gate_kind, gate_identity: gate_identity,
         consumed_at: nil, invalidation_cause: nil
       ).find_each do |override|
         next if override.fingerprint.digest == current_fingerprint.digest

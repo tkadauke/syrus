@@ -22,20 +22,10 @@ module WorkflowOutcomeOverrides
       return vote unless vote["verdict"].in?(%w[needs_work skipped])
       return vote if reviewed_head_sha.blank?
 
-      # A consumed override still applies to the identical vote: a panel
-      # collector rerun (another member's override resuming the gate, or a
-      # retried collect Run) re-reads the member votes, which never record the
-      # override themselves. The evidence digest covers the whole vote, so a
-      # consumed match is the same decision about this exact reviewed HEAD.
       override = WorkflowOutcomeOverride.where(
-        job_id: workflow.job_id,
-        workflow_id: workflow.id,
-        gate_kind: gate_kind,
-        gate_identity: gate_identity,
-        candidate_head_sha: reviewed_head_sha,
-        evidence_digest: evidence_digest,
-        invalidation_cause: nil
-      ).order(Arel.sql("consumed_at IS NULL"), :id).first
+        workflow_id: workflow.id, fingerprint_digest: current_fingerprint.digest,
+        consumed_at: nil, invalidation_cause: nil
+      ).first
       return vote unless override
 
       override.consume!(override.fingerprint)
@@ -72,5 +62,15 @@ module WorkflowOutcomeOverrides
     def gate_kind = vote["verdict"] == "skipped" ? "reviewer_infrastructure" : "review"
     def gate_identity = self.class.gate_identity(review_kind:, panel_id:, vote:)
     def evidence_digest = self.class.evidence_digest(vote)
+
+    def current_fingerprint
+      WorkflowOutcomeOverrides::Fingerprint.new(
+        job_id: workflow.job_id, workflow_id: workflow.id, step_id: collector_step.id,
+        gate_kind:, gate_identity:, candidate_head_sha: reviewed_head_sha,
+        candidate_tree_sha: nil, candidate_base_sha: nil, plan_version: nil,
+        prompt_version: vote["prompt_version"].presence || review_kind,
+        evidence_digest:
+      )
+    end
   end
 end
