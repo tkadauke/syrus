@@ -20,7 +20,12 @@ externally visible effect.  In particular, non-transactional side effects from
 a process crash after `perform_batch` but before its commit are outside the
 claim made here.  Successful/failed unit contents, logs and ETA arithmetic are
 abstracted because they do not affect chain or checkpoint ownership; terminal
-success and failure transitions themselves remain explicit.
+success and failure transitions themselves remain explicit.  Ruby also keeps
+a dead claim when a different owner presents the same chain token, whereas the
+model permits that owner to replace it.  This deliberately admits an extra
+transition: displacement cannot weaken the proved uniqueness/accounting
+invariants, so the model is a conservative over-approximation for this safety
+property.
 -/
 
 namespace SyrusModel
