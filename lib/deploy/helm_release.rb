@@ -2,6 +2,7 @@
 
 require "yaml"
 require "json"
+require "shellwords"
 
 module Deploy
   # The Flux HelmRelease that installs the Syrus chart, where one does.
@@ -60,6 +61,13 @@ module Deploy
       @ttl = ttl
       ensure_watchdog_rbac!
       @tag_snapshot = last_converged_tag
+      tag_claim = kubectl.patch(
+        "configmap", configmap,
+        patch: { "metadata" => { "annotations" => { CONFIG_OWNER_ANNOTATION => @owner_token } } }
+      )
+      raise "image tag ConfigMap rejected the deploy claim: #{tag_claim.stderr.strip}" unless tag_claim.success?
+
+      schedule_watchdog!
       reporter.step("#{label}: suspending helmrelease/#{name} (auto-resume in #{Duration.humanize(ttl)} if I crash)")
       claim = kubectl.patch(
         "helmrelease", name,
@@ -77,14 +85,6 @@ module Deploy
 
       @suspended_by_deploy = true
       controls.push("helmrelease/#{name} suspension") { resume! }
-
-      tag_claim = kubectl.patch(
-        "configmap", configmap,
-        patch: { "metadata" => { "annotations" => { CONFIG_OWNER_ANNOTATION => @owner_token } } }
-      )
-      raise "image tag ConfigMap rejected the deploy claim: #{tag_claim.stderr.strip}" unless tag_claim.success?
-
-      schedule_watchdog!
     end
 
     def pin_image_tag!
@@ -276,7 +276,7 @@ module Deploy
 
     def schedule_watchdog!
       @watchdog_job = "syrus-helmrelease-resume-#{Time.now.to_i}-#{Process.pid}"
-      kubectl.apply(
+      result = kubectl.apply(
         "apiVersion" => "batch/v1",
         "kind" => "Job",
         "metadata" => {
@@ -303,9 +303,9 @@ module Deploy
                   "securityContext" => { "allowPrivilegeEscalation" => false, "capabilities" => { "drop" => [ "ALL" ] } },
                   "command" => [ "/bin/sh", "-c" ],
                   "args" => [ <<~SH ]
-                    sleep #{@ttl}
-                    if kubectl -n #{kubectl.namespace} patch configmap #{configmap} --type json -p '#{JSON.generate(watchdog_tag_patch)}' && \
-                       kubectl -n #{kubectl.namespace} patch helmrelease #{name} --type json -p '#{JSON.generate(watchdog_resume_patch)}'; then
+                    sleep #{Shellwords.escape(@ttl.to_s)}
+                    if kubectl -n #{Shellwords.escape(kubectl.namespace)} patch configmap #{Shellwords.escape(configmap)} --type json -p #{Shellwords.escape(JSON.generate(watchdog_tag_patch))} && \
+                       kubectl -n #{Shellwords.escape(kubectl.namespace)} patch helmrelease #{Shellwords.escape(name)} --type json -p #{Shellwords.escape(JSON.generate(watchdog_resume_patch))}; then
                       echo "watchdog restored and resumed helmrelease/#{name}"
                     else
                       echo "watchdog ownership is stale; leaving helmrelease/#{name} to its current deploy"
@@ -317,6 +317,7 @@ module Deploy
           }
         }
       )
+      raise "could not install HelmRelease watchdog: #{result.stderr.strip}" unless result.success?
     end
 
     def name = config.helm_release
