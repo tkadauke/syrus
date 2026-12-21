@@ -225,6 +225,13 @@ RSpec.describe Deploy::Flux do
       flux.suspend!
       flux.pin_desired_images!(registries)
 
+      # The workload can finish rolling after the checkpoint was captured but
+      # before the process accepts it. Cleanup still restores the checkpoint.
+      fake.patch(
+        "kustomization", "apps",
+        patch: { "status" => { "liveRevision" => "abc1234" } }
+      )
+
       result = fake.patch(
         "kustomization", "apps", patch: flux.send(:watchdog_patch), type: "json"
       )
@@ -233,6 +240,7 @@ RSpec.describe Deploy::Flux do
       resource = fake.get_json("kustomization", "apps")
       expect(resource.dig("spec", "suspend")).to be(false)
       expect(resource.dig("spec", "images")).to eq(previous)
+      expect(resource.dig("status", "liveRevision")).to eq("abc1234")
       expect { flux.accept_desired_images! }
         .to raise_error("another deploy superseded this Flux rollout")
     end
