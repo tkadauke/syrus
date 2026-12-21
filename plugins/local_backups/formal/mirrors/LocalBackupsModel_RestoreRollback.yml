@@ -6,8 +6,11 @@ models:
     spec: spec/formal/restore_rollback_conformance_spec.rb
     domain: 'Execution after preflight, maintenance entry, the safety backup, and
       staging succeed, through zero, one, or two sequential successful promotions;
-      failures occur before promotion, at either post-promotion phase hook, or in
-      post-promotion work. A promotion is atomic at the model boundary: replace
+      failures occur before promotion, at either post-promotion phase hook, in
+      post-promotion work, or when the resume command reports failure. Cleanup
+      after a successful resume is best-effort and cannot make the restore fail.
+      Marker removal precedes resume, and a reported resume failure restores the
+      marker before it propagates. A promotion is atomic at the model boundary: replace
       restores the prior destination if its second rename fails, while external
       promotion records a rollback command only after the promote command returns
       success. The fixture drives local filesystem replacements; external command
@@ -31,4 +34,8 @@ models:
   - path: lib/local_backups/recovery.rb
     owner: Restore
     method: call
-    sha: 17a7fea0c3c1b3aa
+    sha: d7e46d5d110ef48b
+  - path: lib/local_backups/recovery.rb
+    owner: Maintenance
+    method: leave!
+    sha: bf7eabda2cdacfa8

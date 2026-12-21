@@ -15,6 +15,10 @@ RSpec.describe "Restore rollback model conformance" do
       options, database, objects, marker, = restore_options(root, bundle_path)
       output = StringIO.new
       options[:output] = output
+      resumed = root.join("resumed")
+      options[:commands] = options[:commands].merge(
+        resume: failure == "resume" ? "false" : "printf resumed > #{Shellwords.escape(resumed.to_s)}"
+      )
       promoted = []
       hook_failure = {
         "before_promotion" => :staged,
@@ -43,7 +47,7 @@ RSpec.describe "Restore rollback model conformance" do
         next "objects" if instruction.include?(objects.to_s)
       end
       { "failed" => failed, "promoted" => promoted, "rollback" => rollback,
-        "resumed" => !failed && !marker.exist?, "maintenance" => marker.exist? }
+        "resumed" => resumed.exist?, "maintenance" => marker.exist? }
     end
   end
 
@@ -94,7 +98,7 @@ RSpec.describe "Restore rollback model conformance" do
 
   it "exercises every model input" do
     expect(cases.map { |item| item.fetch("failure") }).to match_array(
-      %w[before_promotion after_database after_objects post_promotion none]
+      %w[before_promotion after_database after_objects post_promotion resume none]
     )
   end
 

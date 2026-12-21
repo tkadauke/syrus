@@ -88,7 +88,8 @@ def recoveryPreflight : Model :=
 
 def failurePointTable : List (RestoreRollback.FailurePoint × String) :=
   [(.beforePromotion, "before_promotion"), (.afterDatabase, "after_database"),
-   (.afterObjects, "after_objects"), (.postPromotion, "post_promotion"), (.none, "none")]
+   (.afterObjects, "after_objects"), (.postPromotion, "post_promotion"),
+   (.resume, "resume"), (.none, "none")]
 
 structure RestoreRollbackInput where
   failure : String
@@ -122,7 +123,7 @@ def restoreRollback : Model :=
 def models : List Model := [abandonedReplication, recoveryPreflight, restoreRollback]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard models.map (·.fixtureInputs.length) == [8, 1024, 5]
+#guard models.map (·.fixtureInputs.length) == [8, 1024, 6]
 -- Missing everything and accepting nothing blocks on all five.
 #guard (recoveryPreflight.answer (toJson ({ missing := unknownTable.map (·.2), accepted := [] } : RecoveryPreflightInput))).toOption ==
   some (toJson ({ ready := false, blocking := unknownTable.map (·.2) } : RecoveryPreflightOutput))
