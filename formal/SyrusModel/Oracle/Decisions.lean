@@ -237,7 +237,7 @@ def chatTriggerTable : List (ChatTurns.Trigger × String) :=
 instance : ToJson ChatTurns.Trigger := ⟨enumToJson chatTriggerTable⟩
 instance : FromJson ChatTurns.Trigger := ⟨enumFromJson "chat trigger" chatTriggerTable⟩
 
-/-! ## `chat_turns`: turn-specific liveness and `ChatSession#begin_turn_for!` -/
+/-! ## `chat_turns`: turn-specific liveness and `ChatSession` turn ownership -/
 
 structure ChatTurnsInput where
   trigger : ChatTurns.Trigger
@@ -248,6 +248,8 @@ structure ChatTurnsInput where
 structure ChatTurnsOutput where
   dead : Bool
   replacement_accepted : Bool
+  other_end_preserves : Bool
+  own_end_clears : Bool
   deriving ToJson, FromJson
 
 def chatTurns : Model :=
@@ -261,7 +263,9 @@ def chatTurns : Model :=
           agents := if i.own_agent then [current.id] else []
           failed := [] }
       ({ dead := ChatTurns.dead state current,
-         replacement_accepted := (ChatTurns.beginTurn state candidate).current == some candidate } : ChatTurnsOutput))
+         replacement_accepted := (ChatTurns.beginTurn state candidate).current == some candidate,
+         other_end_preserves := (ChatTurns.endTurn state candidate.id).current == some current,
+         own_end_clears := (ChatTurns.endTurn state current.id).current == none } : ChatTurnsOutput))
     (chatTriggerTable.flatMap fun (trigger, _) =>
       [true, false].flatMap fun job => [true, false].map fun agent => ⟨trigger, job, agent⟩)
 
