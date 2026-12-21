@@ -32,7 +32,7 @@ RSpec.describe "Content-Security-Policy", type: :request do
   end
 
   it "does not send a CSP header on the GitHub App manifest bounce page, which posts cross-origin to github.com" do
-    admin = Factories.user
+    admin = Factories.user(global_role: "admin")
     sign_in_as(admin)
     get "/api/v1/app/admin/github_app/register"
     state = Rack::Utils.parse_query(URI.parse(JSON.parse(response.body).fetch("bounce_url")).query).fetch("state")
