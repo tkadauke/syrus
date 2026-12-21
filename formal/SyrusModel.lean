@@ -89,6 +89,7 @@ import SyrusModel.LegalJobWorkflowPairs
 import SyrusModel.LifecycleOrder
 import SyrusModel.LocalDaemonTermination
 import SyrusModel.LocalMode
+import SyrusModel.LocalModeConfirmation
 import SyrusModel.LockAcquire
 import SyrusModel.LockOrder
 import SyrusModel.LockSafety

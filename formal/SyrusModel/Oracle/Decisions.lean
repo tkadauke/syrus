@@ -14,6 +14,7 @@ import SyrusModel.PlatformIdentityLinking
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.LocalModeConfirmation
 import SyrusModel.GraderFailureAcceptance
 import SyrusModel.GraderCollectEvidence
 import SyrusModel.GithubStandingApprovals
@@ -364,6 +365,35 @@ def pushTargetTable : List (PushOwnership.Target × String) :=
   [(.defaultBranch, "default"), (.nondefaultBranch, "nondefault")]
 instance : ToJson PushOwnership.Target := ⟨enumToJson pushTargetTable⟩
 instance : FromJson PushOwnership.Target := ⟨enumFromJson "push target" pushTargetTable⟩
+
+/-! ## `local_mode_confirmation`: confirmed daemon/workspace and owner turn -/
+
+structure LocalModeConfirmationInput where
+  daemon_matches : Bool
+  workspace_matches : Bool
+  turn_message_matches : Bool
+  turn_author_matches : Bool
+  owner_started : Bool
+  deriving ToJson, FromJson
+
+structure LocalModeConfirmationOutput where
+  executes : Bool
+  deriving ToJson, FromJson
+
+def localModeConfirmation : Model :=
+  Model.ofFn "local_mode_confirmation" .fixture
+    (fun (i : LocalModeConfirmationInput) =>
+      let confirmed : LocalModeConfirmation.Scope := ⟨0, 0, 0, 0⟩
+      let current : LocalModeConfirmation.Scope :=
+        ⟨if i.daemon_matches then 0 else 1,
+         if i.workspace_matches then 0 else 1,
+         if i.turn_message_matches then 0 else 1,
+         if i.turn_author_matches then 0 else 1⟩
+      let owner := if i.owner_started then current.turnAuthor else current.turnAuthor + 1
+      ({ executes := LocalModeConfirmation.mayExecute confirmed current owner } : LocalModeConfirmationOutput))
+    ([true, false].flatMap fun daemon => [true, false].flatMap fun workspace =>
+      [true, false].flatMap fun message => [true, false].flatMap fun author =>
+        [true, false].map fun owner => ⟨daemon, workspace, message, author, owner⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -1131,13 +1161,13 @@ def landingLaneRecipients : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [branchCleanup, pendingActionMoot, workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [branchCleanup, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, landingLaneRecipients, pushProtectionRecovery, pushOwnership]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [304, 3, 11, 20, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32, 64, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [304, 3, 32, 11, 20, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32, 64, 32]
 
 end Oracle
 end SyrusModel
