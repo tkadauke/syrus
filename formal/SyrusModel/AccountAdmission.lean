@@ -18,7 +18,9 @@ sign-in, not signup; a new link is created only for a verified email matching
 an existing account, and this resolver never creates an account.  Provider
 token validation, email normalization beyond lower-casing, invalid user
 attributes, database failures, more than two concurrent signup callers, and
-identity updates after an existing subject match are outside the domain.
+identity updates after an existing subject match are outside the domain. Open
+public registration (`AppSetting.signups_open?`) is also outside the domain;
+fixture conformance pins `signups_open` to false.
 -/
 
 namespace SyrusModel
