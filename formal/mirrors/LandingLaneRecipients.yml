@@ -1,0 +1,26 @@
+models:
+- model: LandingLaneRecipients.lean
+  conformance:
+    mode: fixture
+    oracle: landing_lane_recipients
+    spec: spec/formal/landing_lane_recipients_conformance_spec.rb
+    domain: >-
+      One repository and one present user, reduced to global-admin status, an
+      optional direct repository role, and the highest repository grant among
+      every team the user belongs to. The fixture exhausts all 32 combinations.
+      This is complete for recipient selection because both SQL queries use
+      only existence of a direct/team grant at the admin threshold. Global
+      admin remains a per-record bypass rather than a listing-scope bypass.
+      Database nulls, invalid role strings, absent users, duplicate
+      rows, and a caller-supplied RepositoryPolicy scope that already excludes
+      the repository are outside the model; schema/validation constraints and
+      the policy's existing nil-user specs cover those translations.
+  mirrors:
+  - path: app/models/concerns/broadcasts_job_progress.rb
+    owner: BroadcastsJobProgress
+    method: landing_lane_recipients
+    sha: 08f76a4ae93a1508
+  - path: app/policies/repository_policy.rb
+    owner: Scope
+    method: resolve
+    sha: 80d8f338f5ceec3d
