@@ -11,7 +11,7 @@
   "prod_applied": 0,
   "prod_skipped": 0,
   "simulator": [],
-  "status": "done",
-  "done_by": "HelmReleaseDeploy.actors_ended_resumed_and_converged; HelmReleaseDeploy.stale_restore_does_not_replace_newer_tag",
-  "notes": "Proved for every finite schedule of two revisions in the manifest's stated atomic-success domain. Desired-tag safety means membership in the historical set of revisions that actually converged. The pre-fix stale cleanup violation remains as before_stale_restore_resumes_unconverged_tag. Ruby interleaving conformance drives the real methods against one shared fake kubectl. Partial failure during the two-resource ownership claim is outside the model and remains an operational failure path."
+  "status": "partial",
+  "done_by": "HelmReleaseDeploy.actors_ended_resumed_and_converged; HelmReleaseDeploy.stale_restore_does_not_replace_newer_tag; gap witnessed by HelmReleaseDeploy.split_claim_crash_leaves_release_suspended",
+  "notes": "Proved for every finite schedule of two revisions after a complete successful ownership claim. Desired-tag safety means membership in the historical set of revisions that actually converged. The pre-fix stale cleanup violation remains as before_stale_restore_resumes_unconverged_tag, and Ruby interleaving conformance drives the real methods against one shared fake kubectl. Partial because the real claim suspends the HelmRelease before claiming the ConfigMap and creating its watchdog: a process death in that interval can leave the release suspended without recovery, as split_claim_crash_leaves_release_suspended demonstrates. Closing that gap requires a recovery mechanism whose installation is complete before the suspending patch, without weakening cross-resource ownership fencing."
 }
