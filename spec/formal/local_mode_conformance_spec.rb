@@ -21,6 +21,7 @@ RSpec.describe LocalTunnelChannel, :ci_only, type: :channel do
 
   after do
     unsubscribe if subscription.present? && !subscription.rejected?
+    ChatSession.where(user_id: user.id).destroy_all
     complete_memory_offboarding!(user) if user.persisted?
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end

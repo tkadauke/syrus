@@ -19,7 +19,7 @@ RSpec.describe "SevereRevocation model conformance", :ci_only do
 
   after do
     SpawnedProcess.delete_all
-    RuntimeImage.delete_all
+    RuntimeImage.destroy_all
     RuntimeImageNamespace.delete_all
     AppSetting.current.update!(coworker_environment_policy: @original_policy) if @original_policy
   end
