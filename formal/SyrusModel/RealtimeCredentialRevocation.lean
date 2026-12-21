@@ -2,12 +2,14 @@
 # Revoked realtime credentials cannot receive later events
 
 The model covers one established connection authenticated by either a browser
-session or API token, one revocation, and two attempted deliveries. It checks
-all event sequences of length four. A delivery revalidates the exact credential
-that opened the connection; after revocation it closes the connection instead
-of delivering. Database failures are represented by `readable = false` and
-fail closed. Network buffering after `transmit` returns and credentials issued
-after revocation are outside the domain.
+session or API token, revocation, and delivery split into its database check and
+Action Cable hand-off. It exhausts all event sequences of length zero through
+four (341 schedules). The check holds the rows used by revocation until the
+hand-off: a revocation step attempted while the fence is held becomes pending
+and completes when the hand-off releases the fence.
+Database failures are represented by `unreadable` and fail closed. Network
+buffering after `transmit` returns and credentials issued after revocation are
+outside the domain.
 
 `before_digest_only` retains the reachable violation in the previous version,
 where only password-reset changes were noticed.
@@ -16,27 +18,42 @@ where only password-reset changes were noticed.
 namespace SyrusModel
 namespace RealtimeCredentialRevocation
 
-inductive Event where | revoke | deliver | unreadable deriving DecidableEq, Repr
+inductive Event where | revoke | check | handoff | unreadable deriving DecidableEq, Repr
 
 structure State where
   credentialCurrent : Bool := true
   readable : Bool := true
   socketOpen : Bool := true
+  deliveryAuthorized : Bool := false
+  fenceHeld : Bool := false
+  revocationPending : Bool := false
+  revocationComplete : Bool := false
   deliveredAfterRevocation : Bool := false
 
 def step (credentialFence : Bool) (s : State) : Event → State
-  | .revoke => { s with credentialCurrent := false }
+  | .revoke =>
+      if credentialFence && s.fenceHeld then { s with revocationPending := true }
+      else { s with credentialCurrent := false, revocationComplete := true }
   | .unreadable => { s with readable := false }
-  | .deliver =>
-      if !s.socketOpen then s
-      else if credentialFence && (!s.readable || !s.credentialCurrent) then { s with socketOpen := false }
-      else { s with deliveredAfterRevocation := s.deliveredAfterRevocation || !s.credentialCurrent }
+  | .check =>
+      if !s.socketOpen || s.deliveryAuthorized then s
+      else if !s.readable || !s.credentialCurrent then { s with socketOpen := false }
+      else { s with deliveryAuthorized := true, fenceHeld := credentialFence }
+  | .handoff =>
+      if !s.deliveryAuthorized then s
+      else { s with
+        deliveryAuthorized := false
+        fenceHeld := false
+        credentialCurrent := s.credentialCurrent && !s.revocationPending
+        revocationPending := false
+        revocationComplete := s.revocationComplete || s.revocationPending
+        deliveredAfterRevocation := s.deliveredAfterRevocation || s.revocationComplete }
 
 def run (credentialFence : Bool) : List Event → State
   | [] => {}
   | e :: es => es.foldl (step credentialFence) (step credentialFence {} e)
 
-def events := [Event.revoke, .deliver, .unreadable]
+def events := [Event.revoke, .check, .handoff, .unreadable]
 def sequences : Nat → List (List Event)
   | 0 => [[]]
   | n + 1 => [] :: (sequences n).flatMap fun xs => events.map fun e => e :: xs
