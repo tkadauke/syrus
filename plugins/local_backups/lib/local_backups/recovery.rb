@@ -631,15 +631,20 @@ module LocalBackups
         objects.promote!(journal)
         @phase_hook.call(:objects_promoted)
         run_post_promotion!(command)
+        result = Result.new(status: "restored", artifact_checksum: @bundle.identity_checksum,
+          safety_backup: safety&.path&.to_s, maintenance_marker: maintenance.marker.to_s)
         @phase_hook.call(:ready_to_resume)
         maintenance.leave!(@commands[:resume])
         begin
           FileUtils.remove_entry_secure(staging) if staging.exist?
         rescue StandardError => cleanup_error
-          @output.puts(JSON.generate(status: "cleanup_warning", error: cleanup_error.message, staging: staging.to_s))
+          begin
+            @output.puts(JSON.generate(status: "cleanup_warning", error: cleanup_error.message, staging: staging.to_s))
+          rescue StandardError
+            # Service has resumed; cleanup diagnostics must not turn success into failure.
+          end
         end
-        Result.new(status: "restored", artifact_checksum: @bundle.identity_checksum,
-          safety_backup: safety&.path&.to_s, maintenance_marker: maintenance.marker.to_s)
+        result
       rescue StandardError => error
         instructions = journal&.instructions || []
         maintenance_mode = maintenance&.marker&.exist? || false
