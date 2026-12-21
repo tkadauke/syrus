@@ -6,17 +6,19 @@ RSpec.describe "Repository access model conformance" do
   cases = FormalConformance.cases("repository_access")
 
   it "matches the core relation and its host facade" do
-    expect(cases.size).to eq(4)
+    expect(cases.size).to eq(8)
 
     cases.each_with_index do |example, index|
       owner = Factories.user(email_address: "repository-access-owner-#{index}@example.com")
-      actor = Factories.user(email_address: "repository-access-actor-#{index}@example.com")
+      actor = if example.fetch("user_present")
+        Factories.user(email_address: "repository-access-actor-#{index}@example.com")
+      end
       repository = Factories.repository(user: owner, owner: "formal-access", name: "repository-#{index}")
 
-      if example.fetch("direct_membership")
+      if actor && example.fetch("direct_membership")
         repository.repository_memberships.create!(user: actor, role: "read")
       end
-      if example.fetch("team_membership")
+      if actor && example.fetch("team_membership")
         team = Team.create!(name: "Repository access team #{index}")
         team.team_memberships.create!(user: actor, role: "member")
         team.team_repositories.create!(repository: repository, role: "read")
