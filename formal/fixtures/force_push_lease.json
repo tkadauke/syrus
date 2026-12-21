@@ -1,0 +1,10 @@
+{"model": "force_push_lease", "mode": "fixture", "cases": [
+  {"input":{"known_head":true,"read_succeeded":true,"remote_present":true},"output":{"fails":false,"force_with_lease":true}},
+  {"input":{"known_head":false,"read_succeeded":true,"remote_present":true},"output":{"fails":true,"force_with_lease":false}},
+  {"input":{"known_head":true,"read_succeeded":true,"remote_present":false},"output":{"fails":false,"force_with_lease":false}},
+  {"input":{"known_head":false,"read_succeeded":true,"remote_present":false},"output":{"fails":false,"force_with_lease":false}},
+  {"input":{"known_head":true,"read_succeeded":false,"remote_present":true},"output":{"fails":false,"force_with_lease":false}},
+  {"input":{"known_head":false,"read_succeeded":false,"remote_present":true},"output":{"fails":false,"force_with_lease":false}},
+  {"input":{"known_head":true,"read_succeeded":false,"remote_present":false},"output":{"fails":false,"force_with_lease":false}},
+  {"input":{"known_head":false,"read_succeeded":false,"remote_present":false},"output":{"fails":false,"force_with_lease":false}}
+]}
