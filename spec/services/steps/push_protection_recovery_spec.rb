@@ -6,13 +6,17 @@ require "tmpdir"
 RSpec.describe Steps::PushProtectionRecovery do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
-  let(:job) { Factories.job_record(user: user, repository: repository, state: "running") }
+  let(:job) do
+    Factories.job_record(
+      user: user, repository: repository, state: "running", branch_name: "syrus/job-test"
+    )
+  end
   let(:workflow) { Workflow.create!(job: job, trigger_kind: "pr_comment", agent_provider: "claude") }
   let(:step) { Step.create!(workflow: workflow, kind: "push", position: 0) }
   let(:run) { Run.create!(job: job, step: step, trigger_kind: "pr_comment", agent_provider: "claude") }
   let(:dir) { Dir.mktmpdir("pp-step") }
   let(:data_root) { Dir.mktmpdir("pp-data") }
-  let(:branch) { job.branch_name.presence || "syrus/job-test" }
+  let(:branch) { job.branch_name }
   let(:ledger) { PushProtection::Ledger.for(workflow) }
   let(:handler) { Steps::Push.new(run) }
   let(:pushes) { [] }
