@@ -14,7 +14,8 @@ RSpec.describe "bin/test-e2e" do
     File.chmod(0o755, path)
   end
 
-  def run_script(exit_status: 0, remote: false, interrupt: false, webkit_launches: true, require_webkit: false)
+  def run_script(exit_status: 0, remote: false, interrupt: false, webkit_launches: true, require_webkit: false,
+    browsers_installed: true)
     Dir.mktmpdir("test-e2e-wrapper") do |dir|
       FileUtils.cp(script, File.join(dir, "test-e2e"))
       File.write(File.join(dir, "package.json"), "{}")
@@ -40,6 +41,19 @@ RSpec.describe "bin/test-e2e" do
       BASH
       write_executable(File.join(stub_bin, "npx"), <<~BASH)
         #!/usr/bin/env bash
+        if [ "$1 $2" = "playwright install" ]; then
+          printf 'install\n' >> browser-installs.log
+          mkdir -p "$PLAYWRIGHT_BROWSERS_PATH/chromium-1/chrome-linux64" \
+            "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1/chrome-headless-shell-linux64" \
+            "$PLAYWRIGHT_BROWSERS_PATH/webkit-1"
+          touch "$PLAYWRIGHT_BROWSERS_PATH/chromium-1/chrome-linux64/chrome" \
+            "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1/chrome-headless-shell-linux64/chrome-headless-shell" \
+            "$PLAYWRIGHT_BROWSERS_PATH/webkit-1/pw_run.sh"
+          chmod +x "$PLAYWRIGHT_BROWSERS_PATH/chromium-1/chrome-linux64/chrome" \
+            "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1/chrome-headless-shell-linux64/chrome-headless-shell" \
+            "$PLAYWRIGHT_BROWSERS_PATH/webkit-1/pw_run.sh"
+          exit 0
+        fi
         printf '%s' "$SYRUS_DATA_ROOT" > e2e-data-root.log
         printf '%s' "${E2E_WEBKIT_UNAVAILABLE-<unset>}" > e2e-webkit.log
         mkdir -p "$SYRUS_DATA_ROOT/clones"
@@ -56,6 +70,7 @@ RSpec.describe "bin/test-e2e" do
       FileUtils.touch(File.join(browser_root, "chromium_headless_shell-1/chrome-headless-shell-linux64/chrome-headless-shell"))
       FileUtils.touch(File.join(browser_root, "webkit-1/pw_run.sh"))
       FileUtils.chmod(0o755, Dir[File.join(browser_root, "**/{chrome*,pw_run.sh}")])
+      FileUtils.rm_rf(browser_root) unless browsers_installed
 
       caller_root = File.join(dir, "operator-data")
       FileUtils.mkdir_p(File.join(caller_root, "clones"))
@@ -91,6 +106,13 @@ RSpec.describe "bin/test-e2e" do
       expect(isolated_root).not_to eq(caller_root)
       expect(File.exist?(isolated_root)).to be(false)
       expect(File.read(sentinel)).to eq("untouched")
+    end
+  end
+
+  it "installs missing browsers before running the suite" do
+    run_script(browsers_installed: false) do |status, stdout, stderr|
+      expect(status).to be_success, "stdout=#{stdout.inspect} stderr=#{stderr.inspect}"
+      expect(stdout).to include("Installing Chromium")
     end
   end
 
