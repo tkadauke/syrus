@@ -1,3 +1,4 @@
 import LocalBackupsModel.AbandonedReplication
 import LocalBackupsModel.RecoveryPreflight
+import LocalBackupsModel.RestoreRollback
 import LocalBackupsModel.Conformance
