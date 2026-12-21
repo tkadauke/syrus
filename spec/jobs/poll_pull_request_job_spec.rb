@@ -541,6 +541,62 @@ RSpec.describe PollPullRequestJob, :ci_only do
       end
     end
 
+    it "conforms to the external-PR model when later polls interleave after active-workflow intake", :ci_only do
+      external_pr_job = Job.create!(
+        user: user,
+        repository: repository,
+        kind: "external_pr",
+        external_pr_number: 9,
+        state: "implemented"
+      )
+      watermark = 2.hours.ago
+      comment_created_at = 1.hour.ago
+      external_pr_job.update!(last_seen_comment_at: watermark)
+      active = WorkUnits::Launcher.instantiate(kind: "external_pr_feedback", job: external_pr_job)
+      comment = Sawyer::Resource.new(
+        Sawyer::Agent.new("https://api.github.com"),
+        id: 91,
+        body: "Fix the feedback that arrived during the earlier pass",
+        user: { login: "operator" },
+        created_at: comment_created_at
+      )
+      allow(PrCommentClassifier).to receive(:call).and_return(
+        PrCommentClassifier::Result.new(actionable: true, reason: "requests a change", error: nil)
+      )
+
+      intake = PollExternalPrJob.new
+      intake.instance_variable_set(:@job, external_pr_job.reload)
+      intake.instance_variable_set(:@slug, repository.slug)
+      intake.instance_variable_set(
+        :@client,
+        instance_double(GithubClient, pr_issue_comments: [ comment ], pr_review_comments: [])
+      )
+      intake.send(:ingest_pr_comments)
+
+      pending = PrReviewComment.find_by!(job: external_pr_job, github_comment_id: comment.id)
+      expect(pending.handling_workflow_id).to be_nil
+      expect(external_pr_job.reload.last_seen_comment_at).to be_within(1.second).of(watermark)
+
+      active.update_columns(state: "succeeded")
+      WorkUnits::TerminalWorkflowSync.for_job(external_pr_job)
+
+      dispatch = lambda do |barrier|
+        poller = PollExternalPrJob.new
+        poller.instance_variable_set(:@job, Job.find(external_pr_job.id))
+        local_record = PrReviewComment.find(pending.id)
+        barrier.wait(:observed_unowned_external_comment)
+        poller.send(:dispatch_fix_and_push!, [ local_record ], [ comment ])
+      end
+
+      run_concurrent_writers([ dispatch, dispatch ], barrier_timeout: 2) do
+        pending.reload
+        feedback_workflows = external_pr_job.workflows.where(trigger_kind: "external_pr_feedback").order(:id)
+        expect(feedback_workflows.count).to eq(2)
+        expect(pending.handling_workflow).to eq(feedback_workflows.last)
+        expect(feedback_workflows.last.artifact("pr_review_comment_ids")).to eq([ pending.id ])
+      end
+    end
+
     it "retries the contended comment transaction without replaying GitHub reads or the CI reaction" do
       stub_issue_comments([
         { id: 1, body: "Please fix this", user: { login: "reviewer" }, created_at: t1.iso8601 }
