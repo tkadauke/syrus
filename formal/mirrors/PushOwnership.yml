@@ -13,22 +13,23 @@ models:
       GitRunner#push_owned_branch; commit creation, credentials, git transport,
       and per-chat tag contents are stubbed because they cannot choose the
       destination ref. Each model attempt observes ownership and claim state at
-      its push check. The protocol model separately interleaves chat-session and
-      Job row-lock acquisition, ownership or claim loss, publication, and
-      release; the concurrent-writer specs exercise those transitions against
-      real ownership rows. Arbitrary finite action lists cover every schedule
-      within that protocol. Branch names are abstracted to default/non-default
-      plus recorded equality and Job ownership. The model does not cover ref
-      namespaces other than branch and the existing per-chat backup tag.
+      its push check. The protocol model separately interleaves Repository,
+      chat-session, and Job row-lock acquisition; default-branch, ownership, or
+      claim loss; publication; and release. The concurrent-writer specs exercise
+      those transitions against real ownership rows. Arbitrary finite action
+      lists cover every schedule within that protocol. Branch names are
+      abstracted to default/non-default plus recorded equality and Job
+      ownership. The model does not cover ref namespaces other than branch and
+      the existing per-chat backup tag.
   mirrors:
   - path: app/jobs/push_pending_commits_job.rb
     owner: PushPendingCommitsJob
     method: perform
-    sha: 64c5c491917d0f25
+    sha: 37d7d4aee03d4dac
   - path: app/services/chat_workspace.rb
     owner: ChatWorkspace
     method: backup_coding_checkout!
-    sha: ae231568b931ac05
+    sha: d3c2ea243e47504b
   - path: app/services/chat_workspace.rb
     owner: ChatWorkspace
     method: with_chat_push_ownership!
