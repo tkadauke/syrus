@@ -1,0 +1,8 @@
+{
+  "id": "membership-leader-preservation",
+  "area": "access-control",
+  "property": "Repository and team membership edits preserve at least one admin or owner for every interleaving.",
+  "status": "done",
+  "model": "SyrusModel/MembershipSafety.lean",
+  "notes": "The model proves preservation for arbitrary finite serialized edit lists and every scheduler trace of two concurrent protected edits. The parent lock serializes any number of callers, reducing them to the arbitrary list theorem. CI-only interleaving conformance exercises demotion and removal through all four real Ruby methods; see the mirror domain for excluded bypasses and invalid starting states. The pre-lock two-writer violation remains as before_concurrent_demotions_remove_all."
+}
