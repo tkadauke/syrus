@@ -15,8 +15,10 @@ models:
       only the latest one. The fixture gives every barrier its own loop, which
       is the equivalent projection. advances_on_failure is true for the
       Step::Kind fail policies advance and loop_iteration and false for
-      default. Try-branch routing happens before finish_workflow! and is outside
-      this terminal-decision model. Live descendants and may_succeed are facts
+      default. handled_by_try_branch records the durable try_branch_expanded
+      marker written only after a declared failure branch is materialized; the
+      handled failure is therefore permitted to advance even when its Step
+      kind has the default policy. Live descendants and may_succeed are facts
       supplied by guards outside the four mirrored methods. Publication is
       reduced to the eight exits of pr_publication_missing_after_success?; the
       fixture drives every exit through the real method. The fixture exhausts
@@ -29,7 +31,7 @@ models:
   - path: app/models/workflow.rb
     owner: Workflow
     method: terminal_descendant_outcome
-    sha: 39950ac9d0103a2a
+    sha: 8b290bc00d24fff4
   - path: app/models/workflow.rb
     owner: Workflow
     method: uncleared_retry_until_barrier?
