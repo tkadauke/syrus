@@ -70,6 +70,34 @@ RSpec.describe Permissions::PermanentAuthorityReconciler, :ci_only do
     expect(AuthorizedInvocation.where(authority: rule).count).to eq(2)
   end
 
+  it "approves the remaining items after the operator approved part of a multi-item request" do
+    source = request("source")
+    candidate = request("candidate")
+    operator_item = candidate.authorization_items.sole
+    reconciler_item = candidate.authorization_items.create!(
+      kind: "operation", capability: "communication.chat", capability_version: 1,
+      operation: "communication.chat/send", operation_version: 1, resource_type: "none", resource_scope: {},
+      normalized_arguments: {}, invocation_fingerprint: "fingerprint-candidate-second", effects: [ "external_write" ],
+      policy_chain: [], decisive_rule: {}, requested_durations: %w[invocation permanent]
+    )
+    allow_any_instance_of(Permissions::AuthorizationDecision).to receive(:permission_descriptor).and_return(send_descriptor)
+    source.update!(state: "confirmed")
+    draft = Permissions::RuleDraft.from_request_item(
+      user:, request: candidate, item: operator_item, duration: "permanent", breadth: "tool"
+    )
+
+    Permissions::AuthorizationDecision.new(request: candidate, item: operator_item, user:).call(
+      decision: "approved", smart: { duration: "permanent", breadth: "tool", digest: draft.preview.digest }
+    )
+    rule = operator_item.reload.resulting_authority
+    expect(described_class.call(rule:, source_request: source)).to contain_exactly(candidate)
+
+    expect([ operator_item.reload.state, reconciler_item.reload.state ]).to eq(%w[approved approved])
+    expect(candidate.reload).to be_confirming
+    expect(AuthorizedInvocation.where(pending_action_item: candidate.authorization_items).count).to eq(2)
+    expect(ChatPendingActionConfirmationJob).to have_received(:perform_later).with(candidate.id).once
+  end
+
   it "uses policy breadth and keeps different operations pending until a family grant covers them" do
     source = request("source")
     same_operation = request("same")

@@ -1,0 +1,41 @@
+models:
+- model: MultiItemAuthorization.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/multi_item_authorization_conformance_spec.rb
+    domain: >-
+      One nonempty authorization request containing operation items, all valid
+      and covered by one committed permanent allow rule. Operators may approve
+      individual items and the reconciler may approve any remaining items; the
+      real conformance spec races those callers through separate database
+      connections and the request row lock. Denials, non-actionable or
+      non-operation items, uncovered/revoked rules, invalid requests,
+      transaction and queue failures, prerequisite graphs, and permission-only
+      requests are outside the model. Those Ruby branches fail closed and do
+      not execute the request. The model treats dispatch as the start of the
+      existing PendingActionOnce protocol, whose separate proof and
+      interleaving spec cover worker claims, effect return, outcome persistence,
+      cancellation, and stale-confirmation reaping. Database row-lock
+      serialization is assumed; SQLite supplies it in conformance and
+      production MySQL supplies the same guarantee.
+  mirrors:
+  - path: app/services/permissions/authorization_decision.rb
+    owner: AuthorizationDecision
+    method: call
+    sha: 5b7d338afb941219
+  - path: app/services/permissions/permanent_authority_reconciler.rb
+    owner: PermanentAuthorityReconciler
+    method: reconcile
+    sha: 5fd0d5e2034b0308
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: ready_for_authorized_invocation?
+    sha: c15d6c0e27650e2e
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: enqueue_confirmation!
+    sha: 53958a8d89a6c0cd
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: start_confirmation!
+    sha: c0297b101367caf9
