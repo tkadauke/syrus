@@ -123,6 +123,7 @@ structure PreflightInput where
   required : Bool
   status : String
   attempt : Nat
+  source_evidence : String
   evidence_current : Bool
   deriving ToJson, FromJson
 
@@ -133,7 +134,11 @@ structure PreflightOutput where
 
 def preflightAnswer (i : PreflightInput) : Except String PreflightOutput := do
   let status ← enumFromJson "preflight status" statusTable (toJson i.status)
-  let verdict := PreflightVerdict.collect [⟨i.required, status, i.attempt⟩]
+  let sourceEvidenceComplete ← match i.source_evidence with
+    | "complete" => pure true
+    | "missing" | "disagreeing" => pure false
+    | other => throw s!"unknown source evidence: {other}"
+  let verdict := PreflightVerdict.collect [⟨i.required, status, i.attempt⟩] sourceEvidenceComplete
   let verdictName ← (enumToJson collectTable verdict).getStr?
   let completion := PreflightVerdict.afterSuccess verdict i.evidence_current i.evidence_current
   pure ⟨verdictName, completion == .healthy⟩
@@ -142,7 +147,8 @@ def preflightInputs : List PreflightInput :=
   [true, false].flatMap fun required =>
     statusTable.flatMap fun (_, status) =>
       [0, 2].flatMap fun attempt =>
-        [true, false].map fun current => ⟨required, status, attempt, current⟩
+        ["complete", "missing", "disagreeing"].flatMap fun sourceEvidence =>
+          [true, false].map fun current => ⟨required, status, attempt, sourceEvidence, current⟩
 
 def mainRepairPreflightVerdict : Model :=
   Model.ofPartial "main_repair_preflight_verdict" .fixture preflightAnswer preflightInputs
@@ -151,7 +157,7 @@ def mainRepairPreflightVerdict : Model :=
 def models : List Model := [verdict, repairApproval, queuedMainHealthBlock, mainRepairPreflightVerdict]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard models.map (·.fixtureInputs.length) == [20, 32, 24, 32]
+#guard models.map (·.fixtureInputs.length) == [20, 32, 24, 96]
 -- The warning holds an otherwise approvable repair.
 #guard (repairAnswer ⟨true, true, true, true, true⟩).result == "evidence_warning_pending"
 #guard (repairAnswer ⟨true, true, true, true, false⟩).result == "approved"

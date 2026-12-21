@@ -1,10 +1,10 @@
 /-!
 # Main-repair preflight evidence is non-vacuous and HEAD-bound
 
-This models the collector's verdict, its bounded infrastructure retry, and
-the repair workflow's successful completion hook. The finite fixture domain
-uses at most two graders; the proofs quantify over lists of any length and
-natural retry counts.
+This models the collector's verdict, its nonblank unanimous source-revision
+guard, its bounded infrastructure retry, and the repair workflow's successful
+completion hook. The finite fixture domain uses at most two graders; the proofs
+quantify over lists of any length and natural retry counts.
 -/
 
 namespace MainBranchHealthModel
@@ -33,10 +33,11 @@ def hasRequired (graders : List Grader) : Bool := graders.any (·.required)
 def allRequiredPassed (graders : List Grader) : Bool :=
   graders.all fun g => !g.required || g.status == .succeeded
 
-def collect (graders : List Grader) : Collect :=
+def collect (graders : List Grader) (sourceEvidenceComplete : Bool) : Collect :=
   let req := required graders
   if hasRequired graders then
-    if allRequiredPassed graders then .pass
+    if allRequiredPassed graders then
+      if sourceEvidenceComplete then .pass else .inconclusive
     else if req.any (fun g => g.status == .infrastructureFailed && g.attempt < retryBudget) then .retry
     else if req.any (·.status == .testFailed) then .repair
     else .inconclusive
@@ -47,12 +48,15 @@ def afterSuccess (verdict : Collect) (evidenceHead currentHead : Bool) : Complet
   else if verdict == .pass && evidenceHead && currentHead then .healthy
   else .unchanged
 
-theorem collect_pass_iff (graders : List Grader) :
-    collect graders = .pass ↔
-      hasRequired graders = true ∧ allRequiredPassed graders = true := by
-  cases hRequired : hasRequired graders <;> cases hPassed : allRequiredPassed graders
+theorem collect_pass_iff (graders : List Grader) (sourceEvidenceComplete : Bool) :
+    collect graders sourceEvidenceComplete = .pass ↔
+      hasRequired graders = true ∧ allRequiredPassed graders = true ∧
+      sourceEvidenceComplete = true := by
+  cases hRequired : hasRequired graders <;>
+    cases hPassed : allRequiredPassed graders <;>
+    cases hEvidence : sourceEvidenceComplete
   all_goals simp [collect, hRequired, hPassed]
-  case true.false =>
+  all_goals
     split
     · decide
     · split <;> decide
@@ -63,19 +67,20 @@ theorem after_healthy_iff (verdict : Collect) (evidenceCurrent : Bool) :
   cases verdict <;> cases evidenceCurrent <;> decide
 
 /-- A healthy declaration has nonempty required evidence, every required
-grader passed, and the evidence revision equals the current revision. -/
+grader passed with complete source-revision evidence, and that revision equals
+the current revision. -/
 theorem healthy_only_from_current_complete_evidence
-    (graders : List Grader) (evidenceCurrent : Bool) :
-    afterSuccess (collect graders) evidenceCurrent evidenceCurrent = .healthy →
+    (graders : List Grader) (sourceEvidenceComplete evidenceCurrent : Bool) :
+    afterSuccess (collect graders sourceEvidenceComplete) evidenceCurrent evidenceCurrent = .healthy →
       hasRequired graders = true ∧ allRequiredPassed graders = true ∧
-      evidenceCurrent = true := by
+      sourceEvidenceComplete = true ∧ evidenceCurrent = true := by
   rw [after_healthy_iff, collect_pass_iff]
   intro h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  exact ⟨h.1.1, h.1.2.1, h.1.2.2, h.2⟩
 
 /-- Infrastructure failures retry only below the policy budget. -/
 theorem exhausted_infrastructure_never_passes (attempt : Nat) (h : retryBudget ≤ attempt) :
-    collect [⟨true, .infrastructureFailed, attempt⟩] = .inconclusive := by
+    collect [⟨true, .infrastructureFailed, attempt⟩] true = .inconclusive := by
   have exhausted : ¬attempt < retryBudget := Nat.not_lt.mpr h
   simp [collect, required, hasRequired, allRequiredPassed, exhausted]
 
