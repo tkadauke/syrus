@@ -17,21 +17,19 @@ module Mcp::Tools
       required: %w[wakeup_id]
     )
 
-    class << self
-      def call(wakeup_id:, server_context:)
-        chat_session = server_context.fetch(:chat_session)
-        wakeup_id = Integer(wakeup_id, exception: false)
-        return Mcp::Tools.invalid("wakeup not found or not pending") unless wakeup_id
+    def self.call(wakeup_id:, server_context:)
+      chat_session = server_context.fetch(:chat_session)
+      wakeup_id = Integer(wakeup_id, exception: false)
+      return Mcp::Tools.invalid("wakeup not found or not pending") unless wakeup_id
 
-        wakeup = chat_session.wakeups.pending.find_by(id: wakeup_id)
-        return Mcp::Tools.invalid("wakeup not found or not pending") unless wakeup
+      wakeup = chat_session.wakeups.pending.find_by(id: wakeup_id)
+      return Mcp::Tools.invalid("wakeup not found or not pending") unless wakeup
 
-        wakeup.update!(state: "cancelled")
+      wakeup.update!(state: "cancelled")
 
-        Mcp::Tools.success(cancelled: true, wakeup_id: wakeup.id, fire_at: wakeup.fire_at.iso8601, prompt: wakeup.prompt)
-      rescue ActiveRecord::RecordInvalid => e
-        Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
-      end
+      Mcp::Tools.success(cancelled: true, wakeup_id: wakeup.id, fire_at: wakeup.fire_at.iso8601, prompt: wakeup.prompt)
+    rescue ActiveRecord::RecordInvalid => e
+      Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
     end
   end
 end
