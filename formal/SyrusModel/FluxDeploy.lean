@@ -14,8 +14,9 @@ rollout as atomic, successful events. API rejection other than a failed
 ownership test, partial workload rollout, process-local bookkeeping, TTL
 duration, and an operator's pre-existing suspension are outside it. `converge`
 may occur only for the current owner and records the desired revision as live.
-A watchdog atomically restores the captured converged revision and resumes;
-it does not assume that asynchronous Flux reconciliation already happened.
+A watchdog atomically restores the captured converged revision, resumes, and
+revokes ownership; it does not assume that asynchronous Flux reconciliation
+already happened.
 `restore` represents ControlStack doing the same image restoration before its
 later resume entry.
 
