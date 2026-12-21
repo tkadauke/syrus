@@ -111,25 +111,25 @@ module RuntimeImages
         end
       end
 
-      # The block performs the externally visible publication while
-      # this attempt owns a durable publication fence. Once fenced, recovery
-      # may fail the request but must never retry it: the worker can disappear
-      # after the registry accepted the image but before Ruby sees the result.
+      # The block performs the externally visible publication while this
+      # attempt owns both a durable publication fence and the request lock.
+      # The committed fence survives worker loss; the lock prevents a live
+      # reaper from overtaking an in-progress provider call.
       def succeed(attempt, now: Time.current, on_error: nil)
         fenced, result = fence_publication(attempt, now: now)
         return result unless fenced
 
-        begin
-          image = yield
-        rescue StandardError => error
-          raise unless on_error
-
-          failure = on_error.call(error)
-          return settle_publication_error(attempt, failure, now: now)
-        end
-
         locked(attempt) do |request, attempt|
           next request.result unless request.in_flight? && attempt.active?
+
+          begin
+            image = yield
+          rescue StandardError => error
+            raise unless on_error
+
+            next settle_publication_error_locked(request, attempt, on_error.call(error), now: now)
+          end
+
           image.with_lock do
             raise BuildFailed.new("image #{image.digest} has no accepted verification attempt", code: "verification_incomplete") unless image.verified_candidate?
 
@@ -273,17 +273,13 @@ module RuntimeImages
         end
       end
 
-      def settle_publication_error(attempt, failure, now:)
-        locked(attempt) do |request, attempt|
-          next request.result unless request.in_flight? && attempt.active?
-
-          if failure == :canceled
-            attempt.update!(state: "canceled", finished_at: now, lease_expires_at: nil)
-            Telemetry.attempt("canceled")
-            next cancel_now(request, now: now)
-          end
-          fail_locked(request, attempt, **failure, retryable: false, now: now)
+      def settle_publication_error_locked(request, attempt, failure, now:)
+        if failure == :canceled
+          attempt.update!(state: "canceled", finished_at: now, lease_expires_at: nil)
+          Telemetry.attempt("canceled")
+          return cancel_now(request, now: now)
         end
+        fail_locked(request, attempt, **failure, retryable: false, now: now)
       end
 
       def fail_locked(request, attempt, code:, detail:, retryable:, now:)

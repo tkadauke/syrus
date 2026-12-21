@@ -180,8 +180,9 @@ The external registry cannot participate in the database transaction. The
 Ruby code therefore commits one attempt identity as the request's publication
 owner before calling the provider. That owner is never cleared: normal
 completion makes the request terminal, and recovery of an expired owner also
-makes it terminal instead of creating a retry. Publication may occur before or
-after recovery observes worker loss; both schedules remain safe.
+makes it terminal instead of creating a retry. The worker holds the request
+lock during the provider call, so recovery ordered before that call prevents
+publication, while recovery ordered after it observes the durable owner.
 -/
 
 structure State where
@@ -208,7 +209,7 @@ def step (s : State) : Action → State
         { s with owner := some i }
       else s
   | .publish i =>
-      if s.owner = some i then
+      if !s.terminal && s.owner = some i then
         { s with published := BuildPublication.setFn s.published i true }
       else s
   | .reap i =>
@@ -249,9 +250,27 @@ theorem step_safe (s : State) (action : Action) (h : Safe s) : Safe (step s acti
       · rcases BuildPublication.fin2_cases i with hi | hi <;>
           simp_all [Safe, BuildPublication.setFn]
 
-/-- Every finite ordering of fence, external publish, worker-loss recovery,
-and late provider completion has one publisher at most, and no reaped attempt
-publishes. -/
+/-- The fixed two-action prefix below models the former unlocked window in
+which recovery could finish before the provider returned. -/
+def beforeLatePublicationSchedule : List Action :=
+  [ .fence 0, .reap 0 ]
+
+def oldLatePublish (s : State) (i : Fin 2) : State :=
+  if s.owner = some i then
+    { s with published := BuildPublication.setFn s.published i true }
+  else s
+
+/-- Native evaluation of the fixed two-action prefix and one late provider
+completion shows that the former protocol could publish after recovery. -/
+theorem before_reap_then_late_provider_completion_publishes :
+    let before := run initial beforeLatePublicationSchedule
+    let after := oldLatePublish before 0
+    before.terminal = true ∧ after.published 0 = true := by
+  native_decide
+
+/-- Every finite ordering of fence, external publish, and worker-loss recovery
+has one publisher at most, and recovery ordered before publication prevents
+that attempt from publishing. -/
 theorem every_schedule_safe (schedule : List Action) : Safe (run initial schedule) := by
   have run_safe (s : State) (actions : List Action) (h : Safe s) : Safe (run s actions) := by
     induction actions generalizing s with

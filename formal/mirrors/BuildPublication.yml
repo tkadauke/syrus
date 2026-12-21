@@ -19,7 +19,9 @@ models:
       verification failure. Builder internals, cancellation before publication, and
       provider failures before accepting an image cannot publish and are outside the domain.
       Orchestrator success accepts the image only from its block after the durable fence;
-      there is no API for supplying an image published before the fence.
+      there is no API for supplying an image published before the fence. It holds the
+      request lock across that block, so the reaper and provider call cannot overtake
+      one another while the worker remains alive.
   mirrors:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
@@ -36,7 +38,7 @@ models:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
     method: succeed
-    sha: 83f2fd7fb391de4a
+    sha: 3dc97fae77cafdf2
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
     method: reap
@@ -47,8 +49,8 @@ models:
     sha: ca1532ddfc64fbe1
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
-    method: settle_publication_error
-    sha: 25a4619c7131c2db
+    method: settle_publication_error_locked
+    sha: 55567156d5c59552
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
     method: fail_locked
