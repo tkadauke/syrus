@@ -12,10 +12,6 @@ RSpec.describe CredentialFenceTestChannel, type: :channel do
   before do
     described_class.performed = false
     stub_connection current_user: Factories.user
-    connection.define_singleton_method(:with_current_credentials) do |&block|
-      block.call
-      true
-    end
     subscribe
   end
 

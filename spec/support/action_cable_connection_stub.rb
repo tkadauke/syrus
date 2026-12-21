@@ -3,5 +3,9 @@
 # channel receives from ApplicationCable::Connection.
 class ActionCable::Channel::ConnectionStub
   def credentials_current? = true
+  def with_current_credentials
+    yield
+    true
+  end
   def close(reason: nil, reconnect: true); end
 end
