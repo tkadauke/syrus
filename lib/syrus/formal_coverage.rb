@@ -16,5 +16,12 @@ module Syrus
         "needs_you" => JSON.parse(path.join("needs_you.json").read)
       )
     end
+
+    def load_plugin(path)
+      path = Pathname.new(path)
+      data = JSON.parse(path.join("coverage.json").read)
+      split_items = Dir.glob(path.join("coverage/items/*.json")).sort.map { |item| JSON.parse(File.read(item)) }
+      data.merge("items" => data.fetch("items", []) + split_items)
+    end
   end
 end
