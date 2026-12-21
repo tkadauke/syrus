@@ -35,5 +35,7 @@ models:
       in this lookup-snapshot domain. The model separately exhibits the reachable
       schedule where a concurrent user appears after its lookup and before GitHub
       deletion; Ruby holds no cross-system lock, so the full property remains
-      partial. The pre-fix theorem retains the merged-fork external-PR counterexample
-      fixed by the external-Job guard."
+      partial. The accepted scope does not add database-only fencing because an
+      externally created GitHub PR cannot participate in it. The pre-fix theorem
+      retains the merged-fork external-PR counterexample fixed by the external-Job
+      guard."
