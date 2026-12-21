@@ -4,19 +4,22 @@
 This models the approval-only path through `JobAutonomy#authorize`, its
 locked budget reservation, `ApproveJobTool.call`, and
 `Jobs::ApprovalCommand#persist`. Two actors may authorize and execute in any
-order while the implementation HEAD and Job revision advance arbitrarily.
+order while the implementation HEAD and Job revision advance independently.
 
 `all_schedules_safe` proves for every finite schedule that approvals never
 outnumber the configured budget and each approval records the same HEAD and
 revision captured when its verdict passed review. The domain has two callers,
 one repository, one coworker, a fixed budget, monotonically advancing
-HEAD/revision identifiers, and atomic database row-lock sections. Releases
-after refused commands can only reduce usage, so they are conservatively
-omitted.
+HEAD/revision identifiers, and atomic database row-lock sections. The tool's
+early HEAD fence and the locked command are separate protocol steps; the
+command authoritatively rechecks both values. Mutation Step success and the
+command take the same Job ancestry lock. Releases after refused commands can
+only reduce usage, so they are conservatively omitted.
 
 The two `before_...` theorems retain the reachable failures of the unfixed
 shapes: two callers can both pass an unlocked budget check, and a command that
-does not recheck the verdict snapshot can approve a newer implementation.
+does not recheck the verdict snapshot can approve a newer implementation. The
+third counterexample retains the check-to-command race found during review.
 -/
 
 namespace CoworkersModel
@@ -25,7 +28,7 @@ namespace AutonomousApproval
 inductive Actor where | first | second
   deriving DecidableEq, Repr
 
-inductive Phase where | idle | reserved | finished
+inductive Phase where | idle | reserved | headChecked | finished
   deriving DecidableEq, Repr
 
 structure Snapshot where
@@ -65,41 +68,63 @@ def setFinished (actor : Actor) (s : State) : State :=
   | .first => { s with firstPhase := .finished }
   | .second => { s with secondPhase := .finished }
 
+def setHeadChecked (actor : Actor) (s : State) : State :=
+  match actor with
+  | .first => { s with firstPhase := .headChecked }
+  | .second => { s with secondPhase := .headChecked }
+
 /-- The coworker row lock makes the usage check and reservation one step. -/
 def authorize (actor : Actor) (s : State) : State :=
   if phase actor s = .idle ∧ s.used < s.limit then
     { setReservation actor s with used := s.used + 1 }
   else s
 
-/-- The tool checks the reviewed HEAD and ApprovalCommand checks the revision
-under the Job row lock before producing the approval. -/
-def execute (actor : Actor) (s : State) : State :=
+/-- The tool's early HEAD fence. This is deliberately a separate step from the
+locked command so schedules may advance HEAD in between. -/
+def checkHead (actor : Actor) (s : State) : State :=
   if phase actor s = .reserved then
+    let judged := snapshot actor s
+    if judged.head = s.current.head then setHeadChecked actor s else setFinished actor s
+  else s
+
+/-- ApprovalCommand rechecks both the reviewed HEAD and Job revision while
+holding the Job row lock. Mutation Step success takes the same ancestry lock,
+so changing the effective implementation HEAD cannot interleave inside this
+step. -/
+def execute (actor : Actor) (s : State) : State :=
+  if phase actor s = .headChecked then
     let judged := snapshot actor s
     if judged = s.current then
       { setFinished actor s with approvals := ⟨judged, s.current⟩ :: s.approvals }
     else setFinished actor s
   else s
 
-def advance (s : State) : State :=
-  { s with current := ⟨s.current.head + 1, s.current.revision + 1⟩ }
+def advanceHead (s : State) : State :=
+  { s with current := { s.current with head := s.current.head + 1 } }
+
+def advanceRevision (s : State) : State :=
+  { s with current := { s.current with revision := s.current.revision + 1 } }
 
 inductive Op where
   | authorize (actor : Actor)
+  | checkHead (actor : Actor)
   | execute (actor : Actor)
-  | advance
+  | advanceHead
+  | advanceRevision
   deriving DecidableEq, Repr
 
 def step (s : State) : Op → State
   | .authorize actor => authorize actor s
+  | .checkHead actor => checkHead actor s
   | .execute actor => execute actor s
-  | .advance => advance s
+  | .advanceHead => advanceHead s
+  | .advanceRevision => advanceRevision s
 
 def run (s : State) (schedule : List Op) : State := schedule.foldl step s
 
 def liability (s : State) : Nat :=
-  s.approvals.length + (if s.firstPhase = .reserved then 1 else 0) +
-    (if s.secondPhase = .reserved then 1 else 0)
+  s.approvals.length + (if s.firstPhase = .reserved ∨ s.firstPhase = .headChecked then 1 else 0) +
+    (if s.secondPhase = .reserved ∨ s.secondPhase = .headChecked then 1 else 0)
 
 def Bound (s : State) : Prop :=
   s.used ≤ s.limit ∧ liability s ≤ s.used
@@ -112,7 +137,8 @@ def Safe (s : State) : Prop := Bound s ∧ HeadBound s
 theorem step_safe (s : State) (op : Op) (h : Safe s) : Safe (step s op) := by
   rcases h with ⟨⟨hlimit, hcount⟩, hhead⟩
   cases op with
-  | advance => exact ⟨⟨hlimit, hcount⟩, hhead⟩
+  | advanceHead => exact ⟨⟨hlimit, hcount⟩, hhead⟩
+  | advanceRevision => exact ⟨⟨hlimit, hcount⟩, hhead⟩
   | authorize actor =>
       cases actor with
       | first =>
@@ -133,6 +159,11 @@ theorem step_safe (s : State) (op : Op) (h : Safe s) : Safe (step s op) := by
               simp_all [phase, setReservation, Safe, Bound, liability, HeadBound] <;> omega
           · simp only [hc, ite_false]
             exact ⟨⟨hlimit, hcount⟩, hhead⟩
+  | checkHead actor =>
+      cases hf : s.firstPhase <;> cases hs : s.secondPhase <;> cases actor <;>
+        simp_all [step, checkHead, phase, snapshot, setHeadChecked, setFinished,
+          Safe, Bound, liability, HeadBound] <;>
+        split <;> simp_all <;> omega
   | execute actor =>
       cases hf : s.firstPhase <;> cases hs : s.secondPhase <;> cases actor <;>
         simp_all [step, execute, phase, snapshot, setFinished, Safe, Bound, liability, HeadBound] <;>
@@ -154,7 +185,8 @@ theorem all_schedules_safe (limit : Nat) (schedule : List Op) :
 
 theorem step_preserves_limit (s : State) (op : Op) : (step s op).limit = s.limit := by
   cases op with
-  | advance => rfl
+  | advanceHead => rfl
+  | advanceRevision => rfl
   | authorize actor =>
       cases actor with
       | first =>
@@ -163,15 +195,27 @@ theorem step_preserves_limit (s : State) (op : Op) : (step s op).limit = s.limit
       | second =>
           by_cases hc : s.secondPhase = .idle ∧ s.used < s.limit <;>
             simp [step, authorize, phase, setReservation, hc]
-  | execute actor =>
+  | checkHead actor =>
       cases actor with
       | first =>
           by_cases hp : s.firstPhase = .reserved
+          · by_cases hh : s.firstSnapshot.head = s.current.head <;>
+              simp [step, checkHead, phase, snapshot, setHeadChecked, setFinished, hp, hh]
+          · simp [step, checkHead, phase, hp]
+      | second =>
+          by_cases hp : s.secondPhase = .reserved
+          · by_cases hh : s.secondSnapshot.head = s.current.head <;>
+              simp [step, checkHead, phase, snapshot, setHeadChecked, setFinished, hp, hh]
+          · simp [step, checkHead, phase, hp]
+  | execute actor =>
+      cases actor with
+      | first =>
+          by_cases hp : s.firstPhase = .headChecked
           · by_cases hs : s.firstSnapshot = s.current <;>
               simp [step, execute, phase, snapshot, setFinished, hp, hs]
           · simp [step, execute, phase, hp]
       | second =>
-          by_cases hp : s.secondPhase = .reserved
+          by_cases hp : s.secondPhase = .headChecked
           · by_cases hs : s.secondSnapshot = s.current <;>
               simp [step, execute, phase, snapshot, setFinished, hp, hs]
           · simp [step, execute, phase, hp]
@@ -227,11 +271,29 @@ def executeBefore (actor : Actor) (s : State) : State :=
 
 theorem before_unfenced_command_approves_new_head :
     let reserved := authorize .first (initial 1)
-    let changed := advance reserved
+    let changed := advanceHead reserved
     let approved := executeBefore .first changed
     ¬ HeadBound approved := by
   simp [HeadBound, executeBefore, authorize, phase, setReservation, initial,
-    advance, snapshot, setFinished]
+    advanceHead, snapshot, setFinished]
+
+def executeAfterEarlyFenceBefore (actor : Actor) (s : State) : State :=
+  if phase actor s = .headChecked then
+    let judged := snapshot actor s
+    { setFinished actor s with approvals := ⟨judged, s.current⟩ :: s.approvals }
+  else s
+
+/-- The concrete check-to-command race from the former Ruby shape: the tool
+checked HEAD 0, a mutation exposed HEAD 1 without changing the Job revision,
+then the command checked only revision and approved HEAD 1. -/
+theorem before_head_changes_after_early_fence :
+    let reserved := authorize .first (initial 1)
+    let checked := checkHead .first reserved
+    let changed := advanceHead checked
+    let approved := executeAfterEarlyFenceBefore .first changed
+    ¬ HeadBound approved := by
+  simp [HeadBound, executeAfterEarlyFenceBefore, checkHead, authorize, phase,
+    setReservation, setHeadChecked, initial, advanceHead, snapshot, setFinished]
 
 end AutonomousApproval
 end CoworkersModel

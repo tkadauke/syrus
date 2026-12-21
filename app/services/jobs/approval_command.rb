@@ -19,14 +19,15 @@ module Jobs
       ActiveRecord::ConnectionNotEstablished
     ].freeze
 
-    # expected_revision: the Job revision the approver reviewed. Checked under
-    # the row lock, after the idempotent-replay check, so a save between the
-    # caller reading the Job and the lock cannot put the approval on a diff
-    # nobody reviewed (formal/SyrusModel/ReviewRevision.lean,
-    # approve_check_then_act_counterexample). nil skips the check.
+    # expected_revision / expected_head identify what the approver reviewed.
+    # Both are checked under the Job row lock, after the idempotent-replay
+    # check. Mutation Step success takes the same ancestry lock, so a new
+    # effective implementation HEAD cannot appear between the authoritative
+    # check and persistence (formal/SyrusModel/ReviewRevision.lean). nil skips
+    # the corresponding check.
     def self.call(job:, user:, via: "operator", evidence: {}, perform_side_effects: true, require_auto_merge: false,
-      expected_revision: nil)
-      new(job:, user:, via:, evidence:, perform_side_effects:, require_auto_merge:, expected_revision:).call
+      expected_revision: nil, expected_head: nil)
+      new(job:, user:, via:, evidence:, perform_side_effects:, require_auto_merge:, expected_revision:, expected_head:).call
     end
 
     def self.applied?(job:, user:)
@@ -35,8 +36,10 @@ module Jobs
         durable.approval_recorded? && durable.state.in?(%w[approved landing closed])
     end
 
-    def initialize(job:, user:, via:, evidence:, perform_side_effects:, require_auto_merge:, expected_revision: nil)
+    def initialize(job:, user:, via:, evidence:, perform_side_effects:, require_auto_merge:, expected_revision: nil,
+      expected_head: nil)
       @expected_revision = expected_revision
+      @expected_head = expected_head
       @job = job
       @user = user
       @via = via
@@ -69,6 +72,10 @@ module Jobs
           next
         end
         if @expected_revision && @expected_revision != @job.entity_revision
+          status = :stale
+          next
+        end
+        if @expected_head && @expected_head != Workflows::ImmutableReviewHeadBarrier.reviewed_head_sha(@job.latest_workflow)
           status = :stale
           next
         end

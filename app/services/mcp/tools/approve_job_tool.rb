@@ -53,9 +53,9 @@ module Mcp::Tools
             end
 
             result = Jobs::ApprovalCommand.call(job:, user: chat_session.user,
-              expected_revision: autonomy&.dig("evidence", "job_revision"))
+              expected_revision: autonomy&.dig("evidence", "job_revision"), expected_head:)
             return Mcp::Tools.invalid("approval is temporarily blocked by database contention; retry") if result.retryable?
-            return Mcp::Tools.invalid("reviewed implementation revision is stale; review the current HEAD before approving") if result.stale?
+            return Mcp::Tools.invalid("reviewed implementation revision or HEAD is stale; review the current HEAD before approving") if result.stale?
             approval_performed = result.success?
             actor.record_job_autonomy!(authorization: autonomy, job:) if autonomy && actor&.respond_to?(:record_job_autonomy!)
 

@@ -100,6 +100,41 @@ RSpec.describe "coworker autonomous approval conformance", :ci_only do
       .to have_attributes(action: "coworker_job_autonomy_reservation_released")
   end
 
+  it "refuses when HEAD advances after the tool fence but before the locked approval command" do
+    grant_approval!
+    job = build_job(8105)
+    chat = ChatSession.create!(user: owner, repository:, title: "Maya")
+    Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main")
+    current_head = "reviewed-head"
+    shared_barrier = nil
+    real_command = Jobs::ApprovalCommand.method(:call)
+    allow(Syrus::Host::ImmutableReviewHeadBarrier).to receive(:required_reviews_satisfied?).and_return(true)
+    allow(Syrus::Host::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha) { current_head }
+    allow(Jobs::ApprovalCommand).to receive(:call) do |**arguments|
+      shared_barrier.wait(:tool_fence_passed)
+      shared_barrier.wait(:head_advanced)
+      real_command.call(**arguments)
+    end
+    response = Queue.new
+
+    run_concurrent_writers([
+      lambda do |barrier|
+        shared_barrier = barrier
+        response << Mcp::Tools::ApproveJobTool.call(job_id: job.id,
+          server_context: { chat_session: chat, agent_actor: coworker })
+      end,
+      lambda do |barrier|
+        barrier.wait(:tool_fence_passed)
+        current_head = "new-head"
+        barrier.wait(:head_advanced)
+      end
+    ])
+
+    expect(response.pop).to be_error
+    expect(job.reload).to be_implemented
+    expect(job.job_approvals).to be_empty
+  end
+
   it "applies a stable reviewed HEAD through the real approval command" do
     grant_approval!
     job = build_job(8104)
