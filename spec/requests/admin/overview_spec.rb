@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Admin overview", type: :request do
-  let(:admin) { Factories.user }
+  let(:admin) { Factories.user(admin: true) }
   let(:non_admin) do
     admin
     Factories.user
