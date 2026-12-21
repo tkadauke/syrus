@@ -43,7 +43,8 @@ module SyrusDev
 
         payload, events = Syrus::Host::PerformanceLogging.suppress do
           builder = PerformancePayload.new(params: { limit: limit, revision_scope: revision_scope })
-          [ builder.as_json, include_events ? builder.events_json[:events] : [] ]
+          raw_events = Syrus::Host::PerformanceLogging::Store.recent(limit: limit)
+          [ builder.as_json(raw_events: raw_events), include_events ? builder.events_json(raw_events: raw_events)[:events] : [] ]
         end
         payload = sanitized_payload(payload, events: events, include_events: include_events)
         MCP::Tool::Response.new([ { type: "text", text: JSON.generate(payload) } ])

@@ -1,9 +1,9 @@
 models:
 - model: ChatTurns.lean
   conformance:
-    mode: fixture
+    mode: interleaving
     oracle: chat_turns
-    spec: spec/formal/chat_turns_conformance_spec.rb
+    spec: spec/jobs/chat_turn_job_spec.rb
     domain: >-
       One chat with one recorded current turn and one candidate turn; the
       current turn is triggered by a user message, wakeup, pending action,
@@ -18,9 +18,26 @@ models:
       covers arbitrary finite schedules of turn starts, identity-conditional
       end_turn_for! calls, job and agent starts/ends, and stale checks.
       Timestamps, queue failure classification, retry budgets, dangling tool
-      calls, process cleanup, and database transaction isolation are outside
-      the model. Ruby specs cover the row-lock implementation; fixture
-      conformance covers end_turn_for!'s identity-conditional clearing.
+      calls, process cleanup, and database failures are outside the model.
+      ChatTurnJob exits before begin_turn_for! cannot invoke an agent and are
+      represented by schedules without a claim; all returns and rescued
+      failures after a claim run the modeled ensure/finalize transition.
+      Lifecycle synchronization can only add serialization and is omitted.
+      Queue semaphore state is deliberately absent: the interleaving spec
+      represents an expired semaphore by creating each execution's active
+      queue record and starting two real ChatTurnJob instances, holds the
+      winner inside its agent runner, and verifies that
+      the second real perform path cannot enter an agent. It covers both
+      distinct messages and duplicate queue executions for the same message;
+      execution identity is ghost state because Ruby keeps successful
+      admission local to each ChatTurnJob#perform invocation. A queued
+      execution is live before perform reaches begin_turn_for!, so the model
+      makes claim events without a preceding job-start event no-ops. Agent
+      start uses only that local admission and performs no invented global
+      ownership or running-state recheck. The spec uses
+      run_concurrent_writers to release both jobs together. The committed
+      fixture remains exercised by spec/formal/chat_turns_conformance_spec.rb
+      for the pure liveness and identity-conditional release decisions.
   mirrors:
   - path: app/models/chat_session.rb
     owner: ChatSession
@@ -54,3 +71,11 @@ models:
     owner: ChatTurnAutoRetryReconciler
     method: confirmed_dead_turn
     sha: 94c9e31ae877d4b0
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
+    method: perform
+    sha: 7452f68fae610194
+  - path: app/jobs/chat_turn_job.rb
+    owner: ChatTurnJob
+    method: finalize_turn!
+    sha: 17a8cb93abf0b147

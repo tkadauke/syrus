@@ -286,6 +286,94 @@ RSpec.describe ChatTurnJob, :ci_only do
     expect(chat).to have_received(:begin_turn_for!).with(message)
   end
 
+  describe "turn exclusivity" do
+    self.use_transactional_tests = false
+
+    def run_exclusivity_case(second_message)
+      first_message = user_message
+      ensure_solid_queue_test_tables!
+      clear_solid_queue_test_tables!
+      [ first_message, second_message ].uniq.each do |message|
+        queue_job = SolidQueue::Job.create!(
+          class_name: "ChatTurnJob", queue_name: "chat", priority: 0,
+          arguments: { "arguments" => [ chat.id, message.id ] },
+          created_at: Time.current, updated_at: Time.current
+        )
+        SolidQueue::ReadyExecution.find_or_create_by!(job: queue_job) do |execution|
+          execution.queue_name = "chat"
+          execution.priority = 0
+          execution.created_at = Time.current
+        end
+      end
+      release_first_agent = Queue.new
+      running = 0
+      maximum_running = 0
+      invoked = []
+      counter_lock = Mutex.new
+
+      ChatTurnJob.agent_runner = ->(**_) {
+        invocation, turn_message_id = counter_lock.synchronize do
+          turn_message_id = chat.reload.current_turn_message_id
+          invoked << turn_message_id
+          running += 1
+          maximum_running = [ maximum_running, running ].max
+          [ invoked.length, turn_message_id ]
+        end
+
+        if invocation == 1
+          process = SpawnedProcess.create!(
+            kind: "agent", command: "codex exec", hostname: "worker-1", pid: 1234,
+            started_at: Time.current, chat_session: chat,
+            resource_attribution: { "chat_turn_message_id" => turn_message_id }
+          )
+          release_first_agent.pop
+          process.update!(finished_at: Time.current, exit_status: 0)
+        end
+
+        counter_lock.synchronize { running -= 1 }
+        result_fixture(session_id: "exclusive-turn")
+      }
+
+      cleanup = lambda do
+        clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
+        chat.destroy! if ChatSession.exists?(chat.id)
+        repository.destroy! if Repository.exists?(repository.id)
+        complete_memory_offboarding!(user) if User.exists?(user.id)
+      end
+      run_concurrent_writers([
+        ->(barrier) do
+          barrier.wait(:semaphore_lapsed)
+          described_class.perform_now(chat.id, first_message.id)
+        ensure
+          release_first_agent << true
+        end,
+        ->(barrier) do
+          barrier.wait(:semaphore_lapsed)
+          described_class.perform_now(chat.id, second_message.id)
+        ensure
+          release_first_agent << true
+        end
+      ], timeout: 15, cleanup:) do
+        expect(invoked.length).to eq(1)
+        expect([ first_message.id, second_message.id ]).to include(invoked.first)
+        expect(maximum_running).to eq(1)
+        expect(ChatSession.find(chat.id).current_turn_message_id).to be_nil
+      end
+    end
+
+    it "runs at most one agent when the queue semaphore admits two turns for one chat" do
+      second_message = chat.messages.create!(
+        role: "user", content: { text: "Run concurrently" }, skip_turn_trigger: true
+      )
+
+      run_exclusivity_case(second_message)
+    end
+
+    it "runs at most one agent when two queue executions deliver the same turn" do
+      run_exclusivity_case(user_message)
+    end
+  end
+
   it "sizes persistent chat MCP invocation tokens to the agent turn ceiling" do
     job = described_class.new
     job.instance_variable_set(:@chat, chat)
