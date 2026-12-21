@@ -72,7 +72,7 @@ For isolated builds, candidate verification also scans the captured source, imag
 
 ## Runtime image build recovery
 
-Builds retry after a lost worker, an attempt that runs too long, registry unavailability, or quota exhaustion (with slower backoff for the last two), and stop without retrying when a build failed on destinations the allowlist refused (`network_denied`). Identical requests share one live build, and administrators can cancel a build or list requests and attempts through `/api/v1/admin/runtime_image_build_requests`. `GET /api/v1/admin/runtime_images` reports build queue age, stale attempts, failure codes, and denied-destination counts, and Prometheus alerts fire on stuck attempts and a stalled queue.
+Builds retry after a lost worker, an attempt that runs too long, registry unavailability, or quota exhaustion (with slower backoff for the last two), and stop without retrying when a build failed on destinations the allowlist refused (`network_denied`). Before calling the registry, publication records one durable attempt as owner. If that worker disappears or receives an ambiguous error after publication begins, the request ends with `publication_outcome_unknown` instead of automatically publishing from another attempt; reconcile the registry before requesting a fresh build. Identical requests share one live build, and administrators can cancel a build or list requests and attempts through `/api/v1/admin/runtime_image_build_requests`. `GET /api/v1/admin/runtime_images` reports build queue age, stale attempts, failure codes, and denied-destination counts, and Prometheus alerts fire on stuck attempts and a stalled queue.
 
 ## Coworker base promotion, rollback, and revocation
 

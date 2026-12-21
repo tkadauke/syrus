@@ -15,6 +15,7 @@
 # snapshot into MySQL.
 
 ActiveRecord::Schema[8.1].define(version: 2026_12_21_025630) do
+
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -4334,6 +4335,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_025630) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.datetime "execution_started_at"
+    t.datetime "publication_started_at"
     t.index ["runtime_image_build_request_id", "number"], name: "idx_ri_build_attempts_number", unique: true
     t.index ["state", "lease_expires_at"], name: "idx_ri_build_attempts_lease"
   end

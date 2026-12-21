@@ -5,10 +5,10 @@ namespace BuildPublication
 `RuntimeImages::Builds::Runner#call` first moves its attempt from building to
 verifying and then asks `Orchestrator#succeed` to publish and finish it. Lease
 heartbeats and the reaper may run between any two runner actions. The fixed
-`succeed` performs publication inside the request row lock after re-reading the
-attempt. Success or any error after publication becomes durable before that
-lock is released, so publication and its terminal transition are one model
-step. Database locking is represented by those atomic steps.
+`succeed` first commits a durable publication fence, then performs the external
+registry write and settles ordinary success or failure. The
+`DurablePublicationFence` model below covers worker loss and recovery between
+those operations; this lifecycle model covers the remaining runner actions.
 
 The domain has one request and two arbitrary attempt identities. That is
 enough for the unbounded real attempt set: a violation either names one reaped
@@ -19,8 +19,8 @@ retry, and success actions. Builder work, candidate verification internals,
 cancellation before publication, provider failure before returning an image,
 and the hard runtime deadline are abstracted: they cannot publish, while
 deadline reaping has the same transition as lease reaping. Post-publication
-verification failure is explicit and terminal. The Ruby interleaving spec
-checks that error transition against the real methods.
+verification failure is explicit and terminal. Worker death and late provider
+completion are represented separately by `DurablePublicationFence`.
 -/
 
 inductive Phase
@@ -172,4 +172,92 @@ theorem before_reaped_attempt_and_retry_both_publish :
   native_decide
 
 end BuildPublication
+
+namespace DurablePublicationFence
+
+/-!
+The external registry cannot participate in the database transaction. The
+Ruby code therefore commits one attempt identity as the request's publication
+owner before calling the provider. That owner is never cleared: normal
+completion makes the request terminal, and recovery of an expired owner also
+makes it terminal instead of creating a retry. Publication may occur before or
+after recovery observes worker loss; both schedules remain safe.
+-/
+
+structure State where
+  owner : Option (Fin 2)
+  terminal : Bool
+  published : Fin 2 → Bool
+  reaped : Fin 2 → Bool
+
+inductive Action
+  | fence (attempt : Fin 2)
+  | publish (attempt : Fin 2)
+  | reap (attempt : Fin 2)
+  deriving Repr
+
+def initial : State where
+  owner := none
+  terminal := false
+  published := fun _ => false
+  reaped := fun _ => false
+
+def step (s : State) : Action → State
+  | .fence i =>
+      if !s.terminal && s.owner = none && !s.reaped i then
+        { s with owner := some i }
+      else s
+  | .publish i =>
+      if s.owner = some i then
+        { s with published := BuildPublication.setFn s.published i true }
+      else s
+  | .reap i =>
+      if s.owner = some i then
+        { s with terminal := true }
+      else
+        { s with reaped := BuildPublication.setFn s.reaped i true }
+
+def run : State → List Action → State
+  | s, [] => s
+  | s, action :: rest => run (step s action) rest
+
+def Safe (s : State) : Prop :=
+  (∀ i, s.reaped i = true → s.published i = false) ∧
+  (∀ i j, s.published i = true → s.published j = true → i = j) ∧
+  (∀ i, s.published i = true → s.owner = some i) ∧
+  (∀ i, s.owner = some i → s.reaped i = false)
+
+theorem initial_safe : Safe initial := by
+  simp [Safe, initial]
+
+theorem step_safe (s : State) (action : Action) (h : Safe s) : Safe (step s action) := by
+  rcases h with ⟨hreaped, hone, howner, hnotreaped⟩
+  cases action with
+  | fence i =>
+      simp only [step]
+      split <;> simp_all [Safe]
+  | publish i =>
+      simp only [step]
+      split
+      · rcases BuildPublication.fin2_cases i with hi | hi <;>
+          simp_all [Safe, BuildPublication.setFn]
+      · simp_all [Safe]
+  | reap i =>
+      simp only [step]
+      split
+      · simp_all [Safe]
+      · rcases BuildPublication.fin2_cases i with hi | hi <;>
+          simp_all [Safe, BuildPublication.setFn]
+
+/-- Every finite ordering of fence, external publish, worker-loss recovery,
+and late provider completion has one publisher at most, and no reaped attempt
+publishes. -/
+theorem every_schedule_safe (schedule : List Action) : Safe (run initial schedule) := by
+  have run_safe (s : State) (actions : List Action) (h : Safe s) : Safe (run s actions) := by
+    induction actions generalizing s with
+    | nil => exact h
+    | cons action rest ih => exact ih (step s action) (step_safe s action h)
+  exact run_safe initial schedule initial_safe
+
+end DurablePublicationFence
 end SyrusModel
