@@ -1,0 +1,9 @@
+{
+  "id": "remote-branch-deletion-safety",
+  "area": "ownership",
+  "title": "Remote branches are deleted only when Syrus owns them and no work needs them",
+  "safety_or_liveness": "safety",
+  "status": "proved",
+  "done_by": "BranchCleanup.lean",
+  "notes": "For every combination of the ownership and liveness facts read in one atomic cleanup snapshot, a caller-bound deletion candidate is a non-external syrus/ branch with no live Job, active Workflow, active merge train, open stacked/dependent work, or open pull request. The conformance fixture exhausts the real reconciler decision and verifies each deletion path binds the Job's repository and branch. GitHub/database races after the final lookup are outside the domain because the implementation has no cross-system lock. SHA checks and API failures only narrow deletion. The model retains the merged fork external-PR counterexample for the behavior before the ownership guard."
+}
