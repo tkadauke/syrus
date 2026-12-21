@@ -10,6 +10,7 @@ import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
 import SyrusModel.RepositoryRoles
+import SyrusModel.RoleEscalation
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -459,15 +460,69 @@ def repositoryRoles : Model :=
     ([false, true].flatMap fun globalAdmin => roles.flatMap fun direct =>
       roles.map fun team => ⟨globalAdmin, direct, team⟩)
 
+/-! ## `role_escalation`: role-changing controller actions -/
+
+def roleEscalationSurfaceTable : List (RoleEscalation.Surface × String) :=
+  [(.directMembership, "direct_membership"), (.teamMembership, "team_membership"),
+   (.teamGrant, "team_grant")]
+instance : ToJson RoleEscalation.Surface := ⟨enumToJson roleEscalationSurfaceTable⟩
+instance : FromJson RoleEscalation.Surface :=
+  ⟨enumFromJson "role escalation surface" roleEscalationSurfaceTable⟩
+
+structure RoleEscalationInput where
+  surface : RoleEscalation.Surface
+  repository_admin : Bool
+  team_owner : Bool
+  before_role : String
+  requested_role : String
+  deriving ToJson, FromJson
+
+structure RoleEscalationOutput where
+  accepted : Bool
+  effective_role_after : String
+  deriving ToJson, FromJson
+
+def roleEscalationAnswer (i : RoleEscalationInput) : Except String RoleEscalationOutput := do
+  let decode (name : String) := enumFromJson "repository role" repositoryRoleTable (toJson name)
+  let before ← decode i.before_role
+  let requested ← decode i.requested_role
+  let state : RoleEscalation.State := match i.surface with
+    | .directMembership => ⟨before, false, none⟩
+    | .teamGrant => ⟨none, true, before⟩
+    | .teamMembership => ⟨none, before.isSome, requested⟩
+  let action : RoleEscalation.Action := match i.surface with
+    | .directMembership | .teamGrant =>
+      { surface := i.surface, repositoryAdmin := i.repository_admin,
+        teamOwner := i.team_owner, requestedRole := requested }
+    | .teamMembership =>
+      { surface := i.surface, repositoryAdmin := i.repository_admin,
+        teamOwner := i.team_owner, requestedMembership := requested.isSome }
+  let accepted := RoleEscalation.authorized action
+  let after := RoleEscalation.effectiveRole (RoleEscalation.apply state action)
+  pure {
+    accepted
+    effective_role_after := (repositoryRoleTable.find? (fun pair => pair.1 == after)).map (fun pair => pair.2) |>.getD "none"
+  }
+
+def roleEscalation : Model :=
+  let roles := repositoryRoleTable.map (fun pair => pair.2)
+  let changed := roles.flatMap fun before => roles.filterMap fun requested =>
+    if before == requested then none else some (before, requested)
+  Model.ofPartial "role_escalation" .fixture roleEscalationAnswer
+    (roleEscalationSurfaceTable.flatMap fun (surface, _) =>
+      [false, true].flatMap fun repositoryAdmin => [false, true].flatMap fun teamOwner =>
+        changed.map fun (before, requested) =>
+          ⟨surface, repositoryAdmin, teamOwner, before, requested⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, repositoryRoles]
+   runtimeResultFence, repositoryRoles, roleEscalation]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 32, 144]
 
 end Oracle
 end SyrusModel
