@@ -44,6 +44,8 @@ RSpec.describe "Flux deploy formal conformance", :ci_only do
         # server-side watchdog atomically restores the known converged images
         # and resumes, so a retry cannot mistake the pin for live state.
         fake.patch("kustomization", "apps", patch: stale_watchdog_patch, type: "json")
+        expect { first.accept_desired_images! }
+          .to raise_error("another deploy superseded this Flux rollout")
         barrier.wait(:first_watchdog_finished)
         barrier.wait(:second_claimed)
 
