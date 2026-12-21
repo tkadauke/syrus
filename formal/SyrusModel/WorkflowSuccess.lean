@@ -5,8 +5,9 @@ This models `StepDispatcher#finish_workflow!` and the three Workflow decisions
 it calls. A Step is reduced to the facts those methods read: its terminal
 state, whether retry handling superseded its terminal outcome, whether the
 retry-until marker superseded it as a barrier, whether its kind is a retry
-barrier, and whether that kind's failure policy permits the dispatcher to
-continue. Ruby deliberately has two supersession predicates: a manual grade
+barrier, whether that kind's failure policy permits the dispatcher to
+continue, and whether a declared Try branch handled its failure. Ruby
+deliberately has two supersession predicates: a manual grade
 loop restart supersedes terminal outcome selection but does not clear a retry
 barrier.
 
@@ -28,6 +29,7 @@ structure Step where
   barrierSuperseded : Bool
   barrier : Bool
   advancesOnFailure : Bool
+  handledByTryBranch : Bool
   deriving DecidableEq, Repr
 
 def latestRelevant? (s : Step) : Bool := !s.terminalSuperseded
@@ -36,7 +38,8 @@ def unclearedBarrier (steps : List Step) : Bool :=
   steps.any fun s => !s.barrierSuperseded && s.barrier && s.state != .succeeded
 
 def disallowedFailure (steps : List Step) : Bool :=
-  steps.any fun s => latestRelevant? s && s.state == .failed && !s.advancesOnFailure
+  steps.any fun s =>
+    latestRelevant? s && s.state == .failed && !s.advancesOnFailure && !s.handledByTryBranch
 
 def terminalStep (steps : List Step) : Option Step :=
   (steps.reverse.find? latestRelevant?)
@@ -71,14 +74,16 @@ def finish (liveDescendants publicationMissing maySucceed : Bool) (steps : List 
   else .unchanged
 
 def beforeCounterexample : List Step :=
-  [⟨.failed, false, false, false, false⟩, ⟨.succeeded, false, false, false, false⟩]
+  [⟨.failed, false, false, false, false, false⟩,
+   ⟨.succeeded, false, false, false, false, false⟩]
 
 theorem before_default_failure_succeeds :
     terminalOutcomeBefore beforeCounterexample = .succeeded := by decide
 
 /-- A Workflow that succeeds has a succeeded last non-superseded Step, clear
-retry barriers, and no non-superseded failed Step whose kind policy refuses
-continuation. This holds for lists of every length and all input facts. -/
+retry barriers, and no non-superseded failed Step for which both the kind
+policy and a materialized Try branch refuse continuation. This holds for lists
+of every length and all input facts. -/
 theorem success_requires_safe_descendants
     (live publication may : Bool) (steps : List Step)
     (h : finish live publication may steps = .succeed) :
