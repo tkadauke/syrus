@@ -8,11 +8,19 @@ models:
       One chat with one recorded current turn and one candidate turn; the
       current turn is triggered by a user message, wakeup, pending action,
       system message, or coworker message. Its exact ChatTurnJob and attributed
-      live agent are each present or absent. The proof covers arbitrary finite
-      schedules of turn starts, job and agent starts/ends, and stale checks.
+      live agent are each present or absent. Stale checks are modeled for an
+      in-flight, non-deleted chat whose recorded message is active. Ruby's
+      turn_in_flight? and missing-message guards conservatively return false
+      outside that domain, and begin_turn_for! refuses deleted chats after
+      locking. Legacy un-attributed processes are also outside the domain;
+      process_for_turn? conservatively treats one started after the message as
+      live, so that branch can only prevent failure or replacement. The proof
+      covers arbitrary finite schedules of turn starts, identity-conditional
+      end_turn_for! calls, job and agent starts/ends, and stale checks.
       Timestamps, queue failure classification, retry budgets, dangling tool
       calls, process cleanup, and database transaction isolation are outside
-      the model. Ruby specs cover the row lock and conditional turn clearing.
+      the model. Ruby specs cover the row-lock implementation; fixture
+      conformance covers end_turn_for!'s identity-conditional clearing.
   mirrors:
   - path: app/models/chat_session.rb
     owner: ChatSession
