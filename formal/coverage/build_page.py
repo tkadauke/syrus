@@ -1,5 +1,5 @@
 import glob, json, os, sys, html
-from load_coverage import load_coverage
+from load_coverage import load_coverage, load_plugin_coverage
 
 standalone = "--standalone" in sys.argv
 args = [a for a in sys.argv[1:] if a != "--standalone"]
@@ -7,11 +7,12 @@ src = args[0]
 out = args[1]
 d = load_coverage(src)
 
-# Each plugin keeps its own coverage area in plugins/<name>/formal/coverage.json
-# (formal/PLUGINS.md). Found by globbing, so a deleted plugin is simply absent.
+# Each plugin keeps its coverage area in coverage.json and new independent
+# items under coverage/items/ (formal/PLUGINS.md). Found by globbing, so a
+# deleted plugin is simply absent.
 repo = os.path.dirname(os.path.dirname(os.path.abspath(src))) if os.path.isdir(src) else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(src))))
 for plugin_src in sorted(glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage.json"))):
-    plugin = json.load(open(plugin_src))
+    plugin = load_plugin_coverage(os.path.dirname(plugin_src))
     name = plugin_src.split(os.sep)[-3]
     for area in plugin.get("areas", []):
         area.setdefault("plugin", name)
