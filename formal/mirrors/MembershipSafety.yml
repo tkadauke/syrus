@@ -1,0 +1,38 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: MembershipSafety.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/membership_safety_conformance_spec.rb
+    domain: 'The model treats repository admin and team owner as the same protected
+      Boolean role and covers every role-sensitive branch of update and remove. It
+      proves arbitrary finite serialized edit lists and every scheduler trace of two
+      in-flight calls. The CI-only spec forces each pair of demote/remove operations
+      to meet at a named barrier immediately before the parent lock, then exercises
+      the real four Ruby methods with the parent database lock represented by a mutex
+      because test SQLite cannot demonstrate row-lock exclusion. Creation, invalid
+      role strings, direct update!/destroy! calls that bypass these protected APIs,
+      transaction rollback, database corruption, deletion of the parent, and edits
+      to different parents are outside the model. Initial states with no protected
+      member are also excluded: the theorem is preservation from a positive count,
+      not creation or repair.'
+  mirrors:
+  - path: app/models/repository_membership.rb
+    owner: RepositoryMembership
+    method: update_role!
+    sha: 902f1d93966796cc
+  - path: app/models/repository_membership.rb
+    owner: RepositoryMembership
+    method: destroy_preserving_admin!
+    sha: '083887c997debb98'
+  - path: app/models/team_membership.rb
+    owner: TeamMembership
+    method: update_role!
+    sha: 784836a3779f10ec
+  - path: app/models/team_membership.rb
+    owner: TeamMembership
+    method: destroy_preserving_owner!
+    sha: 0ef6acd50220cd84
