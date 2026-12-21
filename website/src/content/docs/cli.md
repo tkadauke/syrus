@@ -141,7 +141,8 @@ invocation context through `SYRUS_CLI_URL` and
 `SYRUS_CLI_INVOCATION_CONTEXT`; commands authenticate as the current run
 or chat. Run contexts can access only their Run, Workflow, Job, and repository;
 chat contexts can access only their chat; neither can enter the app API admin
-namespace. If that
+namespace. These limits apply to collection results and explicit resource IDs,
+even when the underlying user can normally see the requested record. If that
 internal context is missing or expires, the CLI reports a runtime
 configuration error instead of telling the agent to run `syrus login`.
 Internal invocation contexts are read-only by default. Commands that would
