@@ -8,7 +8,11 @@ models:
       concurrent-writer helper. The model covers arbitrary finite schedules beginning
       from a resumable task, with positive batch sizes, accurate claim-owner liveness,
       and no process crash after externally visible perform_batch effects but before
-      the guarded commit; start/dismiss/not-needed transitions are outside this model.
+      the guarded commit. Ruby preserves a dead claim held by another owner when its
+      chain token matches the claimant's token; the model conservatively also permits
+      displacement in that case because the extra transition cannot weaken the proved
+      uniqueness or accounting invariants. Start/dismiss/not-needed transitions are
+      outside this model.
   mirrors:
   - path: app/services/maintenance_tasks/runner.rb
     owner: Runner
