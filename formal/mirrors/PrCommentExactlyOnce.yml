@@ -34,3 +34,11 @@ models:
     owner: PrCommentIngester
     method: ingest_comment
     sha: be011c263d0757f3
+  - path: app/models/pr_review_comment.rb
+    owner: PrReviewComment
+    method: mark_handling_started!
+    sha: f68937ae70c5cf32
+  - path: app/services/work_units/launcher.rb
+    owner: Launcher
+    method: instantiate
+    sha: e8a236c516a85371
