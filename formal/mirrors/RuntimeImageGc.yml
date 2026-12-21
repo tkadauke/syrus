@@ -1,0 +1,46 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: RuntimeImageGc.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/runtime_image_gc_conformance_spec.rb
+    domain: One image, one collector pass, and one concurrent acquisition, with every
+      finite interleaving of their Ruby-visible state boundaries. Retention and newest
+      status are arbitrary at candidate selection; later retention is rechecked by
+      Service#delete. Concurrent changes that make this image the newest by revoking
+      a different image, database corruption, provider side effects, and scheduler
+      starvation longer than the renewable lease are outside the domain. Provider
+      failures stutter. Block acquisitions renew; explicit non-block acquisitions
+      remain the caller's release responsibility.
+  mirrors:
+  - path: app/services/runtime_images/collector.rb
+    owner: Collector
+    method: candidate_images
+    sha: 39bfbae0a9f96866
+  - path: app/services/runtime_images/collector.rb
+    owner: Collector
+    method: collect
+    sha: 9f48f226b2e40662
+  - path: app/services/runtime_images/collector.rb
+    owner: Collector
+    method: leased?
+    sha: 4773301a8e20d4e0
+  - path: app/services/runtime_images/worker_cache.rb
+    owner: WorkerCache
+    method: acquire_image
+    sha: ef820109c4dbdd58
+  - path: app/services/runtime_images/worker_cache.rb
+    owner: WorkerCache
+    method: lease
+    sha: 16f7c8ff6960519d
+  - path: app/services/runtime_images/worker_cache.rb
+    owner: WorkerCache
+    method: with_lease_renewal
+    sha: cd2591de18760697
+  - path: app/services/runtime_images/worker_cache.rb
+    owner: WorkerCache
+    method: renew
+    sha: 86e7c481824ccd75
