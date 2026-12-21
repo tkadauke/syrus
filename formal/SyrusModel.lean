@@ -95,6 +95,7 @@ import SyrusModel.LockedCleanup
 import SyrusModel.MacosWorkerDrain
 import SyrusModel.MaintenanceBatchChain
 import SyrusModel.MemberLandingCleanup
+import SyrusModel.MembershipSafety
 import SyrusModel.MergeExclusion
 import SyrusModel.MergeFence
 import SyrusModel.Oracle.AppApiInvocationScope
