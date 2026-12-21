@@ -1,0 +1,17 @@
+{
+  "id": "emergency-land-confirmed-commit",
+  "area": "landing",
+  "title": "Emergency land merges only the operator-confirmed commit and merge success is final",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Mcp::Tools::EmergencyLandTool.call, EmergencyLandConfirmJob#perform, EmergencyLand::Lander#land",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "EmergencyLand.lean",
+  "notes": "EmergencyLand.lean proves for every opaque SHA, pre-merge guard/API result, direct/existing Job choice, and finite ordering of post-merge audit/confirmation/reporting failures that a merge call carries exactly the pending action's confirmed SHA and a successful merge cannot later fail the Job. The fixture conformance spec exercises pending-action payload creation, the confirmation job, and the lander. The domain assumes GitHub honors the atomic expected-SHA merge contract and excludes process loss and database corruption. The retained before_prefix_match_can_merge_unconfirmed theorem demonstrates the fixed prefix-match counterexample."
+}
