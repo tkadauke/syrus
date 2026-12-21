@@ -12,7 +12,7 @@ import { ACTIVITY_MOBILE_QUERY, useMediaQuery } from "../hooks/useMediaQuery"
 import { useActivity } from "./activity/ActivityContext"
 import { ActivityState } from "./activity/ActivityState"
 import { Button } from "./Button"
-import { noticePopoverSurfaceClass } from "./noticeStyles"
+import { NOTICE_PORTAL_POPOVER_CLASS, noticePopoverSurfaceClass } from "./noticeStyles"
 import { AttentionBadge } from "./AttentionBadge"
 
 export const notificationsQueryKey = ["notifications"] as const
@@ -75,7 +75,7 @@ export function NotificationsBell({
   }
 
   const popover = open ? (
-    <div className={noticePopoverSurfaceClass(portalPopover ? "fixed left-auto right-4 top-16" : "")} ref={portalPopover ? panelRef : undefined}>
+    <div className={noticePopoverSurfaceClass(portalPopover ? NOTICE_PORTAL_POPOVER_CLASS : undefined)} ref={portalPopover ? panelRef : undefined}>
       <NotificationsPanel
         loading={notifications.isPending}
         notifications={notifications.data?.notifications ?? []}
