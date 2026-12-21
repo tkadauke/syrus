@@ -1,0 +1,34 @@
+models:
+- model: DiscordModel/InboundReplay.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/inbound_replay_conformance_spec.rb
+    domain: >-
+      Two concurrent deliveries of the same eligible MESSAGE_CREATE direct
+      message, as can happen after Gateway RESUME or reconnect. The spec runs
+      the real GatewayConnectionJob#process_dispatch and #route_message on two
+      database connections and forces both real InboundMessageRouter calls to
+      meet after claim_receipt! has inserted or found the same receipt. The
+      shared receipt protocol is the one already modelled and conformed for
+      Telegram; plugin mirrors cannot name core paths, so this manifest pins
+      the Discord methods and the spec exercises the core methods directly.
+      The native message id, channel id, sender, and text are present and equal;
+      missing payloads, guild messages, bot authors, blank text, and linking
+      commands return before route_message and start no turn. Different native
+      message or channel ids intentionally have different receipt keys. An
+      unlinked sender creates no message; mention delegation can suppress the
+      one turn. Deliveries without a native message or channel id use the
+      router's non-idempotent path and are outside Discord Gateway's modelled
+      MESSAGE_CREATE shape. The Lean theorem covers all 20 order-preserving
+      interleavings of dispatch, receipt claim, and locked create for the two
+      replay deliveries; further replays repeat the same find-and-no-create
+      transition.
+  mirrors:
+  - path: app/jobs/discord/gateway_connection_job.rb
+    owner: GatewayConnectionJob
+    method: process_dispatch
+    sha: 4314cd76894c01b2
+  - path: app/jobs/discord/gateway_connection_job.rb
+    owner: GatewayConnectionJob
+    method: route_message
+    sha: 29bc513727379cde
