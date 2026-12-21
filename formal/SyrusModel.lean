@@ -198,6 +198,7 @@ import SyrusModel.ValidationGate
 import SyrusModel.ValidationReuse
 import SyrusModel.VisualReviewEvidence
 import SyrusModel.WakeupChain
+import SyrusModel.WakeupDelivery
 import SyrusModel.WatchdogStop
 import SyrusModel.WorkUnits
 import SyrusModel.WorkerEvidence
