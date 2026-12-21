@@ -102,9 +102,8 @@ module BroadcastsJobProgress
     end
   end
 
-  # Mirrors RepositoryPolicy::Scope: the endpoint is available to direct
-  # repository admins and members of teams with an admin grant. Global admins
-  # do not bypass that scope, so they are deliberately absent here too.
+  # Mirrors RepositoryPolicy::Scope: the endpoint is available to global
+  # admins, direct repository admins, and members of teams with an admin grant.
   def landing_lane_recipients(repository_id)
     direct_user_ids = RepositoryMembership.at_least("admin")
       .where(repository_id:)
@@ -114,7 +113,9 @@ module BroadcastsJobProgress
       .select(:team_id)
     team_user_ids = TeamMembership.where(team_id: admin_team_ids).select(:user_id)
 
-    User.where(id: direct_user_ids).or(User.where(id: team_user_ids))
+    User.admin
+      .or(User.where(id: direct_user_ids))
+      .or(User.where(id: team_user_ids))
   end
 
   def job_progress_patch_fields
