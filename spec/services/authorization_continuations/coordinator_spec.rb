@@ -84,6 +84,7 @@ RSpec.describe AuthorizationContinuations::Coordinator, :ci_only do
     adapter = instance_double(AuthorizationContinuations::ChatOrigin, resumable?: true, complete_on_delivery?: true)
     allow(AuthorizationContinuations::Origin).to receive(:for).and_return(adapter)
     allow(adapter).to receive(:deliver!).and_raise("queue unavailable")
+    allow(adapter).to receive(:rollback_delivery!)
 
     expect { described_class.call(request:, outcome: :denied) }.to raise_error("queue unavailable")
     expect(request.reload).to have_attributes(checkpoint_state: "resume_failed", resume_attempts: 1)
@@ -148,6 +149,24 @@ RSpec.describe AuthorizationContinuations::Coordinator, :ci_only do
     expect(request.reload.checkpoint_state).to eq("resumed")
     expect(runner.send(:pending_authorization_continuation?)).to be(false)
     expect(runner.send(:claim_authorization_continuation!)).to be(false)
+  end
+
+  it "restores the Run prompt when continuation dispatch fails" do
+    job = Factories.job(user:, repository:)
+    workflow = job.workflows.first
+    run = workflow.runs.first
+    workflow.update!(state: "running")
+    run.step.update!(state: "running")
+    run.update!(state: "running", started_at: Time.current, prompt: "original prompt", parent_session_id: "original-session")
+    request = request_for(run)
+    allow(RunJob).to receive(:set).and_raise("queue unavailable")
+
+    expect do
+      described_class.call(request:, outcome: :approved, tool_result: { "value" => 7 })
+    end.to raise_error("queue unavailable")
+
+    expect(run.reload).to have_attributes(prompt: "original prompt", parent_session_id: "original-session")
+    expect(request.reload).to have_attributes(checkpoint_state: "resume_failed", resume_attempts: 1)
   end
 
   it "does not claim a Run continuation when host admission defers it" do
