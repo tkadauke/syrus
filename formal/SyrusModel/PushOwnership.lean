@@ -88,14 +88,14 @@ theorem every_schedule_is_safe (schedule : List Attempt) :
   exact push_is_owned a
 
 /-!
-The Ruby holds the chat-session row and, for a Job branch, the owning Job row
-from the final ownership check through `git push`. The protocol below models
-that non-atomic interval explicitly.
-`ownershipValid` combines the recorded-branch equality and, for a claimed chat
-branch, the Coding Mode claim. `loseOwnership` represents either a branch
-reassignment or claim release. Database writers may take that step before or
-after publication, but a writer cannot change an ownership row while the
-publisher holds its lock.
+The Ruby first holds the Repository row, then the chat-session row and, for a
+Job branch, the owning Job row from the final ownership check through `git
+push`. The protocol below models that non-atomic interval explicitly.
+`ownershipValid` combines non-default classification, recorded-branch equality
+and, for a claimed chat branch, the Coding Mode claim. `loseOwnership`
+represents a default-branch change, branch reassignment, or claim release.
+Database writers may take that step before or after publication, but a writer
+cannot change an ownership row while the publisher holds its lock.
 -/
 
 structure ProtocolState where
