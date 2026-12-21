@@ -73,7 +73,7 @@ module Invariants
 
     def blocking_workflow_id(unit)
       from_unit = unit.blocked_details.to_h[BLOCKING_KEY]
-      from_artifact = unit.workflow.artifacts.to_h.dig("start_blocked_details", BLOCKING_KEY)
+      from_artifact = unit.workflow&.artifacts.to_h.dig("start_blocked_details", BLOCKING_KEY)
       (from_unit.presence || from_artifact.presence).to_i
     end
 
