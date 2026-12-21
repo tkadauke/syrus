@@ -25,7 +25,7 @@ models:
   - path: app/services/workflow_outcome_overrides/grader_result.rb
     owner: GraderResult
     method: apply!
-    sha: f16b661920de988b
+    sha: 8d7df7b4f9a7a053
   - path: app/services/workflow_outcome_overrides/review_verdict.rb
     owner: ReviewVerdict
     method: apply!

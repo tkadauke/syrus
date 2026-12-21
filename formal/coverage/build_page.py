@@ -14,10 +14,10 @@ plugin_formal_dirs = sorted(glob.glob(os.path.join(repo, "plugins", "*", "formal
 for plugin_formal_dir in plugin_formal_dirs:
     split_src = os.path.join(plugin_formal_dir, "coverage")
     legacy_src = os.path.join(plugin_formal_dir, "coverage.json")
-    if os.path.isdir(split_src):
+    if os.path.isfile(os.path.join(split_src, "index.json")):
         plugin = load_coverage(split_src)
     elif os.path.isfile(legacy_src):
-        plugin = load_coverage(legacy_src)
+        plugin = load_plugin_coverage(plugin_formal_dir)
     else:
         continue
     name = plugin_formal_dir.split(os.sep)[-2]

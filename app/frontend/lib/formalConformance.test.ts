@@ -22,6 +22,8 @@ afterEach(() => {
 
 describe("frontend formal conformance", () => {
   it("matches EntityMerge for every committed write sequence", () => {
+    expect(entityMergeFixture.model).toBe("entity_merge")
+
     for (const fixtureCase of entityMergeFixture.cases as EntityMergeCase[]) {
       resetEntityStoreForTest()
 
@@ -42,6 +44,7 @@ describe("frontend formal conformance", () => {
 
   it("matches EventSequence for every committed delivery trace", () => {
     vi.useFakeTimers()
+    expect(eventSequenceFixture.model).toBe("event_sequence")
 
     for (const fixtureCase of eventSequenceFixture.cases as EventSequenceCase[]) {
       const queryClient = new QueryClient()
