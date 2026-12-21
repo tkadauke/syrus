@@ -11,8 +11,9 @@ models:
       and an operator's pre-existing suspension are outside the model. A claim
       atomically writes the owner and suspension. Pin, restore, resume, and the
       watchdog mutate only when their JSON Patch ownership test succeeds. The
-      watchdog atomically restores its captured last-converged images and
-      resumes, without assuming asynchronous Flux reconciliation completed.
+      watchdog atomically restores its captured last-converged images, resumes,
+      and revokes ownership, without assuming asynchronous Flux reconciliation
+      completed.
       Normal resume atomically revokes its ownership token while clearing
       suspension, fencing its watchdog before the watchdog Job is deleted.
       Restore represents ControlStack's reverse-order image restoration before
@@ -55,7 +56,7 @@ models:
   - path: lib/deploy/flux.rb
     owner: Flux
     method: patch_suspend
-    sha: 953fac649f86d87e
+    sha: 229efaefb9b5e889
   - path: lib/deploy/flux.rb
     owner: Flux
     method: guarded_annotation
@@ -70,8 +71,12 @@ models:
     sha: f13c7b9882a1a54d
   - path: lib/deploy/flux.rb
     owner: Flux
+    method: release_ownership_operation
+    sha: 7d3c2dce4a648cf9
+  - path: lib/deploy/flux.rb
+    owner: Flux
     method: watchdog_patch
-    sha: 42097d19842626c2
+    sha: af2b331fa32ad37b
   - path: lib/deploy/control_stack.rb
     owner: ControlStack
     method: unwind
