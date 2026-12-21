@@ -3,6 +3,7 @@ import SyrusModel.ClosedIntent
 import SyrusModel.WakeupChain
 import SyrusModel.SupersededCiRepair
 import SyrusModel.InvocationBinding
+import SyrusModel.InvocationLiveness
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -171,10 +172,41 @@ def invocationBinding : Model :=
       ⟨c.familyWide, c.sameOperation, c.sameTool, c.fingerprintEqual, c.effectsGranted⟩)
 
 /-- The gate decision models, in fixture order. -/
-def gateModels : List Model := [approvalEffect, closedIntent, wakeupChain, supersededCiRepair, invocationBinding]
+structure InvocationLivenessInput where
+  surface : String
+  expired : Bool
+  terminal : Bool := false
+  active : Bool := false
+  turn_scoped : Bool := false
+  recorded : Bool := false
+  recorded_matches : Bool := false
+  live : Bool := false
+  fallback_matches : Bool := false
+  deriving ToJson, FromJson
+
+structure InvocationLivenessOutput where
+  authorized : Bool
+  deriving ToJson, FromJson
+
+def invocationLiveness : Model :=
+  Model.ofFn "invocation_liveness" .fixture
+    (fun (i : InvocationLivenessInput) =>
+      ({ authorized := if i.surface == "run" then
+          InvocationLiveness.runAuthorizes ⟨i.expired, i.terminal, i.active⟩
+        else InvocationLiveness.chatAuthorizes
+          ⟨i.expired, i.turn_scoped, i.recorded, i.recorded_matches, i.live, i.fallback_matches⟩ }
+        : InvocationLivenessOutput))
+    ((InvocationLiveness.runInputs.map fun i =>
+        ⟨"run", i.expired, i.terminal, i.active, false, false, false, false, false⟩) ++
+      (InvocationLiveness.chatInputs.map fun i =>
+        ⟨"chat", i.expired, false, false, i.turnScoped, i.recorded, i.recordedMatches,
+          i.live, i.fallbackMatches⟩))
+
+def gateModels : List Model := [approvalEffect, closedIntent, wakeupChain, supersededCiRepair, invocationBinding,
+  invocationLiveness]
 
 #guard gateModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard gateModels.map (·.fixtureInputs.length) == [16, 16, 21, 12, 32]
+#guard gateModels.map (·.fixtureInputs.length) == [16, 16, 21, 12, 32, 70]
 -- A human turn starts a chain at depth 1; a wakeup at the limit is refused.
 #guard (wakeupChain.answer (toJson ({ limit := 2, source_depth := none, source_has_child := false } : WakeupChainInput))).toOption ==
   some (toJson ({ depth := some 1 } : WakeupChainOutput))
