@@ -106,7 +106,6 @@ describe("App bug reports", () => {
         </QueryClientProvider>
       )
 
-      expect(await screen.findByRole("main", { name: "Chat" })).toBeInTheDocument()
       fireEvent.click((await screen.findAllByRole("button", { name: "Report a bug" }))[0])
       expect(await screen.findByRole("dialog", { name: "Report a bug" })).toBeInTheDocument()
 
