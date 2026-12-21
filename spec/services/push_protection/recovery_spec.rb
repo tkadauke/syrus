@@ -36,6 +36,7 @@ RSpec.describe PushProtection::Recovery do
   attr_reader :anchor, :bad1, :bad2
 
   before do
+    job.update!(branch_name: branch)
     authorize_recovery_commands
     allow(WorkflowWorkspace).to receive(:data_root).and_return(Pathname.new(data_root))
     sh("init", "-q", "-b", "main")
@@ -176,6 +177,14 @@ RSpec.describe PushProtection::Recovery do
     expect(ledger.status).to eq("quarantined")
   end
 
+  it "quarantines another Job's ordinary branch instead of rewriting it" do
+    outcome = recovery.handle_rejection!(rejection([ bad1 ], ref: "refs/heads/syrus/someone-elses-job"))
+
+    expect(outcome.kind).to eq(:quarantine)
+    expect(sh("rev-parse", "HEAD")).to eq(bad2)
+    expect(ledger.status).to eq("quarantined")
+  end
+
   it "never retries an identical rejected SHA" do
     recovery.handle_rejection!(rejection([ bad1 ]))
     sh("reset", "-q", "--hard", bad2)
@@ -184,6 +193,12 @@ RSpec.describe PushProtection::Recovery do
 
     expect(outcome.kind).to eq(:operator_review)
     expect(outcome.detail).to include("identical SHA is never retried")
+  end
+
+  it "refuses publication when the recorded rejection belongs to another ref" do
+    ledger.record_rejection!(sha: bad1, findings: [], ref: "refs/heads/syrus/someone-elses-job", status: PushProtection::Ledger::REPAIRING)
+
+    expect { recovery.publish! { raise "must not push" } }.to raise_error(ArgumentError, /not owned/)
   end
 
   it "advances the clean anchor only after GitHub accepts the push" do
