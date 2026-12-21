@@ -98,7 +98,7 @@ test("cancels a queued job and reflects it in the dashboard", async ({ page }) =
   await openJob(page, title)
   await expect(page.getByText("queued", { exact: true }).first()).toBeVisible()
 
-  await page.getByTestId("job-header-actions").getByRole("button", { name: "More actions" }).click()
+  await page.getByTestId("job-header-actions").getByRole("button", { name: "More actions", exact: true }).click()
   await page.getByRole("menuitem", { name: "Cancel" }).click()
 
   const dialog = page.getByRole("dialog", { name: "Cancel any running work and close this Job?" })
