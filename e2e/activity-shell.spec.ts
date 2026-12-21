@@ -88,17 +88,14 @@ test.describe("Activity shell", () => {
     await signInAsDemo(page)
     await page.goto("/dashboard/jobs")
 
-    await page
-      .getByRole("button", { name: /^Notifications/ })
-      .first()
-      .click()
+    const moreActions = page.getByRole("button", { name: /^More actions/ })
+    await moreActions.click()
+    await page.getByRole("menuitem", { name: "Notifications" }).click()
     await expect(page.getByRole("button", { name: "Mark all read" })).toBeVisible()
     await expect(page.getByTestId("activity-shell")).toHaveCount(0)
 
-    await page
-      .getByRole("button", { name: /^Open approval inbox/ })
-      .first()
-      .click()
+    await moreActions.click()
+    await page.getByRole("menuitem", { name: "Approvals" }).click()
     await expect(page.getByRole("complementary", { name: "Needs your attention" })).toBeVisible()
     await expect(page.getByTestId("activity-shell")).toHaveCount(0)
   })
