@@ -18,6 +18,7 @@ import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
 import SyrusModel.RecoveryEffectSafety
 import SyrusModel.RepositoryRoles
+import SyrusModel.LandingLaneRecipients
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -797,15 +798,43 @@ def repositoryRoles : Model :=
     ([false, true].flatMap fun globalAdmin => roles.flatMap fun direct =>
       roles.map fun team => ⟨globalAdmin, direct, team⟩)
 
+/-! ## `landing_lane_recipients`: event fanout and RepositoryPolicy::Scope -/
+
+structure LandingLaneRecipientsInput where
+  global_admin : Bool
+  direct_role : String
+  team_role : String
+  deriving ToJson, FromJson
+
+structure LandingLaneRecipientsOutput where
+  recipient : Bool
+  policy_scope : Bool
+  deriving ToJson, FromJson
+
+def landingLaneRecipientsAnswer (i : LandingLaneRecipientsInput) : Except String LandingLaneRecipientsOutput := do
+  let decode (name : String) := enumFromJson "repository role" repositoryRoleTable (toJson name)
+  let direct ← decode i.direct_role
+  let team ← decode i.team_role
+  pure {
+    recipient := LandingLaneRecipients.recipient i.global_admin direct team
+    policy_scope := LandingLaneRecipients.policyScope i.global_admin direct team
+  }
+
+def landingLaneRecipients : Model :=
+  let roles := repositoryRoleTable.map (fun pair => pair.2)
+  Model.ofPartial "landing_lane_recipients" .fixture landingLaneRecipientsAnswer
+    ([false, true].flatMap fun globalAdmin => roles.flatMap fun direct =>
+      roles.map fun team => ⟨globalAdmin, direct, team⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles]
+   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, landingLaneRecipients]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32]
 
 end Oracle
 end SyrusModel
