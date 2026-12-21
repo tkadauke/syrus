@@ -1,0 +1,17 @@
+{
+  "id": "coworker-grant-escalation-safe",
+  "area": "coworkers",
+  "title": "Grant escalation requires confirmation and respects the catalog maximum",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "coworker grant edits and confirmed pending grant changes",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "CoworkersModel/GrantEscalation.lean",
+  "notes": "all_schedules_safe proves every finite schedule from a catalog-valid grant: every applied policy remains at or below the fixed catalog maximum, and every applied change detected as a policy, scope, or constraint escalation was confirmed. The model abstracts concrete scope and constraint values to the Ruby detectors' boolean results. The fixture covers both results of each detector and confirmed/unconfirmed updates across off, confirm, and auto policy ranks; a focused example executes the real pending-action confirmation path. Invalid scopes and constraints and runtime catalog mutation are outside the domain because GrantUpdate rejects the former before persistence and each call reads one catalog snapshot."
+}

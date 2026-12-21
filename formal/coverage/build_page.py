@@ -13,7 +13,7 @@ d = load_coverage(src)
 # globbing, so deletion is enough.
 repo = os.path.dirname(os.path.dirname(os.path.abspath(src))) if os.path.isdir(src) else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(src))))
 plugin_sources = glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage.json"))
-plugin_sources += glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage"))
+plugin_sources += [os.path.dirname(index) for index in glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage", "index.json"))]
 for plugin_src in sorted(plugin_sources):
     plugin = load_coverage(plugin_src)
     name = plugin_src.split(os.sep)[-3]

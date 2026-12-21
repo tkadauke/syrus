@@ -113,7 +113,7 @@ RSpec.describe "Plugin formal packages" do
     seen_items = core["items"].map { |item| item["id"] }
     problems = []
     coverage_sources = Dir.glob(root.join("plugins/*/formal/coverage.json")) +
-      Dir.glob(root.join("plugins/*/formal/coverage"))
+      Dir.glob(root.join("plugins/*/formal/coverage/index.json")).map { |index| File.dirname(index) }
     coverage_sources.sort.each do |source|
       plugin = Syrus::FormalCoverage.load(source)
       name = Pathname.new(source).parent.parent.basename.to_s
