@@ -1,0 +1,61 @@
+models:
+- model: LocalDaemonTermination.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/local_daemon_termination_conformance_spec.rb
+    domain: >-
+      One persisted LocalToolCall already dispatched to one LocalDaemonSession,
+      one replacement connection or stale-heartbeat tick, and a competing real
+      terminal result. The spec forces both dangerous schedules through
+      run_concurrent_writers. Session row locking serializes replacement and
+      stale disconnection with dispatch, while the call row lock serializes
+      failure with completion. Once the stale check runs, the call terminates
+      in that tick; the wall-clock bound is HEARTBEAT_TIMEOUT plus at most one
+      HEARTBEAT_INTERVAL (60 seconds), plus finite database work. Database
+      failures, thread starvation, transport behavior before staleness,
+      deletion, and the duration of database work are outside the model.
+  mirrors:
+  - path: app/models/local_daemon_session.rb
+    owner: LocalDaemonSession
+    method: mark_connected!
+    sha: e931e46ca5f6298a
+  - path: app/models/local_daemon_session.rb
+    owner: LocalDaemonSession
+    method: heartbeat_stale?
+    sha: c8ff7abd376745b6
+  - path: app/models/local_daemon_session.rb
+    owner: LocalDaemonSession
+    method: mark_disconnected!
+    sha: ce307d87d9a27a22
+  - path: app/models/local_daemon_session.rb
+    owner: LocalDaemonSession
+    method: fail_outstanding_tool_calls!
+    sha: c42696ba4f2c6101
+  - path: app/models/local_daemon_session.rb
+    owner: LocalDaemonSession
+    method: fail_superseded_tool_calls!
+    sha: 3a8336f322126f87
+  - path: app/channels/local_tunnel_channel.rb
+    owner: LocalTunnelChannel
+    method: check_heartbeat_timeout
+    sha: d9de9fd4e04cfb29
+  - path: app/channels/local_tunnel_channel.rb
+    owner: LocalTunnelChannel
+    method: heartbeat_tick
+    sha: 053bc2c4a792ce39
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: complete!
+    sha: de80dac67d3d9109
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: fail!
+    sha: 67ffd2096980322d
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: timeout!
+    sha: 454d9376d5b9ac3d
+  - path: app/models/local_tool_call.rb
+    owner: LocalToolCall
+    method: transition_to_terminal!
+    sha: 07b42fe09dc60dd5
