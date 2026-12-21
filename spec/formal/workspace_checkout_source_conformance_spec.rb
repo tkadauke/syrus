@@ -1,7 +1,11 @@
 require "rails_helper"
 
+# Every non-reuse fixture drives WorkflowWorkspace's production validation and
+# checkout control flow. Git transport is the boundary: the fake reports which
+# refs exist and records the fetch/switch/checkout selected by the real method.
 RSpec.describe "Workflow workspace checkout-source model conformance" do
   cases = FormalConformance.cases("workspace_checkout_source")
+  SHA = "a" * 40
 
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
@@ -12,32 +16,69 @@ RSpec.describe "Workflow workspace checkout-source model conformance" do
     workflow = Workflow.create!(job: job, trigger_kind: input.fetch("requirement") == "fresh" ? "initial" : "pr_comment")
     workflow.set_artifact!(WorkflowWorkspace::REQUIRED_BRANCH_ARTIFACT, "syrus/integration") if input.fetch("required_declared")
     workflow.set_artifact!("checkpoint_ref", "refs/syrus/checkpoints/formal") if input.fetch("checkpoint_present")
-    workspace = WorkflowWorkspace.new(workflow)
 
-    # Exercise the real predicates and precedence-bearing values. The mirror
-    # pins the surrounding setup/checkout methods whose Git effects these
-    # values drive; availability is deliberately the fixture abstraction.
-    return "prior_workspace" if input.fetch("workspace_present")
-    required = workspace.instance_variable_get(:@required_branch).present?
-    if required
-      return "required_branch" if input.fetch("required_available")
-      return "checkpoint" if workspace.send(:checkpoint_ref).present?
-      return "unavailable"
+    git = double("fixture git")
+    commands = []
+    allow(git).to receive(:run) do |*args, **|
+      commands << args
+      if args.first == "ls-remote"
+        ref = args.last
+        available = if ref == "refs/heads/syrus/integration"
+          input.fetch("required_available")
+        elsif ref == "refs/heads/syrus/formal-source"
+          input.fetch("published_available")
+        else
+          ref == "refs/heads/#{repository.default_branch}"
+        end
+        available ? "#{SHA}\t#{ref}\n" : ""
+      else
+        ""
+      end
     end
-    return "checkpoint" if workspace.send(:checkpoint_ref).present?
-    if workspace.send(:published_job_branch_required?)
-      return "published_branch" if input.fetch("published_available")
-      return input.fetch("durable_available") ? "durable_progress" : "unavailable" if input.fetch("prior_mutation")
-      return "unavailable"
-    end
-    return input.fetch("durable_available") ? "durable_progress" : "unavailable" if input.fetch("prior_mutation")
+    workspace = WorkflowWorkspace.new(workflow, git: git)
 
-    expect(workspace.send(:clone_checkout_branch)).to eq(repository.default_branch)
-    "base"
+    if input.fetch("workspace_present")
+      allow(workspace).to receive(:path).and_return(instance_double(Pathname, exist?: true))
+      %i[refuse_exhausted_clone_checkout_recovery! recover_invalid_checkout_if_safe!
+        ensure_exclude_entry ensure_clean_working_tree configure_git_author verify_required_branch!].each do |method|
+        allow(workspace).to receive(method)
+      end
+      workspace.send(:setup_locked)
+      return "prior_workspace"
+    end
+
+    allow(workspace).to receive(:authenticated_git) { |_, &block| block.call("fixture-url") }
+    allow(workspace).to receive(:fetch_via_transport!) { |**_, &block| block.call }
+    allow(workspace).to receive(:checkout_main_sha!)
+    allow(workspace).to receive(:recover_unpublished_direct_branch_if_missing!)
+
+    recovery = instance_double(WorkflowWorkspaceRecovery, mutated?: input.fetch("prior_mutation"))
+    point = input.fetch("durable_available") ?
+      WorkflowWorkspaceRecovery::Candidate.new(ref: "refs/syrus/durable", sha: SHA,
+        published_at: Time.current, id: 1, source: "checkpoint") : nil
+    allow(recovery).to receive(:mutation_recovery_point).and_return(point)
+    allow(WorkflowWorkspaceRecovery).to receive(:new).and_return(recovery)
+
+    workspace.send(:validate_clone_checkout_branch!)
+    required_cloned = input.fetch("required_declared") &&
+      workspace.send(:clone_checkout_branch) == "syrus/integration"
+    workspace.send(:finish_remote_clone_checkout!)
+
+    return "checkpoint" if commands.any? { |args| args.first == "fetch" && args.include?("refs/syrus/checkpoints/formal") }
+    return "durable_progress" if commands.any? { |args| args.first == "fetch" && args.include?("refs/syrus/durable") }
+    return "required_branch" if required_cloned
+    return "published_branch" if commands.any? do |args|
+      args.first == "fetch" && args.any? { |arg| arg.to_s.include?("refs/heads/syrus/formal-source") }
+    end
+    return "base" if commands.any? { |args| args.first == "checkout" && args.include?("-b") }
+
+    raise "real checkout path selected no modeled source: #{commands.inspect}"
+  rescue WorkflowWorkspace::RequiredBranchUnavailable, WorkflowWorkspace::WorkflowProgressUnavailable
+    "unavailable"
   end
 
   it "covers every modeled precedence and unavailable case" do
-    expect(cases.size).to eq(10)
+    expect(cases.size).to eq(11)
   end
 
   cases.each_with_index do |example, index|

@@ -7,9 +7,11 @@ models:
     domain: >-
       Pinned mutable Workflow workspaces for fresh issue work, published-branch
       follow-ups, checkpoint resumes, prior mutation recovery, and merge-train
-      integration branches. The fixture covers ten precedence and unavailable
-      cases. Git/ref and database availability are abstracted to truthful
-      booleans. Local-source work, immutable grader checkouts, external PRs,
+      integration branches. The fixture covers eleven precedence, overlap,
+      and unavailable cases. Git/ref and database availability are abstracted to truthful
+      booleans; source-identity premises mean that an existing workspace or
+      checkpoint resolves to the exact caller-required tree. Local-source work,
+      immutable grader checkouts, external PRs,
       visual-diff/deploy/main snapshots, transport failures, and corrupt
       checkouts are outside the domain. The safety theorem is unbounded over
       every Boolean input satisfying the caller-coherence premise.
