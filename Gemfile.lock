@@ -87,7 +87,7 @@ GEM
     attr_required (1.0.2)
     aws-eventstream (1.4.1)
     aws-partitions (1.1316.0)
-    aws-sdk-core (3.274.0)
+    aws-sdk-core (3.277.0)
       aws-eventstream (~> 1, >= 1.4.1)
       aws-partitions (~> 1, >= 1.992.0)
       aws-sigv4 (~> 1.9)
@@ -99,8 +99,8 @@ GEM
     aws-sdk-kms (1.146.0)
       aws-sdk-core (~> 3, >= 3.274.0)
       aws-sigv4 (~> 1.5)
-    aws-sdk-s3 (1.247.0)
-      aws-sdk-core (~> 3, >= 3.274.0)
+    aws-sdk-s3 (1.249.0)
+      aws-sdk-core (~> 3, >= 3.277.0)
       aws-sdk-kms (~> 1)
       aws-sigv4 (~> 1.5)
     aws-sigv4 (1.12.1)
@@ -129,14 +129,14 @@ GEM
       regexp_parser (>= 1.5, < 3.0)
       xpath (~> 3.2)
     cbor (0.6.2.2)
-    commonmarker (3.0.1-aarch64-linux)
-    commonmarker (3.0.1-aarch64-linux-musl)
-    commonmarker (3.0.1-arm-linux-gnu)
-    commonmarker (3.0.1-arm-linux-musl)
-    commonmarker (3.0.1-arm64-darwin)
-    commonmarker (3.0.1-x86_64-darwin)
-    commonmarker (3.0.1-x86_64-linux)
-    commonmarker (3.0.1-x86_64-linux-musl)
+    commonmarker (3.1.0-aarch64-linux)
+    commonmarker (3.1.0-aarch64-linux-musl)
+    commonmarker (3.1.0-arm-linux-gnu)
+    commonmarker (3.1.0-arm-linux-musl)
+    commonmarker (3.1.0-arm64-darwin)
+    commonmarker (3.1.0-x86_64-darwin)
+    commonmarker (3.1.0-x86_64-linux)
+    commonmarker (3.1.0-x86_64-linux-musl)
     concurrent-ruby (1.3.8)
     connection_pool (3.0.2)
     cose (1.4.0)
@@ -147,8 +147,8 @@ GEM
       rexml
     crass (1.0.8)
     date (3.6.0)
-    debug (1.11.2)
-      irb (~> 1.10)
+    debug (1.13.2)
+      irb (~> 1.17)
       reline (>= 0.3.8)
     diff-lcs (1.6.2)
     docx (0.13.3)
@@ -235,14 +235,16 @@ GEM
       multi_json
     jwt (3.4.0)
       base64
-    kamal (2.12.0)
+    kamal (2.13.0)
       activesupport (>= 7.0)
       base64 (~> 0.2)
       bcrypt_pbkdf (~> 1.0)
       concurrent-ruby (~> 1.2)
       dotenv (~> 3.1)
       ed25519 (~> 1.4)
-      net-ssh (~> 7.3)
+      net-scp (>= 4.1, < 5.0)
+      net-sftp (>= 4.0, < 5.0)
+      net-ssh (>= 7.3, < 9.0)
       sshkit (>= 1.23.0, < 2.0)
       thor (~> 1.3)
       zeitwerk (>= 2.6.18, < 3.0)
@@ -343,8 +345,8 @@ GEM
     parser (3.3.13.0)
       ast (~> 2.4.1)
       racc
-    pdf-reader (2.16.0)
-      Ascii85 (>= 1.0, < 3.0, != 2.0.0)
+    pdf-reader (2.17.0)
+      Ascii85 (>= 1.0, < 4.0, != 2.0.0)
       afm (>= 0.2.1, < 2)
       hashery (~> 2.0)
       ttfunk
@@ -439,7 +441,7 @@ GEM
       http-cookie (>= 1.0.2, < 2.0)
       mime-types (>= 1.16, < 4.0)
       netrc (~> 0.8)
-    rexml (3.4.8)
+    rexml (3.5.0)
     rspec-core (3.13.7)
       rspec-support (~> 3.13.0)
     rspec-expectations (3.13.6)
@@ -491,7 +493,7 @@ GEM
     ruby-vips (2.3.0)
       ffi (~> 1.12)
       logger
-    rubyzip (3.7.1)
+    rubyzip (3.8.0)
     safety_net_attestation (0.5.0)
       jwt (>= 2.0, < 4.0)
     sawyer (0.9.3)
@@ -593,11 +595,11 @@ GEM
       activesupport
       faraday (~> 2.0)
       faraday-follow_redirects
-    webmock (5.1.0)
+    webmock (5.1.1)
       addressable (>= 2.8.0)
       crack (>= 0.4.6)
       diff-lcs (>= 1.3, < 3)
-      hashdiff (>= 0.4.0, < 2.0.0)
+      hashdiff (>= 0.4.0, < 3)
     websocket (1.2.11)
     websocket-driver (0.9.2)
       base64
@@ -697,9 +699,9 @@ CHECKSUMS
   attr_required (1.0.2) sha256=f0ebfc56b35e874f4d0ae799066dbc1f81efefe2364ca3803dc9ea6a4de6cb99
   aws-eventstream (1.4.1) sha256=ceb6a99c61df4bb00344e54aed0351574beca24f87a0d1487d1d2ed80929ce96
   aws-partitions (1.1316.0) sha256=93313e142d436c8f07c2962fb52acc2bcc02e7d090657a1ef60899c55252fb11
-  aws-sdk-core (3.274.0) sha256=9f851298562ac5cfd5a20894327e6c41746718a19d2ba60a2dd8d8f93143a670
+  aws-sdk-core (3.277.0) sha256=ca7416bdbf39c72360c18e44c316989a7c4b0655916e6cf661631417f0be42da
   aws-sdk-kms (1.146.0) sha256=3c99d0fc02244c4d5ca5c916b322f0ee1faa3f1bd52de4324b9431d87c68665e
-  aws-sdk-s3 (1.247.0) sha256=51c9b7825e81304ebdd2eb0f451fec9e86d368893126884e5f847e216fb0e3c4
+  aws-sdk-s3 (1.249.0) sha256=f63e6f97ca743f613490dc3dd64c7e6a37f04094d90e305a247032693e6059fc
   aws-sigv4 (1.12.1) sha256=6973ff95cb0fd0dc58ba26e90e9510a2219525d07620c8babeb70ef831826c00
   base64 (0.3.0) sha256=27337aeabad6ffae05c265c450490628ef3ebd4b67be58257393227588f5a97b
   bcrypt (3.1.22) sha256=1f0072e88c2d705d94aff7f2c5cb02eb3f1ec4b8368671e19112527489f29032
@@ -713,21 +715,21 @@ CHECKSUMS
   bundler-audit (0.9.3) sha256=81c8766c71e47d0d28a0f98c7eed028539f21a6ea3cd8f685eb6f42333c9b4e9
   capybara (3.40.0) sha256=42dba720578ea1ca65fd7a41d163dd368502c191804558f6e0f71b391054aeef
   cbor (0.6.2.2) sha256=e8b09d8d8e983956b7aac991aa53a4d8ce721ce0cc3d8f5c8b2b2d8ffb5b98cd
-  commonmarker (3.0.1-aarch64-linux) sha256=7237753187043c1fef87052f91b4c8135e4f080620c7e6f4941074f250de6211
-  commonmarker (3.0.1-aarch64-linux-musl) sha256=335e8e4726f40fe216e2c448a55ff9642c86082d2f134ac1fce6fd6eee15bcef
-  commonmarker (3.0.1-arm-linux-gnu) sha256=fe5971fa95f733efbf19c440cc4c51aa1a8753575f223ffd54b191ca9cbd7e1b
-  commonmarker (3.0.1-arm-linux-musl) sha256=3f83bf93979a05867456ebe8f761bc3cf2beafb406b8a0958e5329d4e25cd1f2
-  commonmarker (3.0.1-arm64-darwin) sha256=a10959ae7430d07c3e3fd548397a0e32c6444bd5d2d972d6615a588059b26811
-  commonmarker (3.0.1-x86_64-darwin) sha256=83ccc2070e1f0eebda8c576472b0e1aa6f8f7c85189e671b16a17304de135f40
-  commonmarker (3.0.1-x86_64-linux) sha256=cc9a68c70085ae03ec9faab8225650f7488ce520d3d88c05589380902c047809
-  commonmarker (3.0.1-x86_64-linux-musl) sha256=f6c17576bcbefb93e3c8e0489c1f8d10b622051782fb5a7a3c12315defee6ade
+  commonmarker (3.1.0-aarch64-linux) sha256=12baef985ed0a6f0c2c8e2e0bd407c505b689f060c57920d5fcdbd67098a5169
+  commonmarker (3.1.0-aarch64-linux-musl) sha256=1caf281a9ade2d70938abb67d8e533b254cd11edd0dddd0e9f8fb7a6291adf0a
+  commonmarker (3.1.0-arm-linux-gnu) sha256=d3e3a61807d791798e500ad223f09163ae383a24fd19256220c88cfe07ab2665
+  commonmarker (3.1.0-arm-linux-musl) sha256=0ca240e39b96e88021e64b846179c48a542e8222b893786ea786aa125581a83c
+  commonmarker (3.1.0-arm64-darwin) sha256=7205f179dc50217fe95c9d5f4968b55931987a00143d87b16ef9ef2e24ee79c6
+  commonmarker (3.1.0-x86_64-darwin) sha256=d1de2ffe63d69eff5f4805d554c6ab290cc2c6f3d5fb552546fcdc0b777155a6
+  commonmarker (3.1.0-x86_64-linux) sha256=98fc054a6276fa70988e292cc371cebf06fb2e8ccf860ca208e7889d04ed5774
+  commonmarker (3.1.0-x86_64-linux-musl) sha256=a8d1244c88a8067cba197bf663c8196cb1e20b1a47e63ccbdff79a3b0faeef5b
   concurrent-ruby (1.3.8) sha256=b2f1be836e968ccc78ccfce277ea79c72a88633f22306782c16ff23fb415d1e1
   connection_pool (3.0.2) sha256=33fff5ba71a12d2aa26cb72b1db8bba2a1a01823559fb01d29eb74c286e62e0a
   cose (1.4.0) sha256=2c8d66c31ab5a2d194b04edb91b38b281ad6a2e501f7850b9e5aaecc2cb82f42
   crack (1.0.1) sha256=ff4a10390cd31d66440b7524eb1841874db86201d5b70032028553130b6d4c7e
   crass (1.0.8) sha256=7a0145c7a2c59f8e7923b3a69ce819c444823a00a5127d805298fea13be24efe
   date (3.6.0) sha256=18ac945c4e24ebd93534f8eab8c2fd8c5604b3e977105b3798d62a1e8d27b580
-  debug (1.11.2) sha256=8f124b8f1811a1f02b28087fea6febd663176311ff378e148fbdffbcf001b894
+  debug (1.13.2) sha256=6f55c806b0aec498cd021c177906c0f59ce974a3654715d27139a0572eea166b
   diff-lcs (1.6.2) sha256=9ae0d2cba7d4df3075fe8cd8602a8604993efc0dfa934cff568969efb1909962
   docx (0.13.3) sha256=90ab21ff852b2e85ea59f96f7f2b67c57315d2bff8b3b7b5bb3bdff6cc47aabd
   domain_name (0.7.20261031) sha256=6091f1c2b4781302de49eefef9ebcfbd758b84279898ea8918d0a59fdc5c0cc9
@@ -773,7 +775,7 @@ CHECKSUMS
   json_schemer (2.5.0) sha256=2f01fb4cce721a4e08dd068fc2030cffd0702a7f333f1ea2be6e8991f00ae396
   jsonpath (1.1.5) sha256=29f70467193a2dc93ab864ec3d3326d54267961acc623f487340eb9c34931dbe
   jwt (3.4.0) sha256=e1a3211c224b2b7927c5ef8c7324721b03c45681fdbeb9fd0ce37543b777ab66
-  kamal (2.12.0) sha256=c51d1ab085e515470f98d0c0f043637122b5ebf76e8b610cb1fbbed0b7f9b8fa
+  kamal (2.13.0) sha256=8ba4c3833bfc6e19dd17d4a2fe7c02f2badfaeb32250e5fc4f4460d51821f257
   kubeclient (4.13.0) sha256=51f666b14461e1933328670c5b21114d52518b420562728792e1579a9dde0693
   language_server-protocol (3.17.0.6) sha256=5ef2c0c138f8267e1bc631d3328347d354f96724b0af22f2c79516120443b7f0
   lint_roller (1.1.0) sha256=2c0c845b632a7d172cb849cc90c1bce937a28c5c8ccccb50dfd46a485003cc87
@@ -817,7 +819,7 @@ CHECKSUMS
   parallel (2.3.0) sha256=f75a3e904101ce6a1ccb6b8dc800cbafd42166d83330192438dcf29395167a6f
   parallel_tests (5.9.0) sha256=593169873cfeefe54f233103238cb3b078320e6eac0155d0f1107b39233f98f8
   parser (3.3.13.0) sha256=e02f9b63c2fe05b0c68f692ba4df89b3cb113b663964f75d988fbebfd6c3deca
-  pdf-reader (2.16.0) sha256=bf1b5564c085264d8279bde3cf1467778b75841494d20c0fe7da3dad475f3732
+  pdf-reader (2.17.0) sha256=c11077c58e9b8ec198e35b455b159e9ecdd5e5820dcfd602d6759dc5632e1019
   pp (0.6.4) sha256=dfcb0fce700c41456265922884f9fe195d7fbb0674a3578e6c0f69588e82b570
   prettyprint (0.2.1) sha256=d555d57ea6d7cf001d4774b693546a6bd88bec1e778ddffb5c60b68ceec4b7d4
   prism (2.1.0-aarch64-linux-gnu) sha256=808dddc72def68e1a0463689414c97e0ba211938eddbab05387a4844aa2b3ec2
@@ -852,7 +854,7 @@ CHECKSUMS
   regexp_parser (2.13.4) sha256=1d0547814f57e6f00946957bd0ca201bc42f42cfb08eee89df60998aedcd8a3b
   reline (0.7.0) sha256=5b012d8e55dbf9d450f12bde2cf7d15ff546ae80b3f8f3b30e570d431815583d
   rest-client (2.1.0) sha256=35a6400bdb14fae28596618e312776c158f7ebbb0ccad752ff4fa142bf2747e3
-  rexml (3.4.8) sha256=bea035564803d2b68ec88d389c0adfc04f425ce1367b10e50b6eda70622ad5ee
+  rexml (3.5.0) sha256=d63d2e8236c2e84e5b57cd0f2dca948b37552672601d63b7a84492501264555c
   rspec-core (3.13.7) sha256=c64ff16d9788119805cbc6a3f4b6d87cc22417c2d25976a3330de136896b5469
   rspec-expectations (3.13.6) sha256=bf538ca6d367ff5b0d85a87fdb5c0c6038f2cd1308a0eeba07476caa02d22f35
   rspec-mocks (3.13.9) sha256=ea5c7ff3054a6098ca6039aacef80aec69d5a8a3ef80be8fc88337359b672a30
@@ -866,7 +868,7 @@ CHECKSUMS
   rubocop-rails-omakase (1.1.0) sha256=2af73ac8ee5852de2919abbd2618af9c15c19b512c4cfc1f9a5d3b6ef009109d
   ruby-progressbar (1.13.0) sha256=80fc9c47a9b640d6834e0dc7b3c94c9df37f08cb072b7761e4a71e22cff29b33
   ruby-vips (2.3.0) sha256=e685ec02c13969912debbd98019e50492e12989282da5f37d05f5471442f5374
-  rubyzip (3.7.1) sha256=483aa0f698822a290c0edf2aee6f41bc80870878cb5cd74af03b48d006c85e9e
+  rubyzip (3.8.0) sha256=8070670978873ffcedf72bcebba3f522f8e6f79139d11500e266c2553925d71b
   safety_net_attestation (0.5.0) sha256=c8cd01dd550dbe8553862918af6355a04672db11d218ec96104ce3955293f2aa
   sawyer (0.9.3) sha256=0d0f19298408047037638639fe62f4794483fb04320269169bd41af2bdcf5e41
   securerandom (0.4.1) sha256=cc5193d414a4341b6e225f0cb4446aceca8e50d5e1888743fac16987638ea0b1
@@ -916,7 +918,7 @@ CHECKSUMS
   web-console (4.3.0) sha256=e13b71301cdfc2093f155b5aa3a622db80b4672d1f2f713119cc7ec7ac6a6da4
   webauthn (3.5.2) sha256=2849dc57cdf3f08ce44b2e9f2102aaea829e02e26e26341294d569035917d21b
   webfinger (2.1.3) sha256=567a52bde77fb38ca6b67e55db755f988766ec4651c1d24916a65aa70540695c
-  webmock (5.1.0) sha256=d4d7928fb967d85dee6180c26a7e671424ca8f26e2d37341555ae680ae5aac17
+  webmock (5.1.1) sha256=66aad1e67f1dc14de0cce6ab1f078c6f1f5ebf4da6f22299994ef226ad5e94bf
   websocket (1.2.11) sha256=b7e7a74e2410b5e85c25858b26b3322f29161e300935f70a0e0d3c35e0462737
   websocket-driver (0.9.2) sha256=e209b7fc987347ece48aec8ef724f6281ae8d3c540bf018f2cfb84923339f576
   websocket-extensions (0.3.0) sha256=1492aabd79218294b564e67e9ee6a90abdac1a2981d35a49848bbc39754f0752
