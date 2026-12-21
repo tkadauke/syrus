@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "RepositoryAccess.lean",
-  "notes": "For every user/repository grant assignment, Repository.accessible_repository_ids_for and the Syrus::Host::Repository.accessible_to facade return the repository exactly when a direct membership or team grant exists. The exhaustive fixture checks all four assignments against both real Ruby methods. Membership roles are outside the domain because any grant is readable."
+  "notes": "For every user/repository grant assignment, Repository.accessible_repository_ids_for and the Syrus::Host::Repository.accessible_to facade return the repository exactly when the user is present and a direct membership or team grant exists. The exhaustive fixture checks all eight assignments of user presence and the two grants against both real Ruby methods, including the nil-user guard. Membership roles are outside the domain because any grant is readable."
 }

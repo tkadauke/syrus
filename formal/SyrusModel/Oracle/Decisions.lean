@@ -106,6 +106,7 @@ def branchTruthPublication : Model :=
 /-! ## `repository_access`: core direct/team repository visibility -/
 
 structure RepositoryAccessInput where
+  user_present : Bool
   direct_membership : Bool
   team_membership : Bool
   deriving ToJson, FromJson
@@ -118,9 +119,10 @@ def repositoryAccess : Model :=
   Model.ofFn "repository_access" .fixture
     (fun (i : RepositoryAccessInput) =>
       ({ accessible := RepositoryAccess.accessible
-          ⟨i.direct_membership, i.team_membership⟩ } : RepositoryAccessOutput))
-    ([false, true].flatMap fun direct =>
-      [false, true].map fun team => ⟨direct, team⟩)
+          ⟨i.user_present, i.direct_membership, i.team_membership⟩ } : RepositoryAccessOutput))
+    ([false, true].flatMap fun userPresent =>
+      [false, true].flatMap fun direct =>
+        [false, true].map fun team => ⟨userPresent, direct, team⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -584,7 +586,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [4, 180, 8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 180, 211]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 180, 8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 180, 211]
 
 end Oracle
 end SyrusModel
