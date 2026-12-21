@@ -161,9 +161,18 @@ module Recovery
       def self.match?(workflow) = failure_reason(workflow) == "uncleared_retry_until_barrier_after_success"
     end
 
+    class TerminalDescendantFailed < Base
+      declares :terminal_descendant_failed, action: :retry_step, target: :failed_step, guidance: :none,
+        headline: "An earlier workflow step failed",
+        explanation: "Retry the failed step before allowing the workflow to finish."
+
+      def self.match?(workflow) = failure_reason(workflow) == "terminal_descendant_failed_after_success"
+    end
+
     REGISTRY = [
       CleanedUp, NotLatest, Blocked, StrandedStep, NoProgress, LandingRepairExhausted,
-      LoopExhausted, ReviewBudgetExhausted, CancelledTail, PublicationMissing, UnclearedBarrier
+      LoopExhausted, ReviewBudgetExhausted, CancelledTail, PublicationMissing, UnclearedBarrier,
+      TerminalDescendantFailed
     ].freeze
 
     REASON_SHAPES = {
@@ -171,7 +180,8 @@ module Recovery
       StepDispatcher::LOOP_EXHAUSTED_AFTER_GRADER_FAILURE => LoopExhausted,
       "no_runnable_steps_after_cancellation" => CancelledTail,
       "pr_publication_missing_after_success" => PublicationMissing,
-      "uncleared_retry_until_barrier_after_success" => UnclearedBarrier
+      "uncleared_retry_until_barrier_after_success" => UnclearedBarrier,
+      "terminal_descendant_failed_after_success" => TerminalDescendantFailed
     }.merge(LandingRepairExhausted::VARIANTS.to_h { |reason, _shape| [ reason, LandingRepairExhausted ] }).freeze
 
     module_function

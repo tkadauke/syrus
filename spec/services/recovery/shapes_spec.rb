@@ -10,7 +10,7 @@ RSpec.describe Recovery::Shapes do
   it "declares frozen action and copy for every workflow-level shape" do
     expect(described_class::REGISTRY.map(&:name)).to contain_exactly(
       *%w[Blocked NoProgress LandingRepairExhausted LoopExhausted ReviewBudgetExhausted CancelledTail
-        StrandedStep PublicationMissing UnclearedBarrier NotLatest CleanedUp].map { |name| "Recovery::Shapes::#{name}" }
+        StrandedStep PublicationMissing UnclearedBarrier TerminalDescendantFailed NotLatest CleanedUp].map { |name| "Recovery::Shapes::#{name}" }
     )
     described_class::REGISTRY.each do |resolver|
       declarations = resolver == described_class::LandingRepairExhausted ? resolver::VARIANTS.values : [ resolver.shape ]

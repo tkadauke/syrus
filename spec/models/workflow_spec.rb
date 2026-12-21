@@ -60,6 +60,21 @@ RSpec.describe Workflow, :ci_only do
 
       expect(workflow.terminal_descendant_outcome).to eq(:succeeded)
     end
+
+    it "treats an advancing skipped tail as successful" do
+      workflow = described_class.create!(job: job, trigger_kind: "initial", state: "running")
+      Step.create!(workflow: workflow, kind: "post_implementation_review", position: 1, state: "skipped")
+
+      expect(workflow.terminal_descendant_outcome).to eq(:succeeded)
+    end
+
+    it "ignores non-advancing skipped tail steps after a success" do
+      workflow = described_class.create!(job: job, trigger_kind: "initial", state: "running")
+      Step.create!(workflow: workflow, kind: "implement", position: 1, state: "succeeded")
+      Step.create!(workflow: workflow, kind: "pr_open", position: 2, state: "skipped")
+
+      expect(workflow.terminal_descendant_outcome).to eq(:succeeded)
+    end
   end
 
   def attach_work_unit(workflow, member_jobs:, kind: workflow.trigger_kind, state: "running")
