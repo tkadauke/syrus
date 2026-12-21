@@ -2,6 +2,7 @@ models:
 - model: LocalModeConfirmation.lean
   conformance:
     mode: fixture
+    oracle: local_mode_confirmation
     spec: spec/formal/local_mode_confirmation_conformance_spec.rb
     domain: A confirmed Local Mode call with one captured daemon session, connection,
       workspace root, repository and branch, and one originating chat message. The
