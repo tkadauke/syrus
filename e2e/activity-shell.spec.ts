@@ -1,9 +1,20 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 import { signInAsDemo } from "./support/auth"
 
 const MOBILE = { width: 390, height: 780 }
 const MOBILE_LANDSCAPE = { width: 740, height: 390 }
 const DESKTOP = { width: 1280, height: 800 }
+
+async function openSidebarAction(page: Page, directName: RegExp, menuName: string) {
+  const directAction = page.getByRole("button", { name: directName }).first()
+  if (await directAction.isVisible()) {
+    await directAction.click()
+    return
+  }
+
+  await page.getByRole("button", { name: /^More actions,/ }).click()
+  await page.getByRole("menuitem", { name: menuName }).click()
+}
 
 test.describe("Activity shell", () => {
   test("mobile entry points open Activity directly on their own tab", async ({ page }) => {
@@ -88,17 +99,11 @@ test.describe("Activity shell", () => {
     await signInAsDemo(page)
     await page.goto("/dashboard/jobs")
 
-    await page
-      .getByRole("button", { name: /^Notifications/ })
-      .first()
-      .click()
+    await openSidebarAction(page, /^Notifications/, "Notifications")
     await expect(page.getByRole("button", { name: "Mark all read" })).toBeVisible()
     await expect(page.getByTestId("activity-shell")).toHaveCount(0)
 
-    await page
-      .getByRole("button", { name: /^Open approval inbox/ })
-      .first()
-      .click()
+    await openSidebarAction(page, /^Open approval inbox/, "Approvals")
     await expect(page.getByRole("complementary", { name: "Needs your attention" })).toBeVisible()
     await expect(page.getByTestId("activity-shell")).toHaveCount(0)
   })
