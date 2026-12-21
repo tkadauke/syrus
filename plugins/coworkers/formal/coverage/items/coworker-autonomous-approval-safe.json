@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "CoworkersModel/AutonomousApproval.lean",
-  "notes": "approvals_never_exceed_budget and every_approval_is_of_its_verdict_head prove the property for every finite schedule of two callers and arbitrary HEAD/revision advances. before_unlocked_budget_oversubscribes and before_unfenced_command_approves_new_head retain the reachable counterexamples for the former Ruby shapes. Assumes database row locks serialize reservation and command persistence; the interleaving conformance spec exercises the real Ruby boundaries."
+  "notes": "approvals_never_exceed_budget and every_approval_is_of_its_verdict_head prove the property for every finite schedule of two callers, separate early-HEAD-check and command phases, and independent HEAD/revision advances. before_unlocked_budget_oversubscribes, before_unfenced_command_approves_new_head, and before_head_changes_after_early_fence retain the reachable counterexamples for the former Ruby shapes. Assumes mutation Step success takes the same Job ancestry lock as ApprovalCommand, making its authoritative HEAD/revision recheck atomic with respect to exposing a new effective HEAD; the interleaving conformance spec exercises the real Ruby boundaries."
 }
