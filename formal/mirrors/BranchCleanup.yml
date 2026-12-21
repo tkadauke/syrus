@@ -28,10 +28,12 @@ models:
     domain: "The fixture exhausts all 256 combinations of the eight facts read by
       Reconciler#unsafe_reason. Repository/branch equality is a caller premise:
       the four deletion paths pass job.repository and job.branch_name, verified by
-      this conformance spec. Remote SHA movement, final-snapshot materialization,
+      this conformance spec. That premise does not establish that Syrus created the
+      remote ref; creation provenance is assumed. Remote SHA movement, final-snapshot materialization,
       API failure, dry runs and already-missing refs can prevent a deletion but
       cannot enable one, so they are abstracted away. The proof covers every input
-      in this atomic-snapshot domain. A concurrent user appearing after its lookup
-      and before GitHub deletion is outside the model because Ruby holds no
-      cross-system lock. The pre-fix theorem retains the merged-fork external-PR
-      counterexample fixed by the external-Job guard."
+      in this lookup-snapshot domain. The model separately exhibits the reachable
+      schedule where a concurrent user appears after its lookup and before GitHub
+      deletion; Ruby holds no cross-system lock, so the full property remains
+      partial. The pre-fix theorem retains the merged-fork external-PR counterexample
+      fixed by the external-Job guard."
