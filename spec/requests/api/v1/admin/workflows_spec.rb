@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/workflows/:id/*", type: :request do
-  let(:admin) { Factories.user }
+  let(:admin) { Factories.user(admin: true) }
   let(:admin_token) { admin.generate_api_token! }
   let(:job) { Factories.job(user: admin) }
   let(:workflow) { job.workflows.last }

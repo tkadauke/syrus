@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "Admin features", type: :request do
-  let(:admin) { Factories.user }
+  let(:admin) { Factories.user(admin: true) }
   let(:non_admin) do
     admin
-    Factories.user
+    Factories.user(admin: false)
   end
 
   describe "GET /admin/features" do

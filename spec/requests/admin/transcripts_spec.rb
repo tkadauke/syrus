@@ -1,10 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "Admin transcripts", type: :request do
-  let(:admin) { Factories.user }
+  let(:admin) { Factories.user(admin: true) }
   let(:non_admin) do
-    admin  # force admin to be created first so this user is the second
-    Factories.user
+    admin
+    Factories.user(admin: false)
   end
   let(:job) { Factories.job(user: admin) }
   let(:run) { job.initial_run }

@@ -23,6 +23,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
   let(:user) do
     Factories.user(
+      admin: true,
       claude_oauth_token: "sk-existing",
       codex_api_key: "sk-codex-existing",
       codex_auth_json: Factories.codex_auth_json(access_token: "codex-access-existing"),
@@ -950,7 +951,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
   it "rotates and revokes personal API tokens for non-admins" do
     admin = user
-    non_admin = Factories.user
+    non_admin = Factories.user(admin: false)
     repository = Factories.repository(user: non_admin)
     expect(admin).to be_admin
     expect(non_admin).not_to be_admin
@@ -978,7 +979,7 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
   it "keeps personal API tokens out of admin-only endpoints for non-admins" do
     user
-    non_admin = Factories.user
+    non_admin = Factories.user(admin: false)
     token = non_admin.generate_api_token!
 
     get "/api/v1/app/admin/users", headers: { "Authorization" => "Bearer #{token}" }
