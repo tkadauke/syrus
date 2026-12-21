@@ -2,7 +2,7 @@ require "rails_helper"
 require "support/synthetic_runtime_image_provider"
 
 RSpec.describe "API: /api/v1/admin/runtime_image_build_requests", type: :request do
-  let!(:admin) { Factories.user }
+  let!(:admin) { Factories.user(global_role: "admin") }
   let(:admin_token) { admin.generate_api_token! }
   let(:non_admin_token) { Factories.user.generate_api_token! }
   let(:namespace) { RuntimeImageNamespace.create!(name: "acme/widgets", owner_kind: "k", owner_ref: "1", provider_key: SyntheticRuntimeImageProvider.new.key) }
