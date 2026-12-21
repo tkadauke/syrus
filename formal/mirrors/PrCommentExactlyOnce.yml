@@ -12,7 +12,12 @@ models:
       includes the comment in a poll and one later poll completes without a
       permanent lock conflict; provider circuit breakers, permanent GitHub
       omission, classifier correctness, workflow completion, and process
-      crashes after transaction commit are outside the property.
+      crashes after transaction commit are outside the property. The initial
+      per-comment state has zero owner workflows, no held Job lock, and every
+      poller idle; the model proves this state safe. When a locked Ruby re-read
+      finds the comment already consumed, Ruby briefly acquires and releases
+      the Job lock; the model collapses that no-workflow, no-shared-state-change
+      path directly to the poller's done phase.
   mirrors:
   - path: app/jobs/concerns/github_pr_poll_helpers.rb
     owner: GithubPrPollHelpers

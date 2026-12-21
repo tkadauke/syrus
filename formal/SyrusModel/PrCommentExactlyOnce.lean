@@ -7,6 +7,12 @@ unowned comment retains it until workflow creation and comment ownership
 commit together. Actions attempted out of phase or while another poller owns
 the lock are no-ops and may be retried.
 
+Ruby takes the Job row lock even when its locked re-read finds that another
+poller already consumed the comment. The model collapses that acquire,
+read-owned, release sequence into the acquire action's direct transition to
+done: it creates no workflow and changes no shared lock/workflow state, so the
+omitted transient lock cannot affect the exactly-once result.
+
 The safety theorem covers every finite schedule. Liveness explicitly assumes
 GitHub reports the durable comment id and one poller eventually acquires and
 commits. Equal/decreasing timestamps are absent because the mirrored intake
@@ -39,6 +45,12 @@ def phase (s : State) (poller : Nat) : Phase := s.phases poller
 
 def setPhase (s : State) (poller : Nat) (p : Phase) : State :=
   { s with phases := fun i => if i = poller then p else s.phases i }
+
+/-- A qualifying comment before its first ownership attempt. It may already
+be persisted after an earlier ingestion/conflict, but no poller is mid-claim,
+the Job lock is free, and no feedback workflow owns it. -/
+def initial (recorded : Bool) : State :=
+  { reported := true, recorded := recorded, phases := fun _ => .idle }
 
 /-- The locked Ruby protocol. A successful observation retains the Job lock
 through workflow creation and handling_workflow_id assignment. -/
@@ -81,6 +93,12 @@ def run (step : State → Action → State) : State → List Action → State
 def Safe (s : State) : Prop :=
   s.workflows ≤ 1 ∧
     ∀ i, phase s i = .ready → s.lockOwner = some i ∧ s.workflows = 0
+
+theorem initial_safe (recorded : Bool) : Safe (initial recorded) := by
+  constructor
+  · simp [initial]
+  · intro i hi
+    simp [initial, phase] at hi
 
 theorem locked_step_safe (s : State) (a : Action) (h : Safe s) :
     Safe (lockedStep s a) := by
@@ -184,10 +202,9 @@ theorem one_stays_one_for_every_schedule (s : State) (schedule : List Action)
       exact ih _ (locked_step_safe s action safe)
         (locked_step_preserves_one s action safe one)
 
-/-- Once a reported comment gets its fair conflict-free poll, every possible
-suffix interleaving has exactly one workflow. Together with
-at_most_one_for_every_schedule this is the exactly-once property. -/
-theorem exactly_once_for_every_schedule (s : State) (i : Nat)
+/-- From any safe pre-claim state, once a reported comment gets its fair
+conflict-free poll, every suffix interleaving has exactly one workflow. -/
+theorem exactly_once_after_fair_claim (s : State) (i : Nat)
     (schedule : List Action) (safe : Safe s)
     (hr : s.reported = true) (hw : s.workflows = 0)
     (hl : s.lockOwner = none) (hp : phase s i = .idle) :
@@ -197,6 +214,21 @@ theorem exactly_once_for_every_schedule (s : State) (i : Nat)
       locked_step_safe (lockedStep s (.acquire i)) (.commit i)
         (locked_step_safe s (.acquire i) safe)
   · exact successful_poll_claims s i hr hw hl hp
+
+/-- A qualifying comment starts with zero workflows, a free lock and idle
+pollers by construction. After the fair conflict-free poll required for
+liveness, every possible suffix schedule has exactly one workflow. -/
+theorem exactly_once_for_every_schedule (recorded : Bool) (i : Nat)
+    (schedule : List Action) :
+    (run lockedStep
+      (run lockedStep (initial recorded) [.acquire i, .commit i])
+      schedule).workflows = 1 := by
+  apply exactly_once_after_fair_claim
+  · exact initial_safe recorded
+  · rfl
+  · rfl
+  · rfl
+  · simp [initial, phase]
 
 /-- A persistence conflict records without consuming; a later poll owns it. -/
 theorem conflict_catches_up (s : State) (i : Nat)
