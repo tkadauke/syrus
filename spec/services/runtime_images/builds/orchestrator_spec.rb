@@ -212,11 +212,11 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
             RuntimeImage.find(image.id), policy: { "checks" => [ { "key" => "unavailable", "required" => true } ] }
           )
           expect(stale_image).to be_candidate
+          expect(stale_image.runtime_image_verification_attempts.where(state: "accepted")).to exist
           stale_image
         end
       end
         .to raise_error(RuntimeImages::Builds::BuildFailed) { |error| expect(error.code).to eq("verification_incomplete") }
-      expect(stale_image.runtime_image_verification_attempts.where(state: "accepted")).to exist
       expect(request.reload).to be_verifying
     end
 
