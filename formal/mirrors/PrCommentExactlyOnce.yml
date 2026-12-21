@@ -1,0 +1,36 @@
+models:
+- model: PrCommentExactlyOnce.lean
+  conformance:
+    mode: interleaving
+    spec: spec/jobs/poll_pull_request_job_spec.rb
+    domain: >-
+      One qualifying GitHub comment id and any finite sequence of full-thread
+      polls, including equal or decreasing timestamps and persistence or
+      WorkUnit lock conflicts. The forced Ruby interleaving pauses two pollers
+      after both observe the same unowned row, then lets the real Job row and
+      comment-row locks serialize ownership. Liveness assumes GitHub eventually
+      includes the comment in a poll and one later poll completes without a
+      permanent lock conflict; provider circuit breakers, permanent GitHub
+      omission, classifier correctness, workflow completion, and process
+      crashes after transaction commit are outside the property.
+  mirrors:
+  - path: app/jobs/concerns/github_pr_poll_helpers.rb
+    owner: GithubPrPollHelpers
+    method: comments_needing_ingestion
+    sha: 00ac98841fc8f261
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: react_to_pr_comments
+    sha: c9dae336e03e0b21
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: enqueue_followup_run
+    sha: 268ebad6f2dd08cb
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: feedback_cutoff
+    sha: 789afc3cf2d73277
+  - path: app/services/pr_comment_ingester.rb
+    owner: PrCommentIngester
+    method: ingest_comment
+    sha: be011c263d0757f3
