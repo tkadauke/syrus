@@ -9,13 +9,15 @@ models:
       versus running, zero versus at least one Run, the shared main-health gate,
       and release by a delivered queued admission after health recovers, the
       healthy-transition recovery sweep, or terminal abandonment. The Lean
-      theorem covers every finite schedule prefix because placement always adds
-      an admission wake; liveness assumes that an enqueued Solid Queue job is
-      eventually delivered, a health transition invokes its callback, or the
-      work is abandoned. Permanent queue/worker loss and database failure are
-      outside the domain. The core StepDispatcher and WorkUnit lifecycle are
-      host assumptions covered by core models; plugin mirrors remain inside the
-      plugin boundary.
+      theorem models every finite interleaving of placement, admission workers,
+      health recovery or renewed breakage, Run creation, and abandonment. It
+      proves healthy or abandoned work cannot retain the block. Liveness assumes
+      that a scheduled admission is eventually delivered while main remains
+      healthy, or that the synchronous recovery callback or abandonment runs.
+      Permanent queue/worker loss, a new breakage before delivery, and database
+      failure are outside the domain. The core StepDispatcher and WorkUnit
+      lifecycle are host assumptions covered by core models; plugin mirrors
+      remain inside the plugin boundary.
   mirrors:
   - path: app/services/main_health_changed_service.rb
     owner: MainHealthChangedService
