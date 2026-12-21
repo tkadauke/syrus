@@ -15,6 +15,7 @@ import SyrusModel.GraderFailureAcceptance
 import SyrusModel.GraderCollectEvidence
 import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
+import SyrusModel.RepositoryAccess
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -104,6 +105,24 @@ def branchTruthPublication : Model :=
     (branchTruthRelationTable.flatMap fun (relation, _) =>
       freshnessTable.flatMap fun (localFresh, _) => freshnessTable.flatMap fun (remoteFresh, _) =>
          pushFormTable.map fun (form, _) => ⟨relation, localFresh, remoteFresh, form⟩)
+/-! ## `repository_access`: core direct/team repository visibility -/
+
+structure RepositoryAccessInput where
+  direct_membership : Bool
+  team_membership : Bool
+  deriving ToJson, FromJson
+
+structure RepositoryAccessOutput where
+  accessible : Bool
+  deriving ToJson, FromJson, BEq
+
+def repositoryAccess : Model :=
+  Model.ofFn "repository_access" .fixture
+    (fun (i : RepositoryAccessInput) =>
+      ({ accessible := RepositoryAccess.accessible
+          ⟨i.direct_membership, i.team_membership⟩ } : RepositoryAccessOutput))
+    ([false, true].flatMap fun direct =>
+      [false, true].map fun team => ⟨direct, team⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -649,13 +668,13 @@ def forcePushLease : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [repositoryAccess, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
+#guard decisionModels.map (·.fixtureInputs.length) == [4, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
 
 end Oracle
 end SyrusModel
