@@ -64,12 +64,33 @@ fi
 # what this works on), with no output and a silent ten-minute lock retry -- so
 # a run on an already-provisioned machine never reached the tests at all.
 # Probing first keeps that failure away from everyone whose browsers are fine.
-if ! browsers_installed_at "${PLAYWRIGHT_BROWSERS_PATH:-$(default_browsers_path)}"; then
-  echo "[test-e2e] Installing Chromium (first run only)."
-  echo "[test-e2e] If this hangs after the download reaches 100%, you are likely on"
-  echo "[test-e2e] a Node that Playwright's downloader cannot finish under; CI uses"
-  echo "[test-e2e] Node 22. See CONTRIBUTING.md's E2E section for the manual install."
-  npx playwright install chromium chromium-headless-shell webkit
+browser_root="${PLAYWRIGHT_BROWSERS_PATH:-$(default_browsers_path)}"
+if ! browsers_installed_at "$browser_root"; then
+  # Isolated grader runs have separate checkouts but share HOME. Serialize the
+  # cache mutation so one Playwright installer cannot replace binaries while
+  # another run is launching them.
+  (
+    mkdir -p "$browser_root"
+    lock="$browser_root/.syrus-install.lock"
+    waited=0
+    until mkdir "$lock" 2>/dev/null; do
+      waited=$((waited + 1))
+      if [ "$waited" -gt 600 ]; then
+        echo "$lock is still held after 10 minutes" >&2
+        exit 1
+      fi
+      sleep 1
+    done
+    trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+
+    if ! browsers_installed_at "$browser_root"; then
+      echo "[test-e2e] Installing Chromium (first run only)."
+      echo "[test-e2e] If this hangs after the download reaches 100%, you are likely on"
+      echo "[test-e2e] a Node that Playwright's downloader cannot finish under; CI uses"
+      echo "[test-e2e] Node 22. See CONTRIBUTING.md's E2E section for the manual install."
+      npx playwright install chromium chromium-headless-shell webkit
+    fi
+  )
 fi
 
 # Having the WebKit binary is not the same as being able to launch it: WebKit
