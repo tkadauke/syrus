@@ -9,6 +9,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.ForcePushLease
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -416,15 +417,44 @@ def pluginRemoval : Model :=
         : PluginRemovalOutput))
     ((PluginRemoval.allRows 3).flatMap fun rows => (List.range 3).map fun target => ⟨rows, target⟩)
 
+/-! ## `force_push_lease`: integration branch publication -/
+
+structure ForcePushLeaseInput where
+  read_succeeded : Bool
+  remote_present : Bool
+  known_head : Bool
+  deriving ToJson, FromJson
+
+structure ForcePushLeaseOutput where
+  fails : Bool
+  force_with_lease : Bool
+  deriving ToJson, FromJson
+
+/-- The observable result of `MergeTrainStep#integration_push_lease_args`.
+`remote_present` is relevant only when the read succeeded, and `known_head`
+only when a remote head was returned. -/
+def forcePushLease : Model :=
+  let bools := [true, false]
+  Model.ofFn "force_push_lease" .fixture
+    (fun (i : ForcePushLeaseInput) =>
+      let ls : ForcePushLease.LsRemote :=
+        if i.read_succeeded then some (if i.remote_present then some 1 else none) else none
+      match ForcePushLease.integrationPush ls i.known_head with
+      | none => ({ fails := true, force_with_lease := false } : ForcePushLeaseOutput)
+      | some (.lease _) => { fails := false, force_with_lease := true }
+      | some .plain => { fails := false, force_with_lease := false })
+    (bools.flatMap fun read => bools.flatMap fun present => bools.map fun known => ⟨read, present, known⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+   forcePushLease,
    runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 8, 405]
 
 end Oracle
 end SyrusModel
