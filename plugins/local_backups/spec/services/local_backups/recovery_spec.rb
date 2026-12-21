@@ -318,6 +318,28 @@ RSpec.describe LocalBackups::Recovery do
       end
     end
 
+    it "does not report failure after service resumes when staging cleanup fails" do
+      Dir.mktmpdir do |directory|
+        root = Pathname.new(directory)
+        options, = restore_options(root, create_restore_bundle(root))
+        resumed = root.join("resumed")
+        options[:commands] = options[:commands].merge(resume: "touch #{Shellwords.escape(resumed.to_s)}")
+        allow(FileUtils).to receive(:remove_entry_secure).and_wrap_original do |method, path|
+          raise "cleanup failed" if Pathname.new(path).basename.to_s.start_with?(".restore-")
+
+          method.call(path)
+        end
+
+        output = StringIO.new
+        options[:output] = output
+
+        expect(described_class.new(**options).call.status).to eq("restored")
+        expect(resumed).to exist
+        expect(Pathname.new(options[:maintenance_marker])).not_to exist
+        expect(JSON.parse(output.string.lines.last)).to include("status" => "cleanup_warning", "error" => "cleanup failed")
+      end
+    end
+
     it "requires an explicit break-glass confirmation when no safety backup can be made" do
       Dir.mktmpdir do |directory|
         root = Pathname.new(directory)

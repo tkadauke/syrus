@@ -3,5 +3,6 @@
   {"input":{"failure":"after_database"},"output":{"failed":true,"maintenance":true,"promoted":["database"],"resumed":false,"rollback":["database"]}},
   {"input":{"failure":"after_objects"},"output":{"failed":true,"maintenance":true,"promoted":["database","objects"],"resumed":false,"rollback":["objects","database"]}},
   {"input":{"failure":"post_promotion"},"output":{"failed":true,"maintenance":true,"promoted":["database","objects"],"resumed":false,"rollback":["objects","database"]}},
+  {"input":{"failure":"resume"},"output":{"failed":true,"maintenance":true,"promoted":["database","objects"],"resumed":false,"rollback":["objects","database"]}},
   {"input":{"failure":"none"},"output":{"failed":false,"maintenance":false,"promoted":["database","objects"],"resumed":true,"rollback":[]}}
 ]}
