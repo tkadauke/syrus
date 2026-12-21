@@ -101,7 +101,7 @@ RSpec.describe Workflows::MainBranchRepair do
     end
 
     context "when preflight_passed artifact is set" do
-      before { workflow.set_artifact!("preflight_passed", true) }
+      before { workflow.set_artifact!("preflight_passed", "abc123def456") }
 
       it "updates grader_health to healthy" do
         described_class.after_success(workflow)
@@ -136,6 +136,15 @@ RSpec.describe Workflows::MainBranchRepair do
         expect(check.workflow).to eq(workflow)
         expect(check.grader_health).to eq("healthy")
         expect(check.ci_health).to eq("healthy")
+      end
+
+      it "never marks the current main healthy from evidence for an older HEAD" do
+        workflow.set_artifact!("preflight_passed", "older-head")
+
+        described_class.after_success(workflow)
+
+        expect(repository.reload.main_health).to eq("inconclusive")
+        expect(job.reload.closure_reason).to eq("preflight_inconclusive")
       end
 
       it "closes the anchor job" do
@@ -244,7 +253,7 @@ RSpec.describe Workflows::MainBranchRepair do
         position: fanout_step.position + 1,
         iteration: 1,
         state: "succeeded",
-        details: { "name" => "rspec-ci", "required" => true }
+        details: { "name" => "rspec-ci", "required" => true, "source_sha" => "abc123def456" }
       )
 
       run = collect_step.runs.create!(
