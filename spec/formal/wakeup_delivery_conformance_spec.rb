@@ -7,16 +7,27 @@ RSpec.describe "Chat wakeup delivery model conformance" do
   include ActiveJob::TestHelper
 
   FormalConformance.cases("wakeup_delivery").each do |example|
-    status, due, deleted, busy, delivery_succeeds, sweep_enqueues, status_after_fire, fire_requeues =
+    status, due, deleted, turn_in_flight, agent_busy, delivery_succeeds,
+      sweep_enqueues, status_after_fire, fire_requeues =
       example.values_at(
-        "status", "due", "deleted", "busy", "delivery_succeeds", "sweep_enqueues",
-        "status_after_fire", "fire_requeues"
+        "status", "due", "deleted", "turn_in_flight", "agent_busy", "delivery_succeeds",
+        "sweep_enqueues", "status_after_fire", "fire_requeues"
       )
 
-    it "matches status=#{status}, due=#{due}, deleted=#{deleted}, busy=#{busy}, delivery=#{delivery_succeeds}" do
+    it "matches status=#{status}, due=#{due}, deleted=#{deleted}, turn_in_flight=#{turn_in_flight}, agent_busy=#{agent_busy}, delivery=#{delivery_succeeds}" do
       now = Time.zone.parse("2026-12-21 12:00:00 UTC")
       user = Factories.user
-      chat = ChatSession.create!(user: user, turn_in_flight: busy)
+      chat = ChatSession.create!(user: user, turn_in_flight: turn_in_flight)
+      if agent_busy
+        SpawnedProcess.create!(
+          chat_session: chat,
+          kind: "agent",
+          command: "codex exec",
+          hostname: "worker-1",
+          pid: 1234,
+          started_at: now
+        )
+      end
       wakeup = ChatWakeup.create!(
         chat_session: chat,
         user: user,
