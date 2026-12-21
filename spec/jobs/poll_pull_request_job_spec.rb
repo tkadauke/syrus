@@ -531,7 +531,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
         )
       end
 
-      run_concurrent_writers([ dispatch, dispatch ]) do
+      run_concurrent_writers([ dispatch, dispatch ], barrier_timeout: 2) do
         owned = PrReviewComment.find(record.id)
         feedback_workflows = job.workflows.where(trigger_kind: "pr_comment")
 
