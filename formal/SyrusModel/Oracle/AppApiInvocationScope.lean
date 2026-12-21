@@ -46,20 +46,21 @@ def routes : List (String × String × String) :=
   [("app", "job", "relation"), ("app", "workflow", "relation"),
    ("app", "run", "relation"), ("app", "job", "parameter"),
    ("app", "workflow", "parameter"), ("app", "run", "parameter"),
+   ("app", "chat", "parameter"),
    ("app", "chat", "chat"), ("app", "other", "none"),
    ("app", "other", "deny"),
    ("admin", "job", "none"), ("admin", "workflow", "none"),
    ("admin", "run", "none"), ("admin", "chat", "none"),
    ("admin", "other", "none")]
 
-/-- Every row of the route/input table: 2 × 14 × 2 × 2. -/
+/-- Every row of the route/input table: 2 × 15 × 2 × 2. -/
 def cases : List Input := strings.flatMap fun surface =>
   routes.flatMap fun (apiNamespace, resource, scopeRule) => targets.flatMap fun target =>
     verbs.map fun verb => ⟨surface, apiNamespace, resource, scopeRule, target, verb⟩
 
 def model : Model := Model.ofFn "app_api_invocation_scope" .fixture answer cases
 
-#guard cases.length == 112
+#guard cases.length == 120
 #guard cases.all fun i =>
   let surface := parseSurface i.surface
   let resource := parseResource i.resource

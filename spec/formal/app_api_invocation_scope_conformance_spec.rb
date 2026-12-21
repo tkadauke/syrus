@@ -94,7 +94,7 @@ RSpec.describe "AppApiInvocationScope model conformance" do
     return [ [ "app", "other", "deny" ] ] if filters.include?(:reject_invocation_context)
 
     path = route.path.spec.to_s
-    parameter_resources = %w[job workflow run].select { |resource| path.include?(":#{resource}_id") }
+    parameter_resources = %w[job workflow run chat].select { |resource| path.include?(":#{resource}_id") }
     return parameter_resources.map { |resource| [ "app", resource, "parameter" ] } if parameter_resources.any?
 
     case controller
@@ -106,8 +106,8 @@ RSpec.describe "AppApiInvocationScope model conformance" do
   end
 
   it "covers the finite route table exactly" do
-    expect(cases.size).to eq(112)
-    expect(cases.map { |row| row.slice("api_namespace", "resource", "scope_rule") }.uniq.size).to eq(14)
+    expect(cases.size).to eq(120)
+    expect(cases.map { |row| row.slice("api_namespace", "resource", "scope_rule") }.uniq.size).to eq(15)
   end
 
   it "generates and exercises scope cases for every live app API route" do
