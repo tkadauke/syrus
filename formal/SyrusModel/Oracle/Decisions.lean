@@ -9,6 +9,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.PendingActionMoot
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -25,6 +26,31 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+def pendingActionMootEventTable : List (PendingActionMoot.Event × String) :=
+  [(.withdraw, "withdraw"), (.lapse, "lapse"), (.supersede, "supersede")]
+instance : ToJson PendingActionMoot.Event := ⟨enumToJson pendingActionMootEventTable⟩
+instance : FromJson PendingActionMoot.Event :=
+  ⟨enumFromJson "pending action moot event" pendingActionMootEventTable⟩
+
+structure PendingActionMootInput where
+  event : PendingActionMoot.Event
+  deriving ToJson, FromJson
+
+structure PendingActionMootOutput where
+  state : String
+  card_pending : Bool
+  can_confirm : Bool
+  deriving ToJson, FromJson
+
+def pendingActionMoot : Model :=
+  Model.ofFn "pending_action_moot" .fixture
+    (fun (i : PendingActionMootInput) =>
+      let settled := PendingActionMoot.settle i.event
+      ({ state := if settled.phase = .cancelled then "cancelled" else "other",
+         card_pending := PendingActionMoot.cardPending settled,
+         can_confirm := PendingActionMoot.canConfirm settled } : PendingActionMootOutput))
+    (pendingActionMootEventTable.map fun (event, _) => ⟨event⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -418,13 +444,13 @@ def pluginRemoval : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [pendingActionMoot, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [3, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel
