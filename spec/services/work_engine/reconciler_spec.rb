@@ -5006,7 +5006,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(run.reload.state).to eq("running")
   end
 
-  def expect_authorization_checkpoint_to_prevent_reaping(origin:, deduplication_key:)
+  def expect_authorization_checkpoint_to_prevent_reaping(origin:, deduplication_key:, checkpoint_state: "waiting")
     started_at = (Run::STALE_HEARTBEAT_THRESHOLD + 5.minutes).ago
     run.update_columns(state: "running", started_at: started_at, last_heartbeat_at: started_at)
     step.update_columns(kind: "implement", state: "running", started_at: started_at)
@@ -5019,6 +5019,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       purpose: "Request a protected operation"
     )
     request.checkpoint_authorization!(payload: { run_id: run.id })
+    request.begin_authorization_resume! if checkpoint_state.in?(%w[resuming resume_failed])
+    request.fail_authorization_resume!(RuntimeError.new("queue unavailable")) if checkpoint_state == "resume_failed"
 
     result = reconcile(run_id: run.id)
 
@@ -5033,6 +5035,16 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       origin: run,
       deduplication_key: "reconciler-run-authorization-checkpoint"
     )
+  end
+
+  %w[resuming resume_failed].each do |checkpoint_state|
+    it "does not reap a running Run while its authorization checkpoint is #{checkpoint_state}" do
+      expect_authorization_checkpoint_to_prevent_reaping(
+        origin: run,
+        deduplication_key: "reconciler-run-authorization-checkpoint-#{checkpoint_state}",
+        checkpoint_state:
+      )
+    end
   end
 
   it "does not reap a running Run suspended at a Workflow authorization checkpoint" do

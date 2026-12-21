@@ -11,6 +11,7 @@ import SyrusModel.AskNeverApproves
 import SyrusModel.AssociationOrder
 import SyrusModel.AtomicSuccess
 import SyrusModel.AttemptSupersession
+import SyrusModel.AuthorizationCheckpointContinuation
 import SyrusModel.AutoApproval
 import SyrusModel.BaseSupersession
 import SyrusModel.BlockedFeedback
