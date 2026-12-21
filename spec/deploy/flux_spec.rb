@@ -233,6 +233,8 @@ RSpec.describe Deploy::Flux do
       resource = fake.get_json("kustomization", "apps")
       expect(resource.dig("spec", "suspend")).to be(false)
       expect(resource.dig("spec", "images")).to eq(previous)
+      expect { flux.accept_desired_images! }
+        .to raise_error("another deploy superseded this Flux rollout")
     end
 
     it "prevents a superseded deploy from restoring images over the current owner" do
