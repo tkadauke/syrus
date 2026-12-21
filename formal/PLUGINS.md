@@ -33,9 +33,10 @@ plugins/<name>/formal/
   fixtures/            conformance fixtures, if the plugin has any
 ```
 
-Plugin packages still carrying the legacy aggregate `coverage.json` remain
-discoverable while they migrate, but new coverage items belong in independent
-`coverage/items/<item-id>.json` files.
+New and changed coverage records use the split `coverage/` layout. Packages
+that have not otherwise changed may still carry their consolidated
+`coverage.json`; the page builder reads both layouts while each package is
+migrated independently.
 
 What makes this deletable:
 

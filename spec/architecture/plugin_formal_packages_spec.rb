@@ -4,7 +4,7 @@ require Rails.root.join("lib/syrus/formal_coverage")
 
 # A plugin's Lean models leave with the plugin (formal/PLUGINS.md). Each
 # plugin keeps them in its own Lake package under plugins/<name>/formal/, with
-# its own per-model mirrors and coverage inventory. Deleting the plugin directory must
+# its own mirrors and coverage registries. Deleting the plugin directory must
 # leave every core formal check green, so core formal/ never names a plugin,
 # and a plugin's models reach only core and the plugins it hard-depends on
 # (deleting one of those deletes the dependent too).
@@ -133,12 +133,14 @@ RSpec.describe "Plugin formal packages" do
     expect(problems).to be_empty, problems.join("\n")
   end
 
-  it "keeps split plugin coverage items in independent files" do
-    coverage = root.join("plugins/main_branch_health/formal/coverage")
-    item_files = Dir.glob(coverage.join("items/*.json"))
+  it "keeps split plugin coverage items in independent, id-matched files" do
+    split_roots = Dir.glob(root.join("plugins/*/formal/coverage/index.json")).map { |path| Pathname.new(path).parent }
+    item_files = split_roots.flat_map { |path| Dir.glob(path.join("items/*.json")) }
 
-    expect(coverage.join("../coverage.json")).not_to exist
-    expect(item_files.map { |path| File.basename(path, ".json") }).to include("main-health-one-live-repair-job")
-    expect(item_files).to all(satisfy { |path| JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json") })
+    expect(split_roots).not_to be_empty
+    expect(split_roots).to all(satisfy { |path| !path.parent.join("coverage.json").exist? })
+    expect(item_files).to all(satisfy do |path|
+      JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json")
+    end)
   end
 end
