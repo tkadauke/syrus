@@ -1,21 +1,23 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
 models:
 - model: BuildEgress.lean
   conformance:
     mode: fixture
     oracle: build_egress
     spec: spec/formal/build_egress_conformance_spec.rb
-    domain: >-
-      The proof ranges over arbitrary finite rule lists and all abstract host,
-      port, ecosystem and path-safety values. The fixture quotients concrete
-      hosts into normalized equality, paths into absent/safe-prefix/safe-other/
-      unsafe categories, and addresses into public/private/never classes. It
-      exercises every built-in policy source behavior through representative
-      valid rules, but invalid persisted rules are outside the domain because
-      RuntimeImageBuildNetworkRule validation prevents them. HostName syntax,
-      the complete PathGuard grammar, DNS parser failures/timeouts, duplicate
-      DNS answers, and the completeness of AddressGuard's CIDR registry are
-      outside the Lean domain; existing focused specs and the AddressGuard
-      range properties cover those boundaries.
+    domain: The proof ranges over arbitrary finite rule lists and all abstract host,
+      port, ecosystem and path-safety values. The fixture quotients concrete hosts
+      into normalized equality, paths into absent/safe-prefix/safe-other/ unsafe categories,
+      and addresses into public/private/never classes. It exercises every built-in
+      policy source behavior through representative valid rules, but invalid persisted
+      rules are outside the domain because RuntimeImageBuildNetworkRule validation
+      prevents them. HostName syntax, the complete PathGuard grammar, DNS parser failures/timeouts,
+      duplicate DNS answers, and the completeness of AddressGuard's CIDR registry
+      are outside the Lean domain; existing focused specs and the AddressGuard range
+      properties cover those boundaries.
   mirrors:
   - path: app/services/runtime_images/build_network/policy.rb
     owner: Policy
@@ -25,10 +27,46 @@ models:
     owner: Policy
     method: displaced?
     sha: 3eb0eded1b1a1929
+  - path: app/services/runtime_images/build_network/policy.rb
+    owner: Rule
+    method: source
+    sha: 137ef44e5e43c982
+  - path: app/services/runtime_images/build_network/source_class.rb
+    owner: SourceClass
+    method: registry
+    sha: b3409f41433c85be
+  - path: app/services/runtime_images/build_network/source_class.rb
+    owner: SourceClass
+    method: for
+    sha: abd19b1db7ee4886
+  - path: app/services/runtime_images/build_network/source_class.rb
+    owner: SourceClass
+    method: matches?
+    sha: 23dc6241ace3f2be
+  - path: app/services/runtime_images/build_network/source_class.rb
+    owner: SourceClass
+    method: displaced_by_required_mirror?
+    sha: f6018edba420063e
+  - path: app/services/runtime_images/build_network/source_class.rb
+    owner: SourceClass
+    method: requirable?
+    sha: f023ede4d1e81ace
+  - path: app/services/runtime_images/build_network/source_class.rb
+    owner: OsMirror
+    method: displaced_by_required_mirror?
+    sha: f0be6466eff0a423
+  - path: app/services/runtime_images/build_network/source_class.rb
+    owner: LanguageRegistry
+    method: displaced_by_required_mirror?
+    sha: f0be6466eff0a423
   - path: app/services/runtime_images/build_network/source_class.rb
     owner: RepositoryNamespace
     method: matches?
     sha: 2ac0de517a9d5d38
+  - path: app/services/runtime_images/build_network/source_class.rb
+    owner: InternalMirror
+    method: requirable?
+    sha: 52193a95cf190c24
   - path: app/services/runtime_images/build_network/resolver.rb
     owner: Resolver
     method: resolve
