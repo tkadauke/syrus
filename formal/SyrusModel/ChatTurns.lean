@@ -379,6 +379,117 @@ theorem every_schedule_at_most_one_running (schedule : List ExecutionEvent)
     : (executionRun emptyExecution schedule).running.length ≤ 1 := by
   exact at_most_one_running _ (every_execution_schedule_safe schedule)
 
+/-! ## Queued-message delivery protocol -/
+
+/-- `accepted` records enqueue order, `pending` is the undelivered database
+queue, and `started` records the messages which have started turns.  The Ruby
+promoter serializes the idle test and the head removal under the chat row lock.
+Historical `started` entries are retained only as ghost state. -/
+structure QueueState where
+  busy : Bool
+  accepted : List Nat
+  pending : List Nat
+  started : List Nat
+deriving DecidableEq, Repr
+
+def promoteHead (s : QueueState) : QueueState :=
+  if s.busy then s else
+    match s.pending with
+    | [] => s
+    | message :: rest =>
+        { s with busy := true, pending := rest, started := s.started ++ [message] }
+
+/-- The fixed controller path: persist a fresh id, then always invoke the
+locked promoter. Replayed ids are ignored in this abstraction. -/
+def enqueueQueued (s : QueueState) (message : Nat) : QueueState :=
+  if message ∈ s.accepted then s else
+    promoteHead { s with
+      accepted := s.accepted ++ [message]
+      pending := s.pending ++ [message] }
+
+/-- The turn-finish hook clears busy and invokes the same locked promoter. -/
+def finishQueued (s : QueueState) : QueueState :=
+  promoteHead { s with busy := false }
+
+inductive QueueEvent
+  | enqueue (message : Nat)
+  | finish
+deriving DecidableEq, Repr
+
+def queueStep (s : QueueState) : QueueEvent → QueueState
+  | .enqueue message => enqueueQueued s message
+  | .finish => finishQueued s
+
+def queueRun : QueueState → List QueueEvent → QueueState
+  | s, [] => s
+  | s, event :: rest => queueRun (queueStep s event) rest
+
+/-- FIFO and exactly-once are represented by the accepted sequence being
+exactly the started prefix followed by the pending suffix.  The idle clause is
+the no-stranding property. -/
+def QueueSafe (s : QueueState) : Prop :=
+  s.accepted.Nodup ∧ s.started ++ s.pending = s.accepted ∧
+    (s.busy = false → s.pending = [])
+
+theorem promote_head_safe (s : QueueState) (nodup : s.accepted.Nodup)
+    (order : s.started ++ s.pending = s.accepted) :
+    QueueSafe (promoteHead s) := by
+  cases busy : s.busy with
+  | false =>
+      cases pending : s.pending with
+      | nil =>
+          have order' : s.started = s.accepted := by simpa [pending] using order
+          simp [promoteHead, busy, pending, QueueSafe, nodup, order']
+      | cons message rest =>
+          have order' : s.started ++ message :: rest = s.accepted := by
+            simpa [pending] using order
+          simp only [promoteHead, busy, Bool.false_eq_true, ↓reduceIte, pending]
+          refine ⟨nodup, ?_, by simp⟩
+          simpa [List.append_assoc] using order'
+  | true => simp [promoteHead, busy, QueueSafe, nodup, order]
+
+theorem enqueue_queued_safe (s : QueueState) (message : Nat) (safe : QueueSafe s) :
+    QueueSafe (enqueueQueued s message) := by
+  by_cases old : message ∈ s.accepted
+  · simpa [enqueueQueued, old] using safe
+  · simp only [enqueueQueued, old, ↓reduceIte]
+    rcases safe with ⟨nodup, order, idle⟩
+    apply promote_head_safe
+    · simp [List.nodup_append, nodup]
+      intro a member equal
+      apply old
+      simpa [equal] using member
+    · rw [← order]
+      simp [List.append_assoc]
+
+theorem finish_queued_safe (s : QueueState) (safe : QueueSafe s) :
+    QueueSafe (finishQueued s) := by
+  simp only [finishQueued]
+  rcases safe with ⟨nodup, order, idle⟩
+  apply promote_head_safe
+  · exact nodup
+  · exact order
+
+theorem queue_step_safe (s : QueueState) (event : QueueEvent) (safe : QueueSafe s) :
+    QueueSafe (queueStep s event) := by
+  cases event with
+  | enqueue message => exact enqueue_queued_safe s message safe
+  | finish => exact finish_queued_safe s safe
+
+def emptyQueue : QueueState := ⟨false, [], [], []⟩
+
+/-- For every finite ordering of enqueue requests and turn finishes, accepted
+messages start once in FIFO order, and an idle chat has no pending message. -/
+theorem every_queue_schedule_safe (schedule : List QueueEvent) :
+    QueueSafe (queueRun emptyQueue schedule) := by
+  have general : ∀ initial, QueueSafe initial → QueueSafe (queueRun initial schedule) := by
+    induction schedule with
+    | nil => intro initial safe; exact safe
+    | cons event rest ih =>
+        intro initial safe
+        exact ih (queueStep initial event) (queue_step_safe initial event safe)
+  exact general emptyQueue (by simp [emptyQueue, QueueSafe])
+
 end
 end ChatTurns
 end SyrusModel

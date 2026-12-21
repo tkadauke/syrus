@@ -1,0 +1,17 @@
+{
+  "id": "chat-queued-message-delivery",
+  "area": "frontend",
+  "title": "Queued chat messages start once in FIFO order and do not strand at idle",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "ChatsController enqueue, ChatQueuedMessagePromoter and ChatTurnJob finalization",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ChatTurns.lean",
+  "notes": "For arbitrary finite sequences of completed enqueue and turn-finish operations, proves that the accepted sequence is exactly the started prefix followed by the pending suffix, accepted ids are unique, and an idle chat has no pending message. This entails exactly-once start, FIFO order, and no idle stranding. The controller and finisher each invoke the same row-locked promoter after their state mutation, so either idle-boundary ordering has a later promotion. The domain assumes unique ids and completion of each operation's final promoter call. Database failures, process death, retry exhaustion, readiness-gated messages, system-notice batching, loop-message discard, and non-triggering group messages are outside the model. Interleaving conformance exercises the real controller, promoter, and turn-finish hook at the formerly unsafe stale-controller ordering; focused promoter specs cover one-at-a-time FIFO selection."
+}
