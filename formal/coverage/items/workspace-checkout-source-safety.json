@@ -1,0 +1,17 @@
+{
+  "id": "workspace-checkout-source-safety",
+  "area": "engine",
+  "title": "Steps start from their required workspace source",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "WorkflowWorkspace checkout-source selection and merge-train publication",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "WorkspaceCheckoutSource.successful_selection_is_required",
+  "notes": "For every Boolean input satisfying the caller-coherence premise, a successful pinned-workspace selection is the prior workspace or the source required by fresh, follow-up, checkpoint, or integration work; unavailable required sources fail closed. The proof is unbounded. The ten-case fixture covers precedence and failure representatives against real WorkflowWorkspace methods. Assumptions: ref/database availability flags are truthful and callers set checkpoint/required-branch artifacts for their declared modes. Local-source jobs, immutable grader checkouts, external PRs, visual-diff/deploy/main snapshots, transport failures, and corrupt checkouts are outside the domain. The retained before_merge_train_worker_hop_selected_wrong_tree theorem captures the historical integration-branch violation."
+}

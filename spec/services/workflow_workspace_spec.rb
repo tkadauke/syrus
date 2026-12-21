@@ -408,6 +408,14 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       expect { described_class.new(workflow).setup }
         .to raise_error(GitRunner::GitError, /remote branch main does not exist.*non-retryable/)
     end
+
+    it "refuses to replace a missing published pull-request head with the base tree" do
+      job.update!(branch_name: "syrus/published-follow-up", pr_number: 91)
+      follow_up = Workflow.create!(job: job, trigger_kind: "pr_comment")
+
+      expect { described_class.new(follow_up).setup }
+        .to raise_error(described_class::WorkflowProgressUnavailable, /must start from published branch.*refusing to substitute/)
+    end
   end
 
   describe "#setup" do
