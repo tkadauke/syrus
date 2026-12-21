@@ -4,7 +4,9 @@ RSpec.describe "WorkspaceCheckout model conformance" do
   cases = FormalConformance.cases("workspace_checkout")
 
   def workspace_for(example)
-    workflow = instance_double(Workflow, id: 17, artifact: 23)
+    workflow = instance_double(Workflow, id: 17)
+    allow(workflow).to receive(:artifact).with("merge_train_id")
+      .and_return(example.fetch("expected_sha_present") ? 23 : nil)
     job = instance_double(Job, id: 9, user: nil)
     repository = instance_double(Repository, slug: "example/repo", remote_url: "https://example.invalid/repo.git")
     git = instance_double(GitRunner)
@@ -76,8 +78,10 @@ RSpec.describe "WorkspaceCheckout model conformance" do
     return reconstructed unless example.fetch("required_branch")
 
     expected_sha = "e" * 40
-    allow(MergeTrain).to receive(:find_by).with(id: 23)
-      .and_return(instance_double(MergeTrain, integration_sha: expected_sha))
+    if example.fetch("expected_sha_present")
+      allow(MergeTrain).to receive(:find_by).with(id: 23)
+        .and_return(instance_double(MergeTrain, integration_sha: expected_sha))
+    end
     allow(workspace).to receive_messages(
       git_operation_in_progress?: false,
       current_branch_name: (example.fetch("already_on_required") ? "integration" : "member"),
@@ -105,6 +109,8 @@ RSpec.describe "WorkspaceCheckout model conformance" do
       "restored_checkpoint"
     elsif restored_tip
       "restored_local_object"
+    elsif !example.fetch("expected_sha_present")
+      "required_branch_only"
     else
       "required_tip"
     end
@@ -113,14 +119,15 @@ RSpec.describe "WorkspaceCheckout model conformance" do
   end
 
   it "covers every combination of workspace and durable-source availability" do
-    expect(cases.size).to eq(512)
+    expect(cases.size).to eq(1024)
   end
 
   cases.each do |example|
     inputs = example.slice(
       "workspace_exists", "checkpoint_exists", "published_head_exists",
       "required_branch", "already_on_required", "required_branch_available",
-      "required_tip_matches", "expected_object_present", "required_checkpoint_present"
+      "expected_sha_present", "required_tip_matches", "expected_object_present",
+      "required_checkpoint_present"
     )
 
     it "selects #{example.fetch('selected_source')} for #{inputs.inspect}" do
