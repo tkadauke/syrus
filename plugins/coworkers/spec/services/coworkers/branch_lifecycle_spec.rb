@@ -48,8 +48,12 @@ RSpec.describe Coworkers::BranchLifecycle do
   end
 
   it "ignores the production queue when its tables are not loaded" do
-    allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
-    expect(SolidQueue::Job).not_to receive(:where)
+    connection = instance_double(ActiveRecord::ConnectionAdapters::AbstractAdapter, table_exists?: false)
+    job_class = Class.new do
+      define_singleton_method(:connection) { connection }
+      define_singleton_method(:where) { |**| raise "queried unavailable Solid Queue table" }
+    end
+    stub_const("SolidQueue::Job", job_class)
 
     lifecycle.rename!(handle: "maya-renamed")
 
@@ -64,8 +68,12 @@ RSpec.describe Coworkers::BranchLifecycle do
   end
 
   it "does not query Solid Queue when its tables are unavailable" do
-    allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
-    expect(SolidQueue::Job).not_to receive(:where)
+    connection = instance_double(ActiveRecord::ConnectionAdapters::AbstractAdapter, table_exists?: false)
+    job_class = Class.new do
+      define_singleton_method(:connection) { connection }
+      define_singleton_method(:where) { |**| raise "queried unavailable Solid Queue table" }
+    end
+    stub_const("SolidQueue::Job", job_class)
 
     lifecycle.rename!(handle: "maya-renamed")
 
