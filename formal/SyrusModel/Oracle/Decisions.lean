@@ -116,11 +116,34 @@ structure BranchCleanupInput where
   active_train : Bool
   required_by_open_work : Bool
   open_pull_request : Bool
+  coding_action : String
+  coding_checkout : Option String
+  job_remote : Bool
+  scratch_remote : Bool
   deriving ToJson, FromJson
 
 structure BranchCleanupOutput where
   may_delete : Bool
+  next_checkout : Option String
+  next_job_remote : Bool
+  next_scratch_remote : Bool
   deriving ToJson, FromJson
+
+def codingBranchOf? : Option String → Option BranchCleanup.CodingBranch
+  | some "job" => some .job
+  | some "scratch" => some .scratch
+  | _ => none
+
+def codingBranchName : Option BranchCleanup.CodingBranch → Option String
+  | some .job => some "job"
+  | some .scratch => some "scratch"
+  | none => none
+
+def codingActionOf : String → BranchCleanup.CodingAction
+  | "takeover" => .takeover
+  | "push" => .push
+  | "cancel_workspace" | "cancel_takeover" => .cancel
+  | _ => .stutter
 
 def branchCleanup : Model :=
   let bools := [true, false]
@@ -132,10 +155,23 @@ def branchCleanup : Model :=
           activeWorkflow := i.active_workflow, activeTrain := i.active_train,
           requiredByOpenWork := i.required_by_open_work,
           openPullRequest := i.open_pull_request }
-      ({ may_delete := BranchCleanup.mayDelete facts } : BranchCleanupOutput))
-    (bools.flatMap fun e => bools.flatMap fun n => bools.flatMap fun d =>
+      let state : BranchCleanup.CodingState :=
+        { checkout := codingBranchOf? i.coding_checkout, jobRemote := i.job_remote,
+          scratchRemote := i.scratch_remote }
+      let next := BranchCleanup.codingStep state (codingActionOf i.coding_action)
+      ({ may_delete := BranchCleanup.mayDelete facts,
+         next_checkout := codingBranchName next.checkout,
+         next_job_remote := next.jobRemote,
+         next_scratch_remote := next.scratchRemote } : BranchCleanupOutput))
+    ((bools.flatMap fun e => bools.flatMap fun n => bools.flatMap fun d =>
       bools.flatMap fun j => bools.flatMap fun w => bools.flatMap fun t =>
-      bools.flatMap fun r => bools.map fun p => ⟨e, n, d, j, w, t, r, p⟩)
+      bools.flatMap fun r => bools.map fun p =>
+        ⟨e, n, d, j, w, t, r, p, "decision", none, true, false⟩) ++
+      ([none, some "job", some "scratch"].flatMap fun checkout =>
+        bools.flatMap fun jobRemote => bools.flatMap fun scratchRemote =>
+          ["takeover", "push", "cancel_workspace", "cancel_takeover"].map fun action =>
+            ⟨false, true, false, action != "cancel_workspace" && action != "cancel_takeover",
+              false, false, false, false, action, checkout, jobRemote, scratchRemote⟩))
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -687,7 +723,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [256, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
+#guard decisionModels.map (·.fixtureInputs.length) == [304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
 
 end Oracle
 end SyrusModel

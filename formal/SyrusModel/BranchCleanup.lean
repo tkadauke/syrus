@@ -3,7 +3,8 @@
 
 This models the common decision used before the branch deletion paths in
 `PullRequestMergeCloser`, `WorkflowWorkspacePruneJob`,
-`BranchCleanup.JobBranch`, and `AbandonedJobCleanup`.  The database and GitHub
+`BranchCleanup.JobBranch`, `AbandonedJobCleanup`, and the Coding Mode takeover
+and cancellation paths.  The database and GitHub
 lookups are represented by Boolean facts because only their answers affect the
 decision.  A caller-bound invocation passes the Job's recorded branch and
 repository to the reconciler; that binding is established by the four call
@@ -93,6 +94,106 @@ theorem before_external_guard_deletes_merged_fork_ref :
 
 theorem current_guard_protects_merged_fork_ref :
     mayDelete mergedForkExternalPr = false := by decide
+
+/-! ## Coding Mode cancellation
+
+The protocol below abstracts branch names to the only distinction used by the
+three Coding Mode operations: the branch recorded on the Job, and a scratch
+branch created by chat.  A successful takeover records the Job branch as the
+checkout; push publishes the checked-out branch; and cancel applies the
+cleanup decision before clearing the checkout.  Failed validation, git, and
+GitHub calls are represented by `stutter`, because they cannot turn an
+existing remote branch into a missing one.
+
+The Job remains nonterminal throughout this protocol.  That is the domain in
+which `CancelTakeover` can own it in state `coding`, and makes the real
+reconciler's `live_job_branch?` guard true for the Job branch.  Other actors
+and the cross-system race are outside this protocol and remain covered by the
+partial result above.
+-/
+
+inductive CodingBranch where
+  | job
+  | scratch
+  deriving DecidableEq, Repr
+
+structure CodingState where
+  checkout : Option CodingBranch
+  jobRemote : Bool
+  scratchRemote : Bool
+  deriving DecidableEq, Repr
+
+inductive CodingAction where
+  | takeover
+  | push
+  | cancel
+  | stutter
+  deriving DecidableEq, Repr
+
+/-- A successful `JobCodingMode::Takeover#call` records `job.branch_name`. -/
+def codingTakeover (s : CodingState) : CodingState :=
+  { s with checkout := some .job }
+
+/-- A successful Coding Mode push publishes exactly the recorded checkout. -/
+def codingPush (s : CodingState) : CodingState :=
+  match s.checkout with
+  | some .job => { s with jobRemote := true }
+  | some .scratch => { s with scratchRemote := true }
+  | none => s
+
+/-- `ChatWorkspace#cancel_coding_checkout!` asks the ownership decision about
+the recorded checkout.  The Job branch has a live Job and is protected;
+the otherwise-unowned scratch branch is deleted. -/
+def codingCancel (s : CodingState) : CodingState :=
+  match s.checkout with
+  | some .job => { s with checkout := none }
+  | some .scratch => { s with checkout := none, scratchRemote := false }
+  | none => s
+
+def codingStep (s : CodingState) : CodingAction → CodingState
+  | .takeover => codingTakeover s
+  | .push => codingPush s
+  | .cancel => codingCancel s
+  | .stutter => s
+
+def codingRun : CodingState → List CodingAction → CodingState
+  | s, [] => s
+  | s, action :: rest => codingRun (codingStep s action) rest
+
+theorem coding_step_preserves_job_branch (s : CodingState)
+    (hExists : s.jobRemote = true) (action : CodingAction) :
+    (codingStep s action).jobRemote = true := by
+  cases action <;> simp only [codingStep]
+  · simp [codingTakeover, hExists]
+  · cases h : s.checkout with
+    | none => simp [codingPush, h, hExists]
+    | some branch => cases branch <;> simp [codingPush, h, hExists]
+  · cases h : s.checkout with
+    | none => simp [codingCancel, h, hExists]
+    | some branch => cases branch <;> simp [codingCancel, h, hExists]
+  · exact hExists
+
+/-- No schedule of successful takeover, push, and cancel operations (with
+arbitrary failures between them) removes a remote branch recorded on the Job. -/
+theorem coding_cancel_preserves_job_branch (initial : CodingState)
+    (hExists : initial.jobRemote = true) (actions : List CodingAction) :
+    (codingRun initial actions).jobRemote = true := by
+  induction actions generalizing initial with
+  | nil => exact hExists
+  | cons action rest ih =>
+      exact ih (codingStep initial action)
+        (coding_step_preserves_job_branch initial hExists action)
+
+/-- Cancellation can make a present modeled remote branch absent only when
+the recorded checkout is the chat-created scratch branch. -/
+theorem coding_cancel_only_deletes_scratch (s : CodingState)
+    (hJob : s.jobRemote = true) :
+    (codingCancel s).jobRemote = true ∧
+      ((s.scratchRemote = true ∧ (codingCancel s).scratchRemote = false) →
+        s.checkout = some .scratch) := by
+  cases h : s.checkout with
+  | none => simp [codingCancel, h, hJob]
+  | some branch => cases branch <;> simp [codingCancel, h, hJob]
 
 end BranchCleanup
 end SyrusModel
