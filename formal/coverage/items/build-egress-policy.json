@@ -1,0 +1,17 @@
+{
+  "id": "build-egress-policy",
+  "area": "runtime-images",
+  "title": "Build egress admits only an exact declared destination and required mirrors displace public ecosystem sources",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RuntimeImages::BuildNetwork::Policy and Resolver",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "BuildEgress.lean",
+  "notes": "BuildEgress.allowed_only_exact and required_mirror_displaces prove the policy property for arbitrary rule lists and all abstract host, port, ecosystem and path-safety inputs. resolver_never_dials_forbidden proves that no successful nonempty resolution contains a never-allowed address. Host syntax, concrete path parsing, DNS parsing and the completeness of AddressGuard's CIDR tables are outside the Lean domain; the fixture exercises the real Ruby normalization, path guard, policy methods and resolver on representatives, while AddressGuard range/property specs cover every configured CIDR."
+}
