@@ -11,11 +11,15 @@ models:
     domain: 'The proof quantifies over grader lists of any length and natural retry
       counts. The fixture exhausts one-grader inputs across required/optional, succeeded,
       reproducible test failure, infrastructure failure and skipped states, retry
-      attempts zero and the exact budget, plus matching and stale HEAD evidence. Ruby
+      attempts zero and the exact budget, complete/missing/disagreeing source-SHA
+      evidence, plus matching and stale HEAD evidence; disagreeing-SHA cases use two
+      graders. Ruby
       conformance constructs real Steps and Runs, calls PreflightGraderCollect#call,
       and then calls MainBranchRepair.after_success. GraderOutcome''s finer failure
       reasons are abstracted to reproducible, infrastructure, or unproven because
-      the verdict reads only that classification. Tracked workspace mutation is excluded:
+      the verdict reads only that classification. The model represents Ruby''s
+      nonblank, unanimous required-grader source-SHA guard as sourceEvidenceComplete;
+      the fixture separately exercises missing and disagreeing SHAs. Tracked workspace mutation is excluded:
       it suppresses a pass and therefore cannot violate the healthy-only safety property.
 
       '
