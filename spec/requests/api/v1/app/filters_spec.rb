@@ -124,7 +124,7 @@ RSpec.describe "API: /api/v1/app/filters", type: :request do
   end
 
   it "searches repositories, epics, tags, and hostnames through their label columns" do
-    user = Factories.user
+    user = Factories.user(admin: true)
     repo = Factories.repository(user:, owner: "acme", name: "widgets")
     epic = Factories.epic(user:, repository: repo, title: "Typeahead migration")
     tag = Factories.tag(user:, name: "backend")
@@ -208,17 +208,17 @@ RSpec.describe "API: /api/v1/app/filters", type: :request do
 
   it "widens repository_id/epic_id typeahead to every repository/epic in the instance for admins" do
     admin = Factories.user(admin: true)
-    owned_repo = Factories.repository(user: admin, owner: "acme", name: "widgets")
-    owned_epic = Factories.epic(user: admin, repository: owned_repo, title: "Typeahead migration")
+    owned_repo = Factories.repository(user: admin, owner: "acme", name: "admin-scope-widgets")
+    owned_epic = Factories.epic(user: admin, repository: owned_repo, title: "Admin scope migration")
     other_user = Factories.user
-    other_repo = Factories.repository(user: other_user, owner: "other", name: "widgets")
-    other_epic = Factories.epic(user: other_user, repository: other_repo, title: "Typeahead migration elsewhere")
+    other_repo = Factories.repository(user: other_user, owner: "other", name: "admin-scope-widgets")
+    other_epic = Factories.epic(user: other_user, repository: other_repo, title: "Admin scope migration elsewhere")
     sign_in_as(admin)
 
-    get "/api/v1/app/filters/fk_options", params: { field: "repository_id", q: "widg" }
+    get "/api/v1/app/filters/fk_options", params: { field: "repository_id", q: "admin-scope" }
     expect(parse_body["options"].map { |row| row["value"] }).to contain_exactly(owned_repo.id, other_repo.id)
 
-    get "/api/v1/app/filters/fk_options", params: { field: "epic_id", q: "migration" }
+    get "/api/v1/app/filters/fk_options", params: { field: "epic_id", q: "Admin scope" }
     expect(parse_body["options"].map { |row| row["value"] }).to contain_exactly(owned_epic.id, other_epic.id)
   end
 
