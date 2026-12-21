@@ -539,22 +539,7 @@ RSpec.describe JobBundleDispatcher do
     allow(WorkUnits::Launcher).to receive(:instantiate).and_raise(
       WorkUnits::Launcher::LockConflict.new(
         lock_key: "job:1",
-        work_unit: WorkUnit.create!(
-          work_intent: WorkIntent.create!(
-            kind: "ci_failure",
-            state: "requested",
-            repository: repository,
-            scope_type: "job",
-            scope_id: 1,
-            actor: user,
-            source_type: "spec"
-          ),
-          kind: "ci_failure",
-          state: "running",
-          repository: repository,
-          scope_type: "job",
-          scope_id: 1
-        )
+        work_unit: instance_double(WorkUnit, id: 123, kind: "ci_failure")
       )
     )
 
