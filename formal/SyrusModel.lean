@@ -123,6 +123,7 @@ import SyrusModel.RollbackImage
 import SyrusModel.RuleAliases
 import SyrusModel.RunningHasWork
 import SyrusModel.RuntimeAbortBarrier
+import SyrusModel.RuntimeImageGc
 import SyrusModel.RuntimeJobCleanup
 import SyrusModel.RuntimeResultFence
 import SyrusModel.RuntimeSessionUniqueness
