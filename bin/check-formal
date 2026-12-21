@@ -66,7 +66,10 @@ fi
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 
-bin/generate-formal-imports
+# This generator uses only Ruby's standard library. RSpec and other Bundler
+# callers can export startup hooks that make its isolated subprocess require
+# the caller's bundle before the script starts.
+env -u RUBYOPT -u RUBYLIB bin/generate-formal-imports
 
 build() {
   local package=$1 name=$2
