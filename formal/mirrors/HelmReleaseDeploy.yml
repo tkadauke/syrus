@@ -73,7 +73,7 @@ models:
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: schedule_watchdog!
-    sha: f6e5c63989fc8dcc
+    sha: 00d36fedd9bf945f
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: last_converged_tag

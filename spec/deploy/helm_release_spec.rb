@@ -15,9 +15,9 @@ RSpec.describe Deploy::HelmRelease do
     "data" => { "values.yaml" => "image:\n  tag: #{tag}\n" }
   }
 
-  def build(resources)
+  def build(resources, env: {})
     fake = DeploySpec::FakeKubectl.new(namespace: "syrus-production", resources: resources)
-    context = DeploySpec.context(kubectl: fake, config: Deploy::Config.new(env: {}), reporter: reporter, controls: controls)
+    context = DeploySpec.context(kubectl: fake, config: Deploy::Config.new(env: env), reporter: reporter, controls: controls)
     [ described_class.new(context), fake ]
   end
 
@@ -90,6 +90,28 @@ RSpec.describe Deploy::HelmRelease do
 
     expect(restored.dig("image", "tag")).to eq(hostile)
     expect(command).not_to include("-p '[")
+  end
+
+  it "does not interpolate the configured HelmRelease name into watchdog shell messages" do
+    hostile = 'syrus$(touch /tmp/watchdog-injected)'
+    helm, fake = build(
+      { "helmrelease #{hostile}" => release, "configmap syrus-image-tag" => tag_map("old") },
+      env: { "HELM_RELEASE" => hostile }
+    )
+
+    helm.suspend!(ttl: 600)
+
+    script = fake.writes.find { |write| write.dig(:manifest, "kind") == "Job" }
+      .dig(:manifest, "spec", "template", "spec", "containers", 0, "args", 0)
+    helm_command = script.lines.find { |line| line.include?("patch helmrelease") }
+      .strip.delete_prefix("if ").delete_suffix("; then")
+    argv = Shellwords.split(helm_command)
+
+    expect(argv.fetch(argv.index("helmrelease") + 1)).to eq(hostile)
+    expect(script.lines.grep(/echo/).map(&:strip)).to eq([
+      'echo "watchdog restored and resumed its HelmRelease"',
+      'echo "watchdog ownership is stale; leaving the HelmRelease to its current deploy"'
+    ])
   end
 
   # Resuming what an operator suspended would silently undo their decision.
