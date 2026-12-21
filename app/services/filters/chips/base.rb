@@ -126,6 +126,17 @@ module Filters
         primary_key = scope.klass.primary_key
         scope.where.not(primary_key => matching_scope.select(primary_key))
       end
+
+      def apply_id_matches(matching_ids)
+        case op
+        when :is, :is_one_of
+          scope.where(id: matching_ids)
+        when :is_not, :is_none_of
+          scope.where.not(id: matching_ids)
+        else
+          unsupported_op!
+        end
+      end
     end
   end
 end

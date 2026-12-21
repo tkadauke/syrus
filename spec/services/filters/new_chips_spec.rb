@@ -178,6 +178,17 @@ RSpec.describe "Filters::Chips (new primitives)" do
       # matches "initial" by default.
       expect(run(field: "latest_workflow_trigger_kind", op: "is_one_of", value: %w[ initial retry ])).to include(job)
     end
+
+    it "applies equivalent singular and plural operators to latest associations" do
+      failed = Factories.job(repository: repo, issue_number: 1)
+      failed.initial_run.update!(state: "failed", finished_at: Time.current)
+      other = Factories.job(repository: repo, issue_number: 2)
+
+      expect(run(field: "latest_run_state", op: "is", value: "failed")).to contain_exactly(failed)
+      expect(run(field: "latest_run_state", op: "is_one_of", value: [ "failed" ])).to contain_exactly(failed)
+      expect(run(field: "latest_run_state", op: "is_not", value: "failed")).to contain_exactly(other)
+      expect(run(field: "latest_run_state", op: "is_none_of", value: [ "failed" ])).to contain_exactly(other)
+    end
   end
 
   describe "boolean predicates" do

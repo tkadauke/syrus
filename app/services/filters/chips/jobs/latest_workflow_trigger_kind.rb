@@ -17,13 +17,7 @@ module Filters
         end
 
         def apply
-          case op
-          when :is        then scope.where(id: latest_job_ids(Array(value)))
-          when :is_one_of then scope.where(id: latest_job_ids(Array(value)))
-          when :is_not    then scope.where.not(id: latest_job_ids(Array(value)))
-          when :is_none_of then scope.where.not(id: latest_job_ids(Array(value)))
-          else unsupported_op!
-          end
+          apply_id_matches(latest_job_ids(Array(value)))
         end
 
         private
