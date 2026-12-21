@@ -71,6 +71,47 @@ RSpec.describe "Push ownership interleavings", :ci_only do
     expect(@chat_session.reload.coding_checkout_branch).to eq("syrus/issue-43-next")
   end
 
+  it "keeps the default-branch classification stable until the branch push finishes" do
+    events = Queue.new
+    branch = @branch
+    workspace_class = Class.new(ChatWorkspace)
+    workspace_class.define_singleton_method(:git_value) { |_path, *_args| branch }
+    workspace_class.define_singleton_method(:uncommitted_changes?) { |_path| false }
+
+    run_concurrent_writers([
+      ->(barrier) {
+        git = GitRunner.new
+        git.define_singleton_method(:run) do |*args, **_options|
+          if args.first == "branch"
+            "#{branch}\n"
+          elsif args.first == "push"
+            barrier.wait(:default_checked)
+            events << :push_finished
+            ""
+          else
+            ""
+          end
+        end
+        workspace = workspace_class.allocate
+        workspace.instance_variable_set(:@chat_session, ChatSession.find(@chat_session.id))
+        workspace.instance_variable_set(:@git, git)
+        workspace.instance_variable_set(:@env, {})
+        workspace.define_singleton_method(:authenticated_url) { |_repository| "https://push.example/repo.git" }
+        workspace.define_singleton_method(:remote_wip_tag_exists?) { |_repository| false }
+
+        workspace.send(:backup_coding_checkout!, Repository.find(@repository.id), Pathname("/workspace"), @branch)
+      },
+      ->(barrier) {
+        barrier.wait(:default_checked)
+        Repository.find(@repository.id).update!(default_branch: @branch)
+        events << :default_reassigned
+      }
+    ])
+
+    expect(2.times.map { events.pop }).to eq(%i[push_finished default_reassigned])
+    expect(@repository.reload.default_branch).to eq(@branch)
+  end
+
   def mysql?
     ActiveRecord::Base.connection.adapter_name == "Mysql2"
   end

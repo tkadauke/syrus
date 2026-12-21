@@ -33,13 +33,16 @@ class PushPendingCommitsJob < ApplicationJob
     end
 
     branch_name = nil
-    job.with_lock do
-      branch_name = job.branch_name
-      GithubAuthenticatedGit.run(repository: job.repository, user: job.user, git: git, operation_type: "git_pending_commits_push") do |push_url|
-        git.push_owned_branch(
-          push_url, branch: branch_name, default_branch: job.repository.default_branch,
-          chdir: path.to_s, env: push_env
-        )
+    repository = job.repository
+    repository.with_lock do
+      job.with_lock do
+        branch_name = job.branch_name
+        GithubAuthenticatedGit.run(repository: repository, user: job.user, git: git, operation_type: "git_pending_commits_push") do |push_url|
+          git.push_owned_branch(
+            push_url, branch: branch_name, default_branch: repository.default_branch,
+            chdir: path.to_s, env: push_env
+          )
+        end
       end
     end
 
