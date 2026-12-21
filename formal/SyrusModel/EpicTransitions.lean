@@ -102,20 +102,17 @@ theorem unstart_restores_every_eligible_child (s : World n) (h : s.epic = .inPro
   intro i hi
   simp [unstart, h, hi, Child.restoreBlock]
 
-/-- The shared no-self-reference, no-fork, no-cycle chain abstraction. -/
-def IsLinearChain (parent : Fin n → Option (Fin n)) : Prop :=
-  EpicTurn.validChain parent = true
-
 theorem autoComplete_preserves_chain (actorAllowed : Bool) (s : World n)
-    (h : IsLinearChain s.parent) : IsLinearChain (autoComplete actorAllowed s).parent := by
+    (h : EpicTurn.validChain s.parent = true) :
+    EpicTurn.validChain (autoComplete actorAllowed s).parent = true := by
   simp only [autoComplete]
   split <;> assumption
 
-theorem archive_preserves_chain (s : World n) (h : IsLinearChain s.parent) :
-    IsLinearChain (archive s).parent := h
+theorem archive_preserves_chain (s : World n) (h : EpicTurn.validChain s.parent = true) :
+    EpicTurn.validChain (archive s).parent = true := h
 
-theorem unstart_preserves_chain (s : World n) (h : IsLinearChain s.parent) :
-    IsLinearChain (unstart s).parent := by
+theorem unstart_preserves_chain (s : World n) (h : EpicTurn.validChain s.parent = true) :
+    EpicTurn.validChain (unstart s).parent = true := by
   simp only [unstart]
   split <;> assumption
 
@@ -140,7 +137,8 @@ theorem apply_keeps_parent (op : Op) (s : World n) : (apply s op).parent = s.par
 /-- Every finite schedule of the modelled transitions preserves the child's
 linear dependency chain. -/
 theorem every_schedule_preserves_chain (ops : List Op) (s : World n)
-    (h : IsLinearChain s.parent) : IsLinearChain (run ops s).parent := by
+    (h : EpicTurn.validChain s.parent = true) :
+    EpicTurn.validChain (run ops s).parent = true := by
   have hp : ∀ (ops : List Op) (s : World n), (run ops s).parent = s.parent := by
     intro scheduled initial
     induction scheduled generalizing initial with
