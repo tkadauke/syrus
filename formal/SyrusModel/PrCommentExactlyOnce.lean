@@ -261,5 +261,140 @@ def beforeReoffer (recorded owned : Bool) : Bool := !recorded && !owned
 theorem before_lock_conflict_loses_catch_up :
     beforeReoffer true false = false := by decide
 
+/-! ## External pull-request feedback arriving during active feedback
+
+The external-PR poller has one additional gate: a feedback workflow already
+active for the Job. Intake still persists the newly reported comment, but the
+poller must neither assign it to that workflow nor advance the timestamp
+watermark. Once the active workflow finishes, a later poll assigns exactly one
+new workflow and may advance the watermark.
+
+`duringActiveStep` deliberately has no finish action: it represents every
+possible sequence of reports and polls while the earlier workflow remains
+active. `externalStep` represents the later schedule after that workflow may
+finish. The numeric ownership count makes "exactly once" explicit rather than
+reducing it to a Boolean.
+-/
+
+structure ExternalState where
+  reported : Bool := false
+  recorded : Bool := false
+  activeWorkflow : Bool := true
+  watermarkAdvanced : Bool := false
+  ownerWorkflows : Nat := 0
+  deriving DecidableEq, Repr
+
+inductive DuringActiveAction where
+  | report | poll
+  deriving DecidableEq, Repr
+
+inductive ExternalAction where
+  | report | poll | finishActive
+  deriving DecidableEq, Repr
+
+def externalInitial : ExternalState := {}
+
+/-- Intake while the old workflow is active records a comment but leaves its
+consumption and watermark pending. -/
+def duringActiveStep (s : ExternalState) : DuringActiveAction → ExternalState
+  | .report => { s with reported := true }
+  | .poll => if s.reported then { s with recorded := true } else s
+
+/-- A poll consumes a recorded comment only after the previous feedback
+workflow is inactive. Repeated polls cannot create a second owner. -/
+def externalStep (s : ExternalState) : ExternalAction → ExternalState
+  | .report => { s with reported := true }
+  | .finishActive => { s with activeWorkflow := false }
+  | .poll =>
+      if s.reported ∧ !s.activeWorkflow ∧ s.ownerWorkflows = 0 then
+        { s with recorded := true, watermarkAdvanced := true, ownerWorkflows := 1 }
+      else if s.reported then { s with recorded := true } else s
+
+def runDuringActive : ExternalState → List DuringActiveAction → ExternalState
+  | state, [] => state
+  | state, action :: rest => runDuringActive (duringActiveStep state action) rest
+
+def runExternal : ExternalState → List ExternalAction → ExternalState
+  | state, [] => state
+  | state, action :: rest => runExternal (externalStep state action) rest
+
+theorem run_during_active_retains (s : ExternalState)
+    (schedule : List DuringActiveAction)
+    (pending : s.reported = true ∧ s.activeWorkflow = true ∧
+      s.ownerWorkflows = 0 ∧ s.watermarkAdvanced = false) :
+    let result := runDuringActive s schedule
+    result.reported = true ∧ result.activeWorkflow = true ∧
+      result.ownerWorkflows = 0 ∧ result.watermarkAdvanced = false := by
+  induction schedule generalizing s with
+  | nil => exact pending
+  | cons action rest ih =>
+      apply ih
+      cases action <;> simp [duringActiveStep, pending]
+
+theorem during_active_retains (schedule : List DuringActiveAction) :
+    let result := runDuringActive
+      (duringActiveStep externalInitial .report) schedule
+    result.reported = true ∧ result.activeWorkflow = true ∧
+      result.ownerWorkflows = 0 ∧ result.watermarkAdvanced = false := by
+  apply run_during_active_retains
+  simp [duringActiveStep, externalInitial]
+
+theorem external_step_preserves_one (s : ExternalState) (action : ExternalAction)
+    (one : s.ownerWorkflows = 1) :
+    (externalStep s action).ownerWorkflows = 1 := by
+  cases action with
+  | report => simpa [externalStep] using one
+  | finishActive => simpa [externalStep] using one
+  | poll =>
+      by_cases ready : s.reported ∧ !s.activeWorkflow ∧ s.ownerWorkflows = 0
+      · omega
+      · by_cases reported : s.reported <;> simp [externalStep, reported, one]
+
+theorem external_one_stays_one (s : ExternalState) (schedule : List ExternalAction)
+    (one : s.ownerWorkflows = 1) :
+    (runExternal s schedule).ownerWorkflows = 1 := by
+  induction schedule generalizing s with
+  | nil => exact one
+  | cons action rest ih =>
+      exact ih _ (external_step_preserves_one s action one)
+
+/-- A comment reported at any point while feedback is active survives every
+such poll schedule. After the old workflow finishes, the next poll consumes it
+once, and every possible later schedule preserves that single owner. -/
+theorem external_comment_arriving_while_active_consumed_exactly_once
+    (duringSchedule : List DuringActiveAction)
+    (laterSchedule : List ExternalAction) :
+    let pending := runDuringActive
+      (duringActiveStep externalInitial .report) duringSchedule
+    (runExternal
+      (runExternal pending [.finishActive, .poll])
+      laterSchedule).ownerWorkflows = 1 := by
+  dsimp only
+  have retained := during_active_retains duringSchedule
+  apply external_one_stays_one
+  simp [runExternal, externalStep, retained.1,
+    retained.2.2.1, retained.2.2.2]
+
+/-- The fixed protocol does not advance the watermark while the preceding
+feedback workflow still blocks ownership. -/
+theorem external_active_poll_keeps_watermark (schedule : List DuringActiveAction) :
+    let pending := runDuringActive
+      (duringActiveStep externalInitial .report) schedule
+    pending.watermarkAdvanced = false := by
+  exact (during_active_retains schedule).2.2.2
+
+def beforeExternalPoll (s : ExternalState) : ExternalState :=
+  if s.reported then { s with recorded := true, watermarkAdvanced := true } else s
+
+/-- Before retention was fixed, intake advanced the watermark even though the
+active workflow prevented ownership; the later poll then had nothing to see. -/
+theorem before_external_active_workflow_loses_comment :
+    let arrived := duringActiveStep externalInitial .report
+    let prematurelyWatermarked := beforeExternalPoll arrived
+    let finished := externalStep prematurelyWatermarked .finishActive
+    prematurelyWatermarked.watermarkAdvanced = true ∧
+      prematurelyWatermarked.ownerWorkflows = 0 ∧
+      finished.ownerWorkflows = 0 := by decide
+
 end PrCommentExactlyOnce
 end SyrusModel
