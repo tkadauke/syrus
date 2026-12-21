@@ -1,0 +1,32 @@
+models:
+- model: LocalModeConfirmation.lean
+  conformance:
+    mode: fixture
+    spec: spec/formal/local_mode_confirmation_conformance_spec.rb
+    domain: A confirmed Local Mode call with one captured daemon session, connection,
+      workspace root, repository and branch, and one originating chat message. The
+      fixture exhausts whether each identity matches and whether that message's
+      author is the chat owner. It abstracts the multi-field daemon/workspace tuple
+      to equality and excludes transport behavior after dispatch, tool semantics,
+      permission leases, and concurrency already covered by LocalMode.lean.
+  mirrors:
+  - path: app/services/mcp/tools/local_tool_dispatch.rb
+    owner: LocalToolDispatch
+    method: self.call
+    sha: 50e2ba6d7f204ada
+  - path: app/services/mcp/tools/local_tool_dispatch.rb
+    owner: LocalToolDispatch
+    method: self.approval_payload
+    sha: ec2bf04e6a404bc8
+  - path: app/services/mcp/tools/local_tool_dispatch.rb
+    owner: LocalToolDispatch
+    method: self.owner_started_turn?
+    sha: 3cd0dba40315a8f4
+  - path: app/services/pending_actions/local_tool_call.rb
+    owner: LocalToolCall
+    method: execute
+    sha: 79afaa50da071e1f
+  - path: app/services/pending_actions/local_tool_call.rb
+    owner: LocalToolCall
+    method: validate_execution_scope!
+    sha: e5d424d778793d72
