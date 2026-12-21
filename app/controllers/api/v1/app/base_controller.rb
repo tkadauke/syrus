@@ -143,6 +143,15 @@ module Api
           context = current_invocation_context
           return true unless context
 
+          if controller_path.start_with?("api/v1/app/admin/") && !context.macos_worker?
+            render_error(
+              "forbidden",
+              I18n.t("api.base.invocation_scope_forbidden"),
+              status: :forbidden
+            )
+            return false
+          end
+
           if disallowed_invocation_param?(context)
             render_error(
               "forbidden",
