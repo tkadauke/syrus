@@ -17,6 +17,7 @@ import SyrusModel.GraderCollectEvidence
 import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
 import SyrusModel.WorkspaceCheckoutSource
+import SyrusModel.EmergencyLand
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -603,6 +604,12 @@ def graderEvidenceTable : List (GraderCollectEvidence.Evidence × String) :=
 instance : ToJson GraderCollectEvidence.Evidence := ⟨enumToJson graderEvidenceTable⟩
 instance : FromJson GraderCollectEvidence.Evidence := ⟨enumFromJson "grader evidence" graderEvidenceTable⟩
 
+def emergencyPostEventTable : List (EmergencyLand.PostMergeEvent × String) :=
+  [(.auditFailure, "audit_failure"), (.confirmationFailure, "confirmation_failure"),
+   (.reportingFailure, "reporting_failure")]
+instance : ToJson EmergencyLand.PostMergeEvent := ⟨enumToJson emergencyPostEventTable⟩
+instance : FromJson EmergencyLand.PostMergeEvent := ⟨enumFromJson "post-merge event" emergencyPostEventTable⟩
+
 structure RuntimeResultFenceInput where
   opened_operation : Option Nat
   current_operation : Option Nat
@@ -652,6 +659,45 @@ def graderCollectEvidence : Model :=
       ({ passes := v.passes, writes_manifest := v.writesManifest,
          overrides_consumed := v.overridesConsumed } : GraderCollectOutput))
     (plans.flatMap fun plan => [false, true].map fun ci => ⟨plan, ci⟩)
+
+/-! ## `emergency_land`: pending action -> confirmation job -> lander -/
+
+structure EmergencyLandInput where
+  direct : Bool
+  captured_matches : Bool
+  current_matches : Bool
+  ready : Bool
+  github_merged : Bool
+  post_merge_event : Option EmergencyLand.PostMergeEvent
+  deriving ToJson, FromJson
+
+structure EmergencyLandOutput where
+  pending_sha : Nat
+  merge_attempted : Bool
+  merge_sha : Option Nat
+  merged : Bool
+  job_failed : Bool
+  deriving ToJson, FromJson
+
+/-- Two opaque SHA values suffice to exercise equality and inequality. Every
+boolean protocol branch and each single post-merge failure site is enumerated;
+the theorem itself quantifies over arbitrary SHA values and event schedules. -/
+def emergencyLand : Model :=
+  let bools := [false, true]
+  let events := none :: emergencyPostEventTable.map (some ∘ Prod.fst)
+  Model.ofFn "emergency_land" .fixture
+    (fun (i : EmergencyLandInput) =>
+      let confirmed := 1
+      let captured := if i.captured_matches then confirmed else 2
+      let current := if i.current_matches then confirmed else 2
+      let schedule := i.post_merge_event.toList
+      let output := EmergencyLand.run ⟨i.direct, confirmed, captured, current, i.ready, i.github_merged, schedule⟩
+      ({ pending_sha := confirmed, merge_attempted := output.mergeAttempted,
+         merge_sha := output.mergeSha, merged := output.merged, job_failed := output.jobFailed }
+        : EmergencyLandOutput))
+    (bools.flatMap fun direct => bools.flatMap fun captured => bools.flatMap fun current =>
+      bools.flatMap fun ready => bools.flatMap fun merged => events.map fun event =>
+         ⟨direct, captured, current, ready, merged, event⟩)
 
 /-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
 
@@ -732,13 +778,13 @@ def forcePushLease : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [workspaceCheckoutSource, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [workspaceCheckoutSource, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [11, 180, 8, 12, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
+#guard decisionModels.map (·.fixtureInputs.length) == [11, 180, 8, 12, 16, 128, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
 
 end Oracle
 end SyrusModel

@@ -56,7 +56,7 @@ class EmergencyLandConfirmJob < ApplicationJob
   private
 
   def snapshot_sha_matches?(actual, expected)
-    actual.to_s.start_with?(expected.to_s) || expected.to_s.start_with?(actual.to_s)
+    actual.to_s == expected.to_s
   end
 
   def report_failure(chat, merge_completed:, error:)

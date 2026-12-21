@@ -128,6 +128,23 @@ RSpec.describe EmergencyLandConfirmJob do
     expect(action.reload).to be_failed
   end
 
+  it "refuses a direct capture whose full SHA only shares the confirmed prefix" do
+    confirmed_sha = "a" * 40
+    captured_sha = confirmed_sha + "b"
+    action = direct_action(confirmed_sha)
+    allow(CodingHandoffCapture).to receive(:capture!).and_return(
+      "handoff_branch" => "syrus/chat-#{chat.id}-emergency-#{action.id}", "head_sha" => captured_sha
+    )
+    allow(EmergencyLand::Lander).to receive(:land)
+
+    described_class.perform_now(action.id)
+
+    expect(EmergencyLand::Lander).not_to have_received(:land)
+    expect(Job.order(:id).last).to be_failed
+    expect(action.reload).to be_failed
+    expect(action.execution_error).to include("confirmed head moved", confirmed_sha, captured_sha)
+  end
+
   it "does not fail a captured Job when follow-up reporting raises after a successful merge" do
     action = direct_action
     allow(CodingHandoffCapture).to receive(:capture!).and_return(
