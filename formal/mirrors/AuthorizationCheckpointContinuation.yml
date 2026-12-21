@@ -1,0 +1,78 @@
+models:
+- model: AuthorizationCheckpointContinuation.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/authorization_checkpoint_continuation_conformance_spec.rb
+    domain: >-
+      One running Run, running Step and Workflow, and one authorization request
+      checkpointed before the schedule begins. A coordinator decision either
+      dispatches one RunJob or fails synchronously; after successful dispatch,
+      any number of duplicate RunJob deliveries may compete to claim the same
+      continuation. The orphan classifier may observe any unresolved checkpoint
+      state. The model assumes database row-lock serialization and eventual
+      delivery of one successfully enqueued RunJob. Provider execution after
+      handler invocation, worker death after the claim, cancellation, origin
+      invalidation, multiple authorization requests on one Run, asynchronous
+      queue loss after perform_later returns, and failures while restoring the
+      database row are outside the model.
+  mirrors:
+  - path: app/services/authorization_continuations/coordinator.rb
+    owner: Coordinator
+    method: call
+    sha: 19875dd7146b5c64
+  - path: app/services/authorization_continuations/run_origin.rb
+    owner: RunOrigin
+    method: deliver!
+    sha: 601f3ddc25016dbb
+  - path: app/services/authorization_continuations/run_origin.rb
+    owner: RunOrigin
+    method: dispatch!
+    sha: 486da98c6d5be5aa
+  - path: app/services/authorization_continuations/run_origin.rb
+    owner: RunOrigin
+    method: rollback_delivery!
+    sha: 7713f8647ba192d9
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    constant: CHECKPOINT_STATES
+    sha: 8aa0623ca36507a1
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    constant: NONTERMINAL_CHECKPOINT_STATES
+    sha: 52d72d7a1a9f69d7
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: begin_authorization_resume!
+    sha: f4358cdefeb7e897
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: complete_authorization_resume!
+    sha: e8e54330e4b018c5
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: fail_authorization_resume!
+    sha: d1aa187ac9e8b333
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: transition_checkpoint!
+    sha: bbe9605dd7a83576
+  - path: app/models/concerns/authorization_checkpoint_origin.rb
+    owner: AuthorizationCheckpointOrigin
+    method: waiting_for_permission?
+    sha: 78b255cfb639f3af
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: perform_step
+    sha: c1ec6c24fd1ad57e
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: pending_authorization_continuation?
+    sha: c2c4a363df13c799
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: claim_authorization_continuation!
+    sha: f20924845b17221d
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: authorization_checkpoint_waiting?
+    sha: 39229c2e179733a8

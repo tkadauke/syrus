@@ -7,10 +7,19 @@ module AuthorizationContinuations
     end
 
     def deliver!(payload)
+      @delivery_snapshot = origin.slice(:prompt, :parent_session_id)
       origin.update!(
         prompt: Prompts::AuthorizationContinuation.new(payload).to_s,
         parent_session_id: Steps::Base::DISABLE_AGENT_RESUME
       )
+    end
+
+    def rollback_delivery!
+      return unless @delivery_snapshot
+
+      origin.update!(@delivery_snapshot)
+    ensure
+      @delivery_snapshot = nil
     end
 
     def dispatch!
