@@ -1,0 +1,6 @@
+{"model": "repository_access", "mode": "fixture", "cases": [
+  {"input":{"direct_membership":false,"team_membership":false},"output":{"accessible":false}},
+  {"input":{"direct_membership":false,"team_membership":true},"output":{"accessible":true}},
+  {"input":{"direct_membership":true,"team_membership":false},"output":{"accessible":true}},
+  {"input":{"direct_membership":true,"team_membership":true},"output":{"accessible":true}}
+]}

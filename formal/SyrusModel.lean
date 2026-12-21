@@ -129,6 +129,7 @@ import SyrusModel.RebasedMembers
 import SyrusModel.Reconciler
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.RepairReuse
+import SyrusModel.RepositoryAccess
 import SyrusModel.RepositoryContentChain
 import SyrusModel.RetryBudget
 import SyrusModel.RetryTermination
