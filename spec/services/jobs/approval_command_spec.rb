@@ -115,6 +115,29 @@ RSpec.describe Jobs::ApprovalCommand do
     end
   end
 
+  # Autonomous approvals carry the implementation HEAD their verdict judged.
+  # The command rechecks it while holding the Job lock, closing the gap between
+  # the MCP tool's early fence and durable approval persistence.
+  describe "expected_head" do
+    it "approves while the reviewed HEAD is current" do
+      allow(Workflows::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).and_return("reviewed-head")
+
+      result = described_class.call(job:, user:, expected_head: "reviewed-head")
+
+      expect(result.status).to eq(:approved)
+    end
+
+    it "refuses when HEAD changed after the tool fence" do
+      allow(Workflows::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).and_return("new-head")
+
+      result = described_class.call(job:, user:, expected_head: "reviewed-head")
+
+      expect(result).to be_stale
+      expect(job.reload).to be_implemented
+      expect(job.job_approvals).to be_empty
+    end
+  end
+
   it "does not treat an approval withdrawn by competing feedback as committed" do
     described_class.call(job:, user:, perform_side_effects: false)
     job.reload.unapprove!
