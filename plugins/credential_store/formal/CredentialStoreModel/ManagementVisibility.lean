@@ -15,8 +15,10 @@ owners are necessarily members, but the proof also covers the wider impossible
 combination where `teamOwner` is true and `teamMember` is false. Credential
 validations ensure a credential's user/repository/team id names an existing
 record and instance ids are nil; missing records and malformed ids are outside
-the domain. Read and write repository roles are represented explicitly even
-though neither reaches the admin management threshold.
+the domain. Repository membership resolution and team ownership are core host
+contracts that plugin formal packages cannot mirror; fixture conformance calls
+their real Ruby predicates. Read and write repository roles are represented
+explicitly even though neither reaches the admin management threshold.
 -/
 
 namespace CredentialStoreModel
