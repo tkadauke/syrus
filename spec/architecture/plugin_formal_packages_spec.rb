@@ -114,7 +114,8 @@ RSpec.describe "Plugin formal packages" do
     seen_items = core["items"].map { |item| item["id"] }
     problems = []
     packages.each do |package|
-      coverage_path = package.join("coverage").directory? ? package.join("coverage") : package.join("coverage.json")
+      legacy_coverage = package.join("coverage.json")
+      coverage_path = legacy_coverage.file? ? legacy_coverage : package.join("coverage")
       next unless coverage_path.exist?
 
       plugin = Syrus::FormalCoverage.load(coverage_path)
