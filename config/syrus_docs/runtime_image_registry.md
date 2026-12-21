@@ -104,9 +104,9 @@ When that environment override is absent, verification uses the vulnerability se
 
 Runtime image builds recover on their own from the failures a long-running build plane sees:
 
-- **Lost workers and stale attempts:** an attempt whose worker stops reporting, or that runs past `RUNTIME_IMAGE_BUILD_MAX_ATTEMPT_SECONDS`, is failed and retried with backoff. Requests left in flight with no active attempt are repaired.
+- **Lost workers and stale attempts:** an attempt whose worker stops reporting, or that runs past `RUNTIME_IMAGE_BUILD_MAX_ATTEMPT_SECONDS`, is failed and retried with backoff until publication begins. Publication first records one durable owner; if that worker disappears, the request ends with `publication_outcome_unknown` instead of risking a second registry publication. Reconcile the registry before requesting a fresh build. Requests left in flight with no active attempt are repaired.
 - **Cancellation:** queued builds cancel immediately; running builds stop at the next safe point. Administrators cancel with `POST /api/v1/admin/runtime_image_build_requests/:id/cancel`.
-- **Quota and registry trouble:** quota exhaustion (`quota_exhausted`) and an unreachable registry (`registry_unavailable`) are retried on a slower backoff than ordinary failures.
+- **Quota and registry trouble:** quota exhaustion (`quota_exhausted`) and an unreachable registry (`registry_unavailable`) before the publication fence are retried on a slower backoff than ordinary failures. An error after publication begins is terminal because the registry may have accepted the image even when the worker did not receive a response.
 - **Denied network destinations:** a build that fails after the egress proxy refused destinations ends as `network_denied` without retrying; review the build-network allowlist.
 - **Duplicates:** identical requests share one live build, and a build job delivered twice runs once.
 

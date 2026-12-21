@@ -112,39 +112,36 @@ module RuntimeImages
       end
 
       # The optional block performs the externally visible publication while
-      # the request lock still proves this is its live attempt. A reaper must
-      # win that lock before the block starts or wait until its outcome is
-      # durable; it can never retire an attempt in the middle of publication.
+      # this attempt owns a durable publication fence. Once fenced, recovery
+      # may fail the request but must never retry it: the worker can disappear
+      # after the registry accepted the image but before Ruby sees the result.
       def succeed(attempt, image: nil, now: Time.current, on_error: nil)
+        fenced, result = fence_publication(attempt, now: now)
+        return result unless fenced
+
+        begin
+          image ||= yield if block_given?
+        rescue StandardError => error
+          raise unless on_error
+
+          failure = on_error.call(error)
+          return settle_publication_error(attempt, failure, now: now)
+        end
+
         locked(attempt) do |request, attempt|
           next request.result unless request.in_flight? && attempt.active?
-          begin
-            RuntimeImageBuildRequest.transaction(requires_new: true) do
-              image ||= yield if block_given?
-              image.with_lock do
-                raise BuildFailed.new("image #{image.digest} has no accepted verification attempt", code: "verification_incomplete") unless image.verified_candidate?
+          image.with_lock do
+            raise BuildFailed.new("image #{image.digest} has no accepted verification attempt", code: "verification_incomplete") unless image.verified_candidate?
 
-                if request.cancel_requested?
-                  attempt.update!(state: "canceled", finished_at: now, lease_expires_at: nil)
-                  next cancel_now(request, now: now)
-                end
-
-                attempt.update!(state: "succeeded", finished_at: now, lease_expires_at: nil)
-                Telemetry.attempt("succeeded")
-                request.transition_to!("succeeded", finished_at: now)
-                finish(request, outcome: "succeeded", image: image, digest: image.digest, now: now)
-              end
-            end
-          rescue StandardError => error
-            raise unless on_error
-
-            failure = on_error.call(error)
-            if failure == :canceled
+            if request.cancel_requested?
               attempt.update!(state: "canceled", finished_at: now, lease_expires_at: nil)
-              Telemetry.attempt("canceled")
               next cancel_now(request, now: now)
             end
-            next fail_locked(request, attempt, **failure, now: now)
+
+            attempt.update!(state: "succeeded", finished_at: now, lease_expires_at: nil)
+            Telemetry.attempt("succeeded")
+            request.transition_to!("succeeded", finished_at: now)
+            finish(request, outcome: "succeeded", image: image, digest: image.digest, now: now)
           end
         end
       end
@@ -186,8 +183,9 @@ module RuntimeImages
 
       # Fails attempts that can no longer be trusted: the worker stopped
       # heartbeating (lease expired), or the attempt has outlived the hard
-      # runtime ceiling even though something keeps renewing its lease. Both are
-      # retryable: neither says anything about the build itself.
+      # runtime ceiling even though something keeps renewing its lease. Both
+      # are retryable until the durable publication fence makes the registry
+      # outcome ambiguous.
       def reap_expired(now: Time.current)
         expired = RuntimeImageBuildAttempt.lease_expired(now).includes(:request).to_a
         overdue = RuntimeImageBuildAttempt.overdue(now).includes(:request).where.not(id: expired.map(&:id)).to_a
@@ -214,8 +212,19 @@ module RuntimeImages
       private
 
       def reap(attempt, code, detail, now)
-        Telemetry.recovery(code)
-        fail_attempt(attempt, code: code, detail: detail, retryable: true, now: now)
+        locked(attempt) do |request, attempt|
+          next request.result unless request.in_flight? && attempt.active?
+
+          if attempt.publication_started_at?
+            code = "publication_outcome_unknown"
+            detail = "build worker disappeared after publication began; refusing to publish this request again"
+            retryable = false
+          else
+            retryable = true
+          end
+          Telemetry.recovery(code)
+          fail_locked(request, attempt, code: code, detail: detail, retryable: retryable, now: now)
+        end
         attempt
       end
 
@@ -254,7 +263,31 @@ module RuntimeImages
         end
       end
 
+      def fence_publication(attempt, now:)
+        locked(attempt) do |request, attempt|
+          next [ false, request.result ] unless request.in_flight? && attempt.state == "verifying"
+          next [ false, request.result ] if attempt.publication_started_at?
+
+          attempt.update!(publication_started_at: now)
+          [ true, nil ]
+        end
+      end
+
+      def settle_publication_error(attempt, failure, now:)
+        locked(attempt) do |request, attempt|
+          next request.result unless request.in_flight? && attempt.active?
+
+          if failure == :canceled
+            attempt.update!(state: "canceled", finished_at: now, lease_expires_at: nil)
+            Telemetry.attempt("canceled")
+            next cancel_now(request, now: now)
+          end
+          fail_locked(request, attempt, **failure, retryable: false, now: now)
+        end
+      end
+
       def fail_locked(request, attempt, code:, detail:, retryable:, now:)
+        retryable = false if attempt.publication_started_at?
         attempt.update!(state: "failed", finished_at: now, lease_expires_at: nil, error_code: code.to_s,
                         error_message: detail.to_s.truncate(500), retryable: retryable)
         if request.cancel_requested?

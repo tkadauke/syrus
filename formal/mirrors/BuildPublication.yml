@@ -10,15 +10,14 @@ models:
     domain: One request has two arbitrary attempt identities; every violation in
       a larger real attempt set projects to one reaped publisher or two distinct
       publishers because transitions do not inspect attempt numbers. The spec forces its real Runner
-      to pause in publication after Orchestrator#succeed has acquired the request
-      lock after the provider returned an image while post-publication verification
-      fails and the real lease reaper tries to retire that attempt on another connection.
+      to commit its publication fence, publish through the provider, and then lose
+      its worker while the real lease reaper handles that attempt on another connection.
       SQLite's missing FOR UPDATE behavior is supplied by a lock arbiter around the
       same request with_lock calls. The model covers arbitrary finite schedules of
-      verification, heartbeat, lease/deadline expiry, reap, retry creation, success,
-      and post-publication verification failure. Builder internals, cancellation before
-      publication, and provider failures before returning an image cannot publish and
-      are outside the domain.
+      verification, heartbeat, lease/deadline expiry, reap, retry creation, publication
+      fencing, worker loss, late provider completion, success, and post-publication
+      verification failure. Builder internals, cancellation before publication, and
+      provider failures before accepting an image cannot publish and are outside the domain.
   mirrors:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
@@ -35,8 +34,32 @@ models:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
     method: succeed
-    sha: cff66a8b7483e68d
+    sha: f405b95bfcf7bb2c
+  - path: app/services/runtime_images/builds/orchestrator.rb
+    owner: Orchestrator
+    method: reap
+    sha: b59a85e63e0b7a21
+  - path: app/services/runtime_images/builds/orchestrator.rb
+    owner: Orchestrator
+    method: fence_publication
+    sha: ca1532ddfc64fbe1
+  - path: app/services/runtime_images/builds/orchestrator.rb
+    owner: Orchestrator
+    method: settle_publication_error
+    sha: 25a4619c7131c2db
+  - path: app/services/runtime_images/builds/orchestrator.rb
+    owner: Orchestrator
+    method: fail_locked
+    sha: 2cd2c7bec762774a
   - path: app/services/runtime_images/builds/runner.rb
     owner: Runner
     method: call
     sha: 3c849687cbda2676
+  - path: app/services/runtime_images/builds/runner.rb
+    owner: Runner
+    method: publication_failure
+    sha: 9ec8cb9afb0fd3a1
+  - path: app/services/runtime_images/builds/runner.rb
+    owner: Runner
+    method: publish_and_verify
+    sha: 83dbf6d26424f975
