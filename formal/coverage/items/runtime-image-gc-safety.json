@@ -1,0 +1,17 @@
+{
+  "id": "runtime-image-gc-safety",
+  "area": "runtime-images",
+  "title": "Runtime image GC never deletes a protected image",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RuntimeImages::Collector#collect; RuntimeImages::WorkerCache#acquire_image",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RuntimeImageGc.lean",
+  "notes": "gc_never_deletes_protected proves every finite schedule in the manifest domain. before_check_then_revoke_deletes_lease preserves the old ordering violation. The interleaving conformance spec runs the real collector and worker acquisition at the former race boundary and reads the real cache lease at deletion."
+}
