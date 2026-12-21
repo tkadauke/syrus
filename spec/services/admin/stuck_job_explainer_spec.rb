@@ -279,6 +279,7 @@ RSpec.describe Admin::StuckJobExplainer do
       branch_name: "syrus/direct-15",
       pr_number: 2174,
       pr_checks_state: "passing",
+      mergeability_head_sha: "ready-head",
       commits_behind_base: 0,
       github_mergeable_state: "clean"
     )
@@ -290,6 +291,8 @@ RSpec.describe Admin::StuckJobExplainer do
       finished_at: 25.minutes.ago,
       artifacts: { "publication_branch" => "syrus/direct-15" }
     )
+    implementation = published.steps.create!(kind: "implement", position: 0, state: "succeeded")
+    implementation.runs.create!(job: job, trigger_kind: "retry", state: "succeeded", head_sha: "ready-head")
     published.steps.create!(kind: "pr_open", position: 0, state: "succeeded")
     failed = Workflow.create!(job: job, trigger_kind: "retry", state: "failed", finished_at: 10.minutes.ago)
     failed_step = failed.steps.create!(kind: "grader", position: 0, state: "failed")
