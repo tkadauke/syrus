@@ -71,8 +71,9 @@ RSpec.describe RuntimeImages::Collector do
     result = collect
 
     expect(result.skipped).to eq(1)
-    expect(old.reload).to be_available
-    expect(provider.calls.map(&:first)).not_to include(:revoke)
+    expect(old.reload).to be_revoked
+    expect(provider.calls.map(&:first)).to include(:revoke)
+    expect(provider.calls.map(&:first)).not_to include(:delete)
   end
 
   it "leaves a revoked record and records the failure when the provider delete fails, then retries" do

@@ -102,11 +102,7 @@ module RuntimeImages
         raise
       end
       return Pulled.new(reference: reference_for(image), cache_hit: hit, entry: entry) unless block_given?
-      begin
-        yield reference_for(image)
-      ensure
-        release(entry)
-      end
+      with_lease_renewal(entry) { yield reference_for(image) }
     end
     private :acquire_image
 
@@ -123,6 +119,48 @@ module RuntimeImages
       scope.where("lease_count > 0").update_all("lease_count = lease_count - 1")
       scope.where(lease_count: 0).update_all(leased_until: nil)
       nil
+    end
+
+    # Block acquisitions can outlive the initial lease. Keep their epoch live
+    # while the caller is using the image; a crashed worker stops renewing and
+    # the ordinary expiry still makes the cache entry collectible.
+    def with_lease_renewal(entry)
+      mutex = Mutex.new
+      condition = ConditionVariable.new
+      stopped = false
+      owner = Thread.current
+      interval = @lease_seconds.to_f / 3
+      renewer = Thread.new do
+        Thread.current.report_on_exception = false
+        begin
+          loop do
+            stop = mutex.synchronize do
+              condition.wait(mutex, interval) unless stopped
+              stopped
+            end
+            break if stop
+            renew(entry)
+          end
+        rescue StandardError => error
+          owner.raise(error)
+        end
+      end
+      yield
+    ensure
+      if renewer
+        mutex.synchronize do
+          stopped = true
+          condition.broadcast
+        end
+        renewer.join
+      end
+      release(entry)
+    end
+
+    def renew(entry)
+      now = @clock.call
+      RuntimeImageCacheEntry.where(id: entry.id, state: "present", lease_epoch: entry.lease_epoch)
+        .where("lease_count > 0").update_all(leased_until: now + @lease_seconds)
     end
 
     # Warms the cache. Never raises and stands down when disk pressure is
