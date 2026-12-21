@@ -31,6 +31,13 @@ module WorkUnits
       new(workflow).clear!(start_blocked_reason: start_blocked_reason)
     end
 
+    # Raw ownership match for mutation paths. Presentation deliberately hides
+    # a main-health reason once the gate no longer applies, but that stale
+    # projection is exactly what the release path still has to clear.
+    def self.blocked_for?(workflow, start_blocked_reason:)
+      new(workflow).blocked_for?(start_blocked_reason: start_blocked_reason)
+    end
+
     def initialize(workflow)
       @workflow = workflow
     end
@@ -46,12 +53,17 @@ module WorkUnits
     end
 
     def clear!(start_blocked_reason:)
-      return unless unit&.blocked?
-      return unless unit.blocked_details.to_h["start_blocked_reason"] == start_blocked_reason ||
-        unit.blocked_reason == start_blocked_reason.to_s ||
-        unit.blocked_reason == blocked_reason_for(start_blocked_reason)
+      return unless blocked_for?(start_blocked_reason: start_blocked_reason)
 
       unit.resume_for_workflow!
+    end
+
+    def blocked_for?(start_blocked_reason:)
+      return false unless unit&.blocked?
+
+      unit.blocked_details.to_h["start_blocked_reason"] == start_blocked_reason.to_s ||
+        unit.blocked_reason == start_blocked_reason.to_s ||
+        unit.blocked_reason == blocked_reason_for(start_blocked_reason)
     end
 
     private
