@@ -32,7 +32,7 @@ models:
   - path: app/services/workflow_outcome_overrides/recorder.rb
     owner: Recorder
     method: call
-    sha: 48d1252751661a2f
+    sha: 2f4c821be3bd4bbd
   - path: app/services/workflow_outcome_overrides/resumers/review.rb
     owner: Review
     method: reconcile_active_loop!
