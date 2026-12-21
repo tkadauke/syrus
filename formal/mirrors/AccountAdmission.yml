@@ -15,7 +15,9 @@ models:
       represented, not proved by the SQLite fixture. Provider token validation, email
       normalization beyond lower-casing, invalid user attributes, database failures,
       more than two concurrent callers, and updates to an already-linked identity are
-      outside the domain. An existing OIDC subject is sign-in rather than signup.'
+      outside the domain. Open public registration (AppSetting.signups_open?) is also
+      outside the domain; fixture conformance pins signups_open to false. An existing
+      OIDC subject is sign-in rather than signup.'
   mirrors:
   - path: app/services/signups/creator.rb
     owner: Creator
