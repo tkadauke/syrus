@@ -18,6 +18,8 @@ models:
       fencing, worker loss, late provider completion, success, and post-publication
       verification failure. Builder internals, cancellation before publication, and
       provider failures before accepting an image cannot publish and are outside the domain.
+      Orchestrator success accepts the image only from its block after the durable fence;
+      there is no API for supplying an image published before the fence.
   mirrors:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
@@ -34,7 +36,7 @@ models:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
     method: succeed
-    sha: f405b95bfcf7bb2c
+    sha: 83f2fd7fb391de4a
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
     method: reap
