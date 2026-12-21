@@ -40,6 +40,29 @@ RSpec.describe "outcome-override single-use interleaving", :ci_only do
     expect(WorkflowOutcomeOverride.where(fingerprint_digest: candidate.fingerprint.digest).count).to eq(1)
   end
 
+  it "does not return an invalidated row when its fingerprint prevents another insert" do
+    user = Factories.user
+    job = Factories.job(user:)
+    workflow = job.workflows.last
+    Step.create!(workflow:, kind: "grader", position: 10, state: "failed", details: {
+      "name" => "lint", "required" => true, "technically_overridable" => true,
+      "command" => "bin/lint", "exit_code" => 1, "output" => "known false positive"
+    })
+    workflow.set_artifact!(GraderConclusionCache::ARTIFACT_HEAD_SHA_KEY, "a" * 40)
+    workflow.set_artifact!(GraderConclusionCache::ARTIFACT_FINGERPRINT_KEY, "plan-v1")
+    candidate = WorkflowOutcomeOverrides::CandidateResolver.for_job(job).sole
+    arguments = {
+      job:, fingerprint_digest: candidate.fingerprint.digest, actor: user,
+      channel: "agent", reason: "The configured check is demonstrably incorrect",
+      permission_decision: { "decision" => "confirmed" }
+    }
+    override = WorkflowOutcomeOverrides::Recorder.call(**arguments)
+    override.invalidate!("resume_failed")
+
+    expect { WorkflowOutcomeOverrides::Recorder.call(**arguments) }
+      .to raise_error(ActiveRecord::RecordNotFound)
+  end
+
   it "consumes only an exact pending row and never reuses or cross-invalidates it" do
     user = Factories.user
     job = Factories.job(user:)
