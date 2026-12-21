@@ -5,10 +5,12 @@ models:
     spec: spec/formal/helm_release_deploy_conformance_spec.rb
     domain: >-
       Two deploy revisions and their watchdogs may interleave in any finite
-      schedule. A complete ownership claim and each guarded Kubernetes JSON
-      Patch are atomic successful events; stale ownership-test rejection is a
-      no-op. Partial API failure, a process dying during the two-resource
-      claim, asynchronous helm-controller reconciliation, TTL duration, and an
+      schedule. The final HelmRelease ownership-and-suspension patch and each
+      guarded Kubernetes JSON Patch are atomic events; stale ownership-test
+      rejection is a no-op. Production claims the ConfigMap and successfully
+      installs recovery before that final patch, so partial API failure or
+      process death during preparation leaves the release unsuspended.
+      Asynchronous helm-controller reconciliation, TTL duration, and an
       operator's pre-existing suspension are outside the model. Convergence
       records the desired tag as live and historically converged. Acceptance
       advances the rollback checkpoint only after convergence. Pin, restore,
@@ -16,14 +18,14 @@ models:
       token. Normal resume follows convergence or restoration of the accepted
       checkpoint. The Ruby conformance spec forces two real
       Deploy::HelmRelease instances through an older cleanup interleaved with a
-      later claim against one fake kubectl. The coverage item is partial because
-      split_claim_crash_leaves_release_suspended separately witnesses the real
-      process-death gap between the HelmRelease patch and watchdog creation.
+      later claim against one fake kubectl. Focused Ruby coverage additionally
+      verifies that watchdog installation precedes suspension and a failed
+      installation leaves the release unsuspended.
   mirrors:
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: suspend!
-    sha: 2a59bf1e12a850e9
+    sha: 229c849fb322d964
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: pin_image_tag!
@@ -68,6 +70,10 @@ models:
     owner: HelmRelease
     method: watchdog_resume_patch
     sha: dc427dd4a4638642
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: schedule_watchdog!
+    sha: f6e5c63989fc8dcc
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: last_converged_tag

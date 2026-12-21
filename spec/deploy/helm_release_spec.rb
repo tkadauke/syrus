@@ -2,6 +2,7 @@
 
 require_relative "deploy_helper"
 require "stringio"
+require "shellwords"
 
 RSpec.describe Deploy::HelmRelease do
   let(:out) { StringIO.new }
@@ -43,11 +44,52 @@ RSpec.describe Deploy::HelmRelease do
       include("resources" => [ "helmreleases" ], "verbs" => %w[get patch]),
       include("resources" => [ "configmaps" ], "verbs" => %w[get patch])
     )
-    watchdog = fake.writes.last[:manifest]
+    watchdog = fake.writes.find { |write| write.dig(:manifest, "kind") == "Job" }.fetch(:manifest)
     expect(watchdog.dig("spec", "activeDeadlineSeconds")).to be > 600
     expect(watchdog.dig("spec", "template", "spec", "containers", 0, "args", 0))
       .to include("sleep 600", "patch configmap syrus-image-tag", "patch helmrelease syrus")
     expect(controls.pending).to include("helmrelease/syrus suspension")
+    expect(fake.actions.index("apply Job #{watchdog.dig("metadata", "name")}"))
+      .to be < fake.actions.index("patch helmrelease syrus")
+  end
+
+  # The recovery path must exist before the only write that suspends the
+  # release. Otherwise a process exit between those writes strands Flux.
+  it "does not suspend when the watchdog cannot be installed" do
+    helm, fake = build({
+      "helmrelease syrus" => release,
+      "configmap syrus-image-tag" => tag_map("old")
+    })
+    allow(fake).to receive(:apply).and_wrap_original do |original, manifest|
+      if manifest["kind"] == "Job"
+        Deploy::Shell::Result.new(argv: [ "kubectl", "apply" ], stdout: "", stderr: "denied", status: 1)
+      else
+        original.call(manifest)
+      end
+    end
+
+    expect { helm.suspend!(ttl: 600) }.to raise_error(/could not install HelmRelease watchdog: denied/)
+    expect(fake.get_json("helmrelease", "syrus").dig("spec", "suspend")).to be(false)
+    expect(fake.actions).not_to include("patch helmrelease syrus")
+  end
+
+  it "shell-escapes Kubernetes-derived tags in the watchdog command" do
+    hostile = "old'; touch /tmp/watchdog-injected; #"
+    source = release
+    source["metadata"]["annotations"][described_class::CONVERGED_TAG_ANNOTATION] = hostile
+    helm, fake = build({ "helmrelease syrus" => source, "configmap syrus-image-tag" => tag_map("old") })
+
+    helm.suspend!(ttl: 600)
+
+    script = fake.writes.find { |write| write.dig(:manifest, "kind") == "Job" }
+      .dig(:manifest, "spec", "template", "spec", "containers", 0, "args", 0)
+    command = script.lines.find { |line| line.lstrip.start_with?("if kubectl") }.strip.delete_prefix("if ").delete_suffix(" && \\")
+    argv = Shellwords.split(command)
+    patch = JSON.parse(argv.fetch(argv.index("-p") + 1))
+    restored = YAML.safe_load(patch.last.fetch("value"))
+
+    expect(restored.dig("image", "tag")).to eq(hostile)
+    expect(command).not_to include("-p '[")
   end
 
   # Resuming what an operator suspended would silently undo their decision.
@@ -94,7 +136,8 @@ RSpec.describe Deploy::HelmRelease do
     helm, fake = build({ "helmrelease syrus" => release })
 
     helm.suspend!(ttl: 600)
-    watchdog = fake.writes.last[:manifest].dig("metadata", "name")
+    watchdog = fake.writes.find { |write| write.dig(:manifest, "kind") == "Job" }
+      .dig(:manifest, "metadata", "name")
     helm.resume!
 
     expect(watchdog).to start_with("syrus-helmrelease-resume-")
