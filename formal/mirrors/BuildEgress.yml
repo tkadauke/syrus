@@ -8,8 +8,14 @@ models:
       ports, ecosystems, and path prefixes are abstract identifiers; path safety is the
       result of PathGuard.unsafe? and prefix matching is String#start_with?. DNS answers
       are abstracted to public, private, and never-allowed classes after AddressGuard
-      normalization. The fixture uses one declared rule plus an optional required mirror
-      and covers every source class abstraction, exact and mismatched hosts and ports,
+      normalization. The source abstractions map OsMirror and LanguageRegistry to
+      publicRegistry; SourceHost, ArtifactRegistry, and ExactDomain to exactDomain;
+      RepositoryNamespace to repositoryNamespace; and InternalMirror to internalMirror.
+      These groupings preserve the model's source-class decisions about displacement by a
+      required mirror, path scoping, and permission to resolve private addresses. The
+      fixture replays every abstract source case through every mapped Ruby
+      class, using one declared rule plus an optional required mirror, and covers exact and
+      mismatched hosts and ports,
       absent/safe/unsafe matching and nonmatching paths, mirror ecosystem relationships,
       and empty/public/private/never/mixed DNS answers. Host normalization, literal and
       invalid host/port denial, concrete IP-range classification, multiple competing

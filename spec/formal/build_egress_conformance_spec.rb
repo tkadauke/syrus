@@ -12,11 +12,16 @@ RSpec.describe "BuildEgress model conformance" do
     )
   end
 
-  def rules_for(source, mirror)
-    source_class = {
-      "public" => "language_registry", "exact" => "exact_domain",
-      "namespace" => "repository_namespace", "internal_mirror" => "internal_mirror"
-    }.fetch(source)
+  def source_classes
+    {
+      "public" => %w[os_mirror language_registry],
+      "exact" => %w[source_host artifact_registry exact_domain],
+      "namespace" => %w[repository_namespace],
+      "internal_mirror" => %w[internal_mirror]
+    }
+  end
+
+  def rules_for(source, source_class, mirror)
     primary = rule(source_class, host: "declared.example", port: 80,
                    path_prefix: source == "namespace" ? "/acme/" : "")
     extra = case mirror
@@ -42,28 +47,33 @@ RSpec.describe "BuildEgress model conformance" do
     expect(cases.size).to eq(1_600)
     expect(cases.map { |item| item.fetch("source") }.uniq).to match_array(%w[public exact namespace internal_mirror])
     expect(cases.map { |item| item.fetch("mirror") }.uniq).to match_array(%w[none same other global optional])
+    expect(source_classes.values.flatten).to match_array(RuntimeImages::BuildNetwork::SourceClass.keys)
   end
 
   it "agrees with the real policy, namespace matcher, displacement, and resolver for every case" do
     cases.each do |example|
-      policy = RuntimeImages::BuildNetwork::Policy.new(rules_for(example.fetch("source"), example.fetch("mirror")))
-      decision = policy.decide(
-        host: example.fetch("host_matches") ? "declared.example" : "other.example",
-        port: example.fetch("port_matches") ? 80 : 81,
-        path: path_for(example.fetch("path"))
-      )
-      resolved = begin
-        RuntimeImages::BuildNetwork::Resolver.new(lookup: ->(_) { addresses_for(example.fetch("addresses")) })
-          .resolve("declared.example", allow_private: decision.allowed? && decision.allow_private)
-        true
-      rescue RuntimeImages::BuildNetwork::Resolver::Blocked
-        false
-      end
+      source_classes.fetch(example.fetch("source")).each do |source_class|
+        policy = RuntimeImages::BuildNetwork::Policy.new(
+          rules_for(example.fetch("source"), source_class, example.fetch("mirror"))
+        )
+        decision = policy.decide(
+          host: example.fetch("host_matches") ? "declared.example" : "other.example",
+          port: example.fetch("port_matches") ? 80 : 81,
+          path: path_for(example.fetch("path"))
+        )
+        resolved = begin
+          RuntimeImages::BuildNetwork::Resolver.new(lookup: ->(_) { addresses_for(example.fetch("addresses")) })
+            .resolve("declared.example", allow_private: decision.allowed? && decision.allow_private)
+          true
+        rescue RuntimeImages::BuildNetwork::Resolver::Blocked
+          false
+        end
 
-      aggregate_failures(example.inspect) do
-        expect(decision.allowed?).to eq(example.fetch("policy_allowed"))
-        expect(resolved).to eq(example.fetch("resolved"))
-        expect(decision.allowed? && resolved).to eq(example.fetch("egress_allowed"))
+        aggregate_failures("#{source_class}: #{example.inspect}") do
+          expect(decision.allowed?).to eq(example.fetch("policy_allowed"))
+          expect(resolved).to eq(example.fetch("resolved"))
+          expect(decision.allowed? && resolved).to eq(example.fetch("egress_allowed"))
+        end
       end
     end
   end
