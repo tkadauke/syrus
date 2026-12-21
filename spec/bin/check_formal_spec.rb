@@ -38,7 +38,18 @@ RSpec.describe "bin/check-formal" do
   end
 
   def check_formal
-    Open3.capture3({ "HOME" => home, "PATH" => "#{tools}:/usr/bin:/bin" }, script, "--no-fixtures")
+    env = {
+      "HOME" => home,
+      "PATH" => "#{tools}:#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin",
+      # The script is deliberately standalone. Do not let the parent RSpec
+      # process inject Bundler into its Ruby helper subprocess.
+      "RUBYOPT" => nil,
+      "RUBYLIB" => nil,
+      "BUNDLE_GEMFILE" => nil,
+      "BUNDLE_APP_CONFIG" => nil,
+      "BUNDLE_PATH" => nil
+    }
+    Open3.capture3(env, script, "--no-fixtures")
   end
 
   def installs = File.exist?(log) ? File.readlines(log, chomp: true).grep(/\Aelan /) : []
