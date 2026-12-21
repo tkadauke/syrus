@@ -50,13 +50,16 @@ instance : FromJson WorkspaceCheckoutSource.Source :=
 structure WorkspaceCheckoutSourceInput where
   requirement : WorkspaceCheckoutSource.Requirement
   workspace_present : Bool
+  workspace_matches : Bool
   required_declared : Bool
   required_available : Bool
   checkpoint_present : Bool
+  checkpoint_matches : Bool
   published_required : Bool
   published_available : Bool
   prior_mutation : Bool
   durable_available : Bool
+  durable_matches : Bool
   deriving ToJson, FromJson
 
 structure WorkspaceCheckoutSourceOutput where
@@ -69,16 +72,17 @@ def workspaceCheckoutSource : Model :=
       ({ source := WorkspaceCheckoutSource.select i.workspace_present i.required_declared
           i.required_available i.checkpoint_present i.published_required i.published_available
           i.prior_mutation i.durable_available } : WorkspaceCheckoutSourceOutput))
-    [ ⟨.fresh, true, false, false, false, false, false, false, false⟩,
-      ⟨.fresh, false, false, false, false, false, false, false, false⟩,
-      ⟨.followUp, false, false, false, false, true, true, false, false⟩,
-      ⟨.followUp, false, false, false, false, true, false, false, false⟩,
-      ⟨.checkpoint, false, false, false, true, false, false, true, true⟩,
-      ⟨.integration, false, true, true, false, true, true, false, false⟩,
-      ⟨.integration, false, true, false, true, true, true, false, false⟩,
-      ⟨.integration, false, true, false, false, true, true, false, false⟩,
-      ⟨.recovery, false, false, false, false, false, false, true, true⟩,
-      ⟨.recovery, false, false, false, false, false, false, true, false⟩ ]
+    [ ⟨.fresh, true, true, false, false, false, true, false, false, false, false, true⟩,
+      ⟨.fresh, false, true, false, false, false, true, false, false, false, false, true⟩,
+      ⟨.followUp, false, true, false, false, false, true, true, true, false, false, true⟩,
+      ⟨.followUp, false, true, false, false, false, true, true, false, false, false, true⟩,
+      ⟨.checkpoint, false, true, false, false, true, true, false, false, true, true, true⟩,
+      ⟨.integration, false, true, true, true, false, true, true, true, false, false, true⟩,
+      ⟨.integration, false, true, true, true, true, true, true, true, false, false, true⟩,
+      ⟨.integration, false, true, true, false, true, true, true, true, false, false, true⟩,
+      ⟨.integration, false, true, true, false, false, true, true, true, false, false, true⟩,
+      ⟨.recovery, false, true, false, false, false, true, false, false, true, true, true⟩,
+      ⟨.recovery, false, true, false, false, false, true, false, false, true, false, true⟩ ]
 
 def graderBaseEvidenceTable : List (GraderFailureAcceptance.BaseEvidence × String) :=
   [(.none, "none"), (.fullCommandFailed, "full_command_failed"),
@@ -615,7 +619,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [10, 180, 8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 180, 211]
+#guard decisionModels.map (·.fixtureInputs.length) == [11, 180, 8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 180, 211]
 
 end Oracle
 end SyrusModel
