@@ -9,11 +9,19 @@ module Steps
         submitted_votes = entries.select do |entry|
           entry["panel_id"] == details["panel_id"] && entry["iteration"].to_i == step.iteration && !entry["aggregate"]
         end
+        prior_votes = entries.reverse.find do |entry|
+          entry["panel_id"] == details["panel_id"] && entry["iteration"].to_i == step.iteration && entry["aggregate"]
+        end.to_h.fetch("votes", [])
         votes = submitted_votes.map do |vote|
-          WorkflowOutcomeOverrides::ReviewVerdict.apply!(
-            workflow:, collector_step: step, review_kind:, panel_id: details["panel_id"],
-            reviewed_head_sha: details["reviewed_head_sha"], vote:
-          )
+          prior_vote = prior_votes.find do |prior|
+            prior.values_at("provider", "model", "verdict") == vote.values_at("provider", "model", "verdict") &&
+              prior["effective_verdict"] == "approved" && prior["outcome_override_id"].present?
+          end
+          prior_vote ? vote.merge(prior_vote.slice("effective_verdict", "original_verdict", "outcome_override_id")) :
+            WorkflowOutcomeOverrides::ReviewVerdict.apply!(
+              workflow:, collector_step: step, review_kind:, panel_id: details["panel_id"],
+              reviewed_head_sha: details["reviewed_head_sha"], vote:
+            )
         end
         consensus = ProviderRouting::PanelConsensus.call(
           member_verdicts: votes.map { |vote| vote.merge("verdict" => vote["effective_verdict"] || vote["verdict"]) },

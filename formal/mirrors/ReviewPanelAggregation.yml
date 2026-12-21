@@ -27,7 +27,7 @@ models:
   - path: app/services/steps/review_panel_collect.rb
     owner: ReviewPanelCollect
     method: call
-    sha: 7162e90354cb30d0
+    sha: 425735e76ad9c94a
   - path: app/services/step_dispatcher.rb
     owner: StepDispatcher
     method: stamp_review_artifact!
