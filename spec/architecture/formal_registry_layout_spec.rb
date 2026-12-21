@@ -10,7 +10,7 @@ RSpec.describe "Formal registry layout" do
     expect(Rails.root.join("formal/mirrors.yml")).not_to exist
     expect(Rails.root.join("formal/coverage/coverage.json")).not_to exist
     expect(mirror_files.size).to eq(122)
-    expect(item_files.size).to eq(171)
+    expect(item_files.size).to eq(172)
     expect(mirror_files).to all(satisfy { |path| YAML.safe_load_file(path).fetch("models").one? })
     expect(item_files).to all(satisfy { |path| JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json") })
   end
@@ -19,7 +19,7 @@ RSpec.describe "Formal registry layout" do
     coverage = Syrus::FormalCoverage.load(Rails.root.join("formal/coverage"))
 
     expect(coverage.fetch("areas").size).to eq(18)
-    expect(coverage.fetch("items").size).to eq(171)
+    expect(coverage.fetch("items").size).to eq(172)
     expect(coverage.fetch("needs_you").size).to eq(55)
   end
 
