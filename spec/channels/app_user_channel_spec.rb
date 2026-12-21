@@ -27,7 +27,7 @@ RSpec.describe AppUserChannel, type: :channel do
     user = Factories.user
     stub_connection current_user: user
     subscribe
-    allow(connection).to receive(:credentials_current?).and_return(false)
+    connection.define_singleton_method(:with_current_credentials) { false }
     allow(connection).to receive(:close)
 
     subscription.transmit({ type: "changed" })

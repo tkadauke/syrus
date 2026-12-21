@@ -5,12 +5,20 @@ module ApplicationCable
 
     class SessionCredential
       def initialize(session) = @session_id = session.id
-      def current_for?(user) = Session.where(id: @session_id, user_id: user.id).exists?
+
+      def current_for?(user, lock: false)
+        scope = Session.where(id: @session_id, user_id: user.id)
+        scope = scope.lock if lock
+        scope.exists?
+      end
     end
 
     class ApiTokenCredential
       def initialize(token) = @token = token
-      def current_for?(user) = User.where(id: user.id, api_token: @token).exists?
+
+      def current_for?(user, lock: false)
+        lock ? user.api_token == @token : User.where(id: user.id, api_token: @token).exists?
+      end
     end
 
     before_command :require_current_credentials
@@ -64,6 +72,23 @@ module ApplicationCable
     def credentials_current?
       current_user && @credential&.current_for?(current_user) &&
         User.where(id: current_user.id, password_digest: credential_password_digest).exists?
+    rescue ActiveRecord::ActiveRecordError
+      false
+    end
+
+    # Hold the same rows that credential revocation mutates until Action Cable
+    # has accepted the frame. A completed revocation therefore sorts entirely
+    # before the freshness check or entirely after the hand-off.
+    def with_current_credentials
+      return false unless current_user && @credential
+
+      User.transaction do
+        user = User.lock.find_by(id: current_user.id, password_digest: credential_password_digest)
+        next false unless user && @credential.current_for?(user, lock: true)
+
+        yield
+        true
+      end
     rescue ActiveRecord::ActiveRecordError
       false
     end

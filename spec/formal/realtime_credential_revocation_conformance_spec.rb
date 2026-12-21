@@ -18,6 +18,47 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
     ApplicationCable::Channel.new(connection, "credential-fence", {}).transmit({ "event" => "protected" })
   end
 
+  def assert_revocation_waits_for_handoff(user:, credential:, blocked_sql:, &revoke)
+    skip "MySQL row locking is required" unless ActiveRecord::Base.connection.adapter_name == "Mysql2"
+
+    connection = connection_for(user, credential)
+    handoff_ready = Queue.new
+    release_handoff = Queue.new
+    order = Queue.new
+    connection.define_singleton_method(:transmit) do |_data, via: nil|
+      2.times { handoff_ready << true }
+      release_handoff.pop
+      order << :handoff
+    end
+
+    run_concurrent_writers([
+      ->(barrier) { barrier.wait(:check_revoke_handoff); attempt_delivery(connection) },
+      lambda do |barrier|
+        barrier.wait(:check_revoke_handoff)
+        handoff_ready.pop
+        revoke.call
+        order << :revoked
+      end,
+      lambda do |barrier|
+        barrier.wait(:check_revoke_handoff)
+        handoff_ready.pop
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2
+        loop do
+          processlist = ActiveRecord::Base.connection.select_all("SHOW FULL PROCESSLIST")
+          break if processlist.any? { |row| row.fetch("Info", "").to_s.match?(blocked_sql) }
+          raise "revocation did not wait on the delivery fence" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+          sleep 0.01
+        end
+        release_handoff << true
+      end
+    ], barrier_timeout: 1) do
+      expect(2.times.map { order.pop }).to eq([ :handoff, :revoked ])
+    end
+  ensure
+    release_handoff << true if release_handoff
+  end
+
   it "rejects delivery after a concurrent session revocation completes" do
     user = Factories.user
     session = user.sessions.create!
@@ -48,5 +89,27 @@ RSpec.describe "Realtime credential revocation model conformance", :ci_only do
       expect(accepted).to be_falsey
       expect(connection.transmissions).not_to include("event" => "protected")
     end
+  end
+
+  it "serializes session destruction between the credential check and hand-off" do
+    user = Factories.user
+    session = user.sessions.create!
+
+    assert_revocation_waits_for_handoff(
+      user:,
+      credential: ApplicationCable::Connection::SessionCredential.new(session),
+      blocked_sql: /DELETE FROM [`\"]sessions[`\"]/
+    ) { session.destroy! }
+  end
+
+  it "serializes token revocation between the credential check and hand-off" do
+    token = "syrus_realtime_lock_conformance"
+    user = Factories.user(api_token: token)
+
+    assert_revocation_waits_for_handoff(
+      user:,
+      credential: ApplicationCable::Connection::ApiTokenCredential.new(token),
+      blocked_sql: /UPDATE [`\"]users[`\"]/
+    ) { user.revoke_api_token! }
   end
 end
