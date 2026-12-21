@@ -1,11 +1,11 @@
 require "rails_helper"
 
-# The fixture is ChatTurns.dead/beginTurn for all five turn sources and every
-# combination of that turn's queue job and attributed live agent. These cases
-# run the corresponding Ruby lookups and replacement guard against real chat,
-# message and process records. Solid Queue tables are absent from the normal
-# single-database test schema, so only their argument rows are supplied at the
-# queue-query boundary.
+# The fixture is ChatTurns.dead/beginTurn/endTurn for all five turn sources
+# and every combination of that turn's queue job and attributed live agent.
+# These cases run the corresponding Ruby lookups and ownership guards against
+# real chat, message and process records. Solid Queue tables are absent from
+# the normal single-database test schema, so only their argument rows are
+# supplied at the queue-query boundary.
 RSpec.describe "ChatTurns model conformance" do
   cases = FormalConformance.cases("chat_turns")
 
@@ -20,8 +20,11 @@ RSpec.describe "ChatTurns model conformance" do
   end
 
   cases.each do |example|
-    trigger, own_job, own_agent, dead, replacement_accepted =
-      example.values_at("trigger", "own_job", "own_agent", "dead", "replacement_accepted")
+    trigger, own_job, own_agent, dead, replacement_accepted, other_end_preserves, own_end_clears =
+      example.values_at(
+        "trigger", "own_job", "own_agent", "dead", "replacement_accepted",
+        "other_end_preserves", "own_end_clears"
+      )
 
     it "matches a #{trigger} turn with job=#{own_job} and agent=#{own_agent}" do
       chat = ChatSession.create!(user: Factories.user)
@@ -53,6 +56,13 @@ RSpec.describe "ChatTurns model conformance" do
       expect(liveness.live_agent_process?).to be(own_agent)
       expect(liveness.pending_chat_turn_job?).to be(own_job)
       expect(!!confirmed_dead).to be(dead)
+
+      chat.end_turn_for!(candidate)
+      expect(chat.reload.current_turn_message_id == current.id).to be(other_end_preserves)
+      chat.end_turn_for!(current)
+      expect(chat.reload.current_turn_message_id.nil?).to be(own_end_clears)
+
+      expect(chat.begin_turn_for!(current)).to be(true)
       expect(chat.begin_turn_for!(candidate)).to be(replacement_accepted)
       expect(chat.reload.current_turn_message_id).to eq(replacement_accepted ? candidate.id : current.id)
     end
