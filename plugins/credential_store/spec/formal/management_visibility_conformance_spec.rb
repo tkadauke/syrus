@@ -53,7 +53,7 @@ RSpec.describe "Credential management visibility model conformance" do
       authorization = CredentialStore::ManagementAuthorization.new(actor)
       manageable_scope_keys = authorization.manageable_scope_keys
       key_manageable = manageable_scope_keys == :all ||
-        manageable_scope_keys.include?(authorization.scope_key(scope_type, scope_id))
+        manageable_scope_keys.include?([ scope_type, scope_id ])
       ruby = {
         "visible" => authorization.visible_scope.exists?(id: credential.id),
         "manageable" => authorization.can_manage?(credential)
