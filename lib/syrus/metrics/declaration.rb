@@ -60,9 +60,8 @@ module Syrus
       private
 
       def add(name, type, tags:, comment:, share:, buckets: nil, sample_block: nil, cluster: false)
-        @definitions << Definition.new(
+        @definitions << Definition.for(type,
           name: :"#{PREFIX}#{@plugin_prefix}#{name}",
-          type: type,
           tags: Array(tags).map(&:to_sym),
           comment: comment,
           owner: @owner,
