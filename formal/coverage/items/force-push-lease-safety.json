@@ -1,0 +1,17 @@
+{
+  "id": "force-push-lease-safety",
+  "area": "access-control",
+  "title": "Force updates never overwrite an unobserved remote ref",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "MergeTrainBuild#publish_integration_branch!, MergeTrainStep#integration_push_lease_args, GithubClient#update_branch_ref",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ForcePushLease.every_schedule_safe",
+  "notes": "Proved for every finite interleaving in the model domain. Each forced update carries the exact observed ref value; a changed ref is rejected. Integration publication without an observed ref is a plain create-or-fast-forward push and therefore cannot discard remote commits. Commit identities are arbitrary naturals. Authentication, transport, object-existence, deletion, and rate-limit behavior are outside the model and fail the Ruby operation. The historical bare-force and read-then-force strategies remain as explicit counterexamples."
+}
