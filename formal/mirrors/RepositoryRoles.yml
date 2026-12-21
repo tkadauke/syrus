@@ -27,7 +27,7 @@ models:
   - path: app/models/repository.rb
     owner: Repository
     method: self.accessible_repository_ids_for
-    sha: 98ecb28c4ee2ff7b
+    sha: f0d9bb33330b7b4e
   - path: app/models/repository.rb
     owner: Repository
     method: self.writable_by
@@ -47,4 +47,4 @@ models:
   - path: app/policies/repository_policy.rb
     owner: Scope
     method: resolve
-    sha: 288f203244204b26
+    sha: 80d8f338f5ceec3d

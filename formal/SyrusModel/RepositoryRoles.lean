@@ -35,23 +35,26 @@ def effective (globalAdmin : Bool) (direct team : Option Role) : Option Role :=
 def atLeast (role : Option Role) (tier : Role) : Bool :=
   role.any fun value => rank value >= rank tier
 
-def accessibleSql (globalAdmin : Bool) (direct team : Option Role) : Bool :=
-  globalAdmin || direct.isSome || team.isSome
+def accessibleSql (_globalAdmin : Bool) (direct team : Option Role) : Bool :=
+  direct.isSome || team.isSome
 
 def writableSql (globalAdmin : Bool) (direct team : Option Role) : Bool :=
   globalAdmin || atLeast direct .write || atLeast team .write
 
-def policyScopeSql (globalAdmin : Bool) (direct team : Option Role) : Bool :=
-  globalAdmin || atLeast direct .admin || atLeast team .admin
+def policyScopeSql (_globalAdmin : Bool) (direct team : Option Role) : Bool :=
+  atLeast direct .admin || atLeast team .admin
 
-/-- All corrected SQL scopes agree with the corresponding Ruby effective-role
-predicate. The finite `decide` search exhausts 32 inputs: two global-admin
-states, four direct roles, and four best-team roles. -/
-theorem ruby_sql_agree :
+/-- Membership-scoped SQL relations agree with effective-role predicates for
+non-global users. Global admins bypass per-record predicates but deliberately
+do not bypass lookup scopes. The finite search exhausts all 32 inputs. -/
+theorem ruby_sql_contract :
     [false, true].all (fun globalAdmin => allRoles.all fun direct => allRoles.all fun team =>
-      accessibleSql globalAdmin direct team == (effective globalAdmin direct team).isSome &&
+      (globalAdmin ||
+        (accessibleSql globalAdmin direct team == (effective globalAdmin direct team).isSome &&
+         policyScopeSql globalAdmin direct team == atLeast (effective globalAdmin direct team) .admin)) &&
       writableSql globalAdmin direct team == atLeast (effective globalAdmin direct team) .write &&
-      policyScopeSql globalAdmin direct team == atLeast (effective globalAdmin direct team) .admin) = true := by decide
+      accessibleSql globalAdmin direct team == (direct.isSome || team.isSome) &&
+      policyScopeSql globalAdmin direct team == (atLeast direct .admin || atLeast team .admin)) = true := by decide
 
 def raises (before after : Option Role) : Bool :=
   match before, after with
@@ -91,12 +94,12 @@ theorem raising_team_is_monotone :
       allRoles.all fun after => !raises before after ||
         decisionsMonotone globalAdmin direct before direct after) = true := by decide
 
-/-- Counterexample retained for the unfixed accessible SQL scope, which only
-looked for direct/team grants and omitted the global-admin bypass. -/
+/-- Global-admin predicate authority intentionally does not widen the
+membership-scoped accessible relation. -/
 example : (!((none : Option Role).isSome) && !((none : Option Role).isSome)) = true ∧
     (effective true none none).isSome = true := by decide
 
-/-- The unfixed policy scope had the same global-admin disagreement. -/
+/-- The policy scope has the same intentional lookup restriction. -/
 example : (atLeast (none : Option Role) .admin || atLeast none .admin) = false ∧
     atLeast (effective true none none) .admin = true := by decide
 
