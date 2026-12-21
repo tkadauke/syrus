@@ -4,5 +4,5 @@
   "property": "Ruby repository role predicates and SQL repository scopes agree, and raising a direct membership or team grant never lowers access.",
   "status": "done",
   "model": "SyrusModel/RepositoryRoles.lean",
-  "notes": "Proved over the complete role lattice for a present user and the best applicable team grant. Fixture conformance exhausts all 32 inputs through the real Ruby methods and SQL relations; see the mirror domain for excluded invalid and database-corruption states. The model retains counterexamples for the former global-admin omissions in the accessible and policy scopes."
+  "notes": "Proved over the complete role lattice for a present user and the best applicable team grant. Fixture conformance exhausts all 32 inputs through the real Ruby methods and SQL relations, including the deliberate distinction between membership-bound collection visibility and per-record global-admin authorization; see the mirror domain for excluded invalid and database-corruption states."
 }
