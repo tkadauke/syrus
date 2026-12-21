@@ -97,6 +97,7 @@ import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
 import SyrusModel.PasswordReset
+import SyrusModel.PendingActionMoot
 import SyrusModel.PendingActionOnce
 import SyrusModel.PinnedDeferralBudget
 import SyrusModel.PluginClosure
