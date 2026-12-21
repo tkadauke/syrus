@@ -23,6 +23,20 @@ models:
       represented by schedules without a claim; all returns and rescued
       failures after a claim run the modeled ensure/finalize transition.
       Lifecycle synchronization can only add serialization and is omitted.
+      Queued-message delivery models unique message ids, FIFO insertion, the
+      controller's post-insert promotion call, the promoter's row-locked idle
+      decision and head selection, and the turn-finish hook's post-release
+      promotion call. It covers arbitrary finite sequences of completed
+      enqueue and finish operations, including either ordering at their idle
+      boundary. Each public operation's final promoter call is assumed to run;
+      process death, database errors, retry exhaustion, messages intentionally
+      held by readiness gates, system-notice batching, loop-message discard,
+      and non-turn-triggering group messages are outside this delivery domain.
+      Message ids are unique; idempotent replay is modeled as a no-op. The
+      interleaving spec forces the real controller enqueue to retain a stale
+      busy snapshot until the real turn-finish hook has released the chat and
+      run its empty promotion, then proves the controller's locked promoter
+      picks up the row exactly once.
       Queue semaphore state is deliberately absent: the interleaving spec
       represents an expired semaphore by creating each execution's active
       queue record and starting two real ChatTurnJob instances, holds the
@@ -79,3 +93,11 @@ models:
     owner: ChatTurnJob
     method: finalize_turn!
     sha: 17a8cb93abf0b147
+  - path: app/controllers/api/v1/app/chats_controller.rb
+    owner: ChatsController
+    method: enqueue_message
+    sha: db131d059b1f20cd
+  - path: app/services/chat_queued_message_promoter.rb
+    owner: ChatQueuedMessagePromoter
+    method: deliver_one_if_idle!
+    sha: d104fe4eb8c045e5
