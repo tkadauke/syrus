@@ -136,6 +136,16 @@ RSpec.describe Jobs::ApprovalCommand do
       expect(job.reload).to be_implemented
       expect(job.job_approvals).to be_empty
     end
+
+    it "reports an applied replay before checking a stale HEAD" do
+      described_class.call(job:, user:)
+      allow(Workflows::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).and_return("new-head")
+
+      result = described_class.call(job: job.reload, user:, expected_head: "reviewed-head")
+
+      expect(result.status).to eq(:already_applied)
+      expect(Workflows::ImmutableReviewHeadBarrier).not_to have_received(:reviewed_head_sha)
+    end
   end
 
   it "does not treat an approval withdrawn by competing feedback as committed" do
