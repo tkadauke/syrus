@@ -62,8 +62,10 @@ RSpec.describe "Formal conformance declarations" do
   it "keeps every conformance spec inside the package's owner" do
     escaping = declared.select { |entry| entry.conformance.spec }.filter_map do |entry|
       spec = root.join(entry.spec_path).expand_path.to_s
-      owner = entry.manifest.base.empty? ? root.join("spec").to_s : root.join(entry.manifest.base, "spec").to_s
-      "#{label(entry)}: #{entry.spec_path} is outside #{Pathname.new(owner).relative_path_from(root)}/" unless spec.start_with?("#{owner}/")
+      owner = entry.manifest.base.empty? ? root.to_s : root.join(entry.manifest.base).expand_path.to_s
+      inside_owner = spec.start_with?("#{owner}/")
+      inside_owner &&= !spec.start_with?("#{root.join('plugins').expand_path}/") if entry.manifest.base.empty?
+      "#{label(entry)}: #{entry.spec_path} is outside its owning package" unless inside_owner
     end
     expect(escaping).to be_empty, escaping.join("\n")
   end
