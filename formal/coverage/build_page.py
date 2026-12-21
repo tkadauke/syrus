@@ -7,14 +7,19 @@ src = args[0]
 out = args[1]
 d = load_coverage(src)
 
-# Each plugin keeps its own coverage inventory in plugins/<name>/formal/. New
-# packages use the split coverage/ layout; legacy packages remain readable
-# while new independent items may live under coverage/items/. Found by
-# globbing, so deletion is enough.
+# Each plugin keeps its own coverage inventory under plugins/<name>/formal/.
+# Split registries take precedence over the consolidated files that remain in
+# packages not yet touched by the per-item layout. Legacy packages may also
+# keep new independent items under coverage/items/. A deleted plugin is absent.
 repo = os.path.dirname(os.path.dirname(os.path.abspath(src))) if os.path.isdir(src) else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(src))))
-plugin_sources = glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage.json"))
-plugin_sources += [os.path.dirname(index) for index in glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage", "index.json"))]
-for plugin_src in sorted(plugin_sources):
+split_plugins = sorted(glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage", "index.json")))
+split_roots = [os.path.dirname(path) for path in split_plugins]
+split_names = {path.split(os.sep)[-3] for path in split_roots}
+legacy_plugins = [
+    path for path in sorted(glob.glob(os.path.join(repo, "plugins", "*", "formal", "coverage.json")))
+    if path.split(os.sep)[-3] not in split_names
+]
+for plugin_src in split_roots + legacy_plugins:
     plugin = load_coverage(plugin_src)
     name = plugin_src.split(os.sep)[-3]
     for area in plugin.get("areas", []):
