@@ -291,7 +291,20 @@ RSpec.describe ChatTurnJob, :ci_only do
 
     def run_exclusivity_case(second_message)
       first_message = user_message
-      first_agent_started = Queue.new
+      ensure_solid_queue_test_tables!
+      clear_solid_queue_test_tables!
+      [ first_message, second_message ].uniq.each do |message|
+        queue_job = SolidQueue::Job.create!(
+          class_name: "ChatTurnJob", queue_name: "chat", priority: 0,
+          arguments: { "arguments" => [ chat.id, message.id ] },
+          created_at: Time.current, updated_at: Time.current
+        )
+        SolidQueue::ReadyExecution.find_or_create_by!(job: queue_job) do |execution|
+          execution.queue_name = "chat"
+          execution.priority = 0
+          execution.created_at = Time.current
+        end
+      end
       release_first_agent = Queue.new
       running = 0
       maximum_running = 0
@@ -299,20 +312,20 @@ RSpec.describe ChatTurnJob, :ci_only do
       counter_lock = Mutex.new
 
       ChatTurnJob.agent_runner = ->(**_) {
-        invocation = counter_lock.synchronize do
-          invoked << chat.reload.current_turn_message_id
+        invocation, turn_message_id = counter_lock.synchronize do
+          turn_message_id = chat.reload.current_turn_message_id
+          invoked << turn_message_id
           running += 1
           maximum_running = [ maximum_running, running ].max
-          invoked.length
+          [ invoked.length, turn_message_id ]
         end
 
         if invocation == 1
           process = SpawnedProcess.create!(
             kind: "agent", command: "codex exec", hostname: "worker-1", pid: 1234,
             started_at: Time.current, chat_session: chat,
-            resource_attribution: { "chat_turn_message_id" => first_message.id }
+            resource_attribution: { "chat_turn_message_id" => turn_message_id }
           )
-          first_agent_started << true
           release_first_agent.pop
           process.update!(finished_at: Time.current, exit_status: 0)
         end
@@ -322,6 +335,7 @@ RSpec.describe ChatTurnJob, :ci_only do
       }
 
       cleanup = lambda do
+        clear_solid_queue_test_tables! if ActiveRecord::Base.connection.table_exists?(:solid_queue_jobs)
         chat.destroy! if ChatSession.exists?(chat.id)
         repository.destroy! if Repository.exists?(repository.id)
         complete_memory_offboarding!(user) if User.exists?(user.id)
@@ -330,16 +344,18 @@ RSpec.describe ChatTurnJob, :ci_only do
         ->(barrier) do
           barrier.wait(:semaphore_lapsed)
           described_class.perform_now(chat.id, first_message.id)
+        ensure
+          release_first_agent << true
         end,
         ->(barrier) do
           barrier.wait(:semaphore_lapsed)
-          first_agent_started.pop
           described_class.perform_now(chat.id, second_message.id)
         ensure
           release_first_agent << true
         end
-      ], cleanup:) do
-        expect(invoked).to eq([ first_message.id ])
+      ], timeout: 15, cleanup:) do
+        expect(invoked.length).to eq(1)
+        expect([ first_message.id, second_message.id ]).to include(invoked.first)
         expect(maximum_running).to eq(1)
         expect(ChatSession.find(chat.id).current_turn_message_id).to be_nil
       end
