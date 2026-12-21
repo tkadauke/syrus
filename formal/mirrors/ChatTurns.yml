@@ -101,3 +101,33 @@ models:
     owner: ChatQueuedMessagePromoter
     method: deliver_one_if_idle!
     sha: d104fe4eb8c045e5
+- model: ChatTurns.lean
+  conformance:
+    mode: fixture
+    oracle: wakeup_delivery
+    spec: spec/formal/wakeup_delivery_conformance_spec.rb
+    domain: >-
+      One wakeup row in each persisted state, before or after its fire time,
+      with a live or soft-deleted chat which is available or busy, and with
+      WakeupTurn returning a message or nil. The fixture exercises the real
+      recurring sweep query and the real locked fire job for every combination.
+      The proof covers every finite event prefix. Liveness assumes the recurring
+      scheduler eventually runs the sweep, the queued fire job eventually runs,
+      and a non-deleted chat eventually becomes available; a deleted chat and a
+      failed WakeupTurn terminalize by cancellation. Database unavailability,
+      permanent worker starvation, and a chat which remains busy forever are
+      outside the domain. Duplicate fire jobs are abstracted to one queued bit
+      because the row lock and pending scope make later executions no-ops.
+  mirrors:
+  - path: app/models/chat_wakeup.rb
+    owner: ChatWakeup
+    method: enqueue_fire_job
+    sha: 7e666843695647b7
+  - path: app/jobs/chat_wakeup_sweep_job.rb
+    owner: ChatWakeupSweepJob
+    method: perform
+    sha: 1cef6bdf93dd603c
+  - path: app/jobs/chat_wakeup_fire_job.rb
+    owner: ChatWakeupFireJob
+    method: perform
+    sha: 976bfe3afd58e65b

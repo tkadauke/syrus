@@ -80,6 +80,11 @@ def chatTriggerTable : List (ChatTurns.Trigger × String) :=
 instance : ToJson ChatTurns.Trigger := ⟨enumToJson chatTriggerTable⟩
 instance : FromJson ChatTurns.Trigger := ⟨enumFromJson "chat trigger" chatTriggerTable⟩
 
+def wakeupStatusTable : List (ChatTurns.WakeupStatus × String) :=
+  [(.pending, "pending"), (.fired, "fired"), (.cancelled, "cancelled")]
+instance : ToJson ChatTurns.WakeupStatus := ⟨enumToJson wakeupStatusTable⟩
+instance : FromJson ChatTurns.WakeupStatus := ⟨enumFromJson "wakeup status" wakeupStatusTable⟩
+
 /-! ## `chat_turns`: turn-specific liveness and `ChatSession` turn ownership -/
 
 structure ChatTurnsInput where
@@ -111,6 +116,39 @@ def chatTurns : Model :=
          own_end_clears := (ChatTurns.endTurn state current.id).current == none } : ChatTurnsOutput))
     (chatTriggerTable.flatMap fun (trigger, _) =>
       [true, false].flatMap fun job => [true, false].map fun agent => ⟨trigger, job, agent⟩)
+
+/-! ## `wakeup_delivery`: overdue sweep and locked fire decision -/
+
+structure WakeupDeliveryInput where
+  status : ChatTurns.WakeupStatus
+  due : Bool
+  deleted : Bool
+  busy : Bool
+  delivery_succeeds : Bool
+  deriving ToJson, FromJson
+
+structure WakeupDeliveryOutput where
+  sweep_enqueues : Bool
+  status_after_fire : ChatTurns.WakeupStatus
+  fire_requeues : Bool
+  deriving ToJson, FromJson
+
+def wakeupDelivery : Model :=
+  Model.ofFn "wakeup_delivery" .fixture
+    (fun (i : WakeupDeliveryInput) =>
+      let state : ChatTurns.WakeupState :=
+        { status := i.status, due := i.due, queued := true, available := !i.busy,
+          deleted := i.deleted, deliverySucceeds := i.delivery_succeeds }
+      let swept := ChatTurns.sweepWakeup { state with queued := false }
+      let fired := ChatTurns.fireWakeup state
+      ({ sweep_enqueues := swept.queued,
+         status_after_fire := fired.status,
+         fire_requeues := fired.status == .pending && fired.queued } : WakeupDeliveryOutput))
+    (wakeupStatusTable.flatMap fun (status, _) =>
+      [true, false].flatMap fun due =>
+        [true, false].flatMap fun deleted =>
+          [true, false].flatMap fun busy =>
+            [true, false].map fun succeeds => ⟨status, due, deleted, busy, succeeds⟩)
 
 /-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
 
@@ -457,13 +495,13 @@ def pluginRemoval : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [chatTurns, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [chatTurns, wakeupDelivery, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [20, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [20, 48, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel

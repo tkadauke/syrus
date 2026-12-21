@@ -1,0 +1,17 @@
+{
+  "id": "chat-wakeup-liveness",
+  "area": "frontend",
+  "title": "Every pending chat wakeup fires or is cancelled",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "ChatWakeup scheduling, ChatWakeupSweepJob and ChatWakeupFireJob",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ChatTurns.lean",
+  "notes": "Proves recovery after every finite schedule prefix: a still-pending due wakeup reaches fired or cancelled once scheduler fairness supplies a recurring sweep and fire-job execution and environment fairness makes a non-deleted chat available. The model retains the unfixed counterexample in which loss of the sole delayed job leaves the row pending across arbitrarily many ticks. The fixture covers every persisted state, due/not-due time, deleted/live chat, busy/available chat and WakeupTurn result against the real Ruby sweep and fire methods. Duplicate jobs are abstracted by a queued bit because Ruby serializes terminalization under the chat and wakeup row locks. Permanent scheduler or worker starvation, database failures and a chat which remains busy forever are outside the domain."
+}
