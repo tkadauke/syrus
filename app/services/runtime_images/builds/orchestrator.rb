@@ -111,16 +111,16 @@ module RuntimeImages
         end
       end
 
-      # The optional block performs the externally visible publication while
+      # The block performs the externally visible publication while
       # this attempt owns a durable publication fence. Once fenced, recovery
       # may fail the request but must never retry it: the worker can disappear
       # after the registry accepted the image but before Ruby sees the result.
-      def succeed(attempt, image: nil, now: Time.current, on_error: nil)
+      def succeed(attempt, now: Time.current, on_error: nil)
         fenced, result = fence_publication(attempt, now: now)
         return result unless fenced
 
         begin
-          image ||= yield if block_given?
+          image = yield
         rescue StandardError => error
           raise unless on_error
 
