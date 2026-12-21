@@ -1,0 +1,33 @@
+models:
+- model: InvocationLiveness.lean
+  conformance:
+    mode: fixture
+    oracle: invocation_liveness
+    spec: spec/formal/invocation_liveness_conformance_spec.rb
+    domain: >-
+      All 6 reachable combinations of expired and Run lifecycle classification
+      (active, terminal, or nonterminal inactive) for an existing Run whose
+      token claims match; and all 64 combinations of expired, turn-scoped,
+      recorded identity present/matching, live turn, and legacy fallback
+      matching for an existing chat. Signature, worker, record lookup, and
+      token-to-record claim checks precede this decision and are outside the
+      model. ACTIVE_STATES and terminal states are disjoint by the Run state
+      machine. `live` is the disjunction of turn_in_flight? and agent_busy?;
+      fallback matching abstracts the latest active user-message query.
+  mirrors:
+  - path: app/services/mcp_invocation_context.rb
+    owner: McpInvocationContext
+    method: validate_chat_turn_active!
+    sha: 8aeccf837ee705a4
+  - path: app/services/mcp_invocation_context.rb
+    owner: McpInvocationContext
+    method: active_chat_turn_message_id
+    sha: 164483ff523403d4
+  - path: app/services/mcp_invocation_context.rb
+    owner: McpInvocationContext
+    method: validate_run_expiry!
+    sha: 1f98a1785c3a9429
+  - path: app/services/mcp_invocation_context.rb
+    owner: McpInvocationContext
+    method: run_active?
+    sha: fb3f09caf829bac5
