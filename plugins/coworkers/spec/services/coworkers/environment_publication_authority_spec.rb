@@ -34,6 +34,7 @@ RSpec.describe Coworkers::EnvironmentPublicationAuthority do
   before do
     Feature.create!(slug: "coworker_custom_environments", category: "Labs", name: "x", enabled: true, experimental: true)
     allow(AppSetting).to receive(:beta_mode_enabled?).and_return(true)
+    attest(image)
   end
 
   def attest(runtime_image, policy: nil)
