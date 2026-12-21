@@ -70,8 +70,8 @@ module ApplicationCable
     end
 
     def credentials_current?
-      current_user && @credential&.current_for?(current_user) &&
-        User.where(id: current_user.id, password_digest: credential_password_digest).exists?
+      !!(current_user && @credential&.current_for?(current_user) &&
+        User.where(id: current_user.id, password_digest: credential_password_digest).exists?)
     rescue ActiveRecord::ActiveRecordError
       false
     end
