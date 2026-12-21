@@ -1,0 +1,280 @@
+/-!
+# Provider-routing holds remain unique, bounded, and release-monotone
+
+`ProviderRouting::HoldAdmission#apply!` serializes lookup/write with the
+Workflow row lock and the generated `active_workflow_id` unique index.  A
+uniqueness conflict is retried once and then raised.  `HoldReevaluator#call`
+selects outside the transaction, then locks and rechecks the selected hold
+before `HoldAdmission` may update it.  `HoldRelease.call` locks the same
+Workflow and hold before changing its status.
+
+This model fixes one Workflow and admits any number of admission and
+reevaluation actors.  `Action` schedules their individual boundaries in any
+finite order.  Database transactions are represented by the atomic `admit`,
+`release`, and `reevaluateWrite` transitions; selection remains separately
+interleavable because Ruby performs it before taking those locks.  The
+database unique index is represented by `active : Option Nat`.  Hold ids are
+monotone, and `released` remembers row identities, not routing-rule ids.
+
+Proved for every finite schedule:
+
+* there is at most one active hold for the Workflow (`one_active`);
+* two uniqueness conflicts leave an admission terminal, so it performs at
+  most two writes (`two_conflicts_terminate`, `admission_attempts_bounded`);
+* a reevaluator whose selected hold is no longer active is a no-op, including
+  after a release and after any legitimate replacement admission
+  (`stale_reevaluation_noop`, `release_sticks_against_selected_reevaluation`).
+
+The old reevaluator, which admitted from its stale selection without
+rechecking, has the concrete release/replacement counterexample
+`before_release_replaced_by_stale_reevaluation`.
+-/
+
+namespace SyrusModel
+namespace ProviderRoutingHolds
+
+inductive Admission where
+  | first | retry | admitted | failed
+  deriving DecidableEq, Repr
+
+structure State where
+  /-- The generated unique key permits zero or one active row per Workflow. -/
+  active : Option Nat
+  nextId : Nat
+  released : List Nat
+  admissions : Nat → Admission
+  /-- Hold id observed by a reevaluator before it enters the transaction. -/
+  selections : Nat → Option Nat
+
+inductive Action where
+  | admitSuccess (actor : Nat)
+  | admitConflict (actor : Nat)
+  | release
+  | reevaluateSelect (actor : Nat)
+  | reevaluateWrite (actor : Nat) (stillHeld : Bool)
+  deriving DecidableEq, Repr
+
+def setAdmission (s : State) (actor : Nat) (value : Admission) : State :=
+  { s with admissions := fun i => if i = actor then value else s.admissions i }
+
+def setSelection (s : State) (actor : Nat) (value : Option Nat) : State :=
+  { s with selections := fun i => if i = actor then value else s.selections i }
+
+/-- The locked lookup/write.  An existing active row is updated; otherwise a
+    new identity is inserted.  Thus a later admission after release is a new
+    row, never a resurrection. -/
+def admit (s : State) : State :=
+  match s.active with
+  | some _ => s
+  | none => { s with active := some s.nextId, nextId := s.nextId + 1 }
+
+def release (s : State) : State :=
+  match s.active with
+  | none => s
+  | some id => { s with active := none, released := id :: s.released }
+
+/-- The fixed locked recheck: only the row that is still active can be
+    updated.  A held decision updates it in place; a cleared decision clears
+    it. -/
+def reevaluateWrite (s : State) (actor : Nat) (stillHeld : Bool) : State :=
+  match s.selections actor with
+  | some id =>
+      if s.active = some id then
+        if stillHeld then s else { s with active := none }
+      else s
+  | none => s
+
+def step (s : State) : Action → State
+  | .admitSuccess actor =>
+      match s.admissions actor with
+      | .first | .retry => setAdmission (admit s) actor .admitted
+      | _ => s
+  | .admitConflict actor =>
+      match s.admissions actor with
+      | .first => setAdmission s actor .retry
+      | .retry => setAdmission s actor .failed
+      | _ => s
+  | .release => release s
+  | .reevaluateSelect actor => setSelection s actor s.active
+  | .reevaluateWrite actor held => reevaluateWrite s actor held
+
+def run : State → List Action → State
+  | s, [] => s
+  | s, action :: rest => run (step s action) rest
+
+def initial : State := ⟨none, 0, [], fun _ => .first, fun _ => none⟩
+
+/-- Released identities were allocated, and the active identity was allocated
+    but has never been released. -/
+def Safe (s : State) : Prop :=
+  (∀ id, id ∈ s.released → id < s.nextId) ∧
+    ∀ id, s.active = some id → id < s.nextId ∧ id ∉ s.released
+
+theorem initial_safe : Safe initial := by
+  simp [Safe, initial]
+
+theorem admit_safe (s : State) (h : Safe s) : Safe (admit s) := by
+  cases he : s.active with
+  | some id => simpa [admit, he] using h
+  | none =>
+      rcases h with ⟨hr, ha⟩
+      simp only [admit, he, Safe]
+      constructor
+      · intro id hid
+        exact Nat.lt_succ_of_lt (hr id hid)
+      · intro id hid
+        simp only [Option.some.injEq] at hid
+        subst id
+        constructor
+        · exact Nat.lt_add_one _
+        · intro hmem
+          exact Nat.lt_irrefl _ (hr s.nextId hmem)
+
+theorem release_safe (s : State) (h : Safe s) : Safe (release s) := by
+  rcases h with ⟨hr, ha⟩
+  cases he : s.active with
+  | none => simpa [release, he, Safe] using And.intro hr ha
+  | some id =>
+      have hi := ha id he
+      simp only [release, he, Safe]
+      constructor
+      · intro releasedId hmem
+        simp only [release, he, List.mem_cons] at hmem
+        rcases hmem with rfl | hmem
+        · exact hi.1
+        · exact hr releasedId hmem
+      · simp [release, he]
+
+theorem reevaluate_safe (s : State) (actor : Nat) (held : Bool) (h : Safe s) :
+    Safe (reevaluateWrite s actor held) := by
+  unfold reevaluateWrite
+  cases hs : s.selections actor with
+  | none => simpa using h
+  | some id =>
+      simp only
+      by_cases ha : s.active = some id
+      · cases held with
+        | false => simp [ha, Safe]; exact h.1
+        | true => simpa [ha] using h
+      · simpa [ha] using h
+
+theorem step_safe (s : State) (action : Action) (h : Safe s) : Safe (step s action) := by
+  cases action with
+  | admitSuccess actor =>
+      cases hp : s.admissions actor <;> simp [step, hp, setAdmission, Safe] <;>
+        first | exact h | exact admit_safe s h
+  | admitConflict actor =>
+      cases hp : s.admissions actor <;> simpa [step, hp, setAdmission, Safe] using h
+  | release => exact release_safe s h
+  | reevaluateSelect actor => simpa [step, setSelection, Safe] using h
+  | reevaluateWrite actor held => exact reevaluate_safe s actor held h
+
+theorem run_safe (s : State) (schedule : List Action) (h : Safe s) : Safe (run s schedule) := by
+  induction schedule generalizing s with
+  | nil => exact h
+  | cons action rest ih => exact ih (step s action) (step_safe s action h)
+
+/-- The `Option` encoding is the generated unique index: every reachable
+    state contains at most one active hold. -/
+theorem one_active (schedule : List Action) :
+    (run initial schedule).active.toList.length ≤ 1 := by
+  cases h : (run initial schedule).active <;> simp
+
+/-- First conflict consumes the single retry; the next conflict terminates. -/
+theorem two_conflicts_terminate (s : State) (actor : Nat)
+    (h : s.admissions actor = .first) :
+    (step (step s (.admitConflict actor)) (.admitConflict actor)).admissions actor = .failed := by
+  simp [step, h, setAdmission]
+
+def attemptAction (actor : Nat) (conflict : Bool) : Action :=
+  if conflict then .admitConflict actor else .admitSuccess actor
+
+/-- Whatever each database write answers, two scheduled attempts leave the
+    invocation terminal: success stops immediately, while two conflicts raise. -/
+theorem two_attempts_terminal (s : State) (actor : Nat) (firstConflict secondConflict : Bool)
+    (h : s.admissions actor = .first) :
+    let result := step (step s (attemptAction actor firstConflict))
+      (attemptAction actor secondConflict)
+    result.admissions actor = .admitted ∨ result.admissions actor = .failed := by
+  cases firstConflict <;> cases secondConflict <;> simp [attemptAction, step, h, setAdmission]
+
+def attemptsUsed : Admission → Nat
+  | .first => 0
+  | .retry => 1
+  | .admitted | .failed => 2
+
+theorem admission_attempts_bounded (s : State) (actor : Nat) :
+    attemptsUsed (s.admissions actor) ≤ 2 := by
+  cases s.admissions actor <;> decide
+
+theorem released_monotone_step (s : State) (action : Action) (id : Nat)
+    (h : id ∈ s.released) : id ∈ (step s action).released := by
+  cases action with
+  | admitSuccess actor =>
+      cases hp : s.admissions actor <;>
+        cases ha : s.active <;> simp [step, hp, setAdmission, admit, ha, h]
+  | admitConflict actor =>
+      cases hp : s.admissions actor <;> simp [step, hp, setAdmission, h]
+  | release =>
+      cases ha : s.active <;> simp [step, release, ha, h]
+  | reevaluateSelect actor => simp [step, setSelection, h]
+  | reevaluateWrite actor held =>
+      simp only [step]
+      unfold reevaluateWrite
+      cases hs : s.selections actor with
+      | none => simpa using h
+      | some selected =>
+          simp only
+          by_cases ha : s.active = some selected
+          · cases held <;> simp [ha, h]
+          · simp [ha, h]
+
+theorem released_monotone_run (s : State) (schedule : List Action) (id : Nat)
+    (h : id ∈ s.released) : id ∈ (run s schedule).released := by
+  induction schedule generalizing s with
+  | nil => exact h
+  | cons action rest ih => exact ih (step s action) (released_monotone_step s action id h)
+
+/-- A released row identity is never active after any continuation. -/
+theorem released_never_active (before after : List Action) (id : Nat)
+    (h : id ∈ (run initial before).released) :
+    (run (run initial before) after).active ≠ some id := by
+  have hb := run_safe initial before initial_safe
+  have ha := run_safe (run initial before) after hb
+  intro active
+  exact (ha.2 id active).2 (released_monotone_run _ after id h)
+
+/-- A selected hold that is no longer active cannot mutate the state.  This
+    quantifies over every state, including one where arbitrary interleavings
+    admitted a legitimate replacement after the selection went stale. -/
+theorem stale_reevaluation_noop (s : State) (actor : Nat) (held : Bool) (selected : Nat)
+    (hselection : s.selections actor = some selected)
+    (hstale : s.active ≠ some selected) :
+    reevaluateWrite s actor held = s := by
+  simp [reevaluateWrite, hselection, hstale]
+
+/-- Releasing the selected hold makes its later reevaluation a no-op for every
+    state, actor, and held/cleared decision. -/
+theorem release_sticks_against_selected_reevaluation
+    (s : State) (actor : Nat) (held : Bool) (selected : Nat)
+    (hselection : s.selections actor = some selected)
+    (hactive : s.active = some selected) :
+    reevaluateWrite (release s) actor held = release s := by
+  simp [release, hactive, reevaluateWrite, hselection]
+
+/-- Before the locked active-status recheck, a stale held reevaluation called
+    HoldAdmission.  If release removed the selected active row, that real Ruby
+    path inserted the next identity rather than resurrecting the released row. -/
+def oldReevaluateWrite (s : State) (actor : Nat) (stillHeld : Bool) : State :=
+  match s.selections actor with
+  | some _ => if stillHeld then admit s else { s with active := none }
+  | none => s
+
+def beforeRelease : State :=
+  { initial with active := some 0, nextId := 1, selections := fun _ => some 0 }
+
+theorem before_release_replaced_by_stale_reevaluation :
+    (oldReevaluateWrite (release beforeRelease) 0 true).active = some 1 := by decide
+
+end ProviderRoutingHolds
+end SyrusModel

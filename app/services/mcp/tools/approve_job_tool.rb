@@ -48,14 +48,14 @@ module Mcp::Tools
           approval_performed = false
           expected_head = autonomy&.dig("evidence", "implementation_head")
           begin
-            current_head = Syrus::Host::ImmutableReviewHeadBarrier.reviewed_head_sha(job.latest_workflow) if expected_head
-            return Mcp::Tools.invalid("reviewed implementation HEAD is stale; review the current HEAD before approving") if
-              expected_head && current_head != expected_head
+            unless reviewed_head_current?(job, expected_head)
+              return Mcp::Tools.invalid("reviewed implementation HEAD is stale; review the current HEAD before approving")
+            end
 
             result = Jobs::ApprovalCommand.call(job:, user: chat_session.user,
-              expected_revision: autonomy&.dig("evidence", "job_revision"))
+              expected_revision: autonomy&.dig("evidence", "job_revision"), expected_head:)
             return Mcp::Tools.invalid("approval is temporarily blocked by database contention; retry") if result.retryable?
-            return Mcp::Tools.invalid("reviewed implementation revision is stale; review the current HEAD before approving") if result.stale?
+            return Mcp::Tools.invalid("reviewed implementation revision or HEAD is stale; review the current HEAD before approving") if result.stale?
             approval_performed = result.success?
             actor.record_job_autonomy!(authorization: autonomy, job:) if autonomy && actor&.respond_to?(:record_job_autonomy!)
 
@@ -84,5 +84,12 @@ module Mcp::Tools
         Mcp::Tools.invalid(e.message)
       end
     end
+
+    def self.reviewed_head_current?(job, expected_head)
+      return true unless expected_head
+
+      Syrus::Host::ImmutableReviewHeadBarrier.reviewed_head_sha(job.latest_workflow) == expected_head
+    end
+    private_class_method :reviewed_head_current?
   end
 end

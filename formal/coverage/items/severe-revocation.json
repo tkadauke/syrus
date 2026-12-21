@@ -1,0 +1,17 @@
+{
+  "id": "severe-revocation",
+  "area": "concurrency",
+  "title": "Severe revocation stops every process on a digest",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "SevereRevocation.safe_after_every_schedule",
+  "notes": "For one digest-pinned agent, every finite schedule of registration, launch, successful or failed pid persistence, severe revocation, pidless reaping and kill polling is safe: after revocation a launched process is kill-requested, and no live process is reaper-finished. RuntimeImage row locking supplies the atomic registration/revocation boundary. Non-agent and unpinned processes, other reaper phases, database failure, signal delivery, policy opt-out, and multiple processes or digests are outside the model. The historical counterexample is retained as before_pidless_reap_can_hide_a_live_process."
+}

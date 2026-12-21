@@ -1,0 +1,52 @@
+models:
+- model: MacosWorkerDrain.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/macos_worker_drain_conformance_spec.rb
+    domain: The model has one queued Run and one rollout for one macOS worker, with
+      active_run_count abstracted to zero or positive. The spec forces both serialized
+      orders of the real claim and settle methods through run_concurrent_writers; the
+      database row lock makes all concurrent executions equivalent to one of those
+      orders. Forced rollout is covered by the service regression spec, not this race
+      spec. Worker identity lookup, heartbeat freshness, updater failure and timeout,
+      version smoke checks, claim side effects after queued-to-running, and more than
+      one Run or worker are outside the safety interleaving. The liveness theorem covers
+      one failed vanished-worker drain followed by one other outdated worker; retries,
+      repeated disappearance, and eventual worker heartbeat are outside its domain.
+  mirrors:
+  - path: app/services/macos_worker_rollout.rb
+    owner: MacosWorkerRollout
+    method: settle_drain!
+    sha: 28215315b3a9c496
+  - path: app/services/macos_worker_rollout.rb
+    owner: MacosWorkerRollout
+    method: active_run_count
+    sha: a09de634e5da595c
+  - path: app/services/macos_worker_rollout.rb
+    owner: MacosWorkerRollout
+    method: advance!
+    sha: 750a96227dceee35
+  - path: app/services/macos_worker_rollout.rb
+    owner: MacosWorkerRollout
+    method: active_drain
+    sha: 94c287f08c41ce41
+  - path: app/services/macos_worker_rollout.rb
+    owner: MacosWorkerRollout
+    method: create_next_drain
+    sha: 182776dea6f90837
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: defer_for_macos_worker_drain?
+    sha: 7b44bef57b9a79b6
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: claim_queued_run!
+    sha: 59524255dc43dc89
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: locked_blocking_macos_drain
+    sha: 12db740db3073a43
+  - path: app/jobs/run_job.rb
+    owner: RunJob
+    method: acquire_run_execution!
+    sha: 9d29bcd4c5b5d169

@@ -35,6 +35,7 @@ import SyrusModel.EffectHealth
 import SyrusModel.EnablementRead
 import SyrusModel.EntityMerge
 import SyrusModel.EpicAtomicLanding
+import SyrusModel.EpicTransitions
 import SyrusModel.EpicTurn
 import SyrusModel.EpicWide
 import SyrusModel.EventSequence
@@ -80,6 +81,8 @@ import SyrusModel.LockAcquire
 import SyrusModel.LockOrder
 import SyrusModel.LockSafety
 import SyrusModel.LockedCleanup
+import SyrusModel.MacosWorkerDrain
+import SyrusModel.MaintenanceBatchChain
 import SyrusModel.MemberLandingCleanup
 import SyrusModel.MergeExclusion
 import SyrusModel.MergeFence
@@ -115,6 +118,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.PrestartSlot
 import SyrusModel.PrivilegedWindows
 import SyrusModel.Proofs
+import SyrusModel.ProviderRoutingHolds
 import SyrusModel.QueueExecution
 import SyrusModel.QueueOrder
 import SyrusModel.ReadySet
@@ -126,16 +130,19 @@ import SyrusModel.RepositoryContentChain
 import SyrusModel.RetryBudget
 import SyrusModel.RetryTermination
 import SyrusModel.ReviewBarrier
+import SyrusModel.ReviewPanelAggregation
 import SyrusModel.ReviewRevision
 import SyrusModel.RollbackImage
 import SyrusModel.RuleAliases
 import SyrusModel.RunningHasWork
 import SyrusModel.RuntimeAbortBarrier
 import SyrusModel.RuntimeJobCleanup
+import SyrusModel.RuntimeLivenessVerdict
 import SyrusModel.RuntimeResultFence
 import SyrusModel.RuntimeSessionUniqueness
 import SyrusModel.ScopeMatching
 import SyrusModel.ScopedDelivery
+import SyrusModel.SevereRevocation
 import SyrusModel.SignerPrefix
 import SyrusModel.SlotCapacity
 import SyrusModel.SmartDecision

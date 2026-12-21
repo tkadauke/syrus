@@ -99,6 +99,25 @@ def accepted (expected : Option Nat) (current : JobState) : Bool :=
   | none => true
   | some r => current.revision == r
 
+/-- `ApproveJobTool.reviewed_head_current?`: the HEAD captured in the
+    coworker's verdict must still be the current reviewed HEAD. -/
+def reviewedHeadCurrent (expected : Option Nat) (current : Nat) : Bool :=
+  match expected with
+  | none => true
+  | some judged => judged == current
+
+theorem reviewed_head_fence_allows_absent_expectation (current : Nat) :
+    reviewedHeadCurrent none current = true := by rfl
+
+theorem reviewed_head_fence_refuses_changed_head (expected current : Nat)
+    (h : expected ≠ current) : reviewedHeadCurrent (some expected) current = false := by
+  simp [reviewedHeadCurrent, h]
+
+theorem reviewed_head_fence_accepts_only_judged_head (expected current : Nat)
+    (h : reviewedHeadCurrent (some expected) current = true) : current = expected := by
+  have hsame : expected = current := by simpa [reviewedHeadCurrent] using h
+  exact hsame.symm
+
 theorem accepted_acts_on_reviewed_diff (j : JobState) (es : List Event)
     (h : accepted (some j.revision) (run j es) = true) : (run j es).diff = j.diff :=
   same_revision_same_diff j es (by simpa [accepted] using h)
@@ -129,6 +148,27 @@ def approvePersist (expected : Option Nat) (applied : Bool) (current : JobState)
   else match expected with
     | none => .approved current.diff
     | some r => if current.revision = r then .approved current.diff else .stale
+
+/-- The autonomous command's authoritative checks under the Job lock. An
+    already-applied replay returns before freshness checks because it records
+    no new approval. Otherwise Ruby checks revision, then HEAD; the earlier
+    tool fence is only an early refusal. -/
+def autonomousApprovePersist (expectedHead : Option Nat) (currentHead : Nat)
+    (expectedRevision : Option Nat) (applied : Bool) (current : JobState) : Outcome :=
+  if applied then .alreadyApplied
+  else if accepted expectedRevision current then
+    if reviewedHeadCurrent expectedHead currentHead then .approved current.diff else .stale
+  else .stale
+
+theorem autonomous_approve_refuses_changed_head (expected current : Nat)
+    (h : expected ≠ current) (revision : Option Nat) (job : JobState) :
+    autonomousApprovePersist (some expected) current revision false job = .stale := by
+  simp [autonomousApprovePersist, reviewedHeadCurrent, accepted, h]
+
+theorem autonomous_approve_replay_is_noop (head : Option Nat) (currentHead : Nat)
+    (revision : Option Nat) (job : JobState) :
+    autonomousApprovePersist head currentHead revision true job = .alreadyApplied := by
+  rfl
 
 /-- The approve endpoint's review-authorization gate around
     `ApprovalCommand#persist`. `authorized` is the result of `JobPolicy#review?`;

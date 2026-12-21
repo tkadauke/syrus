@@ -1,0 +1,17 @@
+{
+  "id": "provider-routing-holds",
+  "area": "provider-routing",
+  "title": "Provider-routing hold admission is unique and bounded, and release is monotone",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "ProviderRouting::HoldAdmission, ProviderRouting::HoldReevaluator, ProviderRouting::HoldRelease",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ProviderRoutingHolds.lean",
+  "notes": "For one Workflow and every finite schedule of any number of admission and reevaluation actors, ProviderRoutingHolds.one_active preserves at most one active hold and two_conflicts_terminate bounds admission at two writes. For every state and reevaluation input, stale_reevaluation_noop proves that a reevaluator whose selected identity is no longer active cannot mutate either an empty state or a legitimate replacement admitted by an interleaving; release_sticks_against_selected_reevaluation specializes that result to release. The historical counterexample models the real unfixed Ruby path, where stale held reevaluation called HoldAdmission and inserted the next row identity after release. The database unique-index and transaction premises and the release/reevaluation race are exercised by the interleaving conformance spec. Provider selection, enqueue delivery, and payload contents are outside this identity/liveness property."
+}

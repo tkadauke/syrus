@@ -2,6 +2,7 @@ import SyrusModel.AutoApproval
 import SyrusModel.BranchTruthPublication
 import SyrusModel.TrainEvidence
 import SyrusModel.EpicTurn
+import SyrusModel.EpicTransitions
 import SyrusModel.QueueExecution
 import SyrusModel.ReviewBarrier
 import SyrusModel.ReadySet
@@ -121,6 +122,12 @@ def epicWorkflowTable : List (EpicTurn.W × String) :=
   [(.queued, "queued"), (.running, "running"), (.failed, "failed"), (.done, "succeeded")]
 instance : ToJson EpicTurn.W := ⟨enumToJson epicWorkflowTable⟩
 instance : FromJson EpicTurn.W := ⟨enumFromJson "workflow state" epicWorkflowTable⟩
+
+def epicChildTable : List (EpicTransitions.Child × String) :=
+  [(.held, "held"), (.queuedUnstarted, "queued_unstarted"), (.started, "started"),
+   (.closedSuccess, "closed_success"), (.closedFailure, "closed_failure")]
+instance : ToJson EpicTransitions.Child := ⟨enumToJson epicChildTable⟩
+instance : FromJson EpicTransitions.Child := ⟨enumFromJson "Epic child state" epicChildTable⟩
 
 def stepKindTable : List (ReadySet.K × String) := [(.serial, "serial"), (.parallel, "parallel")]
 instance : ToJson ReadySet.K := ⟨enumToJson stepKindTable⟩
@@ -266,6 +273,60 @@ def epicTurn : Model :=
       let l := [a, b, c]
       chains.flatMap fun ws =>
         (List.range 3).filterMap fun i => if l[i]? == some .queued then some ⟨l, ws, i⟩ else none)
+
+/-! ## `epic_transitions`: `Epic` lifecycle methods -/
+
+inductive EpicTransitionAction where | complete | autoComplete | archive | unstart
+  deriving DecidableEq, Repr
+
+def epicTransitionActionTable : List (EpicTransitionAction × String) :=
+  [(.complete, "complete"), (.autoComplete, "auto_complete"), (.archive, "archive"), (.unstart, "unstart")]
+instance : ToJson EpicTransitionAction := ⟨enumToJson epicTransitionActionTable⟩
+instance : FromJson EpicTransitionAction := ⟨enumFromJson "Epic transition action" epicTransitionActionTable⟩
+
+structure EpicTransitionsInput where
+  action : EpicTransitionAction
+  children : List EpicTransitions.Child
+  actor_allowed : Bool
+  deriving ToJson, FromJson
+
+structure EpicTransitionsOutput where
+  is_complete : Bool
+  epic_state : String
+  children_after : List EpicTransitions.Child
+  deriving ToJson, FromJson
+
+def epicStateName : EpicTransitions.EpicState → String
+  | .ready => "ready"
+  | .inProgress => "in_progress"
+  | .done => "done"
+  | .archived => "archived"
+
+def epicTransitionsAnswer (i : EpicTransitionsInput) : Except String EpicTransitionsOutput := do
+  if h : i.children.length = 2 then
+    let child : Fin 2 → EpicTransitions.Child := fun j => i.children[j.val]'(by omega)
+    let initialState := if i.action = .archive then EpicTransitions.EpicState.ready else .inProgress
+    let initial : EpicTransitions.World 2 := ⟨initialState, child, fun _ => none⟩
+    let after := match i.action with
+      | .complete => initial
+      | .autoComplete => EpicTransitions.autoComplete i.actor_allowed initial
+      | .archive => EpicTransitions.archive initial
+      | .unstart => EpicTransitions.unstart initial
+    let completeAnswer := EpicTransitions.complete initial
+    let epicStateAnswer := epicStateName after.epic
+    let childrenAnswer := (List.finRange 2).map fun j => after.child j
+    pure ⟨completeAnswer, epicStateAnswer, childrenAnswer⟩
+  else throw "epic_transitions requires exactly two children"
+
+/-- Every combination of two abstract child states, for every transition.
+`actor_allowed` varies only for auto-completion, where Ruby reads it. -/
+def epicTransitions : Model :=
+  let children := epicChildTable.map (·.1)
+  let pairs := children.flatMap fun a => children.map fun b => [a, b]
+  Model.ofPartial "epic_transitions" .fixture epicTransitionsAnswer
+    (epicTransitionActionTable.flatMap fun (action, _) =>
+      pairs.flatMap fun cs =>
+        (if action = .autoComplete then [true, false] else [true]).map fun allowed => ⟨action, cs, allowed⟩)
 
 /-! ## `orphaned_queue_job`: `WorkEngine::Reconciler#orphaned_queue_job?` -/
 
@@ -559,13 +620,13 @@ def githubStandingApprovals : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [180, 8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 180, 211]
+#guard decisionModels.map (·.fixtureInputs.length) == [180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211]
 
 end Oracle
 end SyrusModel

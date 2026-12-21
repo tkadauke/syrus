@@ -1,0 +1,43 @@
+models:
+- model: RuntimeLivenessVerdict.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/runtime_liveness_verdict_conformance_spec.rb
+    domain: >-
+      Every ordering of the liveness protocol's snapshot, provider verdict and
+      locked persist with the cleanup stop's locked generation/stopping write,
+      provider call and locked finalize (60 schedules), for live, dead and
+      inconclusive verdicts and successful, timed-out and raised stop outcomes
+      (540 executions). The Ruby conformance forces the dangerous probe/newer-
+      operation ordering and the real cleanup timeout path. Provider internals,
+      probe retries, cache expiry, database failures, multiple probes or stops,
+      and operation-id collisions are outside the model. Timeout and other
+      provider exceptions share the real finalize failure path. The locked
+      preflight's not-applicable, active-operation and current-cache returns
+      apply no provider verdict and are omitted; its operation-id snapshot is
+      the model's first probe step.
+  mirrors:
+  - path: app/services/runtime_sessions/liveness_reconciler.rb
+    owner: LivenessReconciler
+    method: reconcile!
+    sha: 979557ee354a18fd
+  - path: app/services/runtime_sessions/liveness_reconciler.rb
+    owner: LivenessReconciler
+    method: operation_id
+    sha: efa86373d62f3651
+  - path: app/services/runtime_sessions/liveness_reconciler.rb
+    owner: LivenessReconciler
+    method: apply_live!
+    sha: 4826e525bcafa36d
+  - path: app/services/runtime_sessions/liveness_reconciler.rb
+    owner: LivenessReconciler
+    method: persist_diagnostic!
+    sha: 2d114e649e370a8c
+  - path: app/services/runtime_sessions/job_cleanup.rb
+    owner: JobCleanup
+    method: stop
+    sha: 479de0e0c2d05b46
+  - path: app/services/runtime_sessions/job_cleanup.rb
+    owner: JobCleanup
+    method: finalize
+    sha: df50fb2a0fbf065a

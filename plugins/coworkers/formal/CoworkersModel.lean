@@ -1,6 +1,8 @@
 import CoworkersModel.BackgroundRunPersistence
+import CoworkersModel.AutonomousApproval
 import CoworkersModel.Conformance
 import CoworkersModel.ConflictResolutionTermination
 import CoworkersModel.DeletionSafety
+import CoworkersModel.GrantEscalation
 import CoworkersModel.RuntimeSessionUniqueness
 import CoworkersModel.ReviewMemoryLifecycle

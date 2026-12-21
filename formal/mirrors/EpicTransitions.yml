@@ -1,0 +1,43 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: EpicTransitions.lean
+  mirrors:
+  - path: app/models/epic.rb
+    owner: Epic
+    constant: SUCCESSFUL_JOB_CLOSURE_REASONS
+    sha: 54de303024934257
+  - path: app/models/epic.rb
+    owner: Epic
+    method: complete?
+    sha: f9f5eadeb21c0405
+  - path: app/models/epic.rb
+    owner: Epic
+    method: restore_child_epic_blocks!
+    sha: 35f552fc4c70469c
+  - path: app/models/epic.rb
+    owner: Epic
+    method: close_child_jobs_on_archive!
+    sha: 3073e4d071d0f753
+  - path: app/models/concerns/job_lifecycle.rb
+    owner: JobLifecycle
+    method: restore_epic_block_if_not_started!
+    sha: 9aca6b40e1d56ae2
+  conformance:
+    mode: fixture
+    oracle: epic_transitions
+    spec: spec/formal/epic_transitions_conformance_spec.rb
+    domain: Arbitrarily many children for the proofs; the fixture exhausts every pair
+      of abstract child states (Epic-held, queued without a started Run, started,
+      successfully closed, unsuccessfully closed) and both actor-permission values
+      where relevant. For unstart's started abstraction, conformance separately
+      exercises queued Jobs with running, succeeded, and failed Runs. The AASM event
+      declarations for auto_complete, archive, and unstart cannot be source-hashed as
+      Ruby methods; the fixture invokes those real generated methods and checks their
+      guards and effects. Cancellation internals, timestamps, notifications, and
+      closure-reason normalization are outside the model. The explicit theorem assumption
+      is that the initial parent relation satisfies the shared EpicTurn.validChain predicate.
+      This model does not prove or claim that Ruby dependency validation establishes
+      that premise.

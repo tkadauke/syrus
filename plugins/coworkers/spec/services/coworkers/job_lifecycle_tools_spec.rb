@@ -219,7 +219,7 @@ RSpec.describe "coworker Job lifecycle tools" do
     response = Mcp::Tools::ApproveJobTool.call(job_id: job.id, server_context:)
 
     expect(response).to be_error
-    expect(response.content.first.fetch(:text)).to include("reviewed implementation revision is stale")
+    expect(response.content.first.fetch(:text)).to include("reviewed implementation revision or HEAD is stale")
     expect(job.reload).to be_implemented
     expect(job.job_approvals).to be_empty
     events = Permissions::CoworkerAudit.events_for(coworker)

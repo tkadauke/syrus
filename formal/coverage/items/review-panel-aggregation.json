@@ -1,0 +1,17 @@
+{
+  "id": "review-panel-aggregation",
+  "area": "review-barrier",
+  "title": "Every submitted review-panel vote and applied override reaches its aggregate",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "concurrent read/modify/write updates of one Workflow review-artifact key",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ReviewPanelAggregation.lean · review_panel_aggregation_spec",
+  "notes": "The model includes explicit aggregate vote and override state plus a collection transition that snapshots the locked source artifact. For every arbitrary finite writer schedule preceding collection, submitted_reaches_aggregate proves that each submitted or skipped vote is in the resulting aggregate, and applied_override_reaches_aggregate proves each applied exact-head override is attached there. The panel dependency chain is the stated assumption that relevant member submissions precede collection; an override recorded after an aggregation belongs to a later collector run. Payload construction, consensus arithmetic, and database failures are outside the model because they do not alter membership in the snapshot. before_lock_loses_vote retains the stale read/modify/write counterexample fixed by the Workflow row lock."
+}

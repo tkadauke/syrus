@@ -1,0 +1,17 @@
+{
+  "id": "epic-transitions",
+  "area": "epics",
+  "title": "Epic completion, archival, unstart, and linear-chain preservation",
+  "kind": "state_machine",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Epic AASM transitions and Epic lifecycle helpers",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "EpicTransitions.lean",
+  "notes": "Proves for arbitrary finite child sets that completion requires a nonempty set of successfully closed children, archival closes every child, unstart restores every queued never-started child to its Epic block, and all three transitions preserve a child-dependency chain with no self-reference, fork, or cycle. Explicit theorem assumption: the initial parent relation satisfies the shared EpicTurn.validChain predicate. This model does not prove or claim that Ruby dependency validation establishes that premise. The fixture exhausts pairs of the five child abstractions against the real Ruby methods and exercises unstart's started abstraction with queued Jobs carrying running, succeeded, and failed historical Runs. Cancellation internals, timestamps, notifications, and closure-reason normalization are outside the model."
+}

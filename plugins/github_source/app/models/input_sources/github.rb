@@ -50,6 +50,7 @@ class Github < Syrus::Host::InputSourceBase
     linked_lookup_issue_numbers = linked_lookup_candidates.first(LINKED_OPEN_PR_LOOKUP_LIMIT)
     linked_lookup_overflow_numbers = linked_lookup_candidates.drop(LINKED_OPEN_PR_LOOKUP_LIMIT).index_with(true)
     linked_open_prs = linked_lookup_issue_numbers.any? ? client.linked_open_prs_for_issues(repository.slug, linked_lookup_issue_numbers) : {}
+    refresh_linked_job_pr_numbers!(prior_jobs_by_issue_number, linked_open_prs)
     linked_lookup_numbers = linked_lookup_issue_numbers.index_with(true)
 
     issue_cache&.synchronize!(
@@ -338,6 +339,20 @@ class Github < Syrus::Host::InputSourceBase
     end.uniq
   end
 
+  # GitHub may publish a Job's own PR after the poll took its Job snapshot but
+  # before the linked-PR lookup returns. Refresh every potentially matching Job
+  # in one query so ingestion sees that race without one reload per issue.
+  def refresh_linked_job_pr_numbers!(prior_jobs_by_issue_number, linked_open_prs)
+    candidates = linked_open_prs.filter_map do |issue_number, linked|
+      prior = prior_jobs_by_issue_number[issue_number]
+      prior if prior && prior.pr_number != linked[:number]
+    end
+    return if candidates.empty?
+
+    fresh_pr_numbers = Syrus::Host::JobRecord.where(id: candidates.map(&:id)).pluck(:id, :pr_number).to_h
+    candidates.each { |job| job.pr_number = fresh_pr_numbers[job.id] }
+  end
+
   def linked_open_pr_lookup_stale?(job, issue)
     checked_at = job.linked_open_pr_checked_at
     return true if checked_at.blank?
@@ -486,13 +501,11 @@ class Github < Syrus::Host::InputSourceBase
   # Whether the linked PR is the one Syrus opened for this Job. `prior` comes
   # from the snapshot read when the poll started, and the Job's own pr_open
   # step may have published its PR since -- GitHub then already lists it as
-  # closing the issue while the snapshot still has no pr_number. Re-read the
-  # row before calling a PR external, so Syrus never preempts itself.
+  # closing the issue while the snapshot still has no pr_number. The poll
+  # refreshes all candidate rows in one query before ingestion reaches here.
   def own_pull_request?(prior, number)
     return false unless prior
-    return true if prior.pr_number == number
-
-    prior.reload.pr_number == number
+    prior.pr_number == number
   end
 
   def close_jobs_for_closed_issues!(repository, issues)
