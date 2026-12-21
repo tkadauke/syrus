@@ -306,9 +306,9 @@ module Deploy
                     sleep #{Shellwords.escape(@ttl.to_s)}
                     if kubectl -n #{Shellwords.escape(kubectl.namespace)} patch configmap #{Shellwords.escape(configmap)} --type json -p #{Shellwords.escape(JSON.generate(watchdog_tag_patch))} && \
                        kubectl -n #{Shellwords.escape(kubectl.namespace)} patch helmrelease #{Shellwords.escape(name)} --type json -p #{Shellwords.escape(JSON.generate(watchdog_resume_patch))}; then
-                      echo "watchdog restored and resumed helmrelease/#{name}"
+                      echo "watchdog restored and resumed its HelmRelease"
                     else
-                      echo "watchdog ownership is stale; leaving helmrelease/#{name} to its current deploy"
+                      echo "watchdog ownership is stale; leaving the HelmRelease to its current deploy"
                     fi
                   SH
                 }
