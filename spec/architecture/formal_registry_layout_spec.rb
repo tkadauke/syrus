@@ -61,7 +61,8 @@ RSpec.describe "Formal registry layout" do
 
     expect(item_files).to all(satisfy { |path| JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json") })
     item_files.group_by { |path| Pathname.new(path).dirname.dirname.dirname }.each do |formal_dir, paths|
-      loaded_ids = Syrus::FormalCoverage.load_plugin(formal_dir).fetch("items").map { |item| item.fetch("id") }
+      coverage = formal_dir.join("coverage.json").file? ? formal_dir.join("coverage.json") : formal_dir.join("coverage")
+      loaded_ids = Syrus::FormalCoverage.load(coverage).fetch("items").map { |item| item.fetch("id") }
       expect(loaded_ids).to include(*paths.map { |path| File.basename(path, ".json") })
     end
   end

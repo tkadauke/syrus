@@ -5,6 +5,16 @@ require "zlib"
 
 RSpec.describe "bin/plugin-package-validate" do
   let(:script) { Rails.root.join("bin/plugin-package-validate").to_s }
+  let(:standalone_environment) do
+    {
+      "BUNDLE_BIN_PATH" => nil,
+      "BUNDLE_GEMFILE" => nil,
+      "GEM_HOME" => nil,
+      "GEM_PATH" => nil,
+      "RUBYLIB" => nil,
+      "RUBYOPT" => nil
+    }
+  end
 
   def write_package(path)
     gemspec = <<~RUBY
@@ -45,7 +55,7 @@ RSpec.describe "bin/plugin-package-validate" do
       package = File.join(directory, "weather.tar.gz")
       write_package(package)
 
-      stdout, stderr, status = Open3.capture3(script, "--json", package, chdir: Rails.root.to_s)
+      stdout, stderr, status = Open3.capture3(standalone_environment, script, "--json", package, chdir: Rails.root.to_s)
 
       expect(status).to be_success
       expect(stderr).to be_empty
@@ -58,7 +68,7 @@ RSpec.describe "bin/plugin-package-validate" do
       package = File.join(directory, "invalid.tar.gz")
       File.binwrite(package, "not an archive")
 
-      stdout, _stderr, status = Open3.capture3(script, "--json", package, chdir: Rails.root.to_s)
+      stdout, _stderr, status = Open3.capture3(standalone_environment, script, "--json", package, chdir: Rails.root.to_s)
 
       expect(status).not_to be_success
       expect(JSON.parse(stdout)).to include("valid" => false)
