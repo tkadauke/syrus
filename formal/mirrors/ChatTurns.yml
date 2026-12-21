@@ -29,7 +29,11 @@ models:
       the second real perform path cannot enter an agent. It covers both
       distinct messages and duplicate queue executions for the same message;
       execution identity is ghost state because Ruby keeps successful
-      admission local to each ChatTurnJob#perform invocation. The spec uses
+      admission local to each ChatTurnJob#perform invocation. A queued
+      execution is live before perform reaches begin_turn_for!, so the model
+      makes claim events without a preceding job-start event no-ops. Agent
+      start uses only that local admission and performs no invented global
+      ownership or running-state recheck. The spec uses
       run_concurrent_writers to release both jobs together. The committed
       fixture remains exercised by spec/formal/chat_turns_conformance_spec.rb
       for the pure liveness and identity-conditional release decisions.
