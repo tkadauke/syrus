@@ -6,12 +6,36 @@ require "rails_helper"
 RSpec.describe "Chat wakeup delivery model conformance" do
   include ActiveJob::TestHelper
 
+  def create_wakeup(chat:, user:, status:, fire_at:)
+    ChatWakeup.create!(
+      chat_session: chat,
+      user: user,
+      prompt: "Check the pending work.",
+      fire_at: fire_at,
+      state: status
+    )
+  end
+
+  def cancel_wakeup_through_tool(chat, wakeup)
+    server = MCP::Server.new(
+      name: "formal-wakeup-conformance",
+      tools: [ Mcp::Tools::CancelWakeupTool ],
+      server_context: { chat_session: chat }
+    )
+    server.handle_json(
+      { jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "cancel_wakeup", arguments: { wakeup_id: wakeup.id } } }.to_json
+    )
+  end
+
   FormalConformance.cases("wakeup_delivery").each do |example|
     status, due, deleted, turn_in_flight, agent_busy, delivery_succeeds,
-      sweep_enqueues, status_after_fire, fire_requeues =
+      sweep_enqueues, status_after_fire, fire_requeues, status_after_cancel,
+      status_after_chat_delete =
       example.values_at(
         "status", "due", "deleted", "turn_in_flight", "agent_busy", "delivery_succeeds",
-        "sweep_enqueues", "status_after_fire", "fire_requeues"
+        "sweep_enqueues", "status_after_fire", "fire_requeues", "status_after_cancel",
+        "status_after_chat_delete"
       )
 
     it "matches status=#{status}, due=#{due}, deleted=#{deleted}, turn_in_flight=#{turn_in_flight}, agent_busy=#{agent_busy}, delivery=#{delivery_succeeds}" do
@@ -28,13 +52,7 @@ RSpec.describe "Chat wakeup delivery model conformance" do
           started_at: now
         )
       end
-      wakeup = ChatWakeup.create!(
-        chat_session: chat,
-        user: user,
-        prompt: "Check the pending work.",
-        fire_at: due ? now : now + 1.minute,
-        state: status
-      )
+      wakeup = create_wakeup(chat: chat, user: user, status: status, fire_at: due ? now : now + 1.minute)
       chat.update_column(:deleted_at, now) if deleted
       clear_enqueued_jobs
 
@@ -53,6 +71,20 @@ RSpec.describe "Chat wakeup delivery model conformance" do
       else
         expect(ChatWakeupFireJob).not_to have_been_enqueued.with(wakeup.id)
       end
+
+      cancel_chat = ChatSession.create!(user: user)
+      explicitly_cancelled = create_wakeup(
+        chat: cancel_chat, user: user, status: status, fire_at: now + 1.minute
+      )
+      cancel_wakeup_through_tool(cancel_chat, explicitly_cancelled)
+      expect(explicitly_cancelled.reload.state).to eq(status_after_cancel)
+
+      delete_chat = ChatSession.create!(user: user)
+      deletion_cancelled = create_wakeup(
+        chat: delete_chat, user: user, status: status, fire_at: now + 1.minute
+      )
+      delete_chat.soft_delete_by!(user)
+      expect(deletion_cancelled.reload.state).to eq(status_after_chat_delete)
     end
   end
 end

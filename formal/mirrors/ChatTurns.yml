@@ -110,8 +110,9 @@ models:
       One wakeup row in each persisted state, before or after its fire time,
       with a live or soft-deleted chat, independent turn-in-flight and live-agent
       busy signals, and WakeupTurn returning a message or nil. The fixture
-      exercises the real recurring sweep query and locked fire job for every
-      combination. The proof covers every finite fair recovery schedule with
+      exercises the real recurring sweep query, locked fire job, explicit MCP
+      cancellation and deletion-driven bulk cancellation for every combination.
+      The proof covers every finite fair recovery schedule with
       arbitrary interleavings. Liveness assumes the recurring scheduler runs a
       sweep after the last lost job, a queued fire job subsequently runs, and a
       non-deleted chat eventually becomes available; a deleted chat and a
@@ -132,3 +133,11 @@ models:
     owner: ChatWakeupFireJob
     method: perform
     sha: 976bfe3afd58e65b
+  - path: app/services/mcp/tools/cancel_wakeup_tool.rb
+    owner: CancelWakeupTool
+    method: self.call
+    sha: fb933f63c74e7af4
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: soft_delete_by!
+    sha: a0b22372fdcf6911
