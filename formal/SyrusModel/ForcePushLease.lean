@@ -81,6 +81,79 @@ theorem unobserved_update_rejects (observed current : Remote) (h : current ≠ o
 /-- The bare form never overwrites an existing branch. -/
 theorem bare_never_overwrites (sha : Nat) : accepts .bare (some sha) = false := rfl
 
+/-! ## Arbitrary writer/pusher schedules -/
+
+/-- A remote writer may move the ref between observation and any push. -/
+inductive Event where
+  | remoteUpdate (sha : Remote)
+  | leasedPush (sha : Nat)
+  deriving DecidableEq, Repr
+
+structure ScheduleState where
+  observed : Remote
+  remote : Remote
+  overwroteUnobserved : Bool := false
+  deriving DecidableEq, Repr
+
+/-- One interleaving step. A successful leased push records a violation only
+    when it replaced a value other than the observation named by its lease. -/
+def scheduleStep (s : ScheduleState) : Event → ScheduleState
+  | .remoteUpdate sha => { s with remote := sha }
+  | .leasedPush sha =>
+      if accepts (match s.observed with | some old => .explicit old | none => .absent) s.remote then
+        { s with remote := some sha, overwroteUnobserved := s.overwroteUnobserved || s.remote != s.observed }
+      else s
+
+def runSchedule (s : ScheduleState) (events : List Event) : ScheduleState :=
+  events.foldl scheduleStep s
+
+theorem schedule_step_preserves_safety (s : ScheduleState) (event : Event)
+    (h : s.overwroteUnobserved = false) : (scheduleStep s event).overwroteUnobserved = false := by
+  cases event with
+  | remoteUpdate sha => simpa [scheduleStep] using h
+  | leasedPush sha =>
+    let lease := match s.observed with | some old => Lease.explicit old | none => Lease.absent
+    by_cases accepted : accepts lease s.remote = true
+    · have same : s.remote = s.observed := by
+        have expected := accepted_replaces_observed lease s.remote accepted
+        cases hobs : s.observed <;> simp_all [lease, Lease.expects]
+      have acceptedObserved :
+          accepts (match s.observed with | some old => .explicit old | none => .absent) s.observed = true := by
+        simpa [lease, same] using accepted
+      simp [scheduleStep, acceptedObserved, h, same]
+    · simp [scheduleStep, accepted, h, lease]
+
+theorem run_schedule_preserves_safety (events : List Event) (s : ScheduleState)
+    (h : s.overwroteUnobserved = false) : (runSchedule s events).overwroteUnobserved = false := by
+  induction events generalizing s with
+  | nil => exact h
+  | cons event rest ih =>
+    apply ih
+    exact schedule_step_preserves_safety s event h
+
+/-- For every finite interleaving of remote writers and leased pushes, no
+    accepted push overwrites a value it did not observe. The schedule is
+    unbounded; refs and commit identities range over all `Nat` values. -/
+theorem every_schedule_safe (events : List Event) (observed : Remote) :
+    (runSchedule { observed := observed, remote := observed } events).overwroteUnobserved = false := by
+  exact run_schedule_preserves_safety events _ rfl
+
+/-! ## Unsafe historical strategies -/
+
+/-- Bare `--force` accepts regardless of the remote value. -/
+def acceptsForce (_remote : Remote) : Bool := true
+
+/-- Counterexample retained for the old bare-force integration publication. -/
+theorem before_bare_force_overwrites_unobserved :
+    acceptsForce (some 2) = true ∧ (some 2 : Remote) ≠ some 1 := by decide
+
+/-- Counterexample retained for an API read followed by an unconditional
+    force update: the remote may move after the read and before the write. -/
+theorem before_read_then_force_overwrites_unobserved :
+    let observed : Remote := some 1
+    let current : Remote := some 2
+    acceptsForce current = true ∧ current ≠ observed := by decide
+
 /-! ## Pushes without a lease argument -/
 
 inductive Push where
