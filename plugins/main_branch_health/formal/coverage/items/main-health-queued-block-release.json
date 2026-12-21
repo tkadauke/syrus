@@ -1,0 +1,17 @@
+{
+  "id": "main-health-queued-block-release",
+  "area": "main-branch-health",
+  "title": "Every main-health block on queued work has a release path",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "QueuedBlockRelease",
+  "notes": "placement_is_exact proves that both eligible placement and wake scheduling use the shared gate; every_placed_block_releases proves release for every modeled input through queued admission after health recovers, the recovery sweep, or abandonment. The finite-delivery domain excludes permanent queue or worker failure. before_policy_mismatch_stays_blocked retains the unfixed non-strict-policy/no-wakeup counterexample; before_stale_reason_filter_prevents_release retains the conformance-discovered case where a healthy presentation filter prevented the mutation path from clearing the stale block."
+}
