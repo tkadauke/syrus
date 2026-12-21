@@ -1,0 +1,17 @@
+{
+  "id": "design-doc-event-recipients-match-read-policy",
+  "area": "design-docs",
+  "title": "Design-doc event recipients equal the read policy",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "DesignDocsModel/EventRecipients.lean",
+  "notes": "For every user/document access assignment, event selection and DesignDoc.visible_to agree exactly. The proof is universal and lifts pointwise equality to arbitrary user lists. The exhaustive fixture checks all 64 combinations of ownership, collaboration, public visibility, linked-repository presence, direct membership, and team membership against the real Ruby broadcaster and read scope. Repository roles, document state, administrator policy overrides, and payload content are outside the domain because neither mirrored method reads them."
+}
