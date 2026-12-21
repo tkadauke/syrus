@@ -109,11 +109,7 @@ module Syrus
       private
 
       def build_instrument(definition)
-        case definition.type
-        when :counter then Counter.new(definition)
-        when :gauge then Gauge.new(definition)
-        when :histogram then Histogram.new(definition)
-        end
+        definition.build_instrument
       end
 
       def sampler_key(sampler)
