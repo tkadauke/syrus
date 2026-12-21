@@ -87,6 +87,67 @@ theorem every_schedule_is_safe (schedule : List Attempt) :
   intro a _
   exact push_is_owned a
 
+/-!
+The Ruby holds the chat-session row and, for a Job branch, the owning Job row
+from the final ownership check through `git push`. The protocol below models
+that non-atomic interval explicitly.
+`ownershipValid` combines the recorded-branch equality and, for a claimed chat
+branch, the Coding Mode claim. `loseOwnership` represents either a branch
+reassignment or claim release. Database writers may take that step before or
+after publication, but a writer cannot change an ownership row while the
+publisher holds its lock.
+-/
+
+structure ProtocolState where
+  ownershipValid : Bool
+  lockHeld : Bool
+  unsafePush : Bool
+  deriving DecidableEq, Repr
+
+inductive ProtocolAction where
+  | checkAndLock
+  | loseOwnership
+  | push
+  | release
+  deriving DecidableEq, Repr
+
+def protocolStep (s : ProtocolState) : ProtocolAction → ProtocolState
+  | .checkAndLock => if s.ownershipValid then { s with lockHeld := true } else s
+  | .loseOwnership => if s.lockHeld then s else { s with ownershipValid := false }
+  | .push =>
+    if s.lockHeld && !s.ownershipValid
+    then { s with unsafePush := true }
+    else s
+  | .release => { s with lockHeld := false }
+
+def protocolSafe (s : ProtocolState) : Prop :=
+  s.unsafePush = false ∧ (s.lockHeld = true → s.ownershipValid = true)
+
+theorem protocol_step_preserves_safe (s : ProtocolState) (a : ProtocolAction)
+    (h : protocolSafe s) : protocolSafe (protocolStep s a) := by
+  rcases s with ⟨ownershipValid, lockHeld, unsafePush⟩
+  cases ownershipValid <;> cases lockHeld <;> cases unsafePush <;>
+    cases a <;> simp [protocolSafe, protocolStep] at h ⊢
+
+/-- Every finite step-by-step interleaving of ownership loss and publication is
+safe. The schedule is unbounded; row-lock acquisition and release delimit the
+critical section rather than treating a whole attempt as atomic. -/
+theorem every_protocol_interleaving_is_safe
+    (initial : ProtocolState) (actions : List ProtocolAction)
+    (h : protocolSafe initial) :
+    protocolSafe (actions.foldl protocolStep initial) := by
+  induction actions generalizing initial with
+  | nil => exact h
+  | cons action rest ih =>
+    exact ih (protocolStep initial action) (protocol_step_preserves_safe initial action h)
+
+/-- Without the row-lock exclusion, ownership can be lost between the check
+and push. This is the interleaving the fixed protocol excludes. -/
+theorem before_claim_loss_between_check_and_push_was_unsafe :
+    let checked : ProtocolState := ⟨true, true, false⟩
+    let claimLost := { checked with ownershipValid := false }
+    (protocolStep claimLost .push).unsafePush = true := by decide
+
 /-- Counterexample retained for the unfixed helper. -/
 theorem before_default_branch_was_pushed :
     beforeDecide ⟨.workflow, .defaultBranch, true, false, false⟩ = .branch := by decide
