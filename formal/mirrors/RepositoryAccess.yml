@@ -1,0 +1,24 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: RepositoryAccess.lean
+  conformance:
+    mode: fixture
+    oracle: repository_access
+    spec: spec/formal/repository_access_conformance_spec.rb
+    domain: The fixture exhausts direct repository membership and membership in a
+      team granted the repository for one arbitrary user/repository pair (4 cases).
+      The theorem is universal and therefore lifts to any number of users and repositories.
+      Membership roles are outside the domain because both core methods intentionally
+      treat every direct or team grant as readable.
+  mirrors:
+  - path: app/models/syrus/host/repository.rb
+    owner: Repository
+    method: accessible_to
+    sha: d63b69f90f5a002b
+  - path: app/models/repository.rb
+    owner: Repository
+    method: self.accessible_repository_ids_for
+    sha: f0d9bb33330b7b4e
