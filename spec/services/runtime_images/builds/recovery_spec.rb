@@ -48,6 +48,24 @@ RSpec.describe RuntimeImages::Builds::Orchestrator, "recovery" do
       expect(request.reload).to be_queued
     end
 
+    it "fails terminally when a worker disappears after taking the publication fence" do
+      request = submit
+      _, attempt = orchestrator.claim_next
+      orchestrator.begin_verifying(attempt)
+      worker_lost = Class.new(Exception)
+
+      expect do
+        orchestrator.succeed(attempt) { raise worker_lost, "worker exited after registry publish" }
+      end.to raise_error(worker_lost)
+      expect(attempt.reload.publication_started_at).to be_present
+
+      orchestrator.reap_expired(now: attempt.lease_expires_at + 1.second)
+
+      expect(attempt.reload).to have_attributes(state: "failed", error_code: "publication_outcome_unknown", retryable: false)
+      expect(request.reload).to be_failed
+      expect(orchestrator.claim_next).to be_nil
+    end
+
     it "does not reap a healthy attempt" do
       submit
       _, attempt = orchestrator.claim_next

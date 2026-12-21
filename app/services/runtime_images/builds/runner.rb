@@ -73,16 +73,14 @@ module RuntimeImages
 
       private
 
-      # Once the provider has returned an image, this request must never start
-      # another publishing attempt. Settle every later failure while succeed
-      # still owns the request lock, and make it terminal even when the
-      # underlying verifier failure would ordinarily be retryable.
+      # Once the durable publication fence is set, the provider may have
+      # accepted an image even when Ruby receives only an error. Classification
+      # is retained for diagnosis; the orchestrator makes every fenced failure
+      # terminal so no second attempt can publish.
       def publication_failure(error, evidence)
         return :canceled if error.is_a?(Canceled)
 
-        failure = failure_for(error, evidence)
-        failure[:retryable] = false if evidence.image_digest.present?
-        failure
+        failure_for(error, evidence)
       end
 
       def failure_for(error, evidence)

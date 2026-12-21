@@ -184,16 +184,16 @@ RSpec.describe RuntimeImages::Builds::Runner do
     expect(claimed.next_attempt_at).to be > Time.current + 1.minute
   end
 
-  it "treats a registry that rejects a publish for quota as quota exhaustion, retried on the slow schedule" do
+  it "fails terminally when a fenced registry publish reports quota exhaustion" do
     request
     allow(builder).to receive(:build).and_return(output)
     allow_any_instance_of(RuntimeImages::Builds::ScopedPublisher).to receive(:publish).and_raise(RuntimeImages::ProviderError, "429 Too Many Requests: quota exceeded")
 
     claimed, attempt = run
 
-    expect(claimed).to be_queued
-    expect(attempt).to have_attributes(error_code: "quota_exhausted", retryable: true)
-    expect(claimed.next_attempt_at).to be > Time.current + 5.minutes
+    expect(claimed).to be_failed
+    expect(attempt).to have_attributes(error_code: "quota_exhausted", retryable: false)
+    expect(orchestrator.claim_next).to be_nil
   end
 
   it "treats a full disk as quota exhaustion" do
