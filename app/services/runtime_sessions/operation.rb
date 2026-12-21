@@ -376,7 +376,10 @@ module RuntimeSessions
         end
       end
       completion_message = "#{@kind} provider operation completed after supersession (#{outcome})#{cleanup_message}"
-      acknowledge_superseded_completion(operation.fetch("id"), cleanup_error: cleanup_error, completion_message: completion_message)
+      acknowledged = acknowledge_superseded_completion(
+        operation.fetch("id"), cleanup_error: cleanup_error, completion_message: completion_message
+      )
+      append_log(operation.fetch("id"), completion_message) unless acknowledged
     end
 
     def defer_superseding_completion(operation, status, value)
