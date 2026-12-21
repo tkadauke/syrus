@@ -66,6 +66,7 @@ import SyrusModel.IssueIngestion
 import SyrusModel.JobAttempt
 import SyrusModel.JobClosure
 import SyrusModel.JobStateReapproval
+import SyrusModel.JobResetSafety
 import SyrusModel.Kernel.Basic
 import SyrusModel.Kernel.Dependencies
 import SyrusModel.Kernel.Examples
