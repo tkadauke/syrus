@@ -26,7 +26,8 @@ module WorkflowOutcomeOverrides
       ).first
       return false unless override
 
-      override.consume!(override.fingerprint)
+      return false unless override.consume!(override.fingerprint)
+
       grader_step.update!(details: details.merge(
         "outcome_override" => {
           "id" => override.id, "effective_outcome" => "accepted_failure",

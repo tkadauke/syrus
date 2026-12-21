@@ -28,7 +28,8 @@ module WorkflowOutcomeOverrides
       ).first
       return vote unless override
 
-      override.consume!(override.fingerprint)
+      return vote unless override.consume!(override.fingerprint)
+
       vote.merge(
         "effective_verdict" => "approved",
         "outcome_override_id" => override.id,

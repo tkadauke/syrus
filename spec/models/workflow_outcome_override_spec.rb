@@ -74,8 +74,8 @@ RSpec.describe WorkflowOutcomeOverride do
     consumed_at = Time.zone.parse("2026-11-25 12:00:00")
     allow(WorkflowOutcomeOverrides::Telemetry).to receive(:record_consumed)
 
-    override.consume!(override.fingerprint, at: consumed_at)
-    override.consume!(override.fingerprint, at: consumed_at + 1.hour)
+    expect(override.consume!(override.fingerprint, at: consumed_at)).to be(true)
+    expect(override.consume!(override.fingerprint, at: consumed_at + 1.hour)).to be(false)
 
     expect(override.reload.consumed_at).to eq(consumed_at)
     expect(WorkflowOutcomeOverrides::Telemetry).to have_received(:record_consumed).with(override).once
