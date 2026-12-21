@@ -1,0 +1,8 @@
+{
+  "id": "repository-role-resolution",
+  "area": "access-control",
+  "property": "Ruby repository role predicates and SQL scopes implement their declared authorization tiers, and raising a direct membership or team grant never lowers access.",
+  "status": "done",
+  "model": "SyrusModel/RepositoryRoles.lean",
+  "notes": "Proved over the complete role lattice for a present user and the best applicable team grant. Fixture conformance exhausts all 32 inputs through the real Ruby methods and SQL relations; see the mirror domain for excluded invalid and database-corruption states. The model records the intentional distinction between global-admin per-record authorization and membership-backed listing scopes."
+}

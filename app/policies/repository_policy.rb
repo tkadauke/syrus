@@ -36,9 +36,6 @@ class RepositoryPolicy < ApplicationPolicy
     super || member_at_least?("admin")
   end
 
-  # Scope intentionally does NOT bypass for global admins: `Current.user.repositories`
-  # never did, and the index/find call sites this backs must not change
-  # visibility. Admin bypass lives on the per-record predicates above.
   class Scope < ApplicationPolicy::Scope
     def resolve
       direct_ids = RepositoryMembership.at_least("admin").where(user: user).select(:repository_id)

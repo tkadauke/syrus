@@ -104,19 +104,23 @@ module Api
           case relation.klass.name
           when "Job"
             relation = relation.where(repository_id: context.allowed_repository_ids) if context.allowed_repository_ids.present?
-            relation = relation.where(id: context.run? ? context.job.id : context.allowed_job_ids) if context.run? || context.allowed_job_ids
+            ids = context.invocation_allowed_job_ids
+            relation = relation.where(id: ids) if ids
           when "Repository"
             relation = relation.where(id: context.allowed_repository_ids) if context.allowed_repository_ids.present?
           when "Epic"
             relation = relation.where(repository_id: context.allowed_repository_ids) if context.allowed_repository_ids.present?
           when "Workflow"
             relation = relation.joins(:job).where(jobs: { repository_id: context.allowed_repository_ids }) if context.allowed_repository_ids.present?
-            relation = relation.where(id: context.run? ? context.workflow.id : context.allowed_workflow_ids) if context.run? || context.allowed_workflow_ids
+            ids = context.invocation_allowed_workflow_ids
+            relation = relation.where(id: ids) if ids
           when "Run"
             relation = relation.joins(:job).where(jobs: { repository_id: context.allowed_repository_ids }) if context.allowed_repository_ids.present?
-            relation = relation.where(id: context.run? ? context.run.id : context.allowed_run_ids) if context.run? || context.allowed_run_ids
+            ids = context.invocation_allowed_run_ids
+            relation = relation.where(id: ids) if ids
           when "ChatSession"
-            relation = relation.where(id: context.chat? ? context.chat_session.id : context.allowed_chat_session_ids) if context.chat? || context.allowed_chat_session_ids
+            ids = context.invocation_allowed_chat_session_ids
+            relation = relation.where(id: ids) if ids
           end
 
           relation
@@ -143,11 +147,21 @@ module Api
           context = current_invocation_context
           return true unless context
 
-          if disallowed_invocation_param?(context)
+          if controller_path.start_with?("api/v1/app/admin/") && !context.macos_worker?
             render_error(
               "forbidden",
               I18n.t("api.base.invocation_scope_forbidden"),
               status: :forbidden
+            )
+            return false
+          end
+
+          if disallowed_invocation_param?(context)
+            status = params[:chat_id].present? ? :not_found : :forbidden
+            render_error(
+              "forbidden",
+              I18n.t("api.base.invocation_scope_forbidden"),
+              status:
             )
             return false
           end
@@ -185,10 +199,10 @@ module Api
 
         def disallowed_invocation_param?(context)
           invocation_param_id(:repository_id).then { |id| return true if id && context.allowed_repository_ids.present? && !context.allowed_repository_ids.include?(id) }
-          invocation_param_id(:job_id).then { |id| return true if id && context.allowed_job_ids && !context.allowed_job_ids.include?(id) }
-          invocation_param_id(:workflow_id).then { |id| return true if id && context.allowed_workflow_ids && !context.allowed_workflow_ids.include?(id) }
-          invocation_param_id(:run_id).then { |id| return true if id && context.allowed_run_ids && !context.allowed_run_ids.include?(id) }
-          invocation_param_id(:chat_id).then { |id| return true if id && context.allowed_chat_session_ids && !context.allowed_chat_session_ids.include?(id) }
+          invocation_param_id(:job_id).then { |id| return true if id && context.invocation_allowed_job_ids && !context.invocation_allowed_job_ids.include?(id) }
+          invocation_param_id(:workflow_id).then { |id| return true if id && context.invocation_allowed_workflow_ids && !context.invocation_allowed_workflow_ids.include?(id) }
+          invocation_param_id(:run_id).then { |id| return true if id && context.invocation_allowed_run_ids && !context.invocation_allowed_run_ids.include?(id) }
+          invocation_param_id(:chat_id).then { |id| return true if id && context.invocation_allowed_chat_session_ids && !context.invocation_allowed_chat_session_ids.include?(id) }
           return true if context.chat? && params[:id].present? && controller_path.end_with?("/chats") && invocation_param_id(:id) != context.chat_session.id
           false
         end

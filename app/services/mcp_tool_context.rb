@@ -56,6 +56,11 @@ class McpToolContext
     @allowed_chat_session_ids
   end
 
+  def invocation_allowed_job_ids = run? ? [ job.id ] : (chat? ? [] : allowed_job_ids)
+  def invocation_allowed_workflow_ids = run? ? [ workflow.id ] : (chat? ? [] : allowed_workflow_ids)
+  def invocation_allowed_run_ids = run? ? [ run.id ] : (chat? ? [] : allowed_run_ids)
+  def invocation_allowed_chat_session_ids = run? ? [] : (chat? ? [ chat_session.id ] : allowed_chat_session_ids)
+
   def granted_capabilities
     resolve_grants unless @granted_capabilities
     @granted_capabilities
@@ -89,6 +94,7 @@ class McpToolContext
       allowed_job_ids:        [ run.job_id ],
       allowed_workflow_ids:   [ run.workflow_id ],
       allowed_run_ids:        [ run.id ],
+      allowed_chat_session_ids: [],
       interactive: false,
       **contributed
     )

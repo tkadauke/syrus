@@ -44,6 +44,8 @@ RSpec.describe LocalTunnelChannel, type: :channel do
   end
 
   it "rejects when the local_mode feature is disabled" do
+    allow(Feature).to receive(:local_mode_enabled?).and_return(false)
+
     subscribe_to(daemon_session)
     expect(subscription).to be_rejected
   end

@@ -690,6 +690,7 @@ RSpec.describe Mcp::Sidecar do
     end
 
     it "does not advertise local mode tools when feature is disabled even in local mode" do
+      allow(Feature).to receive(:local_mode_enabled?).and_return(false)
       local_session = ChatSession.create!(user: user, repository: repository, mode: "local")
 
       names = described_class.chat_tool_names(local_session, tier: :essential)

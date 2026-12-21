@@ -1,0 +1,17 @@
+{
+  "id": "operator-reviewed-effect-reexecution",
+  "area": "retries",
+  "title": "Automatic recovery never re-executes an operator-reviewed effect step",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Recovery::Plan, RetryableRunFailure, AutoRetryJob and Runs::LifecyclePropagation automatic recovery decisions",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RecoveryEffectSafety.operator_review_never_reexecutes",
+  "notes": "Proved for every declaration action, policy answer and ordinary or preserved-merge-train retry kind in the model domain; registry conformance covers every live step kind, canonical problem and distinct retry policy. The model retains before_undeclared_dispatch_reexecutes and before_preserved_merge_train_dispatch_reexecutes as counterexamples for the fixed legacy dispatch fallbacks."
+}

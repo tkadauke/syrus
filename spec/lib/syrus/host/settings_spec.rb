@@ -4,7 +4,10 @@ RSpec.describe Syrus::Host::Settings do
   describe ".coworker_environment_automatic_rollback_threshold" do
     it "uses the legacy setting until the environment policy explicitly owns the threshold" do
       setting = AppSetting.current
-      setting.update!(coworker_environment_launch_failure_threshold: 5)
+      setting.update!(
+        coworker_environment_launch_failure_threshold: 5,
+        coworker_environment_policy: {}
+      )
 
       expect(described_class.coworker_environment_automatic_rollback_threshold).to eq(5)
 

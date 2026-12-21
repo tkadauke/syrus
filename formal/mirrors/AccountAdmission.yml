@@ -1,0 +1,57 @@
+models:
+- model: AccountAdmission.lean
+  conformance:
+    mode: fixture
+    oracle: account_admission
+    spec: spec/formal/account_admission_conformance_spec.rb
+    domain: 'The fixture covers all fourteen branch-input combinations: accepted and
+      expired invitation state; empty or nonempty installation; and existing OIDC
+      subject, verified email, and matching local account. The spec invokes the real
+      Signups::Creator and SignInIdentityResolver methods and observes persisted users,
+      roles, invitation consumption, and identities. The Lean signup protocol covers
+      every state reachable within twelve scheduler picks for two callers; each caller
+      needs three productive steps, so that bound includes every complete interleaving
+      plus blocked lock attempts. The shared database lock and transaction atomicity are
+      represented, not proved by the SQLite fixture. Provider token validation, email
+      normalization beyond lower-casing, invalid user attributes, database failures,
+      more than two concurrent callers, and updates to an already-linked identity are
+      outside the domain. Open public registration (AppSetting.signups_open?) is also
+      outside the domain; fixture conformance pins signups_open to false. An existing
+      OIDC subject is sign-in rather than signup.'
+  mirrors:
+  - path: app/services/signups/creator.rb
+    owner: Creator
+    method: call
+    sha: 4f9efefc2c511e25
+  - path: app/services/signups/creator.rb
+    owner: Creator
+    method: signup_allowed?
+    sha: bf824e23881160fb
+  - path: app/models/user.rb
+    owner: User
+    method: promote_first_user_to_admin
+    sha: 4161230af4a40b4b
+  - path: app/models/invitation.rb
+    owner: Invitation
+    method: accept!
+    sha: 448227a60d7be9e2
+  - path: app/models/invitation.rb
+    owner: Invitation
+    method: accepted?
+    sha: f477016c19ede7ee
+  - path: app/models/invitation.rb
+    owner: Invitation
+    method: expired?
+    sha: add089ab7a27a9d5
+  - path: app/models/invitation.rb
+    owner: Invitation
+    method: usable?
+    sha: 188f9bb13cc36d06
+  - path: app/services/sign_in_identity_resolver.rb
+    owner: SignInIdentityResolver
+    method: self.resolve
+    sha: 51722dd17903bd39
+  - path: app/services/sign_in_identity_resolver.rb
+    owner: SignInIdentityResolver
+    method: self.update_linked
+    sha: 5cef73a6a54b896d

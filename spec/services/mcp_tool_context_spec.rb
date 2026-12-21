@@ -35,6 +35,15 @@ RSpec.describe McpToolContext do
       expect(context.allowed_repository_ids).to eq([ run.job.repository_id ])
     end
 
+    it "allows only the run's job, workflow, and run records" do
+      context = described_class.from_run(run)
+
+      expect(context.allowed_job_ids).to eq([ run.job_id ])
+      expect(context.allowed_workflow_ids).to eq([ run.workflow_id ])
+      expect(context.allowed_run_ids).to eq([ run.id ])
+      expect(context.allowed_chat_session_ids).to eq([])
+    end
+
     it "returns true for run?" do
       expect(described_class.from_run(run).run?).to be true
     end
@@ -142,6 +151,19 @@ RSpec.describe McpToolContext do
     it "exposes the chat_session" do
       context = described_class.from_chat_session(chat_session)
       expect(context.chat_session).to eq(chat_session)
+    end
+
+    it "confines App API invocation records without narrowing MCP user authorization" do
+      context = described_class.from_chat_session(chat_session)
+
+      expect(context.allowed_job_ids).to be_nil
+      expect(context.allowed_workflow_ids).to be_nil
+      expect(context.allowed_run_ids).to be_nil
+      expect(context.allowed_chat_session_ids).to be_nil
+      expect(context.invocation_allowed_job_ids).to eq([])
+      expect(context.invocation_allowed_workflow_ids).to eq([])
+      expect(context.invocation_allowed_run_ids).to eq([])
+      expect(context.invocation_allowed_chat_session_ids).to eq([ chat_session.id ])
     end
 
     it "allows both global and repository memory scopes" do

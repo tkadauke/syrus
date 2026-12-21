@@ -1,0 +1,17 @@
+{
+  "id": "app-api-invocation-token-confinement",
+  "area": "plugin-host",
+  "title": "App API invocation tokens remain inside their run or chat",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "AppApiInvocationScope",
+  "notes": "confined proves all 120 combinations of the finite 15-row route/input domain: a run token reaches only its own Job, Workflow and Run, a chat token reaches only its own Chat, mutations and explicitly refusing app routes are denied, and neither surface reaches admin. before_admin_refusal and before_chat_cross_resource_confinement record the pre-fix counterexamples. The mirror domain lists the limits."
+}

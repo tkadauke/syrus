@@ -1,5 +1,6 @@
 import SyrusModel.AutoApproval
 import SyrusModel.BranchTruthPublication
+import SyrusModel.ChatTurns
 import SyrusModel.TrainEvidence
 import SyrusModel.EpicTurn
 import SyrusModel.EpicTransitions
@@ -15,6 +16,8 @@ import SyrusModel.GraderFailureAcceptance
 import SyrusModel.GraderCollectEvidence
 import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
+import SyrusModel.RecoveryEffectSafety
+import SyrusModel.RepositoryRoles
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -105,6 +108,73 @@ def branchTruthPublication : Model :=
       freshnessTable.flatMap fun (localFresh, _) => freshnessTable.flatMap fun (remoteFresh, _) =>
          pushFormTable.map fun (form, _) => ⟨relation, localFresh, remoteFresh, form⟩)
 
+/-! ## `recovery_effect_safety`: automatic recovery decision chain -/
+
+def recoverySemanticsTable : List (RecoveryEffectSafety.Semantics × String) :=
+  [(.operatorReview, "operator_review"), (.deterministicIdempotent, "deterministic_idempotent"),
+   (.other, "other")]
+instance : ToJson RecoveryEffectSafety.Semantics := ⟨enumToJson recoverySemanticsTable⟩
+instance : FromJson RecoveryEffectSafety.Semantics := ⟨enumFromJson "repair semantics" recoverySemanticsTable⟩
+
+def recoveryActionTable : List (RecoveryEffectSafety.Action × String) :=
+  [(.operatorOnly, "operator_only"), (.rebuildUnit, "rebuild_unit"), (.wait, "wait"),
+   (.freshImplementation, "fresh_implementation"), (.resume, "resume"), (.failedStep, "failed_step")]
+instance : ToJson RecoveryEffectSafety.Action := ⟨enumToJson recoveryActionTable⟩
+instance : FromJson RecoveryEffectSafety.Action := ⟨enumFromJson "recovery action" recoveryActionTable⟩
+
+def plannerActionTable : List (RecoveryEffectSafety.PlannerAction × String) :=
+  [(.operatorReview, "operator_review_retryable_failure"), (.rebuildUnit, "rebuild_work_unit"),
+   (.retryBudgetExhausted, "retry_budget_exhausted_plan"), (.delayedProviderRetry, "schedule_delayed_provider_retry"),
+   (.retryWorkflow, "retry_workflow"), (.resumeFailedStep, "resume_failed_step"),
+   (.retryFailedStep, "retry_failed_step")]
+instance : ToJson RecoveryEffectSafety.PlannerAction := ⟨enumToJson plannerActionTable⟩
+instance : FromJson RecoveryEffectSafety.PlannerAction := ⟨enumFromJson "planner action" plannerActionTable⟩
+
+def dispatchActionTable : List (RecoveryEffectSafety.DispatchAction × String) :=
+  [(.none, "none"), (.retryWorkflow, "retry_workflow"), (.resumeFailedStep, "resume_failed_step"),
+   (.retryFailedStep, "retry_failed_step"), (.relaunchPreservedMergeTrain, "relaunch_preserved_merge_train")]
+instance : ToJson RecoveryEffectSafety.DispatchAction := ⟨enumToJson dispatchActionTable⟩
+instance : FromJson RecoveryEffectSafety.DispatchAction := ⟨enumFromJson "dispatch action" dispatchActionTable⟩
+
+structure RecoveryEffectInput where
+  semantics : RecoveryEffectSafety.Semantics
+  declaration_automatic : Bool
+  declaration_in_place : Bool
+  policy_allows_in_place : Bool
+  policy_allows_recovery : Bool
+  action : RecoveryEffectSafety.Action
+  retryable : Bool
+  kind_allows_in_place : Bool
+  preserved_merge_train : Bool
+  deriving ToJson, FromJson
+
+structure RecoveryEffectOutput where
+  permitted : Bool
+  plan_automatic : Bool
+  planner_action : RecoveryEffectSafety.PlannerAction
+  dispatch_action : RecoveryEffectSafety.DispatchAction
+  lifecycle_scheduled : Bool
+  deriving ToJson, FromJson
+
+def recoveryEffectSafety : Model :=
+  let bools := [true, false]
+  Model.ofFn "recovery_effect_safety" .fixture
+    (fun (x : RecoveryEffectInput) =>
+      let i : RecoveryEffectSafety.Input :=
+        ⟨x.semantics, x.declaration_automatic, x.declaration_in_place, x.policy_allows_in_place,
+          x.policy_allows_recovery, x.action, x.retryable, x.kind_allows_in_place⟩
+      ({ permitted := RecoveryEffectSafety.permitted i,
+         plan_automatic := RecoveryEffectSafety.planAutomatic i,
+         planner_action := RecoveryEffectSafety.plannerAction i,
+         dispatch_action := RecoveryEffectSafety.dispatchAction i false false x.preserved_merge_train,
+         lifecycle_scheduled := RecoveryEffectSafety.lifecycleSchedules i } : RecoveryEffectOutput))
+    (recoverySemanticsTable.flatMap fun (semantics, _) => bools.flatMap fun automatic =>
+      bools.flatMap fun inPlace => bools.flatMap fun policyInPlace => bools.flatMap fun policyRecovery =>
+      recoveryActionTable.flatMap fun (action, _) => bools.flatMap fun retryable => bools.flatMap fun kindAllowsInPlace =>
+      bools.map fun preservedMergeTrain =>
+        ⟨semantics, automatic, inPlace, policyInPlace, policyRecovery, action, retryable, kindAllowsInPlace,
+          preservedMergeTrain⟩)
+
 /-! ## Codecs for the models' enumerations -/
 
 def autoApprovalJobTable : List (AutoApproval.J × String) :=
@@ -161,6 +231,44 @@ instance : FromJson PluginDeletion.Owner where
 def githubReviewStateTable : List (GithubStandingApprovals.State × String) :=
   [(.approved, "approved"), (.changesRequested, "changes_requested"),
    (.dismissed, "dismissed"), (.commented, "commented")]
+
+def chatTriggerTable : List (ChatTurns.Trigger × String) :=
+  [(.user, "user"), (.wakeup, "wakeup"), (.pendingAction, "pending_action"),
+   (.system, "system"), (.coworker, "coworker")]
+instance : ToJson ChatTurns.Trigger := ⟨enumToJson chatTriggerTable⟩
+instance : FromJson ChatTurns.Trigger := ⟨enumFromJson "chat trigger" chatTriggerTable⟩
+
+/-! ## `chat_turns`: turn-specific liveness and `ChatSession` turn ownership -/
+
+structure ChatTurnsInput where
+  trigger : ChatTurns.Trigger
+  own_job : Bool
+  own_agent : Bool
+  deriving ToJson, FromJson
+
+structure ChatTurnsOutput where
+  dead : Bool
+  replacement_accepted : Bool
+  other_end_preserves : Bool
+  own_end_clears : Bool
+  deriving ToJson, FromJson
+
+def chatTurns : Model :=
+  Model.ofFn "chat_turns" .fixture
+    (fun (i : ChatTurnsInput) =>
+      let current : ChatTurns.Turn := ⟨1, i.trigger⟩
+      let candidate : ChatTurns.Turn := ⟨2, .user⟩
+      let state : ChatTurns.State :=
+        { current := some current
+          jobs := if i.own_job then [current.id] else []
+          agents := if i.own_agent then [current.id] else []
+          failed := [] }
+      ({ dead := ChatTurns.dead state current,
+         replacement_accepted := (ChatTurns.beginTurn state candidate).current == some candidate,
+         other_end_preserves := (ChatTurns.endTurn state candidate.id).current == some current,
+         own_end_clears := (ChatTurns.endTurn state current.id).current == none } : ChatTurnsOutput))
+    (chatTriggerTable.flatMap fun (trigger, _) =>
+      [true, false].flatMap fun job => [true, false].map fun agent => ⟨trigger, job, agent⟩)
 
 /-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
 
@@ -647,15 +755,57 @@ def forcePushLease : Model :=
       | some .plain => { fails := false, force_with_lease := false })
     (bools.flatMap fun read => bools.flatMap fun present => bools.map fun known => ⟨read, present, known⟩)
 
+/-! ## `repository_roles`: Repository role predicates and SQL scopes -/
+
+def repositoryRoleTable : List (Option RepositoryRoles.Role × String) :=
+  [(none, "none"), (some .read, "read"), (some .write, "write"), (some .admin, "admin")]
+
+structure RepositoryRolesInput where
+  global_admin : Bool
+  direct_role : String
+  team_role : String
+  deriving ToJson, FromJson
+
+structure RepositoryRolesOutput where
+  effective_role : String
+  member_read : Bool
+  member_write : Bool
+  member_admin : Bool
+  accessible : Bool
+  writable : Bool
+  policy_scope : Bool
+  deriving ToJson, FromJson
+
+def repositoryRolesAnswer (i : RepositoryRolesInput) : Except String RepositoryRolesOutput := do
+  let decode (name : String) := enumFromJson "repository role" repositoryRoleTable (toJson name)
+  let direct ← decode i.direct_role
+  let team ← decode i.team_role
+  let effective := RepositoryRoles.effective i.global_admin direct team
+  pure {
+    effective_role := (repositoryRoleTable.find? (fun pair => pair.1 == effective)).map (fun pair => pair.2) |>.getD "none"
+    member_read := RepositoryRoles.atLeast effective .read
+    member_write := RepositoryRoles.atLeast effective .write
+    member_admin := RepositoryRoles.atLeast effective .admin
+    accessible := RepositoryRoles.accessibleSql i.global_admin direct team
+    writable := RepositoryRoles.writableSql i.global_admin direct team
+    policy_scope := RepositoryRoles.policyScopeSql i.global_admin direct team
+  }
+
+def repositoryRoles : Model :=
+  let roles := repositoryRoleTable.map (fun pair => pair.2)
+  Model.ofPartial "repository_roles" .fixture repositoryRolesAnswer
+    ([false, true].flatMap fun globalAdmin => roles.flatMap fun direct =>
+      roles.map fun team => ⟨globalAdmin, direct, team⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease]
+  [chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
+#guard decisionModels.map (·.fixtureInputs.length) == [20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32]
 
 end Oracle
 end SyrusModel

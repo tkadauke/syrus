@@ -1,0 +1,17 @@
+{
+  "id": "job-reset-landing-safety",
+  "area": "landing",
+  "title": "A Job reset preserves landing and merged remote state",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "ResetJobs::Operation, LandingQueueProcessor#land",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "JobResetSafety.reset_never_destroys_landing_or_merged",
+  "notes": "Proved for all 12 schedules in the finite domain stated in formal/mirrors/JobResetSafety.yml. The shared Job-row lock makes landing start and reset commit serializable; reset repeats eligibility under that lock and holds it through PR, branch and checkpoint cleanup plus restart. Merge is modelled as reachable only from landing. before_locked_recheck_destroys_landing retains the reachable counterexample for the implementation without the locked recheck. Remote API failures, external/manual merges outside landing, repeated actors, and shared/stack refs are outside the model. Interleaving conformance exercises the real Ruby reset and landing methods."
+}

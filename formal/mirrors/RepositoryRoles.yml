@@ -1,0 +1,53 @@
+models:
+- model: RepositoryRoles.lean
+  conformance:
+    mode: fixture
+    oracle: repository_roles
+    spec: spec/formal/repository_roles_conformance_spec.rb
+    domain: >-
+      One repository and one present user, reduced to global-admin status, an
+      optional direct role, and the highest repository grant across every team
+      the user belongs to. The fixture exhausts all 32 combinations. This is
+      complete for role resolution because team membership roles do not affect
+      repository grants and all direct/team queries use existence or maximum
+      role. Database nulls, invalid role strings, absent users, duplicate rows,
+      and scoped relations that exclude the repository are outside the model;
+      validations/schema constraints and existing nil-user specs cover those
+      translations. Monotonicity theorems cover arbitrary single direct or
+      best-team role raises within this finite role lattice. Global admin is
+      intentionally a per-record authorization bypass: accessible and policy
+      listing scopes remain membership-backed so they do not expose every
+      repository through ordinary product surfaces.
+  mirrors:
+  - path: app/models/repository.rb
+    owner: Repository
+    method: effective_role_for
+    sha: 252036b6e290f27c
+  - path: app/models/repository.rb
+    owner: Repository
+    method: member_at_least?
+    sha: 186feeb394e62010
+  - path: app/models/repository.rb
+    owner: Repository
+    method: self.accessible_repository_ids_for
+    sha: f0d9bb33330b7b4e
+  - path: app/models/repository.rb
+    owner: Repository
+    method: self.writable_by
+    sha: 88e910a4c862d701
+  - path: app/models/repository.rb
+    owner: Repository
+    method: best_team_role_for
+    sha: 7d604cbf8729cfb6
+  - path: app/models/repository_membership.rb
+    owner: RepositoryMembership
+    constant: ROLES
+    sha: 0c3a3703cd7d75b8
+  - path: app/models/repository_membership.rb
+    owner: RepositoryMembership
+    constant: ROLE_RANK
+    sha: 7ff2dc786fbe5a41
+  - path: app/policies/repository_policy.rb
+    owner: Scope
+    method: resolve
+    sha: 80d8f338f5ceec3d

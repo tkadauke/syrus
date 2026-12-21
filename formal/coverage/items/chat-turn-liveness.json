@@ -1,0 +1,17 @@
+{
+  "id": "chat-turn-liveness",
+  "area": "frontend",
+  "title": "A chat turn is dead only after its own job and agent are gone",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "ChatSession turn claims and ChatTurnLiveness",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ChatTurns.lean",
+  "notes": "Proves for every finite schedule in the model that a stale check cannot fail the recorded turn while that turn's own queue job or explicitly attributed agent remains, that ending a turn clears only its own recorded identity, and that the decision is identical for user, wakeup, pending-action, system and coworker triggers. The stale-check domain is an in-flight, non-deleted chat with an active recorded message. Ruby conservatively refuses failure when the chat is not in flight or the message is missing, and refuses begin_turn_for! on deleted chats. Legacy un-attributed processes are outside the domain; treating a process started after the message as live can only prevent failure or replacement. Timestamps, failure classification, retry budgets, tool-call cleanup, process cleanup and transaction isolation are also outside the domain. Fixture conformance exercises the real turn lookup, agent lookup, job lookup, begin-turn guard and identity-conditional end for every trigger and liveness combination; existing Ruby regression specs cover row locking."
+}

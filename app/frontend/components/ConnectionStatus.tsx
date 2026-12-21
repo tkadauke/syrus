@@ -6,7 +6,7 @@ import { type ConnectionEvent, useConnectionContext } from "../lib/connectionCon
 import { withRoutePrefix } from "../lib/routing"
 import { useDismissiblePopup } from "../lib/useDismissiblePopup"
 import { Button } from "./Button"
-import { noticePopoverSurfaceClass } from "./noticeStyles"
+import { NOTICE_PORTAL_POPOVER_CLASS, noticePopoverSurfaceClass } from "./noticeStyles"
 import { RelativeTimestamp } from "./RelativeTimestamp"
 import { surfaceClasses } from "./ui"
 
@@ -36,7 +36,7 @@ export function ConnectionStatusButton({ prefix, onNavigate, portalPopover = fal
   }
 
   const popover = open ? (
-    <div className={noticePopoverSurfaceClass(portalPopover ? "fixed left-auto right-4 top-16" : "")} ref={portalPopover ? panelRef : undefined}>
+    <div className={noticePopoverSurfaceClass(portalPopover ? NOTICE_PORTAL_POPOVER_CLASS : undefined)} ref={portalPopover ? panelRef : undefined}>
       <ConnectionStatusPanel />
     </div>
   ) : null

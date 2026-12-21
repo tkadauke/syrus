@@ -1,5 +1,7 @@
+import SyrusModel.AccountAdmission
 import SyrusModel.Agreement
 import SyrusModel.AnswerResume
+import SyrusModel.AppApiInvocationScope
 import SyrusModel.ApprovalDelegation
 import SyrusModel.ApprovalEffectBacking
 import SyrusModel.ApprovalPaths
@@ -22,6 +24,7 @@ import SyrusModel.CascadeReplay
 import SyrusModel.ChannelIsolation
 import SyrusModel.ChatDelivery
 import SyrusModel.ChatOutcomeDelivery
+import SyrusModel.ChatTurns
 import SyrusModel.CheckoutHooks
 import SyrusModel.CheckpointLineage
 import SyrusModel.CiRepairAdmission
@@ -63,6 +66,7 @@ import SyrusModel.IsolatedRepro
 import SyrusModel.IssueIngestion
 import SyrusModel.JobAttempt
 import SyrusModel.JobClosure
+import SyrusModel.JobResetSafety
 import SyrusModel.JobStateReapproval
 import SyrusModel.Kernel.Basic
 import SyrusModel.Kernel.Dependencies
@@ -78,6 +82,8 @@ import SyrusModel.LandingUnitCycle
 import SyrusModel.LeaseScope
 import SyrusModel.LegalJobWorkflowPairs
 import SyrusModel.LifecycleOrder
+import SyrusModel.LocalDaemonTermination
+import SyrusModel.LocalMode
 import SyrusModel.LockAcquire
 import SyrusModel.LockOrder
 import SyrusModel.LockSafety
@@ -87,6 +93,7 @@ import SyrusModel.MaintenanceBatchChain
 import SyrusModel.MemberLandingCleanup
 import SyrusModel.MergeExclusion
 import SyrusModel.MergeFence
+import SyrusModel.Oracle.AppApiInvocationScope
 import SyrusModel.Oracle.BackfillD
 import SyrusModel.Oracle.BackfillE
 import SyrusModel.Oracle.BackfillF
@@ -101,6 +108,7 @@ import SyrusModel.Oracle.BackfillO
 import SyrusModel.Oracle.BackfillP
 import SyrusModel.Oracle.BackfillQ
 import SyrusModel.Oracle.BackfillR
+import SyrusModel.Oracle.BackfillS
 import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Examples
 import SyrusModel.Oracle.Gates
@@ -112,6 +120,7 @@ import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
 import SyrusModel.PasswordReset
+import SyrusModel.PendingActionOnce
 import SyrusModel.PinnedDeferralBudget
 import SyrusModel.PluginClosure
 import SyrusModel.PluginDeletion
@@ -127,9 +136,11 @@ import SyrusModel.QueueOrder
 import SyrusModel.ReadySet
 import SyrusModel.RebasedMembers
 import SyrusModel.Reconciler
+import SyrusModel.RecoveryEffectSafety
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.RepairReuse
 import SyrusModel.RepositoryContentChain
+import SyrusModel.RepositoryRoles
 import SyrusModel.RetryBudget
 import SyrusModel.RetryTermination
 import SyrusModel.ReviewBarrier

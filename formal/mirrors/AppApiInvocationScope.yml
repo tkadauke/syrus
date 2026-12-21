@@ -1,0 +1,57 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: AppApiInvocationScope.lean
+  conformance:
+    mode: fixture
+    oracle: app_api_invocation_scope
+    spec: spec/formal/app_api_invocation_scope_conformance_spec.rb
+    domain: The finite model covers both run and chat invocation surfaces, app and
+      admin namespaces, read and mutating verbs, own and foreign targets, the Job,
+      Workflow, Run, Chat and other resource kinds, and relation, explicit-parameter,
+      dedicated-chat, unscoped and explicit-refusal route rules (120 inputs over 15 route rows). The
+      conformance spec generates concrete cases from every live Rails app API route,
+      classifies its resource parameters and controller scope rule, and exercises the
+      real controller class, gates and scopes, so a newly routed controller enters the
+      conformance cases automatically. The ownership theorem concerns Job, Workflow,
+      Run and Chat rows only; repository/Epic visibility,
+      endpoint business policies, token signature/expiry, credential-lease mutation
+      exceptions, the macOS worker context allowed through the shared admin scope gate
+      and constrained by its separate update-path gate, plugin controller internals and
+      concurrent database changes are outside the model. The spec also proves every concrete app controller inherits
+      the scope filter or explicitly refuses invocation contexts.
+  mirrors:
+  - path: app/controllers/api/v1/app/base_controller.rb
+    owner: BaseController
+    method: enforce_invocation_context_scope
+    sha: c27991fb5b117449
+  - path: app/controllers/api/v1/app/base_controller.rb
+    owner: BaseController
+    method: authorize_internal_cli_invocation
+    sha: c6bf20562b43d0fb
+  - path: app/controllers/api/v1/app/base_controller.rb
+    owner: BaseController
+    method: disallowed_invocation_param?
+    sha: 6705fec69869073e
+  - path: app/controllers/api/v1/app/base_controller.rb
+    owner: BaseController
+    method: invocation_scoped_chat_scope
+    sha: 6a7cfef9c4b4b24a
+  - path: app/controllers/api/v1/app/base_controller.rb
+    owner: BaseController
+    method: restrict_invocation_relation
+    sha: a02ae8af3cdebd49
+  - path: app/controllers/api/v1/app/admin/base_controller.rb
+    owner: BaseController
+    method: reject_invocation_context
+    sha: f657f1010d63e9fd
+  - path: app/services/mcp_tool_context.rb
+    owner: McpToolContext
+    method: self.from_run
+    sha: aee9be4dbf140d48
+  - path: app/services/mcp_tool_context.rb
+    owner: McpToolContext
+    method: self.from_chat_session
+    sha: 7e4449f9f5f978d4
