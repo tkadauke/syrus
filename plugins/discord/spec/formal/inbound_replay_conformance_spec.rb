@@ -45,6 +45,8 @@ RSpec.describe "Discord inbound replay model conformance", :ci_only do
       ChatIngressReceipt.where(sender_user: identity.user).delete_all
       ChatSession.where(user: identity.user).find_each(&:destroy!)
       PlatformIdentity.where(id: identity.id).delete_all
+      PluginRecord.find_by!(name: "discord").update!(enabled: false)
+      Syrus::PluginRegistry.clear_plugin_record_cache!
       complete_memory_offboarding!(user)
       clear_enqueued_jobs
     end

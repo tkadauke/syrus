@@ -29,7 +29,7 @@ models:
   - path: app/services/workflow_outcome_overrides/review_verdict.rb
     owner: ReviewVerdict
     method: apply!
-    sha: ff41853cf804beac
+    sha: b1e732b6d46a2851
   - path: app/services/workflow_outcome_overrides/recorder.rb
     owner: Recorder
     method: call
