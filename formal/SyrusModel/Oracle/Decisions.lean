@@ -1,4 +1,5 @@
 import SyrusModel.AutoApproval
+import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
 import SyrusModel.ChatTurns
 import SyrusModel.TrainEvidence
@@ -111,6 +112,37 @@ def branchTruthPublication : Model :=
     (branchTruthRelationTable.flatMap fun (relation, _) =>
       freshnessTable.flatMap fun (localFresh, _) => freshnessTable.flatMap fun (remoteFresh, _) =>
          pushFormTable.map fun (form, _) => ⟨relation, localFresh, remoteFresh, form⟩)
+/-! ## `branch_cleanup`: `BranchCleanup::Reconciler#unsafe_reason` -/
+
+structure BranchCleanupInput where
+  external_job : Bool
+  syrus_namespace : Bool
+  default_branch : Bool
+  live_job : Bool
+  active_workflow : Bool
+  active_train : Bool
+  required_by_open_work : Bool
+  open_pull_request : Bool
+  deriving ToJson, FromJson
+
+structure BranchCleanupOutput where
+  may_delete : Bool
+  deriving ToJson, FromJson
+
+def branchCleanup : Model :=
+  let bools := [true, false]
+  Model.ofFn "branch_cleanup" .fixture
+    (fun (i : BranchCleanupInput) =>
+      let facts : BranchCleanup.Facts :=
+        { externalJob := i.external_job, syrusNamespace := i.syrus_namespace,
+          defaultBranch := i.default_branch, liveJob := i.live_job,
+          activeWorkflow := i.active_workflow, activeTrain := i.active_train,
+          requiredByOpenWork := i.required_by_open_work,
+          openPullRequest := i.open_pull_request }
+      ({ may_delete := BranchCleanup.mayDelete facts } : BranchCleanupOutput))
+    (bools.flatMap fun e => bools.flatMap fun n => bools.flatMap fun d =>
+      bools.flatMap fun j => bools.flatMap fun w => bools.flatMap fun t =>
+      bools.flatMap fun r => bools.map fun p => ⟨e, n, d, j, w, t, r, p⟩)
 
 /-! ## `recovery_effect_safety`: automatic recovery decision chain -/
 
@@ -934,13 +966,13 @@ def landingLaneRecipients : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [pendingActionMoot, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [branchCleanup, pendingActionMoot, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, landingLaneRecipients, pushProtectionRecovery, pushOwnership]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [3, 20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32, 64, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [256, 3, 20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32, 64, 32]
 
 end Oracle
 end SyrusModel
