@@ -553,32 +553,118 @@ theorem before_sweep_lost_job_stays_pending (ticks : Nat) :
   | zero => rfl
   | succ n ih => simpa [List.replicate_succ, wakeupRun, wakeupStep] using ih
 
-/-- Recovery lemma used by the liveness theorem. A due pending row needs one
-recurring sweep, eventual chat availability, and one fire-job execution. -/
-theorem recovery_suffix_terminal (s : WakeupState)
-    (pending : s.status = .pending) (due : s.due = true) :
-    WakeupTerminal (wakeupRun s [.sweep, .chatAvailable, .fire]) := by
-  by_cases deleted : s.deleted = true
-  · simp [wakeupRun, wakeupStep, sweepWakeup, fireWakeup, pending, due, deleted,
-      WakeupTerminal]
-  · by_cases succeeds : s.deliverySucceeds = true
-    · simp [wakeupRun, wakeupStep, sweepWakeup, fireWakeup, pending, due, deleted,
-        succeeds, WakeupTerminal]
-    · simp [wakeupRun, wakeupStep, sweepWakeup, fireWakeup, pending, due, deleted,
-        succeeds, WakeupTerminal]
+def NoJobLoss (schedule : List WakeupEvent) : Prop :=
+  ∀ event ∈ schedule, event ≠ .schedulerJobLost
 
-/-- For every finite schedule prefix and every input state in the model's
-domain, a wakeup which is still pending and due becomes fired or cancelled
-once scheduler fairness supplies a sweep and fire execution and environment
-fairness makes its chat available. -/
-theorem every_pending_wakeup_eventually_terminal (initial : WakeupState)
-    (schedule : List WakeupEvent)
-    (pending : (wakeupRun initial schedule).status = .pending)
-    (due : (wakeupRun initial schedule).due = true) :
-    WakeupTerminal
-      (wakeupRun initial (schedule ++ [.sweep, .chatAvailable, .fire])) := by
+def QueuedOrTerminal (s : WakeupState) : Prop :=
+  WakeupTerminal s ∨ (s.status = .pending ∧ s.queued = true)
+
+/-- A fair finite recovery schedule may contain arbitrary events before and
+after the useful events, and arbitrary non-loss events between them. Fairness
+requires a sweep after the last lost job, a subsequent fire-job execution, and
+that the chat is available by then (unless it is deleted). This is the finite
+witness supplied by the corresponding fairness assumptions on an infinite
+execution. -/
+def FairRecovery (initial : WakeupState) (schedule : List WakeupEvent) : Prop :=
+  ∃ beforeSweep beforeFire afterFire,
+    schedule = beforeSweep ++ [.sweep] ++ beforeFire ++ [.fire] ++ afterFire ∧
+    NoJobLoss beforeFire ∧
+    let ready := wakeupRun initial (beforeSweep ++ [.sweep] ++ beforeFire)
+    ready.available = true ∨ ready.deleted = true
+
+theorem wakeup_terminal_step (s : WakeupState) (event : WakeupEvent)
+    (terminal : WakeupTerminal s) : WakeupTerminal (wakeupStep s event) := by
+  rcases terminal with fired | cancelled <;>
+    cases event <;>
+    simp_all [WakeupTerminal, wakeupStep, sweepWakeup, fireWakeup]
+
+theorem wakeup_terminal_run (s : WakeupState) (schedule : List WakeupEvent)
+    (terminal : WakeupTerminal s) : WakeupTerminal (wakeupRun s schedule) := by
+  induction schedule generalizing s with
+  | nil => exact terminal
+  | cons event rest ih =>
+      exact ih (wakeupStep s event) (wakeup_terminal_step s event terminal)
+
+theorem due_preserved (s : WakeupState) (schedule : List WakeupEvent) :
+    (wakeupRun s schedule).due = s.due := by
+  induction schedule generalizing s with
+  | nil => rfl
+  | cons event rest ih =>
+      rw [wakeupRun]
+      rw [ih]
+      cases event <;> simp [wakeupStep, sweepWakeup, fireWakeup] <;>
+        repeat' first | split | simp_all
+
+theorem queued_or_terminal_step_without_loss (s : WakeupState) (event : WakeupEvent)
+    (ready : QueuedOrTerminal s) (notLost : event ≠ .schedulerJobLost) :
+    QueuedOrTerminal (wakeupStep s event) := by
+  rcases ready with terminal | ⟨pending, queued⟩
+  · exact Or.inl (wakeup_terminal_step s event terminal)
+  · cases event <;>
+      simp_all [QueuedOrTerminal, WakeupTerminal, wakeupStep, sweepWakeup, fireWakeup] <;>
+      repeat' first | split | simp_all
+
+theorem queued_or_terminal_run_without_loss (s : WakeupState)
+    (schedule : List WakeupEvent) (ready : QueuedOrTerminal s)
+    (noLoss : NoJobLoss schedule) : QueuedOrTerminal (wakeupRun s schedule) := by
+  induction schedule generalizing s with
+  | nil => exact ready
+  | cons event rest ih =>
+      apply ih (wakeupStep s event)
+      · exact queued_or_terminal_step_without_loss s event ready
+          (noLoss event (by simp))
+      · intro later member
+        exact noLoss later (by simp [member])
+
+theorem fire_ready_deliverable_terminal (s : WakeupState)
+    (ready : QueuedOrTerminal s) (deliverable : s.available = true ∨ s.deleted = true) :
+    WakeupTerminal (wakeupStep s .fire) := by
+  rcases ready with terminal | ⟨pending, queued⟩
+  · exact wakeup_terminal_step s .fire terminal
+  · rcases deliverable with available | deleted
+    · by_cases deleted : s.deleted = true
+      · simp [wakeupStep, fireWakeup, pending, queued, available, deleted, WakeupTerminal]
+      · by_cases succeeds : s.deliverySucceeds = true
+        · simp [wakeupStep, fireWakeup, pending, queued, available, deleted, succeeds,
+            WakeupTerminal]
+        · simp [wakeupStep, fireWakeup, pending, queued, available, deleted, succeeds,
+            WakeupTerminal]
+    · simp [wakeupStep, fireWakeup, pending, queued, deleted, WakeupTerminal]
+
+/-- Every fair recovery schedule, not merely one selected trace, terminalizes
+a pending due wakeup. Events may interleave anywhere; the only excluded window
+is another scheduler-job loss after the fairness-provided sweep and before the
+fairness-provided fire execution. Cancellation or an earlier successful fire
+also satisfies the property and terminal states remain terminal thereafter. -/
+theorem every_fair_wakeup_schedule_eventually_terminal (initial : WakeupState)
+    (schedule : List WakeupEvent) (_pending : initial.status = .pending)
+    (due : initial.due = true) (fair : FairRecovery initial schedule) :
+    WakeupTerminal (wakeupRun initial schedule) := by
+  rcases fair with ⟨beforeSweep, beforeFire, afterFire, shape, noLoss, deliverable⟩
+  subst schedule
   rw [wakeupRun_append]
-  exact recovery_suffix_terminal _ pending due
+  let before := wakeupRun initial beforeSweep
+  have beforeDue : before.due = true := by simpa [before] using (due_preserved initial beforeSweep).trans due
+  have afterSweepReady : QueuedOrTerminal (wakeupStep before .sweep) := by
+    cases status : before.status with
+    | pending =>
+        exact Or.inr ⟨by simp [wakeupStep, sweepWakeup, status, beforeDue],
+          by simp [wakeupStep, sweepWakeup, status, beforeDue]⟩
+    | fired =>
+        exact Or.inl (wakeup_terminal_step before .sweep (by simp [WakeupTerminal, status]))
+    | cancelled =>
+        exact Or.inl (wakeup_terminal_step before .sweep (by simp [WakeupTerminal, status]))
+  have beforeFireReady := queued_or_terminal_run_without_loss
+    (wakeupStep before .sweep) beforeFire afterSweepReady noLoss
+  have beforeFireDeliverable :
+      (wakeupRun (wakeupStep before .sweep) beforeFire).available = true ∨
+        (wakeupRun (wakeupStep before .sweep) beforeFire).deleted = true := by
+    simpa [before, wakeupRun_append, wakeupRun] using deliverable
+  have fired := fire_ready_deliverable_terminal
+    (wakeupRun (wakeupStep before .sweep) beforeFire) beforeFireReady beforeFireDeliverable
+  simpa [before, wakeupRun, wakeupRun_append] using
+    wakeup_terminal_run
+      (wakeupStep (wakeupRun (wakeupStep before .sweep) beforeFire) .fire) afterFire fired
 
 end
 end ChatTurns
