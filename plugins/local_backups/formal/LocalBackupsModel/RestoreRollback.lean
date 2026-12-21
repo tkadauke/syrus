@@ -4,9 +4,11 @@
 `Restore#call` promotes the database and then the object store.  Each
 successful promotion records its inverse in `PromotionJournal`, which prepends
 the entry. Maintenance-marker removal happens before the service resume
-command, and staging cleanup after a successful resume is best-effort, so no
-later operation can turn an already-resumed restore into a failure. If the
-resume command reports failure, the maintenance marker is restored.
+command. The success result, including the artifact checksum, is fully built
+before resume; staging cleanup and its diagnostic after resume are best-effort
+and non-raising. No later operation can turn an already-resumed restore into a
+failure. If the resume command reports failure, the maintenance marker is
+restored.
 
 The model begins after preflight, maintenance entry, the safety backup and
 staging have succeeded.  `FailurePoint` covers an exception immediately before
@@ -59,6 +61,16 @@ def call : FailurePoint → Result
   | .postPromotion => ⟨true, [.database, .objects], [.objects, .database], false, true⟩
   | .resume => ⟨true, [.database, .objects], [.objects, .database], false, true⟩
   | .none => ⟨false, [.database, .objects], [], true, false⟩
+
+/-- Before the Ruby fix, checksum construction or a cleanup diagnostic could
+fail after the resume command succeeded. This retained counterexample records
+that the old ordering reported failure with service already resumed. -/
+def beforeLateFailure : Result :=
+  ⟨true, [.database, .objects], [.objects, .database], true, false⟩
+
+theorem before_post_resume_failure_was_unsafe :
+    beforeLateFailure.failed = true ∧ beforeLateFailure.resumed = true := by
+  simp [beforeLateFailure]
 
 /-- For any number of successful promotions, prepending each inverse produces
 exactly those promotions in reverse order. -/
