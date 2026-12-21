@@ -1,0 +1,17 @@
+{
+  "id": "local-mode-confirmation-scope",
+  "area": "security",
+  "title": "A confirmed Local Mode call executes only in its displayed daemon workspace and on an owner-started turn",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Mcp::Tools::LocalToolDispatch; PendingActions::LocalToolCall",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "LocalModeConfirmation.lean",
+  "notes": "execution_is_scoped proves the property for every captured/current scope in the model domain. The fixture exhausts equality and authorship decisions against the real Ruby methods. before_current_session_dispatch_counterexample retains the reachable violation from the unfixed implementation, which resolved the current daemon only when confirmation executed."
+}

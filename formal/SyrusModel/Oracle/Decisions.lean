@@ -9,6 +9,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.LocalModeConfirmation
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -25,6 +26,35 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+/-! ## `local_mode_confirmation`: confirmed daemon/workspace and owner turn -/
+
+structure LocalModeConfirmationInput where
+  daemon_matches : Bool
+  workspace_matches : Bool
+  turn_message_matches : Bool
+  turn_author_matches : Bool
+  owner_started : Bool
+  deriving ToJson, FromJson
+
+structure LocalModeConfirmationOutput where
+  executes : Bool
+  deriving ToJson, FromJson
+
+def localModeConfirmation : Model :=
+  Model.ofFn "local_mode_confirmation" .fixture
+    (fun (i : LocalModeConfirmationInput) =>
+      let confirmed : LocalModeConfirmation.Scope := ⟨0, 0, 0, 0⟩
+      let current : LocalModeConfirmation.Scope :=
+        ⟨if i.daemon_matches then 0 else 1,
+         if i.workspace_matches then 0 else 1,
+         if i.turn_message_matches then 0 else 1,
+         if i.turn_author_matches then 0 else 1⟩
+      let owner := if i.owner_started then current.turnAuthor else current.turnAuthor + 1
+      ({ executes := LocalModeConfirmation.mayExecute confirmed current owner } : LocalModeConfirmationOutput))
+    ([true, false].flatMap fun daemon => [true, false].flatMap fun workspace =>
+      [true, false].flatMap fun message => [true, false].flatMap fun author =>
+        [true, false].map fun owner => ⟨daemon, workspace, message, author, owner⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -418,13 +448,13 @@ def pluginRemoval : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [localModeConfirmation, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [32, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel

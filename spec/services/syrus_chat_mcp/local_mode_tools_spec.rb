@@ -11,10 +11,13 @@ RSpec.describe "Local Mode MCP tools" do
   end
 
   def server_with(*tools)
+    turn_message = chat_session.messages.create!(
+      role: "user", content: { "text" => "Work locally" }, sender_user: user
+    )
     MCP::Server.new(
       name: "syrus-chat-sidecar",
       tools: tools,
-      server_context: { chat_session: chat_session }
+      server_context: { chat_session: chat_session, current_message: turn_message }
     )
   end
 
@@ -113,13 +116,36 @@ RSpec.describe "Local Mode MCP tools" do
       action = ChatPendingAction.last
       expect(action).to have_attributes(
         action: "local_tool_call",
-        payload: include("tool_name" => "write_file", "arguments" => include("path" => "app/foo.rb", "content" => "class Foo; end"))
+        payload: include(
+          "tool_name" => "write_file",
+          "arguments" => include("path" => "app/foo.rb", "content" => "class Foo; end"),
+          "daemon_session_id" => daemon_session.id,
+          "turn_author_id" => user.id
+        )
       )
+      expect(PendingActions::LocalToolCall.new(action).presentation_detail).to include("app/foo.rb")
 
       expect {
         action.confirm!(user: user)
       }.to change(LocalToolCall, :count).by(1)
       expect(action.reload).to be_confirmed
+    end
+
+    it "refuses confirmation after the connected daemon workspace changes" do
+      daemon_session.update!(connection_id: "shown-connection", daemon_workspace_root: "/shown", daemon_repo: "owner/shown", daemon_branch: "main")
+      allow_any_instance_of(LocalToolCall).to receive(:wait_for_result).and_return({ written: true })
+      server = server_with(described_class)
+      call_tool(server, "write_file", { path: "app/foo.rb", content: "changed" })
+      action = ChatPendingAction.last
+
+      daemon_session.update!(connection_id: "replacement-connection", daemon_workspace_root: "/other", daemon_repo: "owner/other")
+
+      expect {
+        action.confirm!(user: user)
+      }.to raise_error(ArgumentError, /daemon or workspace changed/)
+        .and change(LocalToolCall, :count).by(0)
+      expect(action.reload).to be_failed
+      expect(action.execution_error).to include("daemon or workspace changed")
     end
   end
 
@@ -170,6 +196,25 @@ RSpec.describe "Local Mode MCP tools" do
       expect(action.reload).to be_confirmed
     end
 
+    it "refuses Local Mode tools on a participant-started group-chat turn" do
+      participant = Factories.user
+      chat_session.update_column(:conversation_kind, "group")
+      chat_session.chat_participants.create!(user: participant, role: "member", joined_at: Time.current)
+      message = chat_session.messages.create!(role: "user", content: { "text" => "run it" }, sender_user: participant)
+      server = MCP::Server.new(
+        name: "syrus-chat-sidecar",
+        tools: [ described_class ],
+        server_context: { chat_session: chat_session, current_message: message }
+      )
+
+      expect {
+        response = call_tool(server, "run_command", { command: "bundle exec rspec" })
+        expect(response.dig(:result, :isError)).to be(true)
+        expect(response.dig(:result, :content, 0, :text)).to include("only on turns started by the chat owner")
+      }.to change(ChatPendingAction, :count).by(0)
+        .and change(LocalToolCall, :count).by(0)
+    end
+
     it "does not dispatch a rejected run_command action and asks again on the next call" do
       daemon_session
       server = server_with(described_class)
@@ -190,10 +235,10 @@ RSpec.describe "Local Mode MCP tools" do
 
     it "anchors the pending action when persistent MCP provides a current-message wrapper" do
       daemon_session
-      message = chat_session.messages.create!(role: "assistant", content: { "text" => "Working..." })
+      message = chat_session.messages.create!(role: "user", content: { "text" => "Working..." }, sender_user: user)
       server_context = {
         chat_session: chat_session,
-        current_message: Mcp::Tools::CurrentMessage.new(chat_session)
+        current_message: message
       }
 
       response = described_class.call(command: "bundle exec rspec", server_context: server_context)
@@ -219,10 +264,11 @@ RSpec.describe "Local Mode MCP tools" do
 
       other_chat = ChatSession.create!(user: user, mode: "local")
       other_chat.create_local_daemon_session!(user: user, auth_token: "other")
+      other_turn = other_chat.messages.create!(role: "user", content: { "text" => "Run it" }, sender_user: user)
       other_server = MCP::Server.new(
         name: "syrus-chat-sidecar",
         tools: [ described_class ],
-        server_context: { chat_session: other_chat }
+        server_context: { chat_session: other_chat, current_message: other_turn }
       )
 
       expect {
@@ -334,7 +380,8 @@ RSpec.describe "Local Mode MCP tools" do
       stub_dispatch("git_status", {}, result: { status: "On branch main\nnothing to commit" })
       allow(chat_session).to receive(:local_daemon_session).and_return(daemon_session)
 
-      response = described_class.call(server_context: { chat_session: chat_session })
+      turn = chat_session.messages.create!(role: "user", content: { "text" => "Status" }, sender_user: user)
+      response = described_class.call(server_context: { chat_session: chat_session, current_message: turn })
 
       expect(response.execution_authority).to eq("operator_host")
     end
