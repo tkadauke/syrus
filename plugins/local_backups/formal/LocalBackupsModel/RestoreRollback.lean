@@ -1,15 +1,18 @@
 /-!
-# Failed restores stay in maintenance and roll back exactly their promotions
+# Failed restores never resume and roll back exactly their promotions
 
 `Restore#call` promotes the database and then the object store.  Each
 successful promotion records its inverse in `PromotionJournal`, which prepends
-the entry.  Any exception before `Maintenance#leave!` therefore leaves the
-maintenance marker present and reports the successful promotions in reverse.
+the entry. Maintenance-marker removal happens before the service resume
+command, and staging cleanup after a successful resume is best-effort, so no
+later operation can turn an already-resumed restore into a failure. If the
+resume command reports failure, the maintenance marker is restored.
 
 The model begins after preflight, maintenance entry, the safety backup and
 staging have succeeded.  `FailurePoint` covers an exception immediately before
-promotion, after either promotion hook, during post-promotion work, or no
-exception.  A promotion is one atomic model transition: for filesystem
+promotion, after either promotion hook, during post-promotion work, when the
+resume command reports failure, or no exception. A promotion is one
+atomic model transition: for filesystem
 promotion, `PromotionJournal#replace` restores the old destination when its
 second rename fails; for external promotion, the promote command must return
 success before its rollback command is journaled.  Filesystem contents,
@@ -32,6 +35,7 @@ inductive FailurePoint where
   | afterDatabase
   | afterObjects
   | postPromotion
+  | resume
   | none
   deriving DecidableEq, Repr
 
@@ -53,6 +57,7 @@ def call : FailurePoint → Result
   | .afterDatabase => ⟨true, [.database], [.database], false, true⟩
   | .afterObjects => ⟨true, [.database, .objects], [.objects, .database], false, true⟩
   | .postPromotion => ⟨true, [.database, .objects], [.objects, .database], false, true⟩
+  | .resume => ⟨true, [.database, .objects], [.objects, .database], false, true⟩
   | .none => ⟨false, [.database, .objects], [], true, false⟩
 
 /-- For any number of successful promotions, prepending each inverse produces
@@ -61,8 +66,8 @@ theorem journal_exact (promoted : List Promotion) :
     journal promoted = promoted.reverse := by
   rfl
 
-/-- Every modeled failed restore keeps maintenance active, never resumes
-service, and reports exactly its successful promotions in reverse.  This is
+/-- Every modeled failed restore stays in maintenance, never resumes service,
+and reports exactly its successful promotions in reverse. This is
 over every input in the model's domain, not one trace or a bounded search. -/
 theorem failed_restore_is_safe (failure : FailurePoint) :
     (call failure).failed = true →
