@@ -153,13 +153,13 @@ RSpec.describe McpToolContext do
       expect(context.chat_session).to eq(chat_session)
     end
 
-    it "allows only the current chat among invocation-owned records" do
+    it "leaves MCP resource access to policy scopes" do
       context = described_class.from_chat_session(chat_session)
 
-      expect(context.allowed_job_ids).to eq([])
-      expect(context.allowed_workflow_ids).to eq([])
-      expect(context.allowed_run_ids).to eq([])
-      expect(context.allowed_chat_session_ids).to eq([ chat_session.id ])
+      expect(context.allowed_job_ids).to be_nil
+      expect(context.allowed_workflow_ids).to be_nil
+      expect(context.allowed_run_ids).to be_nil
+      expect(context.allowed_chat_session_ids).to be_nil
     end
 
     it "allows both global and repository memory scopes" do

@@ -34,7 +34,7 @@ models:
   - path: app/controllers/api/v1/app/base_controller.rb
     owner: BaseController
     method: disallowed_invocation_param?
-    sha: 23e7f4b0dfc0f8ff
+    sha: d5241165ad0f6de0
   - path: app/controllers/api/v1/app/base_controller.rb
     owner: BaseController
     method: invocation_scoped_chat_scope
@@ -42,7 +42,7 @@ models:
   - path: app/controllers/api/v1/app/base_controller.rb
     owner: BaseController
     method: restrict_invocation_relation
-    sha: eb8ac897e2f1a630
+    sha: 4c2df544cc8eaf60
   - path: app/controllers/api/v1/app/admin/base_controller.rb
     owner: BaseController
     method: reject_invocation_context
@@ -54,4 +54,4 @@ models:
   - path: app/services/mcp_tool_context.rb
     owner: McpToolContext
     method: self.from_chat_session
-    sha: 1fb3143713effe1d
+    sha: 7e4449f9f5f978d4
