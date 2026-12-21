@@ -89,6 +89,7 @@ class McpToolContext
       allowed_job_ids:        [ run.job_id ],
       allowed_workflow_ids:   [ run.workflow_id ],
       allowed_run_ids:        [ run.id ],
+      allowed_chat_session_ids: [],
       interactive: false,
       **contributed
     )
@@ -113,7 +114,10 @@ class McpToolContext
       # may write cross-repository facts, a workflow run may not.
       allowed_memory_scopes:  coworker ? %w[ global repository instance ] : %w[ global repository ],
       allowed_repository_ids: chat_session.attached_repositories.ids,
-      allowed_chat_session_ids: coworker ? -> { coworker.readable_chat_session_ids } : nil,
+      allowed_job_ids:        [],
+      allowed_workflow_ids:   [],
+      allowed_run_ids:        [],
+      allowed_chat_session_ids: [ chat_session.id ],
       granted_capabilities: grant_rows,
       capability_scopes: {},
       interactive: interactive_turn?(chat_session),
