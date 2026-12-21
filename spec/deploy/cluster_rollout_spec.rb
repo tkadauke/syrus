@@ -156,8 +156,11 @@ RSpec.describe Deploy::ClusterRollout do
   describe "where the chart's HelmRelease owns the workloads" do
     let(:helm) do
       {
-        "helmrelease syrus" => { "spec" => { "suspend" => false } },
-        "configmap syrus-image-tag" => { "data" => { "values.yaml" => "image:\n  tag: old\n" } }
+        "helmrelease syrus" => { "metadata" => { "annotations" => {} }, "spec" => { "suspend" => false } },
+        "configmap syrus-image-tag" => {
+          "metadata" => { "annotations" => {} },
+          "data" => { "values.yaml" => "image:\n  tag: old\n" }
+        }
       }
     end
 
@@ -168,7 +171,7 @@ RSpec.describe Deploy::ClusterRollout do
     it "holds the release from before the first pin until every workload has rolled" do
       list = actions(roll!(extra: helm))
       suspend = list.index("syrus-production patch helmrelease syrus")
-      tag = list.index("syrus-production apply ConfigMap syrus-image-tag")
+      tag = list.index("syrus-production patch configmap syrus-image-tag")
       resume = list.rindex("syrus-production patch helmrelease syrus")
       pins = list.each_index.select { |i| list[i].include?("set_image") }
 
