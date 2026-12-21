@@ -1,0 +1,7 @@
+{"model": "restore_rollback", "mode": "fixture", "cases": [
+  {"input":{"failure":"before_promotion"},"output":{"failed":true,"maintenance":true,"promoted":[],"resumed":false,"rollback":[]}},
+  {"input":{"failure":"after_database"},"output":{"failed":true,"maintenance":true,"promoted":["database"],"resumed":false,"rollback":["database"]}},
+  {"input":{"failure":"after_objects"},"output":{"failed":true,"maintenance":true,"promoted":["database","objects"],"resumed":false,"rollback":["objects","database"]}},
+  {"input":{"failure":"post_promotion"},"output":{"failed":true,"maintenance":true,"promoted":["database","objects"],"resumed":false,"rollback":["objects","database"]}},
+  {"input":{"failure":"none"},"output":{"failed":false,"maintenance":false,"promoted":["database","objects"],"resumed":true,"rollback":[]}}
+]}

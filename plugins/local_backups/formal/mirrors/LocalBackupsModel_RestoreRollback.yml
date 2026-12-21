@@ -1,0 +1,34 @@
+models:
+- model: LocalBackupsModel/RestoreRollback.lean
+  conformance:
+    mode: fixture
+    oracle: restore_rollback
+    spec: spec/formal/restore_rollback_conformance_spec.rb
+    domain: 'Execution after preflight, maintenance entry, the safety backup, and
+      staging succeed, through zero, one, or two sequential successful promotions;
+      failures occur before promotion, at either post-promotion phase hook, or in
+      post-promotion work. A promotion is atomic at the model boundary: replace
+      restores the prior destination if its second rename fails, while external
+      promotion records a rollback command only after the promote command returns
+      success. The fixture drives local filesystem replacements; external command
+      ordering remains covered by recovery_spec. Process crashes, filesystem
+      contents, resource-exhaustion failures inside Ruby collection operations,
+      and a resume command that changes external state but reports failure are not
+      modelled. Restore is sequential, so there are no concurrent schedules.'
+  mirrors:
+  - path: lib/local_backups/recovery.rb
+    owner: PromotionJournal
+    method: replace
+    sha: d8bdc1a91157028d
+  - path: lib/local_backups/recovery.rb
+    owner: PromotionJournal
+    method: external_rollback
+    sha: 9443e846eec7dc70
+  - path: lib/local_backups/recovery.rb
+    owner: PromotionJournal
+    method: instructions
+    sha: 1f58e69b805a6c45
+  - path: lib/local_backups/recovery.rb
+    owner: Restore
+    method: call
+    sha: 17a7fea0c3c1b3aa
