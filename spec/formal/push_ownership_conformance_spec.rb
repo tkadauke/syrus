@@ -35,6 +35,7 @@ RSpec.describe "PushOwnership model conformance" do
 
       decision = if context == "workflow"
         repository = double(default_branch: default_branch)
+        allow(repository).to receive(:with_lock).and_yield
         job = double(branch_name: recorded, repository: repository, user: double)
         allow(job).to receive(:with_lock).and_yield
         workflow = double(job: job, artifact: nil)
@@ -55,6 +56,7 @@ RSpec.describe "PushOwnership model conformance" do
         session = double(id: 7, coding_checkout_branch: recorded)
         allow(session).to receive(:with_lock).and_yield
         repository = double(id: 11, default_branch: default_branch)
+        allow(repository).to receive(:with_lock).and_yield
         branch_job = if has_job
           double(
             branch_name: current, repository_id: 11,
