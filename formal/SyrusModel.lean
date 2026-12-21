@@ -19,6 +19,7 @@ import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
 import SyrusModel.BuildAdmission
 import SyrusModel.BuildCapacity
+import SyrusModel.BuildEgress
 import SyrusModel.BundleSelection
 import SyrusModel.CableDelivery
 import SyrusModel.CacheLease
