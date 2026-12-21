@@ -1,6 +1,10 @@
 {"model": "repository_access", "mode": "fixture", "cases": [
-  {"input":{"direct_membership":false,"team_membership":false},"output":{"accessible":false}},
-  {"input":{"direct_membership":false,"team_membership":true},"output":{"accessible":true}},
-  {"input":{"direct_membership":true,"team_membership":false},"output":{"accessible":true}},
-  {"input":{"direct_membership":true,"team_membership":true},"output":{"accessible":true}}
+  {"input":{"direct_membership":false,"team_membership":false,"user_present":false},"output":{"accessible":false}},
+  {"input":{"direct_membership":false,"team_membership":true,"user_present":false},"output":{"accessible":false}},
+  {"input":{"direct_membership":true,"team_membership":false,"user_present":false},"output":{"accessible":false}},
+  {"input":{"direct_membership":true,"team_membership":true,"user_present":false},"output":{"accessible":false}},
+  {"input":{"direct_membership":false,"team_membership":false,"user_present":true},"output":{"accessible":false}},
+  {"input":{"direct_membership":false,"team_membership":true,"user_present":true},"output":{"accessible":true}},
+  {"input":{"direct_membership":true,"team_membership":false,"user_present":true},"output":{"accessible":true}},
+  {"input":{"direct_membership":true,"team_membership":true,"user_present":true},"output":{"accessible":true}}
 ]}
