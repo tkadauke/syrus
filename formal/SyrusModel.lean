@@ -46,6 +46,7 @@ import SyrusModel.ForcePushLease
 import SyrusModel.GapRecovery
 import SyrusModel.GithubFileAnswer
 import SyrusModel.HandleRetirement
+import SyrusModel.HelmReleaseDeploy
 import SyrusModel.InlineHandoff
 import SyrusModel.InstallCancel
 import SyrusModel.IntentWaitExclusive
