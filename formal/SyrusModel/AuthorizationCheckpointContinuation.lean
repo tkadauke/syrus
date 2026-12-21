@@ -92,14 +92,14 @@ theorem unresolved_checkpoint_is_never_orphaned (checkpoint : Checkpoint)
     (unresolved : checkpoint ≠ .resumed) : protectedFromOrphan checkpoint = true := by
   cases checkpoint <;> simp_all [protectedFromOrphan]
 
-/-- A successful dispatch followed by any winning RunJob claim resumes once. -/
-theorem successful_dispatch_and_claim_resumes_exactly_once :
+/-- This concrete successful-dispatch-then-claim trace resumes exactly once. -/
+theorem example_successful_dispatch_and_claim_resumes_exactly_once :
     let final := step (step initial (.decideAndDispatch true)) .claim
     final.checkpoint = .resumed ∧ final.dispatches = 1 ∧ final.resumes = 1 := by
   decide
 
-/-- Every failed dispatch restores the prior (unrewritten) prompt. -/
-theorem failed_dispatch_restores_prompt :
+/-- This concrete failed-dispatch trace restores the prior prompt. -/
+theorem example_failed_dispatch_restores_prompt :
     let final := step initial (.decideAndDispatch false)
     final.checkpoint = .resumeFailed ∧ final.promptRewritten = false := by
   decide
