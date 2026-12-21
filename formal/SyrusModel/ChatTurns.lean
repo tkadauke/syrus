@@ -490,6 +490,96 @@ theorem every_queue_schedule_safe (schedule : List QueueEvent) :
         exact ih (queueStep initial event) (queue_step_safe initial event safe)
   exact general emptyQueue (by simp [emptyQueue, QueueSafe])
 
+/-! ## Wakeup delivery protocol -/
+
+inductive WakeupStatus
+  | pending | fired | cancelled
+deriving DecidableEq, Repr
+
+/-- `queued` abstracts any scheduled or ready `ChatWakeupFireJob`. The sweep
+does not need to know whether the original job was lost because duplicate fire
+jobs serialize on the wakeup row and observe the same terminal state. -/
+structure WakeupState where
+  status : WakeupStatus
+  due : Bool
+  queued : Bool
+  available : Bool
+  deleted : Bool
+  deliverySucceeds : Bool
+deriving DecidableEq, Repr
+
+def sweepWakeup (s : WakeupState) : WakeupState :=
+  if s.status == .pending && s.due then { s with queued := true } else s
+
+def fireWakeup (s : WakeupState) : WakeupState :=
+  if s.status != .pending || !s.queued then s
+  else if s.deleted then { s with status := .cancelled, queued := false }
+  else if !s.available then { s with queued := true }
+  else if s.deliverySucceeds then { s with status := .fired, queued := false }
+  else { s with status := .cancelled, queued := false }
+
+inductive WakeupEvent
+  | originalSchedules | schedulerJobLost | sweep | cancel | chatAvailable | fire | tick
+deriving DecidableEq, Repr
+
+def wakeupStep (s : WakeupState) : WakeupEvent → WakeupState
+  | .originalSchedules => if s.status == .pending then { s with queued := true } else s
+  | .schedulerJobLost => { s with queued := false }
+  | .sweep => sweepWakeup s
+  | .cancel => if s.status == .pending then { s with status := .cancelled, queued := false } else s
+  | .chatAvailable => { s with available := true }
+  | .fire => fireWakeup s
+  | .tick => s
+
+def wakeupRun : WakeupState → List WakeupEvent → WakeupState
+  | s, [] => s
+  | s, event :: rest => wakeupRun (wakeupStep s event) rest
+
+theorem wakeupRun_append (s : WakeupState) (first second : List WakeupEvent) :
+    wakeupRun s (first ++ second) = wakeupRun (wakeupRun s first) second := by
+  induction first generalizing s with
+  | nil => rfl
+  | cons event rest ih => simp [wakeupRun, ih]
+
+def WakeupTerminal (s : WakeupState) : Prop :=
+  s.status = .fired ∨ s.status = .cancelled
+
+/-- Counterexample for the unfixed protocol: after the only scheduler job is
+lost, arbitrarily many ordinary ticks leave the wakeup pending. -/
+theorem before_sweep_lost_job_stays_pending (ticks : Nat) :
+    let initial : WakeupState := ⟨.pending, true, true, true, false, true⟩
+    (wakeupRun initial (.schedulerJobLost :: List.replicate ticks .tick)).status = .pending := by
+  induction ticks with
+  | zero => rfl
+  | succ n ih => simpa [List.replicate_succ, wakeupRun, wakeupStep] using ih
+
+/-- Recovery lemma used by the liveness theorem. A due pending row needs one
+recurring sweep, eventual chat availability, and one fire-job execution. -/
+theorem recovery_suffix_terminal (s : WakeupState)
+    (pending : s.status = .pending) (due : s.due = true) :
+    WakeupTerminal (wakeupRun s [.sweep, .chatAvailable, .fire]) := by
+  by_cases deleted : s.deleted = true
+  · simp [wakeupRun, wakeupStep, sweepWakeup, fireWakeup, pending, due, deleted,
+      WakeupTerminal]
+  · by_cases succeeds : s.deliverySucceeds = true
+    · simp [wakeupRun, wakeupStep, sweepWakeup, fireWakeup, pending, due, deleted,
+        succeeds, WakeupTerminal]
+    · simp [wakeupRun, wakeupStep, sweepWakeup, fireWakeup, pending, due, deleted,
+        succeeds, WakeupTerminal]
+
+/-- For every finite schedule prefix and every input state in the model's
+domain, a wakeup which is still pending and due becomes fired or cancelled
+once scheduler fairness supplies a sweep and fire execution and environment
+fairness makes its chat available. -/
+theorem every_pending_wakeup_eventually_terminal (initial : WakeupState)
+    (schedule : List WakeupEvent)
+    (pending : (wakeupRun initial schedule).status = .pending)
+    (due : (wakeupRun initial schedule).due = true) :
+    WakeupTerminal
+      (wakeupRun initial (schedule ++ [.sweep, .chatAvailable, .fire])) := by
+  rw [wakeupRun_append]
+  exact recovery_suffix_terminal _ pending due
+
 end
 end ChatTurns
 end SyrusModel
