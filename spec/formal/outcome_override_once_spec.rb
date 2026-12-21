@@ -63,6 +63,69 @@ RSpec.describe "outcome-override single-use interleaving", :ci_only do
       .to raise_error(ActiveRecord::RecordNotFound)
   end
 
+  it "lets only one concurrent grader application win consumption" do
+    user = Factories.user
+    job = Factories.job(user:)
+    workflow = job.workflows.last
+    grader = grader_step(workflow, 10)
+    services = 2.times.map { grader_service(workflow, grader, head: "a" * 40) }
+    override = record_grader_override(user, job, workflow, grader, services.first)
+    active_barrier = nil
+    results = Queue.new
+    allow_any_instance_of(WorkflowOutcomeOverride).to receive(:consume!).and_wrap_original do |original, *args|
+      active_barrier&.wait(:both_graders_selected_pending_override)
+      original.call(*args)
+    end
+    callers = services.map do |service|
+      lambda do |barrier|
+        active_barrier = barrier
+        results << service.apply!
+      end
+    end
+
+    run_concurrent_writers(callers)
+
+    expect(2.times.map { results.pop }.tally).to eq(true => 1, false => 1)
+    expect(override.reload).to be_consumed
+  end
+
+  it "lets only one concurrent review application win consumption" do
+    user = Factories.user
+    job = Factories.job(user:)
+    workflow = job.workflows.last
+    reviewed_head_sha = "c" * 40
+    vote = {
+      "iteration" => 1, "step_id" => 40, "provider" => "codex", "model" => "gpt-5",
+      "verdict" => "needs_work", "critique" => "False positive."
+    }
+    review = Step.create!(workflow:, kind: "adversarial_review", position: 20, state: "succeeded",
+      iteration: 1, details: { "reviewed_head_sha" => reviewed_head_sha })
+    override = record_review_override(user, job, workflow, review, reviewed_head_sha, vote)
+    arguments = {
+      workflow:, collector_step: review, review_kind: "adversarial_review",
+      panel_id: nil, reviewed_head_sha:, vote:
+    }
+    active_barrier = nil
+    results = Queue.new
+    allow_any_instance_of(WorkflowOutcomeOverride).to receive(:consume!).and_wrap_original do |original, *args|
+      active_barrier&.wait(:both_reviews_selected_pending_override)
+      original.call(*args)
+    end
+    callers = 2.times.map do
+      lambda do |barrier|
+        active_barrier = barrier
+        results << WorkflowOutcomeOverrides::ReviewVerdict.apply!(**arguments)
+      end
+    end
+
+    run_concurrent_writers(callers)
+
+    outcomes = 2.times.map { results.pop }
+    expect(outcomes.count { |result| result["effective_verdict"] == "approved" }).to eq(1)
+    expect(outcomes.count { |result| result == vote }).to eq(1)
+    expect(override.reload).to be_consumed
+  end
+
   it "consumes only an exact pending row and never reuses or cross-invalidates it" do
     user = Factories.user
     job = Factories.job(user:)
@@ -158,6 +221,21 @@ RSpec.describe "outcome-override single-use interleaving", :ci_only do
       candidate_base_sha: "e" * 40, plan_version: service.plan_version,
       evidence_digest: service.evidence_digest, channel: "ui",
       reason: "Confirmed false positive", permission_decision: { "state" => "allow" }
+    )
+  end
+
+  def record_review_override(user, job, workflow, review, reviewed_head_sha, vote)
+    identity = WorkflowOutcomeOverrides::ReviewVerdict.gate_identity(
+      review_kind: "adversarial_review", panel_id: nil, vote:
+    )
+    digest = WorkflowOutcomeOverrides::ReviewVerdict.evidence_digest(vote)
+    WorkflowOutcomeOverride.record!(
+      gate_failure: { outcome: "failed", technically_overridable: true, structural: false,
+                      gate_identity: identity, evidence_digest: digest },
+      job:, workflow:, step: review, actor: user, gate_kind: "review", gate_identity: identity,
+      candidate_head_sha: reviewed_head_sha, prompt_version: "adversarial_review",
+      evidence_digest: digest, channel: "ui", reason: "Confirmed false positive",
+      permission_decision: { "state" => "allow" }
     )
   end
 end
