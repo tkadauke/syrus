@@ -26,12 +26,15 @@ invariant.
 
 The execution protocol additionally models `ChatTurnJob#perform` and
 `#finalize_turn!`. A queue job becomes live before it attempts the locked
-`begin_turn_for!` compare-and-set. Only a successful claimant may start an
-agent; finishing removes the agent and queue job before the identity-guarded
-slot release. `semaphoreLapses` is deliberately a no-op: the queue semaphore
-is an optimization and is not an input to the database claim. Turn ids are
-unique message ids, while queue execution ids distinguish duplicate delivery
-of one message. One model event is one committed database operation;
+`begin_turn_for!` compare-and-set; a claim event without its preceding live-job
+event is therefore an invalid protocol event and a no-op. Only a successful
+claimant may start an agent; starting consumes that invocation-local admission,
+without rechecking global ownership. Finishing removes the agent and queue job
+before the identity-guarded slot release. `semaphoreLapses` is deliberately a
+no-op: the queue semaphore is an optimization and is not an input to the
+database claim. Turn ids are unique message ids, while unique queue execution
+ids distinguish duplicate delivery of one message. One model event is one
+committed database operation;
 process crashes, unrecorded processes, and database failures are outside this
 protocol. `ChatTurnJob#perform` branches before the claim (missing/deleted or
 MCP-bridge chats and lifecycle queue rerouting) cannot start an agent and are
@@ -40,9 +43,10 @@ failure after a successful claim reaches the same ensure/finalize transition;
 the work performed between agent start and finish is irrelevant to exclusion.
 Lifecycle synchronization can only serialize more strongly and is omitted.
 `execution_schedule_safe` proves for every finite event schedule that the
-optional running execution owns the one recorded slot. The optional state and
-one-shot admission prove that no two queue executions, including duplicate
-delivery of one message, can run agents for the chat at once.
+concrete admitted and running execution lists together have length at most one
+and their member owns the recorded slot. Thus the claim/liveness protocol and
+one-shot local admission prove that no two queue executions, including
+duplicate delivery of one message, can run agents for the chat at once.
 -/
 
 namespace SyrusModel
@@ -149,6 +153,11 @@ theorem trigger_uniform (s : State) (id : TurnId) (a b : Trigger) :
 
 /-! ## Exclusive execution protocol -/
 
+noncomputable section
+
+local instance classicalDecidable (proposition : Prop) : Decidable proposition :=
+  Classical.propDecidable proposition
+
 abbrev ExecutionId := Nat
 
 /-- A queue execution has its own identity. Distinct executions may deliver
@@ -162,48 +171,50 @@ structure ExecutionState where
   slot : Option TurnId
   owner : Option Execution
   jobs : List Execution
-  admitted : Option Execution
-  running : Option Execution
+  admitted : List Execution
+  running : List Execution
 deriving DecidableEq, Repr
 
-def jobForTurn (s : ExecutionState) (turn : TurnId) : Bool :=
-  s.jobs.any (fun execution => execution.turn == turn)
+def jobForTurn (s : ExecutionState) (turn : TurnId) : Prop :=
+  ∃ execution ∈ s.jobs, execution.turn = turn
 
-def runningForTurn (s : ExecutionState) (turn : TurnId) : Bool :=
-  match s.running with
-  | some execution => execution.turn == turn
-  | none => false
+def runningForTurn (s : ExecutionState) (turn : TurnId) : Prop :=
+  ∃ execution ∈ s.running, execution.turn = turn
 
-def executionDead (s : ExecutionState) (turn : TurnId) : Bool :=
-  !jobForTurn s turn && !runningForTurn s turn
+def executionDead (s : ExecutionState) (turn : TurnId) : Prop :=
+  ¬jobForTurn s turn ∧ ¬runningForTurn s turn
 
 /-- The locked body of `begin_turn_for!`, including its liveness guard. The
 `owner` field is ghost state identifying which duplicate delivery acquired the
 message-id slot. -/
-def claim (s : ExecutionState) (execution : Execution) : ExecutionState :=
-  match s.slot with
-  | none => { s with slot := some execution.turn, owner := some execution, admitted := some execution }
-  | some current =>
-      if executionDead s current then
-        { s with slot := some execution.turn, owner := some execution, admitted := some execution }
-      else s
+noncomputable def claim (s : ExecutionState) (execution : Execution) : ExecutionState := by
+  classical
+  exact match s.slot with
+    | none => { s with slot := some execution.turn, owner := some execution, admitted := [execution] }
+    | some current =>
+        if executionDead s current then
+          { s with slot := some execution.turn, owner := some execution, admitted := [execution] }
+        else s
 
 /-- `ChatTurnJob` invokes the agent only after that exact queue execution's
 claim returned true. Admission is consumed, so repeated delivery of an
 `agentStarts` event cannot start a second agent. -/
 def startAgent (s : ExecutionState) (execution : Execution) : ExecutionState :=
-  if s.admitted == some execution && s.owner == some execution &&
-      s.slot == some execution.turn && s.running.isNone then
-    { s with admitted := none, running := some execution }
+  if execution ∈ s.admitted then
+    { s with admitted := [], running := execution :: s.running }
   else s
 
 /-- `ChatTurnJob#finalize_turn!`: the exact execution that acquired the slot
 releases it after invocation returns. A duplicate execution that did not win
 the claim can only make its own queue job terminal. -/
 def finish (s : ExecutionState) (execution : Execution) : ExecutionState :=
-  let clearedJobs := { s with jobs := s.jobs.filter (· != execution) }
+  let clearedJobs := { s with
+    jobs := s.jobs.filter (· != execution)
+    admitted := s.admitted.filter (· != execution)
+    running := s.running.filter (· != execution)
+  }
   if clearedJobs.owner == some execution then
-    { clearedJobs with slot := none, owner := none, admitted := none, running := none }
+    { clearedJobs with slot := none, owner := none }
   else clearedJobs
 
 inductive ExecutionEvent
@@ -216,7 +227,7 @@ deriving DecidableEq, Repr
 
 def executionStep (s : ExecutionState) : ExecutionEvent → ExecutionState
   | .jobStarts execution => { s with jobs := execution :: s.jobs }
-  | .claim execution => claim s execution
+  | .claim execution => if execution ∈ s.jobs then claim s execution else s
   | .agentStarts execution => startAgent s execution
   | .finishes execution => finish s execution
   | .semaphoreLapses => s
@@ -225,65 +236,117 @@ def executionRun : ExecutionState → List ExecutionEvent → ExecutionState
   | s, [] => s
   | s, event :: rest => executionRun (executionStep s event) rest
 
-/-- The one optional running execution owns the chat's single slot. -/
+/-- At most one invocation is between successful claim and finish, and every
+such invocation owns the slot and still has its queue execution. -/
 def ExecutionSafe (s : ExecutionState) : Prop :=
-  ∀ execution, s.running = some execution →
-    s.owner = some execution ∧ s.slot = some execution.turn
+  s.admitted.length + s.running.length ≤ 1 ∧
+    ∀ execution, execution ∈ s.admitted ∨ execution ∈ s.running →
+      s.owner = some execution ∧ s.slot = some execution.turn ∧ execution ∈ s.jobs
+
+theorem active_empty_of_slot_none (s : ExecutionState) (safe : ExecutionSafe s)
+    (hslot : s.slot = none) : s.admitted = [] ∧ s.running = [] := by
+  constructor
+  · cases hadmitted : s.admitted with
+    | nil => rfl
+    | cons execution rest =>
+        have owns := safe.2 execution (Or.inl (by simp [hadmitted]))
+        simp [hslot] at owns
+  · cases hrunning : s.running with
+    | nil => rfl
+    | cons execution rest =>
+        have owns := safe.2 execution (Or.inr (by simp [hrunning]))
+        simp [hslot] at owns
+
+theorem active_empty_of_dead (s : ExecutionState) (safe : ExecutionSafe s)
+    (current : TurnId) (hslot : s.slot = some current)
+    (hdead : executionDead s current) : s.admitted = [] ∧ s.running = [] := by
+  constructor
+  · cases hadmitted : s.admitted with
+    | nil => rfl
+    | cons execution rest =>
+        have owns := safe.2 execution (Or.inl (by simp [hadmitted]))
+        have same : execution.turn = current := by simpa [hslot] using owns.2.1.symm
+        exact (hdead.1 ⟨execution, owns.2.2, same⟩).elim
+  · cases hrunning : s.running with
+    | nil => rfl
+    | cons execution rest =>
+        have owns := safe.2 execution (Or.inr (by simp [hrunning]))
+        have same : execution.turn = current := by simpa [hslot] using owns.2.1.symm
+        exact (hdead.2 ⟨execution, by simp [hrunning], same⟩).elim
 
 theorem execution_claim_safe (s : ExecutionState) (execution : Execution)
-    (safe : ExecutionSafe s) : ExecutionSafe (claim s execution) := by
-  intro running hrunning
+    (safe : ExecutionSafe s) (job : execution ∈ s.jobs) : ExecutionSafe (claim s execution) := by
   cases hslot : s.slot with
   | none =>
-      have old : s.running = some running := by
-        rw [claim, hslot] at hrunning
-        exact hrunning
-      have owns := safe running old
-      simp [hslot] at owns
+      obtain ⟨hadmitted, hrunning⟩ := active_empty_of_slot_none s safe hslot
+      simp [claim, hslot, hrunning, ExecutionSafe, job]
   | some current =>
-      by_cases hdead : executionDead s current = true
-      · have old : s.running = some running := by
-          simpa [claim, hslot, hdead] using hrunning
-        have owns := safe running old
-        have same : running.turn = current := by simpa [hslot] using owns.2.symm
-        simp [executionDead, runningForTurn, old, same] at hdead
-      · have hfalse : executionDead s current = false := by
-          cases value : executionDead s current <;> simp_all
-        simpa [claim, hslot, hfalse] using safe running (by
-          simpa [claim, hslot, hfalse] using hrunning)
+      by_cases hdead : executionDead s current
+      · obtain ⟨hadmitted, hrunning⟩ := active_empty_of_dead s safe current hslot hdead
+        simp [claim, hslot, hdead, hrunning, ExecutionSafe, job]
+      · simpa [claim, hslot, hdead] using safe
 
 theorem execution_start_safe (s : ExecutionState) (execution : Execution)
     (safe : ExecutionSafe s) : ExecutionSafe (startAgent s execution) := by
-  intro running hrunning
-  by_cases accepted : (s.admitted == some execution && s.owner == some execution &&
-      s.slot == some execution.turn && s.running.isNone) = true
-  · have accepted' : s.owner = some execution ∧ s.slot = some execution.turn := by
-      simp at accepted
-      exact ⟨accepted.1.1.2, accepted.1.2⟩
-    have same : running = execution := by
-      simpa [startAgent, accepted] using hrunning.symm
-    subst running
-    simpa [startAgent, accepted] using accepted'
-  · have rejected : (s.admitted == some execution && s.owner == some execution &&
-        s.slot == some execution.turn && s.running.isNone) = false := by
-      cases value : (s.admitted == some execution && s.owner == some execution &&
-        s.slot == some execution.turn && s.running.isNone) <;> simp_all
-    simpa [startAgent, rejected] using safe running (by
-      simpa [startAgent, rejected] using hrunning)
+  by_cases admitted : execution ∈ s.admitted
+  · have owns := safe.2 execution (Or.inl admitted)
+    have admittedPositive : 0 < s.admitted.length := List.length_pos_of_mem admitted
+    have bound := safe.1
+    have runningEmpty : s.running = [] := by
+      apply List.eq_nil_of_length_eq_zero
+      omega
+    simp [startAgent, admitted, runningEmpty, ExecutionSafe, owns]
+  · simpa [startAgent, admitted] using safe
 
 theorem execution_finish_safe (s : ExecutionState) (execution : Execution)
     (safe : ExecutionSafe s) : ExecutionSafe (finish s execution) := by
-  intro running hrunning
   by_cases clears : s.owner = some execution
-  · simp [finish, clears] at hrunning
-  · simpa [finish, clears] using safe running (by
-      simpa [finish, clears] using hrunning)
+  · have onlyExecution : ∀ active,
+        active ∈ s.admitted ∨ active ∈ s.running → active = execution := by
+      intro active member
+      have owns := safe.2 active member
+      simpa [clears] using owns.1.symm
+    have admittedCleared : s.admitted.filter (· != execution) = [] := by
+      simp only [List.filter_eq_nil_iff]
+      intro active member
+      simp [onlyExecution active (Or.inl member)]
+    have runningCleared : s.running.filter (· != execution) = [] := by
+      simp only [List.filter_eq_nil_iff]
+      intro active member
+      simp [onlyExecution active (Or.inr member)]
+    simp [finish, clears, admittedCleared, runningCleared, ExecutionSafe]
+  · constructor
+    · have ownerFalse : (s.owner == some execution) = false := by simp [clears]
+      simp only [finish, ownerFalse, Bool.false_eq_true, ↓reduceIte]
+      have admittedBound := List.length_filter_le (fun active => active != execution) s.admitted
+      have runningBound := List.length_filter_le (fun active => active != execution) s.running
+      have bound := safe.1
+      omega
+    · intro active member
+      have oldMember : active ∈ s.admitted ∨ active ∈ s.running := by
+        have ownerFalse : (s.owner == some execution) = false := by simp [clears]
+        simp [finish, ownerFalse] at member
+        exact member.elim (fun left => Or.inl left.1) (fun right => Or.inr right.1)
+      have owns := safe.2 active oldMember
+      have different : active ≠ execution := by
+        intro same
+        subst active
+        exact clears owns.1
+      simpa [finish, clears, different] using owns
 
 theorem execution_step_safe (s : ExecutionState) (event : ExecutionEvent)
     (safe : ExecutionSafe s) : ExecutionSafe (executionStep s event) := by
   cases event with
-  | jobStarts => exact safe
-  | claim id => exact execution_claim_safe s id safe
+  | jobStarts execution =>
+      constructor
+      · exact safe.1
+      · intro active member
+        have owns := safe.2 active member
+        exact ⟨owns.1, owns.2.1, by simp [executionStep, owns.2.2]⟩
+  | claim execution =>
+      by_cases job : execution ∈ s.jobs
+      · simpa [executionStep, job] using execution_claim_safe s execution safe job
+      · simpa [executionStep, job] using safe
   | agentStarts id => exact execution_start_safe s id safe
   | finishes id => exact execution_finish_safe s id safe
   | semaphoreLapses => exact safe
@@ -298,25 +361,24 @@ theorem execution_schedule_safe (initial : ExecutionState)
   | cons event rest ih =>
       exact ih (executionStep initial event) (execution_step_safe initial event safe)
 
-def emptyExecution : ExecutionState := ⟨none, none, [], none, none⟩
+def emptyExecution : ExecutionState := ⟨none, none, [], [], []⟩
 
 /-- Every schedule from the real protocol's empty starting state is safe. -/
 theorem every_execution_schedule_safe (schedule : List ExecutionEvent) :
     ExecutionSafe (executionRun emptyExecution schedule) := by
   exact execution_schedule_safe emptyExecution schedule (by simp [ExecutionSafe, emptyExecution])
 
-/-- Optional running state gives the cardinality property directly, including
-distinct queue executions that deliver the same message. -/
-theorem at_most_one_running (s : ExecutionState) (a b : Execution)
-    (ha : s.running = some a) (hb : s.running = some b) : a = b := by
-  rw [ha] at hb
-  exact Option.some.inj hb
+/-- The proved protocol invariant bounds the concrete running-execution list. -/
+theorem at_most_one_running (s : ExecutionState) (safe : ExecutionSafe s) :
+    s.running.length ≤ 1 := by
+  have bound := safe.1
+  omega
 
 /-- The headline property for every finite execution schedule. -/
 theorem every_schedule_at_most_one_running (schedule : List ExecutionEvent)
-    (a b : Execution) (ha : (executionRun emptyExecution schedule).running = some a)
-    (hb : (executionRun emptyExecution schedule).running = some b) : a = b := by
-  exact at_most_one_running _ a b ha hb
+    : (executionRun emptyExecution schedule).running.length ≤ 1 := by
+  exact at_most_one_running _ (every_execution_schedule_safe schedule)
 
+end
 end ChatTurns
 end SyrusModel
