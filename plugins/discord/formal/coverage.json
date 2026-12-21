@@ -3,10 +3,27 @@
     {
       "id": "discord",
       "title": "Discord",
-      "summary": "Long replies split into deliverable chunks without losing text."
+      "summary": "Inbound replay starts at most one turn, and long replies split without losing text."
     }
   ],
   "items": [
+    {
+      "id": "discord-inbound-replay-once",
+      "area": "discord",
+      "title": "Each inbound Discord message starts at most one turn across Gateway replays",
+      "kind": "property",
+      "issue_kinds": [],
+      "classifiers": [],
+      "class": "a",
+      "safety_or_liveness": "safety",
+      "producer": "",
+      "prod_applied": 0,
+      "prod_skipped": 0,
+      "simulator": [],
+      "status": "done",
+      "done_by": "InboundReplay",
+      "notes": "one_turn_per_message proves exactly one receipt, message, and turn across all 20 order-preserving interleavings of two deliveries of the same eligible MESSAGE_CREATE dispatch. The conformance spec forces two real GatewayConnectionJob handlers through the shared InboundMessageRouter receipt boundary on separate database connections. Core receipt uniqueness and locking are reused from the protocol already modelled for Telegram."
+    },
     {
       "id": "discord-split",
       "area": "discord",
