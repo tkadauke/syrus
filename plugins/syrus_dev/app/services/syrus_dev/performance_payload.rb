@@ -6,8 +6,8 @@ module SyrusDev
       @params = params
     end
 
-    def as_json(*)
-      raw_events = filtered_events(Syrus::Host::PerformanceLogging::Store.recent(limit: limit))
+    def as_json(*, raw_events: nil)
+      raw_events = filtered_events(raw_events || recent_events)
       current_events = raw_events.select { |event| event["app_revision"] == current_revision }
       events = revision_scope == "all" ? raw_events : current_events
       summaries = summaries_payload(events)
@@ -27,8 +27,8 @@ module SyrusDev
       }
     end
 
-    def events_json
-      raw_events = Syrus::Host::PerformanceLogging::Store.recent(limit: limit)
+    def events_json(raw_events: nil)
+      raw_events ||= recent_events
       matched_events = filtered_events(raw_events)
       request_ids = matched_events.filter_map { |event| event["request_id"].presence }.to_set
       related_events = raw_events.select { |event| request_ids.include?(event["request_id"]) }
@@ -40,6 +40,10 @@ module SyrusDev
     private
 
     attr_reader :params
+
+    def recent_events
+      Syrus::Host::PerformanceLogging::Store.recent(limit: limit)
+    end
 
     def limit
       raw = Integer(params[:limit], exception: false) || DEFAULT_LIMIT
