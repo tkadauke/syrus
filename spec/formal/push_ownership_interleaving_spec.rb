@@ -26,7 +26,8 @@ RSpec.describe "Push ownership interleavings", :ci_only do
   end
 
   it "keeps a Coding Mode claim live until the claimed branch push finishes" do
-    events = Queue.new
+    mutation_attempted = Queue.new
+    mutation_completed = Queue.new
 
     run_concurrent_writers([
       ->(barrier) {
@@ -34,22 +35,25 @@ RSpec.describe "Push ownership interleavings", :ci_only do
         workspace.instance_variable_set(:@chat_session, ChatSession.find(@chat_session.id))
         workspace.send(:with_chat_push_ownership!, @repository, @branch) do
           barrier.wait(:claim_checked)
-          events << :push_finished
+          expect_writer_blocked!(mutation_attempted, mutation_completed)
         end
       },
       ->(barrier) {
         barrier.wait(:claim_checked)
-        Job.find(@job.id).update!(linked_chat_id: nil, state: "implemented")
-        events << :claim_released
+        job = Job.find(@job.id)
+        mutation_attempted << true
+        job.update!(linked_chat_id: nil, state: "implemented")
+        mutation_completed << :claim_released
       }
     ])
 
-    expect(2.times.map { events.pop }).to eq(%i[push_finished claim_released])
+    expect(mutation_completed.pop(true)).to eq(:claim_released)
     expect(@job.reload).to have_attributes(linked_chat_id: nil, state: "implemented")
   end
 
   it "keeps the chat's recorded branch stable until its branch push finishes" do
-    events = Queue.new
+    mutation_attempted = Queue.new
+    mutation_completed = Queue.new
 
     run_concurrent_writers([
       ->(barrier) {
@@ -57,23 +61,27 @@ RSpec.describe "Push ownership interleavings", :ci_only do
         workspace.instance_variable_set(:@chat_session, ChatSession.find(@chat_session.id))
         workspace.send(:with_chat_push_ownership!, @repository, @branch) do
           barrier.wait(:branch_checked)
-          events << :push_finished
+          expect_writer_blocked!(mutation_attempted, mutation_completed)
         end
       },
       ->(barrier) {
         barrier.wait(:branch_checked)
-        ChatSession.find(@chat_session.id).update!(coding_checkout_branch: "syrus/issue-43-next")
-        events << :branch_reassigned
+        chat_session = ChatSession.find(@chat_session.id)
+        mutation_attempted << true
+        chat_session.update!(coding_checkout_branch: "syrus/issue-43-next")
+        mutation_completed << :branch_reassigned
       }
     ])
 
-    expect(2.times.map { events.pop }).to eq(%i[push_finished branch_reassigned])
+    expect(mutation_completed.pop(true)).to eq(:branch_reassigned)
     expect(@chat_session.reload.coding_checkout_branch).to eq("syrus/issue-43-next")
   end
 
   it "keeps the default-branch classification stable until the branch push finishes" do
-    events = Queue.new
+    mutation_attempted = Queue.new
+    mutation_completed = Queue.new
     branch = @branch
+    assert_blocked = -> { expect_writer_blocked!(mutation_attempted, mutation_completed) }
     workspace_class = Class.new(ChatWorkspace)
     workspace_class.define_singleton_method(:git_value) { |_path, *_args| branch }
     workspace_class.define_singleton_method(:uncommitted_changes?) { |_path| false }
@@ -86,7 +94,7 @@ RSpec.describe "Push ownership interleavings", :ci_only do
             "#{branch}\n"
           elsif args.first == "push"
             barrier.wait(:default_checked)
-            events << :push_finished
+            assert_blocked.call
             ""
           else
             ""
@@ -103,13 +111,20 @@ RSpec.describe "Push ownership interleavings", :ci_only do
       },
       ->(barrier) {
         barrier.wait(:default_checked)
-        Repository.find(@repository.id).update!(default_branch: @branch)
-        events << :default_reassigned
+        repository = Repository.find(@repository.id)
+        mutation_attempted << true
+        repository.update!(default_branch: @branch)
+        mutation_completed << :default_reassigned
       }
     ])
 
-    expect(2.times.map { events.pop }).to eq(%i[push_finished default_reassigned])
+    expect(mutation_completed.pop(true)).to eq(:default_reassigned)
     expect(@repository.reload.default_branch).to eq(@branch)
+  end
+
+  def expect_writer_blocked!(attempted, completed)
+    attempted.pop
+    expect { Timeout.timeout(0.2) { completed.pop } }.to raise_error(Timeout::Error)
   end
 
   def mysql?
