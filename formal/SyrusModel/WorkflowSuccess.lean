@@ -20,7 +20,7 @@ publication method.
 namespace SyrusModel
 namespace WorkflowSuccess
 
-inductive State | succeeded | failed | cancelled | other
+inductive State | succeeded | failed | cancelled | skipped | other
   deriving DecidableEq, Repr
 
 structure Step where
@@ -41,8 +41,11 @@ def disallowedFailure (steps : List Step) : Bool :=
   steps.any fun s =>
     latestRelevant? s && s.state == .failed && !s.advancesOnFailure && !s.handledByTryBranch
 
+def terminalRelevant? (s : Step) : Bool :=
+  latestRelevant? s && (s.state != .skipped || s.advancesOnFailure)
+
 def terminalStep (steps : List Step) : Option Step :=
-  (steps.reverse.find? latestRelevant?)
+  steps.reverse.find? terminalRelevant?
 
 inductive Outcome | succeeded | failed | unfinished
   deriving DecidableEq, Repr
@@ -54,6 +57,7 @@ def terminalOutcomeBefore (steps : List Step) : Outcome :=
   else match terminalStep steps with
     | some s => match s.state with
       | .succeeded => .succeeded
+      | .skipped => if s.advancesOnFailure then .succeeded else .unfinished
       | .failed | .cancelled => .failed
       | .other => .unfinished
     | none => .unfinished
@@ -80,21 +84,24 @@ def beforeCounterexample : List Step :=
 theorem before_default_failure_succeeds :
     terminalOutcomeBefore beforeCounterexample = .succeeded := by decide
 
-/-- A Workflow that succeeds has a succeeded last non-superseded Step, clear
-retry barriers, and no non-superseded failed Step for which both the kind
-policy and a materialized Try branch refuse continuation. This holds for lists
-of every length and all input facts. -/
+/-- A Workflow that succeeds has a semantically successful last relevant Step
+(succeeded, or skipped under an advancing kind policy), clear retry barriers,
+and no non-superseded failed Step for which both the kind policy and a
+materialized Try branch refuse continuation. This holds for lists of every
+length and all input facts. -/
 theorem success_requires_safe_descendants
     (live publication may : Bool) (steps : List Step)
     (h : finish live publication may steps = .succeed) :
     unclearedBarrier steps = false ∧
     disallowedFailure steps = false ∧
-    (terminalStep steps).map (·.state) = some .succeeded := by
+    (terminalStep steps).map (fun s => s.state == .succeeded || (s.state == .skipped && s.advancesOnFailure)) = some true := by
   cases live <;> cases publication <;> cases may <;>
     cases hb : unclearedBarrier steps <;> cases hd : disallowedFailure steps <;>
       cases ht : terminalStep steps with
       | none => simp_all [finish, terminalOutcome, terminalOutcomeBefore]
-      | some s => cases hs : s.state <;> simp_all [finish, terminalOutcome, terminalOutcomeBefore]
+      | some s =>
+          cases hs : s.state <;> cases ha : s.advancesOnFailure <;>
+            simp_all [finish, terminalOutcome, terminalOutcomeBefore]
 
 end WorkflowSuccess
 end SyrusModel

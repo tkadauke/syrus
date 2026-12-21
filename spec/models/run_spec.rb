@@ -974,6 +974,7 @@ RSpec.describe Run, :ci_only do
     it "routes to the pod's resume queue when the recorded worker is live" do
       workflow.update_column(:worker_hostname, "syrus-worker-1")
       fresh_worker!("syrus-worker-1")
+      live_worker_queue!("resume-syrus-worker-1")
 
       clear_enqueued_jobs
       expect { run.reenqueue! }.to have_enqueued_job(RunJob).on_queue("resume-syrus-worker-1")
