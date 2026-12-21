@@ -1,6 +1,7 @@
 import SyrusModel.AccountAdmission
 import SyrusModel.Agreement
 import SyrusModel.AnswerResume
+import SyrusModel.AppApiInvocationScope
 import SyrusModel.ApprovalDelegation
 import SyrusModel.ApprovalEffectBacking
 import SyrusModel.ApprovalPaths
@@ -90,6 +91,7 @@ import SyrusModel.MaintenanceBatchChain
 import SyrusModel.MemberLandingCleanup
 import SyrusModel.MergeExclusion
 import SyrusModel.MergeFence
+import SyrusModel.Oracle.AppApiInvocationScope
 import SyrusModel.Oracle.BackfillD
 import SyrusModel.Oracle.BackfillE
 import SyrusModel.Oracle.BackfillF
