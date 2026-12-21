@@ -19,7 +19,7 @@ models:
   - path: app/models/concerns/broadcasts_job_progress.rb
     owner: BroadcastsJobProgress
     method: landing_lane_recipients
-    sha: 08f76a4ae93a1508
+    sha: 24af22ebb269c60b
   - path: app/policies/repository_policy.rb
     owner: Scope
     method: resolve
