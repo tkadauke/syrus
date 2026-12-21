@@ -1,0 +1,19 @@
+models:
+- model: CliSafety.lean
+  mirrors:
+  - path: cli/pkg/api/client.go
+    function: newRequest
+    sha: ca96c2662fdcd1e9
+  - path: cli/internal/config/credentials.go
+    function: validProfileName
+    sha: f1e4130cd12ac473
+  - path: cli/internal/config/credentials.go
+    function: DefaultCredentialsPath
+    sha: 0dbfad06c1a72ca3
+  conformance:
+    mode: fixture
+    oracle: cli_safety
+    spec: cli/internal/config/formal_conformance_test.go
+    domain: Token-origin cases cover relative, absolute, and scheme-relative paths.
+      Profile-path cases cover the empty default, valid ASCII names, traversal and
+      separators, whitespace, and non-ASCII input.

@@ -44,7 +44,8 @@ RSpec.describe Steps::PreflightGraderCollect do
       state: state,
       details: {
         "name" => name,
-        "required" => required
+        "required" => required,
+        "source_sha" => `git -C #{@ws_path} rev-parse HEAD`.strip
       }.merge(details)
     )
   end
@@ -90,7 +91,7 @@ RSpec.describe Steps::PreflightGraderCollect do
     it "sets the preflight_passed workflow artifact" do
       handler.call
 
-      expect(workflow.reload.artifact("preflight_passed")).to be true
+      expect(workflow.reload.artifact("preflight_passed")).to eq(`git -C #{@ws_path} rev-parse HEAD`.strip)
     end
 
     it "skips all downstream steps" do
@@ -122,7 +123,7 @@ RSpec.describe Steps::PreflightGraderCollect do
 
       handler.call
 
-      expect(workflow.reload.artifact("preflight_passed")).to be true
+      expect(workflow.reload.artifact("preflight_passed")).to eq(`git -C #{@ws_path} rev-parse HEAD`.strip)
     end
 
     it "logs a message indicating preflight passed" do
@@ -246,6 +247,7 @@ RSpec.describe Steps::PreflightGraderCollect do
           "log_bytes" => 2048,
           "junit_output" => "tmp/junit.xml",
           "failed_tests" => [ "spec/models/foo_spec.rb[1:1]" ],
+          "source_sha" => `git -C #{@ws_path} rev-parse HEAD`.strip,
           "step_id" => grader.id,
           "run_id" => grader_run.id,
           "output" => "expected: true\n     got: false\n"
@@ -353,7 +355,7 @@ RSpec.describe Steps::PreflightGraderCollect do
       allow(replacement_handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, path: @ws_path))
       replacement_handler.call
 
-      expect(workflow.reload.artifact("preflight_passed")).to be true
+      expect(workflow.reload.artifact("preflight_passed")).to eq(`git -C #{@ws_path} rev-parse HEAD`.strip)
     end
 
     it "does not retry past the budget; exhausted retries are inconclusive and never reach the agent" do
@@ -423,10 +425,22 @@ RSpec.describe Steps::PreflightGraderCollect do
       create_preflight_grader(name: "optional", required: false, state: "failed")
     end
 
-    it "sets preflight_passed since no required graders failed" do
+    it "passes because every required grader ran and succeeded" do
       handler.call
 
-      expect(workflow.reload.artifact("preflight_passed")).to be true
+      expect(workflow.reload.artifact("preflight_passed")).to eq(`git -C #{@ws_path} rev-parse HEAD`.strip)
+    end
+  end
+
+
+  context "when the preflight contains only optional graders" do
+    it "does not treat the vacuous required set as proof that main is healthy" do
+      create_preflight_grader(name: "optional", required: false, state: "succeeded")
+
+      handler.call
+
+      expect(workflow.reload.artifact("preflight_passed")).to be_nil
+      expect(run.reload.job_logs.pluck(:chunk).join).to include("no required preflight graders ran")
     end
   end
 end

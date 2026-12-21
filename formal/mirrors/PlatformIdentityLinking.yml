@@ -1,0 +1,26 @@
+models:
+- model: PlatformIdentityLinking.lean
+  conformance:
+    mode: fixture
+    oracle: platform_identity_linking
+    spec: spec/formal/platform_identity_linking_conformance_spec.rb
+    domain: 'One signed token and one identity selected by (platform, external_id),
+      with arbitrary user and platform identifiers and every finite schedule of consume
+      attempts. Cryptographic forgery, verifier/cache/database failure, and nonce
+      collisions are outside the model; none creates a link in Ruby. The fixture covers
+      fresh and spent tokens, matching and different platforms, an absent identity,
+      the same owner, and another owner. Concurrency is represented by every serialization:
+      User#with_lock and the atomic cache delete serialize consumers for one token user.'
+  mirrors:
+  - path: app/services/platform_identity_linking.rb
+    owner: PlatformIdentityLinking
+    method: generate
+    sha: d9938308484c4bee
+  - path: app/services/platform_identity_linking.rb
+    owner: PlatformIdentityLinking
+    method: consume
+    sha: 46226b82d45f3bf7
+  - path: app/services/platform_identity_linking.rb
+    owner: PlatformIdentityLinking
+    method: cache_key
+    sha: 8f8359af7e2130ca

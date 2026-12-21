@@ -16,7 +16,8 @@ module WorkflowOutcomeOverrides
       override = applicable_override
       return false unless override
 
-      override.consume!(override.fingerprint)
+      return false unless override.consume!(override.fingerprint)
+
       grader_step.update!(details: details.merge(
         "outcome_override" => {
           "id" => override.id, "effective_outcome" => "accepted_failure",
@@ -93,7 +94,8 @@ module WorkflowOutcomeOverrides
 
     def invalidate_stale_overrides!
       WorkflowOutcomeOverride.where(
-        job_id: workflow.job_id, gate_kind: gate_kind, gate_identity: gate_identity,
+        job_id: workflow.job_id, workflow_id: workflow.id,
+        gate_kind: gate_kind, gate_identity: gate_identity,
         consumed_at: nil, invalidation_cause: nil
       ).find_each do |override|
         next if override.fingerprint.digest == current_fingerprint.digest

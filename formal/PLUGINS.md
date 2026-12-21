@@ -33,6 +33,10 @@ plugins/<name>/formal/
   fixtures/            conformance fixtures, if the plugin has any
 ```
 
+Plugin packages still carrying the legacy aggregate `coverage.json` remain
+discoverable while they migrate, but new coverage items belong in independent
+`coverage/items/<item-id>.json` files.
+
 What makes this deletable:
 
 - **Dependencies follow the plugin graph.** A plugin package may
@@ -53,7 +57,9 @@ What makes this deletable:
   `coverage.json` until migrated, but additions use
   `coverage/items/<item-id>.json`, matching the core registry layout.
 - **Mirror paths stay inside the owner.** A plugin's `mirrors/*.yml` files list
-  paths relative to the plugin root and may not leave it. Core
+  paths relative to the plugin root and may not leave it. A plugin model may
+  mirror a core decision it consumes with an explicit `scope: core`; the
+  manifest and model still disappear with the plugin. Core
   core `formal/mirrors/*.yml` may not name anything under `plugins/`. A plugin model
   that depends on a core method states the assumption in prose and relies on
   the core model that mirrors it.

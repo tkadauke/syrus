@@ -1,0 +1,40 @@
+models:
+- model: OutcomeOverrideOnce.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/outcome_override_once_spec.rb
+    domain: >-
+      Arbitrary finite schedules of atomic record, consume, grader-apply,
+      review-apply, active-review-reconcile, and invalidation transitions over
+      unbounded fingerprint and Workflow identifiers. Row locks serialize
+      lifecycle transitions, consumers apply only when they win the
+      pending-to-consumed transition, the unique fingerprint index serializes
+      recording, and review reconciliation is transactional. Fingerprint
+      digests are assumed collision-free identities for their bound fields. Payloads,
+      timestamps, telemetry, permissions, failure classification, database
+      errors and transaction rollback are outside the safety property.
+  mirrors:
+  - path: app/models/workflow_outcome_override.rb
+    owner: WorkflowOutcomeOverride
+    method: consume!
+    sha: 1edf20b6520cbe48
+  - path: app/models/workflow_outcome_override.rb
+    owner: WorkflowOutcomeOverride
+    method: invalidate!
+    sha: c94ea49bd2e16d70
+  - path: app/services/workflow_outcome_overrides/grader_result.rb
+    owner: GraderResult
+    method: apply!
+    sha: 8d7df7b4f9a7a053
+  - path: app/services/workflow_outcome_overrides/review_verdict.rb
+    owner: ReviewVerdict
+    method: apply!
+    sha: b1e732b6d46a2851
+  - path: app/services/workflow_outcome_overrides/recorder.rb
+    owner: Recorder
+    method: call
+    sha: 2f4c821be3bd4bbd
+  - path: app/services/workflow_outcome_overrides/resumers/review.rb
+    owner: Review
+    method: reconcile_active_loop!
+    sha: 6cf39323269cdd49

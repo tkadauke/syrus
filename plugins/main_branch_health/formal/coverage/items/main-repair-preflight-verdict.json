@@ -1,0 +1,17 @@
+{
+  "id": "main-repair-preflight-verdict",
+  "area": "main-branch-health",
+  "title": "Main is healthy only from complete current-HEAD preflight evidence",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PreflightVerdict",
+  "notes": "healthy_only_from_current_complete_evidence proves for grader lists of any length that healthy requires at least one required grader, every required grader succeeded, complete nonblank and unanimous source-SHA evidence, and evidence bound to the current HEAD. exhausted_infrastructure_never_passes proves the retry-budget boundary for every attempt at or above the budget. The fixture exercises the real collector and completion hook, including missing and disagreeing grader SHAs. before_optional_only_passed and before_stale_head_was_healthy retain the two unfixed counterexamples."
+}

@@ -725,6 +725,10 @@ class WorkflowWorkspace
             "which is not on #{@repository.slug}"
     elsif restore_durable_workflow_progress!
       return
+    elsif published_job_branch_required?
+      raise WorkflowProgressUnavailable,
+            "Workflow ##{@workflow.id} must start from published branch '#{@branch_name}', " \
+            "which is not on #{@repository.slug}; refusing to substitute the base branch"
     elsif base_on_upstream_default?
       # New branch based on the upstream's default tip, not the fork's default.
       @git.run("checkout", "-b", @branch_name, base_ref, chdir: path.to_s)
@@ -937,6 +941,14 @@ class WorkflowWorkspace
     @git.run("switch", "-C", @branch_name, "FETCH_HEAD", chdir: path.to_s)
     notify("rebuilt #{@branch_name} from #{point.ref} at #{point.sha.first(12)} (#{point.source}); the branch is not published yet")
     true
+  end
+
+  # Once a pull request exists, its published head is the source contract for
+  # every later Workflow. The initial Workflow creates its branch from the
+  # base, but a follow-up must never do that when GitHub no longer exposes the
+  # branch: it would silently review or repair a different tree.
+  def published_job_branch_required?
+    @job.pr_number.present? && @job.branch_name.present? && @branch_name == @job.branch_name
   end
 
   # Pins the exact parent head a stacked Job's workspace was prepared from, so

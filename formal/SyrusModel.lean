@@ -29,12 +29,14 @@ import SyrusModel.CheckoutHooks
 import SyrusModel.CheckpointLineage
 import SyrusModel.CiRepairAdmission
 import SyrusModel.CliCollisions
+import SyrusModel.CliSafety
 import SyrusModel.ClosedIntent
 import SyrusModel.ClosureRename
 import SyrusModel.Counterexamples
 import SyrusModel.DispatchOrder
 import SyrusModel.EdgeReadiness
 import SyrusModel.EffectHealth
+import SyrusModel.EmergencyLand
 import SyrusModel.EnablementRead
 import SyrusModel.EntityMerge
 import SyrusModel.EpicAtomicLanding
@@ -109,6 +111,7 @@ import SyrusModel.Oracle.BackfillP
 import SyrusModel.Oracle.BackfillQ
 import SyrusModel.Oracle.BackfillR
 import SyrusModel.Oracle.BackfillS
+import SyrusModel.Oracle.BackfillT
 import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Examples
 import SyrusModel.Oracle.Gates
@@ -119,9 +122,11 @@ import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
+import SyrusModel.OutcomeOverrideOnce
 import SyrusModel.PasswordReset
 import SyrusModel.PendingActionOnce
 import SyrusModel.PinnedDeferralBudget
+import SyrusModel.PlatformIdentityLinking
 import SyrusModel.PluginClosure
 import SyrusModel.PluginDeletion
 import SyrusModel.PluginDisableRecovery
@@ -178,4 +183,5 @@ import SyrusModel.WakeupChain
 import SyrusModel.WatchdogStop
 import SyrusModel.WorkUnits
 import SyrusModel.WorkerEvidence
+import SyrusModel.WorkspaceCheckoutSource
 import SyrusModel.WorkspaceLoss

@@ -1,0 +1,17 @@
+{
+  "id": "outcome-override-once",
+  "area": "review-barrier",
+  "title": "Outcome overrides are recorded once and applied once to exact evidence",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "concurrent outcome-override recording and gate application",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "OutcomeOverrideOnce.lean · outcome_override_once_spec",
+  "notes": "For every arbitrary finite schedule over unbounded fingerprint and Workflow identifiers, every application remains bound to the recorded Workflow and exact fingerprint, every consumed row is unavailable to later applications, invalidation is Workflow-scoped, and one fingerprint addresses one database row. Atomic row-lock and transaction boundaries plus the unique fingerprint index are checked by the interleaving conformance spec. The digest is assumed collision-free for its fields; payloads, timestamps, telemetry, permissions, failure classification, database failures and rollback are outside the property. The model retains counterexamples for the former non-unique recorder, consumed-row reuse, and cross-Workflow invalidation behaviors."
+}

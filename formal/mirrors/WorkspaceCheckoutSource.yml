@@ -1,0 +1,122 @@
+models:
+- model: WorkspaceCheckoutSource.lean
+  conformance:
+    mode: fixture
+    oracle: workspace_checkout_source
+    spec: spec/formal/workspace_checkout_source_conformance_spec.rb
+    domain: >-
+      Pinned mutable Workflow workspaces for fresh issue work, published-branch
+      follow-ups, checkpoint resumes, prior mutation recovery, and merge-train
+      integration branches. The fixture covers eleven precedence, overlap,
+      and unavailable cases. Git/ref and database availability are abstracted to truthful
+      booleans; source-identity premises mean that an existing workspace or
+      checkpoint resolves to the exact caller-required tree. Local-source work,
+      immutable grader checkouts, external PRs,
+      visual-diff/deploy/main snapshots, transport failures, and corrupt
+      checkouts are outside the domain. The safety theorem is unbounded over
+      every Boolean input satisfying the caller-coherence premise.
+  mirrors:
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: initialize
+    sha: 81da43b08ae71665
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: setup_locked
+    sha: 393619e2e2baccf2
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: verify_required_branch!
+    sha: 4dd570e4f67483d6
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: current_branch_name
+    sha: cf6a23e561eb9634
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: local_branch_exists?
+    sha: 8bfe44a1b33a7f30
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: git_operation_in_progress?
+    sha: 6f846628f1e6cabd
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: validate_clone_checkout_branch!
+    sha: ad53559734ae1b7d
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: remote_branch_exists?
+    sha: 879ac590351ea5c4
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: finish_remote_clone_checkout!
+    sha: 16a61d24601c887f
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: clone_checkout_branch
+    sha: 33c974cfa52fb18a
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: checkpoint_ref
+    sha: cc45ce8a56096ff7
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: published_job_branch_required?
+    sha: b6f7f3e37cf45079
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: restore_durable_workflow_progress!
+    sha: d23a301fd79036b0
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: ensure_required_branch_tip!
+    sha: 5349adbc7da987af
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: required_branch_expected_sha
+    sha: 206c4daa78f57ca5
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: required_branch_merge_train
+    sha: 1bc8e7ccbc58f4fe
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: restore_required_branch_expected_sha!
+    sha: 903cce6c2673acb0
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: git_object_present?
+    sha: f2d8547ee0c7ac7a
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: head_sha
+    sha: 7f96c47a0dc2c6d5
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: required_branch_checkpoint_for
+    sha: 3bec667eb2bf0776
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: remote_branch_sha
+    sha: 970b3e5931d0840c
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: remote_ref_sha
+    sha: fa9c6d602e8e51ff
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: ls_remote_ref_sha
+    sha: ea4a6bc42a172b5f
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: parse_ls_remote_ref_line
+    sha: e88fa421554fab3b
+  - path: app/services/steps/merge_train_build.rb
+    owner: MergeTrainBuild
+    method: publish_integration_branch!
+    sha: 94c34ca9da029eae
+  - path: app/services/step_workspace.rb
+    owner: StepWorkspace
+    method: self.for
+    sha: 36ef7ce8f61a1794

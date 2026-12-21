@@ -9,6 +9,7 @@ import SyrusModel.ReviewBarrier
 import SyrusModel.ReadySet
 import SyrusModel.PluginDeletion
 import SyrusModel.PluginRemoval
+import SyrusModel.PlatformIdentityLinking
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
@@ -18,6 +19,8 @@ import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
 import SyrusModel.RecoveryEffectSafety
 import SyrusModel.RepositoryRoles
+import SyrusModel.WorkspaceCheckoutSource
+import SyrusModel.EmergencyLand
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -34,6 +37,59 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+def workspaceRequirementTable : List (WorkspaceCheckoutSource.Requirement × String) :=
+  [(.fresh, "fresh"), (.followUp, "follow_up"), (.checkpoint, "checkpoint"),
+   (.recovery, "recovery"),
+   (.integration, "integration")]
+instance : ToJson WorkspaceCheckoutSource.Requirement := ⟨enumToJson workspaceRequirementTable⟩
+instance : FromJson WorkspaceCheckoutSource.Requirement :=
+  ⟨enumFromJson "workspace requirement" workspaceRequirementTable⟩
+
+def workspaceSourceTable : List (WorkspaceCheckoutSource.Source × String) :=
+  [(.priorWorkspace, "prior_workspace"), (.requiredBranch, "required_branch"),
+   (.checkpoint, "checkpoint"), (.publishedBranch, "published_branch"),
+   (.durableProgress, "durable_progress"), (.base, "base"), (.unavailable, "unavailable")]
+instance : ToJson WorkspaceCheckoutSource.Source := ⟨enumToJson workspaceSourceTable⟩
+instance : FromJson WorkspaceCheckoutSource.Source :=
+  ⟨enumFromJson "workspace source" workspaceSourceTable⟩
+
+structure WorkspaceCheckoutSourceInput where
+  requirement : WorkspaceCheckoutSource.Requirement
+  workspace_present : Bool
+  workspace_matches : Bool
+  required_declared : Bool
+  required_available : Bool
+  checkpoint_present : Bool
+  checkpoint_matches : Bool
+  published_required : Bool
+  published_available : Bool
+  prior_mutation : Bool
+  durable_available : Bool
+  durable_matches : Bool
+  deriving ToJson, FromJson
+
+structure WorkspaceCheckoutSourceOutput where
+  source : WorkspaceCheckoutSource.Source
+  deriving ToJson, FromJson
+
+def workspaceCheckoutSource : Model :=
+  Model.ofFn "workspace_checkout_source" .fixture
+    (fun (i : WorkspaceCheckoutSourceInput) =>
+      ({ source := WorkspaceCheckoutSource.select i.workspace_present i.required_declared
+          i.required_available i.checkpoint_present i.published_required i.published_available
+          i.prior_mutation i.durable_available } : WorkspaceCheckoutSourceOutput))
+    [ ⟨.fresh, true, true, false, false, false, true, false, false, false, false, true⟩,
+      ⟨.fresh, false, true, false, false, false, true, false, false, false, false, true⟩,
+      ⟨.followUp, false, true, false, false, false, true, true, true, false, false, true⟩,
+      ⟨.followUp, false, true, false, false, false, true, true, false, false, false, true⟩,
+      ⟨.checkpoint, false, true, false, false, true, true, false, false, true, true, true⟩,
+      ⟨.integration, false, true, true, true, false, true, true, true, false, false, true⟩,
+      ⟨.integration, false, true, true, true, true, true, true, true, false, false, true⟩,
+      ⟨.integration, false, true, true, false, true, true, true, true, false, false, true⟩,
+      ⟨.integration, false, true, true, false, false, true, true, true, false, false, true⟩,
+      ⟨.recovery, false, true, false, false, false, true, false, false, true, true, true⟩,
+      ⟨.recovery, false, true, false, false, false, true, false, false, true, false, true⟩ ]
 
 def graderBaseEvidenceTable : List (GraderFailureAcceptance.BaseEvidence × String) :=
   [(.none, "none"), (.fullCommandFailed, "full_command_failed"),
@@ -174,6 +230,33 @@ def recoveryEffectSafety : Model :=
       bools.map fun preservedMergeTrain =>
         ⟨semantics, automatic, inPlace, policyInPlace, policyRecovery, action, retryable, kindAllowsInPlace,
           preservedMergeTrain⟩)
+/-! ## `platform_identity_linking`: `PlatformIdentityLinking.consume` -/
+
+structure PlatformIdentityLinkingInput where
+  fresh_before : Bool
+  matching_platform : Bool
+  /-- 0 absent, 1 token user, 2 another user. -/
+  owner_before : Nat
+  deriving ToJson, FromJson
+
+structure PlatformIdentityLinkingOutput where
+  outcome : String
+  fresh_after : Bool
+  owner_after : Nat
+  deriving ToJson, FromJson
+
+def platformIdentityLinking : Model :=
+  Model.ofFn "platform_identity_linking" .fixture
+    (fun (i : PlatformIdentityLinkingInput) =>
+      let token : PlatformIdentityLinking.Token := ⟨1, 10, i.fresh_before⟩
+      let owner := if i.owner_before = 0 then none else some i.owner_before
+      let (state, outcome) := PlatformIdentityLinking.consume ⟨token, owner⟩ ⟨if i.matching_platform then 10 else 20⟩
+      ({ outcome := match outcome with
+          | .linked => "linked" | .alreadyLinked => "already_linked" | .invalid => "invalid"
+         fresh_after := state.token.fresh
+         owner_after := state.owner.getD 0 } : PlatformIdentityLinkingOutput))
+    ([true, false].flatMap fun fresh => [true, false].flatMap fun matching =>
+      [0, 1, 2].map fun owner => ⟨fresh, matching, owner⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -628,6 +711,13 @@ def graderEvidenceTable : List (GraderCollectEvidence.Evidence × String) :=
 instance : ToJson GraderCollectEvidence.Evidence := ⟨enumToJson graderEvidenceTable⟩
 instance : FromJson GraderCollectEvidence.Evidence := ⟨enumFromJson "grader evidence" graderEvidenceTable⟩
 
+def emergencyPostEventTable : List (EmergencyLand.PostMergeEvent × String) :=
+  [(.mergeLockCleanupFailure, "merge_lock_cleanup_failure"),
+   (.auditFailure, "audit_failure"), (.confirmationFailure, "confirmation_failure"),
+   (.reportingFailure, "reporting_failure")]
+instance : ToJson EmergencyLand.PostMergeEvent := ⟨enumToJson emergencyPostEventTable⟩
+instance : FromJson EmergencyLand.PostMergeEvent := ⟨enumFromJson "post-merge event" emergencyPostEventTable⟩
+
 structure RuntimeResultFenceInput where
   opened_operation : Option Nat
   current_operation : Option Nat
@@ -677,6 +767,45 @@ def graderCollectEvidence : Model :=
       ({ passes := v.passes, writes_manifest := v.writesManifest,
          overrides_consumed := v.overridesConsumed } : GraderCollectOutput))
     (plans.flatMap fun plan => [false, true].map fun ci => ⟨plan, ci⟩)
+
+/-! ## `emergency_land`: pending action -> confirmation job -> lander -/
+
+structure EmergencyLandInput where
+  direct : Bool
+  captured_matches : Bool
+  current_matches : Bool
+  ready : Bool
+  github_merged : Bool
+  post_merge_event : Option EmergencyLand.PostMergeEvent
+  deriving ToJson, FromJson
+
+structure EmergencyLandOutput where
+  pending_sha : Nat
+  merge_attempted : Bool
+  merge_sha : Option Nat
+  merged : Bool
+  job_failed : Bool
+  deriving ToJson, FromJson
+
+/-- Two opaque SHA values suffice to exercise equality and inequality. Every
+boolean protocol branch and each single post-merge failure site is enumerated;
+the theorem itself quantifies over arbitrary SHA values and event schedules. -/
+def emergencyLand : Model :=
+  let bools := [false, true]
+  let events := none :: emergencyPostEventTable.map (some ∘ Prod.fst)
+  Model.ofFn "emergency_land" .fixture
+    (fun (i : EmergencyLandInput) =>
+      let confirmed := 1
+      let captured := if i.captured_matches then confirmed else 2
+      let current := if i.current_matches then confirmed else 2
+      let schedule := i.post_merge_event.toList
+      let output := EmergencyLand.run ⟨i.direct, confirmed, captured, current, i.ready, i.github_merged, schedule⟩
+      ({ pending_sha := confirmed, merge_attempted := output.mergeAttempted,
+         merge_sha := output.mergeSha, merged := output.merged, job_failed := output.jobFailed }
+        : EmergencyLandOutput))
+    (bools.flatMap fun direct => bools.flatMap fun captured => bools.flatMap fun current =>
+      bools.flatMap fun ready => bools.flatMap fun merged => events.map fun event =>
+         ⟨direct, captured, current, ready, merged, event⟩)
 
 /-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
 
@@ -799,13 +928,13 @@ def repositoryRoles : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [11, 20, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32]
 
 end Oracle
 end SyrusModel

@@ -1,5 +1,7 @@
 import MainBranchHealthModel.Verdict
 import MainBranchHealthModel.RepairApproval
+import MainBranchHealthModel.QueuedBlockRelease
+import MainBranchHealthModel.PreflightVerdict
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -77,11 +79,85 @@ def repairApproval : Model :=
   Model.ofFn "repair_approval" .fixture repairAnswer
     (RepairApproval.ins.map fun i => ⟨i.repair, i.enabled, i.implemented, i.approvable, i.warningPending⟩)
 
+/-! ## `queued_main_health_block`: placement and release triggers -/
+
+def triggerTable : List (QueuedBlockRelease.Trigger × String) :=
+  [(.admission, "admission"), (.recovery, "recovery"), (.abandonment, "abandonment")]
+
+structure QueuedBlockInput where
+  queued : Bool
+  has_run : Bool
+  gate : Bool
+  trigger : String
+  deriving ToJson, FromJson
+
+structure QueuedBlockOutput where
+  placed : Bool
+  wake_scheduled : Bool
+  released : Bool
+  deriving ToJson, FromJson
+
+def queuedBlockAnswer (i : QueuedBlockInput) : Except String QueuedBlockOutput := do
+  let trigger ← enumFromJson "release trigger" triggerTable (toJson i.trigger)
+  let input : QueuedBlockRelease.In := ⟨i.queued, i.has_run, i.gate, trigger⟩
+  let placed := QueuedBlockRelease.place input
+  let after := QueuedBlockRelease.release trigger placed
+  pure ⟨placed.blocked, placed.wakeScheduled, QueuedBlockRelease.released after⟩
+
+def queuedMainHealthBlock : Model :=
+  Model.ofPartial "queued_main_health_block" .fixture queuedBlockAnswer
+    (QueuedBlockRelease.inputs.map fun i =>
+      ⟨i.queued, i.hasRun, i.gate,
+        (enumToJson triggerTable i.trigger).getStr?.toOption.getD ""⟩)
+
+/-! ## `main_repair_preflight_verdict` -/
+
+def statusTable : List (PreflightVerdict.Status × String) :=
+  [(.succeeded, "succeeded"), (.testFailed, "test_failed"),
+   (.infrastructureFailed, "infrastructure_failed"), (.skipped, "skipped")]
+
+def collectTable : List (PreflightVerdict.Collect × String) :=
+  [(.pass, "pass"), (.repair, "repair"), (.retry, "retry"), (.inconclusive, "inconclusive")]
+
+structure PreflightInput where
+  required : Bool
+  status : String
+  attempt : Nat
+  source_evidence : String
+  evidence_current : Bool
+  deriving ToJson, FromJson
+
+structure PreflightOutput where
+  verdict : String
+  healthy : Bool
+  deriving ToJson, FromJson
+
+def preflightAnswer (i : PreflightInput) : Except String PreflightOutput := do
+  let status ← enumFromJson "preflight status" statusTable (toJson i.status)
+  let sourceEvidenceComplete ← match i.source_evidence with
+    | "complete" => pure true
+    | "missing" | "disagreeing" => pure false
+    | other => throw s!"unknown source evidence: {other}"
+  let verdict := PreflightVerdict.collect [⟨i.required, status, i.attempt⟩] sourceEvidenceComplete
+  let verdictName ← (enumToJson collectTable verdict).getStr?
+  let completion := PreflightVerdict.afterSuccess verdict i.evidence_current i.evidence_current
+  pure ⟨verdictName, completion == .healthy⟩
+
+def preflightInputs : List PreflightInput :=
+  [true, false].flatMap fun required =>
+    statusTable.flatMap fun (_, status) =>
+      [0, 2].flatMap fun attempt =>
+        ["complete", "missing", "disagreeing"].flatMap fun sourceEvidence =>
+          [true, false].map fun current => ⟨required, status, attempt, sourceEvidence, current⟩
+
+def mainRepairPreflightVerdict : Model :=
+  Model.ofPartial "main_repair_preflight_verdict" .fixture preflightAnswer preflightInputs
+
 /-- The main_branch_health models, in fixture order. -/
-def models : List Model := [verdict, repairApproval]
+def models : List Model := [verdict, repairApproval, queuedMainHealthBlock, mainRepairPreflightVerdict]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard models.map (·.fixtureInputs.length) == [20, 32]
+#guard models.map (·.fixtureInputs.length) == [20, 32, 24, 96]
 -- The warning holds an otherwise approvable repair.
 #guard (repairAnswer ⟨true, true, true, true, true⟩).result == "evidence_warning_pending"
 #guard (repairAnswer ⟨true, true, true, true, false⟩).result == "approved"

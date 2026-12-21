@@ -5,13 +5,17 @@ models:
     spec: spec/jobs/poll_pull_request_job_spec.rb
     domain: >-
       One qualifying GitHub comment id and any finite sequence of full-thread
-      polls, including equal or decreasing timestamps and persistence or
-      WorkUnit lock conflicts. The forced Ruby interleaving pauses two pollers
-      after both observe the same unowned row, then lets the real Job row and
-      comment-row locks serialize ownership. Liveness assumes GitHub eventually
-      includes the comment in a poll and one later poll completes without a
-      permanent lock conflict; provider circuit breakers, permanent GitHub
-      omission, classifier correctness, workflow completion, and process
+      polls, including equal or decreasing timestamps, persistence or WorkUnit
+      lock conflicts, and an external-PR comment reported while an earlier
+      feedback workflow is active. The Ruby conformance forces two ordinary PR
+      pollers to interleave after observing the same unowned row. It then runs
+      real external-PR intake, verifies that the durable consumption row and
+      watermark leave the comment pending, and forces two later external-PR
+      dispatches to interleave after the old workflow finishes. Liveness
+      assumes GitHub eventually includes the comment in a poll and one later
+      poll completes without a permanent lock conflict; provider circuit
+      breakers, permanent GitHub omission, classifier correctness, workflow
+      completion, and process
       crashes after transaction commit are outside the property. The initial
       per-comment state has zero owner workflows, no held Job lock, and every
       poller idle; the model proves this state safe. When a locked Ruby re-read
@@ -47,3 +51,23 @@ models:
     owner: Launcher
     method: instantiate
     sha: e8a236c516a85371
+  - path: app/jobs/poll_external_pr_job.rb
+    owner: PollExternalPrJob
+    method: ingest_pr_comments
+    sha: 34c465fa1fde1c08
+  - path: app/jobs/poll_external_pr_job.rb
+    owner: PollExternalPrJob
+    method: dispatch_fix_and_push!
+    sha: 80e7e4a1d2f96613
+  - path: app/jobs/poll_external_pr_job.rb
+    owner: PollExternalPrJob
+    method: pending_external_pr_feedback?
+    sha: c46310019ec34b51
+  - path: app/jobs/poll_external_pr_job.rb
+    owner: PollExternalPrJob
+    method: unconsumed_feedback?
+    sha: 99ae027a64edc7c8
+  - path: app/jobs/poll_external_pr_job.rb
+    owner: PollExternalPrJob
+    method: advance_comment_watermark
+    sha: 8c51d9fcfd0c865c

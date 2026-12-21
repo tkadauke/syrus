@@ -15,10 +15,12 @@ models:
     sha: 7028a8c8d17fad49
   - path: app/frontend/lib/appEvents.ts
     function: trackAppEventSequence
-    sha: d5e3f8319e1f0518
+    sha: 8b4e594543e11e1a
   conformance:
-    mode: pending
-    note: The model's decision is the TypeScript client (trackAppEventSequence in
-      app/frontend/lib/appEvents.ts); the Ruby mirrors only stamp the per-user sequence
-      the model assumes distinct. A check would replay delivery orders with duplicates
-      through the frontend tracker and compare the applied list with receive.
+    mode: fixture
+    oracle: event_sequence
+    spec: app/frontend/lib/formalConformance.test.ts
+    fixture: formal/fixtures/event_sequence.json
+    domain: The fixture exhausts delivery orders with one duplicate for sequences one
+      through four. Missing or nonnumeric sequences bypass tracking, while sequences
+      outside the retained window are deliberately treated as duplicates.

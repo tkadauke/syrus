@@ -134,6 +134,24 @@ RSpec.describe EmergencyLand::Lander do
       expect(WorkUnitLock.active.where(lock_key: key)).to be_empty
       expect(WorkUnit.where(kind: "emergency_land").sole).to have_attributes(state: "succeeded")
     end
+
+    it "reports merge completion when merge-lock cleanup fails after GitHub merged" do
+      stub_ahead_commits
+      stub_open_pr(number: 9)
+      stub_mergeable_pr(number: 9)
+      stub_merge(number: 9)
+      unit = instance_double(WorkUnit, reload: nil, terminal?: false)
+      allow(unit).to receive(:reload).and_return(unit)
+      allow(unit).to receive(:mark_terminal!).and_raise(ActiveRecord::StatementInvalid, "database unavailable")
+      lander = described_class.new(job: job, user: owner, client: client)
+      allow(lander).to receive(:launch_merge_lock_unit!).and_return(unit)
+      allow(lander).to receive(:acquire_merge_lock).and_return(true)
+
+      expect {
+        lander.land
+      }.to raise_error(EmergencyLand::Lander::MergeCompletedError, /merge.*releasing its merge lock failed/i)
+      expect(client).to have_received(:merge_pull_request)
+    end
   end
 
   describe "success" do

@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_20_015731) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_21_025630) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -5610,7 +5610,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_015731) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["actor_type", "actor_id"], name: "index_workflow_outcome_overrides_on_actor"
-    t.index ["gate_kind", "gate_identity", "fingerprint_digest"], name: "idx_workflow_outcome_overrides_fingerprint"
+    t.index ["fingerprint_digest"], name: "idx_workflow_outcome_overrides_fingerprint", unique: true
     t.index ["job_id", "created_at"], name: "idx_workflow_outcome_overrides_job_created"
     t.index ["job_id"], name: "index_workflow_outcome_overrides_on_job_id"
     t.index ["step_id"], name: "index_workflow_outcome_overrides_on_step_id"

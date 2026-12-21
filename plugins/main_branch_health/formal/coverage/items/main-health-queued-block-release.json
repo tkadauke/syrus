@@ -1,0 +1,17 @@
+{
+  "id": "main-health-queued-block-release",
+  "area": "main-branch-health",
+  "title": "Every main-health block on queued work has a release path",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "QueuedBlockRelease",
+  "notes": "all_schedules_preserve_release proves by induction over every finite interleaving of placement, admission, health recovery or renewed breakage, Run creation, and abandonment that healthy or abandoned work cannot retain the main-health block. fair_admission_releases states the queue-fairness boundary explicitly: if main remains healthy/open until a scheduled wake is delivered, admission clears the block. Permanent queue or worker loss, a new breakage before delivery, and database failure are excluded. The 24-case fixture independently checks the real Ruby placement guards and three release paths. before_policy_mismatch_stays_blocked retains the old non-strict-policy/no-wakeup counterexample; before_stale_reason_filter_prevents_release retains the presentation-filter counterexample."
+}
