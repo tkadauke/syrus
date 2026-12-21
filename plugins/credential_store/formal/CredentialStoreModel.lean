@@ -1,4 +1,5 @@
 import CredentialStoreModel.CompletionAudit
 import CredentialStoreModel.LeaseGrant
+import CredentialStoreModel.ManagementVisibility
 import CredentialStoreModel.SshAdmission
 import CredentialStoreModel.Conformance

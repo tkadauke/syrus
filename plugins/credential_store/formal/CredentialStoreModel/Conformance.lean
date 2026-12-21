@@ -1,5 +1,6 @@
 import CredentialStoreModel.CompletionAudit
 import CredentialStoreModel.LeaseGrant
+import CredentialStoreModel.ManagementVisibility
 import CredentialStoreModel.SshAdmission
 import SyrusModel.Oracle.Protocol
 
@@ -161,6 +162,69 @@ def checkCases : List LeaseGrantInput :=
 def leaseGrant : Model :=
   Model.ofPartial "lease_grant" .fixture leaseGrantAnswer (resolutionCases ++ checkCases)
 
+/-! ## `management_visibility`: management listing and mutation authorization -/
+
+def managementScopeTable : List (Fin 4 × String) :=
+  [(0, "user"), (1, "repository"), (2, "team"), (3, "instance")]
+
+def managementRoleTable : List (Fin 4 × String) :=
+  [(0, "none"), (1, "read"), (2, "write"), (3, "admin")]
+
+structure ManagementVisibilityInput where
+  actor_present : Bool
+  actor_admin : Bool
+  scope : String
+  owns_user : Bool
+  direct_repository_role : String
+  team_member : Bool
+  team_repository_role : String
+  team_owner : Bool
+  deriving ToJson, FromJson, BEq
+
+def roleFromFin : Fin 4 → ManagementVisibility.Role
+  | 0 => .none
+  | 1 => .read
+  | 2 => .write
+  | _ => .admin
+
+def ManagementVisibilityInput.input (i : ManagementVisibilityInput) : Except String ManagementVisibility.Input := do
+  let scopeNumber ← enumFromJson "scope" managementScopeTable (toJson i.scope)
+  let directRole ← enumFromJson "direct_repository_role" managementRoleTable (toJson i.direct_repository_role)
+  let teamRole ← enumFromJson "team_repository_role" managementRoleTable (toJson i.team_repository_role)
+  let scope := match scopeNumber with
+    | 0 => ManagementVisibility.Scope.user
+    | 1 => .repository
+    | 2 => .team
+    | _ => .instance
+  pure ⟨i.actor_present, i.actor_admin, scope, i.owns_user, roleFromFin directRole,
+    i.team_member, roleFromFin teamRole, i.team_owner⟩
+
+structure ManagementVisibilityOutput where
+  visible : Bool
+  manageable : Bool
+  deriving ToJson, FromJson
+
+def managementVisibilityAnswer (i : ManagementVisibilityInput) : Except String ManagementVisibilityOutput := do
+  let input ← i.input
+  pure ⟨ManagementVisibility.visible input, ManagementVisibility.canManage input⟩
+
+def managementVisibilityCases : List ManagementVisibilityInput :=
+  let actors := [(false, false), (true, false), (true, true)]
+  actors.flatMap fun actor =>
+    let base scope : ManagementVisibilityInput :=
+      ⟨actor.1, actor.2, scope, false, "none", false, "none", false⟩
+    let users := [true, false].map fun owns => { base "user" with owns_user := owns }
+    let repositories := managementRoleTable.flatMap fun directRole =>
+      [true, false].flatMap fun member =>
+      managementRoleTable.map fun teamRole =>
+        ⟨actor.1, actor.2, "repository", false, directRole.2, member, teamRole.2, false⟩
+    let teams := [true, false].map fun owns =>
+      { base "team" with team_member := owns, team_owner := owns }
+    users ++ repositories ++ teams ++ [base "instance"]
+
+def managementVisibility : Model :=
+  Model.ofPartial "management_visibility" .fixture managementVisibilityAnswer managementVisibilityCases
+
 /-! ## `ssh_admission`: `SshExec` admission and enrolled host-key checks -/
 
 structure SshAdmissionInput where
@@ -217,7 +281,7 @@ def sshAdmission : Model :=
   Model.ofFn "ssh_admission" .fixture sshAdmissionAnswer sshAdmissionCases
 
 /-- The credential_store models, in fixture order. -/
-def models : List Model := [completionAudit, leaseGrant, sshAdmission]
+def models : List Model := [completionAudit, leaseGrant, managementVisibility, sshAdmission]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 #guard completionAudit.fixtureInputs.length == ttlCases.length + sequenceCases.length - 1
