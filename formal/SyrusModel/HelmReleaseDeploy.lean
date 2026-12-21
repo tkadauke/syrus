@@ -25,6 +25,11 @@ The proofs cover every finite list of events, not a bounded search:
 * after all deploy/watchdog actors end, the release is resumed and its desired
   tag names a revision that converged;
 * a stale restore or watchdog cannot mutate a newer deploy.
+
+The production claim is not one Kubernetes transaction: it suspends the
+HelmRelease, then claims the image ConfigMap, then creates the watchdog. The
+`split_claim_crash_leaves_release_suspended` counterexample below records why
+the first property is only partial for the real code until that gap is closed.
 -/
 
 namespace SyrusModel
@@ -139,6 +144,20 @@ theorem stale_restore_does_not_replace_newer_tag (s : State) (stale current : Ac
     rw [owned] at equality
     exact different (Option.some.inj equality).symm
   simp [step, owns, notOwned]
+
+/--
+The real `suspend!` can stop after its HelmRelease patch but before its
+ConfigMap claim and watchdog creation. This intentionally models that
+production boundary separately from the atomic-success domain of `step`.
+-/
+def splitClaimHelmRelease (s : State) (actor : Actor) : State :=
+  { s with owner := some actor, suspended := true, rollbackRevision := s.accepted }
+
+/-- A crash in the real split claim can leave the release suspended without recovery. -/
+theorem split_claim_crash_leaves_release_suspended :
+    let claimed := splitClaimHelmRelease {} .first
+    claimed.suspended = true ∧ claimed.owner = some .first ∧ claimed.watchdog = none := by
+  decide
 
 def beforeRestore (s : State) (actor : Actor) : State :=
   { s with desired := revision actor }
