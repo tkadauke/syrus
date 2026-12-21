@@ -35,7 +35,7 @@ theorem foreign_paths_never_receive_token :
     tokenAttached .absolute = false ∧ tokenAttached .schemeRelative = false := by
   decide
 
-theorem traversal_profile_rejected : validProfileName "../outside" = false := by
+theorem before_traversal_profile_rejected : validProfileName "../outside" = false := by
   decide
 
 end CliSafety
