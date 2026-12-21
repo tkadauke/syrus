@@ -174,6 +174,16 @@ RSpec.describe SyrusDev::ReadPerformanceDiagnosticsTool do
     expect(PerformanceLogging::Store.recent(limit: 10)).to eq(before_events)
   end
 
+  it "reads the bounded event snapshot once when raw events are requested" do
+    append_event
+    allow(PerformanceLogging::Store).to receive(:recent).and_call_original
+
+    response = described_class.call(server_context: { run_id: run.id }, limit: 100, include_events: true)
+
+    expect(response).not_to be_error
+    expect(PerformanceLogging::Store).to have_received(:recent).with(limit: 100).once
+  end
+
   it "rejects a normal non-Syrus repository even when called directly" do
     normal_run = Factories.job.initial_run
 
