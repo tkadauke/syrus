@@ -1,0 +1,41 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: MainBranchHealthModel/PreflightVerdict.lean
+  conformance:
+    mode: fixture
+    oracle: main_repair_preflight_verdict
+    spec: spec/formal/main_repair_preflight_verdict_conformance_spec.rb
+    domain: 'The proof quantifies over grader lists of any length and natural retry
+      counts. The fixture exhausts one-grader inputs across required/optional, succeeded,
+      reproducible test failure, infrastructure failure and skipped states, retry
+      attempts zero and the exact budget, plus matching and stale HEAD evidence. Ruby
+      conformance constructs real Steps and Runs, calls PreflightGraderCollect#call,
+      and then calls MainBranchRepair.after_success. GraderOutcome''s finer failure
+      reasons are abstracted to reproducible, infrastructure, or unproven because
+      the verdict reads only that classification. Tracked workspace mutation is excluded:
+      it suppresses a pass and therefore cannot violate the healthy-only safety property.
+
+      '
+  mirrors:
+  - path: app/services/steps/preflight_grader_collect.rb
+    scope: core
+    owner: PreflightGraderCollect
+    method: call
+    sha: 88376d61c5a9c4bb
+  - path: app/services/preflight_grader_policy.rb
+    scope: core
+    owner: PreflightGraderPolicy
+    method: retry_budget
+    sha: 412e03842a7bef18
+  - path: app/services/preflight_grader_policy.rb
+    scope: core
+    owner: PreflightGraderPolicy
+    constant: INFRASTRUCTURE_RETRY_BUDGET
+    sha: 2245e6329bd4bada
+  - path: app/services/workflows/main_branch_repair.rb
+    owner: MainBranchRepair
+    method: self.after_success
+    sha: 60f152b8280fa24e

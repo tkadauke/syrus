@@ -57,7 +57,9 @@ What makes this deletable:
   `coverage.json` until migrated, but additions use
   `coverage/items/<item-id>.json`, matching the core registry layout.
 - **Mirror paths stay inside the owner.** A plugin's `mirrors/*.yml` files list
-  paths relative to the plugin root and may not leave it. Core
+  paths relative to the plugin root and may not leave it. A plugin model may
+  mirror a core decision it consumes with an explicit `scope: core`; the
+  manifest and model still disappear with the plugin. Core
   core `formal/mirrors/*.yml` may not name anything under `plugins/`. A plugin model
   that depends on a core method states the assumption in prose and relies on
   the core model that mirrors it.
