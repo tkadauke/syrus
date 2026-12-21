@@ -21,6 +21,8 @@ RSpec.describe LocalTunnelChannel, :ci_only, type: :channel do
 
   after do
     unsubscribe if subscription.present? && !subscription.rejected?
+    chat.destroy! if chat.persisted?
+    User.where(id: user.id).delete_all if user.persisted?
   end
 
   def dispatched_call(id)
