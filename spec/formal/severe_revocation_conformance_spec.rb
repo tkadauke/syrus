@@ -28,9 +28,9 @@ RSpec.describe "SevereRevocation model conformance", :ci_only do
     @image ||= begin
       namespace = RuntimeImageNamespace.create!(name: "severe-revocation", owner_kind: "test",
         owner_ref: SecureRandom.hex(4), provider_key: "test")
-      RuntimeImage.create!(runtime_image_namespace: namespace, digest: "sha256:#{'a' * 64}",
+      attest_runtime_image(RuntimeImage.create!(runtime_image_namespace: namespace, digest: "sha256:#{'a' * 64}",
         platform: "linux/amd64", source_kind: "test", source_ref: "revocation",
-        availability: "available", verification_state: "candidate", published_at: Time.current)
+        availability: "available", verification_state: "candidate", published_at: Time.current))
     end
   end
 
