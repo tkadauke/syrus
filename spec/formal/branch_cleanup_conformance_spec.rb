@@ -5,9 +5,11 @@ require "rails_helper"
 # model and establish its caller-bound repository/branch premise.
 RSpec.describe "BranchCleanup model conformance" do
   cases = FormalConformance.cases("branch_cleanup")
+  decision_cases = cases.select { |example| example.fetch("coding_action") == "decision" }
 
-  it "covers every combination of cleanup facts" do
-    expect(cases.size).to eq(256)
+  it "covers every cleanup decision and Coding Mode transition fixture" do
+    expect(decision_cases.size).to eq(256)
+    expect(cases.size).to eq(304)
   end
 
   it "agrees with the real reconciler on every case" do
@@ -16,7 +18,7 @@ RSpec.describe "BranchCleanup model conformance" do
     client = instance_double(GithubClient, branch_head_sha: "sha", delete_branch: true)
     allow(GithubClient).to receive(:for).and_return(client)
 
-    disagreements = cases.reject do |example|
+    disagreements = decision_cases.reject do |example|
       if example.fetch("default_branch")
         repository.default_branch = example.fetch("syrus_namespace") ? "syrus/default" : "main"
         branch = repository.default_branch
@@ -39,6 +41,76 @@ RSpec.describe "BranchCleanup model conformance" do
     end
 
     expect(disagreements).to be_empty, "#{disagreements.size} disagreements, first: #{disagreements.first.inspect}"
+  end
+
+  it "agrees when takeover records the Job branch as the checkout" do
+    example = cases.find do |candidate|
+      candidate.values_at("coding_action", "coding_checkout", "job_remote", "scratch_remote") ==
+        [ "takeover", nil, true, false ]
+    end
+    allow(Feature).to receive(:coding_mode_enabled?).and_return(true)
+    user = Factories.user(github_token: "ghp_test")
+    repository = Factories.repository(user: user)
+    job = Factories.job_record(user:, repository:, state: "implemented", branch_name: "syrus/job-owned")
+    chat = ChatSession.create!(user:, repository:, mode: "coding")
+    allow(ChatWorkspace).to receive(:ensure_job_branch_checkout!) do |session, _, branch|
+      session.update_columns(coding_checkout_branch: branch)
+    end
+
+    JobCodingMode::Takeover.call(job:, user:, chat_session: chat)
+
+    expect(chat.reload.coding_checkout_branch).to eq(
+      { "job" => job.branch_name, "scratch" => "syrus/chat-scratch" }.fetch(example.fetch("next_checkout"))
+    )
+    expect(example.values_at("next_job_remote", "next_scratch_remote")).to eq([ true, false ])
+  end
+
+  it "agrees when workspace cancellation protects a live Job branch" do
+    example = cases.find do |candidate|
+      candidate.values_at("coding_action", "coding_checkout", "job_remote", "scratch_remote") ==
+        [ "cancel_workspace", "job", true, false ]
+    end
+    user = Factories.user(github_token: "ghp_test")
+    repository = Factories.repository(user:)
+    branch = "syrus/job-owned"
+    Factories.job_record(user:, repository:, state: "implemented", branch_name: branch)
+    chat = ChatSession.create!(user:, repository:, mode: "coding", coding_checkout_branch: branch)
+    FileUtils.mkdir_p(ChatWorkspace.repo_path_for(chat, repository).join(".git"))
+    allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner, run: ""))
+    github = instance_double(GithubClient, access_token: "ghp_test")
+    allow(github).to receive(:delete_branch)
+    allow(GithubClient).to receive(:for).and_return(github)
+
+    ChatWorkspace.cancel_coding_checkout!(chat, repository)
+
+    expect(chat.reload.coding_checkout_branch).to be_nil
+    expect(github).not_to have_received(:delete_branch)
+    expect(example.values_at("next_checkout", "next_job_remote", "next_scratch_remote")).to eq([ nil, true, false ])
+  end
+
+  it "agrees when takeover cancellation deletes only the scratch branch" do
+    example = cases.find do |candidate|
+      candidate.values_at("coding_action", "coding_checkout", "job_remote", "scratch_remote") ==
+        [ "cancel_takeover", "scratch", true, true ]
+    end
+    allow(Feature).to receive(:coding_mode_enabled?).and_return(true)
+    user = Factories.user(github_token: "ghp_test")
+    repository = Factories.repository(user:)
+    branch = "syrus/chat-scratch"
+    chat = ChatSession.create!(user:, repository:, mode: "coding", coding_checkout_branch: branch)
+    FileUtils.mkdir_p(ChatWorkspace.repo_path_for(chat, repository).join(".git"))
+    allow(GitRunner).to receive(:new).and_return(instance_double(GitRunner, run: ""))
+    github = instance_double(
+      GithubClient, access_token: "ghp_test", branch_head_sha: "scratch-sha",
+      list_open_pull_requests: [], delete_branch: true
+    )
+    allow(GithubClient).to receive(:for).and_return(github)
+
+    JobCodingMode::CancelTakeover.call(chat_session: chat, repository:)
+
+    expect(github).to have_received(:delete_branch).with(repository.slug, branch)
+    expect(chat.reload.coding_checkout_branch).to be_nil
+    expect(example.values_at("next_checkout", "next_job_remote", "next_scratch_remote")).to eq([ nil, true, false ])
   end
 
   it "binds merge-close deletion to the Job's repository and branch" do
