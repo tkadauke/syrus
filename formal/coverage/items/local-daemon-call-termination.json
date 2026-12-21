@@ -1,0 +1,17 @@
+{
+  "id": "local-daemon-call-termination",
+  "area": "concurrency",
+  "title": "Every call dispatched to a superseded or stale Local Mode daemon connection terminates within the connection bound",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "LocalDaemonSession; LocalTunnelChannel; LocalToolCall",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "LocalDaemonTermination.lean",
+  "notes": "all_schedules_safe proves over every finite schedule that a dispatched call can remain nonterminal only while its owning connection is live. supersession_terminates_within_one_step and stale_tick_terminates_within_one_step prove termination in the same locked Ruby operation; heartbeat polling gives the stale wall-clock bound of HEARTBEAT_TIMEOUT + HEARTBEAT_INTERVAL (60 seconds), plus finite database work. The interleaving conformance spec forces replacement/completion and stale-disconnection/completion races through the real Ruby methods. The domain excludes database failures, thread starvation, transport behavior before staleness, deletion, and the duration of finite database work."
+}
