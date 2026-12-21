@@ -135,6 +135,25 @@ RSpec.describe Syrus::Metrics do
     expect(Syrus::Metrics::Definition::TYPES).to contain_exactly(:counter, :gauge, :histogram)
   end
 
+  it "models each metric type with its own behavior" do
+    described_class.declare do
+      counter :polymorphic_counter
+      gauge :polymorphic_gauge
+      histogram :polymorphic_histogram, buckets: [ 1 ]
+    end
+
+    expect(described_class.definitions.map(&:class)).to contain_exactly(
+      Syrus::Metrics::Definition::Counter,
+      Syrus::Metrics::Definition::Gauge,
+      Syrus::Metrics::Definition::Histogram
+    )
+  end
+
+  it "rejects unknown metric types at the definition factory" do
+    expect { Syrus::Metrics::Definition.for(:summary, name: :syrus_summary) }
+      .to raise_error(described_class::Error, /unknown type :summary/)
+  end
+
   describe "duplicate declarations" do
     it "raises rather than letting one declaration silently shadow another" do
       described_class.declare { counter :dupe_total }
