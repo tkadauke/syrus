@@ -1746,7 +1746,7 @@ models:
   - path: app/services/runtime_sessions/operation.rb
     owner: Operation
     method: finish
-    sha: 0672af434b12d0af
+    sha: 91c78fb7f322595b
   - path: app/models/job.rb
     owner: Job
     method: enqueue_runtime_session_cleanup
