@@ -57,4 +57,13 @@ RSpec.describe Invariants::WaitCycles do
     expect(described_class.call(now: later, scope: Invariants::Scope.for_jobs([ first.job_id ]))).to be_empty
     expect(described_class.call(now: later, scope: Invariants::Scope.for_jobs([ first.job_id, second.job_id ]))).not_to be_empty
   end
+
+  it "ignores blocked units whose workflow no longer exists" do
+    workflow = queued_workflow
+    block!(workflow, reason: "epic_wide_workflow_active", on: workflow)
+    workflow.delete
+
+    expect { described_class.call(now: later) }.not_to raise_error
+    expect(described_class.call(now: later)).to be_empty
+  end
 end
