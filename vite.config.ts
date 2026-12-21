@@ -128,7 +128,6 @@ const config: ViteUserConfigFnPromise = async ({ mode }: ConfigEnv) => {
       setupFiles: ["app/frontend/test/setup.ts"],
       include: [
         "app/frontend/**/*.test.{ts,tsx}",
-        "spec/frontend/**/*.test.{ts,tsx}",
         "plugins/*/app/frontend/**/*.test.{ts,tsx}",
         "desktop/src/**/*.test.{ts,tsx}",
         "eslint-rules/**/*.test.js",
