@@ -4,7 +4,7 @@ RSpec.describe "WorkspaceCheckout model conformance" do
   cases = FormalConformance.cases("workspace_checkout")
 
   def workspace_for(example)
-    workflow = instance_double(Workflow, id: 17)
+    workflow = instance_double(Workflow, id: 17, artifact: 23)
     job = instance_double(Job, id: 9, user: nil)
     repository = instance_double(Repository, slug: "example/repo", remote_url: "https://example.invalid/repo.git")
     git = instance_double(GitRunner)
@@ -75,26 +75,52 @@ RSpec.describe "WorkspaceCheckout model conformance" do
   def selected_source(workspace, example, reconstructed)
     return reconstructed unless example.fetch("required_branch")
 
-    allow(workspace).to receive_messages(git_operation_in_progress?: false, current_branch_name: "member")
+    expected_sha = "e" * 40
+    allow(MergeTrain).to receive(:find_by).with(id: 23)
+      .and_return(instance_double(MergeTrain, integration_sha: expected_sha))
+    allow(workspace).to receive_messages(
+      git_operation_in_progress?: false,
+      current_branch_name: (example.fetch("already_on_required") ? "integration" : "member"),
+      head_sha: (example.fetch("required_tip_matches") ? expected_sha : ("s" * 40)),
+      git_object_present?: example.fetch("expected_object_present")
+    )
     allow(workspace).to receive(:local_branch_exists?).with("integration")
-      .and_return(example.fetch("required_available"))
-    allow(workspace.instance_variable_get(:@git)).to receive(:run)
-    allow(workspace).to receive(:ensure_required_branch_tip!)
+      .and_return(example.fetch("required_branch_available"))
+    checkpoint = instance_double(RunCheckpoint, remote_ref: "refs/checkpoint")
+    allow(workspace).to receive(:required_branch_checkpoint_for).with(expected_sha)
+      .and_return(example.fetch("required_checkpoint_present") ? checkpoint : nil)
+    allow(workspace).to receive(:authenticated_git) { |_operation, &block| block.call("authenticated-url") }
+
+    fetched_checkpoint = false
+    restored_tip = false
+    allow(workspace.instance_variable_get(:@git)).to receive(:run) do |*args, **_options|
+      fetched_checkpoint = true if args.first == "fetch"
+      restored_tip = true if args.first == "checkout" && args.include?(expected_sha)
+      restored_tip = true if args.first == "checkout" && args.include?("FETCH_HEAD")
+      ""
+    end
 
     workspace.send(:verify_required_branch!)
-    "required_branch"
+    if fetched_checkpoint
+      "restored_checkpoint"
+    elsif restored_tip
+      "restored_local_object"
+    else
+      "required_tip"
+    end
   rescue WorkflowWorkspace::RequiredBranchUnavailable
     "unavailable"
   end
 
   it "covers every combination of workspace and durable-source availability" do
-    expect(cases.size).to eq(32)
+    expect(cases.size).to eq(512)
   end
 
   cases.each do |example|
     inputs = example.slice(
       "workspace_exists", "checkpoint_exists", "published_head_exists",
-      "required_branch", "required_available"
+      "required_branch", "already_on_required", "required_branch_available",
+      "required_tip_matches", "expected_object_present", "required_checkpoint_present"
     )
 
     it "selects #{example.fetch('selected_source')} for #{inputs.inspect}" do

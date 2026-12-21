@@ -4,19 +4,28 @@
 `WorkflowWorkspace` first reuses an existing checkout or reconstructs a missing
 one from a checkpoint, the published Job branch, or the base. A Step whose
 Workflow records `workspace_required_branch` has a stronger contract: after
-either path, verification must leave it on that branch or fail. Merge-train
-build records that requirement after publishing its integration branch.
+either path, verification must leave it on that branch at the recorded
+integration SHA or fail. A stale branch is reset from the expected local
+object or a published checkpoint; its name alone is not sufficient.
+Merge-train build records that requirement after publishing its integration
+branch.
 
-The model deliberately abstracts git object identity into `requiredAvailable`.
-It covers the source-selection order, not clone transport, local-source Jobs,
-external PRs, or exact-SHA snapshot modes (main grader, deploy, visual diff).
+The model represents exact object identity through `requiredTipMatches` and
+the two sources from which the expected object can be restored. It abstracts
+the database and git lookups that produce those Booleans. It covers ordinary
+setup, not clone transport, local-source Jobs, external PRs, exact-SHA snapshot
+modes (main grader, deploy, visual diff), recovery overrides, or the deliberate
+`git_operation_in_progress?` preservation path. That last path belongs to a
+conflict-resolution Step whose required source is the in-progress Git state;
+switching or resetting it would destroy the state the next agent must resolve.
 -/
 
 namespace SyrusModel
 namespace WorkspaceCheckout
 
 inductive Source where
-  | priorWorkspace | checkpoint | publishedHead | base | requiredBranch | unavailable
+  | priorWorkspace | checkpoint | publishedHead | base
+  | requiredTip | restoredLocalObject | restoredCheckpoint | unavailable
   deriving DecidableEq, Repr
 
 structure Input where
@@ -24,7 +33,11 @@ structure Input where
   checkpointExists : Bool
   publishedHeadExists : Bool
   requiredBranch : Bool
-  requiredAvailable : Bool
+  alreadyOnRequired : Bool
+  requiredBranchAvailable : Bool
+  requiredTipMatches : Bool
+  expectedObjectPresent : Bool
+  requiredCheckpointPresent : Bool
   deriving DecidableEq, Repr
 
 /-- The ordinary reconstruction choice, before a Step-specific required branch
@@ -35,11 +48,20 @@ def reconstructedSource (i : Input) : Source :=
   else if i.publishedHeadExists then .publishedHead
   else .base
 
-/-- Fixed behavior: a required source is either selected or setup fails; it is
-never silently replaced by the ordinary reconstruction choice. -/
+/-- Enforce the recorded integration SHA after reaching the required branch. -/
+def enforceRequiredTip (i : Input) : Source :=
+  if i.requiredTipMatches then .requiredTip
+  else if i.expectedObjectPresent then .restoredLocalObject
+  else if i.requiredCheckpointPresent then .restoredCheckpoint
+  else .unavailable
+
+/-- Fixed behavior: a required source is selected at its exact recorded tip,
+restored to that tip, or setup fails. A same-named stale branch is never
+accepted as the required tree. -/
 def selectedSource (i : Input) : Source :=
   if i.requiredBranch then
-    if i.requiredAvailable then .requiredBranch else .unavailable
+    if i.alreadyOnRequired || i.requiredBranchAvailable then enforceRequiredTip i
+    else .unavailable
   else reconstructedSource i
 
 /-- Old behavior from the production wrong-tree run: a missing workspace could
@@ -48,13 +70,21 @@ local-only integration branch. -/
 def selectedSourceBefore (i : Input) : Source := reconstructedSource i
 
 theorem old_merge_train_can_select_base :
-    selectedSourceBefore ⟨false, false, false, true, false⟩ = .base := by decide
+    selectedSourceBefore ⟨false, false, false, true, false, false, false, false, false⟩ = .base := by decide
 
-/-- For every input in the model domain, setup returns the kind-required source
-or reports it unavailable. -/
+/-- For every input in the model domain, successful required-source setup ends
+at the recorded exact tree, whether it was already checked out or restored
+from either durable source. Otherwise setup reports the source unavailable. -/
 theorem required_source_never_substituted (i : Input) (h : i.requiredBranch = true) :
-    selectedSource i = .requiredBranch ∨ selectedSource i = .unavailable := by
-  simp [selectedSource, h]
+    selectedSource i = .requiredTip ∨
+    selectedSource i = .restoredLocalObject ∨
+    selectedSource i = .restoredCheckpoint ∨
+    selectedSource i = .unavailable := by
+  rcases i with ⟨workspace, checkpoint, published, required, onRequired,
+    branchAvailable, tipMatches, objectPresent, checkpointPresent⟩
+  cases onRequired <;> cases branchAvailable <;> cases tipMatches <;>
+    cases objectPresent <;> cases checkpointPresent <;>
+    simp_all [selectedSource, enforceRequiredTip]
 
 theorem ordinary_source_precedence (i : Input) (h : i.requiredBranch = false) :
     selectedSource i = reconstructedSource i := by simp [selectedSource, h]

@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "WorkspaceCheckout.lean",
-  "notes": "The model proves required-source selection for every Boolean input in its stated domain. Fixture conformance exercises the real setup, fresh-clone selection, and required-branch verification methods. Exact-SHA snapshot and non-remote modes are outside this model. The retained counterexample describes the former merge-train behavior where a missing worker-local integration branch silently fell through to the base/member tree."
+  "notes": "The model proves required-source selection for every Boolean input in its stated domain, including exact expected-SHA identity and fail-closed restoration from the local object database or a published checkpoint. Fixture conformance exercises the real setup, fresh-clone selection, required-branch verification, expected-tip validation, and restoration methods. Git/database lookups are Boolean observations. Exact-SHA snapshot and non-remote modes are outside this model. The git-operation-in-progress path is excluded because a conflict-resolution Step's required source includes the preserved index and operation metadata. The retained counterexample describes the former merge-train behavior where a missing worker-local integration branch silently fell through to the base/member tree."
 }

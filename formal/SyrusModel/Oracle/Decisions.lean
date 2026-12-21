@@ -30,7 +30,8 @@ open Lean
 def workspaceSourceTable : List (WorkspaceCheckout.Source × String) :=
   [(.priorWorkspace, "prior_workspace"), (.checkpoint, "checkpoint"),
    (.publishedHead, "published_head"), (.base, "base"),
-   (.requiredBranch, "required_branch"), (.unavailable, "unavailable")]
+   (.requiredTip, "required_tip"), (.restoredLocalObject, "restored_local_object"),
+   (.restoredCheckpoint, "restored_checkpoint"), (.unavailable, "unavailable")]
 instance : ToJson WorkspaceCheckout.Source := ⟨enumToJson workspaceSourceTable⟩
 instance : FromJson WorkspaceCheckout.Source := ⟨enumFromJson "workspace source" workspaceSourceTable⟩
 
@@ -39,7 +40,11 @@ structure WorkspaceCheckoutInput where
   checkpoint_exists : Bool
   published_head_exists : Bool
   required_branch : Bool
-  required_available : Bool
+  already_on_required : Bool
+  required_branch_available : Bool
+  required_tip_matches : Bool
+  expected_object_present : Bool
+  required_checkpoint_present : Bool
   deriving ToJson, FromJson
 
 structure WorkspaceCheckoutOutput where
@@ -52,12 +57,18 @@ def workspaceCheckout : Model :=
     (fun (i : WorkspaceCheckoutInput) =>
       let input : WorkspaceCheckout.Input :=
         ⟨i.workspace_exists, i.checkpoint_exists, i.published_head_exists,
-         i.required_branch, i.required_available⟩
+         i.required_branch, i.already_on_required, i.required_branch_available,
+         i.required_tip_matches, i.expected_object_present,
+         i.required_checkpoint_present⟩
       (⟨WorkspaceCheckout.reconstructedSource input, WorkspaceCheckout.selectedSource input⟩ :
         WorkspaceCheckoutOutput))
     ([true, false].flatMap fun workspace => [true, false].flatMap fun checkpoint =>
       [true, false].flatMap fun published => [true, false].flatMap fun required =>
-        [true, false].map fun available => ⟨workspace, checkpoint, published, required, available⟩)
+        [true, false].flatMap fun onRequired => [true, false].flatMap fun branchAvailable =>
+          [true, false].flatMap fun tipMatches => [true, false].flatMap fun objectPresent =>
+            [true, false].map fun checkpointPresent =>
+              ⟨workspace, checkpoint, published, required, onRequired, branchAvailable,
+               tipMatches, objectPresent, checkpointPresent⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -457,7 +468,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [32, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [512, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
 
 end Oracle
 end SyrusModel

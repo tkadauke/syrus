@@ -4,7 +4,7 @@ models:
     mode: fixture
     oracle: workspace_checkout
     spec: spec/formal/workspace_checkout_conformance_spec.rb
-    domain: "Remote-backed ordinary and merge-train Workflows, abstracting git object identity to whether the required branch is available. Covers existing-workspace reuse, checkpoint restoration, published Job head, base creation, and required integration-branch enforcement. Excludes local-source, external-PR, main-grader, deploy, visual-diff, and recovery override modes, whose pinned revisions are selected before this ordinary branch logic."
+    domain: "Remote-backed ordinary and merge-train Workflows. Covers existing-workspace reuse, checkpoint restoration, published Job head, base creation, required integration-branch selection, exact expected-SHA validation, restoration from a local object or published checkpoint, and fail-closed unavailability. Git and database lookups are represented by Boolean observations. Excludes local-source, external-PR, main-grader, deploy, visual-diff, and recovery override modes, whose pinned revisions are selected before this ordinary branch logic. Also excludes the deliberate git_operation_in_progress? preservation path: conflict-resolution Steps require the in-progress index and operation metadata, so switching or resetting their checkout would destroy their required source."
   mirrors:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
@@ -22,6 +22,26 @@ models:
     owner: WorkflowWorkspace
     method: verify_required_branch!
     sha: 4dd570e4f67483d6
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: ensure_required_branch_tip!
+    sha: 5349adbc7da987af
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: required_branch_expected_sha
+    sha: 206c4daa78f57ca5
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: required_branch_merge_train
+    sha: 1bc8e7ccbc58f4fe
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: restore_required_branch_expected_sha!
+    sha: 903cce6c2673acb0
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: required_branch_checkpoint_for
+    sha: 3bec667eb2bf0776
   - path: app/services/steps/merge_train_build.rb
     owner: MergeTrainBuild
     method: publish_integration_branch!
