@@ -111,6 +111,7 @@ import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
+import SyrusModel.OutcomeOverrideOnce
 import SyrusModel.PasswordReset
 import SyrusModel.PinnedDeferralBudget
 import SyrusModel.PluginClosure
