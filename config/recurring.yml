@@ -71,6 +71,10 @@ default: &default
     class: PollScheduledChatMessagesJob
     queue: control_plane
     schedule: every minute
+  sweep_chat_wakeups:
+    class: ChatWakeupSweepJob
+    queue: control_plane
+    schedule: every minute
   retry_failed_chat_scoped_event_evaluators:
     class: ChatScopedEventRetryFailedJob
     queue: low_priority_maintenance
