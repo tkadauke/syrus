@@ -4,22 +4,22 @@ models:
     mode: fixture
     oracle: restore_rollback
     spec: spec/formal/restore_rollback_conformance_spec.rb
-    domain: 'The proof covers any finite ordered list of promotions and any
-      failure point at a promotion or in the combined post-promotion phase.
-      The fixture drives the real two Ruby promotions across all sixteen
+    domain: 'The proof covers any finite ordered list of promotions and every
+      promotion, combined post-promotion, and resume-command outcome.
+      The fixture drives the real two Ruby promotions across all thirty-two
       combinations of database success, object success, post-promotion success,
-      and resume-command success; a failed earlier phase prevents later calls. Validation,
+      resume-command success, and resume side effect; a failed earlier phase
+      prevents later calls. Validation,
       token, maintenance-entry, drain, safety-backup, and staging failures are
       abstracted as failure with an empty journal because they precede every
       promotion and `maintenance.leave!`. The post-promotion Boolean combines
       migrations, rebuild, reconciliation, and health check. The separate
-      resume Boolean covers the real resume command. Service availability is
-      represented by removal of the maintenance marker: Ruby reaches resume
-      only after the checks succeed and removes the marker only after the
-      resume command reports success. Side effects of an operator-supplied
-      command that reports failure are outside the model; the marker remains
-      authoritative and the failure output directs the operator to keep it
-      until rollback succeeds. Local
+      resume result and side-effect Booleans cover the real resume command,
+      including a command that resumes workloads before returning failure.
+      The proof therefore retains that reachable counterexample. The
+      conditional safety theorem assumes the deployment command has no resume
+      side effect unless it succeeds; Ruby does not enforce that assumption.
+      Local
       filesystem rollback instructions are exercised through real
       PromotionJournal#replace and #instructions. External rollback commands
       have the same prepend ordering but whether their later execution
@@ -37,6 +37,10 @@ models:
     owner: PromotionJournal
     method: instructions
     sha: 1f58e69b805a6c45
+  - path: lib/local_backups/recovery.rb
+    owner: Maintenance
+    method: leave!
+    sha: 0aa96ed171930920
   - path: lib/local_backups/recovery.rb
     owner: Restore
     method: call

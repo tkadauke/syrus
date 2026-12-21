@@ -9,9 +9,9 @@
   "prod_applied": 0,
   "prod_skipped": 0,
   "simulator": [],
-  "status": "done",
-  "title": "A failed restore never removes the maintenance gate and rollback reverses exactly the successful promotions",
+  "status": "partial",
+  "title": "A failed restore does not resume service and rollback reverses exactly the successful promotions",
   "producer": "LocalBackups::Recovery::Restore; LocalBackups::Recovery::PromotionJournal",
   "done_by": "RestoreRollback.lean",
-  "notes": "Proved for any finite promotion list and every promotion, post-promotion, and resume-command result. Conformance exhausts the real database/object promotion outcomes, post-promotion outcome, and resume-command outcome. Service availability is defined by the maintenance marker, which Ruby removes only after the resume command succeeds. Failures before promotion reduce to an empty journal. Side effects of an operator-supplied command that reports failure and external rollback execution success are outside the property; the proof covers the authoritative maintenance gate and the rollback instructions emitted for it."
+  "notes": "Rollback ordering is proved for any finite promotion list and every promotion, post-promotion, resume-command result, and resume side effect. Conformance exhausts all 32 combinations for the real two Ruby promotions. Service safety is partial: before_failed_resume_can_have_resumed proves the reachable counterexample where an operator command resumes workloads and then reports failure. failed_never_resumes_if_resume_atomic proves safety only under the explicit, unenforced assumption that a command has no resume side effect unless it succeeds. Failures before promotion reduce to an empty journal. External rollback execution success is outside the property; the proof covers the rollback instructions emitted for it."
 }

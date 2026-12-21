@@ -4,7 +4,9 @@
 This models `Recovery::Restore#call` after maintenance has been entered and
 `Recovery::PromotionJournal`: promotions run in order, a failed promotion
 stops the call, each successful promotion is prepended to the journal, and
-service resumes only after every promotion and the post-promotion checks pass.
+the resume command runs only after every promotion and the post-promotion
+checks pass.  Its process result and its externally visible side effect are
+separate because an operator command can resume workloads and then fail.
 
 The proofs range over an arbitrary list of promotion outcomes, not only the
 database and object promotions used by Ruby.  Staging, validation, token
@@ -45,21 +47,33 @@ structure Result where
   rollback : List String
   deriving DecidableEq, Repr
 
-/-- The maintenance marker is the service-availability gate.  Ruby removes it
-only after the post-promotion checks and resume command both succeed. -/
-def restore (steps : List Promotion) (postSucceeds resumeSucceeds : Bool) : Result :=
+/-- Ruby trusts the resume command's exit status, but a command's service side
+effect can occur before it returns failure. -/
+def restore (steps : List Promotion) (postSucceeds resumeSucceeds resumeSideEffect : Bool) : Result :=
   let promoted := promote steps
-  let succeeded := promoted.completed && postSucceeds && resumeSucceeds
-  ⟨!succeeded, succeeded, promoted.journal⟩
+  let resumeAttempted := promoted.completed && postSucceeds
+  let succeeded := resumeAttempted && resumeSucceeds
+  ⟨!succeeded, resumeAttempted && resumeSideEffect, promoted.journal⟩
 
-/-- A failed restore never resumes service. -/
-theorem failed_never_resumes (steps : List Promotion) (postSucceeds resumeSucceeds : Bool)
-    (h : (restore steps postSucceeds resumeSucceeds).failed = true) :
-    (restore steps postSucceeds resumeSucceeds).resumed = false := by
+/-- The unfixed Ruby has the reported violation: the resume command makes
+service live, then returns failure, so restore fails on promoted state. -/
+theorem before_failed_resume_can_have_resumed :
+    let result := restore [⟨"database", true⟩, ⟨"objects", true⟩] true false true
+    result.failed = true ∧ result.resumed = true := by
+  decide
+
+/-- A failed restore cannot resume service under the unverified deployment
+contract that a command has no resume side effect unless it succeeds. -/
+theorem failed_never_resumes_if_resume_atomic
+    (steps : List Promotion) (postSucceeds resumeSucceeds resumeSideEffect : Bool)
+    (atomic : resumeSideEffect = true → resumeSucceeds = true)
+    (h : (restore steps postSucceeds resumeSucceeds resumeSideEffect).failed = true) :
+    (restore steps postSucceeds resumeSucceeds resumeSideEffect).resumed = false := by
   cases hp : (promote steps).completed <;>
     cases hpost : postSucceeds <;>
     cases hresume : resumeSucceeds <;>
-    simp [restore, hp, hpost, hresume] at h ⊢
+    cases heffect : resumeSideEffect <;>
+    simp [restore, hp, hpost, hresume, heffect] at atomic h ⊢
 
 /-- The journal is exactly the successfully promoted prefix, reversed. -/
 theorem journal_eq_successful_prefix_reverse (steps : List Promotion) :
@@ -71,8 +85,9 @@ theorem journal_eq_successful_prefix_reverse (steps : List Promotion) :
       cases hs : step.succeeds <;> simp [promote, hs, ih]
 
 /-- Consequently rollback undoes exactly what was promoted, in reverse. -/
-theorem rollback_eq_successful_prefix_reverse (steps : List Promotion) (postSucceeds resumeSucceeds : Bool) :
-    (restore steps postSucceeds resumeSucceeds).rollback =
+theorem rollback_eq_successful_prefix_reverse (steps : List Promotion)
+    (postSucceeds resumeSucceeds resumeSideEffect : Bool) :
+    (restore steps postSucceeds resumeSucceeds resumeSideEffect).rollback =
       ((steps.takeWhile (fun step => step.succeeds)).map (·.name)).reverse := by
   simp [restore, journal_eq_successful_prefix_reverse]
 
