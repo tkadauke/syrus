@@ -68,7 +68,7 @@ def scheduleSafe (s : Schedule) : Bool := !deletes s || !neededAtDelete s
 /-- Reachable counterexample: check; concurrent publication/use; delete. -/
 def useAfterCheck : Schedule := { checkedSafe := true, useAppears := true }
 
-theorem before_no_cross_system_fence_deletes_needed_branch :
+theorem current_unfenced_schedule_deletes_needed_branch :
     deletes useAfterCheck = true ∧ neededAtDelete useAfterCheck = true ∧
       scheduleSafe useAfterCheck = false := by decide
 
