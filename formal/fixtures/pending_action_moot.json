@@ -1,0 +1,5 @@
+{"model": "pending_action_moot", "mode": "fixture", "cases": [
+  {"input":{"event":"withdraw"},"output":{"can_confirm":false,"card_pending":false,"state":"cancelled"}},
+  {"input":{"event":"lapse"},"output":{"can_confirm":false,"card_pending":false,"state":"cancelled"}},
+  {"input":{"event":"supersede"},"output":{"can_confirm":false,"card_pending":false,"state":"cancelled"}}
+]}

@@ -19,6 +19,7 @@ import SyrusModel.ForcePushLease
 import SyrusModel.RecoveryEffectSafety
 import SyrusModel.RepositoryRoles
 import SyrusModel.LandingLaneRecipients
+import SyrusModel.PendingActionMoot
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -175,6 +176,31 @@ def recoveryEffectSafety : Model :=
       bools.map fun preservedMergeTrain =>
         ⟨semantics, automatic, inPlace, policyInPlace, policyRecovery, action, retryable, kindAllowsInPlace,
           preservedMergeTrain⟩)
+
+def pendingActionMootEventTable : List (PendingActionMoot.Event × String) :=
+  [(.withdraw, "withdraw"), (.lapse, "lapse"), (.supersede, "supersede")]
+instance : ToJson PendingActionMoot.Event := ⟨enumToJson pendingActionMootEventTable⟩
+instance : FromJson PendingActionMoot.Event :=
+  ⟨enumFromJson "pending action moot event" pendingActionMootEventTable⟩
+
+structure PendingActionMootInput where
+  event : PendingActionMoot.Event
+  deriving ToJson, FromJson
+
+structure PendingActionMootOutput where
+  state : String
+  card_pending : Bool
+  can_confirm : Bool
+  deriving ToJson, FromJson
+
+def pendingActionMoot : Model :=
+  Model.ofFn "pending_action_moot" .fixture
+    (fun (i : PendingActionMootInput) =>
+      let settled := PendingActionMoot.settle i.event
+      ({ state := if settled.phase = .cancelled then "cancelled" else "other",
+         card_pending := PendingActionMoot.cardPending settled,
+         can_confirm := PendingActionMoot.canConfirm settled } : PendingActionMootOutput))
+    (pendingActionMootEventTable.map fun (event, _) => ⟨event⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -828,13 +854,13 @@ def landingLaneRecipients : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [pendingActionMoot, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, landingLaneRecipients]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [3, 20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32]
 
 end Oracle
 end SyrusModel

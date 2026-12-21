@@ -1,0 +1,17 @@
+{
+  "id": "pending-action-moot-retirement",
+  "area": "chat",
+  "title": "Withdrawn, lapsed, or superseded pending actions cancel and retire",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Pending action withdrawal, authorization lapse, or invocation supersession",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PendingActionMoot",
+  "notes": "every_request_is_cancelled_hidden_and_unconfirmable proves all three events in the stated finite domain end cancelled, leave the pending-card list after normal outcome notification, and cannot pass the pending-only confirmation guard. The committed fixture exhausts those events against real ChatPendingAction transitions and App::ChatMessagePayload. Grouped cards, executed effects, ordinary failures, and failed notification delivery are outside the model."
+}
