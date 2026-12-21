@@ -501,7 +501,8 @@ structure WakeupDeliveryInput where
   status : ChatTurns.WakeupStatus
   due : Bool
   deleted : Bool
-  busy : Bool
+  turn_in_flight : Bool
+  agent_busy : Bool
   delivery_succeeds : Bool
   deriving ToJson, FromJson
 
@@ -515,7 +516,8 @@ def wakeupDelivery : Model :=
   Model.ofFn "wakeup_delivery" .fixture
     (fun (i : WakeupDeliveryInput) =>
       let state : ChatTurns.WakeupState :=
-        { status := i.status, due := i.due, queued := true, available := !i.busy,
+        { status := i.status, due := i.due, queued := true,
+          available := !(i.turn_in_flight || i.agent_busy),
           deleted := i.deleted, deliverySucceeds := i.delivery_succeeds }
       let swept := ChatTurns.sweepWakeup { state with queued := false }
       let fired := ChatTurns.fireWakeup state
@@ -525,8 +527,10 @@ def wakeupDelivery : Model :=
     (wakeupStatusTable.flatMap fun (status, _) =>
       [true, false].flatMap fun due =>
         [true, false].flatMap fun deleted =>
-          [true, false].flatMap fun busy =>
-            [true, false].map fun succeeds => ⟨status, due, deleted, busy, succeeds⟩)
+          [true, false].flatMap fun turnInFlight =>
+            [true, false].flatMap fun agentBusy =>
+              [true, false].map fun succeeds =>
+                ⟨status, due, deleted, turnInFlight, agentBusy, succeeds⟩)
 
 /-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
 
@@ -1205,7 +1209,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [304, 3, 32, 11, 20, 48, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32, 64, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [304, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32, 64, 32]
 
 end Oracle
 end SyrusModel
