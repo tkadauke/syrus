@@ -21,7 +21,7 @@ namespace AppApiInvocationScope
 inductive Surface where | run | chat deriving DecidableEq, Repr
 inductive Namespace where | app | admin deriving DecidableEq, Repr
 inductive Resource where | job | workflow | run | chat | other deriving DecidableEq, Repr
-inductive ScopeRule where | relation | parameter | chat | none deriving DecidableEq, Repr
+inductive ScopeRule where | relation | parameter | chat | none | deny deriving DecidableEq, Repr
 inductive Target where | own | foreign deriving DecidableEq, Repr
 inductive Verb where | read | mutate deriving DecidableEq, Repr
 
@@ -34,11 +34,17 @@ def ownedBy : Surface → Resource → Bool
   | .run, .job | .run, .workflow | .run, .run | .chat, .chat => true
   | _, _ => false
 
+def invocationResource : Resource → Bool
+  | .job | .workflow | .run | .chat => true
+  | .other => false
+
 def routeScopeAllows (surface : Surface) (route : Route) (target : Target) : Bool :=
   match route.scopeRule with
-  | .relation | .parameter => !ownedBy surface route.resource || target == .own
+  | .relation | .parameter =>
+      (!invocationResource route.resource || ownedBy surface route.resource) && target == .own
   | .chat => surface == .chat && route.resource == .chat && target == .own
-  | .none => !ownedBy surface route.resource
+  | .none => !invocationResource route.resource
+  | .deny => false
 
 /-- The composed result of admin refusal, the read-only CLI gate, and the
 resource scope. -/
@@ -47,7 +53,8 @@ def reaches (surface : Surface) (verb : Verb) (route : Route) (target : Target) 
 
 def safe (surface : Surface) (verb : Verb) (route : Route) (target : Target) : Bool :=
   !reaches surface verb route target ||
-    (route.apiNamespace == .app && (!ownedBy surface route.resource || target == .own))
+    (route.apiNamespace == .app &&
+      (!invocationResource route.resource || (ownedBy surface route.resource && target == .own)))
 
 theorem confined (surface : Surface) (verb : Verb) (route : Route) (target : Target) :
     safe surface verb route target = true := by
@@ -61,6 +68,19 @@ def oldReachesWithoutAdminRefusal
 
 theorem before_admin_refusal :
     oldReachesWithoutAdminRefusal .run .read ⟨.admin, .run, .relation⟩ .own = true := by
+  decide
+
+def oldRouteScopeAllows (surface : Surface) (route : Route) (target : Target) : Bool :=
+  match route.scopeRule with
+  | .relation | .parameter => !ownedBy surface route.resource || target == .own
+  | .chat => surface == .chat && route.resource == .chat && target == .own
+  | .none => !ownedBy surface route.resource
+  | .deny => false
+
+/-- Before cross-resource allowlists became explicit, a chat invocation could
+read a foreign Job through a relation-scoped route. -/
+theorem before_chat_cross_resource_confinement :
+    oldRouteScopeAllows .chat ⟨.app, .job, .relation⟩ .foreign = true := by
   decide
 
 end AppApiInvocationScope
