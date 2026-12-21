@@ -51,6 +51,15 @@ RSpec.describe Workflow, :ci_only do
 
       expect(workflow.terminal_descendant_outcome).to eq(:succeeded)
     end
+
+    it "allows a succeeded tail after a failure handled by a Try branch" do
+      workflow = described_class.create!(job: job, trigger_kind: "initial", state: "running")
+      Step.create!(workflow: workflow, kind: "pr_open", position: 1, state: "failed",
+        details: { "try_branch_expanded" => true })
+      Step.create!(workflow: workflow, kind: "push", position: 2, state: "succeeded")
+
+      expect(workflow.terminal_descendant_outcome).to eq(:succeeded)
+    end
   end
 
   def attach_work_unit(workflow, member_jobs:, kind: workflow.trigger_kind, state: "running")
