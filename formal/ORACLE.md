@@ -61,8 +61,8 @@ and specs leave with the plugin. Core never names a plugin.
 
 ## Part 1: a `conformance:` block per model in `mirrors.yml`
 
-Every model entry in `formal/mirrors.yml` and in each
-`plugins/<name>/formal/mirrors.yml` declares how its conformance is
+Every model entry in `formal/mirrors/*.yml` and in each
+`plugins/<name>/formal/mirrors/*.yml` declares how its conformance is
 checked:
 
 ```yaml

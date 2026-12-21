@@ -1,0 +1,17 @@
+{
+  "id": "plugin-contribution-callable",
+  "area": "plugin-host",
+  "title": "A contribution is callable only while its plugin and its whole required dependency closure are enabled and healthy",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PluginHealth propagation, Installer effects, plugin-hosted extension points, the database-error fallback in providers_for",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "F60, F62, F66, F69, F72 · M129",
+  "notes": "Proved in PluginClosure, EffectHealth and EnablementRead: health propagates up hard dependencies (F60); effects, plugin-hosted points and plugin-side registries use the same enabled-and-healthy gate as providers (F62, F66, F72); an unreadable enablement answer is retried and then refused (F69). M129 (PluginClosure.lean): a non-conforming plugin over a broken hard dependency kept handing out providers; propagation now degrades it too."
+}

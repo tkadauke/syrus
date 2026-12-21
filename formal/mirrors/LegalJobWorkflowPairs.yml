@@ -1,0 +1,28 @@
+models:
+- model: LegalJobWorkflowPairs.lean
+  mirrors:
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: self.lifts_job_on_start?
+    sha: f3b7632b77dffda0
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: start!
+    sha: 8d7a61d8ecd38bc0
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    method: implemented_state_compatible?
+    sha: 4de268734178cb3c
+  - path: app/models/workflow/trigger_kind.rb
+    owner: TriggerKind
+    constant: IMPLEMENTED_STATE_COMPATIBLE_VALUES
+    sha: 2b2751e9fb3980d6
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_job_workflow_drift
+    sha: 29edceff4b5d7d35
+  conformance:
+    mode: pending
+    note: Two pure decisions over (Job state, Workflow kind category); a fixture that
+      starts one Workflow of each category from each launch state and runs classify_job_workflow_drift
+      would compare with afterStart and reportsDrift true.

@@ -433,7 +433,7 @@ RSpec.describe "Syrus grader configuration" do
 
   it "requires adversarial review to verify claims made by Lean models" do
     config = SyrusYml.new(Rails.root.join(".syrus.yml").read).parse
-    criterion = config.adversarial_review.criteria.find { |entry| entry.include?("formal/") }
+    criterion = config.adversarial_review.criteria.find { |entry| entry.include?("every schedule") }
 
     expect(criterion).to include(
       "plugins/*/formal/",

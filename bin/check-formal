@@ -66,6 +66,8 @@ fi
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 
+bin/generate-formal-imports
+
 build() {
   local package=$1 name=$2
   echo "== lake build $package"

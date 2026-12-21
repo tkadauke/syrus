@@ -1,0 +1,17 @@
+{
+  "area": "plugins",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "id": "plugin-newest-release",
+  "title": "Staging a plugin without a version picks its newest stored release, with or without a named registry",
+  "producer": "PluginInstaller#stored_release",
+  "done_by": "F104",
+  "notes": "Pinned by plugin_installer_spec; no Lean model (a single selection function)."
+}

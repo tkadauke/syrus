@@ -1,0 +1,19 @@
+{
+  "id": "job-mutex-dedup",
+  "area": "ownership",
+  "title": "At most one active first-class WorkUnit per (scope, kind), and at most one holding job:<id>",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "idx_work_units_active_dedup_key_unique has a hole when scope_id is nil (work_unit.rb:348-355); materialize_behind_active_lock? kinds acquire the job lock only at start",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [
+    "dependent_active_initial_dedup_collision"
+  ],
+  "status": "done",
+  "done_by": "LockSafety · UnitReentry · one-unit-per-workflow guard",
+  "notes": "DB-enforced by idx_work_units_active_dedup_key_unique except where scope_id is nil, which is only an epic-scoped kind (stack_rebase, merge_train, merge_train_validation) on a Job without an Epic. There the per-member job:<id> lock keys carry it: stack_rebase and merge_train are in WorkUnits::PathOwnership::PATH_GROUPS, so lock_conflicts_enforced? holds and ensure_active_locks raises LockConflict for a second unit. Units that materialize behind an active lock may be queued side by side without locks, by design; they reach running only through mark_running!, which acquires every key (UnitReentry.run_preserves), and running holders are exclusive (LockSafety), with one unit per Workflow guarded by spec/architecture/work_unit_workflow_ownership_spec.rb. So at most one runs per scope and kind."
+}

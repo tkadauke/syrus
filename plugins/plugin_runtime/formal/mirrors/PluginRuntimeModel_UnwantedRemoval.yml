@@ -1,0 +1,27 @@
+models:
+- model: PluginRuntimeModel/UnwantedRemoval.lean
+  conformance:
+    mode: none
+    reason: external_service
+    note: The model is a stateful protocol over a runtime-manager listing and failures
+      between removal requests. Managed-driver specs exercise list failure, desired
+      names (including failed spec builds), disabled-service removal, and partial
+      removal failure; services_reconcile_spec exercises the complete-view gate for
+      provider-definition and database failures.
+  mirrors:
+  - path: app/services/plugin_runtime/managed_driver.rb
+    owner: ManagedDriver
+    method: remove_unwanted
+    sha: 35a282f5c8041307
+  - path: app/services/plugin_runtime/desired_service_collection.rb
+    owner: DesiredServiceCollection
+    method: all
+    sha: '008dbe0fd3b9a863'
+  - path: app/services/plugin_runtime/desired_service_collection.rb
+    owner: DesiredServiceCollection
+    method: entry_for
+    sha: de9dffd49ba57313
+  - path: app/services/plugin_runtime/services.rb
+    owner: Services
+    method: self.reconcile!
+    sha: 9e12d06da987bc2e

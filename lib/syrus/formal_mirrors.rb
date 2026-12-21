@@ -8,7 +8,7 @@ module Syrus
   # Drift detection for the Lean models (formal/INTEGRATION.md, layer 2). Each
   # model under formal/SyrusModel (and each plugin's under
   # plugins/<name>/formal) is a hand-written mirror of specific Ruby methods.
-  # formal/mirrors.yml, and each plugin's own formal/mirrors.yml, record per
+  # formal/mirrors/*.yml, and each plugin's own equivalent directory, record per
   # model those methods and a hash of each method's source. When a mirrored
   # method changes, the recorded hash
   # no longer matches and spec/architecture/formal_mirrors_spec.rb fails, so
@@ -30,17 +30,19 @@ module Syrus
   # `function: Class.method`.
   module FormalMirrors
     MANIFEST = "formal/mirrors.yml".freeze
+    MANIFEST_DIRECTORY = "formal/mirrors".freeze
     # A plugin's models leave with the plugin (formal/PLUGINS.md), so each
     # plugin keeps its own manifest here, relative to the plugin directory.
     # Plugins are discovered, never listed: a deleted plugin is not found.
     PLUGIN_MANIFEST = "formal/mirrors.yml".freeze
+    PLUGIN_MANIFEST_DIRECTORY = "formal/mirrors".freeze
 
     # base: the directory source paths are relative to ("" for core).
     # models_dir: the directory model names are relative to.
     Manifest = Data.define(:path, :base, :models_dir) do
       # The Lake package directory: formal/ for core, <plugin>/formal for a
       # plugin (formal/ORACLE.md).
-      def package_dir = base.empty? ? File.dirname(path) : models_dir
+      def package_dir = base.empty? ? File.dirname(models_dir) : models_dir
       # Where the package's oracle writes its committed fixtures.
       def fixtures_dir = "#{package_dir}/fixtures"
     end
@@ -63,13 +65,14 @@ module Syrus
       def fixture_path = conformance.oracle && "#{manifest.fixtures_dir}/#{conformance.oracle}.json"
     end
 
-    Mirror = Data.define(:model, :path, :owner, :method, :constant, :function, :sha, :base, :models_dir) do
-      def initialize(model:, path:, sha:, base:, models_dir:, owner: nil, method: nil, constant: nil, function: nil)
+    Mirror = Data.define(:model, :path, :owner, :method, :constant, :function, :sha, :base, :models_dir, :manifest_path) do
+      def initialize(model:, path:, sha:, base:, models_dir:, manifest_path:, owner: nil, method: nil, constant: nil, function: nil)
         super
       end
 
       def source_path = base.empty? ? path : "#{base}/#{path}"
       def model_path = "#{models_dir}/#{model}"
+      def finding_label = "#{model} (#{manifest_path})"
 
       def label
         return "#{function}() (#{source_path})" if function
@@ -85,14 +88,23 @@ module Syrus
 
     def manifests(root)
       root = Pathname.new(root)
-      core = root.join(MANIFEST).file? ? [ Manifest.new(path: MANIFEST, base: "", models_dir: "formal/SyrusModel") ] : []
-      plugins = plugin_directories(root).filter_map do |directory|
-        next unless directory.join(PLUGIN_MANIFEST).file?
-
+      core_paths = manifest_paths(root, MANIFEST, MANIFEST_DIRECTORY)
+      core = core_paths.map { |path| Manifest.new(path:, base: "", models_dir: "formal/SyrusModel") }
+      plugins = plugin_directories(root).flat_map do |directory|
         base = directory.relative_path_from(root).to_s
-        Manifest.new(path: "#{base}/#{PLUGIN_MANIFEST}", base: base, models_dir: "#{base}/formal")
+        manifest_paths(directory, PLUGIN_MANIFEST, PLUGIN_MANIFEST_DIRECTORY).map do |path|
+          Manifest.new(path: "#{base}/#{path}", base: base, models_dir: "#{base}/formal")
+        end
       end
       core + plugins
+    end
+
+    # Per-model manifests are the current layout. A package-level manifest is
+    # still accepted so third-party plugins can migrate independently.
+    def manifest_paths(root, legacy, directory)
+      root = Pathname.new(root)
+      paths = Dir.glob("#{directory}/*.yml", base: root).sort
+      paths.empty? && root.join(legacy).file? ? [ legacy ] : paths
     end
 
     # Bundled plugins only, for now: whether third-party plugins' models are
@@ -108,7 +120,7 @@ module Syrus
 
     def manifest_mirrors(root, manifest)
       data = YAML.safe_load_file(Pathname.new(root).join(manifest.path))
-      Array(data.fetch("models")).flat_map do |entry|
+      Array(data["models"]).flat_map do |entry|
         Array(entry.fetch("mirrors")).map { |mirror| build_mirror(entry, mirror, manifest) }
       end
     end
@@ -116,7 +128,7 @@ module Syrus
     # Every model entry of every manifest, with its conformance declaration.
     def models(root)
       manifests(root).flat_map do |manifest|
-        Array(YAML.safe_load_file(Pathname.new(root).join(manifest.path)).fetch("models")).map do |entry|
+        Array(YAML.safe_load_file(Pathname.new(root).join(manifest.path))["models"]).map do |entry|
           ModelEntry.new(model: entry.fetch("model"), manifest:, conformance: build_conformance(entry["conformance"]))
         end
       end
@@ -164,7 +176,7 @@ module Syrus
 
       Mirror.new(model: entry.fetch("model"), path: mirror.fetch("path"), owner: mirror["owner"],
         method: named["method"], constant: named["constant"], function: named["function"], sha: mirror["sha"],
-        base: manifest.base, models_dir: manifest.models_dir)
+        base: manifest.base, models_dir: manifest.models_dir, manifest_path: manifest.path)
     end
 
     # The hash of the method's (or constant's) source, or nil when it is not found.
@@ -353,6 +365,7 @@ module Syrus
       path = Pathname.new(root).join(manifest.path)
       raw = path.read(encoding: "UTF-8")
       data = YAML.safe_load(raw)
+      return [] unless data["models"]
       changed = []
       shas = []
       missing = false

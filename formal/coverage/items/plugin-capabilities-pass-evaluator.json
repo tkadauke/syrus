@@ -1,0 +1,17 @@
+{
+  "id": "plugin-capabilities-pass-evaluator",
+  "area": "plugin-host",
+  "title": "Plugin capabilities cannot bypass core authorization",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "approval_effect declared in a plugin tool-set definition (Mcp::CoworkerToolCatalog)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "M9-M12 (NY12 decided), F108",
+  "notes": "Ask never approves, lease scope, scope matching, invocation claims and delegated approval are proved (M9-M12). Decided NY12: approval_effect is honoured only when Syrus can verify the tool creates a confirmation card. To implement. Closed 2026-11-30: NY12 is implemented. F108 gave the Coworkers spawn tools pending-action classes, so approval_effect is derived from a registered pending action and never honoured on a bare claim."
+}

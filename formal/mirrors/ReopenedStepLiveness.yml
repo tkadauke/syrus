@@ -1,0 +1,43 @@
+models:
+- model: ReopenedStepLiveness.lean
+  mirrors:
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: self.reopened_awaiting_run_at
+    sha: 11b0aa33105388a3
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_queued_steps_without_runs
+    sha: fd7ec97dce7c96de
+  - path: app/services/work_engine/reconciler.rb
+    owner: Reconciler
+    method: classify_active_steps_with_terminal_runs
+    sha: 51daaeb5fb2aad0c
+  - path: app/services/work_engine/repair_executor.rb
+    owner: ResumeQueuedStep
+    method: perform
+    sha: 482db41eccd762c4
+  conformance:
+    mode: simulator
+    oracle: reopened_step_liveness
+    spec: spec/formal/simulator_conformance_spec.rb
+    domain: 'Exported at every simulation tick for each queued Step in a running Workflow
+      with no queued or running Run, twice: at the tick''s time and with the reconciler''s
+      now: past ORPHAN_RUN_GRACE_PERIOD (the simulated clock barely moves). has_runs
+      is any Run; reopened_since is Reconciler.reopened_awaiting_run_at or barrier_held_awaiting_run_at;
+      grace_elapsed is the Step''s age, the reopen''s age and upstream_handoff_settled?;
+      handoff_ready is StepDispatcher.deferred_phase_handoff_ready?; held is the WorkUnit''s
+      deliberate wait, the review barrier waiting on a live review, a provider routing
+      hold, grader admission or a pending retry backoff. The Ruby''s decision is which
+      of queued_step_without_run and running_step_with_terminal_runs a diagnose-only
+      pass reports for the Step. Not exported, as delays the model does not have:
+      a Step with Runs whose in-place retry the auto-retry ladder already owns (pending_in_place_step_retry?),
+      and a Step with Runs, not reopened, whose latest Run ended inside the grace
+      (the gap before the Run''s end reaches its Step). Every flag is reached: the
+      crash_after_reopen_restarts_stranded_step scenario (and the fuzzer''s crash_after_reopen
+      perturbation, in simulator_fuzz_conformance_spec.rb) leaves a reopened Step
+      without its Run, before and after the grace, and queued_step_with_terminal_run
+      seeds a queued Step behind a failed Run with no reopen. A queued Step behind
+      a succeeded Run with no reopen is flagged but its repair cannot succeed a queued
+      Step; no path is known to reach that state (the retry enqueuer revives Steps
+      and creates their Runs in one transaction), so no scenario seeds it.'

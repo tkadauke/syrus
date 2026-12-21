@@ -1,0 +1,17 @@
+{
+  "id": "chat-job-outcome-delivery",
+  "area": "frontend",
+  "title": "Meaningful Job outcomes reach their proposal chat exactly once",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "Job deterministic chat outcome publication and scoped-event delivery",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ChatOutcomeDelivery.lean",
+  "notes": "Proves transition-key dedupe, recovery of a meaningful transition inside the bounded scan window after callback publication raises once the reconciler runs, exactly one event under concurrent callback and reconciler publication, exclusion of routine transitions, terminal-state immutability, at-most-once visible assistant output after both orders of two competing turn finalizers and after any natural-number count of flushes from one turn, rejection of flushes after terminal delivery, both lock orders of success racing failure cleanup, dismissal cleanup, crash recovery, and convergence out of enqueued under the fairness assumption that reconciliation/retry and an admitted turn eventually run. Assistant messages carry durable event ownership for cross-crash cleanup and durable triggering-turn ownership for selecting only the finalizer's completed response; a new retry instance removes every pre-crash response and keeps only its own final response. Scoped flushes, candidate selection, cleanup, and terminal finalization serialize on the event lock. In-memory-only ownership, event-wide latest-message selection, and pre-lock candidate selection are retained as counterexamples. A provider or turn failure may remain failed only with its error visible. The model found and the Ruby fixes terminal-writer races, partial assistant output surviving a crashed turn, and permanently lost callback publication failures."
+}

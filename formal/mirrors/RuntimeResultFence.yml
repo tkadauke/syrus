@@ -1,0 +1,71 @@
+models:
+- model: RuntimeResultFence.lean
+  conformance:
+    mode: fixture
+    oracle: runtime_result_fence
+    spec: spec/formal/runtime_result_fence_conformance_spec.rb
+    domain: 'Every combination of the five RuntimeSession states and opened/current
+      operation and input-lease ids chosen from none, 0 and 1 (405 cases). The operation
+      id is the durable generation; the separately captured lease id is the exact
+      agent input lease that authorized a leased call. The spec opens and settles
+      the real ResultFence, creates/releases real RuntimeControlLease rows, and checks
+      the verdict and durable diagnostic log. The provider payload is deliberately
+      absent: stale logging never records it. Database reload/row-lock serialization
+      and a lifecycle transition strictly after settle''s reload are outside the pure
+      decision; settle is the response''s linearization point, so such a later transition
+      does not make the result stale at the check.
+
+      '
+  mirrors:
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: initialize
+    sha: 3c17499cd0bda714
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: settle
+    sha: 9a46781545083883
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: usable_verdict
+    sha: 14a8f97a09fd148a
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: current_lease_id
+    sha: 916a70a65cc88f20
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: verdict
+    sha: da2be95ae232bfdf
+  - path: app/services/runtime_sessions/result_fence.rb
+    owner: ResultFence
+    method: record_stale!
+    sha: '08767c513b156934'
+  - path: app/services/mcp/tools/runtime_session_tool_support.rb
+    owner: RuntimeSessionToolSupport
+    method: with_provider_call
+    sha: 301faae78ec9957c
+  - path: app/services/mcp/tools/runtime_launch_tool.rb
+    owner: RuntimeLaunchTool
+    method: call
+    sha: c02921f74028034b
+  - path: app/services/mcp/tools/runtime_snapshot_tool.rb
+    owner: RuntimeSnapshotTool
+    method: call
+    sha: 624607a66077561c
+  - path: app/services/mcp/tools/runtime_inspect_tool.rb
+    owner: RuntimeInspectTool
+    method: call
+    sha: 96612110c47c2e9d
+  - path: app/services/mcp/tools/runtime_input_tool.rb
+    owner: RuntimeInputTool
+    method: call
+    sha: aae0f92008e36004
+  - path: app/services/mcp/tools/runtime_wait_tool.rb
+    owner: RuntimeWaitTool
+    method: call
+    sha: 1968a5911bff39b5
+  - path: app/services/mcp/tools/runtime_capture_artifact_tool.rb
+    owner: RuntimeCaptureArtifactTool
+    method: call
+    sha: 22ab71f1c86a2431
