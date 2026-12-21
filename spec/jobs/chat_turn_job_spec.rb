@@ -289,11 +289,8 @@ RSpec.describe ChatTurnJob, :ci_only do
   describe "turn exclusivity" do
     self.use_transactional_tests = false
 
-    it "runs at most one agent when the queue semaphore admits two turns for one chat" do
+    def run_exclusivity_case(second_message)
       first_message = user_message
-      second_message = chat.messages.create!(
-        role: "user", content: { text: "Run concurrently" }, skip_turn_trigger: true
-      )
       first_agent_started = Queue.new
       release_first_agent = Queue.new
       running = 0
@@ -346,6 +343,18 @@ RSpec.describe ChatTurnJob, :ci_only do
         expect(maximum_running).to eq(1)
         expect(ChatSession.find(chat.id).current_turn_message_id).to be_nil
       end
+    end
+
+    it "runs at most one agent when the queue semaphore admits two turns for one chat" do
+      second_message = chat.messages.create!(
+        role: "user", content: { text: "Run concurrently" }, skip_turn_trigger: true
+      )
+
+      run_exclusivity_case(second_message)
+    end
+
+    it "runs at most one agent when two queue executions deliver the same turn" do
+      run_exclusivity_case(user_message)
     end
   end
 

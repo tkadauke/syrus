@@ -30,7 +30,8 @@ The execution protocol additionally models `ChatTurnJob#perform` and
 agent; finishing removes the agent and queue job before the identity-guarded
 slot release. `semaphoreLapses` is deliberately a no-op: the queue semaphore
 is an optimization and is not an input to the database claim. Turn ids are
-unique message ids, and one model event is one committed database operation;
+unique message ids, while queue execution ids distinguish duplicate delivery
+of one message. One model event is one committed database operation;
 process crashes, unrecorded processes, and database failures are outside this
 protocol. `ChatTurnJob#perform` branches before the claim (missing/deleted or
 MCP-bridge chats and lifecycle queue rerouting) cannot start an agent and are
@@ -38,9 +39,10 @@ modeled by omitting that job's later events. Every normal return and rescued
 failure after a successful claim reaches the same ensure/finalize transition;
 the work performed between agent start and finish is irrelevant to exclusion.
 Lifecycle synchronization can only serialize more strongly and is omitted.
-`execution_schedule_safe` proves for every finite event schedule
-that every running agent owns the one recorded slot, hence two distinct turns
-can never run agents for the chat at once.
+`execution_schedule_safe` proves for every finite event schedule that the
+optional running execution owns the one recorded slot. The optional state and
+one-shot admission prove that no two queue executions, including duplicate
+delivery of one message, can run agents for the chat at once.
 -/
 
 namespace SyrusModel
@@ -147,110 +149,135 @@ theorem trigger_uniform (s : State) (id : TurnId) (a b : Trigger) :
 
 /-! ## Exclusive execution protocol -/
 
-structure ExecutionState where
-  slot : Option TurnId
-  jobs : List TurnId
-  admitted : List TurnId
-  running : List TurnId
+abbrev ExecutionId := Nat
+
+/-- A queue execution has its own identity. Distinct executions may deliver
+the same message and therefore share a turn id. -/
+structure Execution where
+  id : ExecutionId
+  turn : TurnId
 deriving DecidableEq, Repr
 
-def executionDead (s : ExecutionState) (id : TurnId) : Bool :=
-  !(id ∈ s.jobs) && !(id ∈ s.running)
+structure ExecutionState where
+  slot : Option TurnId
+  owner : Option Execution
+  jobs : List Execution
+  admitted : Option Execution
+  running : Option Execution
+deriving DecidableEq, Repr
 
-/-- The locked body of `begin_turn_for!`, including its liveness guard. -/
-def claim (s : ExecutionState) (id : TurnId) : ExecutionState :=
+def jobForTurn (s : ExecutionState) (turn : TurnId) : Bool :=
+  s.jobs.any (fun execution => execution.turn == turn)
+
+def runningForTurn (s : ExecutionState) (turn : TurnId) : Bool :=
+  match s.running with
+  | some execution => execution.turn == turn
+  | none => false
+
+def executionDead (s : ExecutionState) (turn : TurnId) : Bool :=
+  !jobForTurn s turn && !runningForTurn s turn
+
+/-- The locked body of `begin_turn_for!`, including its liveness guard. The
+`owner` field is ghost state identifying which duplicate delivery acquired the
+message-id slot. -/
+def claim (s : ExecutionState) (execution : Execution) : ExecutionState :=
   match s.slot with
-  | none => { s with slot := some id, admitted := id :: s.admitted }
+  | none => { s with slot := some execution.turn, owner := some execution, admitted := some execution }
   | some current =>
       if executionDead s current then
-        { s with slot := some id, admitted := id :: s.admitted }
+        { s with slot := some execution.turn, owner := some execution, admitted := some execution }
       else s
 
-/-- `ChatTurnJob` invokes the agent only after its claim returned true. -/
-def startAgent (s : ExecutionState) (id : TurnId) : ExecutionState :=
-  if id ∈ s.admitted && s.slot == some id then
-    { s with running := id :: s.running }
+/-- `ChatTurnJob` invokes the agent only after that exact queue execution's
+claim returned true. Admission is consumed, so repeated delivery of an
+`agentStarts` event cannot start a second agent. -/
+def startAgent (s : ExecutionState) (execution : Execution) : ExecutionState :=
+  if s.admitted == some execution && s.owner == some execution &&
+      s.slot == some execution.turn && s.running.isNone then
+    { s with admitted := none, running := some execution }
   else s
 
-/-- `ChatTurnJob#finalize_turn!`: invocation has returned, then the owning
-identity is released. The filters also model the queue execution becoming
-terminal and make duplicate terminal delivery idempotent. -/
-def finish (s : ExecutionState) (id : TurnId) : ExecutionState :=
-  let cleared := {
-    s with
-      jobs := without id s.jobs
-      admitted := without id s.admitted
-      running := without id s.running
-  }
-  if cleared.slot == some id then { cleared with slot := none } else cleared
+/-- `ChatTurnJob#finalize_turn!`: the exact execution that acquired the slot
+releases it after invocation returns. A duplicate execution that did not win
+the claim can only make its own queue job terminal. -/
+def finish (s : ExecutionState) (execution : Execution) : ExecutionState :=
+  let clearedJobs := { s with jobs := s.jobs.filter (· != execution) }
+  if clearedJobs.owner == some execution then
+    { clearedJobs with slot := none, owner := none, admitted := none, running := none }
+  else clearedJobs
 
 inductive ExecutionEvent
-  | jobStarts (id : TurnId)
-  | claim (id : TurnId)
-  | agentStarts (id : TurnId)
-  | finishes (id : TurnId)
+  | jobStarts (execution : Execution)
+  | claim (execution : Execution)
+  | agentStarts (execution : Execution)
+  | finishes (execution : Execution)
   | semaphoreLapses
 deriving DecidableEq, Repr
 
 def executionStep (s : ExecutionState) : ExecutionEvent → ExecutionState
-  | .jobStarts id => { s with jobs := id :: s.jobs }
-  | .claim id => claim s id
-  | .agentStarts id => startAgent s id
-  | .finishes id => finish s id
+  | .jobStarts execution => { s with jobs := execution :: s.jobs }
+  | .claim execution => claim s execution
+  | .agentStarts execution => startAgent s execution
+  | .finishes execution => finish s execution
   | .semaphoreLapses => s
 
 def executionRun : ExecutionState → List ExecutionEvent → ExecutionState
   | s, [] => s
   | s, event :: rest => executionRun (executionStep s event) rest
 
-/-- Every running turn owns the chat's single slot. -/
+/-- The one optional running execution owns the chat's single slot. -/
 def ExecutionSafe (s : ExecutionState) : Prop :=
-  ∀ id, id ∈ s.running → s.slot = some id
+  ∀ execution, s.running = some execution →
+    s.owner = some execution ∧ s.slot = some execution.turn
 
-theorem execution_claim_safe (s : ExecutionState) (id : TurnId)
-    (safe : ExecutionSafe s) : ExecutionSafe (claim s id) := by
+theorem execution_claim_safe (s : ExecutionState) (execution : Execution)
+    (safe : ExecutionSafe s) : ExecutionSafe (claim s execution) := by
   intro running hrunning
   cases hslot : s.slot with
   | none =>
-      have impossible := safe running (by simpa [claim, hslot] using hrunning)
-      simp [hslot] at impossible
+      have old : s.running = some running := by
+        rw [claim, hslot] at hrunning
+        exact hrunning
+      have owns := safe running old
+      simp [hslot] at owns
   | some current =>
       by_cases hdead : executionDead s current = true
-      · have old : running ∈ s.running := by simpa [claim, hslot, hdead] using hrunning
+      · have old : s.running = some running := by
+          simpa [claim, hslot, hdead] using hrunning
         have owns := safe running old
-        have same : current = running := by simpa [hslot] using owns
-        subst running
-        simp [executionDead, old] at hdead
-      · simpa [claim, hslot, hdead] using safe running (by
-          simpa [claim, hslot, hdead] using hrunning)
+        have same : running.turn = current := by simpa [hslot] using owns.2.symm
+        simp [executionDead, runningForTurn, old, same] at hdead
+      · have hfalse : executionDead s current = false := by
+          cases value : executionDead s current <;> simp_all
+        simpa [claim, hslot, hfalse] using safe running (by
+          simpa [claim, hslot, hfalse] using hrunning)
 
-theorem execution_start_safe (s : ExecutionState) (id : TurnId)
-    (safe : ExecutionSafe s) : ExecutionSafe (startAgent s id) := by
+theorem execution_start_safe (s : ExecutionState) (execution : Execution)
+    (safe : ExecutionSafe s) : ExecutionSafe (startAgent s execution) := by
   intro running hrunning
-  by_cases accepted : (id ∈ s.admitted && s.slot == some id) = true
-  · simp [startAgent, accepted] at hrunning
-    have accepted' : id ∈ s.admitted ∧ s.slot = some id := by simpa using accepted
-    rcases hrunning with rfl | old
-    · simpa [startAgent, accepted] using accepted'.2
-    · simpa [startAgent, accepted] using safe running old
-  · simpa [startAgent, accepted] using safe running (by
-      simpa [startAgent, accepted] using hrunning)
+  by_cases accepted : (s.admitted == some execution && s.owner == some execution &&
+      s.slot == some execution.turn && s.running.isNone) = true
+  · have accepted' : s.owner = some execution ∧ s.slot = some execution.turn := by
+      simp at accepted
+      exact ⟨accepted.1.1.2, accepted.1.2⟩
+    have same : running = execution := by
+      simpa [startAgent, accepted] using hrunning.symm
+    subst running
+    simpa [startAgent, accepted] using accepted'
+  · have rejected : (s.admitted == some execution && s.owner == some execution &&
+        s.slot == some execution.turn && s.running.isNone) = false := by
+      cases value : (s.admitted == some execution && s.owner == some execution &&
+        s.slot == some execution.turn && s.running.isNone) <;> simp_all
+    simpa [startAgent, rejected] using safe running (by
+      simpa [startAgent, rejected] using hrunning)
 
-theorem execution_finish_safe (s : ExecutionState) (id : TurnId)
-    (safe : ExecutionSafe s) : ExecutionSafe (finish s id) := by
+theorem execution_finish_safe (s : ExecutionState) (execution : Execution)
+    (safe : ExecutionSafe s) : ExecutionSafe (finish s execution) := by
   intro running hrunning
-  by_cases clears : s.slot = some id
-  · have kept : running ∈ s.running ∧ running ≠ id := by
-      simpa [finish, clears, without] using hrunning
-    have owns := safe running kept.1
-    have same : running = id := by
-      apply Option.some.inj
-      rw [← owns]
-      exact clears
-    exact (kept.2 same).elim
-  · have kept : running ∈ s.running ∧ running ≠ id := by
-      simpa [finish, clears, without] using hrunning
-    simpa [finish, clears, without] using safe running kept.1
+  by_cases clears : s.owner = some execution
+  · simp [finish, clears] at hrunning
+  · simpa [finish, clears] using safe running (by
+      simpa [finish, clears] using hrunning)
 
 theorem execution_step_safe (s : ExecutionState) (event : ExecutionEvent)
     (safe : ExecutionSafe s) : ExecutionSafe (executionStep s event) := by
@@ -271,26 +298,25 @@ theorem execution_schedule_safe (initial : ExecutionState)
   | cons event rest ih =>
       exact ih (executionStep initial event) (execution_step_safe initial event safe)
 
-def emptyExecution : ExecutionState := ⟨none, [], [], []⟩
+def emptyExecution : ExecutionState := ⟨none, none, [], none, none⟩
 
 /-- Every schedule from the real protocol's empty starting state is safe. -/
 theorem every_execution_schedule_safe (schedule : List ExecutionEvent) :
     ExecutionSafe (executionRun emptyExecution schedule) := by
   exact execution_schedule_safe emptyExecution schedule (by simp [ExecutionSafe, emptyExecution])
 
-/-- At most one distinct turn runs an agent in every reachable state. -/
-theorem at_most_one_running (s : ExecutionState) (safe : ExecutionSafe s)
-    (a b : TurnId) (ha : a ∈ s.running) (hb : b ∈ s.running) : a = b := by
-  have ownsA := safe a ha
-  have ownsB := safe b hb
-  rw [ownsA] at ownsB
-  exact Option.some.inj ownsB
+/-- Optional running state gives the cardinality property directly, including
+distinct queue executions that deliver the same message. -/
+theorem at_most_one_running (s : ExecutionState) (a b : Execution)
+    (ha : s.running = some a) (hb : s.running = some b) : a = b := by
+  rw [ha] at hb
+  exact Option.some.inj hb
 
 /-- The headline property for every finite execution schedule. -/
 theorem every_schedule_at_most_one_running (schedule : List ExecutionEvent)
-    (a b : TurnId) (ha : a ∈ (executionRun emptyExecution schedule).running)
-    (hb : b ∈ (executionRun emptyExecution schedule).running) : a = b := by
-  exact at_most_one_running _ (every_execution_schedule_safe schedule) a b ha hb
+    (a b : Execution) (ha : (executionRun emptyExecution schedule).running = some a)
+    (hb : (executionRun emptyExecution schedule).running = some b) : a = b := by
+  exact at_most_one_running _ a b ha hb
 
 end ChatTurns
 end SyrusModel
