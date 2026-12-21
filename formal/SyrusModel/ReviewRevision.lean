@@ -149,19 +149,26 @@ def approvePersist (expected : Option Nat) (applied : Bool) (current : JobState)
     | none => .approved current.diff
     | some r => if current.revision = r then .approved current.diff else .stale
 
-/-- The autonomous command's authoritative checks under the Job lock. The
-    earlier tool fence is only an early refusal; this is the check that binds
-    persistence to both values from the verdict. -/
+/-- The autonomous command's authoritative checks under the Job lock. An
+    already-applied replay returns before freshness checks because it records
+    no new approval. Otherwise Ruby checks revision, then HEAD; the earlier
+    tool fence is only an early refusal. -/
 def autonomousApprovePersist (expectedHead : Option Nat) (currentHead : Nat)
     (expectedRevision : Option Nat) (applied : Bool) (current : JobState) : Outcome :=
-  if reviewedHeadCurrent expectedHead currentHead then
-    approvePersist expectedRevision applied current
+  if applied then .alreadyApplied
+  else if accepted expectedRevision current then
+    if reviewedHeadCurrent expectedHead currentHead then .approved current.diff else .stale
   else .stale
 
 theorem autonomous_approve_refuses_changed_head (expected current : Nat)
-    (h : expected ≠ current) (revision : Option Nat) (applied : Bool) (job : JobState) :
-    autonomousApprovePersist (some expected) current revision applied job = .stale := by
-  simp [autonomousApprovePersist, reviewedHeadCurrent, h]
+    (h : expected ≠ current) (revision : Option Nat) (job : JobState) :
+    autonomousApprovePersist (some expected) current revision false job = .stale := by
+  simp [autonomousApprovePersist, reviewedHeadCurrent, accepted, h]
+
+theorem autonomous_approve_replay_is_noop (head : Option Nat) (currentHead : Nat)
+    (revision : Option Nat) (job : JobState) :
+    autonomousApprovePersist head currentHead revision true job = .alreadyApplied := by
+  rfl
 
 /-- The approve endpoint's review-authorization gate around
     `ApprovalCommand#persist`. `authorized` is the result of `JobPolicy#review?`;
