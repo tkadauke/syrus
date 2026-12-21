@@ -18,6 +18,7 @@ import SyrusModel.Oracle.BackfillO
 import SyrusModel.Oracle.BackfillQ
 import SyrusModel.Oracle.BackfillR
 import SyrusModel.Oracle.BackfillS
+import SyrusModel.Oracle.AppApiInvocationScope
 
 /-!
 # `syrus_oracle`: the core package's oracle executable
@@ -33,7 +34,7 @@ namespace SyrusModel
 namespace Oracle
 
 /-- The core models this oracle serves. -/
-def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels ++ simulatedModels ++ backfillDModels ++ backfillGModels ++ backfillFModels ++ backfillEModels ++ backfillIModels ++ backfillJModels ++ backfillLModels ++ backfillHModels ++ backfillMModels ++ backfillNModels ++ backfillPModels ++ backfillOModels ++ backfillQModels ++ backfillRModels ++ backfillSModels
+def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels ++ simulatedModels ++ backfillDModels ++ backfillGModels ++ backfillFModels ++ backfillEModels ++ backfillIModels ++ backfillJModels ++ backfillLModels ++ backfillHModels ++ backfillMModels ++ backfillNModels ++ backfillPModels ++ backfillOModels ++ backfillQModels ++ backfillRModels ++ backfillSModels ++ appApiInvocationScopeModels
 
 end Oracle
 end SyrusModel
