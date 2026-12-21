@@ -8,8 +8,10 @@ models:
     mode: fixture
     oracle: repository_access
     spec: spec/formal/repository_access_conformance_spec.rb
-    domain: The fixture exhausts direct repository membership and membership in a
-      team granted the repository for one arbitrary user/repository pair (4 cases).
+    domain: The fixture exhausts user presence, direct repository membership, and
+      membership in a team granted the repository for one arbitrary user/repository
+      pair (8 cases). A missing user maps to Ruby's nil-user guard and returns no
+      repository regardless of the two otherwise-inapplicable membership facts.
       The theorem is universal and therefore lifts to any number of users and repositories.
       Membership roles are outside the domain because both core methods intentionally
       treat every direct or team grant as readable.
