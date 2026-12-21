@@ -23,6 +23,7 @@ import SyrusModel.ChatOutcomeDelivery
 import SyrusModel.CheckoutHooks
 import SyrusModel.CheckpointLineage
 import SyrusModel.CliCollisions
+import SyrusModel.CliSafety
 import SyrusModel.ClosedIntent
 import SyrusModel.ClosureRename
 import SyrusModel.Counterexamples
@@ -90,6 +91,7 @@ import SyrusModel.Oracle.BackfillP
 import SyrusModel.Oracle.BackfillQ
 import SyrusModel.Oracle.BackfillR
 import SyrusModel.Oracle.BackfillS
+import SyrusModel.Oracle.BackfillT
 import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Examples
 import SyrusModel.Oracle.Gates
