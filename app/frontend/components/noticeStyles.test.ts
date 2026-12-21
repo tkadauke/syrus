@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   NOTICE_AUTO_DISMISS_DELAY_MS,
   NOTICE_POPOVER_CLASS,
+  NOTICE_PORTAL_POPOVER_CLASS,
   NOTICE_SIDEBAR_STACK_CLASS,
   NOTICE_TOAST_VIEWPORT_CLASS,
   noticePopoverSurfaceClass
@@ -20,5 +21,14 @@ describe("noticeStyles", () => {
   it("uses the shared notice animation on anchored popovers", () => {
     expect(noticePopoverSurfaceClass()).toContain(NOTICE_POPOVER_CLASS)
     expect(noticePopoverSurfaceClass()).toContain("motion-safe:animate-notice-in")
+  })
+
+  it("replaces anchored placement when a portal uses viewport placement", () => {
+    const classes = noticePopoverSurfaceClass(NOTICE_PORTAL_POPOVER_CLASS)
+
+    expect(classes).toContain(NOTICE_PORTAL_POPOVER_CLASS)
+    expect(classes).not.toContain("absolute")
+    expect(classes).not.toContain("left-0")
+    expect(classes).not.toContain("top-full")
   })
 })
