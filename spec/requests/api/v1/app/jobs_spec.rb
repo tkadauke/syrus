@@ -414,6 +414,23 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "does not let a chat invocation token read jobs", :skip_sign_in do
+    Factories.job_record(
+      repository: repo,
+      issue_number: 103,
+      issue_title: "Outside the chat",
+      state: "queued"
+    )
+    chat = ChatSession.create!(user: user, repository: repo)
+    token = McpInvocationContext.issue_for_app_chat(chat, expires_in: 5.minutes)
+
+    get "/api/v1/app/jobs", params: { state: "all", limit: 10 },
+      headers: { "Authorization" => "Bearer #{token}" }
+
+    expect(response).to have_http_status(:ok)
+    expect(parse_body.fetch("jobs")).to be_empty
+  end
+
   it "audits allowed read-only internal CLI invocations without storing invocation secrets", :skip_sign_in do
     current_job = Factories.job_with_run(
       repository: repo,

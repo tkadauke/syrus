@@ -12,12 +12,6 @@ RSpec.describe "AppApiInvocationScope model conformance" do
       def render_error(*) = false
     end
   end
-  let(:admin_controller_class) do
-    Class.new(Api::V1::App::Admin::BaseController) do
-      def render_error(*) = false
-    end
-  end
-
   let(:user) { Factories.user(admin: true) }
   let(:repository) { Factories.repository(user:) }
   let(:own_job) { Factories.job_with_run(repository:, issue_number: 801, run_attrs: { state: "running" }) }
@@ -31,11 +25,16 @@ RSpec.describe "AppApiInvocationScope model conformance" do
     surface == "run" ? McpToolContext.from_run(own_run) : McpToolContext.from_chat_session(own_chat)
   end
 
-  def controller_with(context, verb)
-    controller = controller_class.new
+  def controller_with(context, verb, api_namespace:, klass: controller_class)
+    controller = klass.new
     request = ActionController::TestRequest.create(controller.class)
     request.set_header("REQUEST_METHOD", verb == "read" ? "GET" : "POST")
     controller.set_request!(request)
+    allow(controller).to receive(:render_error).and_return(false)
+    if controller.controller_path.nil?
+      path = api_namespace == "admin" ? "api/v1/app/admin/formal_probe" : "api/v1/app/formal_probe"
+      allow(controller).to receive(:controller_path).and_return(path)
+    end
     allow(controller).to receive(:current_invocation_context).and_return(context)
     controller
   end
@@ -68,48 +67,82 @@ RSpec.describe "AppApiInvocationScope model conformance" do
       controller.send(:invocation_scoped_chat_scope, ChatSession.all).exists?(target.id)
     when "none"
       true
+    when "deny"
+      false
+    end
+  end
+
+  def reaches?(example, klass: controller_class)
+    context = context_for(example.fetch("surface"))
+    controller = controller_with(context, example.fetch("verb"), api_namespace: example.fetch("api_namespace"), klass:)
+    context_scope_allowed = controller.send(:enforce_invocation_context_scope)
+    invocation_allowed = controller.send(:authorize_internal_cli_invocation)
+    scoped = scope_allows?(controller, example)
+
+    admin_allowed = !controller.respond_to?(:reject_invocation_context, true) ||
+      controller.send(:reject_invocation_context)
+
+    !!(context_scope_allowed && invocation_allowed && scoped && admin_allowed)
+  end
+
+  def concrete_route_rules(route)
+    controller = route.defaults.fetch(:controller)
+    return [ [ "admin", "other", "none" ] ] if controller.start_with?("api/v1/app/admin/")
+
+    klass = "#{controller}_controller".camelize.safe_constantize
+    filters = klass._process_action_callbacks.select { |callback| callback.kind == :before }.map(&:filter)
+    return [ [ "app", "other", "deny" ] ] if filters.include?(:reject_invocation_context)
+
+    path = route.path.spec.to_s
+    parameter_resources = %w[job workflow run].select { |resource| path.include?(":#{resource}_id") }
+    return parameter_resources.map { |resource| [ "app", resource, "parameter" ] } if parameter_resources.any?
+
+    case controller
+    when "api/v1/app/jobs" then [ [ "app", "job", "relation" ] ]
+    when "api/v1/app/workflows" then [ [ "app", "workflow", "relation" ] ]
+    when "api/v1/app/chats" then [ [ "app", "chat", "chat" ] ]
+    else [ [ "app", "other", "none" ] ]
     end
   end
 
   it "covers the finite route table exactly" do
-    expect(cases.size).to eq(104)
-    expect(cases.map { |row| row.slice("api_namespace", "resource", "scope_rule") }.uniq.size).to eq(13)
+    expect(cases.size).to eq(112)
+    expect(cases.map { |row| row.slice("api_namespace", "resource", "scope_rule") }.uniq.size).to eq(14)
   end
 
-  it "derives concrete controller coverage from every live app API route" do
-    controllers = Rails.application.routes.routes.filter_map do |route|
-      next unless route.path.spec.to_s.start_with?("/api/v1/app/")
-
-      "#{route.defaults[:controller]}_controller".camelize.safe_constantize if route.defaults[:controller].present?
-    end.uniq
-
-    missing = controllers.reject do |controller|
-      filters = controller._process_action_callbacks.select { |callback| callback.kind == :before }.map(&:filter)
-      filters.include?(:reject_invocation_context) || filters.include?(:enforce_invocation_context_scope)
+  it "generates and exercises scope cases for every live app API route" do
+    routes = Rails.application.routes.routes.select do |route|
+      route.defaults[:controller].to_s.start_with?("api/v1/app/")
     end
+    expect(routes).not_to be_empty
 
-    expect(controllers).not_to be_empty
-    expect(missing).to be_empty
+    routes.each do |route|
+      klass = "#{route.defaults.fetch(:controller)}_controller".camelize.safe_constantize
+      expect(klass).to be_present, -> { "missing controller for #{route.defaults.inspect}" }
+
+      filters = klass._process_action_callbacks.select { |callback| callback.kind == :before }.map(&:filter)
+      expect(filters).to include(:enforce_invocation_context_scope)
+
+      concrete_route_rules(route).each do |api_namespace, resource, scope_rule|
+        %w[run chat].product(%w[own foreign], %w[read mutate]).each do |surface, target, verb|
+          expected = cases.find do |row|
+            row.values_at("api_namespace", "resource", "scope_rule", "surface", "target", "verb") ==
+              [ api_namespace, resource, scope_rule, surface, target, verb ]
+          end
+          expect(expected).to be_present, -> { "unmodeled route #{route.defaults.inspect}: #{[ api_namespace, resource, scope_rule ].inspect}" }
+          expect(reaches?(expected, klass:)).to eq(expected.fetch("reaches")), -> {
+            "route diverged: #{route.defaults.inspect}, #{expected.inspect}"
+          }
+        end
+      end
+    end
   end
 
   cases.each do |example|
     label = example.values_at("surface", "verb", "api_namespace", "resource", "scope_rule", "target").join(" ")
 
     it label do
-      context = context_for(example.fetch("surface"))
-      controller = controller_with(context, example.fetch("verb"))
-      invocation_allowed = controller.send(:authorize_internal_cli_invocation)
-      scoped = scope_allows?(controller, example)
-
-      admin_allowed = if example.fetch("api_namespace") == "admin"
-        admin = admin_controller_class.new
-        allow(admin).to receive(:current_invocation_context).and_return(context)
-        admin.send(:reject_invocation_context)
-      else
-        true
-      end
-
-      expect(invocation_allowed && scoped && admin_allowed).to eq(example.fetch("reaches"))
+      expect(reaches?(example)).to eq(example.fetch("reaches"))
     end
   end
 end
