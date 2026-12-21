@@ -33,6 +33,11 @@ plugins/<name>/formal/
   fixtures/            conformance fixtures, if the plugin has any
 ```
 
+New and changed coverage records use the split `coverage/` layout. Packages
+that have not otherwise changed may still carry their consolidated
+`coverage.json`; the page builder reads both layouts while each package is
+migrated independently.
+
 What makes this deletable:
 
 - **Dependencies follow the plugin graph.** A plugin package may
