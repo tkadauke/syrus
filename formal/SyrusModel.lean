@@ -165,6 +165,7 @@ import SyrusModel.RetryTermination
 import SyrusModel.ReviewBarrier
 import SyrusModel.ReviewPanelAggregation
 import SyrusModel.ReviewRevision
+import SyrusModel.RoleEscalation
 import SyrusModel.RollbackImage
 import SyrusModel.RuleAliases
 import SyrusModel.RunQueueRouting
