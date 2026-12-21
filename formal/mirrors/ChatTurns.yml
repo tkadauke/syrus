@@ -26,7 +26,10 @@ models:
       Queue semaphore state is deliberately absent: the interleaving spec
       represents an expired semaphore by starting two real ChatTurnJob
       instances, holds the first inside its agent runner, and verifies that
-      the second real perform path cannot enter an agent. The spec uses
+      the second real perform path cannot enter an agent. It covers both
+      distinct messages and duplicate queue executions for the same message;
+      execution identity is ghost state because Ruby keeps successful
+      admission local to each ChatTurnJob#perform invocation. The spec uses
       run_concurrent_writers to release both jobs together. The committed
       fixture remains exercised by spec/formal/chat_turns_conformance_spec.rb
       for the pure liveness and identity-conditional release decisions.
