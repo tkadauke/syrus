@@ -1,0 +1,17 @@
+{
+  "id": "push-ownership",
+  "area": "workflow",
+  "title": "Workspace pushes update only branches owned by their pushing context and never the default branch",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PushPendingCommitsJob; ChatWorkspace; GitRunner",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PushOwnership.lean",
+  "notes": "push_is_owned proves each workflow branch push matches its Job's recorded branch and each chat branch push matches its recorded branch and, when Job-owned, has the Coding Mode claim; default-branch chat backups use the per-chat tag. every_schedule_is_safe lifts the result to arbitrary finite schedules and claim changes. before_default_branch_was_pushed retains the reachable counterexample for the former shared helper when corrupt ownership named the default branch. The 32-case fixture executes all three real Ruby entry points. Commit construction, authentication, transport success, and tag contents are outside the model because they do not select a branch destination."
+}
