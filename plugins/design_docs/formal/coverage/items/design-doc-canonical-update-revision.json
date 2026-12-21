@@ -1,0 +1,17 @@
+{
+  "id": "design-doc-canonical-update-revision",
+  "area": "design-docs",
+  "title": "A canonical update never overwrites a newer revision",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "DesignDocsModel/CanonicalUpdateRevision.lean",
+  "notes": "Proves over every serialized interleaving of canonical updates, suggestion accepts, autosaves, and admin updates that an applied canonical update names the exact locked revision it observed. The former optional guard has a counterexample in which a missing base revision overwrites unseen state; base_revision is now required. The revision abstraction assumes canonical_revision changes whenever a canonical field changes, as checked by its Ruby mirror and conformance fixture."
+}
