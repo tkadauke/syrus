@@ -10,25 +10,13 @@ export function noticeAnimationClass() {
 }
 
 export function noticeSurfaceClass(extra = "") {
-  return [
-    "rounded border border-border bg-surface px-4 py-3 text-sm text-text shadow-lg",
-    noticeAnimationClass(),
-    extra
-  ].filter(Boolean).join(" ")
+  return ["rounded border border-border bg-surface px-4 py-3 text-sm text-text shadow-lg", noticeAnimationClass(), extra].filter(Boolean).join(" ")
 }
 
 export function compactNoticeSurfaceClass(extra = "") {
-  return [
-    "rounded border border-border bg-surface px-2.5 py-2 text-xs text-text shadow-sm",
-    noticeAnimationClass(),
-    extra
-  ].filter(Boolean).join(" ")
+  return ["rounded border border-border bg-surface px-2.5 py-2 text-xs text-text shadow-sm", noticeAnimationClass(), extra].filter(Boolean).join(" ")
 }
 
 export function noticePopoverSurfaceClass(positionClass = NOTICE_POPOVER_CLASS) {
-  return [
-    positionClass,
-    "rounded border border-border bg-surface shadow-lg",
-    noticeAnimationClass()
-  ].filter(Boolean).join(" ")
+  return [positionClass, "rounded border border-border bg-surface shadow-lg", noticeAnimationClass()].filter(Boolean).join(" ")
 }
