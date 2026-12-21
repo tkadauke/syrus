@@ -31,7 +31,9 @@ class LocalDiffChannel < ApplicationCable::Channel
     end
 
     tool = mode == "staged" ? "git_diff_staged" : "git_diff"
-    response = Mcp::Tools::LocalToolDispatch.call(tool, {}, chat_session: @chat_session)
+    # This owner-authenticated UI request is not part of a chat turn. The MCP
+    # entry point separately enforces that chat tools run only on owner turns.
+    response = Mcp::Tools::LocalToolDispatch.execute_now(tool, {}, chat_session: @chat_session)
     result = local_tool_result(response)
 
     if result[:error]
