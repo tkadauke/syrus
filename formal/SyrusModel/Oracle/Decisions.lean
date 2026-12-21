@@ -9,6 +9,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.PushProtectionRecovery
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -394,6 +395,44 @@ def runtimeResultFence : Model :=
       operations.flatMap fun openedLease => operations.flatMap fun currentLease =>
         runtimeStateTable.map fun (state, _) => ⟨openedOperation, currentOperation, openedLease, currentLease, state⟩)
 
+/-! ## `push_protection_recovery`: recovery and final publication gates -/
+
+structure PushProtectionRecoveryInput where
+  publish : Bool
+  owns_ref : Bool
+  already_rejected : Bool
+  attempts_exhausted : Bool
+  anchor_available : Bool
+  upstream_contaminated : Bool
+  deriving ToJson, FromJson
+
+structure PushProtectionRecoveryOutput where
+  decision : String
+  deriving ToJson, FromJson
+
+def pushProtectionDecisionName : PushProtectionRecovery.Decision → String
+  | .repair => "repair"
+  | .quarantine => "quarantine"
+  | .operatorReview => "operator_review"
+  | .upstream => "upstream"
+  | .push => "push"
+  | .refuse => "refuse"
+
+def pushProtectionRecovery : Model :=
+  let bools := [false, true]
+  Model.ofFn "push_protection_recovery" .fixture
+    (fun (i : PushProtectionRecoveryInput) =>
+      let ref := if i.owns_ref then PushProtectionRecovery.RefOwnership.job else .other
+      let answer := if i.publish then
+        PushProtectionRecovery.publish ref i.already_rejected
+      else
+        PushProtectionRecovery.recover ref i.already_rejected i.attempts_exhausted
+          i.anchor_available i.upstream_contaminated
+      ({ decision := pushProtectionDecisionName answer } : PushProtectionRecoveryOutput))
+    (bools.flatMap fun publish => bools.flatMap fun ownsRef => bools.flatMap fun rejected =>
+      bools.flatMap fun exhausted => bools.flatMap fun anchor => bools.map fun upstream =>
+        ⟨publish, ownsRef, rejected, exhausted, anchor, upstream⟩)
+
 /-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
 
 structure PluginRemovalInput where
@@ -419,12 +458,12 @@ def pluginRemoval : Model :=
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence]
+   runtimeResultFence, pushProtectionRecovery]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 64]
 
 end Oracle
 end SyrusModel

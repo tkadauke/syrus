@@ -1,0 +1,38 @@
+models:
+- model: PushProtectionRecovery.lean
+  conformance:
+    mode: fixture
+    oracle: push_protection_recovery
+    spec: spec/formal/push_protection_recovery_conformance_spec.rb
+    domain: >-
+      The fixture exhausts recovery versus publication, exact Job-ref ownership,
+      prior rejection, repair-attempt exhaustion, clean-anchor availability, and
+      upstream contamination (64 cases). The conformance spec calls the real
+      Recovery entry points, RefPolicy.for, and Ledger rejection operations;
+      git topology queries and candidate construction are supplied as the pure
+      facts represented by those inputs. The proof quantifies over every finite
+      ordering and arbitrary natural-number SHA identity. It abstracts git
+      topology validation, candidate construction, sanitized evidence, routing,
+      and GitHub acceptance, none of which can bypass Recovery#publish!'s final
+      ownership and rejected-SHA checks.
+  mirrors:
+  - path: app/services/push_protection/recovery.rb
+    owner: Recovery
+    method: handle_rejection!
+    sha: 69707e2d29075e8d
+  - path: app/services/push_protection/recovery.rb
+    owner: Recovery
+    method: publish!
+    sha: 8debc881d8deee6b
+  - path: app/services/push_protection/ledger.rb
+    owner: Ledger
+    method: rejected?
+    sha: 26069f6ff2908ca4
+  - path: app/services/push_protection/ledger.rb
+    owner: Ledger
+    method: record_rejection!
+    sha: d7bf232a5e81e8a3
+  - path: app/services/push_protection/ref_policy.rb
+    owner: RefPolicy
+    method: self.for
+    sha: ef6bb2a14ace4ff6
