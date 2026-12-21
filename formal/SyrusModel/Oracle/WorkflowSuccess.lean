@@ -9,7 +9,8 @@ open Lean
 open WorkflowSuccess
 
 def stateTable : List (State × String) :=
-  [(.succeeded, "succeeded"), (.failed, "failed"), (.cancelled, "cancelled"), (.other, "other")]
+  [(.succeeded, "succeeded"), (.failed, "failed"), (.cancelled, "cancelled"),
+   (.skipped, "skipped"), (.other, "other")]
 instance : ToJson State := ⟨enumToJson stateTable⟩
 instance : FromJson State := ⟨enumFromJson "step state" stateTable⟩
 
@@ -75,6 +76,7 @@ def variants : List StepJson :=
    ⟨.failed, false, false, true, true, false⟩,
    ⟨.failed, false, false, false, false, true⟩,
    ⟨.cancelled, false, false, false, false, false⟩,
+   ⟨.skipped, false, false, false, true, false⟩,
    ⟨.other, false, false, false, false, false⟩,
    ⟨.failed, true, true, false, false, false⟩,
    -- A manual grade-loop restart supersedes terminal selection but not the barrier.
@@ -92,7 +94,7 @@ def cases : List Input :=
 
 def model : Model := Model.ofFn "workflow_success" .fixture answer cases
 
-#guard cases.length == 102
+#guard cases.length == 122
 
 end WorkflowSuccessOracle
 
