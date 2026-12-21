@@ -3,7 +3,7 @@
   "area": "ownership",
   "title": "Remote branches are deleted only when Syrus owns them and no work needs them",
   "safety_or_liveness": "safety",
-  "status": "proved",
+  "status": "partial",
   "done_by": "BranchCleanup.lean",
-  "notes": "For every combination of the ownership and liveness facts read in one atomic cleanup snapshot, a caller-bound deletion candidate is a non-external syrus/ branch with no live Job, active Workflow, active merge train, open stacked/dependent work, or open pull request. The conformance fixture exhausts the real reconciler decision and verifies each deletion path binds the Job's repository and branch. GitHub/database races after the final lookup are outside the domain because the implementation has no cross-system lock. SHA checks and API failures only narrow deletion. The model retains the merged fork external-PR counterexample for the behavior before the ownership guard."
+  "notes": "Partial: candidate_is_snapshot_safe proves that every caller-bound candidate is a non-external syrus/ branch with no live Job, active Workflow, active merge train, open stacked/dependent work, or open pull request visible in the decision snapshot. The 256-case fixture exhausts that real Ruby decision, and caller-binding examples show that the mirrored deletion paths pass the Job's recorded repository and branch. Those examples do not prove that Syrus created the remote ref; caller binding and creation provenance remain explicit assumptions. before_no_cross_system_fence_deletes_needed_branch is a reachable interleaving counterexample: after the final lookup, another actor can make a Job, Workflow, train, dependency, stacked child, or PR need the branch before GitHub processes deletion. Ruby has no cross-system fence, so schedule-independent safety remains unproved. SHA checks and API failures only narrow deletion. The model also retains the merged fork external-PR counterexample fixed by the external-Job guard."
 }
