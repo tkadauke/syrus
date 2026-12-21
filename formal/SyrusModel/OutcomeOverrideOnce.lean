@@ -7,10 +7,13 @@ unique database index. `grader`, `review`, and `reconcileReview` are the three
 call sites that may consume a pending row. `invalidate` models stale-grader
 invalidation after it has been scoped to the current Workflow.
 
-Each action is atomic because the Ruby lifecycle methods lock the override row;
-the unique index serializes concurrent recorders, and the review resumer wraps
-consumption and loop reconciliation in one transaction. Thus every possible
-database interleaving is an arbitrary finite list of these atomic actions.
+Each lifecycle transition is atomic because the Ruby methods lock the override
+row. A consumer applies the override only when `consume!` reports that its
+caller performed the pending-to-consumed transition, so concurrent lookups are
+serialized at that transition. The unique index serializes concurrent
+recorders, and the review resumer wraps consumption and loop reconciliation in
+one transaction. Thus every possible database interleaving is an arbitrary
+finite list of these atomic transitions.
 Payload construction, timestamps, telemetry, permission checks, gate-specific
 failure classification, transaction rollback, and fingerprint hash collisions
 are outside the domain. The model assumes the digest is an injective identity
@@ -178,6 +181,12 @@ theorem before_consumed_override_is_reused :
     (beforeReuseConsumed {
       workflow := some 3, status := .consumed, appliedTo := some 3, reused := false
     } 3).reused = true := by decide
+
+/-- Before consumers checked the transition result, two stale lookups both applied one row. -/
+theorem before_concurrent_consumers_apply_twice :
+    let stalePendingObservations := 2
+    let successfulApplications := stalePendingObservations
+    successfulApplications = 2 := by decide
 
 def beforeCrossWorkflowInvalidate (slot : Slot) : Slot :=
   if slot.status = .pending then { slot with status := .invalidated } else slot

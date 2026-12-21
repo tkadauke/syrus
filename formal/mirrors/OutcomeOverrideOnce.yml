@@ -6,17 +6,18 @@ models:
     domain: >-
       Arbitrary finite schedules of atomic record, consume, grader-apply,
       review-apply, active-review-reconcile, and invalidation transitions over
-      unbounded fingerprint and Workflow identifiers. Row locks make lifecycle
-      transitions atomic, the unique fingerprint index serializes recording,
-      and review reconciliation is transactional. Fingerprint digests are
-      assumed collision-free identities for their bound fields. Payloads,
+      unbounded fingerprint and Workflow identifiers. Row locks serialize
+      lifecycle transitions, consumers apply only when they win the
+      pending-to-consumed transition, the unique fingerprint index serializes
+      recording, and review reconciliation is transactional. Fingerprint
+      digests are assumed collision-free identities for their bound fields. Payloads,
       timestamps, telemetry, permissions, failure classification, database
       errors and transaction rollback are outside the safety property.
   mirrors:
   - path: app/models/workflow_outcome_override.rb
     owner: WorkflowOutcomeOverride
     method: consume!
-    sha: 082d5526a168e6fe
+    sha: 1edf20b6520cbe48
   - path: app/models/workflow_outcome_override.rb
     owner: WorkflowOutcomeOverride
     method: invalidate!
@@ -24,11 +25,11 @@ models:
   - path: app/services/workflow_outcome_overrides/grader_result.rb
     owner: GraderResult
     method: apply!
-    sha: af9417423baac974
+    sha: f16b661920de988b
   - path: app/services/workflow_outcome_overrides/review_verdict.rb
     owner: ReviewVerdict
     method: apply!
-    sha: b5074c5c44bcc599
+    sha: ff41853cf804beac
   - path: app/services/workflow_outcome_overrides/recorder.rb
     owner: Recorder
     method: call
