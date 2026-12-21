@@ -35,6 +35,10 @@ models:
     sha: 4422e0d29bd7e3da
   - path: app/services/emergency_land/lander.rb
     owner: Lander
+    method: with_merge_lock
+    sha: ad996022bf198729
+  - path: app/services/emergency_land/lander.rb
+    owner: Lander
     method: merged?
     sha: d20e9fc9f05ee487
   - path: app/services/emergency_land/lander.rb
@@ -45,5 +49,5 @@ models:
     mode: fixture
     oracle: emergency_land
     spec: spec/formal/emergency_land_conformance_spec.rb
-    domain: Opaque confirmed, captured and live PR SHA equality; direct or existing Job; all pre-merge guards abstracted as ready; GitHub merge success or failure; and every finite ordering of audit, confirmation and reporting failures after merge. Assumes GitHub honors the expected-SHA merge contract; excludes process loss and database corruption.
-    note: The fixture crosses the real pending-action creator, confirmation job, and lander over equal/moved heads, direct/existing Jobs, merge success/failure, and each post-merge failure point.
+    domain: Opaque confirmed, captured and live PR SHA equality; direct or existing Job; all pre-merge guards abstracted as ready; GitHub merge success or failure; and every finite ordering of merge-lock cleanup, audit, confirmation and reporting failures after merge. Assumes GitHub honors the expected-SHA merge contract; excludes process loss and database corruption.
+    note: The fixture crosses the real pending-action creator, confirmation job, and lander over equal/moved heads, direct/existing Jobs, merge success/failure, and each post-merge failure point, including merge-lock cleanup.
