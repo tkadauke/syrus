@@ -49,6 +49,9 @@ What makes this deletable:
   CI job, `bin/formal-mirrors`, the drift spec and the coverage page builder
   read `formal/` plus `plugins/*/formal/`. A deleted plugin is simply not
   found.
+- **New coverage items are independent.** Existing items remain in
+  `coverage.json` until migrated, but additions use
+  `coverage/items/<item-id>.json`, matching the core registry layout.
 - **Mirror paths stay inside the owner.** A plugin's `mirrors/*.yml` files list
   paths relative to the plugin root and may not leave it. Core
   core `formal/mirrors/*.yml` may not name anything under `plugins/`. A plugin model
