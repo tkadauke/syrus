@@ -1,6 +1,7 @@
 import MainBranchHealthModel.Verdict
 import MainBranchHealthModel.RepairApproval
 import MainBranchHealthModel.QueuedBlockRelease
+import MainBranchHealthModel.PreflightVerdict
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -109,11 +110,48 @@ def queuedMainHealthBlock : Model :=
       ⟨i.queued, i.hasRun, i.gate,
         (enumToJson triggerTable i.trigger).getStr?.toOption.getD ""⟩)
 
+/-! ## `main_repair_preflight_verdict` -/
+
+def statusTable : List (PreflightVerdict.Status × String) :=
+  [(.succeeded, "succeeded"), (.testFailed, "test_failed"),
+   (.infrastructureFailed, "infrastructure_failed"), (.skipped, "skipped")]
+
+def collectTable : List (PreflightVerdict.Collect × String) :=
+  [(.pass, "pass"), (.repair, "repair"), (.retry, "retry"), (.inconclusive, "inconclusive")]
+
+structure PreflightInput where
+  required : Bool
+  status : String
+  attempt : Nat
+  evidence_current : Bool
+  deriving ToJson, FromJson
+
+structure PreflightOutput where
+  verdict : String
+  healthy : Bool
+  deriving ToJson, FromJson
+
+def preflightAnswer (i : PreflightInput) : Except String PreflightOutput := do
+  let status ← enumFromJson "preflight status" statusTable (toJson i.status)
+  let verdict := PreflightVerdict.collect [⟨i.required, status, i.attempt⟩]
+  let verdictName ← (enumToJson collectTable verdict).getStr?
+  let completion := PreflightVerdict.afterSuccess verdict i.evidence_current i.evidence_current
+  pure ⟨verdictName, completion == .healthy⟩
+
+def preflightInputs : List PreflightInput :=
+  [true, false].flatMap fun required =>
+    statusTable.flatMap fun (_, status) =>
+      [0, 2].flatMap fun attempt =>
+        [true, false].map fun current => ⟨required, status, attempt, current⟩
+
+def mainRepairPreflightVerdict : Model :=
+  Model.ofPartial "main_repair_preflight_verdict" .fixture preflightAnswer preflightInputs
+
 /-- The main_branch_health models, in fixture order. -/
-def models : List Model := [verdict, repairApproval, queuedMainHealthBlock]
+def models : List Model := [verdict, repairApproval, queuedMainHealthBlock, mainRepairPreflightVerdict]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard models.map (·.fixtureInputs.length) == [20, 32, 24]
+#guard models.map (·.fixtureInputs.length) == [20, 32, 24, 32]
 -- The warning holds an otherwise approvable repair.
 #guard (repairAnswer ⟨true, true, true, true, true⟩).result == "evidence_warning_pending"
 #guard (repairAnswer ⟨true, true, true, true, false⟩).result == "approved"

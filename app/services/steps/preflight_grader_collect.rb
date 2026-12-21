@@ -57,11 +57,22 @@ module Steps
       # A retried grader supersedes the Step it retries; judge the latest one.
       preflight_steps = latest_steps_by_name(all_steps)
 
-      nonpassing_required = preflight_steps.select do |grader_step|
-        grader_step.details && grader_step.details["required"] && grader_step.state != "succeeded"
+      required_steps = preflight_steps.select { |grader_step| grader_step.details && grader_step.details["required"] }
+      if required_steps.empty?
+        log("[preflight_grader_collect] no required preflight graders ran — proceeding to implement")
+        return
+      end
+
+      nonpassing_required = required_steps.select do |grader_step|
+        grader_step.state != "succeeded"
       end
 
       if nonpassing_required.empty?
+        unless (source_sha = preflight_source_sha(required_steps))
+          record_inconclusive!(required_steps, required_steps)
+          return
+        end
+
         if (changed_files = tracked_workspace_changes).any?
           workflow.set_artifact!("preflight_source_changes", changed_files)
           log("[preflight_grader_collect] required graders passed but changed tracked source files " \
@@ -70,7 +81,7 @@ module Steps
         end
 
         log("[preflight_grader_collect] all required graders passed (#{preflight_steps.size} grader step(s)) — skipping implement")
-        workflow.set_artifact!("preflight_passed", true)
+        workflow.set_artifact!("preflight_passed", source_sha)
         cancel_downstream!(
           reason: "preflight graders passed — main is already healthy",
           supersede_retry_until_barriers: true
@@ -110,6 +121,14 @@ module Steps
     end
 
     private
+
+    def preflight_source_sha(required_steps)
+      shas = required_steps.filter_map do |grader_step|
+        details = grader_step.details.to_h
+        details["source_sha"].presence || details.dig("source_snapshot", "source_sha").presence
+      end.uniq
+      shas.one? ? shas.first : nil
+    end
 
     # Ignore untracked/generated output and Syrus bookkeeping. Git's status
     # filtering also honors the repository's ignore rules, while still
