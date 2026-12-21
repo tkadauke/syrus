@@ -13,6 +13,14 @@ RSpec.describe HostConcurrencyTarget do
 
   def target(at, cpus: 4) = described_class.new(cpus: cpus, now: at, path: @path)
 
+  describe ".default_path" do
+    it "isolates concurrent grader checkouts by their test database namespace" do
+      stub_const("ENV", ENV.to_h.merge("SYRUS_TEST_DB_NAMESPACE" => "pf123", "TEST_ENV_NUMBER" => "2"))
+
+      expect(described_class.default_path.basename.to_s).to eq("syrus-host-concurrency-pf123-2.json")
+    end
+  end
+
   it "starts at the worker's CPU count" do
     expect(target(t0).observe!(active: 0, pressured: false)).to eq(4)
   end
