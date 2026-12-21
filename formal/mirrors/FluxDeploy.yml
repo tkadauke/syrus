@@ -9,11 +9,16 @@ models:
       successful events; API failures other than ownership-test rejection,
       partial workload convergence, TTL duration, process-local bookkeeping,
       and an operator's pre-existing suspension are outside the model. A claim
-      atomically writes the owner and suspension. Pin, restore, resume, and the
-      watchdog mutate only when their JSON Patch ownership test succeeds. The
-      watchdog atomically restores its captured last-converged images, resumes,
-      and revokes ownership, without assuming asynchronous Flux reconciliation
-      completed.
+      atomically writes the owner and suspension and captures the last accepted
+      revision as its rollback checkpoint. Convergence records both the live
+      revision and membership in the historically converged set; acceptance
+      advances the checkpoint source only after convergence. Pin, restore,
+      resume, and the watchdog mutate only when their JSON Patch ownership test
+      succeeds. The watchdog atomically restores its captured checkpoint,
+      resumes, and revokes ownership, without assuming asynchronous Flux
+      reconciliation completed. Accept and normal resume represent their
+      production call order after workload convergence, or after restoring the
+      known checkpoint; out-of-order direct calls are outside the domain.
       Normal resume atomically revokes its ownership token while clearing
       suspension, fencing its watchdog before the watchdog Job is deleted.
       Restore represents ControlStack's reverse-order image restoration before

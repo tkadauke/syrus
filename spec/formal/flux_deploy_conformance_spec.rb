@@ -12,7 +12,8 @@ RSpec.describe "Flux deploy formal conformance", :ci_only do
       "spec" => {
         "suspend" => false,
         "images" => [ { "name" => "registry.example/app", "newTag" => "previous" } ]
-      }
+      },
+      "status" => { "liveRevision" => "previous" }
     }
     fake = DeploySpec::FakeKubectl.new(
       namespace: "flux-system", resources: { "kustomization apps" => resource }
@@ -40,10 +41,17 @@ RSpec.describe "Flux deploy formal conformance", :ci_only do
         stale_watchdog_patch = first.send(:watchdog_patch)
         barrier.wait(:first_claimed)
 
-        # The process crashed before its desired revision converged. Its
-        # server-side watchdog atomically restores the known converged images
-        # and resumes, so a retry cannot mistake the pin for live state.
+        # The rollout converged, but the process crashed before accepting that
+        # revision. The watchdog must restore its captured accepted checkpoint,
+        # not the now-live revision.
+        fake.patch(
+          "kustomization", "apps",
+          patch: { "status" => { "liveRevision" => "first" } }
+        )
         fake.patch("kustomization", "apps", patch: stale_watchdog_patch, type: "json")
+        after_watchdog = fake.get_json("kustomization", "apps")
+        expect(after_watchdog.dig("status", "liveRevision")).to eq("first")
+        expect(after_watchdog.dig("spec", "images", 0, "newTag")).to eq("previous")
         expect { first.accept_desired_images! }
           .to raise_error("another deploy superseded this Flux rollout")
         barrier.wait(:first_watchdog_finished)
