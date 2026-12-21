@@ -372,6 +372,56 @@ RSpec.describe ChatTurnJob, :ci_only do
     it "runs at most one agent when two queue executions deliver the same turn" do
       run_exclusivity_case(user_message)
     end
+
+    it "does not strand an enqueue that crosses the turn-finish idle boundary" do
+      expect(chat.begin_turn_for!(user_message)).to be(true)
+      stale_chat = ChatSession.find(chat.id)
+      finisher = described_class.new
+      finisher.instance_variable_set(:@chat, chat)
+      finisher.instance_variable_set(:@user_message, user_message)
+      allow(finisher).to receive(:finalize_plugin_workspace!)
+      allow(finisher).to receive(:finalize_plugin_turns!)
+      allow(finisher).to receive(:finalize_loop_turn!)
+      allow(finisher).to receive(:clear_stop_request_and_broadcast_controls!)
+      allow(ChatGoalIterationAuditor).to receive(:after_turn!)
+
+      controller = Api::V1::App::ChatsController.new
+      allow(controller).to receive(:find_chat_session).and_return(stale_chat)
+      allow(controller).to receive(:message_text).and_return("queued at idle")
+      allow(controller).to receive(:message_has_attachments?).and_return(false)
+      allow(controller).to receive(:message_content).and_return({ "text" => "queued at idle" })
+      allow(controller).to receive(:performed?).and_return(false)
+      allow(controller).to receive(:params).and_return(ActionController::Parameters.new)
+      allow(controller).to receive(:first_user_message).and_return(nil)
+      allow(controller).to receive(:chat_mutation_payload).and_return({})
+      allow(controller).to receive(:render)
+
+      finished = Queue.new
+      cleanup = lambda do
+        chat.destroy! if ChatSession.exists?(chat.id)
+        repository.destroy! if Repository.exists?(repository.id)
+        complete_memory_offboarding!(user) if User.exists?(user.id)
+      end
+      run_concurrent_writers([
+        ->(_barrier) do
+          Current.api_user = user
+          finished.pop
+          controller.send(:enqueue_message)
+        ensure
+          Current.reset
+        end,
+        ->(_barrier) do
+          finisher.send(:finalize_turn!)
+          finished << true
+        end
+      ], cleanup:) do
+        queued = ChatQueuedMessage.where(chat_session: chat).sole
+        expect(queued.delivered_at).to be_present
+        expect(ChatSession.find(chat.id).queued_messages).to be_empty
+        expect(ChatMessage.where(chat_session: chat)
+          .where("json_extract(content, '$.text') = ?", "queued at idle").count).to eq(1)
+      end
+    end
   end
 
   it "sizes persistent chat MCP invocation tokens to the agent turn ceiling" do

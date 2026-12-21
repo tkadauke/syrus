@@ -653,14 +653,15 @@ module Api
           chat_session.touch
           notice = "Message queued."
 
-          unless chat_session.turn_in_flight? || chat_session.agent_busy?
-            turn_triggered = chat_session.should_trigger_agent?(chat_session.resolve_mentions(text))
-            user_message = promote_queued_message(chat_session, queued_message, trigger_turn: turn_triggered)
+          # Promotion owns the idle decision under the chat row lock.  An
+          # unlocked check here can cross the turn-finisher's promotion: the
+          # finisher sees no queued row, then this stale instance still sees a
+          # turn in flight, leaving the newly queued message stranded.
+          if ChatQueuedMessagePromoter.deliver_one_if_idle!(chat_session)
             if (chat_session.title.blank? || chat_session.title_auto_fallback?) && (title_message = first_user_message(chat_session))
               enqueue_chat_title(chat_session, title_message)
             end
-            enqueue_chat_turn(chat_session, user_message) if turn_triggered
-            notice = "Message sent."
+            notice = "Message sent." if queued_message.reload.delivered_at?
           end
 
           # The queued list is the state this write changed, and the composer
@@ -2106,41 +2107,6 @@ module Api
             },
             dedupe_key: "goal:#{goal.id}:proposal:#{proposal.id}:confirmed"
           )
-        end
-
-        def promote_queued_message(chat_session, queued_message, trigger_turn: true)
-          user_message = nil
-          ApplicationRecord.transaction do
-            locked_chat = ChatSession.lock.find(chat_session.id)
-            locked_queued_message = locked_chat.queued_messages.find(queued_message.id)
-            promoted_role = locked_queued_message.promoted_role
-            trigger_turn = true if promoted_role == "system"
-            user_message = locked_chat.messages.create!(
-              role: promoted_role,
-              content: locked_queued_message.promoted_content,
-              mentions: promoted_role == "user" ? locked_chat.resolve_mentions(locked_queued_message.text) : [],
-              sender_user_id: promoted_role == "user" ? Current.user.id : nil,
-              client_idempotency_key: locked_queued_message.client_idempotency_key,
-              skip_turn_trigger: promoted_role == "user" && !trigger_turn
-            )
-            locked_queued_message.update!(delivered_at: Time.current)
-            link_ingress_receipt_to_promoted_message!(locked_queued_message, user_message)
-            locked_chat.update!(
-              last_message_at: Time.current,
-              turn_in_flight: trigger_turn
-            )
-            locked_chat.pin_chat_provider!
-          end
-          user_message
-        end
-
-        def link_ingress_receipt_to_promoted_message!(queued_message, message)
-          return if queued_message.client_idempotency_key.blank?
-
-          ChatIngressReceipt.find_by(
-            sender_user_id: queued_message.promoted_sender_user_id,
-            idempotency_key: queued_message.client_idempotency_key
-          )&.update!(chat_message: message)
         end
 
         def find_pending_action(chat_session)
