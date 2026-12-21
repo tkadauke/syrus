@@ -1,0 +1,17 @@
+{
+  "id": "push-protection-recovery",
+  "area": "workflow",
+  "title": "Push-protection recovery never republishes a rejected SHA or rewrites a ref not owned by the Job",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PushProtection::Recovery; PushProtection::Ledger; PushProtection::RefPolicy",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PushProtectionRecovery.lean",
+  "notes": "rejected_sha_is_never_pushed and only_job_ref_is_pushed prove the final publication gate for arbitrary SHA identity; step_safe and all_schedules_safe lift both properties to every finite ordering of rejection and publication events. other_ref_is_never_repaired proves non-owned refs are quarantined before repair. before_other_ref_was_pushed retains the counterexample for the previous RefPolicy.for behavior, which ignored its job argument. The fixture exhausts the pure decision inputs against the real Ruby. Git topology validation, candidate construction, sanitized evidence, routing, and GitHub acceptance are outside the model; none can bypass the final publication gate."
+}
