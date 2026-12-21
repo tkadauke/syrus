@@ -18,6 +18,7 @@ import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
 import SyrusModel.RecoveryEffectSafety
 import SyrusModel.RepositoryRoles
+import SyrusModel.WorkspaceCheckoutSource
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -34,6 +35,55 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+def workspaceRequirementTable : List (WorkspaceCheckoutSource.Requirement × String) :=
+  [(.fresh, "fresh"), (.followUp, "follow_up"), (.checkpoint, "checkpoint"),
+   (.recovery, "recovery"),
+   (.integration, "integration")]
+instance : ToJson WorkspaceCheckoutSource.Requirement := ⟨enumToJson workspaceRequirementTable⟩
+instance : FromJson WorkspaceCheckoutSource.Requirement :=
+  ⟨enumFromJson "workspace requirement" workspaceRequirementTable⟩
+
+def workspaceSourceTable : List (WorkspaceCheckoutSource.Source × String) :=
+  [(.priorWorkspace, "prior_workspace"), (.requiredBranch, "required_branch"),
+   (.checkpoint, "checkpoint"), (.publishedBranch, "published_branch"),
+   (.durableProgress, "durable_progress"), (.base, "base"), (.unavailable, "unavailable")]
+instance : ToJson WorkspaceCheckoutSource.Source := ⟨enumToJson workspaceSourceTable⟩
+instance : FromJson WorkspaceCheckoutSource.Source :=
+  ⟨enumFromJson "workspace source" workspaceSourceTable⟩
+
+structure WorkspaceCheckoutSourceInput where
+  requirement : WorkspaceCheckoutSource.Requirement
+  workspace_present : Bool
+  required_declared : Bool
+  required_available : Bool
+  checkpoint_present : Bool
+  published_required : Bool
+  published_available : Bool
+  prior_mutation : Bool
+  durable_available : Bool
+  deriving ToJson, FromJson
+
+structure WorkspaceCheckoutSourceOutput where
+  source : WorkspaceCheckoutSource.Source
+  deriving ToJson, FromJson
+
+def workspaceCheckoutSource : Model :=
+  Model.ofFn "workspace_checkout_source" .fixture
+    (fun (i : WorkspaceCheckoutSourceInput) =>
+      ({ source := WorkspaceCheckoutSource.select i.workspace_present i.required_declared
+          i.required_available i.checkpoint_present i.published_required i.published_available
+          i.prior_mutation i.durable_available } : WorkspaceCheckoutSourceOutput))
+    [ ⟨.fresh, true, false, false, false, false, false, false, false⟩,
+      ⟨.fresh, false, false, false, false, false, false, false, false⟩,
+      ⟨.followUp, false, false, false, false, true, true, false, false⟩,
+      ⟨.followUp, false, false, false, false, true, false, false, false⟩,
+      ⟨.checkpoint, false, false, false, true, false, false, true, true⟩,
+      ⟨.integration, false, true, true, false, true, true, false, false⟩,
+      ⟨.integration, false, true, false, true, true, true, false, false⟩,
+      ⟨.integration, false, true, false, false, true, true, false, false⟩,
+      ⟨.recovery, false, false, false, false, false, false, true, true⟩,
+      ⟨.recovery, false, false, false, false, false, false, true, false⟩ ]
 
 def graderBaseEvidenceTable : List (GraderFailureAcceptance.BaseEvidence × String) :=
   [(.none, "none"), (.fullCommandFailed, "full_command_failed"),
@@ -799,13 +849,13 @@ def repositoryRoles : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [10, 20, 2304, 180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32]
 
 end Oracle
 end SyrusModel

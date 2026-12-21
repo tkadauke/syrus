@@ -181,4 +181,5 @@ import SyrusModel.WakeupChain
 import SyrusModel.WatchdogStop
 import SyrusModel.WorkUnits
 import SyrusModel.WorkerEvidence
+import SyrusModel.WorkspaceCheckoutSource
 import SyrusModel.WorkspaceLoss
