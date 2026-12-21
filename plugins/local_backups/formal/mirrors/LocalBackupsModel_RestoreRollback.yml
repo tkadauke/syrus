@@ -8,7 +8,9 @@ models:
       staging succeed, through zero, one, or two sequential successful promotions;
       failures occur before promotion, at either post-promotion phase hook, in
       post-promotion work, or when the resume command reports failure. Cleanup
-      after a successful resume is best-effort and cannot make the restore fail.
+      after a successful resume and its diagnostic output are best-effort and
+      cannot make the restore fail; the complete success result, including the
+      bundle checksum, is constructed before resume.
       Marker removal precedes resume, and a reported resume failure restores the
       marker before it propagates. A promotion is atomic at the model boundary: replace
       restores the prior destination if its second rename fails, while external
@@ -34,7 +36,7 @@ models:
   - path: lib/local_backups/recovery.rb
     owner: Restore
     method: call
-    sha: d7e46d5d110ef48b
+    sha: 6ed267cf4bcead26
   - path: lib/local_backups/recovery.rb
     owner: Maintenance
     method: leave!
