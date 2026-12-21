@@ -1,0 +1,39 @@
+models:
+- model: MainBranchHealthModel/QueuedBlockRelease.lean
+  conformance:
+    mode: fixture
+    oracle: queued_main_health_block
+    spec: spec/formal/queued_main_health_block_conformance_spec.rb
+    domain: >-
+      One WorkUnit-owned Workflow in one repository. The fixture exhausts queued
+      versus running, zero versus at least one Run, the shared main-health gate,
+      and release by a delivered queued admission after health recovers, the
+      healthy-transition recovery sweep, or terminal abandonment. The Lean
+      theorem covers every finite schedule prefix because placement always adds
+      an admission wake; liveness assumes that an enqueued Solid Queue job is
+      eventually delivered, a health transition invokes its callback, or the
+      work is abandoned. Permanent queue/worker loss and database failure are
+      outside the domain. The core StepDispatcher and WorkUnit lifecycle are
+      host assumptions covered by core models; plugin mirrors remain inside the
+      plugin boundary.
+  mirrors:
+  - path: app/services/main_health_changed_service.rb
+    owner: MainHealthChangedService
+    method: on_health_change!
+    sha: 0ef786066aa97ff1
+  - path: app/services/main_health_changed_service.rb
+    owner: MainHealthChangedService
+    method: recovered!
+    sha: 19d6f842d54f6d28
+  - path: app/services/main_health_changed_service.rb
+    owner: MainHealthChangedService
+    method: stamp_active_workflows!
+    sha: 797ab4e8a4ba520e
+  - path: app/services/main_health_changed_service.rb
+    owner: MainHealthChangedService
+    method: record_queued_work_unit_main_health_block!
+    sha: b39d65662414d568
+  - path: app/services/main_health_changed_service.rb
+    owner: MainHealthChangedService
+    method: start_blocked_queued_workflows!
+    sha: 79d57574f02b6af3
