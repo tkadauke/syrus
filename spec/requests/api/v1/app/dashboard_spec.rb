@@ -2684,6 +2684,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
     end
 
     it "assigns owners and priority to selected jobs in bulk" do
+      user.update!(global_role: "admin")
       teammate = Factories.user(email_address: "teammate@example.com")
       RepositoryMembership.create!(repository: repo, user: teammate, role: "read")
       first = Factories.job_record(repository: repo, issue_number: 38, priority: "medium")
