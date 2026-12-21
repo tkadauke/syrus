@@ -1,9 +1,9 @@
 import { QueryClient } from "@tanstack/react-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import entityMergeFixture from "../../../formal/fixtures/entity_merge.json"
-import eventSequenceFixture from "../../../formal/fixtures/event_sequence.json"
-import { resetAppEventSequenceTracking, trackAppEventSequence } from "./appEvents"
-import { readEntity, resetEntityStoreForTest, upsertEntity } from "./entityStore"
+import entityMergeFixture from "../../formal/fixtures/entity_merge.json"
+import eventSequenceFixture from "../../formal/fixtures/event_sequence.json"
+import { resetAppEventSequenceTracking, trackAppEventSequence } from "../../app/frontend/lib/appEvents"
+import { readEntity, resetEntityStoreForTest, upsertEntity } from "../../app/frontend/lib/entityStore"
 
 type EntityMergeCase = {
   input: { writes: Array<{ rev: number; a: number | null; b: number | null }> }
@@ -22,6 +22,8 @@ afterEach(() => {
 
 describe("frontend formal conformance", () => {
   it("matches EntityMerge for every committed write sequence", () => {
+    expect(entityMergeFixture.model).toBe("entity_merge")
+
     for (const fixtureCase of entityMergeFixture.cases as EntityMergeCase[]) {
       resetEntityStoreForTest()
 
@@ -41,6 +43,7 @@ describe("frontend formal conformance", () => {
 
   it("matches EventSequence for every committed delivery trace", () => {
     vi.useFakeTimers()
+    expect(eventSequenceFixture.model).toBe("event_sequence")
 
     for (const fixtureCase of eventSequenceFixture.cases as EventSequenceCase[]) {
       const queryClient = new QueryClient()
