@@ -93,7 +93,12 @@ RSpec.describe "Lean oracle protocol", :lean_oracle, if: LeanOracle.available? d
     claimed = Syrus::FormalMirrors.models(Rails.root).select { |entry| entry.manifest.base.empty? }
       .to_h { |entry| [ entry.conformance.oracle, entry.conformance.mode ] }
     unclaimed = listing.fetch("models").reject do |model|
-      model.fetch("name") == LeanOracle::KERNEL_MODEL || claimed[model.fetch("name")] == model.fetch("mode")
+      conformance_mode = claimed[model.fetch("name")]
+      model.fetch("name") == LeanOracle::KERNEL_MODEL ||
+        conformance_mode == model.fetch("mode") ||
+        # An interleaving check can accompany a committed fixture when the
+        # safety property needs real concurrent writers as well as decisions.
+        (conformance_mode == "interleaving" && model.fetch("mode") == "fixture")
     end
 
     expect(unclaimed).to be_empty
