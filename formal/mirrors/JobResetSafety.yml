@@ -1,0 +1,35 @@
+models:
+- model: JobResetSafety.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/job_reset_safety_conformance_spec.rb
+    domain: One approved, non-merge-train, unstacked Job has one PR, branch and
+      checkpoint ref. One reset races one landing start, and merge is reachable
+      only after landing. The theorem covers all 12 order-preserving schedules
+      of reset preflight, locked reset commit, landing start and merge. The Job
+      row lock is serializable and is held across remote cleanup and restart.
+      Remote API failures, external or manual merges outside the landing path,
+      multiple resets or landing attempts, and shared or stacked refs are out
+      of scope. The conformance spec forces the real reset and landing methods
+      to contend at their common lock and separately exercises merged refusal.
+  mirrors:
+  - path: app/services/reset_jobs/operation.rb
+    owner: Operation
+    method: self.preflight
+    sha: 78075cca5c5c2aa7
+  - path: app/services/reset_jobs/operation.rb
+    owner: Operation
+    method: call
+    sha: 020c8fe26a217f01
+  - path: app/services/reset_jobs/operation.rb
+    owner: Operation
+    method: remove_remote_state!
+    sha: 320a331c4842f475
+  - path: app/services/reset_jobs/operation.rb
+    owner: Operation
+    method: restart!
+    sha: ec018bf39ccbece3
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: land
+    sha: e662205cf94bf8ed
