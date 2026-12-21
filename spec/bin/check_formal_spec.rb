@@ -41,7 +41,15 @@ RSpec.describe "bin/check-formal" do
   def check_formal
     Bundler.with_unbundled_env do
       Open3.capture3(
-        { "HOME" => home, "PATH" => "#{tools}:#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin" },
+        {
+          "HOME" => home,
+          "PATH" => "#{tools}:#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin",
+          "RUBYOPT" => nil,
+          "RUBYLIB" => nil,
+          "BUNDLE_GEMFILE" => nil,
+          "BUNDLE_APP_CONFIG" => nil,
+          "BUNDLE_PATH" => nil
+        },
         script,
         "--no-fixtures"
       )
