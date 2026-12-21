@@ -1,6 +1,6 @@
 # Syrus architecture
 
-_Last reviewed: 2026-12-13._
+_Last reviewed: 2026-12-20._
 
 This is the canonical system-wide overview and routing map. It explains how
 Syrus fits together; focused engineering documents own subsystem detail.
@@ -20,8 +20,10 @@ supply optional capabilities.
 Development and test use SQLite; production uses MySQL. Solid Queue, Solid
 Cache, and Solid Cable provide jobs, caching, and live browser events.
 
-GitHub integration is polling-based. Pollers create or advance durable records;
-they do not run agents directly.
+External integration is polling-based. `PollAllInputSourcesJob` fans out across
+plugin-provided input sources; the bundled GitHub source owns labeled-issue
+ingestion. Pull-request pollers handle review feedback and external PRs.
+Pollers create or advance durable records; they do not run agents directly.
 
 ```text
 external signal / operator request
@@ -82,7 +84,9 @@ Most Steps share a mutable checkout at
 cleanup. Distributed grader Steps instead consume a recorded immutable source
 snapshot in a detached checkout and may reuse a worker-local prepared layer.
 Execution routes through `Execution::Router`; enabled backend providers can
-claim work, otherwise eligible core workloads use local execution.
+claim work, otherwise eligible core workloads use local execution. The
+container-execution backend delegates eligible commands to a policy-enforcing
+broker, keeping container-daemon authority off agent workers.
 
 Jobs and Workflows carry a `PlannedExecutionRequirement`. `RunQueueResolver`
 matches explicit project, target, source, and capability requirements against
@@ -190,10 +194,12 @@ unverified download directly into the running process.
 
 The React application consumes Rails JSON APIs and live events. Rails owns SPA
 shell routes; React owns client routing and feature surfaces. Shared primitives
-cover filters, tables, Markdown, modals, and chat tool cards. The Go CLI,
-Electron shell, and native iOS app are separate clients of the same
-authenticated API. The iOS shell adds secure multi-server routing, APNs,
-native sharing and capture, system search and App Intents, widgets, and Live
+cover filters, tables, Markdown, modals, and chat tool cards. The top-level API
+version is one cross-client contract: web bootstrap, live events, desktop,
+CLI, mobile, and notification payloads must advance together when it changes.
+The Go CLI, Electron shell, and native iOS app are separate clients of the same
+authenticated API. The iOS shell adds secure multi-server routing, APNs, native
+sharing and capture, system search and App Intents, widgets, and Live
 Activities without moving domain ownership out of Rails.
 
 Read [Plugins](docs/engineering/architecture/plugins.md),
@@ -212,6 +218,9 @@ protocol supports committed finite or sampled fixtures and live simulator
 comparisons with Ruby. Proofs, mirror-drift checks, conformance tests, and the
 coverage inventory form a verification boundary, not a runtime scheduler or a
 replacement for the Rails state machines.
+Concurrent-writer models additionally bind to executable interleaving specs
+that drive Ruby writers through named synchronization barriers, so concurrency
+claims are checked against the dangerous application-level schedule.
 
 Read the [formal model guide](formal/README.md) and
 [Domain model and work engine](docs/engineering/architecture/domain-model-and-work-engine.md).
