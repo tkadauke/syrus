@@ -36,6 +36,7 @@ RSpec.describe "PushOwnership model conformance" do
       decision = if context == "workflow"
         repository = double(default_branch: default_branch)
         job = double(branch_name: recorded, repository: repository, user: double)
+        allow(job).to receive(:with_lock).and_yield
         workflow = double(job: job, artifact: nil)
         allow(workflow).to receive(:set_artifact!)
         allow(Workflow).to receive(:find).and_return(workflow)
@@ -51,9 +52,16 @@ RSpec.describe "PushOwnership model conformance" do
           "refuse"
         end
       else
-        session = double(id: 7)
+        session = double(id: 7, coding_checkout_branch: recorded)
+        allow(session).to receive(:with_lock).and_yield
         repository = double(id: 11, default_branch: default_branch)
-        branch_job = has_job ? double(linked_chat_id: (claim ? 7 : 8), coding?: claim) : nil
+        branch_job = if has_job
+          double(
+            branch_name: current, repository_id: 11,
+            linked_chat_id: (claim ? 7 : 8), coding?: claim
+          )
+        end
+        allow(branch_job).to receive(:with_lock).and_yield if branch_job
         workspace = ChatWorkspace.allocate
         workspace.instance_variable_set(:@chat_session, session)
         workspace.instance_variable_set(:@git, git)
