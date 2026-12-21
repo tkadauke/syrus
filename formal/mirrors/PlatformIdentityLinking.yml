@@ -14,5 +14,13 @@ models:
   mirrors:
   - path: app/services/platform_identity_linking.rb
     owner: PlatformIdentityLinking
+    method: generate
+    sha: d9938308484c4bee
+  - path: app/services/platform_identity_linking.rb
+    owner: PlatformIdentityLinking
     method: consume
     sha: 46226b82d45f3bf7
+  - path: app/services/platform_identity_linking.rb
+    owner: PlatformIdentityLinking
+    method: cache_key
+    sha: 8f8359af7e2130ca
