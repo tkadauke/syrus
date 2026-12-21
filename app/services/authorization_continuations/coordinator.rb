@@ -39,6 +39,7 @@ module AuthorizationContinuations
       adapter.dispatch!
       Result.new(status:, request:, continuation:)
     rescue StandardError => error
+      adapter&.rollback_delivery!
       request.reload
       request.begin_authorization_resume! if request.checkpoint_state.in?(%w[waiting resume_failed])
       request.fail_authorization_resume!(error) if request.checkpoint_state == "resuming"

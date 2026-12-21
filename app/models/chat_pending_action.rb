@@ -231,7 +231,7 @@ class ChatPendingAction < ApplicationRecord
   validate :valid_authorization_checkpoint
 
   scope :actionable, -> { where(deduplication_active: true, non_actionable_at: nil) }
-  scope :waiting_for_permission, -> { where(request_kind: "authorization_request", checkpoint_state: "waiting") }
+  scope :waiting_for_permission, -> { where(request_kind: "authorization_request", checkpoint_state: NONTERMINAL_CHECKPOINT_STATES) }
   scope :stalled_confirming, -> { where(state: "confirming").where(updated_at: ..CONFIRMATION_STALL_GRACE.ago) }
 
   def self.find_equivalent(deduplication_key)
