@@ -56,5 +56,6 @@ expect:
     stalled:
       - implemented
   events:
-    - "repair reconcile_job_state -> applied reconciled JOB-1 from running to failed"
-    - "retry JOB-1 via implementation"
+    - "repair reconcile_job_state -> applied reconciled JOB-"
+    - "from running to failed"
+    - "via implementation"

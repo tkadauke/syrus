@@ -13,7 +13,7 @@ models:
   - path: app/models/input_sources/github.rb
     owner: Github
     method: ingest
-    sha: 9867e65ecee6495e
+    sha: b874b02d34546a13
   - path: app/models/input_sources/github.rb
     owner: Github
     method: create_issue_job_once

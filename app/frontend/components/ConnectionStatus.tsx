@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { createPortal } from "react-dom"
 import { Link, useNavigate } from "react-router-dom"
 import { useT } from "../hooks/useT"
 import { type ConnectionEvent, useConnectionContext } from "../lib/connectionContext"
@@ -9,7 +10,7 @@ import { noticePopoverSurfaceClass } from "./noticeStyles"
 import { RelativeTimestamp } from "./RelativeTimestamp"
 import { surfaceClasses } from "./ui"
 
-export function ConnectionStatusButton({ prefix, onNavigate }: { prefix: string; onNavigate?: () => void }) {
+export function ConnectionStatusButton({ prefix, onNavigate, portalPopover = false }: { prefix: string; onNavigate?: () => void; portalPopover?: boolean }) {
   const { t } = useT("nav")
   const connection = useConnectionContext()
   const [open, setOpen] = useState(false)
@@ -34,8 +35,14 @@ export function ConnectionStatusButton({ prefix, onNavigate }: { prefix: string;
     )
   }
 
+  const popover = open ? (
+    <div className={noticePopoverSurfaceClass(portalPopover ? "fixed left-auto right-4 top-16" : "")} ref={portalPopover ? panelRef : undefined}>
+      <ConnectionStatusPanel />
+    </div>
+  ) : null
+
   return (
-    <div className="relative" ref={panelRef}>
+    <div className="relative" ref={portalPopover ? undefined : panelRef}>
       <button
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -47,11 +54,7 @@ export function ConnectionStatusButton({ prefix, onNavigate }: { prefix: string;
         <ConnectionIcon />
         <StatusDot status={connection.status} />
       </button>
-      {open ? (
-        <div className={noticePopoverSurfaceClass()}>
-          <ConnectionStatusPanel />
-        </div>
-      ) : null}
+      {portalPopover && popover ? createPortal(popover, document.body) : popover}
     </div>
   )
 }
@@ -135,7 +138,13 @@ function eventDotClass(kind: ConnectionEvent["kind"]) {
 function ConnectionIcon() {
   return (
     <svg aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24">
-      <path d="M7.25 14.25a6.75 6.75 0 0 1 9.5 0M4.75 11.25a10.25 10.25 0 0 1 14.5 0M10.25 17.25a2.5 2.5 0 0 1 3.5 0M12 20h.01" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
+      <path
+        d="M7.25 14.25a6.75 6.75 0 0 1 9.5 0M4.75 11.25a10.25 10.25 0 0 1 14.5 0M10.25 17.25a2.5 2.5 0 0 1 3.5 0M12 20h.01"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
     </svg>
   )
 }

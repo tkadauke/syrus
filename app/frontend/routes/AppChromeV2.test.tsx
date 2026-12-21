@@ -2329,6 +2329,100 @@ describe("AppChromeV2 desktop sidebar collapse", () => {
     vi.useRealTimers()
   })
 
+  it("adapts the expanded header in both resize directions without duplicating actions", async () => {
+    let resize: ResizeObserverCallback | undefined
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        callback: ResizeObserverCallback
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback
+        }
+        observe(node: Element) {
+          if (node.hasAttribute("data-sidebar-header-mode")) resize = this.callback
+        }
+        disconnect() {}
+      }
+    )
+
+    renderAppChrome(undefined, { bootstrap: bootstrapPayload({ unread_notifications_count: 3 }) })
+    const sidebar = screen.getByTestId("desktop-sidebar")
+    const header = sidebar.querySelector<HTMLElement>("[data-sidebar-header-mode]")!
+
+    expect(header).toHaveAttribute("data-sidebar-header-mode", "wide")
+    expect(within(header).getByText("Syrus")).toBeInTheDocument()
+    expect(within(header).getByRole("button", { name: "Report a bug" })).toBeInTheDocument()
+
+    act(() => resize?.([{ contentRect: { width: 320 } } as ResizeObserverEntry], {} as ResizeObserver))
+    expect(header).toHaveAttribute("data-sidebar-header-mode", "compact-brand")
+    expect(within(header).queryByText("Syrus")).toHaveClass("sr-only")
+    expect(within(header).getAllByRole("button", { name: "Report a bug" })).toHaveLength(1)
+
+    act(() => resize?.([{ contentRect: { width: 240 } } as ResizeObserverEntry], {} as ResizeObserver))
+    expect(header).toHaveAttribute("data-sidebar-header-mode", "overflow")
+    expect(within(header).queryByRole("button", { name: "Report a bug" })).toBeNull()
+    const more = within(header).getByRole("button", { name: /More actions/ })
+    expect(more).toHaveTextContent("3")
+    fireEvent.click(more)
+    expect(within(header).getAllByRole("menuitem")).toHaveLength(5)
+    expect(within(header).getByRole("menuitem", { name: "Report a bug" })).toHaveFocus()
+
+    fireEvent.keyDown(window, { key: "Escape" })
+    expect(within(header).queryByRole("menu")).toBeNull()
+    expect(more).toHaveFocus()
+
+    act(() => resize?.([{ contentRect: { width: 300 } } as ResizeObserverEntry], {} as ResizeObserver))
+    expect(header).toHaveAttribute("data-sidebar-header-mode", "compact-brand")
+    act(() => resize?.([{ contentRect: { width: 380 } } as ResizeObserverEntry], {} as ResizeObserver))
+    expect(header).toHaveAttribute("data-sidebar-header-mode", "wide")
+    expect(within(header).getByText("Syrus")).not.toHaveClass("sr-only")
+
+    vi.unstubAllGlobals()
+  })
+
+  it("invokes every overflow action through the existing action controls", async () => {
+    let resize: ResizeObserverCallback | undefined
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        callback: ResizeObserverCallback
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback
+        }
+        observe(node: Element) {
+          if (node.hasAttribute("data-sidebar-header-mode")) resize = this.callback
+        }
+        disconnect() {}
+      }
+    )
+    renderAppChrome()
+    const header = screen.getByTestId("desktop-sidebar").querySelector<HTMLElement>("[data-sidebar-header-mode]")!
+    act(() => resize?.([{ contentRect: { width: 240 } } as ResizeObserverEntry], {} as ResizeObserver))
+    const delegates = within(header).getByTestId("sidebar-overflow-action-delegates").querySelectorAll<HTMLElement>("button, a")
+
+    for (const [label, index] of [
+      ["Live update status", 1],
+      ["Approvals", 2],
+      ["Questions", 3],
+      ["Notifications", 4]
+    ] as const) {
+      fireEvent.click(within(header).getByRole("button", { name: /More actions/ }))
+      fireEvent.click(within(header).getByRole("menuitem", { name: label }))
+      expect(delegates[index]).toHaveAttribute("aria-expanded", "true")
+      if (label === "Live update status") {
+        expect(screen.getByText("No recent connection events")).toBeVisible()
+        fireEvent.keyDown(window, { key: "Escape" })
+      }
+      if (label === "Notifications") expect(screen.getByRole("heading", { name: "Notifications" })).toBeVisible()
+    }
+
+    fireEvent.click(within(header).getByRole("button", { name: /More actions/ }))
+    fireEvent.click(within(header).getByRole("menuitem", { name: "Report a bug" }))
+    expect(await screen.findByRole("dialog", { name: "Report a bug" })).toBeInTheDocument()
+
+    vi.unstubAllGlobals()
+  })
+
   it("uses one test-channel marker in each collapsed and compact brand lockup", () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 Electron/39.8.10 SyrusDesktop/0.1.5-test.3 SyrusDesktopChannel/test")
     window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "true")

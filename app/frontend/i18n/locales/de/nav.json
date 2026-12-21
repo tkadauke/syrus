@@ -31,6 +31,15 @@
   "open_sidebar": "Seitenleiste öffnen",
   "close_sidebar": "Seitenleiste schließen",
   "resize_sidebar": "Seitenleiste anpassen",
+  "sidebar_actions": {
+    "more": "Weitere Aktionen",
+    "more_status": "Weitere Aktionen, {{count}} Elemente erfordern Aufmerksamkeit; {{status}}",
+    "report_bug": "Fehler melden",
+    "connection": "Status der Live-Aktualisierung",
+    "approvals": "Genehmigungen",
+    "questions": "Fragen",
+    "notifications": "Benachrichtigungen"
+  },
   "system_alert_action_failed": "Aktion fehlgeschlagen.",
   "sidebar_smart_folders_all": "Alle {{label}}",
   "sidebar_smart_folders_aria": "Smart-Ordner für {{label}}",

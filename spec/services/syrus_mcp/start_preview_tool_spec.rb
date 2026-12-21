@@ -151,6 +151,70 @@ RSpec.describe Mcp::Tools::StartPreviewTool do
     end
   end
 
+  # Regression: visual review starts a Runtime Session for the app before the
+  # reviewer runs. The reviewer's start_preview then launched a second copy in
+  # the same checkout, which deleted the running server's built assets and
+  # failed on the held pid file, leaving the session's app on its loading
+  # screen. Every such review was reported as blocked and skipped.
+  context "when a Runtime Session of this run already serves the app" do
+    let!(:session) do
+      RuntimeSession.create!(
+        repository: run.job.repository, job: run.job, workflow: run.workflow, run: run,
+        workspace_ref: workspace_path, provider_key: "browser", display_name: "Browser UI",
+        state: "running", capabilities: {},
+        metadata: { "url" => "http://localhost:3001", "port" => 3001, "pid" => 4242, "workspace_ref" => workspace_path }
+      )
+    end
+
+    it "returns the session's app instead of starting a second preview" do
+      allow(TcpPortAvailability).to receive(:available?).with(3001).and_return(false)
+      expect(PreviewProcessLauncher).not_to receive(:new)
+
+      response = call
+
+      expect(response).not_to be_error
+      payload = JSON.parse(response.content.first[:text])
+      expect(payload).to include("url" => "http://localhost:3001", "pid" => 4242, "runtime_session" => "Browser UI")
+    end
+
+    it "starts a preview when nothing listens on the session's port any more" do
+      allow(Process).to receive(:spawn).and_return(12_345)
+      allow(launcher).to receive(:http_ok?).and_return(true)
+
+      response = call
+
+      expect(response).not_to be_error
+      expect(JSON.parse(response.content.first[:text])).not_to have_key("runtime_session")
+    end
+
+    it "ignores a stopped session" do
+      session.update!(state: "stopped")
+      allow(TcpPortAvailability).to receive(:available?).with(3001).and_return(false)
+
+      response = call
+
+      # Not reused: the launch runs, and finds the port taken.
+      expect(response).to be_error
+      expect(response.content.first[:text]).to include("already in use")
+    end
+
+    it "does not hand a subdirectory project the workspace-root session" do
+      run.step.workflow.set_artifact!("visual_review_preview_projects", [
+        { "id" => "web", "label" => "Web", "path" => "apps/web", "owner_config_path" => "apps/web/.syrus.yml" }
+      ])
+      allow(TcpPortAvailability).to receive(:available?).with(3001).and_return(false)
+      web_launcher = PreviewProcessLauncher.new(workspace_path, project_id: "web", run: run)
+      allow(web_launcher).to receive(:http_ok?).and_return(true)
+      allow(PreviewProcessLauncher).to receive(:new).with(workspace_path, project_id: "web", run: run).and_return(web_launcher)
+      allow(PreviewCommandSource).to receive(:new).with(workspace_path, project_id: "web").and_return(double(resolve: preview_config))
+
+      response = call
+
+      expect(response).to be_error
+      expect(response.content.first[:text]).to include("already in use")
+    end
+  end
+
   context "when the visual review prepared the preview before invoking the agent" do
     before do
       run.step.workflow.set_artifact!("visual_review_preview_preparations", [

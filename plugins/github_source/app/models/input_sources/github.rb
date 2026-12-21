@@ -404,7 +404,7 @@ class Github < Syrus::Host::InputSourceBase
     # Filter out our OWN PR — `closedByPullRequestsReferences` returns
     # every PR that closes this issue, including the one Syrus opened.
     # If the linked PR is ours, it's not "external preemption", just us.
-    linked = nil if linked && prior&.pr_number == linked[:number]
+    linked = nil if linked && own_pull_request?(prior, linked[:number])
 
     # Existing Job for this issue → either attach the external PR
     # discovery to it, or just dedup as before.
@@ -481,6 +481,18 @@ class Github < Syrus::Host::InputSourceBase
       end
     end
     created
+  end
+
+  # Whether the linked PR is the one Syrus opened for this Job. `prior` comes
+  # from the snapshot read when the poll started, and the Job's own pr_open
+  # step may have published its PR since -- GitHub then already lists it as
+  # closing the issue while the snapshot still has no pr_number. Re-read the
+  # row before calling a PR external, so Syrus never preempts itself.
+  def own_pull_request?(prior, number)
+    return false unless prior
+    return true if prior.pr_number == number
+
+    prior.reload.pr_number == number
   end
 
   def close_jobs_for_closed_issues!(repository, issues)

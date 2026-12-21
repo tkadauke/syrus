@@ -31,6 +31,15 @@
   "open_sidebar": "Open sidebar",
   "close_sidebar": "Close sidebar",
   "resize_sidebar": "Resize sidebar",
+  "sidebar_actions": {
+    "more": "More actions",
+    "more_status": "More actions, {{count}} items need attention; {{status}}",
+    "report_bug": "Report a bug",
+    "connection": "Live update status",
+    "approvals": "Approvals",
+    "questions": "Questions",
+    "notifications": "Notifications"
+  },
   "system_alert_action_failed": "Action failed.",
   "sidebar_smart_folders_all": "All {{label}}",
   "sidebar_smart_folders_aria": "{{label}} smart folders",

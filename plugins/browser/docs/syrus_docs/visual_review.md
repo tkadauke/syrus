@@ -115,7 +115,11 @@ nested settings for product-specific review scope, seed guidance, or opt-outs.
 ## Seeding requirements
 
 The reviewer drives the same in-step preview `start_preview`/`stop_preview`
-tools spawn (see [`preview_environments.md`](preview_environments.md)). A
+tools spawn (see [`preview_environments.md`](preview_environments.md)). When a
+browser Runtime Session target has already started the app for the review,
+`start_preview` returns that running app's URL instead of starting a second
+copy in the same checkout, and the reviewer is told not to start it again on
+another port. A
 preview boots from a fresh checkout on every run, so reaching an
 authenticated or populated view depends on the repository's preview `seed`
 command being idempotent and producing demo data. The "Seed preview demo
