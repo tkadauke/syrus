@@ -39,9 +39,10 @@ module Permissions
         next false unless candidate.pending? && candidate.actionable?
 
         items = candidate.authorization_items.order(:id).lock.to_a
-        next false if items.empty? || items.any? { |item| item.kind != "operation" || !item.actionable? }
+        next false if items.empty? || items.any? { |item| item.kind != "operation" || (!item.approved? && !item.actionable?) }
 
-        evaluations = items.map { |item| [ item, evaluate(candidate, item) ] }
+        evaluations = items.select(&:actionable?).map { |item| [ item, evaluate(candidate, item) ] }
+        next false if evaluations.empty?
         next false unless evaluations.all? { |_item, authorization| covered_by_rule?(authorization) }
 
         evaluations.each do |item, _authorization|
