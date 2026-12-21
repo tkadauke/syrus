@@ -19,9 +19,9 @@ module Api
 
         # GET /api/v1/app/chats/:chat_id/runtime_sessions
         def index
-          sessions = @chat_session.runtime_sessions.preload(:active_input_leases).order(:created_at)
-          records = sessions.to_a
+          records = @chat_session.runtime_sessions.order(:created_at).to_a
           RuntimeSessions::LivenessReconciler.reconcile_all!(records)
+          ActiveRecord::Associations::Preloader.new(records:, associations: :active_input_leases).call
           payload = { runtime_sessions: records.map { |session| session_payload(session, reconcile_liveness: false) } }
           # The panel polls this; unchanged payloads answer 304 with no body.
           render json: payload if stale?(etag: payload)
