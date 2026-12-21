@@ -375,8 +375,8 @@ module RuntimeSessions
           cleanup_message = "; cleanup failed: #{error.class}: #{error.message}"
         end
       end
-      append_log(operation.fetch("id"), "#{@kind} provider operation completed after supersession (#{outcome})#{cleanup_message}")
-      acknowledge_superseded_completion(operation.fetch("id"), cleanup_error: cleanup_error)
+      completion_message = "#{@kind} provider operation completed after supersession (#{outcome})#{cleanup_message}"
+      acknowledge_superseded_completion(operation.fetch("id"), cleanup_error: cleanup_error, completion_message: completion_message)
     end
 
     def defer_superseding_completion(operation, status, value)
@@ -399,7 +399,7 @@ module RuntimeSessions
       Result.new(status: status, value: status == :succeeded ? value : nil, error: error)
     end
 
-    def acknowledge_superseded_completion(operation_id, cleanup_error:)
+    def acknowledge_superseded_completion(operation_id, cleanup_error:, completion_message:)
       session = session_record
       session.with_lock do
         session.reload(lock: true)
@@ -413,6 +413,9 @@ module RuntimeSessions
         if cleanup_error
           current = current.merge("superseded_cleanup_error" => cleanup_error)
         end
+        logs = Array(metadata["runtime_operation_logs"]).last(LOG_LIMIT - 1)
+        logs << { "at" => Time.current.iso8601, "operation_id" => operation_id, "message" => completion_message }
+        metadata["runtime_operation_logs"] = logs
         unless waiting.empty? && current["provider_completed_at"].present?
           metadata["runtime_operation"] = current
           session.update!(metadata: metadata)
