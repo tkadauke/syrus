@@ -16,6 +16,7 @@ import SyrusModel.GraderCollectEvidence
 import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
 import SyrusModel.PushProtectionRecovery
+import SyrusModel.PushOwnership
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -105,6 +106,16 @@ def branchTruthPublication : Model :=
     (branchTruthRelationTable.flatMap fun (relation, _) =>
       freshnessTable.flatMap fun (localFresh, _) => freshnessTable.flatMap fun (remoteFresh, _) =>
          pushFormTable.map fun (form, _) => ⟨relation, localFresh, remoteFresh, form⟩)
+
+def pushContextTable : List (PushOwnership.Context × String) :=
+  [(.workflow, "workflow"), (.chat, "chat")]
+instance : ToJson PushOwnership.Context := ⟨enumToJson pushContextTable⟩
+instance : FromJson PushOwnership.Context := ⟨enumFromJson "push context" pushContextTable⟩
+
+def pushTargetTable : List (PushOwnership.Target × String) :=
+  [(.defaultBranch, "default"), (.nondefaultBranch, "nondefault")]
+instance : ToJson PushOwnership.Target := ⟨enumToJson pushTargetTable⟩
+instance : FromJson PushOwnership.Target := ⟨enumFromJson "push target" pushTargetTable⟩
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -609,6 +620,36 @@ def pushProtectionRecovery : Model :=
       bools.flatMap fun exhausted => bools.flatMap fun anchor => bools.map fun upstream =>
         ⟨publish, ownsRef, rejected, exhausted, anchor, upstream⟩)
 
+structure PushOwnershipInput where
+  context : PushOwnership.Context
+  target : PushOwnership.Target
+  current_matches_recorded : Bool
+  branch_has_job : Bool
+  holds_job_claim : Bool
+  deriving ToJson, FromJson
+
+structure PushOwnershipOutput where
+  decision : String
+  deriving ToJson, FromJson
+
+def pushOwnershipDecisionName : PushOwnership.Decision → String
+  | .branch => "branch"
+  | .tag => "tag"
+  | .refuse => "refuse"
+
+/-- Every combination of context, ref class, checkout/record agreement, and
+Coding Mode claim (32 cases). -/
+def pushOwnership : Model :=
+  let bools := [false, true]
+  Model.ofFn "push_ownership" .fixture
+    (fun (i : PushOwnershipInput) =>
+      let attempt : PushOwnership.Attempt :=
+        ⟨i.context, i.target, i.current_matches_recorded, i.branch_has_job, i.holds_job_claim⟩
+      ({ decision := pushOwnershipDecisionName (PushOwnership.decide attempt) } : PushOwnershipOutput))
+    (pushContextTable.flatMap fun (context, _) => pushTargetTable.flatMap fun (target, _) =>
+      bools.flatMap fun agrees => bools.flatMap fun hasJob =>
+        bools.map fun claim => ⟨context, target, agrees, hasJob, claim⟩)
+
 /-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
 
 structure PluginRemovalInput where
@@ -689,12 +730,12 @@ def forcePushLease : Model :=
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, pushProtectionRecovery]
+   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, pushProtectionRecovery, pushOwnership]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 64]
+#guard decisionModels.map (·.fixtureInputs.length) == [180, 8, 16, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 64, 32]
 
 end Oracle
 end SyrusModel

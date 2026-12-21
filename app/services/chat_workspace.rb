@@ -1101,7 +1101,10 @@ class ChatWorkspace
     assert_chat_owns_branch!(repository, current, branch)
 
     # Preserve any unpushed real commits on the active non-default branch.
-    @git.push_owned_branch(url, branch: current, chdir: path.to_s, env: @env)
+    @git.push_owned_branch(
+      url, branch: current, default_branch: repository.default_branch,
+      chdir: path.to_s, env: @env
+    )
 
     # Snapshot uncommitted work (git status --porcelain includes untracked;
     #    .gitignored files like node_modules are excluded, so deps aren't backed
