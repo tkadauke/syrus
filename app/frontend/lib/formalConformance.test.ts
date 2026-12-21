@@ -33,10 +33,9 @@ describe("frontend formal conformance", () => {
       }
 
       const entity = readEntity("jobs", 1)
-      expect(
-        { rev: entity?.revision ?? null, a: entity?.fields.a ?? null, b: entity?.fields.b ?? null },
-        JSON.stringify(fixtureCase.input)
-      ).toEqual(fixtureCase.output)
+      expect({ rev: entity?.revision ?? null, a: entity?.fields.a ?? null, b: entity?.fields.b ?? null }, JSON.stringify(fixtureCase.input)).toEqual(
+        fixtureCase.output
+      )
     }
   })
 
