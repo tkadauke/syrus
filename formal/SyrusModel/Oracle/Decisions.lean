@@ -605,7 +605,8 @@ instance : ToJson GraderCollectEvidence.Evidence := ⟨enumToJson graderEvidence
 instance : FromJson GraderCollectEvidence.Evidence := ⟨enumFromJson "grader evidence" graderEvidenceTable⟩
 
 def emergencyPostEventTable : List (EmergencyLand.PostMergeEvent × String) :=
-  [(.auditFailure, "audit_failure"), (.confirmationFailure, "confirmation_failure"),
+  [(.mergeLockCleanupFailure, "merge_lock_cleanup_failure"),
+   (.auditFailure, "audit_failure"), (.confirmationFailure, "confirmation_failure"),
    (.reportingFailure, "reporting_failure")]
 instance : ToJson EmergencyLand.PostMergeEvent := ⟨enumToJson emergencyPostEventTable⟩
 instance : FromJson EmergencyLand.PostMergeEvent := ⟨enumFromJson "post-merge event" emergencyPostEventTable⟩
@@ -784,7 +785,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [11, 180, 8, 12, 16, 128, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
+#guard decisionModels.map (·.fixtureInputs.length) == [11, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8]
 
 end Oracle
 end SyrusModel
