@@ -382,11 +382,11 @@ RSpec.describe Repository do
   end
 
   describe ".accessible_repository_ids_for" do
-    it "includes every repository for a global admin" do
+    it "does not widen repository visibility for a global admin" do
       repository = Factories.repository
       global_admin = Factories.user(admin: true)
 
-      expect(Repository.accessible_repository_ids_for(global_admin)).to include(repository)
+      expect(Repository.accessible_repository_ids_for(global_admin)).not_to include(repository)
     end
 
     it "includes repositories granted via a team, alongside direct memberships" do
