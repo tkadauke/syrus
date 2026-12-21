@@ -1,0 +1,17 @@
+{
+  "id": "design-doc-owner-canonical-write",
+  "area": "design-docs",
+  "title": "Only the owner writes canonical text; agents suggest",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "DesignDocsModel/OwnershipAuthorization.lean",
+  "notes": "For every authorization input and every serialized request schedule, canonical writes require the owner acting as a user; agent requests are suggestions or denials. Visibility is exactly ownership, explicit collaboration, or repository access to a linked public document, with the policy's administrator read override. The model covers authorization and routing only: validation, revisions, anchor mechanics, suggestion review, and archived state-only unarchive requests are outside its domain. The exhaustive fixture checks all 256 combinations against the real policy, visibility scope, Update path, and CreateSuggestion path."
+}
