@@ -1,4 +1,5 @@
 import CoworkersModel.BackgroundRunPersistence
+import CoworkersModel.GrantEscalation
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -14,6 +15,53 @@ namespace CoworkersModel
 namespace Conformance
 
 open Lean SyrusModel.Oracle BackgroundRunPersistence
+
+/-! ## `coworker_grant_escalation`: the three detectors and confirmation -/
+
+open GrantEscalation
+
+structure GrantInput where
+  detector : String
+  current : Nat
+  target : Nat
+  maximum : Nat
+  escalated : Bool
+  confirmed : Bool
+  deriving ToJson, FromJson
+
+structure GrantOutput where
+  applied : Bool
+  policy_after : Nat
+  deriving ToJson, FromJson
+
+def grantAnswer (i : GrantInput) : Except String GrantOutput := do
+  if i.current > i.maximum then throw "current policy exceeds maximum"
+  let before : Grant ←
+    match i.detector with
+    | "policy" => pure ⟨i.current, false, false⟩
+    | "scope" => pure ⟨i.current, false, false⟩
+    | "constraints" => pure ⟨i.current, false, false⟩
+    | other => throw s!"unknown detector {other.quote}"
+  let target : Grant :=
+    match i.detector with
+    | "policy" => ⟨i.target, false, false⟩
+    | "scope" => ⟨i.target, i.escalated, false⟩
+    | "constraints" => ⟨i.target, false, i.escalated⟩
+    | _ => before
+  let result := update { maximum := i.maximum, grant := before } ⟨target, i.confirmed⟩
+  pure { applied := result.applied.length == 1, policy_after := result.grant.policy }
+
+def grantCases : List GrantInput :=
+  let ranks := [0, 2, 3]
+  ["policy", "scope", "constraints"].flatMap fun detector =>
+    ranks.flatMap fun current =>
+      ranks.flatMap fun target =>
+        (ranks.filter (current ≤ ·)).flatMap fun maximum =>
+          [false, true].flatMap fun escalated => [false, true].map fun confirmed =>
+            { detector, current, target, maximum, escalated, confirmed }
+
+def grantEscalation : Model :=
+  Model.ofPartial "coworker_grant_escalation" .fixture grantAnswer grantCases
 
 /-! ## `coworker_background_persistence`: one operation from any state
 
@@ -90,10 +138,10 @@ def persistence : Model :=
   Model.ofPartial "coworker_background_persistence" .fixture persistenceAnswer persistenceCases
 
 /-- The coworkers models, in fixture order. -/
-def models : List Model := [persistence]
+def models : List Model := [persistence, grantEscalation]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard models.map (·.fixtureInputs.length) == [6 * 5 * 2 + 2 * 6 * 4 * 2]
+#guard models.map (·.fixtureInputs.length) == [6 * 5 * 2 + 2 * 6 * 4 * 2, 3 * 18 * 2 * 2]
 /-- One operation's answer, for the checks below. -/
 def ask (op : String) (record : Option String) (outcome : String) : Option Json :=
   (persistence.answer (toJson ({ op, record, message_posted := false, outcome, claims_ok := true } : PersistenceInput))).toOption

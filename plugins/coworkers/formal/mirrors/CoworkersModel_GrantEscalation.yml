@@ -1,0 +1,43 @@
+models:
+- model: CoworkersModel/GrantEscalation.lean
+  conformance:
+    mode: fixture
+    oracle: coworker_grant_escalation
+    spec: spec/formal/coworker_grant_escalation_conformance_spec.rb
+    domain: >-
+      Every finite schedule over one grant whose initial policy is at or below
+      a fixed catalog maximum. Policy ranks are arbitrary naturals in the proof;
+      the fixture covers every ordered off/confirm/auto combination, every valid
+      catalog maximum, confirmed and unconfirmed calls, and both outcomes of the
+      policy, scope and constraint escalation detectors. Scope identity and
+      constraint permissiveness are abstract booleans: the fixture realizes them
+      as a scope change and removal/addition of protected workspace paths through
+      the real Ruby methods. Each update is atomic, matching the permission-rule
+      transaction. Invalid scopes and constraints and catalog mutation during one
+      call are outside the domain; GrantUpdate rejects invalid values before
+      persistence and reads one catalog descriptor per call.
+  mirrors:
+  - path: app/services/coworkers/grant_catalog.rb
+    owner: GrantCatalog
+    method: self.policy_allowed?
+    sha: bd1d50f7c8cf8056
+  - path: app/services/coworkers/grant_policy.rb
+    owner: GrantPolicy
+    method: escalation_from?
+    sha: a6739b8fde6ccb21
+  - path: app/services/coworkers/grant_update.rb
+    owner: GrantUpdate
+    method: call
+    sha: ef2e39f147f2a7c6
+  - path: app/services/coworkers/grant_update.rb
+    owner: GrantUpdate
+    method: normalized_constraints
+    sha: 826bcc4768974fc8
+  - path: app/services/coworkers/grant_update.rb
+    owner: GrantUpdate
+    method: constraints_more_permissive?
+    sha: f322b6df23029b64
+  - path: app/services/pending_actions/escalate_coworker_grants.rb
+    owner: EscalateCoworkerGrants
+    method: execute
+    sha: 761f470b74d30df5
