@@ -207,9 +207,10 @@ equivalence`.
 `bin/deploy` owns `image.tag`. Where the namespace has a `HelmRelease`
 (`HELM_RELEASE`, default `syrus`), each cluster rollout:
 
-1. Claims and suspends the `HelmRelease` alongside the `apps` Kustomization,
-   with its own watchdog Job that restores the last accepted tag and resumes
-   it if the deploy dies. A later deploy's claim fences older cleanup and
+1. Claims the image ConfigMap and installs a watchdog Job before atomically
+   claiming and suspending the `HelmRelease` alongside the `apps`
+   Kustomization. The watchdog restores the last accepted tag and resumes the
+   release if the deploy dies. A later deploy's claim fences older cleanup and
    watchdog writes.
 2. Writes the new SHA to ConfigMap `syrus-image-tag`
    (`HELM_IMAGE_VALUES_CONFIGMAP`) and records the previous one.

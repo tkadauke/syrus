@@ -8,11 +8,13 @@ HelmRelease and its deploy-owned image-tag ConfigMap; pin, restore, resume,
 accept, and watchdog mutations proceed only while that token still owns the
 resources. A later claim therefore fences an older deploy and watchdog.
 
-The domain abstracts a complete ownership claim and each guarded Kubernetes
-JSON Patch as atomic, successful events. Rejection of a stale ownership test
-is represented by a no-op. Partial API failure, a process dying during the
-two-resource claim, asynchronous helm-controller reconciliation, TTL duration,
-and an operator's pre-existing suspension are outside it. `converge` may occur
+The domain abstracts the final HelmRelease ownership-and-suspension patch and
+each guarded Kubernetes JSON Patch as atomic events. Before that final patch,
+production claims the ConfigMap and successfully installs the watchdog; a
+failure or process death during either preparation step leaves the release
+unsuspended. Rejection of a stale ownership test is represented by a no-op.
+Asynchronous helm-controller reconciliation, TTL duration, and an operator's
+pre-existing suspension are outside it. `converge` may occur
 only for the current owner and records the desired tag as live and historically
 converged. `accept` and normal `resume` represent their production ordering
 after convergence; direct out-of-order calls are outside the domain. `restore`
@@ -26,10 +28,10 @@ The proofs cover every finite list of events, not a bounded search:
   tag names a revision that converged;
 * a stale restore or watchdog cannot mutate a newer deploy.
 
-The production claim is not one Kubernetes transaction: it suspends the
-HelmRelease, then claims the image ConfigMap, then creates the watchdog. The
-`split_claim_crash_leaves_release_suspended` counterexample below records why
-the first property is only partial for the real code until that gap is closed.
+The production recovery preparation spans separate Kubernetes calls, but both
+complete before the atomic patch represented by `claim` can suspend the
+release. Therefore failure or process death during preparation cannot create a
+suspended state, while every successfully suspended state has its watchdog.
 -/
 
 namespace SyrusModel
@@ -145,17 +147,12 @@ theorem stale_restore_does_not_replace_newer_tag (s : State) (stale current : Ac
     exact different (Option.some.inj equality).symm
   simp [step, owns, notOwned]
 
-/--
-The real `suspend!` can stop after its HelmRelease patch but before its
-ConfigMap claim and watchdog creation. This intentionally models that
-production boundary separately from the atomic-success domain of `step`.
--/
-def splitClaimHelmRelease (s : State) (actor : Actor) : State :=
+def beforeRecoveryFirstClaim (s : State) (actor : Actor) : State :=
   { s with owner := some actor, suspended := true, rollbackRevision := s.accepted }
 
-/-- A crash in the real split claim can leave the release suspended without recovery. -/
-theorem split_claim_crash_leaves_release_suspended :
-    let claimed := splitClaimHelmRelease {} .first
+/-- Before recovery-first ordering, a crash after claiming could strand the release. -/
+theorem before_recovery_first_crash_leaves_release_suspended :
+    let claimed := beforeRecoveryFirstClaim {} .first
     claimed.suspended = true ∧ claimed.owner = some .first ∧ claimed.watchdog = none := by
   decide
 
