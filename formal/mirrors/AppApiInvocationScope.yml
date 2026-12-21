@@ -11,16 +11,21 @@ models:
     domain: The finite model covers both run and chat invocation surfaces, app and
       admin namespaces, read and mutating verbs, own and foreign targets, the Job,
       Workflow, Run, Chat and other resource kinds, and relation, explicit-parameter,
-      dedicated-chat and unscoped route rules (104 inputs over 13 route rows). The
-      conformance spec derives the concrete controller set from the live Rails route
-      table, so a newly routed app controller enters the coverage assertion automatically.
-      It invokes the real Ruby gates and scopes against persisted records. The ownership
-      theorem concerns Job, Workflow, Run and Chat rows only; repository/Epic visibility,
+      dedicated-chat, unscoped and explicit-refusal route rules (112 inputs over 14 route rows). The
+      conformance spec generates concrete cases from every live Rails app API route,
+      classifies its resource parameters and controller scope rule, and exercises the
+      real controller class, gates and scopes, so a newly routed controller enters the
+      conformance cases automatically. The ownership theorem concerns Job, Workflow,
+      Run and Chat rows only; repository/Epic visibility,
       endpoint business policies, token signature/expiry, credential-lease mutation
       exceptions, plugin controller internals and concurrent database changes are
       outside the model. The spec also proves every concrete app controller inherits
       the scope filter or explicitly refuses invocation contexts.
   mirrors:
+  - path: app/controllers/api/v1/app/base_controller.rb
+    owner: BaseController
+    method: enforce_invocation_context_scope
+    sha: 1e2bea3a54d8aa27
   - path: app/controllers/api/v1/app/base_controller.rb
     owner: BaseController
     method: authorize_internal_cli_invocation
@@ -44,8 +49,8 @@ models:
   - path: app/services/mcp_tool_context.rb
     owner: McpToolContext
     method: self.from_run
-    sha: a1f7ed91275d942b
+    sha: aee9be4dbf140d48
   - path: app/services/mcp_tool_context.rb
     owner: McpToolContext
     method: self.from_chat_session
-    sha: 7e4449f9f5f978d4
+    sha: 1fb3143713effe1d
