@@ -56,6 +56,11 @@ class McpToolContext
     @allowed_chat_session_ids
   end
 
+  def invocation_allowed_job_ids = run? ? [ job.id ] : (chat? ? [] : allowed_job_ids)
+  def invocation_allowed_workflow_ids = run? ? [ workflow.id ] : (chat? ? [] : allowed_workflow_ids)
+  def invocation_allowed_run_ids = run? ? [ run.id ] : (chat? ? [] : allowed_run_ids)
+  def invocation_allowed_chat_session_ids = run? ? [] : (chat? ? [ chat_session.id ] : allowed_chat_session_ids)
+
   def granted_capabilities
     resolve_grants unless @granted_capabilities
     @granted_capabilities
@@ -114,10 +119,7 @@ class McpToolContext
       # may write cross-repository facts, a workflow run may not.
       allowed_memory_scopes:  coworker ? %w[ global repository instance ] : %w[ global repository ],
       allowed_repository_ids: chat_session.attached_repositories.ids,
-      allowed_job_ids:        [],
-      allowed_workflow_ids:   [],
-      allowed_run_ids:        [],
-      allowed_chat_session_ids: [ chat_session.id ],
+      allowed_chat_session_ids: coworker ? -> { coworker.readable_chat_session_ids } : nil,
       granted_capabilities: grant_rows,
       capability_scopes: {},
       interactive: interactive_turn?(chat_session),
