@@ -1,0 +1,37 @@
+models:
+- model: BranchCleanup.lean
+  mirrors:
+  - path: app/services/branch_cleanup/reconciler.rb
+    owner: Reconciler
+    method: unsafe_reason
+    sha: 3fee31b731af044c
+  - path: app/services/pull_request_merge_closer.rb
+    owner: PullRequestMergeCloser
+    method: delete_branch
+    sha: 13b79cd1f351fbaf
+  - path: app/jobs/workflow_workspace_prune_job.rb
+    owner: WorkflowWorkspacePruneJob
+    method: db_sweep
+    sha: 1fc947e03df618a5
+  - path: app/services/branch_cleanup/job_branch.rb
+    owner: JobBranch
+    method: call
+    sha: b41a5adbf73d6724
+  - path: app/services/abandoned_job_cleanup.rb
+    owner: AbandonedJobCleanup
+    method: self.applicable?
+    sha: ab20ca3f2f79826e
+  conformance:
+    mode: fixture
+    oracle: branch_cleanup
+    spec: spec/formal/branch_cleanup_conformance_spec.rb
+    domain: "The fixture exhausts all 256 combinations of the eight facts read by
+      Reconciler#unsafe_reason. Repository/branch equality is a caller premise:
+      the four deletion paths pass job.repository and job.branch_name, verified by
+      this conformance spec. Remote SHA movement, final-snapshot materialization,
+      API failure, dry runs and already-missing refs can prevent a deletion but
+      cannot enable one, so they are abstracted away. The proof covers every input
+      in this atomic-snapshot domain. A concurrent user appearing after its lookup
+      and before GitHub deletion is outside the model because Ruby holds no
+      cross-system lock. The pre-fix theorem retains the merged-fork external-PR
+      counterexample fixed by the external-Job guard."
