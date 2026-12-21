@@ -1,0 +1,52 @@
+models:
+- model: WorkspaceCheckoutSource.lean
+  conformance:
+    mode: fixture
+    oracle: workspace_checkout_source
+    spec: spec/formal/workspace_checkout_source_conformance_spec.rb
+    domain: >-
+      Pinned mutable Workflow workspaces for fresh issue work, published-branch
+      follow-ups, checkpoint resumes, prior mutation recovery, and merge-train
+      integration branches. The fixture covers ten precedence and unavailable
+      cases. Git/ref and database availability are abstracted to truthful
+      booleans. Local-source work, immutable grader checkouts, external PRs,
+      visual-diff/deploy/main snapshots, transport failures, and corrupt
+      checkouts are outside the domain. The safety theorem is unbounded over
+      every Boolean input satisfying the caller-coherence premise.
+  mirrors:
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: initialize
+    sha: 81da43b08ae71665
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: setup_locked
+    sha: 393619e2e2baccf2
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: finish_remote_clone_checkout!
+    sha: 16a61d24601c887f
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: clone_checkout_branch
+    sha: 33c974cfa52fb18a
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: checkpoint_ref
+    sha: cc45ce8a56096ff7
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: published_job_branch_required?
+    sha: b6f7f3e37cf45079
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: restore_durable_workflow_progress!
+    sha: d23a301fd79036b0
+  - path: app/services/steps/merge_train_build.rb
+    owner: MergeTrainBuild
+    method: publish_integration_branch!
+    sha: 94c34ca9da029eae
+  - path: app/services/step_workspace.rb
+    owner: StepWorkspace
+    method: self.for
+    sha: 36ef7ce8f61a1794
