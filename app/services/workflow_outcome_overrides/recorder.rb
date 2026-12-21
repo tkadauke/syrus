@@ -22,7 +22,7 @@ module WorkflowOutcomeOverrides
     rescue ActiveRecord::RecordNotUnique
       # The unique fingerprint index is the serialization point for concurrent
       # operators that both observed the candidate before either recorded it.
-      WorkflowOutcomeOverride.find_by!(fingerprint_digest:)
+      WorkflowOutcomeOverride.find_by!(fingerprint_digest:, invalidation_cause: nil)
     end
 
     private
