@@ -61,6 +61,8 @@ RSpec.describe "AppApiInvocationScope model conformance" do
     when "relation"
       controller.send(:restrict_invocation_relation, relation_for(resource)).exists?(target.id)
     when "parameter"
+      return controller.send(:invocation_scoped_chat_scope, ChatSession.all).exists?(target.id) if resource == "chat"
+
       controller.params = ActionController::Parameters.new("#{resource}_id" => target.id)
       !controller.send(:disallowed_invocation_param?, controller.send(:current_invocation_context))
     when "chat"

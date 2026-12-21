@@ -488,15 +488,13 @@ class Repository < ApplicationRecord
     candidates.max_by { |role| RepositoryMembership::ROLE_RANK.fetch(role, -1) }
   end
 
-  # Repository ids visible to `user`: every repository for a global admin,
-  # otherwise direct RepositoryMembership (any tier) plus any repository
-  # granted to a team the user belongs to (any tier). Mirrors
-  # Job.accessible_to / Epic.accessible_to's "any grant counts" visibility
-  # semantics -- callers that need tier-gated access should use
-  # #effective_role_for / #member_at_least? instead.
+  # Repository ids visible to `user`: direct RepositoryMembership (any
+  # tier) plus any repository granted to a team the user belongs to (any
+  # tier). Mirrors Job.accessible_to / Epic.accessible_to's "any grant
+  # counts" visibility semantics -- callers that need tier-gated access
+  # should use #effective_role_for / #member_at_least? instead.
   def self.accessible_repository_ids_for(user)
     return none.select(:id) unless user
-    return all.select(:id) if user.admin?
 
     direct_ids = RepositoryMembership.where(user: user).select(:repository_id)
     team_ids = TeamMembership.where(user: user).select(:team_id)
