@@ -44,7 +44,19 @@ RSpec.describe "plugin scaffold acceptance", :aggregate_failures do
 
   def expect_plugin_test_to_pass(plugin)
     output, status = Open3.capture2e(
-      { "SYRUS_PLUGIN_TEST_MODE" => "test", "SYRUS_PLUGIN_TEST_JSON" => "1", "SYRUS_VERSION" => "0.1.0" },
+      {
+        "SYRUS_PLUGIN_TEST_MODE" => "test",
+        "SYRUS_PLUGIN_TEST_JSON" => "1",
+        "SYRUS_VERSION" => "0.1.0",
+        # Exercise the command as a standalone CLI, without relying on the
+        # parent RSpec process to have preloaded the host bundle.
+        "BUNDLE_BIN_PATH" => nil,
+        "BUNDLE_GEMFILE" => nil,
+        "GEM_HOME" => nil,
+        "GEM_PATH" => nil,
+        "RUBYLIB" => nil,
+        "RUBYOPT" => nil
+      },
       Rails.root.join("bin/plugin-test").to_s, plugin.to_s, chdir: Rails.root.to_s
     )
     expect(status).to be_success, output
