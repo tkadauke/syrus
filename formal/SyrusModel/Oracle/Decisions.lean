@@ -132,6 +132,8 @@ structure WakeupDeliveryOutput where
   sweep_enqueues : Bool
   status_after_fire : ChatTurns.WakeupStatus
   fire_requeues : Bool
+  status_after_cancel : ChatTurns.WakeupStatus
+  status_after_chat_delete : ChatTurns.WakeupStatus
   deriving ToJson, FromJson
 
 def wakeupDelivery : Model :=
@@ -143,9 +145,12 @@ def wakeupDelivery : Model :=
           deleted := i.deleted, deliverySucceeds := i.delivery_succeeds }
       let swept := ChatTurns.sweepWakeup { state with queued := false }
       let fired := ChatTurns.fireWakeup state
+      let cancelled := ChatTurns.wakeupStep state .cancel
       ({ sweep_enqueues := swept.queued,
          status_after_fire := fired.status,
-         fire_requeues := fired.status == .pending && fired.queued } : WakeupDeliveryOutput))
+         fire_requeues := fired.status == .pending && fired.queued,
+         status_after_cancel := cancelled.status,
+         status_after_chat_delete := cancelled.status } : WakeupDeliveryOutput))
     (wakeupStatusTable.flatMap fun (status, _) =>
       [true, false].flatMap fun due =>
         [true, false].flatMap fun deleted =>
