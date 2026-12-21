@@ -201,12 +201,7 @@ module Deploy
 
     def patch_suspend(value)
       patch = guarded_patch("/spec/suspend", value)
-      unless value
-        patch << {
-          "op" => "replace", "path" => owner_annotation_path,
-          "value" => "released-#{@owner_token}"
-        }
-      end
+      patch << release_ownership_operation unless value
       kubectl.patch(
         "kustomization", config.flux_kustomization,
         patch: patch, type: "json"
@@ -232,9 +227,19 @@ module Deploy
       "/metadata/annotations/#{OWNER_ANNOTATION.gsub("~", "~0").gsub("/", "~1")}"
     end
 
+    def release_ownership_operation
+      {
+        "op" => "replace", "path" => owner_annotation_path,
+        "value" => "released-#{@owner_token}"
+      }
+    end
+
     def watchdog_patch
       guarded_patch("/spec/images", Array(@converged_images)) +
-        [ { "op" => "replace", "path" => "/spec/suspend", "value" => false } ]
+        [
+          { "op" => "replace", "path" => "/spec/suspend", "value" => false },
+          release_ownership_operation
+        ]
     end
 
     def request_reconcile!
