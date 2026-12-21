@@ -1,0 +1,36 @@
+models:
+- model: PushOwnership.lean
+  conformance:
+    mode: fixture
+    oracle: push_ownership
+    spec: spec/formal/push_ownership_conformance_spec.rb
+    domain: >-
+      The fixture exhausts workflow and chat contexts, default versus
+      non-default current branches, agreement with recorded ownership, whether
+      a Job owns the branch, and whether the chat holds that Job's Coding Mode
+      claim (32 cases). The spec executes the real PushPendingCommitsJob#perform,
+      ChatWorkspace#backup_coding_checkout!, and GitRunner#push_owned_branch;
+      commit creation, credentials, git transport, and per-chat tag contents are
+      stubbed because they cannot choose the destination ref. Each model attempt
+      observes ownership and claim state at its push check; arbitrary finite
+      lists therefore cover every schedule of attempts and claim changes. Branch
+      names are abstracted to default/non-default plus recorded equality and Job
+      ownership. The model does not cover ref namespaces other than branch and
+      the existing per-chat backup tag.
+  mirrors:
+  - path: app/jobs/push_pending_commits_job.rb
+    owner: PushPendingCommitsJob
+    method: perform
+    sha: acd8fffb7dc6718f
+  - path: app/services/chat_workspace.rb
+    owner: ChatWorkspace
+    method: backup_coding_checkout!
+    sha: 15dce0438f8dfbce
+  - path: app/services/chat_workspace.rb
+    owner: ChatWorkspace
+    method: assert_chat_owns_branch!
+    sha: fbe7a8b44c940063
+  - path: app/services/git_runner.rb
+    owner: GitRunner
+    method: push_owned_branch
+    sha: a14ffb971f012d35
