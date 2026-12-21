@@ -16,7 +16,9 @@ models:
       token. Normal resume follows convergence or restoration of the accepted
       checkpoint. The Ruby conformance spec forces two real
       Deploy::HelmRelease instances through an older cleanup interleaved with a
-      later claim against one fake kubectl.
+      later claim against one fake kubectl. The coverage item is partial because
+      split_claim_crash_leaves_release_suspended separately witnesses the real
+      process-death gap between the HelmRelease patch and watchdog creation.
   mirrors:
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
