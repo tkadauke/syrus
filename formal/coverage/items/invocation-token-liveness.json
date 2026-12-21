@@ -1,0 +1,17 @@
+{
+  "id": "invocation-token-liveness",
+  "area": "authorization",
+  "title": "An invocation token authorizes only while its Run or chat turn is current",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "InvocationLiveness.lean",
+  "notes": "terminal_run_never_authorizes and expired_run_authorizes_only_while_active prove the Run lifecycle fence; terminal_run_never_authorizes uses the Run state machine's disjointness of terminal and ACTIVE_STATES. ended_turn_never_authorizes proves the legacy latest-user-message fallback cannot revive an ended turn, and scoped_chat_authorizes_only_current proves every accepted scoped token matches the authoritative current turn. before_fallback_revives_ended_turn retains the pre-fix counterexample. The fixture exercises the real Ruby methods over all 70 reachable combinations; lookup, signature, worker, and claim binding are earlier checks outside this model."
+}
