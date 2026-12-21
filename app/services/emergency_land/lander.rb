@@ -274,14 +274,23 @@ module EmergencyLand
 
       unit = launch_merge_lock_unit!
       outcome = "cancelled"
+      merge_completed = false
       return :merge_lock_busy unless acquire_merge_lock(unit, key)
 
       outcome = "failed"
       result = yield
-      outcome = "succeeded" if merged?(result)
+      merge_completed = merged?(result)
+      outcome = "succeeded" if merge_completed
       result
     ensure
-      unit&.mark_terminal!(outcome) if unit && !unit.reload.terminal?
+      begin
+        unit&.mark_terminal!(outcome) if unit && !unit.reload.terminal?
+      rescue StandardError => e
+        raise MergeCompletedError,
+          "GitHub completed the emergency-land merge, but releasing its merge lock failed: #{e.class}: #{e.message}" if merge_completed
+
+        raise
+      end
     end
 
     def launch_merge_lock_unit!

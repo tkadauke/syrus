@@ -19,7 +19,7 @@ namespace SyrusModel
 namespace EmergencyLand
 
 inductive PostMergeEvent where
-  | auditFailure | confirmationFailure | reportingFailure
+  | mergeLockCleanupFailure | auditFailure | confirmationFailure | reportingFailure
   deriving DecidableEq, Repr
 
 structure Input where
@@ -42,8 +42,9 @@ structure Outcome where
 /-- The fixed confirmation job requires exact equality for a direct capture. -/
 def captureMatches (i : Input) : Bool := !i.direct || i.capturedSha == i.confirmedSha
 
-/-- State immediately after the merge response, before audit/confirmation/chat
-reporting. GitHub receives the confirmed SHA as its atomic merge precondition. -/
+/-- State immediately after the merge response, before merge-lock cleanup,
+audit, confirmation, or chat reporting. GitHub receives the confirmed SHA as
+its atomic merge precondition. -/
 def land (i : Input) : Outcome :=
   let mayMerge := captureMatches i && i.ready && i.currentSha == i.confirmedSha
   let merged := mayMerge && i.githubMerged
@@ -104,8 +105,9 @@ theorem post_events_keep_success_final (events : List PostMergeEvent) (o : Outco
     unfold applyPostMergeEvent
     simp [hm]
 
-/-- A successful merge is final: no later audit, confirmation, or reporting
-failure marks the newly captured Job failed, for every event schedule. -/
+/-- A successful merge is final: no later merge-lock cleanup, audit,
+confirmation, or reporting failure marks the newly captured Job failed, for
+every event schedule. -/
 theorem merged_never_failed (i : Input) (h : (run i).merged = true) :
     (run i).jobFailed = false := by
   unfold run at h ⊢

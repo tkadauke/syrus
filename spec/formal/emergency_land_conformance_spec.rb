@@ -18,7 +18,7 @@ RSpec.describe "EmergencyLand model conformance" do
   end
 
   it "covers every modeled protocol input" do
-    expect(cases.size).to eq(128)
+    expect(cases.size).to eq(160)
   end
 
   it "puts the checkout's full head SHA in the real pending action payload" do
@@ -59,7 +59,19 @@ RSpec.describe "EmergencyLand model conformance" do
       allow(lander).to receive(:pull_request_matches_job?).and_return(true)
       allow(lander).to receive(:wait_for_mergeability).and_return(pull_request)
       allow(lander).to receive(:retire_zero_run_handoffs!)
-      allow(lander).to receive(:with_merge_lock).and_yield
+      if example["post_merge_event"] == "merge_lock_cleanup_failure"
+        unit = instance_double(WorkUnit, reload: nil, terminal?: false)
+        allow(unit).to receive(:reload).and_return(unit)
+        if example.fetch("github_merged")
+          allow(unit).to receive(:mark_terminal!).and_raise(ActiveRecord::StatementInvalid, "cleanup unavailable")
+        else
+          allow(unit).to receive(:mark_terminal!)
+        end
+        allow(lander).to receive(:launch_merge_lock_unit!).and_return(unit)
+        allow(lander).to receive(:acquire_merge_lock).and_return(true)
+      else
+        allow(lander).to receive(:with_merge_lock).and_yield
+      end
       allow(client).to receive(:merge_pull_request).and_return(
         OpenStruct.new(merged: example.fetch("github_merged"), sha: "landed")
       )
