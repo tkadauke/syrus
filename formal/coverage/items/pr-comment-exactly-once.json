@@ -1,0 +1,17 @@
+{
+  "id": "pr-comment-exactly-once",
+  "area": "polling",
+  "title": "Every qualifying pull-request comment starts exactly one feedback workflow",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "PollPullRequestJob#react_to_pr_comments, PollPullRequestJob#enqueue_followup_run, PrCommentIngester#ingest_comment",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PrCommentExactlyOnce.lean",
+  "notes": "Proved for arbitrary finite poll schedules once GitHub reports the qualifying durable comment id and a conflict-free poll eventually commits. Equal and late timestamps are abstracted away because comments_needing_ingestion admits every unrecorded durable id. The unique handling_workflow_id owner and locked claim are modelled as one ownership token. Permanent GitHub omission, permanent lock conflict, classifier correctness, workflow completion, provider circuit breakers, and a process crash after the ownership transaction commits are outside the liveness domain. Ruby conformance forces two real poll dispatches to contend on the same durable comment."
+}
