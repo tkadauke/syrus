@@ -1,5 +1,5 @@
 import glob, json, os, sys, html
-from load_coverage import load_coverage
+from load_coverage import load_coverage, load_plugin_coverage
 
 standalone = "--standalone" in sys.argv
 args = [a for a in sys.argv[1:] if a != "--standalone"]
@@ -17,9 +17,6 @@ plugin_sources += [os.path.dirname(index) for index in glob.glob(os.path.join(re
 for plugin_src in sorted(plugin_sources):
     plugin = load_coverage(plugin_src)
     name = plugin_src.split(os.sep)[-3]
-    if os.path.isfile(plugin_src):
-        for item_path in sorted(glob.glob(os.path.join(os.path.dirname(plugin_src), "coverage", "items", "*.json"))):
-            plugin.setdefault("items", []).append(json.load(open(item_path)))
     for area in plugin.get("areas", []):
         area.setdefault("plugin", name)
     for item in plugin.get("items", []):

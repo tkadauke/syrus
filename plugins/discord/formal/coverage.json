@@ -3,7 +3,7 @@
     {
       "id": "discord",
       "title": "Discord",
-      "summary": "Long replies split into deliverable chunks without losing text."
+      "summary": "Inbound replay starts at most one turn, and long replies split without losing text."
     }
   ],
   "items": [

@@ -30,6 +30,7 @@ Dir.mktmpdir("syrus-plugin-test") do |temporary|
   database = Pathname.new(temporary).join("plugin-test.sqlite3")
   environment = {
     "RAILS_ENV" => "test",
+    "BUNDLE_GEMFILE" => host_root.join("Gemfile").to_s,
     "DATABASE_URL" => "sqlite3:#{database}",
     "SYRUS_PLUGIN_PATH" => external_root.to_s,
     "SYRUS_VERSION" => ENV.fetch("SYRUS_VERSION", "0.0.0"),
@@ -89,7 +90,7 @@ Dir.mktmpdir("syrus-plugin-test") do |temporary|
   RUBY
 
   runner_ok = schema_ok && run.call(
-    RbConfig.ruby, runner.to_s, validation_spec.to_s, results.to_s, mode, *specs
+    RbConfig.ruby, "-rbundler/setup", runner.to_s, validation_spec.to_s, results.to_s, mode, *specs
   )
   runner_results = results.exist? ? JSON.parse(results.read) : {}
   validation_ok = runner_ok && runner_results["validation_exit"] == 0

@@ -1,0 +1,60 @@
+models:
+- model: ImagePullability.lean
+  conformance:
+    mode: fixture
+    oracle: image_pullability
+    spec: spec/formal/image_pullability_conformance_spec.rb
+    domain: >-
+      Each model event is one image-locked transition: verification finish,
+      attestation expiry or invalidation, or reevaluation claim. Every finite
+      ordering of those events is covered from any initial state satisfying
+      the producer invariant that an accepted attestation is complete. The
+      fixture enumerates all 64 combinations of availability, revocation,
+      candidate state, accepted/live attestation state and expiry with that
+      invariant, and compares the real instance predicate, SQL relation and
+      worker-cache admission. The lifecycle examples exercise real finish and
+      reevaluation calls. Database corruption or a forged accepted attestation
+      whose attempt did not complete all required checks is outside the domain;
+      provider pulls, ABI validation and cache integrity after admission are
+      separate worker-cache properties.
+  mirrors:
+  - path: app/services/runtime_images/verifications/orchestrator.rb
+    owner: Orchestrator
+    method: finish
+    sha: 665e955e0b0499c5
+  - path: app/models/runtime_image.rb
+    owner: RuntimeImage
+    method: pullable?
+    sha: 47204a4377350ce5
+  - path: app/models/runtime_image.rb
+    owner: RuntimeImage
+    method: self.pullable
+    sha: c54d45aec680a4e1
+  - path: app/models/runtime_image_verification_attestation.rb
+    owner: RuntimeImageVerificationAttestation
+    method: self.valid_at
+    sha: def3b02d338b4cf7
+  - path: app/models/runtime_image_verification_attestation.rb
+    owner: RuntimeImageVerificationAttestation
+    method: valid_at?
+    sha: 00b4c62ac8f64c05
+  - path: app/services/runtime_images/verifications/reevaluator.rb
+    owner: Reevaluator
+    method: call
+    sha: 5900e0a5695be0f7
+  - path: app/services/runtime_images/verifications/reevaluator.rb
+    owner: Reevaluator
+    method: claim
+    sha: 1ba5aa517200e848
+  - path: app/services/runtime_images/worker_cache.rb
+    owner: WorkerCache
+    method: acquire
+    sha: 59420148c34ce3b5
+  - path: app/services/runtime_images/worker_cache.rb
+    owner: WorkerCache
+    method: acquire_image
+    sha: 6ce223e0dcc50f6a
+  - path: app/services/runtime_images/worker_cache.rb
+    owner: WorkerCache
+    method: validate_launchable!
+    sha: fbf08ac17bdbdedb

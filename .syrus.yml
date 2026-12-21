@@ -223,12 +223,6 @@ adversarial_review:
   rounds: 5
   criteria:
     - |-
-      For new or changed Lean models, require a per-model file under
-      formal/mirrors/ (or the plugin's formal/mirrors/), an independent
-      formal/coverage/items/<id>.json item when coverage changes, and a
-      regenerated formal/SyrusModel.lean. Reject additions to legacy shared
-      mirror or coverage registries and new entries appended to FINDINGS.md.
-    - |-
       Reject any collapsed tool-card header that exceeds one visual line at any
       width; reorders disclosure/title, outcome and metadata pills, then preview;
       hides or stacks pills; wraps preview details; or creates horizontal
@@ -252,7 +246,12 @@ adversarial_review:
     - |-
       If the diff adds or changes a Lean model under formal/ or
       plugins/*/formal/, or changes a mirrors.yml entry, reject it unless the
-      model proves the claimed property faithfully. Concurrent actors such as
+      model has a per-model file under formal/mirrors/ (or the plugin's
+      formal/mirrors/), an independent formal/coverage/items/<id>.json item
+      when coverage changes, and a regenerated formal/SyrusModel.lean. Reject
+      additions to legacy shared mirror or coverage registries and new entries
+      appended to FINDINGS.md. Require the model to prove the claimed property
+      faithfully. Concurrent actors such as
       writers, workers, locks, and retries must interleave step by step, and
       the property must hold for every schedule rather than one fixed order or
       trace. A theorem checking one concrete trace with decide is only an

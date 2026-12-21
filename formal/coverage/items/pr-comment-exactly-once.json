@@ -1,0 +1,17 @@
+{
+  "id": "pr-comment-exactly-once",
+  "area": "polling",
+  "title": "Every qualifying pull-request comment starts exactly one feedback workflow",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "PollPullRequestJob#react_to_pr_comments, PollPullRequestJob#enqueue_followup_run, PrCommentIngester#ingest_comment",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PrCommentExactlyOnce.lean",
+  "notes": "Proved with explicit poller phases, a shared Job-row lock owner, and a numeric workflow count for arbitrary finite poll schedules once GitHub reports the qualifying durable comment id. The canonical pre-claim state derives the main theorem's zero-workflow, free-lock, idle-poller premises and is proved safe; liveness assumes one poller eventually acquires the lock and commits. Equal and late timestamps are abstracted away because comments_needing_ingestion admits every unrecorded durable id. A Ruby poll that locks and discovers an already-consumed comment is abstracted as a direct transition to done because it creates no workflow and leaves shared lock/workflow state unchanged. Permanent GitHub omission, permanent lock conflict, classifier correctness, workflow completion, provider circuit breakers, and a process crash after the ownership transaction commits are outside the liveness domain. Ruby conformance forces two real poll dispatches to contend on the same durable comment."
+}

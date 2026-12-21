@@ -10,8 +10,8 @@ RSpec.describe "Formal registry layout" do
 
     expect(Rails.root.join("formal/mirrors.yml")).not_to exist
     expect(Rails.root.join("formal/coverage/coverage.json")).not_to exist
-    expect(mirror_files.size).to eq(137)
-    expect(item_files.size).to eq(186)
+    expect(mirror_files.size).to eq(139)
+    expect(item_files.size).to eq(189)
     expect(mirror_files).to all(satisfy { |path| YAML.safe_load_file(path).fetch("models").one? })
     expect(item_files).to all(satisfy { |path| JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json") })
   end
@@ -20,7 +20,7 @@ RSpec.describe "Formal registry layout" do
     coverage = Syrus::FormalCoverage.load(Rails.root.join("formal/coverage"))
 
     expect(coverage.fetch("areas").size).to eq(18)
-    expect(coverage.fetch("items").size).to eq(186)
+    expect(coverage.fetch("items").size).to eq(189)
     expect(coverage.fetch("needs_you").size).to eq(55)
   end
 
@@ -53,6 +53,17 @@ RSpec.describe "Formal registry layout" do
 
       expect(status).to be_success, [ stdout, stderr ].join("\n")
       expect(output.read).to include("container-execution-workload-policy")
+    end
+  end
+
+  it "keeps new plugin coverage items in independent files" do
+    item_files = Dir.glob(Rails.root.join("plugins/*/formal/coverage/items/*.json"))
+
+    expect(item_files).to all(satisfy { |path| JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json") })
+    item_files.group_by { |path| Pathname.new(path).dirname.dirname.dirname }.each do |formal_dir, paths|
+      coverage = formal_dir.join("coverage.json").file? ? formal_dir.join("coverage.json") : formal_dir.join("coverage")
+      loaded_ids = Syrus::FormalCoverage.load(coverage).fetch("items").map { |item| item.fetch("id") }
+      expect(loaded_ids).to include(*paths.map { |path| File.basename(path, ".json") })
     end
   end
 end

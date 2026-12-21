@@ -491,6 +491,56 @@ RSpec.describe PollPullRequestJob, :ci_only do
       expect(job.reload.last_seen_comment_at.utc).to be_within(1.second).of(t1)
     end
 
+    it "conforms to the exactly-once model when two real dispatches interleave", :ci_only do
+      comment = Sawyer::Resource.new(
+        Sawyer::Agent.new("https://api.github.com"),
+        id: 41,
+        body: "Fix the contended edge case",
+        user: { login: "reviewer" },
+        created_at: t1
+      )
+      record = PrReviewComment.create!(
+        job: job,
+        pr_type: "direct",
+        comment_kind: "issue",
+        github_comment_id: comment.id,
+        github_handle: "reviewer",
+        attributed_to: "job_owner",
+        actionable: true,
+        qualified_for_workflow: true,
+        qualification_gate: "qualified",
+        body: comment.body,
+        comment_created_at: comment.created_at
+      )
+
+      dispatch = lambda do |barrier|
+        poller = described_class.new
+        poller.instance_variable_set(:@job, Job.find(job.id))
+        poller.instance_variable_set(:@agent_provider, nil)
+        local_record = PrReviewComment.find(record.id)
+
+        # Both actors have observed the same qualifying, unowned row. The real
+        # Job and comment-row locks below must turn those observations into one
+        # immutable workflow owner.
+        barrier.wait(:observed_unowned_comment)
+        poller.send(
+          :enqueue_followup_run,
+          all_comments: [ comment ],
+          new_comments: [ comment ],
+          qualifying_records: [ local_record ]
+        )
+      end
+
+      run_concurrent_writers([ dispatch, dispatch ], barrier_timeout: 2) do
+        owned = PrReviewComment.find(record.id)
+        feedback_workflows = job.workflows.where(trigger_kind: "pr_comment")
+
+        expect(feedback_workflows.count).to eq(1)
+        expect(owned.handling_workflow).to eq(feedback_workflows.first)
+        expect(feedback_workflows.first.artifact("pr_review_comment_ids")).to eq([ record.id ])
+      end
+    end
+
     it "retries the contended comment transaction without replaying GitHub reads or the CI reaction" do
       stub_issue_comments([
         { id: 1, body: "Please fix this", user: { login: "reviewer" }, created_at: t1.iso8601 }
