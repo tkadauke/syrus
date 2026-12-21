@@ -1,5 +1,6 @@
 import LocalBackupsModel.AbandonedReplication
 import LocalBackupsModel.RecoveryPreflight
+import LocalBackupsModel.RestoreRollback
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -83,11 +84,45 @@ def recoveryPreflight : Model :=
   Model.ofPartial "recovery_preflight" .fixture recoveryPreflightAnswer
     (codeSubsets.flatMap fun missing => codeSubsets.map fun accepted => ⟨missing, accepted⟩)
 
+/-! ## `restore_rollback`: `Restore#call` and `PromotionJournal` -/
+
+def failurePointTable : List (RestoreRollback.FailurePoint × String) :=
+  [(.beforePromotion, "before_promotion"), (.afterDatabase, "after_database"),
+   (.afterObjects, "after_objects"), (.postPromotion, "post_promotion"), (.none, "none")]
+
+structure RestoreRollbackInput where
+  failure : String
+  deriving ToJson, FromJson
+
+structure RestoreRollbackOutput where
+  failed : Bool
+  promoted : List String
+  rollback : List String
+  resumed : Bool
+  maintenance : Bool
+  deriving ToJson, FromJson
+
+def promotionName : RestoreRollback.Promotion → String
+  | .database => "database"
+  | .objects => "objects"
+
+def restoreRollbackAnswer (i : RestoreRollbackInput) : Except String RestoreRollbackOutput := do
+  let failure ← enumFromJson "failure point" failurePointTable (toJson i.failure)
+  let result := RestoreRollback.call failure
+  pure (RestoreRollbackOutput.mk result.failed
+    (result.promoted.map promotionName)
+    (result.rollback.map promotionName)
+    result.resumed result.maintenance)
+
+def restoreRollback : Model :=
+  Model.ofPartial "restore_rollback" .fixture restoreRollbackAnswer
+    (failurePointTable.map fun entry => ⟨entry.2⟩)
+
 /-- The local_backups models, in fixture order. -/
-def models : List Model := [abandonedReplication, recoveryPreflight]
+def models : List Model := [abandonedReplication, recoveryPreflight, restoreRollback]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard models.map (·.fixtureInputs.length) == [8, 1024]
+#guard models.map (·.fixtureInputs.length) == [8, 1024, 5]
 -- Missing everything and accepting nothing blocks on all five.
 #guard (recoveryPreflight.answer (toJson ({ missing := unknownTable.map (·.2), accepted := [] } : RecoveryPreflightInput))).toOption ==
   some (toJson ({ ready := false, blocking := unknownTable.map (·.2) } : RecoveryPreflightOutput))
