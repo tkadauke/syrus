@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "FluxDeploy.actors_ended_resumed_and_converged; FluxDeploy.stale_watchdog_does_not_resume",
-  "notes": "Proved for every finite schedule of two revisions in the manifest's stated atomic-success domain. The pre-fix stale-watchdog and unverified-desired violations remain as before_stale_watchdog_violates and before_watchdog_resume_leaves_unconverged_desired. Ruby interleaving conformance drives the real methods against a shared fake kubectl."
+  "notes": "Proved for every finite schedule of two revisions in the manifest's stated atomic-success domain. Desired-state safety means membership in the historical set of revisions that actually converged; live state may temporarily differ while Flux reconciles a restored checkpoint. The pre-fix stale-watchdog and unverified-desired violations remain as before_stale_watchdog_violates and before_watchdog_resume_leaves_unconverged_desired. Ruby interleaving conformance drives the real methods against a shared fake kubectl, including convergence followed by crash before acceptance."
 }
