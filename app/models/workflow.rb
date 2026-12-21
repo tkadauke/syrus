@@ -547,9 +547,15 @@ class Workflow < ApplicationRecord
 
     terminal_step = steps
       .reorder(position: :desc, id: :desc)
-      .detect { |step| !step.superseded_retry_until_failure? }
+      .detect do |step|
+        next false if step.superseded_retry_until_failure?
+        next true unless step.skipped?
+
+        Step::Kind.fetch(step.kind).fail_policy == :advance
+      end
 
     return :succeeded if terminal_step&.succeeded?
+    return :succeeded if terminal_step&.skipped? && Step::Kind.fetch(terminal_step.kind).fail_policy == :advance
     return :failed if terminal_step&.failed?
     return :failed if terminal_step&.cancelled?
 
