@@ -63,6 +63,40 @@ RSpec.describe ApplicationCable::Connection, type: :channel do
     expect(connection.credentials_current?).to be(false)
   end
 
+  it "holds the authenticating session and user locks through a delivery hand-off" do
+    user = Factories.user
+    session = user.sessions.create!
+    cookies.signed[:session_id] = session.id
+    connect "/cable"
+    lock_observations = []
+
+    allow(User).to receive(:lock).and_wrap_original do |original, *args|
+      lock_observations << :user
+      original.call(*args)
+    end
+    allow(Session).to receive(:where).and_wrap_original do |original, *args|
+      relation = original.call(*args)
+      allow(relation).to receive(:lock).and_wrap_original do |lock_original, *lock_args|
+        lock_observations << :session
+        lock_original.call(*lock_args)
+      end
+      relation
+    end
+
+    accepted = connection.with_current_credentials { lock_observations << :handoff }
+
+    expect(accepted).to be(true)
+    expect(lock_observations).to eq([ :user, :session, :handoff ])
+  end
+
+  it "fails a locked delivery closed when credential freshness cannot be read" do
+    Factories.user(api_token: "syrus_desktop_token")
+    connect "/cable", headers: { "Authorization" => "Bearer syrus_desktop_token" }
+    allow(User).to receive(:lock).and_raise(ActiveRecord::ConnectionNotEstablished)
+
+    expect(connection.with_current_credentials { raise "must not hand off" }).to be(false)
+  end
+
   it "fails closed when credential freshness cannot be read" do
     Factories.user(api_token: "syrus_desktop_token")
     connect "/cable", headers: { "Authorization" => "Bearer syrus_desktop_token" }
