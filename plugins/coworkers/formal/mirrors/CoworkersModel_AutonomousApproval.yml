@@ -9,11 +9,15 @@ models:
       one reservation. It then pauses a real ApproveJobTool call after authorization
       while the other writer advances the reviewed HEAD, proving the tool refuses
       before ApprovalCommand execution and releases the reservation; a stable-HEAD
-      case executes the real ApprovalCommand and observes its durable approval. The Lean
-      domain generalizes these forced schedules to every finite interleaving of two
-      callers' authorization/execution and arbitrary monotonic HEAD/revision advances;
-      database row-lock sections are atomic and reservation releases are omitted
-      because they only reduce budget usage. Plugin manifests cannot name core
+      case executes the real ApprovalCommand and observes its durable approval. A fourth
+      schedule advances HEAD after the tool fence but before the command, exercising the
+      command's authoritative recheck. The Lean domain generalizes these forced schedules
+      to every finite interleaving of two callers' authorization, early HEAD check, and
+      locked execution with independent monotonic HEAD/revision advances. Database Job
+      row-lock sections are atomic; mutation Step success takes the same ancestry lock,
+      and reservation releases are omitted because they only reduce budget usage.
+      A missing expected HEAD is outside the autonomous domain because a satisfied
+      required-review barrier always supplies one. Plugin manifests cannot name core
       files; ApprovalCommand#persist and the extracted
       ApproveJobTool.reviewed_head_current? fence are independently hash-pinned
       and modelled by the core ReviewRevision model, while this interleaving

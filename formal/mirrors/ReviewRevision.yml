@@ -24,7 +24,7 @@ models:
   - path: app/services/jobs/approval_command.rb
     owner: ApprovalCommand
     method: persist
-    sha: 05dd9b6ca47d6eaf
+    sha: 5058816d913b78c7
   - path: app/services/mcp/tools/approve_job_tool.rb
     owner: ApproveJobTool
     method: self.reviewed_head_current?
@@ -34,5 +34,6 @@ models:
     reason: counterexample_only
     note: The theorem rests on an audited assumption (callback-skipping writes never
       touch the reviewable diff) that is a code-review fact, not a decision; the only
-      executable part, revision equality, is trivial and pinned by request specs,
-      so there is nothing for an oracle to differ on.
+      executable decisions are HEAD/revision equality under the Job lock and are
+      pinned by ApprovalCommand and lifecycle-tool regression specs, so there is
+      no separate oracle decision to differ on.
