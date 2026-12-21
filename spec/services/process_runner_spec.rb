@@ -1505,10 +1505,21 @@ RSpec.describe ProcessRunner, :ci_only do
       ).run
     end
 
-    sleep 0.2 # let the runner acquire its shared lock before probing
-
-    probe = File.open(lock_path, File::CREAT | File::RDWR)
-    expect(probe.flock(File::LOCK_EX | File::LOCK_NB)).to eq(false)
+    probe = nil
+    Timeout.timeout(5) do
+      loop do
+        if lock_path.exist?
+          candidate = File.open(lock_path, File::CREAT | File::RDWR)
+          if candidate.flock(File::LOCK_EX | File::LOCK_NB) == false
+            probe = candidate
+            break
+          end
+          candidate.flock(File::LOCK_UN)
+          candidate.close
+        end
+        sleep 0.01
+      end
+    end
     probe.close
 
     runner_thread.join

@@ -24,10 +24,11 @@ class BranchPublication < ApplicationRecord
   # not branch publications.
   def self.record_push!(args, chdir:, workflow: nil, resolve: nil)
     args = args.map(&:to_s)
-    return unless args.first == "push"
-    return if args.include?("--delete") || args.include?("-d")
+    push = push_arguments(args)
+    return unless push
+    return if push.include?("--delete") || push.include?("-d")
 
-    operands = args.drop(1).reject { |arg| arg.start_with?("-") }
+    operands = push.drop(1).reject { |arg| arg.start_with?("-") }
     operands.drop(1).each do |refspec|
       source, destination = refspec.delete_prefix("+").split(":", 2)
       next if source.blank? || destination.blank?
@@ -37,4 +38,19 @@ class BranchPublication < ApplicationRecord
       record!(branch_name: destination.delete_prefix("refs/heads/"), sha: sha.to_s.strip, workflow: workflow)
     end
   end
+
+  # Git accepts configuration before its subcommand. Push protection uses this
+  # form to bypass repository hooks after it has validated the recovered tree.
+  def self.push_arguments(args)
+    index = 0
+    while index < args.length
+      argument = args[index]
+      return args.drop(index) if argument == "push"
+      return nil unless argument == "-c" || argument.start_with?("-c")
+
+      index += argument == "-c" ? 2 : 1
+    end
+    nil
+  end
+  private_class_method :push_arguments
 end

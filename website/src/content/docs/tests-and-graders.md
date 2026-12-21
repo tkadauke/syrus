@@ -34,10 +34,13 @@ allowing an unrelated revert to run zero validation.
 
 During a CI-failure repair, Syrus maps each originally failing GitHub check to
 its covering `ci` grader by `ci_checks` metadata, target label, or matching
-name. If those focused graders pass and the branch contains a committed fix,
-unrelated red graders are retained as advisory evidence instead of preventing
-the repair from being pushed. A repair with no commit, or with a still-red
-covering grader, remains blocked.
+name. This mapping is coverage metadata on an otherwise all-green required
+grader gate; it does not excuse another red required grader. A repair advances
+only when the branch contains a committed fix and every required grader passed,
+was carried forward, was deduplicated from a succeeded equivalent grader, was
+skipped by target-health evidence, was exactly overridden, or was dismissed by
+an authorized adjudicator. Any other red required grader keeps the repair in
+the grading loop.
 
 Example:
 
@@ -150,9 +153,11 @@ the base revision and the Job did not introduce it. Set
 `failures: allow_inherited` for graders where Syrus can compare the branch
 result against known base results or structured test cases.
 
-This works best for test runners that produce JUnit. Binary build checks can
-still benefit from inherited-failure policy, but they provide less detail than
-test-level results.
+Acceptance requires per-test results showing that every candidate failure also
+fails on the base. A binary or full-command check can show that the base is red
+for repair routing, but its candidate failure is not accepted as inherited.
+Known-flaky acceptance instead requires evidence that each failing test flipped
+on the same commit.
 
 Repositories that explicitly opt into known-flaky or isolated-reproduction
 dismissals still retain regression guards: Syrus will not dismiss a failure

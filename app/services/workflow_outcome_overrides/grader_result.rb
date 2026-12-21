@@ -2,10 +2,6 @@ require "digest"
 
 module WorkflowOutcomeOverrides
   class GraderResult
-    def self.apply!(workflow:, grader_step:, candidate_head_sha:, candidate_tree_sha:, candidate_base_sha:, grader_plan_digest:, required_grader_plan:)
-      new(workflow:, grader_step:, candidate_head_sha:, candidate_tree_sha:, candidate_base_sha:, grader_plan_digest:, required_grader_plan:).apply!
-    end
-
     def initialize(workflow:, grader_step:, candidate_head_sha:, candidate_tree_sha:, candidate_base_sha:, grader_plan_digest:, required_grader_plan:)
       @workflow = workflow
       @grader_step = grader_step
@@ -17,21 +13,7 @@ module WorkflowOutcomeOverrides
     end
 
     def apply!
-      return false unless failure[:technically_overridable]
-
-      invalidate_stale_overrides!
-      # An override this exact grader Step already consumed stays accepted when
-      # the collector reruns against the same evidence (another grader's
-      # override resuming the gate, or a retried collect Run). Every column of
-      # the fingerprint is matched, so a consumed match can only be this Step's
-      # own decision about this exact HEAD, plan, and evidence.
-      override = WorkflowOutcomeOverride.where(
-        job_id: workflow.job_id, workflow_id: workflow.id, step_id: grader_step.id,
-        gate_kind: gate_kind, gate_identity: gate_identity,
-        candidate_head_sha: candidate_head_sha, candidate_tree_sha: candidate_tree_sha.presence,
-        candidate_base_sha: candidate_base_sha.presence, plan_version: plan_version,
-        evidence_digest: evidence_digest, invalidation_cause: nil
-      ).order(Arel.sql("consumed_at IS NULL"), :id).first
+      override = applicable_override
       return false unless override
 
       override.consume!(override.fingerprint)
@@ -44,6 +26,8 @@ module WorkflowOutcomeOverrides
       ))
       true
     end
+
+    def applicable? = applicable_override.present?
 
     def failure
       {
@@ -89,6 +73,23 @@ module WorkflowOutcomeOverrides
     def details = grader_step.details.to_h
     def grader_outcome = @grader_outcome ||= GraderOutcome.for_step(grader_step)
     def digest(value) = Digest::SHA256.hexdigest(JSON.generate(deep_sort(value)))
+
+    def applicable_override
+      return unless failure[:technically_overridable]
+
+      invalidate_stale_overrides!
+      # An override this exact grader Step already consumed stays accepted when
+      # the collector reruns against the same evidence. Every column of the
+      # fingerprint is matched, so a consumed match can only be this Step's
+      # own decision about this exact HEAD, plan, and evidence.
+      WorkflowOutcomeOverride.where(
+        job_id: workflow.job_id, workflow_id: workflow.id, step_id: grader_step.id,
+        gate_kind: gate_kind, gate_identity: gate_identity,
+        candidate_head_sha: candidate_head_sha, candidate_tree_sha: candidate_tree_sha.presence,
+        candidate_base_sha: candidate_base_sha.presence, plan_version: plan_version,
+        evidence_digest: evidence_digest, invalidation_cause: nil
+      ).order(Arel.sql("consumed_at IS NULL"), :id).first
+    end
 
     def invalidate_stale_overrides!
       WorkflowOutcomeOverride.where(

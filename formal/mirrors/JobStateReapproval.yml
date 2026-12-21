@@ -1,0 +1,37 @@
+models:
+- model: JobStateReapproval.lean
+  conformance:
+    mode: fixture
+    oracle: job_state_reapproval
+    spec: spec/formal/job_state_reapproval_conformance_spec.rb
+    domain: >-
+      The model covers the only Plan.for branch whose target is approved. It
+      abstracts the failed Job/latest-failed-Workflow pair and each conjunction
+      of Rails predicates to Boolean facts. ready_pr includes a landing
+      Workflow and landing-start failure codes, PR and branch presence, zero
+      commits behind, and clean mergeability. published_current_head is the
+      existential search over older succeeded Workflows for the same branch
+      whose implementation Run HEAD equals mergeability_head_sha (falling back
+      to pr_checks_sha). immutable_reviews_satisfied is the real barrier's
+      required_reviews_satisfied? result for that same Workflow.
+      evidence_valid_at_apply represents the lock-time rerun of the full
+      predicate after arbitrary concurrent changes between Plan.for and
+      Plan#apply!. Database query ordering within either locked observation is
+      outside this Boolean model.
+  mirrors:
+  - path: app/jobs/reconcile_job_states_job.rb
+    owner: Plan
+    method: self.for
+    sha: be4d4ad571f9acb7
+  - path: app/jobs/reconcile_job_states_job.rb
+    owner: Plan
+    method: self.failed_landing_start_blocker_with_ready_pr?
+    sha: f0093702d59c23f2
+  - path: app/jobs/reconcile_job_states_job.rb
+    owner: Plan
+    method: self.successful_publication_for_branch?
+    sha: a4f2a8720fa6c2c1
+  - path: app/jobs/reconcile_job_states_job.rb
+    owner: Plan
+    method: apply!
+    sha: 6322d5b75a2c0692

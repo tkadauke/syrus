@@ -1,5 +1,6 @@
 import CredentialStoreModel.CompletionAudit
 import CredentialStoreModel.LeaseGrant
+import CredentialStoreModel.SshAdmission
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -160,8 +161,63 @@ def checkCases : List LeaseGrantInput :=
 def leaseGrant : Model :=
   Model.ofPartial "lease_grant" .fixture leaseGrantAnswer (resolutionCases ++ checkCases)
 
+/-! ## `ssh_admission`: `SshExec` admission and enrolled host-key checks -/
+
+structure SshAdmissionInput where
+  input_valid : Bool
+  host_authorized : Bool
+  metadata_matches : Bool
+  constrained : Bool
+  enrolled : Bool
+  key_matches : Bool
+  chat : Bool
+  allow_risky : Bool
+  allow_unconstrained : Bool
+  risky : Bool
+  permission_authorized : Bool
+  deriving ToJson, FromJson, BEq
+
+def SshAdmissionInput.input (i : SshAdmissionInput) : SshAdmission.Input :=
+  ⟨i.input_valid, i.host_authorized, i.metadata_matches, i.constrained,
+   i.enrolled, i.key_matches, i.chat, i.allow_risky, i.allow_unconstrained,
+   i.risky, i.permission_authorized⟩
+
+structure SshAdmissionOutput where
+  admitted : Bool
+  deriving ToJson, FromJson
+
+def sshAdmissionAnswer (i : SshAdmissionInput) : SshAdmissionOutput :=
+  ⟨SshAdmission.admitted i.input⟩
+
+def sshBase : SshAdmissionInput :=
+  ⟨true, true, true, true, true, true, false, false, false, false, false⟩
+
+/-- The passing workflow case, one failure for every guard, every combination
+of the chat/allowance/risk/permission security boundary, and the allowed
+unconstrained workflow case. -/
+def sshAdmissionCases : List SshAdmissionInput :=
+  let guardFailures :=
+    [ { sshBase with input_valid := false },
+      { sshBase with host_authorized := false },
+      { sshBase with metadata_matches := false },
+      { sshBase with constrained := false },
+      { sshBase with enrolled := false },
+      { sshBase with key_matches := false } ]
+  let security := [true, false].flatMap fun chat =>
+    [true, false].flatMap fun allowRisky =>
+    [true, false].flatMap fun allowUnconstrained =>
+    [true, false].flatMap fun risky =>
+    [true, false].map fun permission =>
+      ⟨true, true, true, true, true, true, chat, allowRisky,
+       allowUnconstrained, risky, permission⟩
+  ([sshBase, { sshBase with constrained := false, allow_unconstrained := true }] ++
+    guardFailures ++ security).eraseDups
+
+def sshAdmission : Model :=
+  Model.ofFn "ssh_admission" .fixture sshAdmissionAnswer sshAdmissionCases
+
 /-- The credential_store models, in fixture order. -/
-def models : List Model := [completionAudit, leaseGrant]
+def models : List Model := [completionAudit, leaseGrant, sshAdmission]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 #guard completionAudit.fixtureInputs.length == ttlCases.length + sequenceCases.length - 1

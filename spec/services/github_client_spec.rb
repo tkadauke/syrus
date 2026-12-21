@@ -226,7 +226,7 @@ RSpec.describe GithubClient do
 
       expect(app_request).to have_been_requested.once
       expect(pat_stub).to have_been_requested
-      expect(job.reload.credential_mode).to eq("pat")
+      expect(job.reload.credential_mode).to eq("app")
       expect(GithubAuthFallbackDiagnostic.last).to have_attributes(
         repository: repository,
         installation: installation,
@@ -394,6 +394,18 @@ RSpec.describe GithubClient do
       GithubClient.for_authorship(repository: repository, job: job).fetch_issue(repository.slug, 42)
 
       expect(stub).to have_been_requested
+    end
+
+    it "keeps using the captured App identity when the owner connects a PAT later" do
+      owner = Factories.user(github_token: nil)
+      job = Factories.job(repository: repository, user: owner, kind: "direct", issue_number: nil)
+      expect(job.credential_mode).to eq("app")
+      owner.update!(github_token: "ghp_connected_later")
+
+      client = GithubClient.for_authorship(repository: repository, job: job)
+
+      expect(client.auth_source).to eq(:installation)
+      expect(client.access_token).to eq("install-token")
     end
 
     it "uses the App installation for an infrastructure-kind Job even though the owner has a connected PAT" do
@@ -859,7 +871,7 @@ RSpec.describe GithubClient do
 
       expect(issue.number).to eq(42)
       expect(pat_stub).to have_been_requested
-      expect(job.reload.credential_mode).to eq("pat")
+      expect(job.reload.credential_mode).to eq("app")
       expect(installation.reload.removed_at).to be_nil
       expect(GithubAuthFallbackDiagnostic.last).to have_attributes(
         repository_id: repository.id,

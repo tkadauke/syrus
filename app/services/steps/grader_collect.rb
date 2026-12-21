@@ -116,15 +116,15 @@ module Steps
         log("[grader_collect] grader conclusion NOT cached — sha=#{current_head_sha.inspect} steps=#{grader_steps.size}")
       end
 
+      # CI-repair coverage is useful metadata, but never an alternate way
+      # through the required-grader gate. Record it only after the whole
+      # required plan is green, then take the ordinary all-pass path.
+      ci_repair_target_fixed?(grader_steps, carried_forward, target_health_skipped) if unsuccessful_required.empty?
+
       if unsuccessful_required.empty?
         skipped_count = target_health_skipped.size
         log("[grader_collect] all required graders passed (#{grader_steps.size} grader Step(s) ran, #{skipped_count} target-health skip(s))")
         record_landing_validation!
-        return
-      end
-
-      if ci_repair_target_fixed?(grader_steps, carried_forward, target_health_skipped)
-        record_ci_repair_advisories!(unsuccessful_required)
         return
       end
 
@@ -172,20 +172,27 @@ module Steps
         }
       end.sort_by { |entry| entry["grader_key"].to_s }
 
-      failed_required.select do |grader|
-        WorkflowOutcomeOverrides::GraderResult.apply!(
+      candidates = failed_required.to_h do |grader|
+        [ grader, WorkflowOutcomeOverrides::GraderResult.new(
           workflow: workflow, grader_step: grader,
           candidate_head_sha: current_head_sha, candidate_tree_sha: current_tree_sha,
           candidate_base_sha: landing_base_sha,
           grader_plan_digest: workflow.artifact(GraderConclusionCache::ARTIFACT_FINGERPRINT_KEY),
           required_grader_plan: required_plan
-        )
+        ) ]
       end
+      return [] unless candidates.values.all?(&:applicable?)
+
+      candidates.filter_map { |grader, candidate| grader if candidate.apply! }
     end
 
     def ci_repair_target_fixed?(grader_steps, carried_forward, target_health_skipped)
       return false unless workflow.trigger_kind == "ci_failure"
       return false unless commits_ahead_of_original_ci_head?
+      # Covering the check that opened the repair is necessary, but it cannot
+      # turn another required grader's failure into advisory evidence. A
+      # successful collect is evidence for the whole required plan.
+      return false if grader_steps.any? { |grader| grader.details.to_h["required"] && !grader.succeeded? }
 
       results = grader_steps.map do |grader|
         details = grader.details.to_h
@@ -237,29 +244,6 @@ module Steps
       true
     rescue GitRunner::GitError
       false
-    end
-
-    def record_ci_repair_advisories!(failed_graders)
-      evidence = failed_graders.map do |grader|
-        details = grader.details.to_h
-        base_retry = details["base_retry_result"].to_h
-        {
-          "grader_step_id" => grader.id,
-          "name" => details["name"],
-          "target_label" => details["target_label"],
-          "base_retry" => base_retry.presence,
-          "exit_code" => details["exit_code"],
-          "output" => details["output"]
-        }.compact.merge("failed_on_base" => base_retry["inherited"])
-      end
-      workflow.set_artifact!("ci_repair_advisory_grader_failures", {
-        "graders" => evidence,
-        "recorded_at" => Time.current.iso8601
-      })
-      failed_graders.each do |grader|
-        grader.update!(details: grader.details.to_h.merge("advisory_failure" => true))
-      end
-      log("[grader_collect] advisory required grader failures: #{grader_names(failed_graders).join(', ')}")
     end
 
     # Writes every non-passing grader's complete log into the workspace and

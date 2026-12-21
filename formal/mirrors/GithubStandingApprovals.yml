@@ -1,0 +1,52 @@
+models:
+- model: GithubStandingApprovals.lean
+  conformance:
+    mode: fixture
+    oracle: github_standing_approvals
+    spec: spec/formal/github_standing_approvals_conformance_spec.rb
+    domain: >-
+      Reviews are reduced to reviewer identity, decisive state, human/bot, and
+      whether commit_id equals the requested current head. The fixture exhausts
+      ordered schedules of zero through two reviews for two reviewers, all four
+      head/human combinations for approvals, and each non-approval verdict (whose
+      head and actor type cannot affect the result); the Lean
+      theorem covers arbitrary finite schedules. Schedule order represents Ruby's
+      submitted_at sort with response order breaking ties. The spec calls with
+      write_access: false and a non-nil commit_sha. Outside the model: blank logins
+      are discarded, malformed/missing submitted_at sorts at epoch, reviewer login
+      matching is case-insensitive, write_access: true filters author associations,
+      and a nil commit_sha accepts every head; existing service specs cover those
+      input translations.
+  mirrors:
+  - path: app/services/github_review_approvals.rb
+    owner: GithubReviewApprovals
+    method: standing_approvals
+    sha: a3c920202fe0f787
+  - path: app/services/github_review_approvals.rb
+    owner: GithubReviewApprovals
+    method: latest_decisive
+    sha: 0b3d1811ebb11d35
+  - path: app/services/github_review_approvals.rb
+    owner: GithubReviewApprovals
+    constant: DECISIVE_STATES
+    sha: dea87cdc1b359829
+  - path: app/services/github_review_approvals.rb
+    owner: GithubReviewApprovals
+    method: bot?
+    sha: 83b152f3207bb432
+  - path: app/services/github_review_approvals.rb
+    owner: GithubReviewApprovals
+    method: state
+    sha: 489647330c496b74
+  - path: app/services/github_review_approvals.rb
+    owner: GithubReviewApprovals
+    method: login
+    sha: 4ea50d93bfcafaa6
+  - path: app/services/github_review_approvals.rb
+    owner: GithubReviewApprovals
+    method: submitted_at
+    sha: bad3c02db4240a2d
+  - path: app/services/github_review_approvals.rb
+    owner: GithubReviewApprovals
+    method: value
+    sha: 82b4501dc293fcac

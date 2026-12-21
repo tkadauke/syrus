@@ -231,10 +231,9 @@ RSpec.describe Steps::GraderCollect do
 
   it "keeps an exact-evidence override accepted when the collector reruns for another overridden grader" do
     # Regression: two required graders fail and the operator overrides them one
-    # at a time. The first rerun consumes the first override and still fails on
-    # the second grader; the rerun after the second override must keep
-    # accepting the first grader's already-consumed exact evidence, or the gate
-    # can never advance (the first grader is no longer an override candidate).
+    # at a time. The first rerun must leave its override unconsumed because the
+    # second failure still blocks the gate; once both exact overrides exist,
+    # the gate consumes both atomically from the collector's perspective.
     first = workflow.steps.find_by!(kind: "grader")
     first.update!(state: "failed", details: first.details.merge(
       "name" => "rspec", "target_label" => "//:grade/rspec", "required" => true,
@@ -267,8 +266,8 @@ RSpec.describe Steps::GraderCollect do
     end
 
     first_override = record_override.call(first)
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: lint")
-    expect(first_override.reload).to be_consumed
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed, "required graders failed: lint, rspec")
+    expect(first_override.reload).not_to be_consumed
 
     record_override.call(second.reload)
     rerun = step.runs.create!(job:, trigger_kind: workflow.trigger_kind, state: "running", iteration: step.iteration)
@@ -280,7 +279,7 @@ RSpec.describe Steps::GraderCollect do
     expect(first_override.invalidation_cause).to be_nil
   end
 
-  it "allows a committed CI repair through when its explicitly mapped pass is carried forward and an unrelated grader has an infrastructure failure" do
+  it "does not allow a covered CI repair through when another required grader has an infrastructure failure" do
     workflow.update_columns(trigger_kind: "ci_failure")
     workflow.set_artifact!("head_sha", "original123")
     workflow.set_artifact!("failed_checks", [ { "name" => "react" } ])
@@ -304,15 +303,34 @@ RSpec.describe Steps::GraderCollect do
       reason: "The grader worker disappeared.",
       classified_at: Time.current
     )
+    expect { handler.call }.to raise_error(
+      Steps::Base::StepFailed,
+      "required graders failed due to infrastructure: e2e"
+    )
+
+    expect(workflow.reload.artifact("ci_repair_covered_checks")).to be_nil
+    expect(workflow.artifact("ci_repair_advisory_grader_failures")).to be_nil
+  end
+
+  it "records CI-repair coverage only on the ordinary all-green path" do
+    workflow.update_columns(trigger_kind: "ci_failure")
+    workflow.set_artifact!("head_sha", "original123")
+    workflow.set_artifact!("failed_checks", [ { "name" => "react" } ])
+    workflow.steps.find_by!(kind: "grader").update!(
+      details: workflow.steps.find_by!(kind: "grader").details.merge(
+        "name" => "frontend-tests", "ci_checks" => [ "react" ], "required" => true
+      )
+    )
+    allow(handler).to receive(:commits_ahead_of_original_ci_head?).and_return(true)
+
     expect { handler.call }.not_to raise_error
 
     expect(workflow.reload.artifact("ci_repair_covered_checks")).to include(
       "original_head_sha" => "original123",
+      "repaired_head_sha" => "abc123",
       "mappings" => [ include("check_name" => "react", "grader_names" => [ "frontend-tests" ], "passed" => true) ]
     )
-    expect(workflow.artifact("ci_repair_advisory_grader_failures").fetch("graders")).to contain_exactly(
-      include("name" => "e2e", "failed_on_base" => true)
-    )
+    expect(workflow.artifact("ci_repair_advisory_grader_failures")).to be_nil
   end
 
   # A grader run that died before producing any result -- a database lock

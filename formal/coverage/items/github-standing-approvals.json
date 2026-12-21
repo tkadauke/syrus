@@ -1,0 +1,8 @@
+{
+  "id": "github-standing-approvals",
+  "area": "review-evidence",
+  "property": "A standing GitHub approval is the reviewer's latest decisive review, targets the current head, and is not dismissed.",
+  "status": "done",
+  "model": "SyrusModel/GithubStandingApprovals.lean",
+  "notes": "Proved for arbitrary finite ordered review schedules. Fixture conformance exhausts schedules of at most two reviews for two reviewers; see the mirror domain for Ruby input translations outside the model."
+}

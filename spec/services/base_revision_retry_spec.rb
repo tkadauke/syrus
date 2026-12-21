@@ -501,7 +501,7 @@ RSpec.describe BaseRevisionRetry do
     )
   end
 
-  it "treats non-test graders as inherited when the full base command fails with the same output" do
+  it "does not treat a full-command grader as inherited when the base fails with the same output" do
     grader_step.update!(
       details: {
         "name" => "website-build",
@@ -525,13 +525,13 @@ RSpec.describe BaseRevisionRetry do
 
     expect(result).to have_attributes(
       ran: true,
-      inherited: true,
+      inherited: false,
       reason: "base_retry_full_command_failed_same_output",
       command: "npm run website-build"
     )
   end
 
-  it "treats non-test graders as inherited when the full base command fails with different (flaky) output" do
+  it "does not treat a full-command grader as inherited when the base fails with different output" do
     grader_step.update!(
       details: {
         "name" => "work-engine-simulations",
@@ -555,7 +555,7 @@ RSpec.describe BaseRevisionRetry do
 
     expect(result).to have_attributes(
       ran: true,
-      inherited: true,
+      inherited: false,
       reason: "base_retry_full_command_failed_different_output",
       command: "bin/simulator"
     )
@@ -622,7 +622,7 @@ RSpec.describe BaseRevisionRetry do
       command_execution(success: false)
     end
 
-    expect(retry_check.call).to have_attributes(ran: true, inherited: true, method: "full_command")
+    expect(retry_check.call).to have_attributes(ran: true, inherited: false, method: "full_command")
   end
 
   it "compares the base only after the explicit candidate command passes" do
@@ -648,7 +648,7 @@ RSpec.describe BaseRevisionRetry do
     result = retry_check.call
 
     expect(calls).to eq(2)
-    expect(result).to have_attributes(ran: true, inherited: true)
+    expect(result).to have_attributes(ran: true, inherited: false)
   end
 
   it "overlays a new candidate spec and requires its failed example as base evidence" do
@@ -873,7 +873,7 @@ RSpec.describe BaseRevisionRetry do
 
     result = retry_check.call
 
-    expect(result).to have_attributes(ran: true, inherited: true, reason: "base_retry_full_command_failed_same_output")
+    expect(result).to have_attributes(ran: true, inherited: false, reason: "base_retry_full_command_failed_same_output")
     expect(result.output).to eq("✓ 3 passed\n✗ 1 failed\n")
     expect(result.output.encoding).to eq(Encoding::UTF_8)
     expect { grader_step.update!(details: grader_step.details.merge("base_retry_result" => { "output" => result.output })) }

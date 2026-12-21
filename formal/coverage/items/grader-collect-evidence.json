@@ -1,0 +1,17 @@
+{
+  "id": "grader-collect-evidence",
+  "area": "grader-loop",
+  "title": "Grader collect passes only with evidence for every required grader",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "GraderCollectEvidence.pass_only_on_evidence",
+  "notes": "Proves over required plans of any length that success leaves every required grader accepted by a pass, carry-forward, succeeded canonical deduplication, target-health skip, exact-evidence override, or rung-zero dismissal. Manifest writing is equivalent to success in the modeled landing paths, and overrides are consumed only when all remaining required outcomes can advance. collectBeforeCiGuard models the removed alternate CI-advisory return and before_ci_advisory_counterexample proves that decision accepted mapped CI coverage beside unrelated infrastructure failure. Conformance drives the real collector for plans of at most two entries and abstracts logging, caches, timeout escalation, check-name normalization and manifest payload fields."
+}

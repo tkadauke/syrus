@@ -4360,6 +4360,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       finished_at: 25.minutes.ago,
       artifacts: { "publication_branch" => "syrus/direct-15" }
     )
+    published_implementation = published.steps.create!(kind: "implement", position: 1, state: "succeeded")
+    published_implementation.runs.create!(job: job, trigger_kind: "retry", state: "succeeded", head_sha: "ready-head")
     step.update_columns(state: "succeeded", started_at: 30.minutes.ago, finished_at: 25.minutes.ago)
     run.update_columns(state: "succeeded", started_at: 30.minutes.ago, finished_at: 25.minutes.ago)
     failed = Workflow.create!(
@@ -4385,6 +4387,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       pr_number: 2174,
       branch_name: "syrus/direct-15",
       pr_checks_state: "passing",
+      mergeability_head_sha: "ready-head",
       commits_behind_base: 0,
       github_mergeable_state: "clean"
     )
@@ -8282,6 +8285,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       github_mergeable: true,
       local_mergeable: true,
       local_mergeable_state: "clean",
+      mergeability_head_sha: "approved-head",
       commits_behind_base: 0,
       approved_at: 2.minutes.ago,
       approved_via: "github_review",
@@ -8296,6 +8300,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       finished_at: 5.minutes.ago,
       artifacts: { "publication_branch" => approved_job.branch_name }
     )
+    implementation = published.steps.create!(kind: "implement", position: 0, state: "succeeded")
+    implementation.runs.create!(job: approved_job, trigger_kind: "retry", state: "succeeded", head_sha: "approved-head")
     failed_train = Workflows::MergeTrain.instantiate(
       job: approved_job,
       artifacts: {

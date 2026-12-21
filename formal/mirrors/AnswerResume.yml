@@ -1,0 +1,23 @@
+models:
+- model: AnswerResume.lean
+  mirrors:
+  - path: app/services/agent_questions/resume.rb
+    owner: Resume
+    method: call
+    sha: d28c91fe8e735db6
+  - path: app/services/agent_questions/resume.rb
+    owner: Resume
+    method: transition!
+    sha: ea7a710fe222c5e9
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: cancel_active_descendants!
+    sha: c6285c303cc74e5c
+  - path: app/services/work_units/workflow_cancellation.rb
+    owner: WorkflowCancellation
+    method: cancel!
+    sha: cef49940996abf3e
+  conformance:
+    mode: interleaving
+    spec: spec/formal/answer_resume_interleaving_spec.rb
+    domain: 'One persisted Workflow with one parked Step, Run and active question. Workflow states are limited to running, blocked, and the ended state reached by WorkflowCancellation; success and failure are outside this cancellation-protocol model because their lifecycle paths do not call this cleanup. Answer and cancellation each lock the shared Workflow lineage, so database schedules linearize to either operation order; the spec starts both real Ruby callers at one named barrier and asserts the terminal state after either serialization. Separate examples distinguish the permitted live-Workflow resume from the Job-closed guard, where answering closes the question without resuming its Run or Step. Prompt/session fields, timestamps, WorkUnit propagation, cancellation attribution, and multiple descendants are omitted because they do not decide whether this Run resumes or whether cancellation settles each parked record. Run and Step await_answer/resume_from_answer and Workflow resume_from_answer are AASM declarations, which the mirror extractor cannot hash; this spec exercises their generated real Ruby methods in both serializations and in the live-answer case. The callable transition and cancellation methods that select and invoke them are hash-pinned above.'

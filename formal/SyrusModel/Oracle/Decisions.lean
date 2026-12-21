@@ -1,4 +1,5 @@
 import SyrusModel.AutoApproval
+import SyrusModel.BranchTruthPublication
 import SyrusModel.TrainEvidence
 import SyrusModel.EpicTurn
 import SyrusModel.QueueExecution
@@ -9,6 +10,9 @@ import SyrusModel.PluginRemoval
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.GraderFailureAcceptance
+import SyrusModel.GraderCollectEvidence
+import SyrusModel.GithubStandingApprovals
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -25,6 +29,79 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+def graderBaseEvidenceTable : List (GraderFailureAcceptance.BaseEvidence × String) :=
+  [(.none, "none"), (.fullCommandFailed, "full_command_failed"),
+   (.perTestSame, "per_test_same"), (.perTestDifferent, "per_test_different")]
+instance : ToJson GraderFailureAcceptance.BaseEvidence := ⟨enumToJson graderBaseEvidenceTable⟩
+instance : FromJson GraderFailureAcceptance.BaseEvidence :=
+  ⟨enumFromJson "base evidence" graderBaseEvidenceTable⟩
+
+structure GraderFailureAcceptanceInput where
+  base_evidence : GraderFailureAcceptance.BaseEvidence
+  same_commit_flip : Bool
+  deriving ToJson, FromJson
+
+structure GraderFailureAcceptanceOutput where
+  base_inherited : Bool
+  flaky_dismissed : Bool
+  accepted : Bool
+  deriving ToJson, FromJson
+
+def graderFailureAcceptance : Model :=
+  Model.ofFn "grader_failure_acceptance" .fixture
+    (fun (i : GraderFailureAcceptanceInput) =>
+      ({ base_inherited := GraderFailureAcceptance.inherited i.base_evidence,
+         flaky_dismissed := GraderFailureAcceptance.knownFlaky i.same_commit_flip,
+         accepted := GraderFailureAcceptance.accepted i.base_evidence i.same_commit_flip }
+        : GraderFailureAcceptanceOutput))
+    (graderBaseEvidenceTable.flatMap fun (base, _) =>
+      [false, true].map fun flip => ⟨base, flip⟩)
+
+def branchTruthRelationTable : List (BranchTruthPublication.Relation × String) :=
+  [(.absent, "absent"), (.identical, "identical"), (.fastForward, "fast_forward"),
+   (.rewrite, "rewrite"), (.remoteAhead, "remote_ahead"), (.equivalent, "equivalent"),
+   (.remoteContainsLocal, "remote_contains_local"), (.localContainsRemote, "local_contains_remote"),
+   (.diverged, "diverged"), (.unknown, "unknown")]
+instance branchTruthRelationToJson : ToJson BranchTruthPublication.Relation := ⟨enumToJson branchTruthRelationTable⟩
+instance branchTruthRelationFromJson : FromJson BranchTruthPublication.Relation := ⟨enumFromJson "branch relation" branchTruthRelationTable⟩
+
+def freshnessTable : List (BranchTruthPublication.Freshness × String) :=
+  [(.unknown, "unknown"), (.stale, "stale"), (.fresh, "fresh")]
+instance branchTruthFreshnessToJson : ToJson BranchTruthPublication.Freshness := ⟨enumToJson freshnessTable⟩
+instance branchTruthFreshnessFromJson : FromJson BranchTruthPublication.Freshness := ⟨enumFromJson "freshness" freshnessTable⟩
+
+def branchTruthOutcomeTable : List (BranchTruthPublication.Outcome × String) :=
+  [(.publish, "publish"), (.upToDate, "up_to_date"), (.adoptRemote, "adopt_remote"),
+   (.rebaseOntoRemote, "rebase_onto_remote"), (.ambiguous, "ambiguous")]
+instance branchTruthOutcomeToJson : ToJson BranchTruthPublication.Outcome := ⟨enumToJson branchTruthOutcomeTable⟩
+instance branchTruthOutcomeFromJson : FromJson BranchTruthPublication.Outcome := ⟨enumFromJson "branch outcome" branchTruthOutcomeTable⟩
+
+def pushFormTable : List (BranchTruthPublication.PushForm × String) :=
+  [(.direct, "direct"), (.configured, "configured")]
+instance branchTruthPushFormToJson : ToJson BranchTruthPublication.PushForm := ⟨enumToJson pushFormTable⟩
+instance branchTruthPushFormFromJson : FromJson BranchTruthPublication.PushForm := ⟨enumFromJson "push form" pushFormTable⟩
+
+structure BranchTruthPublicationInput where
+  relation : BranchTruthPublication.Relation
+  local_freshness : BranchTruthPublication.Freshness
+  remote_freshness : BranchTruthPublication.Freshness
+  push_form : BranchTruthPublication.PushForm
+  deriving ToJson, FromJson
+
+structure BranchTruthPublicationOutput where
+  outcome : BranchTruthPublication.Outcome
+  recorded : Bool
+  deriving ToJson, FromJson
+
+def branchTruthPublication : Model :=
+  Model.ofFn "branch_truth_publication" .fixture
+    (fun (i : BranchTruthPublicationInput) =>
+      ({ outcome := BranchTruthPublication.outcomeFor i.relation i.local_freshness i.remote_freshness,
+         recorded := BranchTruthPublication.recordsPush i.push_form } : BranchTruthPublicationOutput))
+    (branchTruthRelationTable.flatMap fun (relation, _) =>
+      freshnessTable.flatMap fun (localFresh, _) => freshnessTable.flatMap fun (remoteFresh, _) =>
+         pushFormTable.map fun (form, _) => ⟨relation, localFresh, remoteFresh, form⟩)
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -72,6 +149,10 @@ instance : FromJson PluginDeletion.Owner where
     else match (name.drop 1).toNat? with
       | some p => if name.startsWith "p" then pure (.plugin p) else throw s!"unknown owner {name.quote}"
       | none => throw s!"unknown owner {name.quote}"
+
+def githubReviewStateTable : List (GithubStandingApprovals.State × String) :=
+  [(.approved, "approved"), (.changesRequested, "changes_requested"),
+   (.dismissed, "dismissed"), (.commented, "commented")]
 
 /-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
 
@@ -369,6 +450,14 @@ def runtimeReasonTable : List (RuntimeResultFence.Reason × String) :=
 instance : ToJson RuntimeResultFence.Reason := ⟨enumToJson runtimeReasonTable⟩
 instance : FromJson RuntimeResultFence.Reason := ⟨enumFromJson "fence reason" runtimeReasonTable⟩
 
+def graderEvidenceTable : List (GraderCollectEvidence.Evidence × String) :=
+  [(.passed, "passed"), (.carriedForward, "carried_forward"), (.deduplicated, "deduplicated"),
+   (.targetHealth, "target_health"), (.overrideAvailable, "override_available"),
+   (.overridden, "overridden"), (.dismissed, "dismissed"), (.failed, "failed"),
+   (.infrastructureFailed, "infrastructure_failed")]
+instance : ToJson GraderCollectEvidence.Evidence := ⟨enumToJson graderEvidenceTable⟩
+instance : FromJson GraderCollectEvidence.Evidence := ⟨enumFromJson "grader evidence" graderEvidenceTable⟩
+
 structure RuntimeResultFenceInput where
   opened_operation : Option Nat
   current_operation : Option Nat
@@ -394,6 +483,31 @@ def runtimeResultFence : Model :=
       operations.flatMap fun openedLease => operations.flatMap fun currentLease =>
         runtimeStateTable.map fun (state, _) => ⟨openedOperation, currentOperation, openedLease, currentLease, state⟩)
 
+/-! ## `grader_collect_evidence`: `Steps::GraderCollect` pass decision -/
+
+structure GraderCollectInput where
+  evidence : List GraderCollectEvidence.Evidence
+  ci_covered : Bool
+  deriving ToJson, FromJson
+
+structure GraderCollectOutput where
+  passes : Bool
+  writes_manifest : Bool
+  overrides_consumed : Nat
+  deriving ToJson, FromJson
+
+/-- As the collector's evidence decision, for plans of one and two required
+graders, every evidence category, with and without mapped CI coverage. -/
+def graderCollectEvidence : Model :=
+  let evidence := graderEvidenceTable.map (·.1)
+  let plans := evidence.map (fun a => [a]) ++ evidence.flatMap fun a => evidence.map fun b => [a, b]
+  Model.ofFn "grader_collect_evidence" .fixture
+    (fun (i : GraderCollectInput) =>
+      let v := GraderCollectEvidence.collect i.ci_covered i.evidence
+      ({ passes := v.passes, writes_manifest := v.writesManifest,
+         overrides_consumed := v.overridesConsumed } : GraderCollectOutput))
+    (plans.flatMap fun plan => [false, true].map fun ci => ⟨plan, ci⟩)
+
 /-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
 
 structure PluginRemovalInput where
@@ -416,15 +530,42 @@ def pluginRemoval : Model :=
         : PluginRemovalOutput))
     ((PluginRemoval.allRows 3).flatMap fun rows => (List.range 3).map fun target => ⟨rows, target⟩)
 
+/-! ## `github_standing_approvals`: `GithubReviewApprovals.standing_approvals` -/
+
+structure GithubStandingApprovalsInput where
+  reviews : List GithubStandingApprovals.Review
+  deriving ToJson, FromJson
+
+structure GithubStandingApprovalsOutput where
+  standing_reviewers : List Nat
+  deriving ToJson, FromJson
+
+def githubStandingApprovals : Model :=
+  let reviews := (List.range 2).flatMap fun reviewer =>
+    let approvals := [false, true].flatMap fun current =>
+      [false, true].map fun human =>
+        ({ reviewer, state := .approved, currentHead := current, human } : GithubStandingApprovals.Review)
+    let otherVerdicts := [.changesRequested, .dismissed, .commented].map fun state =>
+      ({ reviewer, state, currentHead := true, human := true } : GithubStandingApprovals.Review)
+    approvals ++ otherVerdicts
+  let schedules := [[]] ++ reviews.map (fun a => [a]) ++
+    reviews.flatMap fun a => reviews.map fun b => [a, b]
+  Model.ofFn "github_standing_approvals" .fixture
+    (fun (i : GithubStandingApprovalsInput) =>
+      ({ standing_reviewers :=
+          (GithubStandingApprovals.standingApprovals i.reviews).map (·.reviewer) }
+        : GithubStandingApprovalsOutput))
+    (schedules.map fun reviews => ⟨reviews⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence]
+  [branchTruthPublication, graderFailureAcceptance, executionOwnership, autoApproval, trainEvidence, epicTurn, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+   runtimeResultFence, graderCollectEvidence, githubStandingApprovals]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405]
+#guard decisionModels.map (·.fixtureInputs.length) == [180, 8, 16, 16, 48, 624, 64, 32, 4000, 1024, 192, 24, 405, 180, 211]
 
 end Oracle
 end SyrusModel

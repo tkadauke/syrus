@@ -38,12 +38,11 @@ class GithubAuthFallbackRecorder
   end
 
   def self.mark_effective_pat!(run: Thread.current[:syrus_current_run])
-    job = run&.job
-    return unless job&.credential_mode == "app"
-
-    job.update!(credential_mode: "pat")
-  rescue => e
-    Rails.logger.warn("[GithubAuthFallback] credential_mode update failed: #{e.class}: #{e.message}")
+    # credential_mode is the identity captured when the Job is created. A
+    # successful, explicitly recorded PAT fallback must not rewrite that
+    # historical choice; later calls still need to know which primary
+    # credential the Job selected.
+    nil
   end
 
   def self.recently_recorded?(repository:, installation:, operation_type:, error:, refresh_attempted:, refresh_succeeded:, run:)

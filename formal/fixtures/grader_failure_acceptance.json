@@ -1,0 +1,10 @@
+{"model": "grader_failure_acceptance", "mode": "fixture", "cases": [
+  {"input":{"base_evidence":"none","same_commit_flip":false},"output":{"accepted":false,"base_inherited":false,"flaky_dismissed":false}},
+  {"input":{"base_evidence":"none","same_commit_flip":true},"output":{"accepted":true,"base_inherited":false,"flaky_dismissed":true}},
+  {"input":{"base_evidence":"full_command_failed","same_commit_flip":false},"output":{"accepted":false,"base_inherited":false,"flaky_dismissed":false}},
+  {"input":{"base_evidence":"full_command_failed","same_commit_flip":true},"output":{"accepted":true,"base_inherited":false,"flaky_dismissed":true}},
+  {"input":{"base_evidence":"per_test_same","same_commit_flip":false},"output":{"accepted":true,"base_inherited":true,"flaky_dismissed":false}},
+  {"input":{"base_evidence":"per_test_same","same_commit_flip":true},"output":{"accepted":true,"base_inherited":true,"flaky_dismissed":true}},
+  {"input":{"base_evidence":"per_test_different","same_commit_flip":false},"output":{"accepted":false,"base_inherited":false,"flaky_dismissed":false}},
+  {"input":{"base_evidence":"per_test_different","same_commit_flip":true},"output":{"accepted":false,"base_inherited":false,"flaky_dismissed":true}}
+]}

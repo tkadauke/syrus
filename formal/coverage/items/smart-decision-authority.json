@@ -1,0 +1,17 @@
+{
+  "id": "smart-decision-authority",
+  "area": "permissions",
+  "title": "SmartDecision offers no more authority than the request and catalog allow",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Permissions::SmartDecision#breadths, #candidate_durations, and #permitted?",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "SmartDecision.lean",
+  "notes": "offered_within_authority proves for every model input that an offered breadth/duration pair passes the request breadth and duration filters, the catalog-backed preview, and the coworker agent-subject restriction. The fixture exhausts all 6,912 combinations in the manifest's finite Ruby domain; RuleDraft preview correctness and option application are outside this property."
+}

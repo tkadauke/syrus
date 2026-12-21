@@ -1,4 +1,5 @@
 import SyrusModel.Agreement
+import SyrusModel.AnswerResume
 import SyrusModel.ApprovalDelegation
 import SyrusModel.ApprovalEffectBacking
 import SyrusModel.ApprovalPaths
@@ -12,6 +13,7 @@ import SyrusModel.AutoApproval
 import SyrusModel.BaseSupersession
 import SyrusModel.BlockedFeedback
 import SyrusModel.BranchBound
+import SyrusModel.BranchTruthPublication
 import SyrusModel.BuildAdmission
 import SyrusModel.BundleSelection
 import SyrusModel.CableDelivery
@@ -22,6 +24,7 @@ import SyrusModel.ChatDelivery
 import SyrusModel.ChatOutcomeDelivery
 import SyrusModel.CheckoutHooks
 import SyrusModel.CheckpointLineage
+import SyrusModel.CiRepairAdmission
 import SyrusModel.CliCollisions
 import SyrusModel.ClosedIntent
 import SyrusModel.ClosureRename
@@ -43,7 +46,11 @@ import SyrusModel.ExistingKindDefinition
 import SyrusModel.FollowUpFailure
 import SyrusModel.ForcePushLease
 import SyrusModel.GapRecovery
+import SyrusModel.GithubCredentialIdentity
 import SyrusModel.GithubFileAnswer
+import SyrusModel.GithubStandingApprovals
+import SyrusModel.GraderCollectEvidence
+import SyrusModel.GraderFailureAcceptance
 import SyrusModel.HandleRetirement
 import SyrusModel.InlineHandoff
 import SyrusModel.InstallCancel
@@ -54,6 +61,7 @@ import SyrusModel.IsolatedRepro
 import SyrusModel.IssueIngestion
 import SyrusModel.JobAttempt
 import SyrusModel.JobClosure
+import SyrusModel.JobStateReapproval
 import SyrusModel.Kernel.Basic
 import SyrusModel.Kernel.Dependencies
 import SyrusModel.Kernel.Examples
@@ -92,6 +100,8 @@ import SyrusModel.Oracle.BackfillR
 import SyrusModel.Oracle.Decisions
 import SyrusModel.Oracle.Examples
 import SyrusModel.Oracle.Gates
+import SyrusModel.Oracle.GithubCredentialIdentity
+import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
@@ -128,6 +138,7 @@ import SyrusModel.ScopeMatching
 import SyrusModel.ScopedDelivery
 import SyrusModel.SignerPrefix
 import SyrusModel.SlotCapacity
+import SyrusModel.SmartDecision
 import SyrusModel.StackConflictRecovery
 import SyrusModel.StackReplayRestore
 import SyrusModel.StepReopen

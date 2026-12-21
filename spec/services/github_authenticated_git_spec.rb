@@ -56,7 +56,7 @@ RSpec.describe GithubAuthenticatedGit do
     expect(GithubAuthFallbackDiagnostic.count).to eq(0)
   end
 
-  it "falls back to PAT with diagnostics when refreshed App auth is still rejected" do
+  it "falls back to PAT with diagnostics without changing the captured credential identity" do
     run = workflow_run_for(Factories.job(repository: repository, kind: "main_grader", issue_number: nil))
     Thread.current[:syrus_current_run] = run
     expired_url = "https://x-access-token:ghs_expired@github.com/acme/widgets.git"
@@ -85,7 +85,7 @@ RSpec.describe GithubAuthenticatedGit do
       run_id: run.id
     )
     expect(run.job_logs.last).to have_attributes(kind: "github_auth_fallback")
-    expect(run.job.reload.credential_mode).to eq("pat")
+    expect(run.job.reload.credential_mode).to eq("app")
   ensure
     Thread.current[:syrus_current_run] = nil
   end
