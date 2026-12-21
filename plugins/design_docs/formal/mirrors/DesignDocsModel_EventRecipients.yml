@@ -1,0 +1,35 @@
+# Which Ruby methods the event-recipient equality model mirrors. Hashes are
+# populated by bin/formal-mirrors --update after conformance passes.
+models:
+- model: DesignDocsModel/EventRecipients.lean
+  conformance:
+    mode: fixture
+    oracle: design_doc_event_recipients
+    spec: spec/formal/design_doc_event_recipients_conformance_spec.rb
+    domain: The fixture exhausts ownership, explicit collaboration, public visibility,
+      presence of a linked repository, direct repository membership, and team repository
+      membership (64 cases) for one arbitrary user/document pair. The universal theorem
+      lifts the pointwise result to any user set and any number of linked repositories.
+      Membership roles, document state, administrator policy overrides, and event
+      payloads are outside the domain because neither mirrored method consults them.
+  mirrors:
+  - path: app/models/design_docs/design_doc.rb
+    owner: DesignDoc
+    method: self.visible_to
+    sha: 0d3288c329a4f178
+  - path: app/services/design_docs/comment_broadcaster.rb
+    owner: CommentBroadcaster
+    method: call
+    sha: c10be2dee9ed8c1f
+  - path: app/services/design_docs/comment_broadcaster.rb
+    owner: CommentBroadcaster
+    method: recipients
+    sha: 49fc57fe4d8072e3
+  - path: app/services/design_docs/comment_broadcaster.rb
+    owner: CommentBroadcaster
+    method: recipient_ids
+    sha: 9be1cea405d36011
+  - path: app/services/design_docs/comment_broadcaster.rb
+    owner: CommentBroadcaster
+    method: public_repository_member_ids
+    sha: 4c5373db9f1b0100

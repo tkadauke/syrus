@@ -2,4 +2,5 @@ import DesignDocsModel.SuggestionAccept
 import DesignDocsModel.AcceptOriginal
 import DesignDocsModel.CanonicalUpdateRevision
 import DesignDocsModel.OwnershipAuthorization
+import DesignDocsModel.EventRecipients
 import DesignDocsModel.Conformance
