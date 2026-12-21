@@ -28,9 +28,14 @@ plugins/<name>/formal/
   <Name>Model.lean     the package root, importing its modules
   <Name>Model/*.lean   the models
   mirrors/*.yml        one manifest per model for the code it mirrors
-  coverage.json        this plugin's area on the coverage page
+  coverage/            split coverage registry (areas, needs, and one file per item)
   fixtures/            conformance fixtures, if the plugin has any
 ```
+
+New and changed coverage records use the split `coverage/` layout. Packages
+that have not otherwise changed may still carry their consolidated
+`coverage.json`; the page builder reads both layouts while each package is
+migrated independently.
 
 What makes this deletable:
 
