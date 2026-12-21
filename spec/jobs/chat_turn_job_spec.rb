@@ -286,6 +286,69 @@ RSpec.describe ChatTurnJob, :ci_only do
     expect(chat).to have_received(:begin_turn_for!).with(message)
   end
 
+  describe "turn exclusivity" do
+    self.use_transactional_tests = false
+
+    it "runs at most one agent when the queue semaphore admits two turns for one chat" do
+      first_message = user_message
+      second_message = chat.messages.create!(
+        role: "user", content: { text: "Run concurrently" }, skip_turn_trigger: true
+      )
+      first_agent_started = Queue.new
+      release_first_agent = Queue.new
+      running = 0
+      maximum_running = 0
+      invoked = []
+      counter_lock = Mutex.new
+
+      ChatTurnJob.agent_runner = ->(**_) {
+        invocation = counter_lock.synchronize do
+          invoked << chat.reload.current_turn_message_id
+          running += 1
+          maximum_running = [ maximum_running, running ].max
+          invoked.length
+        end
+
+        if invocation == 1
+          process = SpawnedProcess.create!(
+            kind: "agent", command: "codex exec", hostname: "worker-1", pid: 1234,
+            started_at: Time.current, chat_session: chat,
+            resource_attribution: { "chat_turn_message_id" => first_message.id }
+          )
+          first_agent_started << true
+          release_first_agent.pop
+          process.update!(finished_at: Time.current, exit_status: 0)
+        end
+
+        counter_lock.synchronize { running -= 1 }
+        result_fixture(session_id: "exclusive-turn")
+      }
+
+      cleanup = lambda do
+        chat.destroy! if ChatSession.exists?(chat.id)
+        repository.destroy! if Repository.exists?(repository.id)
+        complete_memory_offboarding!(user) if User.exists?(user.id)
+      end
+      run_concurrent_writers([
+        ->(barrier) do
+          barrier.wait(:semaphore_lapsed)
+          described_class.perform_now(chat.id, first_message.id)
+        end,
+        ->(barrier) do
+          barrier.wait(:semaphore_lapsed)
+          first_agent_started.pop
+          described_class.perform_now(chat.id, second_message.id)
+        ensure
+          release_first_agent << true
+        end
+      ], cleanup:) do
+        expect(invoked).to eq([ first_message.id ])
+        expect(maximum_running).to eq(1)
+        expect(ChatSession.find(chat.id).current_turn_message_id).to be_nil
+      end
+    end
+  end
+
   it "sizes persistent chat MCP invocation tokens to the agent turn ceiling" do
     job = described_class.new
     job.instance_variable_set(:@chat, chat)

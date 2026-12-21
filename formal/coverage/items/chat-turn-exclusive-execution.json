@@ -1,0 +1,17 @@
+{
+  "id": "chat-turn-exclusive-execution",
+  "area": "frontend",
+  "title": "At most one agent turn runs per chat",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "ChatSession turn claims and ChatTurnJob execution",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ChatTurns.lean",
+  "notes": "Proves for every finite schedule in the model that every running agent owns the chat's single recorded turn slot, so two distinct turns cannot run agents for one chat. The schedule includes queue-job arrival, the locked begin_turn_for! claim, agent start, ChatTurnJob finalization and arbitrary lapsed-semaphore events; semaphore expiry is a no-op because correctness comes from the database claim. Turn ids are unique message ids and each event is one committed database operation. The initial state must satisfy the ownership invariant. Process crashes, unrecorded agents, database failures, timestamps, queue failure classification, retry policy, tool calls and process cleanup are outside the model. The interleaving conformance spec releases two real ChatTurnJob executions after a simulated semaphore lapse, holds the winner in its agent runner, and verifies the loser never invokes an agent."
+}
