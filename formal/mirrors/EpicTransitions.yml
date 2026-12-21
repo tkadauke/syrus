@@ -37,7 +37,7 @@ models:
       declarations for auto_complete, archive, and unstart cannot be source-hashed as
       Ruby methods; the fixture invokes those real generated methods and checks their
       guards and effects. Cancellation internals, timestamps, notifications, and
-      closure-reason normalization are outside the model. Chain preservation assumes
-      the initial parent relation satisfies the shared EpicTurn.validChain abstraction;
-      proving that Ruby dependency validation establishes that premise is outside this
-      model.
+      closure-reason normalization are outside the model. The explicit theorem assumption
+      is that the initial parent relation satisfies the shared EpicTurn.validChain predicate.
+      This model does not prove or claim that Ruby dependency validation establishes
+      that premise.
