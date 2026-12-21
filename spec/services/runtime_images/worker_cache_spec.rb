@@ -261,6 +261,19 @@ RSpec.describe RuntimeImages::WorkerCache do
   end
 
   describe "leases" do
+    it "renews a block acquisition until its holder returns" do
+      image = publish("renewed")
+      renewing = described_class.new(engine: engine, service: service, hostname: "w1", lease_seconds: 0.15)
+
+      renewing.acquire(image) do
+        initial_expiry = RuntimeImageCacheEntry.first.leased_until
+        sleep 0.1 until RuntimeImageCacheEntry.first.reload.leased_until > initial_expiry
+        expect(RuntimeImageCacheEntry.first).to be_leased
+      end
+
+      expect(RuntimeImageCacheEntry.first).to have_attributes(lease_count: 0, leased_until: nil)
+    end
+
     it "keeps an entry protected until every overlapping holder releases, including non-block acquires" do
       image = publish("a")
       first = cache.acquire(image)

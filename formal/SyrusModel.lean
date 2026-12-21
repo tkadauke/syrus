@@ -158,6 +158,7 @@ import SyrusModel.RuleAliases
 import SyrusModel.RunQueueRouting
 import SyrusModel.RunningHasWork
 import SyrusModel.RuntimeAbortBarrier
+import SyrusModel.RuntimeImageGc
 import SyrusModel.RuntimeJobCleanup
 import SyrusModel.RuntimeLivenessVerdict
 import SyrusModel.RuntimeResultFence
