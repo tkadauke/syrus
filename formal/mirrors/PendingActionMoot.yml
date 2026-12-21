@@ -1,0 +1,39 @@
+models:
+- model: PendingActionMoot.lean
+  conformance:
+    mode: fixture
+    oracle: pending_action_moot
+    spec: spec/formal/pending_action_moot_conformance_spec.rb
+    domain: >-
+      One ungrouped authorization-shaped card with no executed effect. Withdrawal
+      begins pending and calls cancel! as its requester; lapse and supersession
+      begin confirming and reach fail_confirmation! as AuthorizationLapsed. The
+      normal committed outcome notification succeeds before the payload is read.
+      Queued legacy actions, completed effects, ordinary failures, notification
+      delivery failure, and grouped cards are outside the model. The fixture
+      exhausts the three event inputs in this finite domain.
+  mirrors:
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: start_confirmation!
+    sha: c0297b101367caf9
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: fail_confirmation!
+    sha: 171c2a5b99ca2eb1
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: cancel!
+    sha: 02dc901e2e149e93
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: ensure_outcome_notification!
+    sha: ade01dcbc02ced65
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: visible_in_chat_payload?
+    sha: 7edc91f78c8c4bb4
+  - path: app/services/app/chat_message_payload.rb
+    owner: ChatMessagePayload
+    method: pending_action_json
+    sha: 9e33c448938467c7
