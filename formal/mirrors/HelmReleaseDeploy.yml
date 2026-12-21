@@ -1,0 +1,84 @@
+models:
+- model: HelmReleaseDeploy.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/helm_release_deploy_conformance_spec.rb
+    domain: >-
+      Two deploy revisions and their watchdogs may interleave in any finite
+      schedule. A complete ownership claim and each guarded Kubernetes JSON
+      Patch are atomic successful events; stale ownership-test rejection is a
+      no-op. Partial API failure, a process dying during the two-resource
+      claim, asynchronous helm-controller reconciliation, TTL duration, and an
+      operator's pre-existing suspension are outside the model. Convergence
+      records the desired tag as live and historically converged. Acceptance
+      advances the rollback checkpoint only after convergence. Pin, restore,
+      resume, acceptance, and watchdog mutations require the current ownership
+      token. Normal resume follows convergence or restoration of the accepted
+      checkpoint. The Ruby conformance spec forces two real
+      Deploy::HelmRelease instances through an older cleanup interleaved with a
+      later claim against one fake kubectl.
+  mirrors:
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: suspend!
+    sha: 2a59bf1e12a850e9
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: pin_image_tag!
+    sha: b34f311f1ff54779
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: resume!
+    sha: bf45fa2ea5d3fe07
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: restore_image_tag!
+    sha: 04d2049835a9ae90
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: accept_image_tag!
+    sha: 4783018615c90117
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: write_tag
+    sha: dd1d44cf6ca21210
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: patch_suspend
+    sha: 0accc5fd5dbdb6a8
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: guarded_annotation
+    sha: 2c9737276da41f9d
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: guarded_patch
+    sha: 6f916e2f12dd3514
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: config_guarded_patch
+    sha: 78100544439b7175
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: watchdog_tag_patch
+    sha: 5cef9334b5b9ff2e
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: watchdog_resume_patch
+    sha: dc427dd4a4638642
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: last_converged_tag
+    sha: 4ac243fe202b84c4
+  - path: lib/deploy/helm_release.rb
+    owner: HelmRelease
+    method: deploy_owned_suspension?
+    sha: 773b5b6c6d1fa1a5
+  - path: lib/deploy/control_stack.rb
+    owner: ControlStack
+    method: unwind
+    sha: fd11fff53826d1db
+  - path: lib/deploy/cluster_rollout.rb
+    owner: ClusterRollout
+    method: roll!
+    sha: eea6d66be0645dfa
