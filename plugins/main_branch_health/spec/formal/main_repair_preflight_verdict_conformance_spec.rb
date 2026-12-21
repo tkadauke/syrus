@@ -7,10 +7,10 @@ RSpec.describe "Main repair PreflightVerdict model conformance" do
   cases = FormalConformance.cases("main_repair_preflight_verdict")
 
   cases.each do |example|
-    required, status, attempt, current, expected_verdict, expected_healthy =
-      example.values_at("required", "status", "attempt", "evidence_current", "verdict", "healthy")
+    required, status, attempt, source_evidence, current, expected_verdict, expected_healthy =
+      example.values_at("required", "status", "attempt", "source_evidence", "evidence_current", "verdict", "healthy")
 
-    it "answers #{expected_verdict} for required=#{required}, status=#{status}, attempt=#{attempt}, current=#{current}" do
+    it "answers #{expected_verdict} for required=#{required}, status=#{status}, attempt=#{attempt}, source_evidence=#{source_evidence}, current=#{current}" do
       user = Factories.user
       repository = Factories.repository(user:, main_branch_health_enabled: true, main_branch_repair_enabled: true)
       job = Job.create!(user:, repository:, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
@@ -21,7 +21,7 @@ RSpec.describe "Main repair PreflightVerdict model conformance" do
       step_state = status == "succeeded" ? "succeeded" : status == "skipped" ? "skipped" : "failed"
       details.merge!("exit_code" => 1, "output" => "1 failure") if status == "test_failed"
       details.merge!("outcome" => "infrastructure_failed", "outcome_reason" => "worker_died") if status == "infrastructure_failed"
-      Step.create!(workflow:, kind: "preflight_grader", position: 1, iteration: 1, state: step_state, details:)
+      grader = Step.create!(workflow:, kind: "preflight_grader", position: 1, iteration: 1, state: step_state, details:)
       run = collect.runs.create!(job:, trigger_kind: workflow.trigger_kind, state: "running", iteration: 1)
 
       Dir.mktmpdir("preflight-verdict") do |dir|
@@ -32,8 +32,13 @@ RSpec.describe "Main repair PreflightVerdict model conformance" do
         system("git", "-C", dir, "add", "source.rb", exception: true)
         system("git", "-C", dir, "commit", "-qm", "source", exception: true)
         sha = `git -C #{Shellwords.escape(dir)} rev-parse HEAD`.strip
-        grader = workflow.steps.find_by!(kind: "preflight_grader")
-        grader.update!(details: grader.details.merge("source_sha" => sha))
+        grader.update!(details: grader.details.merge("source_sha" => sha)) unless source_evidence == "missing"
+        if source_evidence == "disagreeing"
+          Step.create!(
+            workflow:, kind: "preflight_grader", position: 1, iteration: 1, state: step_state,
+            details: details.merge("name" => "required-ci-2", "source_sha" => "different-head")
+          )
+        end
         repository.update!(grader_health: "broken", ci_health: "broken",
                            last_health_checked_sha: current ? sha : "newer-head")
         handler = Steps::PreflightGraderCollect.new(run)
