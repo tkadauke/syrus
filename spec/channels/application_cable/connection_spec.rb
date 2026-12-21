@@ -43,6 +43,26 @@ RSpec.describe ApplicationCable::Connection, type: :channel do
     expect(connection.credentials_current?).to be(false)
   end
 
+  it "invalidates an established cookie connection when its session is destroyed" do
+    user = Factories.user
+    session = user.sessions.create!
+    cookies.signed[:session_id] = session.id
+    connect "/cable"
+
+    session.destroy!
+
+    expect(connection.credentials_current?).to be(false)
+  end
+
+  it "invalidates an established token connection when its token is revoked" do
+    user = Factories.user(api_token: "syrus_desktop_token")
+    connect "/cable", headers: { "Authorization" => "Bearer syrus_desktop_token" }
+
+    user.revoke_api_token!
+
+    expect(connection.credentials_current?).to be(false)
+  end
+
   it "fails closed when credential freshness cannot be read" do
     Factories.user(api_token: "syrus_desktop_token")
     connect "/cable", headers: { "Authorization" => "Bearer syrus_desktop_token" }
