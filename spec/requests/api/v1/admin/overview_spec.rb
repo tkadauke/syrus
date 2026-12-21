@@ -4,7 +4,7 @@ RSpec.describe "API: /api/v1/admin/overview", type: :request do
   before(:all) { ensure_solid_queue_test_tables! }
   after(:all) { drop_solid_queue_test_tables! }
 
-  let!(:admin) { Factories.user }
+  let!(:admin) { Factories.user(admin: true) }
   let!(:admin_token) { admin.generate_api_token! }
   def auth = { "Authorization" => "Bearer #{admin_token}" }
   def parse_body = JSON.parse(response.body)

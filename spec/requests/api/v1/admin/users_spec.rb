@@ -1,9 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "API: /api/v1/admin/users", type: :request do
-  # Materialize admin (and its token) before any other user creation
-  # so the first-user-is-admin promotion lands on us.
-  let!(:admin) { Factories.user }
+  let!(:admin) { Factories.user(admin: true) }
   let!(:admin_token) { admin.generate_api_token! }
   def auth = { "Authorization" => "Bearer #{admin_token}" }
   def parse_body = JSON.parse(response.body)
