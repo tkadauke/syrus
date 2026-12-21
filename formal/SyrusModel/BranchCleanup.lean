@@ -7,13 +7,14 @@ This models the common decision used before the branch deletion paths in
 lookups are represented by Boolean facts because only their answers affect the
 decision.  A caller-bound invocation passes the Job's recorded branch and
 repository to the reconciler; that binding is established by the four call
-sites and is an explicit premise of the main theorem.
+sites and is an explicit premise of the snapshot theorem.
 
-The model's domain is one atomic decision snapshot.  Concurrent creation of a
-new Job, PR, Workflow, stacked child, dependency, or merge train between the
-last lookup and the GitHub delete is outside it; the Ruby performs no lock or
-compare-and-delete spanning those systems.  Within the snapshot, the theorem
-is over every combination of lookup answers, not one execution trace.
+The pure decision theorem is over one lookup snapshot.  The second half of the
+model makes the following GitHub/database interleaving explicit: cleanup reads
+all guards, another actor starts using the branch, then cleanup deletes it.
+Ruby has no lock or compare-and-delete spanning those systems, so the full
+schedule-independent property is false.  The coverage item is consequently
+partial rather than claiming this snapshot theorem proves deletion safety.
 -/
 
 namespace SyrusModel
@@ -37,19 +38,39 @@ def mayDelete (f : Facts) : Bool :=
     !f.activeWorkflow && !f.activeTrain && !f.requiredByOpenWork &&
     !f.openPullRequest
 
-/-- Safety facts promised by the common decision.  `callerBound` means the
-repository and branch arguments are the owning Job's own recorded values. -/
-def ownedAndUnused (callerBound : Bool) (f : Facts) : Bool :=
+/-- Facts promised by one successful decision snapshot.  `callerBound` is an
+explicit assumption that the repository and branch arguments are the Job's
+recorded values; it does not prove that Syrus created the remote ref. -/
+def snapshotSafe (callerBound : Bool) (f : Facts) : Bool :=
   callerBound && !f.externalJob && f.syrusNamespace && !f.liveJob &&
     !f.activeWorkflow && !f.activeTrain && !f.requiredByOpenWork &&
     !f.openPullRequest
 
-/-- For every input in the model domain, a caller-bound deletion candidate is
-owned by Syrus for that Job, is in its repository, and has no modelled user. -/
-theorem deletion_is_owned_and_unused (f : Facts) (hBound : callerBound = true)
-    (hDelete : mayDelete f = true) : ownedAndUnused callerBound f = true := by
+/-- For every lookup snapshot, a caller-bound candidate has no user visible in
+that snapshot.  This deliberately makes no remote-creation claim. -/
+theorem candidate_is_snapshot_safe (f : Facts) (hBound : callerBound = true)
+    (hDelete : mayDelete f = true) : snapshotSafe callerBound f = true := by
   simp only [mayDelete, Bool.and_eq_true] at hDelete
-  simp [ownedAndUnused, hBound, hDelete]
+  simp [snapshotSafe, hBound, hDelete]
+
+/-- A minimal interleaving of the real cleanup protocol.  `useAppears` models
+any Job, Workflow, train, dependency, stacked child, or PR becoming live after
+the last corresponding lookup and before GitHub processes the deletion. -/
+structure Schedule where
+  checkedSafe : Bool
+  useAppears : Bool
+  deriving DecidableEq, Repr
+
+def deletes (s : Schedule) : Bool := s.checkedSafe
+def neededAtDelete (s : Schedule) : Bool := s.useAppears
+def scheduleSafe (s : Schedule) : Bool := !deletes s || !neededAtDelete s
+
+/-- Reachable counterexample: check; concurrent publication/use; delete. -/
+def useAfterCheck : Schedule := { checkedSafe := true, useAppears := true }
+
+theorem before_no_cross_system_fence_deletes_needed_branch :
+    deletes useAfterCheck = true ∧ neededAtDelete useAfterCheck = true ∧
+      scheduleSafe useAfterCheck = false := by decide
 
 /-- Before the external-Job guard, a merged fork external PR whose head ref
 also named a base-repository `syrus/` branch was a deletion candidate. -/
