@@ -89,10 +89,10 @@ def TruthfulWhenSettled (s : State) : Prop :=
 theorem initial_safe : Safe initial := by simp [Safe, initial]
 
 theorem step_safe (s : State) (e : Event) (h : Safe s) : Safe (step s e) := by
-  cases execution : s.execution <;> cases e <;> simp only [step]
+  cases execution : s.execution <;> cases e <;>
+    simp_all only [step, Safe]
   all_goals split <;> simp_all
-  all_goals split <;> simp_all [Safe]
-  all_goals split <;> simp_all [Safe]
+  all_goals split <;> simp_all
 
 theorem safe_implies_truthful_when_settled (s : State) (h : Safe s) : TruthfulWhenSettled s := by
   cases execution : s.execution <;> simp_all [Safe, TruthfulWhenSettled]
