@@ -9,7 +9,8 @@ read scope uses exactly the same grants.
 
 The domain abstracts database rows to the six facts that can affect one
 user/document pair. Repository access is the existence of any direct or team
-membership on any linked repository; roles, the number of users and linked
+membership on any linked repository, as proved against the core Ruby methods
+by `SyrusModel.RepositoryAccess`; roles, the number of users and linked
 repositories, document state, and event payload do not affect either Ruby
 decision. Administrators are not a separate grant here: `visible_to` does not
 apply the policy's administrator override, and the broadcaster likewise does

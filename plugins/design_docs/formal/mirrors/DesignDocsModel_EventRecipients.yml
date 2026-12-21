@@ -12,6 +12,9 @@ models:
       lifts the pointwise result to any user set and any number of linked repositories.
       Membership roles, document state, administrator policy overrides, and event
       payloads are outside the domain because neither mirrored method consults them.
+      Repository accessibility is a core dependency and, under the plugin-deletion
+      boundary, is pinned and proved separately by core RepositoryAccess.lean rather
+      than mirrored from this plugin manifest.
   mirrors:
   - path: app/models/design_docs/design_doc.rb
     owner: DesignDoc

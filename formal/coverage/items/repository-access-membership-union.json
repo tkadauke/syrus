@@ -1,0 +1,17 @@
+{
+  "id": "repository-access-membership-union",
+  "area": "plugin-host",
+  "title": "Repository access is exactly direct or team membership",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RepositoryAccess.lean",
+  "notes": "For every user/repository grant assignment, Repository.accessible_repository_ids_for and the Syrus::Host::Repository.accessible_to facade return the repository exactly when a direct membership or team grant exists. The exhaustive fixture checks all four assignments against both real Ruby methods. Membership roles are outside the domain because any grant is readable."
+}
