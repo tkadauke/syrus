@@ -73,6 +73,7 @@ import SyrusModel.LockOrder
 import SyrusModel.LockSafety
 import SyrusModel.LockedCleanup
 import SyrusModel.MemberLandingCleanup
+import SyrusModel.MembershipSafety
 import SyrusModel.MergeExclusion
 import SyrusModel.MergeFence
 import SyrusModel.Oracle.BackfillD
