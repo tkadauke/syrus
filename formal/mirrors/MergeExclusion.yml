@@ -27,7 +27,7 @@ models:
   - path: app/services/emergency_land/lander.rb
     owner: Lander
     method: with_merge_lock
-    sha: 455a0d960270aebb
+    sha: ad996022bf198729
   - path: app/services/merge_lock.rb
     owner: MergeLock
     method: try_acquire
