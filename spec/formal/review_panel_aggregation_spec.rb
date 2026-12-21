@@ -67,21 +67,26 @@ RSpec.describe "review-panel aggregation interleaving", :ci_only do
       end
     ]
 
-    run_concurrent_writers(callers)
-
-    entries = workflow.reload.artifact("adversarial_review_iterations")
-    aggregate = entries.find { |entry| entry["aggregate"] }
-    expect(entries).to include(include("run_id" => submitted_run.id, "verdict" => "approved"))
-    expect(aggregate.fetch("votes")).to include(
-      include("original_verdict" => "skipped", "effective_verdict" => "approved",
-              "outcome_override_id" => override.id),
-      include("verdict" => "approved")
-    )
-    expect(ProviderRouting::PanelConsensus.call(
-      member_verdicts: aggregate.fetch("votes").map do |vote|
-        vote.merge("verdict" => vote["effective_verdict"] || vote["verdict"])
-      end,
-      consensus: "majority", min_members: 2
-    ).verdict).to eq("approved")
+    cleanup = lambda do
+      override.delete
+      repository.destroy!
+      complete_memory_offboarding!(user)
+    end
+    run_concurrent_writers(callers, cleanup:) do
+      entries = workflow.reload.artifact("adversarial_review_iterations")
+      aggregate = entries.find { |entry| entry["aggregate"] }
+      expect(entries).to include(include("run_id" => submitted_run.id, "verdict" => "approved"))
+      expect(aggregate.fetch("votes")).to include(
+        include("original_verdict" => "skipped", "effective_verdict" => "approved",
+                "outcome_override_id" => override.id),
+        include("verdict" => "approved")
+      )
+      expect(ProviderRouting::PanelConsensus.call(
+        member_verdicts: aggregate.fetch("votes").map do |vote|
+          vote.merge("verdict" => vote["effective_verdict"] || vote["verdict"])
+        end,
+        consensus: "majority", min_members: 2
+      ).verdict).to eq("approved")
+    end
   end
 end
