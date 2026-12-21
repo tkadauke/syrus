@@ -100,6 +100,8 @@ module PushProtection
     # the caller's authenticated boundary). A repeat rejection never retries.
     def publish!
       sha = repo.head
+      policy = RefPolicy.for(ref: ledger.data["ref"], job: workflow.job)
+      raise ArgumentError, "refusing to rewrite a ref not owned by Job ##{workflow.job_id}" unless policy.repairable?
       raise ArgumentError, "refusing to push rejected SHA #{sha}" if ledger.rejected?(sha)
 
       yield sha
