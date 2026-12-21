@@ -75,6 +75,25 @@ RSpec.describe WorkUnits::WorkflowBlockProjection do
     expect(workflow.work_unit.reload).to have_attributes(state: "queued", blocked_reason: nil)
   end
 
+  it "raw-matches a stale main-health projection so mutation paths can clear it" do
+    described_class.record!(
+      workflow,
+      start_blocked_reason: StepDispatcher::MAIN_HEALTH_BLOCK_REASON,
+      blocked_until: 5.minutes.from_now
+    )
+    allow(StepDispatcher).to receive(:main_health_blocking?).with(workflow).and_return(false)
+
+    expect(WorkUnits::StartBlock.for(workflow).reason).to be_nil
+    expect(described_class.blocked_for?(
+      workflow,
+      start_blocked_reason: StepDispatcher::MAIN_HEALTH_BLOCK_REASON
+    )).to be(true)
+
+    StepDispatcher.clear_start_blocked!(workflow, StepDispatcher::MAIN_HEALTH_BLOCK_REASON)
+
+    expect(workflow.work_unit.reload).to have_attributes(state: "queued", blocked_reason: nil)
+  end
+
   it "restores a running unit when a mid-workflow projection clears" do
     workflow.update!(state: "running", started_at: 2.minutes.ago)
     workflow.work_unit.mark_running!
