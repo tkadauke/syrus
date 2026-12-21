@@ -60,11 +60,12 @@ RSpec.describe "Plugin formal packages" do
       plugin = root.join(mirror.base).expand_path
       source = root.join(mirror.source_path).expand_path
       model = root.join(mirror.model_path).expand_path
-      inside = [ source, model ].all? { |path| path.to_s.start_with?("#{plugin}/") }
+      source_inside = mirror.scope == "core" ? source.to_s.start_with?("#{root}/") && !source.to_s.start_with?("#{root}/plugins/") : source.to_s.start_with?("#{plugin}/")
+      inside = source_inside && model.to_s.start_with?("#{plugin}/")
       "#{mirror.base}: #{mirror.label}" unless inside
     end
 
-    expect(escaping).to be_empty, "a plugin's mirrors.yml may only name its own code and models:\n  #{escaping.join("\n  ")}"
+    expect(escaping).to be_empty, "a plugin's mirrors.yml may only name its own code, explicitly scoped core code, and its own models:\n  #{escaping.join("\n  ")}"
   end
 
   it "builds each plugin package on the core toolchain and core package" do

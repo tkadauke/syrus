@@ -306,6 +306,21 @@ RSpec.describe "Lean model mirrors" do
       expect(described_class.current_sha(@dir, plugin_mirror)).to be_present
     end
 
+    it "lets a plugin model explicitly mirror a core method" do
+      write_source(":fast")
+      write_manifest
+      plugin = write_plugin("gizmos")
+      manifest = plugin.join("formal/mirrors.yml")
+      data = YAML.safe_load_file(manifest)
+      data.dig("models", 0, "mirrors", 0).merge!("path" => "app/widget.rb", "owner" => "Widget", "method" => "spin", "scope" => "core")
+      manifest.write(data.to_yaml)
+
+      plugin_mirror = described_class.mirrors(@dir).find { |mirror| mirror.base.include?("gizmos") }
+
+      expect(plugin_mirror).to have_attributes(source_path: "app/widget.rb", scope: "core")
+      expect(described_class.current_sha(@dir, plugin_mirror)).to be_present
+    end
+
     it "records plugin hashes in the plugin's own manifest and keeps its header" do
       write_source(":fast")
       write_manifest

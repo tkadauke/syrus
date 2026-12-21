@@ -53,12 +53,14 @@ module Workflows
 
       # Read through the artifact abstraction so this remains correct now that
       # workflow artifacts live in the side table rather than the JSON column.
-      return unless workflow.class.find(workflow.id).artifact("preflight_passed")
+      preflight_sha = workflow.class.find(workflow.id).artifact("preflight_passed").to_s.presence
+      return unless preflight_sha
 
       repository = workflow.job.repository.reload
       previous_health = repository.main_health
       was_landing_paused = repository.landing_paused?
       sha = repository.last_health_checked_sha.to_s.presence
+      return mark_inconclusive!(workflow) unless sha == preflight_sha
 
       updates = { grader_health: "healthy", ci_health: "healthy" }
       updates[:last_graded_sha] = sha if sha
