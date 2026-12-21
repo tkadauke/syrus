@@ -23,6 +23,7 @@ module Syrus
 
     def load_items(path)
       Dir.glob(Pathname.new(path).join("*.json")).sort.map { |item| JSON.parse(File.read(item)) }
+    end
 
     def load_plugin(path)
       load(Pathname.new(path).join("coverage.json"))
