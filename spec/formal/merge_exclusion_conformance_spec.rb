@@ -178,18 +178,22 @@ RSpec.describe "MergeExclusion model conformance" do
     Steps::MergeLockControl.merge_lock_poll = nil
   end
 
-  def replay(writers, schedule)
-    # Rollback restores the database after every schedule, but not attributes
-    # cached by Active Record objects. Load one fresh graph per schedule so
-    # isolation stays exact without repeating the same association queries for
-    # each of its three writers.
+  def fresh_writer_template(writers)
     run_ids = writers.filter_map { |writer| writer[:run_id] }
     runs = Run.eager_load(step: { workflow: [ { job: :repository }, :work_unit ] }).where(id: run_ids).index_by(&:id)
     job_ids = writers.filter_map { |writer| writer[:job_id] }
     jobs = Job.eager_load(:repository).where(id: job_ids).index_by(&:id)
-    writers = writers.map do |writer|
+    Marshal.dump(writers.map do |writer|
       writer.merge(run: runs[writer[:run_id]], job: jobs[writer[:job_id]]).compact
-    end
+    end)
+  end
+
+  def replay(writer_template, schedule)
+    # Rollback restores the database after every schedule, but not attributes
+    # cached by Active Record objects. Marshal the fully loaded graph once and
+    # copy it per replay so every handler still receives isolated records
+    # without rebuilding the same associations thousands of times.
+    writers = Marshal.load(writer_template)
 
     recorder[:events].clear
     fibers = writers.each_with_index.map do |writer, index|
@@ -233,11 +237,12 @@ RSpec.describe "MergeExclusion model conformance" do
           else publish!(index, kind)
           end
         end
+        writer_template = fresh_writer_template(built)
 
         examples.each do |example|
           observed = nil
           ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
-            observed = replay(built, example["schedule"])
+            observed = replay(writer_template, example["schedule"])
             raise ActiveRecord::Rollback
           end
           expected = example["events"].zip(example["holders"])
