@@ -47,7 +47,7 @@ RSpec.describe LocalDiffChannel, type: :channel do
   it "streams from the chat-scoped local diff channel key" do
     enable_local_mode
     create_daemon_session
-    allow(Mcp::Tools::LocalToolDispatch).to receive(:call).and_return(Mcp::Tools.success(diff: ""))
+    allow(Mcp::Tools::LocalToolDispatch).to receive(:execute_now).and_return(Mcp::Tools.success(diff: ""))
 
     subscribe(chat_id: chat_session.id)
 
@@ -61,7 +61,7 @@ RSpec.describe LocalDiffChannel, type: :channel do
     describe "on subscribe" do
       it "dispatches git_diff through the current chat's local daemon session" do
         create_daemon_session
-        expect(Mcp::Tools::LocalToolDispatch).to receive(:call)
+        expect(Mcp::Tools::LocalToolDispatch).to receive(:execute_now)
           .with("git_diff", {}, chat_session: chat_session)
           .and_return(Mcp::Tools.success(diff: "diff --git a/foo.rb b/foo.rb\n"))
 
@@ -90,13 +90,13 @@ RSpec.describe LocalDiffChannel, type: :channel do
     describe "receive (refresh request)" do
       before do
         create_daemon_session
-        allow(Mcp::Tools::LocalToolDispatch).to receive(:call).and_return(Mcp::Tools.success(diff: ""))
+        allow(Mcp::Tools::LocalToolDispatch).to receive(:execute_now).and_return(Mcp::Tools.success(diff: ""))
         subscribe(chat_id: chat_session.id)
         transmissions.clear
       end
 
       it "dispatches git_diff for head mode" do
-        expect(Mcp::Tools::LocalToolDispatch).to receive(:call)
+        expect(Mcp::Tools::LocalToolDispatch).to receive(:execute_now)
           .with("git_diff", {}, chat_session: chat_session)
           .and_return(Mcp::Tools.success(diff: "head diff"))
 
@@ -106,7 +106,7 @@ RSpec.describe LocalDiffChannel, type: :channel do
       end
 
       it "dispatches git_diff_staged for staged mode" do
-        expect(Mcp::Tools::LocalToolDispatch).to receive(:call)
+        expect(Mcp::Tools::LocalToolDispatch).to receive(:execute_now)
           .with("git_diff_staged", {}, chat_session: chat_session)
           .and_return(Mcp::Tools.success(diff: "staged diff"))
 
@@ -116,7 +116,7 @@ RSpec.describe LocalDiffChannel, type: :channel do
       end
 
       it "defaults to head mode for unknown mode values" do
-        expect(Mcp::Tools::LocalToolDispatch).to receive(:call)
+        expect(Mcp::Tools::LocalToolDispatch).to receive(:execute_now)
           .with("git_diff", {}, chat_session: chat_session)
           .and_return(Mcp::Tools.success(diff: "head diff"))
 
@@ -126,7 +126,7 @@ RSpec.describe LocalDiffChannel, type: :channel do
       end
 
       it "transmits dispatcher errors" do
-        expect(Mcp::Tools::LocalToolDispatch).to receive(:call)
+        expect(Mcp::Tools::LocalToolDispatch).to receive(:execute_now)
           .with("git_diff_staged", {}, chat_session: chat_session)
           .and_return(Mcp::Tools.tool_error("boom"))
 
