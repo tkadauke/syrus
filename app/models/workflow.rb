@@ -539,6 +539,7 @@ class Workflow < ApplicationRecord
 
     disallowed_failure = steps.failed.detect do |step|
       next false if step.superseded_retry_until_failure?
+      next false if step.details.to_h["try_branch_expanded"] == true
 
       Step::Kind.fetch(step.kind).fail_policy == :default
     end

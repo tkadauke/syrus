@@ -36,6 +36,7 @@ structure StepJson where
   barrier_superseded : Bool
   barrier : Bool
   advances_on_failure : Bool
+  handled_by_try_branch : Bool
   deriving ToJson, FromJson
 
 structure Input where
@@ -60,19 +61,24 @@ def outcomeJson : Outcome → String
 
 def answer (i : Input) : Output :=
   let steps := i.steps.map fun s =>
-    ⟨s.state, s.terminal_superseded, s.barrier_superseded, s.barrier, s.advances_on_failure⟩
+    ⟨s.state, s.terminal_superseded, s.barrier_superseded, s.barrier,
+      s.advances_on_failure, s.handled_by_try_branch⟩
   { uncleared_barrier := unclearedBarrier steps
     terminal_outcome := outcomeJson (terminalOutcome steps)
     publication_missing := publicationMissing i.publication
     finish := finishJson (finish i.live_descendants (publicationMissing i.publication) i.may_succeed steps) }
 
 def variants : List StepJson :=
-  [⟨.succeeded, false, false, false, false⟩, ⟨.failed, false, false, false, false⟩,
-   ⟨.failed, false, false, false, true⟩, ⟨.failed, false, false, true, true⟩,
-   ⟨.cancelled, false, false, false, false⟩, ⟨.other, false, false, false, false⟩,
-   ⟨.failed, true, true, false, false⟩,
+  [⟨.succeeded, false, false, false, false, false⟩,
+   ⟨.failed, false, false, false, false, false⟩,
+   ⟨.failed, false, false, false, true, false⟩,
+   ⟨.failed, false, false, true, true, false⟩,
+   ⟨.failed, false, false, false, false, true⟩,
+   ⟨.cancelled, false, false, false, false, false⟩,
+   ⟨.other, false, false, false, false, false⟩,
+   ⟨.failed, true, true, false, false, false⟩,
    -- A manual grade-loop restart supersedes terminal selection but not the barrier.
-   ⟨.failed, true, false, true, true⟩]
+   ⟨.failed, true, false, true, true, false⟩]
 
 def stepLists : List (List StepJson) :=
   [[]] ++ variants.map (fun a => [a]) ++ variants.flatMap fun a => variants.map fun b => [a, b]
@@ -86,7 +92,7 @@ def cases : List Input :=
 
 def model : Model := Model.ofFn "workflow_success" .fixture answer cases
 
-#guard cases.length == 84
+#guard cases.length == 102
 
 end WorkflowSuccessOracle
 
