@@ -17,6 +17,12 @@ module Coworkers
       end
     end
 
+    def self.policy_allowed?(descriptor, policy)
+      POLICY_RANK.fetch(policy.to_s) <= POLICY_RANK.fetch(descriptor.maximum_policy)
+    rescue KeyError
+      false
+    end
+
     class << self
       def all
         declared = core_descriptors + plugin_descriptors
@@ -36,12 +42,6 @@ module Coworkers
         end
       end
       def fetch(name) = all.index_by(&:name).fetch(name.to_s)
-
-      def policy_allowed?(descriptor, policy)
-        POLICY_RANK.fetch(policy.to_s) <= POLICY_RANK.fetch(descriptor.maximum_policy)
-      rescue KeyError
-        false
-      end
 
       private
 
