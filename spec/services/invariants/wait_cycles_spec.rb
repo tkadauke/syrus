@@ -66,6 +66,7 @@ RSpec.describe Invariants::WaitCycles do
     workflow.delete
 
     expect(unit.reload.workflow_id).to be_present
+    expect { described_class.call(now: later) }.not_to raise_error
     expect(described_class.call(now: later)).to be_empty
   end
 end

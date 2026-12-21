@@ -59,7 +59,8 @@ module Invariants
     # active unit blocked on a named workflow that has an active unit.
     def wait_edges
       units = WorkUnit.where(state: "blocked").where.not(workflow_id: nil).includes(:workflow).to_a
-      units = units.select { |unit| unit.workflow && scope.include_job?(unit.workflow.job_id) } unless scope.all?
+      units.select!(&:workflow)
+      units.select! { |unit| scope.include_job?(unit.workflow.job_id) } unless scope.all?
       targets = units.to_h { |unit| [ unit, blocking_workflow_id(unit) ] }.compact.select { |_, id| id.positive? }
       return {} if targets.empty?
 
