@@ -115,8 +115,9 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     participant = Factories.user
     viewer = Factories.user
     repository_admin = Factories.user
+    global_admin = Factories.user(admin: true)
     outsider = Factories.user
-    candidates = [ owner, participant, viewer, repository_admin, outsider ]
+    candidates = [ owner, participant, viewer, repository_admin, global_admin, outsider ]
 
     chat = ChatSession.create!(user: owner, conversation_kind: "group")
     chat.chat_participants.create!(user: participant, role: "member")
@@ -190,16 +191,21 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
   it "matches the repository-admin fanout to the landing-lane read policy" do
     owner = Factories.user
     direct_admin = Factories.user
+    team_admin = Factories.user
+    global_admin = Factories.user(admin: true)
     reader = Factories.user
     outsider = Factories.user
     repository = Factories.repository(user: owner)
     RepositoryMembership.create!(repository:, user: direct_admin, role: "admin")
     RepositoryMembership.create!(repository:, user: reader, role: "read")
+    team = Team.create!(name: "Landing lane readers")
+    team.team_memberships.create!(user: team_admin, role: "member")
+    team.team_repositories.create!(repository:, role: "admin")
     recipient_scope = Workflow.allocate
 
     recipients = recipient_scope.send(:landing_lane_recipients, repository.id)
 
-    expect(recipients).to contain_exactly(owner, direct_admin)
+    expect(recipients).to contain_exactly(owner, direct_admin, team_admin, global_admin)
     expect(recipients).not_to include(reader, outsider)
   end
 

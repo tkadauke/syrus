@@ -1,0 +1,8 @@
+{
+  "id": "landing-lane-event-recipients",
+  "area": "access-control",
+  "property": "Landing-lane event recipients are exactly the users in RepositoryPolicy's scope.",
+  "status": "done",
+  "model": "SyrusModel/LandingLaneRecipients.lean",
+  "notes": "Proved over the complete global-admin, direct-role, and best-team-role domain. Fixture conformance exhausts all 32 inputs through the real recipient query and RepositoryPolicy::Scope. The model retains the reachable counterexample for the former omission of global admins from event delivery."
+}
