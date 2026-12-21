@@ -31,7 +31,14 @@ class HostConcurrencyTarget
   def self.reset!(path: default_path) = FileUtils.rm_f(path)
 
   def self.default_path
-    Pathname.new(Dir.tmpdir).join("syrus-host-concurrency#{ENV['TEST_ENV_NUMBER']}.json")
+    test_identity = [ ENV["SYRUS_TEST_DB_NAMESPACE"], ENV["TEST_ENV_NUMBER"] ]
+      .filter_map { |part| part.to_s.presence }
+      .uniq
+      .join("-")
+      .gsub(/[^a-zA-Z0-9_.-]/, "-")
+    suffix = test_identity.present? ? "-#{test_identity}" : ""
+
+    Pathname.new(Dir.tmpdir).join("syrus-host-concurrency#{suffix}.json")
   end
 
   def initialize(cpus:, now: Time.current, path: self.class.default_path)
