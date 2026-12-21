@@ -66,7 +66,10 @@ fi
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 
-bin/generate-formal-imports
+# This check is also exercised from plugin-isolated spec processes. Do not
+# let their Bundler preload/configuration leak into this standalone generator.
+env -u RUBYOPT -u RUBYLIB -u BUNDLE_BIN_PATH -u BUNDLE_GEMFILE \
+  -u BUNDLE_PATH -u BUNDLE_APP_CONFIG bin/generate-formal-imports
 
 build() {
   local package=$1 name=$2

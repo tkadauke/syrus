@@ -1,5 +1,6 @@
 require "rails_helper"
 require "open3"
+require "rbconfig"
 
 # How bin/check-formal finds Lean. The builds themselves are formal CI's job;
 # here `lake` and `elan` are stand-ins, so these examples cover only the
@@ -38,7 +39,8 @@ RSpec.describe "bin/check-formal" do
   end
 
   def check_formal
-    Open3.capture3({ "HOME" => home, "PATH" => "#{tools}:/usr/bin:/bin" }, script, "--no-fixtures")
+    ruby_bin = File.dirname(RbConfig.ruby)
+    Open3.capture3({ "HOME" => home, "PATH" => "#{tools}:#{ruby_bin}:/usr/bin:/bin" }, script, "--no-fixtures")
   end
 
   def installs = File.exist?(log) ? File.readlines(log, chomp: true).grep(/\Aelan /) : []

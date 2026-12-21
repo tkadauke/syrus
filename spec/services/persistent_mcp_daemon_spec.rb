@@ -635,7 +635,12 @@ RSpec.describe PersistentMcpDaemon do
           Feature.clear_enabled_cache!("local_mode")
           local_chat = ChatSession.create!(user: user, repository: repository, mode: "local")
           local_chat.create_local_daemon_session!(user: user).mark_connected!(repo: repository.slug, branch: "main")
-          token = McpInvocationContext.issue_for_chat(local_chat, worker_id: worker_id, tier: "essential")
+          current_message = local_chat.messages.create!(
+            role: "user", content: { "text" => "Check status" }, sender_user: user
+          )
+          token = McpInvocationContext.issue_for_chat(
+            local_chat, worker_id: worker_id, tier: "essential", current_message: current_message
+          )
           responder = Thread.new do
             call = nil
             100.times do
