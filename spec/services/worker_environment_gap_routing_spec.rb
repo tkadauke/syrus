@@ -22,6 +22,15 @@ RSpec.describe "worker environment gaps" do
   end
 
   def live_worker!(hostname, started_at: 1.hour.ago, smoke: nil)
+    ensure_solid_queue_test_tables!
+    SolidQueue::Process.create!(
+      hostname: hostname,
+      kind: "Worker",
+      name: "#{hostname}-#{SecureRandom.hex(4)}",
+      pid: 123,
+      last_heartbeat_at: Time.current,
+      metadata: { "queues" => "runs", "polling_interval" => 0.1, "pool_size" => 1 }
+    )
     diagnostics = smoke ? { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => smoke } : {}
     InstanceVersion.create!(hostname: hostname, role: "worker", version: "test", started_at: started_at,
                             last_heartbeat_at: Time.current, capability_diagnostics: diagnostics)
