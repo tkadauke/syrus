@@ -338,9 +338,10 @@ RSpec.describe Coworkers::EnvironmentLifecycle do
 
   it "persists the rejection when publishing a candidate that became incompatible" do
     described_class.new(environment).reconcile_build!(revision)
+    accepted_attestation(image)
     allow(Syrus::Host::RuntimeImages).to receive(:active_base).and_return(base.with(runtime_abi: 9))
 
-      expect { described_class.new(environment).publish!(revision, actor: "operator", authority: publication_authority(revision)) }
+    expect { described_class.new(environment).publish!(revision, actor: "operator", authority: publication_authority(revision)) }
       .to raise_error(Coworkers::EnvironmentRevision::InvalidTransition)
 
     expect(revision.reload).to be_rejected
