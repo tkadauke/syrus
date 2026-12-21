@@ -11,15 +11,16 @@ models:
     domain: The finite model covers both run and chat invocation surfaces, app and
       admin namespaces, read and mutating verbs, own and foreign targets, the Job,
       Workflow, Run, Chat and other resource kinds, and relation, explicit-parameter,
-      dedicated-chat, unscoped and explicit-refusal route rules (112 inputs over 14 route rows). The
+      dedicated-chat, unscoped and explicit-refusal route rules (120 inputs over 15 route rows). The
       conformance spec generates concrete cases from every live Rails app API route,
       classifies its resource parameters and controller scope rule, and exercises the
       real controller class, gates and scopes, so a newly routed controller enters the
       conformance cases automatically. The ownership theorem concerns Job, Workflow,
       Run and Chat rows only; repository/Epic visibility,
       endpoint business policies, token signature/expiry, credential-lease mutation
-      exceptions, plugin controller internals and concurrent database changes are
-      outside the model. The spec also proves every concrete app controller inherits
+      exceptions, the macOS worker context allowed through the shared admin scope gate
+      and constrained by its separate update-path gate, plugin controller internals and
+      concurrent database changes are outside the model. The spec also proves every concrete app controller inherits
       the scope filter or explicitly refuses invocation contexts.
   mirrors:
   - path: app/controllers/api/v1/app/base_controller.rb
