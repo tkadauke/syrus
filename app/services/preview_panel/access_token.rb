@@ -10,8 +10,23 @@ class PreviewPanel::AccessToken
 
   TTL = ENV.fetch("SYRUS_PREVIEW_PANEL_TOKEN_TTL_HOURS", "24").to_i.hours
 
-  def self.issue(panel)
-    verifier.generate({ "panel_id" => panel.id, "exp" => TTL.from_now.to_i }, expires_in: TTL, purpose: PURPOSE)
+  SESSION_ID_FORMAT = /\A[0-9a-f]{16}\z/
+
+  # Each token carries a random session id. It becomes part of the preview
+  # host (preview-panel-<id>-<session id>.<domain>), so every minted token
+  # gets its own disposable origin and a token only authorizes the one origin
+  # it was issued for.
+  def self.issue(panel, session_id: SecureRandom.hex(8))
+    verifier.generate({ "panel_id" => panel.id, "exp" => TTL.from_now.to_i, "sid" => session_id }, expires_in: TTL, purpose: PURPOSE)
+  end
+
+  def self.session_id_for(token)
+    return nil if token.blank?
+
+    sid = verifier.verify(token.to_s, purpose: PURPOSE)["sid"]
+    sid if sid.to_s.match?(SESSION_ID_FORMAT)
+  rescue ActiveSupport::MessageVerifier::InvalidSignature, TypeError
+    nil
   end
 
   # The fixed expiry the token was issued with; a preview session bound to
