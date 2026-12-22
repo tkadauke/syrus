@@ -1879,7 +1879,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       diagnostic("Steps::Base::StepFailed", "agent exited 1")
     end
 
-    %w[assistant_text tool_result tool_use].each do |kind|
+    %w[assistant_text tool_result tool_use thinking result plugin_custom_kind].each do |kind|
       it "ignores #{kind} log text" do
         run.job_logs.create!(sequence: 900, kind: kind, chunk: <<~TEXT)
           nothing to commit, working tree clean
@@ -1903,6 +1903,18 @@ RSpec.describe RunFailureClassifier, :ci_only do
     it "classifies git's own empty-commit output from the diagnostic" do
       run.run_diagnostic.update!(error_class: "GitRunner::GitError", error_message: "git commit failed: nothing to commit, working tree clean")
       expect(classification.classification).to eq("empty_commit")
+    end
+
+    it "classifies a declared empty_commit Problem without reading any text" do
+      run.run_diagnostic.update!(error_class: "Steps::Base::StepFailed", error_message: "commit failed", problem_code: "empty_commit")
+      result = classification
+      expect(result.classification).to eq("empty_commit")
+      expect(result.retryable).to eq(false)
+    end
+
+    it "does not read a non-GitError diagnostic message as an empty commit" do
+      run.run_diagnostic.update!(error_class: "Steps::Base::StepFailed", error_message: "agent said nothing to commit")
+      expect(classification.classification).not_to eq("empty_commit")
     end
 
     it "classifies a recorded RecordInvalid as a validation error" do
