@@ -34,7 +34,23 @@ module Syrus
     #
     # `#extra_env` is optional; a provider that only forwards static names
     # from the worker environment does not need to define it.
+    # A provider may also declare a `credential_leases` class for steps that
+    # run a command needing secrets that must not live in the repository
+    # (Steps::Deploy). The class implements
+    #
+    #   def self.with_credentials(requirements:, run:)
+    #     # lease each requirement through the plugin's broker, then:
+    #     yield env_hash, secret_values
+    #   end
+    #
+    # `requirements` respond to `name credential type env file_env purpose tool
+    # target` (SyrusYml::DeployCredentialRequirement). The yielded env is
+    # exposed only to the step's command; `secret_values` are the exact values
+    # the step must scrub from every log line, artifact and output tail. A
+    # denied or unknown credential raises CredentialError, whose message is
+    # safe to show the operator.
     module StepEnvironment
+      class CredentialError < StandardError; end
     end
   end
 end
