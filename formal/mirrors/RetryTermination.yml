@@ -37,7 +37,7 @@ models:
   - path: app/services/invariants/retry_storms.rb
     owner: RetryStorms
     method: violations
-    sha: f615e2c488643be3
+    sha: fcc9d359f5465afd
   - path: app/services/work_engine/repeated_failure_circuit.rb
     owner: RepeatedFailureCircuit
     method: call

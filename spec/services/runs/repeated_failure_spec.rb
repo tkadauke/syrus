@@ -67,6 +67,17 @@ RSpec.describe Runs::RepeatedFailure do
       expect(described_class.budget_exhausted?(runs.last)).to be(true)
     end
 
+    it "counts sibling steps of one workflow that failed together as one attempt" do
+      round = workflow
+      runs = 4.times.map do |index|
+        step = Step.create!(workflow: round, kind: "grader", position: index, state: "failed")
+        failed_run(step, message: "grader rspec-ci-#{index + 1}-of-8 timed out")
+      end
+
+      expect(described_class.identical_failures(runs.last)).to eq(1)
+      expect(described_class.budget_exhausted?(runs.last)).to be(false)
+    end
+
     it "is not exhausted below the shared limit" do
       runs = (described_class::MAX_IDENTICAL_FAILURES - 1).times.map { failed_run(step_in(workflow)) }
 
