@@ -408,6 +408,8 @@ RSpec.describe ClaudeInvocation do
       it "maps a prompt-too-long invalid_request by the provider's error message only" do
         line = api_error(error: "invalid_request", text: "Prompt is too long", apiErrorStatus: 400)
         expect(invocation.send(:process_event, line, sink)).to include(outcome: "provider_prompt_too_long")
+        real = api_error(error: "invalid_request_error", text: "Prompt is too long", apiErrorStatus: 400)
+        expect(invocation.send(:process_event, real, sink)).to include(outcome: "provider_prompt_too_long")
         other = api_error(error: "invalid_request", text: "bad field", apiErrorStatus: 400)
         expect(invocation.send(:process_event, other, sink)).to include(outcome: "invalid_request")
       end
