@@ -1059,7 +1059,6 @@ it("redirects old profile and memory links into scoped Workspace views", async (
           incomplete_reasons: [],
           partial: false,
           selected_file: null,
-          commits: [],
           conflicts: [],
           branch_counts: { home: 1, chat: 0, run: 0 }
         })
@@ -1102,7 +1101,6 @@ it("navigates the accessible workspace tree, scopes paths, and renders breadcrum
           incomplete_reasons: [],
           partial: false,
           selected_file: selected ? { path: selected, content: "# Nested", truncated: false, binary: false } : null,
-          commits: [],
           conflicts: [],
           branch_counts: { home: 1, chat: 0, run: 0 }
         })
@@ -1167,7 +1165,6 @@ it("highlights workspace matches, paginates, and warns about bounded results", a
           incomplete_reasons: ["search_limit"],
           partial: true,
           selected_file: null,
-          commits: [],
           conflicts: [],
           branch_counts: { home: 1, chat: 0, run: 0 }
         })
@@ -1204,7 +1201,6 @@ it("warns when the workspace tree and selected file are truncated", async () => 
           incomplete_reasons: [],
           partial: true,
           selected_file: path.includes("path=") ? { path: "README.md", content: "# Partial", truncated: true, binary: false } : null,
-          commits: [],
           conflicts: [],
           branch_counts: { home: 1, chat: 4, run: 2 }
         })
@@ -1233,7 +1229,6 @@ it("hides branch counts when the remote count is unavailable", async () => {
           files: [],
           partial: false,
           selected_file: null,
-          commits: [],
           conflicts: [],
           branch_counts: { home: null, chat: null, run: null }
         })
@@ -1302,11 +1297,6 @@ it("does not render a commit history section in the workspace tab", async () => 
           files: [],
           partial: false,
           selected_file: null,
-          commits: [
-            { sha: "a".repeat(40), message: "Chat change", authored_at: null, source: "chat", source_id: 91 },
-            { sha: "b".repeat(40), message: "Run change", authored_at: null, source: "run", source_id: 42 },
-            { sha: "c".repeat(40), message: "Seed", authored_at: null, source: "unattributed", source_id: null }
-          ],
           conflicts: [],
           branch_counts: { home: 1, chat: 1, run: 0 }
         })
