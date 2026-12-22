@@ -440,7 +440,7 @@ class ClaudeInvocation
     status = event["apiErrorStatus"].to_i
     return Syrus::Host::ProviderAuthFailure::OUTCOME if error == "authentication_failed" || status == 401
     return Syrus::Host::ProviderModelUnsupported::OUTCOME if error == "model_not_found" || error == "invalid_model"
-    return Syrus::Host::ProviderPromptTooLong::OUTCOME if error == "invalid_request" && provider_error_message(event).match?(/prompt is too long/i)
+    return Syrus::Host::ProviderPromptTooLong::OUTCOME if %w[invalid_request invalid_request_error].include?(error) && provider_error_message(event).match?(/prompt is too long/i)
     return Syrus::Host::ProviderPolicyRefusal::OUTCOME if event.dig("message", "stop_reason").to_s == "refusal"
 
     error.presence || "api_error"
