@@ -144,7 +144,7 @@ RSpec.describe Prompts::GradeFailureFeedback do
   it "does not advise report_main_concern for timeout-only latest grader failures" do
     iterations = [
       [
-        { "name" => "react-tests", "status" => "failed", "required" => true, "exit_code" => 1, "output" => "Error: Test timed out in 5000ms." }
+        { "name" => "react-tests", "status" => "failed", "required" => true, "exit_code" => 124, "timed_out" => true, "output" => "x" }
       ]
     ]
 
@@ -197,7 +197,7 @@ RSpec.describe Prompts::GradeFailureFeedback do
   it "does not advise record_isolated_repro for timeout-only latest grader failures" do
     iterations = [
       [
-        { "name" => "react-tests", "status" => "failed", "required" => true, "exit_code" => 1, "output" => "Error: Test timed out in 5000ms." }
+        { "name" => "react-tests", "status" => "failed", "required" => true, "exit_code" => 124, "timed_out" => true, "output" => "x" }
       ]
     ]
 

@@ -1,13 +1,5 @@
 class GraderFailureSignal
   TIMEOUT_EXIT_CODE = 124
-  TIMEOUT_PATTERNS = [
-    /\btest timed out\b/i,
-    /\btimed out in \d+(?:\.\d+)?\s*ms\b/i,
-    /\btimed out after \d+(?:\.\d+)?\s*(?:ms|s|seconds?|m|minutes?)\b/i,
-    /\[timed out after \d+(?:\.\d+)?\s*minutes?\]/i,
-    /\bexceeded timeout of \d+(?:\.\d+)?\s*ms\b/i,
-    /\btimeout - async callback was not invoked\b/i
-  ].freeze
 
   class << self
     def timeout_like_step?(step)
@@ -16,13 +8,9 @@ class GraderFailureSignal
 
     def timeout_like_entry?(entry)
       entry = entry.to_h
-      return true if truthy?(value(entry, :timed_out))
+      return true if truthy?(value(entry, :timed_out)) || truthy?(value(entry, :silent_timed_out))
 
-      if !key?(entry, :timed_out) && value(entry, :exit_code).to_i == TIMEOUT_EXIT_CODE
-        return true
-      end
-
-      timeout_output?(output_for(entry))
+      !key?(entry, :timed_out) && value(entry, :exit_code).to_i == TIMEOUT_EXIT_CODE
     end
 
     def timeout_only_latest_failure?(iterations)
@@ -47,16 +35,6 @@ class GraderFailureSignal
     end
 
     private
-
-    def timeout_output?(output)
-      output.to_s.match?(Regexp.union(TIMEOUT_PATTERNS))
-    end
-
-    def output_for(entry)
-      output = value(entry, :output) || value(entry, :log)
-      output ||= [ value(entry, :stdout), value(entry, :stderr) ].compact.join
-      output.to_s
-    end
 
     def required?(entry)
       required = value(entry, :required)
