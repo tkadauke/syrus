@@ -784,6 +784,13 @@ grade:
         - spec/models/chat_pending_action_query_budget_spec.rb
         - spec/models/authorized_invocation_concurrency_spec.rb
         - spec/models/pending_action_transition_concurrency_spec.rb
+        - spec/formal/multi_item_authorization_conformance_spec.rb
+        - spec/formal/authorization_checkpoint_continuation_conformance_spec.rb
+        - spec/formal/local_daemon_termination_conformance_spec.rb
+        - spec/formal/local_mode_conformance_spec.rb
+        - spec/formal/macos_worker_drain_conformance_spec.rb
+        - spec/formal/outcome_override_once_spec.rb
+        - spec/formal/realtime_credential_revocation_conformance_spec.rb
         - spec/jobs/run_job_parallel_grader_projection_spec.rb
         - spec/services/internal_cli_runtime_smoke_spec.rb
     when_files_changed:

@@ -1,0 +1,17 @@
+{
+  "id": "authorization-checkpoint-continuation",
+  "area": "workflow_execution",
+  "title": "A decided authorization checkpoint resumes its Run exactly once",
+  "kind": "property",
+  "issue_kinds": ["running_run_without_live_worker_evidence"],
+  "classifiers": ["WorkEngine::Reconciler#classify_running_runs"],
+  "class": "a",
+  "safety_or_liveness": "safety_and_liveness",
+  "producer": "Authorization continuation coordinator and duplicate RunJob deliveries",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "AuthorizationCheckpointContinuation",
+  "notes": "The model proves at-most-once for every finite schedule and exactly once after successful dispatch and a winning RunJob claim; eventual delivery after a successful enqueue is the stated liveness assumption. Every unresolved checkpoint state is protected from orphan classification, and synchronous dispatch failure restores the old prompt. The interleaving conformance spec races real RunJob claims through separate database connections and observes the real reconciler predicate. It also exercises the real coordinator dispatch-failure rollback. The two before_ theorems retain the reachable pre-fix counterexamples. The domain and exclusions are recorded in the per-model mirror manifest."
+}

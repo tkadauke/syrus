@@ -1,0 +1,17 @@
+{
+  "id": "multi-item-authorization-once",
+  "area": "chat",
+  "title": "A multi-item authorization request executes once only after every item is approved",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Interleaved operator and permanent-rule reconciler decisions",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "MultiItemAuthorization",
+  "notes": "every_schedule_safe proves the approval gate and reuses PendingActionOnce safety for arbitrary item counts and finite schedules. effect_only_after_every_item_approved proves an effect implies a nonempty all-approved item list; effect_at_most_once proves at-most-once; all_approved_executes_once proves that the normal execute/claim/return suffix runs it once after full approval. The interleaving conformance spec races the real operator decision and permanent-rule reconciler after an earlier operator approval and observes exactly one dispatch. The domain and exclusions are recorded in the mirror manifest. before_mixed_deciders_cannot_complete retains the concrete counterexample for the former reconciler guard. Database row-lock serialization is an assumption exercised on SQLite and supplied by MySQL in production."
+}

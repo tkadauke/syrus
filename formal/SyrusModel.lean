@@ -11,6 +11,7 @@ import SyrusModel.AskNeverApproves
 import SyrusModel.AssociationOrder
 import SyrusModel.AtomicSuccess
 import SyrusModel.AttemptSupersession
+import SyrusModel.AuthorizationCheckpointContinuation
 import SyrusModel.AutoApproval
 import SyrusModel.BaseSupersession
 import SyrusModel.BlockedFeedback
@@ -104,6 +105,7 @@ import SyrusModel.MemberLandingCleanup
 import SyrusModel.MembershipSafety
 import SyrusModel.MergeExclusion
 import SyrusModel.MergeFence
+import SyrusModel.MultiItemAuthorization
 import SyrusModel.Oracle.AppApiInvocationScope
 import SyrusModel.Oracle.BackfillD
 import SyrusModel.Oracle.BackfillE

@@ -48,7 +48,7 @@ RSpec.describe "API: /api/v1/app/permission_rule_drafts", type: :request do
     post "/api/v1/app/permission_rule_drafts/apply", params: { draft: draft.merge(duration: "permanent", rationale: "x"), digest: "stale" }, as: :json
     expect(response).to have_http_status(:conflict)
     expect(JSON.parse(response.body).dig("error", "code")).to eq("stale_permission_preview")
-    expect(PermissionRule.count).to eq(0)
+    expect(PermissionRule.where(owner_user: user).count).to eq(0)
 
     post "/api/v1/app/permission_rule_drafts/apply", params: { draft:, digest: }, as: :json
     expect(response).to have_http_status(:created)

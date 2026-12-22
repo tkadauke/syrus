@@ -39,13 +39,17 @@ RSpec.describe "bin/check-formal" do
   end
 
   def check_formal
-    Bundler.with_unbundled_env do
-      Open3.capture3(
-        { "HOME" => home, "PATH" => "#{tools}:#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin" },
-        script,
-        "--no-fixtures"
-      )
-    end
+    missing_bundle = File.join(root, "missing-bundle")
+    Open3.capture3(
+      {
+        "HOME" => home,
+        "PATH" => "#{tools}:#{File.dirname(RbConfig.ruby)}:/usr/bin:/bin",
+        "RUBYOPT" => "-rbundler/setup",
+        "BUNDLE_PATH" => missing_bundle
+      },
+      script,
+      "--no-fixtures"
+    )
   end
 
   def installs = File.exist?(log) ? File.readlines(log, chomp: true).grep(/\Aelan /) : []
