@@ -68,8 +68,7 @@ module Workflows
     # clicking "Stop Landing") leaves the Job stuck in :landing forever --
     # unlike merge_train, whose after_cancel already reverts members via
     # MergeTrainFailureHandler. Mirrors after_fail's revert path; the
-    # generic "operator stopped landing" reason doesn't match any of
-    # LandingFailureHandler's transient-blocker patterns, so it always
+    # explicit ATTRIBUTABLE_FAILURE code is not a deferral, so it always
     # fail_landings (-> :implemented, approval cleared) rather than
     # silently re-queueing.
     def self.after_cancel(workflow)
@@ -77,7 +76,7 @@ module Workflows
       cleanup_unrepaired_workspace(workflow)
       return unless job&.landing?
 
-      LandingFailureHandler.call(job: job, reason: "operator stopped landing", run: nil)
+      LandingFailureHandler.call(job: job, reason: "operator stopped landing", code: LandingFailureCode::ATTRIBUTABLE_FAILURE)
     end
 
     def self.cleanup_unrepaired_workspace(workflow)
