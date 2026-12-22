@@ -70,6 +70,15 @@ class AutoRetryFailureClassifier
   def call
     run = latest_failed_run
     return non_retryable("unknown", "no failed run") unless run
+    diagnostic = run.run_diagnostic
+    # The declared Problem is canonical and outranks every stored classification.
+    # New Syrus-owned operational failures declare a Problem on the captured
+    # diagnostic. Read that before agent-outcome compatibility shims so outcome
+    # names such as `mcp_sidecar_failed` do not mask the canonical Problem code.
+    if diagnostic && (declared = declared_problem(diagnostic))
+      return self.class.declared_problem_result(problem: declared)
+    end
+
     if run.run_failure_classification&.classification == "agent_resume_unavailable"
       return retryable("agent_resume_unavailable", run.run_failure_classification.reason)
     end
@@ -91,14 +100,6 @@ class AutoRetryFailureClassifier
       reason = classification.reason.presence || "run failure classifier marked #{classification.classification}"
       return classification.retryable? ? retryable(classification.classification, reason) : non_retryable(classification.classification, reason)
     end
-    diagnostic = run.run_diagnostic
-    # New Syrus-owned operational failures declare a Problem on the captured
-    # diagnostic. Read that before agent-outcome compatibility shims so outcome
-    # names such as `mcp_sidecar_failed` do not mask the canonical Problem code.
-    if diagnostic && (declared = declared_problem(diagnostic))
-      return self.class.declared_problem_result(problem: declared)
-    end
-
     outcome = run.agent_outcome.to_s.presence
     return provider_result(run, Problem[ProviderAuthFailure::CLASSIFICATION], nil) if outcome == ProviderAuthFailure::OUTCOME
     return non_retryable(outcome, NON_RETRYABLE_AGENT_OUTCOMES.fetch(outcome)) if NON_RETRYABLE_AGENT_OUTCOMES.key?(outcome)
