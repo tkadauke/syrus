@@ -7,6 +7,7 @@
   "card": { "weekly_spend": "${{amount}} diese Woche" },
   "coming_later": "Kommt später",
   "archive": {
+    "danger_zone": "Gefahrenbereich",
     "title": "Coworker archivieren",
     "summary": "Nimm diesen Coworker offline und bewahre Identität, Chats, Workspace, Konfiguration und Verlauf auf.",
     "action": "Coworker archivieren",

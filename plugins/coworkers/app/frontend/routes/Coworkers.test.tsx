@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import CoworkersRoute from "./Coworkers"
@@ -1415,6 +1415,12 @@ it("shows running blockers and navigates after archiving a coworker", async () =
   vi.stubGlobal("fetch", fetchSpy)
   renderRoute("/coworkers/7")
   await screen.findByRole("heading", { name: "Maya" })
+  expect(screen.queryByRole("button", { name: "Archive coworker" })).not.toBeInTheDocument()
+  cleanup()
+  renderRoute("/coworkers/7/edit")
+  await screen.findByRole("heading", { name: "Edit coworker" })
+  expect(screen.getByRole("heading", { name: "Danger zone" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Archive coworker" })).toHaveClass("bg-danger")
   fireEvent.click(screen.getByRole("button", { name: "Archive coworker" }))
   const confirm = screen.getAllByRole("button", { name: "Archive coworker" })[1]
   expect(confirm).toBeEnabled()

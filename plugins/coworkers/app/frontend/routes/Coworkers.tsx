@@ -456,6 +456,7 @@ function EditCoworker({ id }: { id: string }) {
           {mutation.isPending ? t("edit.saving") : t("edit.save")}
         </button>
       </form>
+      {coworker.state !== "archived" ? <CoworkerArchiveActions coworker={coworker} /> : null}
     </Page.Root>
   )
 }
@@ -529,7 +530,7 @@ function CoworkerPage({ id }: { id: string }) {
       {!["chat", "capabilities", "autonomy", "approvals", "schedule", "workspace", "environment", "activity"].includes(tab) ? (
         <PanelMessage>{t("coming_later")}</PanelMessage>
       ) : null}
-      <CoworkerArchiveActions coworker={coworker} />
+      {coworker.state === "archived" ? <CoworkerArchiveActions coworker={coworker} /> : null}
     </Page.Root>
   )
 }
@@ -567,10 +568,11 @@ function CoworkerArchiveActions({ coworker }: { coworker: CoworkerDetail }) {
       </section>
     )
   return (
-    <section className="mt-10 rounded border border-border bg-surface p-5" aria-label={t("archive.title")}>
-      <h2 className="font-semibold">{t("archive.title")}</h2>
+    <section className="mt-10 rounded border border-danger bg-surface p-5" aria-label={t("archive.danger_zone")}>
+      <h2 className="font-semibold text-danger-text">{t("archive.danger_zone")}</h2>
+      <h3 className="mt-3 text-sm font-medium">{t("archive.title")}</h3>
       <p className="mt-1 text-sm text-text-secondary">{t("archive.summary")}</p>
-      <button className="mt-4 rounded bg-brand px-3 py-2 text-sm font-medium text-white" onClick={() => setOpen(true)}>
+      <button className="mt-4 rounded bg-danger px-3 py-2 text-sm font-medium text-white" onClick={() => setOpen(true)} type="button">
         {t("archive.action")}
       </button>
       {open ? (

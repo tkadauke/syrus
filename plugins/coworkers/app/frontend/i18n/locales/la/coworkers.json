@@ -7,6 +7,7 @@
   "card": { "weekly_spend": "${{amount}} hac hebdomade" },
   "coming_later": "Postea veniet",
   "archive": {
+    "danger_zone": "Zona periculi",
     "title": "Collegam archiva",
     "summary": "Collegam ex officio remove, identitate, colloquiis, spatio laboris, configuratione et historia servatis.",
     "action": "Collegam archiva",
