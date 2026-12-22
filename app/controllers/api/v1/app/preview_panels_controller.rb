@@ -83,7 +83,7 @@ module Api
             return
           end
 
-          token = PreviewPanel::AccessToken.issue(panel, version: version)
+          token = PreviewPanel::AccessToken.issue(panel, version: version, mode: params[:mode])
           render json: {
             token: token,
             url: panel.preview_session_url(ENV.fetch("SYRUS_PREVIEW_BASE_DOMAIN", "lvh.me"), PreviewPanel::AccessToken.session_id_for(token), scheme: request.scheme),
