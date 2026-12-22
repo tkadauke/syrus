@@ -274,6 +274,7 @@ class MergeTrainFailureHandler
 
     code = failed_run&.run_diagnostic&.problem_code.presence ||
       failed_run&.run_failure_classification&.classification.presence
+    code = "merge_train_rebuild_required" if code.blank? && stale_base_artifact_reason.present?
     @failure_problem = Problem.resolve(code) if code.present?
   end
 
