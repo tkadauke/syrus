@@ -5,6 +5,9 @@ class ProviderRoutingRule::Trigger::ChatRole < ProviderRoutingRule::Trigger
     record.errors.add(:trigger, :chat_role_unknown) if role.present? && !AgentRole::CHAT_ROLES.include?(role)
   end
 
+  # Chat invocations never run inside a workflow, so they have no workflow origin.
+  def workflow_origin_conditions? = false
+
   def matches?(invocation)
     invocation["type"] == "chat_role" && invocation["role"] == attributes["role"]
   end

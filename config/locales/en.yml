@@ -296,6 +296,7 @@ en:
       legacy_task_key_required: "legacy task_key is required"
       unknown_keys: "contains unknown keys: %{values}"
       unknown_workflow_trigger_kinds: "workflow_trigger_kind contains unknown values: %{values}"
+      workflow_trigger_kind_not_allowed_for_trigger: "workflow_trigger_kind (workflow started by) cannot be combined with a chat role; chat has no workflow origin"
       predicate_must_be_object: "%{key} must be an object"
       usage_unknown_keys: "usage contains unknown keys: %{values}"
       usage_states_must_be_array: "usage states must be an array"

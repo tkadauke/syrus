@@ -133,6 +133,19 @@ RSpec.describe "API: /api/v1/app/provider_routing_rules", type: :request do
       },
       as: :json
 
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(rule.reload.trigger).to eq("type" => "step", "kind" => "implement")
+
+    patch "/api/v1/app/jobs/#{job.id}/provider_routing_rules/#{rule.id}",
+      params: {
+        provider_routing_rule: {
+          trigger: { type: "chat_role", role: AgentRole::CHAT_CODING },
+          conditions: {},
+          candidates: [ { provider: "claude" } ]
+        }
+      },
+      as: :json
+
     expect(response).to have_http_status(:no_content)
     expect(rule.reload.trigger).to eq("type" => "chat_role", "role" => AgentRole::CHAT_CODING)
 
