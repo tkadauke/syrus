@@ -14,8 +14,6 @@ require "fileutils"
 class AutoRebase
   class LeaseRejected < StandardError; end
 
-  LEASE_REJECTED_PATTERN = /\((?:non-fast-forward|fetch first|stale info|needs force)\)/i
-
   # A clean rebase that leaves nothing ahead of the base. Distinct from
   # "rebased" because the branch must NOT be pushed and the Job has, in
   # substance, landed.
@@ -289,7 +287,7 @@ class AutoRebase
   end
 
   def lease_rejected?(error)
-    error.output.to_s.match?(LEASE_REJECTED_PATTERN)
+    error.respond_to?(:kind) && error.kind == :push_rejected
   end
 
   def head_sha
